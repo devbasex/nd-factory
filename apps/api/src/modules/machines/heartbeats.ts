@@ -187,8 +187,8 @@ async function activeWrites({ auth, request, deps, local, nowMs }: Beat, set: Re
   return [...sessions, ...statuses];
 }
 
-// 一時停止でない回だけ読み、応答に載せる欄（共有文書の置き場・短いセッション ID の一覧・読んでよいセッションの一覧・プロジェクトの設定の写し・渡すプラグインの一覧・後から渡すシークレット）
-async function activeReads({ auth, deps, local, context, settle }: Beat): Promise<Record<string, unknown>> {
+// 一時停止でない回だけ読み、応答に載せる欄（共有文書の置き場・短いセッション ID の一覧・読んでよいセッションの一覧・プロジェクトの設定の写し・渡すプラグインの一覧・チームのメンバーの一覧・後から渡すシークレット）
+async function activeReads({ auth, request, deps, local, context, settle }: Beat): Promise<Record<string, unknown>> {
   // 読めなければ載せない。nd ランタイムは、前に受けた置き場を使い続ける
   let documentPlaces: Awaited<ReturnType<typeof local.sessionDocumentPlaces>> | null = null;
   let devDocumentPlaces: Awaited<ReturnType<typeof local.devContainerDocumentPlaces>> = null;
@@ -206,6 +206,9 @@ async function activeReads({ auth, deps, local, context, settle }: Beat): Promis
   // 読めなければ載せない。nd ランタイムは、前に置いたものを残す
   const hasPlugins = (await deps.featureFlags?.isOn("plugins", auth.userId)) === true;
   const sessionPlugins = hasPlugins ? await settle("セッションに渡すプラグインの一覧を読めない", null, () => local.sessionPlugins(deps.db, auth)) : null;
+  // 求めない前の版の nd ランタイムには、読まず載せない。版は、要求の照合で読んだマシンの行のものを使う（読んだ後に変われば、次のハートビートで版が違う）
+  const membersAsk = request.session_members;
+  const members = membersAsk === undefined ? [] : await settle("チームのメンバーの一覧を読めない", [], () => local.sessionMembers(deps.db, auth.row, membersAsk));
   // 読めなければ載せない。次のハートビートで届ける
   const secretsWanted = await settle("後から渡すシークレットを読めない", [], () => local.sessionSecretsWanted(deps.db, auth, deps.clock.epochMs()));
   return {
@@ -215,6 +218,7 @@ async function activeReads({ auth, deps, local, context, settle }: Beat): Promis
     ...given("readable_sessions", readable),
     ...given("session_projects", sessionProjects),
     ...given("session_plugins", sessionPlugins),
+    ...listed("session_members", members),
     ...listed("session_secrets_wanted", secretsWanted),
   };
 }

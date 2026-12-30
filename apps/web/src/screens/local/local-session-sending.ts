@@ -7,7 +7,7 @@ import type { SettingsAction } from "../shared/settings-action.ts";
 import { imageFactsOf, uploadImages } from "./attached-images.ts";
 import type { Flight, Withdraw } from "./local-session-inputs.ts";
 import type { MachineRow, SessionRow, TalkIds } from "./local-session-types.ts";
-import { delayReasonOf } from "./message-delay.ts";
+import { delayReasonOf, type WaitFacts } from "./message-delay.ts";
 import { matchDelivered } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 import { arrangeFlow, placeSent, type Sending, type SentRow } from "./sent-rows.ts";
@@ -161,12 +161,13 @@ type SentFlowSource = {
   session: SessionRow | null;
   stopped: boolean;
   held: boolean;
+  wait: WaitFacts;
   now: number;
 };
 
 /** 送った文は、押した時点で末尾に出し、会話に載った後もその発言に同じ鍵で添えて、行を出し直さない */
-export function useSentFlow({ units, shown, inputs, hasOlder, sending, sentKeys, machine, session, stopped, held, now }: SentFlowSource) {
-  const placed = placeSent(units, inputs, hasOlder, sending, { now, working: isMidTurn(session), stopped, held, delayReason: delayReasonOf({ machine, session, held }), keys: sentKeys });
+export function useSentFlow({ units, shown, inputs, hasOlder, sending, sentKeys, machine, session, stopped, held, wait, now }: SentFlowSource) {
+  const placed = placeSent(units, inputs, hasOlder, sending, { now, working: isMidTurn(session), stopped, held, delayReason: delayReasonOf({ machine, session, held }), wait, keys: sentKeys });
   const flow = arrangeFlow(shown, placed.tail);
   useMisplacedLog(flow.misplaced);
   return { placed, items: flow.items };

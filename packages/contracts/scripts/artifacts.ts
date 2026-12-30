@@ -550,39 +550,32 @@ function publishedSchemasOf(op: OperationDef): Array<[ExampleScene, z.ZodType, "
 // 形の名前を鍵に持つ欄。値はどれも形で、鍵は項目の名前（生成物にそのまま出る）
 const SCHEMA_MAPS = new Set(["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"]);
 
+// 値がそのまま定数・列挙値・見本になる欄
+const VALUE_KEYWORDS = new Set(["const", "enum", "default", "examples"]);
+
+const isObject = (value: unknown): value is object => value !== null && typeof value === "object" && !Array.isArray(value);
+const isNames = (value: unknown): value is string[] => Array.isArray(value) && value.every((name) => typeof name === "string");
+
 // 生成物の JSON Schema に出る文字列と数の種類。診断にはこの種類と、種類ごとの位置だけを載せる
 type SchemaStringKind = "形の定数・列挙値" | "形の項目名" | "形の欄の名前" | "形の文字列・数（説明・形の決まり・拡張のメタデータなど）";
+type SchemaString = [SchemaStringKind, string | number];
 
 // JSON Schema に出る文字列と数を種類ごとに集める。const・enum・default・examples の値（オブジェクトの値は鍵も含める）、
 // properties などの鍵（入力欄の名前）、ほかの欄の名前（.meta() の example や拡張のメタデータの鍵を含む）、
 // ほかの欄の文字列と数（description・pattern・title・required・拡張のメタデータの値など）。どれも生成物にそのまま出る
-function schemaStringsOf(schema: unknown, out: Array<[SchemaStringKind, string | number]> = []): Array<[SchemaStringKind, string | number]> {
-  if (typeof schema === "string" || typeof schema === "number") {
-    out.push(["形の文字列・数（説明・形の決まり・拡張のメタデータなど）", schema]);
-    return out;
-  }
-  if (Array.isArray(schema)) {
-    for (const s of schema) schemaStringsOf(s, out);
-    return out;
-  }
-  if (schema === null || typeof schema !== "object") return out;
-  for (const [k, v] of Object.entries(schema)) {
-    if (k === "const" || k === "enum" || k === "default" || k === "examples") {
-      for (const leaf of leaves(v)) out.push(["形の定数・列挙値", leaf]);
-    } else if (k === "required" && Array.isArray(v) && v.every((name) => typeof name === "string")) {
-      // required の要素は properties の鍵と同じ入力欄の名前なので、項目名として数える
-      for (const name of v) out.push(["形の項目名", name]);
-    } else if (SCHEMA_MAPS.has(k) && v !== null && typeof v === "object" && !Array.isArray(v)) {
-      for (const [name, child] of Object.entries(v)) {
-        out.push(["形の項目名", name]);
-        schemaStringsOf(child, out);
-      }
-    } else {
-      out.push(["形の欄の名前", k]);
-      schemaStringsOf(v, out);
-    }
-  }
-  return out;
+function schemaStringsOf(schema: unknown): SchemaString[] {
+  if (typeof schema === "string" || typeof schema === "number") return [["形の文字列・数（説明・形の決まり・拡張のメタデータなど）", schema]];
+  if (Array.isArray(schema)) return schema.flatMap((s) => schemaStringsOf(s));
+  return isObject(schema) ? Object.entries(schema).flatMap(([key, value]) => keywordStringsOf(key, value)) : [];
+}
+
+// JSON Schema の 1 つの欄の、名前と値から出る文字列と数
+function keywordStringsOf(key: string, value: unknown): SchemaString[] {
+  if (VALUE_KEYWORDS.has(key)) return leaves(value).map((leaf) => ["形の定数・列挙値", leaf]);
+  // required の要素は properties の鍵と同じ入力欄の名前なので、項目名として数える
+  if (key === "required" && isNames(value)) return value.map((name) => ["形の項目名", name]);
+  if (SCHEMA_MAPS.has(key) && isObject(value)) return Object.entries(value).flatMap(([name, child]) => [["形の項目名", name], ...schemaStringsOf(child)]);
+  return [["形の欄の名前", key], ...schemaStringsOf(value)];
 }
 
 // 例外の種類だけ（Error の name）。メッセージは .meta({ id }) の値などを含みうるため、診断に載せない

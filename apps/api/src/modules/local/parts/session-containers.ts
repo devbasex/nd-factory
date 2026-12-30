@@ -5,6 +5,7 @@ import type { Logger } from "@nd-factory/core/log";
 import { containersHeartbeat, firstMessagesHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, readableSessions, restedResumes, type SecretsGivenNotice, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionPlugins, sessionProjects, sessionReportsCreate, sessionSecretsWanted, sessionsResume } from "../containers.ts";
 import type { LocalDeps } from "../deps.ts";
 import { wantedResumes } from "../session-containers/message-resumes.ts";
+import { sessionMembers } from "../session-members.ts";
 import { queueRunViewed } from "../queue-views.ts";
 
 type MachineRoutes = {
@@ -25,6 +26,7 @@ type MachineRoutes = {
   readonly sessionProjects: typeof sessionProjects;
   readonly readableSessions: typeof readableSessions;
   readonly sessionPlugins: typeof sessionPlugins;
+  readonly sessionMembers: typeof sessionMembers;
   readonly sessionSecretsWanted: typeof sessionSecretsWanted;
   readonly sessionInstructions: typeof sessionInstructions;
   // notice があれば、後から渡したシークレットを置けた知らせで、会話へ知らせる。log には、再起動が再開まで進まずに終わった理由を残す
@@ -48,6 +50,7 @@ export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
   sessionProjects,
   readableSessions,
   sessionPlugins,
+  sessionMembers,
   sessionSecretsWanted,
   sessionInstructions,
   sessionReportsCreate: (db, machineId, reports, nowMs, notice, log) => sessionReportsCreate(db, machineId, reports, nowMs, deps.editors, notice, log),

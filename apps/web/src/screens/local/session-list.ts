@@ -43,7 +43,7 @@ export const failedStateOf = (container: Pick<ContainerRow, "state" | "problem">
   container?.state !== "failed" ? null : container.problem?.code === "stop_failed" ? "stopFailed" : "startFailed";
 
 /** 準備の途中か（始めるときと、再開するとき） */
-export const isStarting = (container: ContainerRow | null): boolean => container !== null && STARTING_STATES.includes(container.state);
+export const isStarting = (container: Pick<ContainerRow, "state"> | null): boolean => container !== null && STARTING_STATES.includes(container.state);
 
 /** 一時停止で凍っているか。凍らせている途中（pausing）は、まだ動いている */
 export const isFrozen = (container: Pick<ContainerRow, "state">): boolean => container.state === "paused" || container.state === "unpausing";

@@ -674,6 +674,53 @@ describe("dispatch: 認証と要求全体の拒み", () => {
   });
 });
 
+// 現状固定: 認可の前後で要求全体を断る道
+describe("dispatch: 認可の前後の拒み", () => {
+  const errorsOf = (lines: readonly string[]) => lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["level"] === "error");
+
+  it("ハンドラーの表に無い操作は、理由を error のログに残し、認可の読み手を呼ばない", async () => {
+    const { deps, lines, authzItems } = setup({ handlers: {} });
+    await dispatch(call("notes.get", [{ project_id: P_A }]), deps);
+    expect(errorsOf(lines)[0]).toMatchObject({ msg: "操作の形が未定かハンドラーが無い", operation: "notes.get" });
+    expect(authzItems).toEqual([]);
+  });
+
+  it("認可の読み手が失敗したら、ハンドラーを呼ばずに 503 unavailable で、例外の名前だけをログに残す", async () => {
+    const { log, handler } = recordingHandler(noteHandlers["notes.get"]!, (item) => item);
+    const { deps, lines } = setup({ handlers: withHandler("notes.get", handler) });
+    const scope: ScopeReader = {
+      ...deps.scope,
+      projectOfTarget: async () => {
+        throw Object.assign(new Error("ops@corp.test"), { name: "InternalServerError" });
+      },
+    };
+    await expect(dispatch(call("notes.get", [{ project_id: P_A }]), { ...deps, scope })).resolves.toEqual(problem(503, "unavailable"));
+    expect(log).toEqual([]);
+    expect(errorsOf(lines)[0]).toMatchObject({ msg: "認可の読み手が失敗した", error: "InternalServerError" });
+    expect(lines.join("\n")).not.toContain("ops@corp.test");
+  });
+
+  it("ミッションに閉じた操作を断るときは、人が開くページを最初の要素の場所で返し、要素の対象を要約の行に残す", async () => {
+    const { table, deps } = setup();
+    const closed = { ...DISPATCH_OPERATIONS.find((op) => op.name === "notes.create")!, missionClosed: { when: "always", path: "/notes?project={project_id}" } as const };
+    const principal: Principal = { kind: "mission", userId: OWNER, sessionId: null };
+    const items = [P_A, P_B].map((project_id, i) => ({ project_id, title: "x", idempotency_key: [IDEM_1, IDEM_2][i] }));
+    const result = await dispatch(call("notes.create", items, { principal, channel: "api" }), { ...deps, operations: [closed], webOrigin: "https://app.example.test" });
+    expect(result).toEqual({ ...problem(403, "human_only"), url: `https://app.example.test/notes?project=${P_A}` });
+    expect(summaryRows(table)[0]?.["target_ids"]).toEqual(expect.arrayContaining([P_A, P_B]));
+  });
+
+  it("形の誤りの要素が先にあっても、認可の答えは元の番号の要素に当てる", async () => {
+    const { deps } = setup();
+    const result = await dispatch(call("notes.get", [{ project_id: "prj_bad" }, { project_id: P_B }, { project_id: P_A }]), deps);
+    expect(itemsOf(result)).toEqual([
+      { ok: false, status: 400, reason: "item_invalid", fields: ["/0/project_id"] },
+      { ok: false, status: 404, reason: "not_found" },
+      { ok: true, item: { project_id: P_A, title: "acme" } },
+    ]);
+  });
+});
+
 describe("dispatch: 要素ごとの判定", () => {
   it("形の誤り → 見えない の順で要素の結果にし、形の誤りの要素は認可へ渡さない", async () => {
     const { deps, authzItems } = setup();

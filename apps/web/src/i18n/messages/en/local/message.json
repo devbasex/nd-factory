@@ -22,7 +22,6 @@
       "unconfirmed": "Claude could not be confirmed to have received the message, so send it again if it does not appear in the conversation",
       "failedShort": "Not sent",
       "unconfirmedShort": "Delivery unknown",
-      "expired": "Not delivered within the waiting limit (24 hours, or 30 days for a paused session), so delivery was cancelled. Send it again",
       "resend": "Send again",
       "remove": "Remove",
       "returned": "The message is back in the input field. Check it, then send it",
@@ -61,12 +60,12 @@
         "notReturned": "The message is back in the box. Images do not come back, so attach them again"
       },
       "stopped": "This session is stopped. Resume it to continue the conversation",
+      "stoppedSend": "This session is stopped. Sending a message resumes it and delivers the message",
       "movedOn": "This conversation has ended. Another conversation is running in the same session.",
       "openRunning": "Open the running conversation",
       "delay": {
-        "offline": "Your machine is offline. The message is delivered when it is back online",
+        "offline": "Your machine is offline. The message is delivered when your machine is connected",
         "paused": "Your machine is paused. The message is delivered when you resume it",
-        "draft": "Not delivered yet because the terminal on your machine has unsent text. Send or clear that text and the message is delivered",
         "asking": "Claude is waiting for an answer to a question. The message is delivered after you answer",
         "terminal": "Claude Code is stopped at a confirmation screen, so the message has not reached it yet. Answer in the terminal and the message is delivered",
         "working": "Claude reads it at the next break between tools or when the response ends",
@@ -74,6 +73,22 @@
         "unknown": "The state of the conversation is unknown. Check that the nd runtime and the conversation are running on your machine",
         "asked": "The message is delivered without waiting for the answer. If it takes more than a minute, check the conversation in the terminal",
         "resting": "Your machine is resting. The message is delivered when you bring it back"
+      },
+      "held": {
+        "conversation_waking": "Waking the conversation",
+        "terminal_draft": "There is unsent text in the terminal. The message is delivered once you send or clear it",
+        "terminal_choice": "Claude Code is stopped at a confirmation prompt. The message is delivered once you answer in the terminal",
+        "session_resuming": "Resuming the session. The message is delivered once it starts",
+        "session_stopped": "The session is stopped. The message is delivered when you resume it. It can no longer be delivered 24 hours after it was sent",
+        "resume_refused": "The session could not be resumed automatically. Press \"Resume\" to deliver the message",
+        "secrets_missing": "The session was not resumed because the same secrets can no longer be handed over. Press \"Resume\" to deliver the message"
+      },
+      "cause": {
+        "wake_no_response": "The conversation did not respond when woken, so the message did not reach Claude. Check the conversation in the terminal, then send it again",
+        "terminal_unreadable": "The conversation could not be woken because the terminal input could not be recognized, so the message did not reach Claude. Check the conversation in the terminal, then send it again",
+        "no_terminal": "nd-factory cannot wake this conversation. Get it running in the terminal on your machine, then send the message again",
+        "conversation_replaced": "Another conversation has taken its place, so the message did not reach Claude. Open the current conversation and send it there",
+        "wait_expired": "The message waited past its delivery deadline, so it did not reach Claude. Send it again if you still need it"
       },
       "voice": {
         "start": "Start voice input",

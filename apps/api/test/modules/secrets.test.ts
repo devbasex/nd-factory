@@ -206,6 +206,19 @@ describe("シークレットの登録", () => {
     expect(w.kinds()).toEqual(["NAME"]);
   });
 
+  it("変更の確定の直前に席を失ったら、行も暗号文も変えずに断る（現状固定）", async () => {
+    let leave = async () => {};
+    const w = secretWorld(async () => {
+      await leave();
+      return { ciphertext: new Uint8Array([1]) };
+    });
+    const { item } = await w.call(ME, "secrets.create", teamSecret);
+    const before = w.table.rows("secrets");
+    leave = () => w.unseat(TEAM, OWNER);
+    expect(await w.read(ME, "secrets.update", { ...inTeam, secret_id: item["secret_id"], delivery: "ask", value: "acme-next", version: 1 })).toEqual(refusal(404, "not_found"));
+    expect(w.table.rows("secrets")).toEqual(before);
+  });
+
   it.each(["PATH", "LD_PRELOAD", "GIT_DIR", "NDF_HOME", "GH_TOKEN", "ANTHROPIC_API_KEY", "NODE_OPTIONS"])("予約の名前 %s は name_not_allowed", async (name) => {
     const w = secretWorld();
     expect(await w.call(ME, "secrets.create", { ...teamSecret, name })).toEqual(refusal(400, "name_not_allowed"));
@@ -295,6 +308,12 @@ describe("AWS の開始 URL とリージョンの 2 つでの登録", () => {
     expect((await w.read(ME, "secrets.update", { ...target, value: "[profile acme]", version: 2 })).item).toMatchObject({ sso_region: null });
     expect(secretRowOf(w)).not.toHaveProperty("sso_region");
     expect(w.encrypted.map(({ value }) => value)).toEqual(["[profile acme]", START_URL, "[profile acme]"]);
+  });
+
+  it("値と渡し方を一緒に変えるときは、変えた後の渡し方で値を確かめる（現状固定）", async () => {
+    const w = secretWorld();
+    const { item } = await w.call(ME, "secrets.create", { ...inTeam, project_ids: [PRJ], ...aws });
+    expect(await w.read(ME, "secrets.update", { ...inTeam, secret_id: item["secret_id"], kind: "env", value: aws.value, version: 1 })).toEqual(refusal(400, "item_invalid"));
   });
 
   it("値の無い登録に、後から 2 つの値を入れられる", async () => {

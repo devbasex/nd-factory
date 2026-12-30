@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { isPausedContainer } from "@nd-factory/contracts/rows/local";
+import { useContext, useMemo } from "react";
 import { Link } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -11,6 +12,9 @@ import { type ReadSpec, rowsOf, useScreenRead } from "../shared/read.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { sessionLabel } from "./from-session.tsx";
+import { blockReasonOf, causeReasonOf, heldReasonOf } from "./message-delay.ts";
+import { type SessionFeed, SessionFeedContext } from "./session-feed.ts";
+import { containerOfRow } from "./session-list.ts";
 import { sessionPath } from "./session-nav.tsx";
 
 // 別のセッションへ送った指示（docs/nd-factory/detail/session-messages.md）。送り元の会話の末尾に、全文・送り先・状態を出し、渡す前なら取り下げられ、渡せなかったなら閉じられる。
@@ -34,6 +38,15 @@ const badgeOf = ({ state, failure }: ShownMessage) => (state === "failed" && fai
 /** 人が見て行うことの残る文か */
 const isShown = (message: Message): message is ShownMessage => message.state === "pending" || message.state === "claimed" || (message.state === "failed" && !message.dismissed);
 
+/** 送った文の下に添える、待っている理由か、渡せなかった理由。どちらも無ければ null */
+function reasonOf(message: ShownMessage, { machines, containers }: SessionFeed): MessageKey | null {
+  if (message.state === "failed") return causeReasonOf(message);
+  if (message.state !== "pending") return null;
+  const container = containerOfRow(message, containers);
+  const block = blockReasonOf({ machine: machines.find((machine) => machine.machine_id === message.machine_id) ?? null, held: container !== null && isPausedContainer(container) });
+  return heldReasonOf(message, { block, refusal: null }) ?? block;
+}
+
 type Props = { client: RouteClient<"R17">; io: ScreenIo; machineId: string; sessionId: string; returnTo: string };
 
 export function SessionMessages({ client, io, machineId, sessionId, returnTo }: Props) {
@@ -47,6 +60,7 @@ export function SessionMessages({ client, io, machineId, sessionId, returnTo }: 
     [machineId, sessionId, returnTo],
   );
   const read = useScreenRead(spec, client, io);
+  const feed = useContext(SessionFeedContext);
   usePollWhile(read.reload, true, POLL_MS, io);
   const action = useSettingsAction(client, io, { returnTo, failed: "local.sessionMessage.failed", reload: read.reload });
   const messages = read.kind === "rows" || read.kind === "empty" ? read.value.filter(isShown) : [];
@@ -61,15 +75,15 @@ export function SessionMessages({ client, io, machineId, sessionId, returnTo }: 
       <ActionNotes action={action} online={online} />
       <AskDialog action={action} />
       {messages.map((message) => (
-        <SentMessage key={message.input_id} message={message} withdraw={() => withdraw(message)} dismiss={() => dismiss(message)} online={online} disabled={action.busy} />
+        <SentMessage key={message.input_id} message={message} reason={reasonOf(message, feed)} withdraw={() => withdraw(message)} dismiss={() => dismiss(message)} online={online} disabled={action.busy} />
       ))}
     </div>
   );
 }
 
-type SentProps = { message: ShownMessage; withdraw: () => void; dismiss: () => void; online: boolean; disabled: boolean };
+type SentProps = { message: ShownMessage; reason: MessageKey | null; withdraw: () => void; dismiss: () => void; online: boolean; disabled: boolean };
 
-function SentMessage({ message, withdraw, dismiss, online, disabled }: SentProps) {
+function SentMessage({ message, reason, withdraw, dismiss, online, disabled }: SentProps) {
   const { t } = useI18n();
   const { to, text, created_at } = message;
   const title = to === null ? t("local.sessionMessage.toGone") : t("local.sessionMessage.to", { session: sessionLabel(t, to.short_id, to.name) });
@@ -82,6 +96,11 @@ function SentMessage({ message, withdraw, dismiss, online, disabled }: SentProps
       <p>
         <StatusBadge {...badgeOf(message)} /> <TimeNote iso={created_at} />
       </p>
+      {reason === null ? null : (
+        <p className="nd-note" data-part="reason">
+          {t(reason)}
+        </p>
+      )}
       {message.state === "pending" ? (
         <Button needsConnection={!online} disabled={disabled} onClick={withdraw}>
           {t("local.sessionMessage.withdraw")}

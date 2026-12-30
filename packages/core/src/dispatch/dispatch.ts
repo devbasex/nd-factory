@@ -750,24 +750,51 @@ function authzItemOf(op: OperationDef, principal: Principal, item: unknown): unk
   return op.name === LOGINS_DELETE && isSelf(principal) ? { user_id: principal.userId } : item;
 }
 
+// 受けた方法が POST でない・表に無い HTTP の経路・受け口と操作の受け口の食い違い（MCP の受け口は利用者向けの操作を呼ぶ）。認証の前に断る。無ければ null
+function endpointFaultOf({ call, op }: Request): Problem | null {
+  // 表に無い HTTP の経路（操作の名前は空で、記録の行の操作は null）
+  if (call.fault?.status === 404) return problem(404, null);
+  const expected = call.endpoint === "mcp" ? "user" : call.endpoint;
+  return call.fault?.status === 405 || (op !== null && op.endpoint !== expected) ? problem(405, null) : null;
+}
+
+type Refused = { readonly ok: false; readonly problem: Problem };
+const refused = (result: Problem): Refused => ({ ok: false, problem: result });
+
+// 要求の主体。MCP の tools/call は serveMcp が決めた主体のまま続ける
+async function identify({ call, deps, log }: Request): Promise<{ readonly ok: true; readonly principal: Principal; readonly sessionRevokedAt: string | null } | Refused> {
+  if (call.principal !== undefined) return { ok: true, principal: call.principal, sessionRevokedAt: null };
+  const auth = await authenticate({ endpoint: call.endpoint, operation: call.operation, token: call.token, agentConnection: call.agentConnection ?? null }, { ...deps.auth, db: deps.db, seatsOf: (userId) => deps.scope.seatsOf(userId), log });
+  if (auth.ok) return auth;
+  return refused(auth.reason === "unavailable" ? problem(503, "unavailable") : problem(401, auth.reason));
+}
+
+// 形の通った要素だけを認可へ渡し、答えを要素の番号に戻す。人だけ・委任の種類は要求全体で、見えない・人だけの要素・役割は要素ごとに決まる
+async function authorizeItems(req: Request, principal: Principal, op: OperationDef, parsed: readonly ParsedItem[]): Promise<{ readonly ok: true; readonly authz: readonly (ItemAuthz | undefined)[] } | Refused> {
+  const { deps, log } = req;
+  const valid = parsed.flatMap((p, i) => (p.ok ? [{ index: i, value: p.value }] : []));
+  let decision;
+  try {
+    decision = await authorize(principal, op, valid.map((v) => authzItemOf(op, principal, v.value)), deps.scope, log, deps.confirmationStage);
+  } catch (error) {
+    log.error("認可の読み手が失敗した", { error: errorNameOf(error) });
+    return refused(problem(503, "unavailable"));
+  }
+  // 要求全体を断るときの URL は、最初の要素の場所にする
+  if ("reject" in decision) return refused({ ...problem(403, decision.reject), ...(decision.reject === "human_only" ? confirmUrlOf(req, principal, valid[0]?.value) : {}) });
+  const authz: (ItemAuthz | undefined)[] = parsed.map(() => undefined);
+  for (const [i, { index }] of valid.entries()) authz[index] = decision.items[i];
+  return { ok: true, authz };
+}
+
 async function run(req: Request): Promise<DispatchResult> {
   const { call, deps, op } = req;
-  // 受けた方法が POST でない・受け口と操作の受け口の食い違い（MCP の受け口は利用者向けの操作を呼ぶ）
-  const expected = call.endpoint === "mcp" ? "user" : call.endpoint;
-  // 表に無い HTTP の経路（操作の名前は空で、記録の行の操作は null）
-  if (call.fault?.status === 404) return finish(req, problem(404, null));
-  if (call.fault?.status === 405 || (op !== null && op.endpoint !== expected)) return finish(req, problem(405, null));
+  const endpointFault = endpointFaultOf(req);
+  if (endpointFault !== null) return finish(req, endpointFault);
 
-  // 認証。MCP の tools/call は serveMcp が決めた主体のまま続ける
-  let principal: Principal;
-  let sessionRevokedAt: string | null = null;
-  if (call.principal !== undefined) principal = call.principal;
-  else {
-    const auth = await authenticate({ endpoint: call.endpoint, operation: call.operation, token: call.token, agentConnection: call.agentConnection ?? null }, { ...deps.auth, db: deps.db, seatsOf: (userId) => deps.scope.seatsOf(userId), log: req.log });
-    if (!auth.ok) return finish(req, auth.reason === "unavailable" ? problem(503, "unavailable") : problem(401, auth.reason));
-    principal = auth.principal;
-    sessionRevokedAt = auth.sessionRevokedAt;
-  }
+  const identified = await identify(req);
+  if (!identified.ok) return finish(req, identified.problem);
+  const { principal, sessionRevokedAt } = identified;
   req.seen.principal = principal;
 
   // 本文の形（HTTP は readHttpCall が見つけた誤り、MCP の入口は arguments.items を同じ順で照らす）
@@ -782,20 +809,10 @@ async function run(req: Request): Promise<DispatchResult> {
     return finish(req, problem(503, "unavailable"));
   }
 
-  // 要素の形を照らし、通った要素だけを認可へ渡す。人だけ・委任の種類は要求全体で、見えない・人だけの要素・役割は要素ごとに決まる
   const parsed = parseItems(op, call.items);
-  const valid = parsed.flatMap((p, i) => (p.ok ? [{ index: i, value: p.value }] : []));
-  let decision;
-  try {
-    decision = await authorize(principal, op, valid.map((v) => authzItemOf(op, principal, v.value)), deps.scope, req.log, deps.confirmationStage);
-  } catch (error) {
-    req.log.error("認可の読み手が失敗した", { error: errorNameOf(error) });
-    return finish(req, problem(503, "unavailable"));
-  }
-  // 要求全体を断るときの URL は、最初の要素の場所にする
-  if ("reject" in decision) return finish(req, { ...problem(403, decision.reject), ...(decision.reject === "human_only" ? confirmUrlOf(req, principal, valid[0]?.value) : {}) });
-  const authz: (ItemAuthz | undefined)[] = parsed.map(() => undefined);
-  valid.forEach((v, i) => (authz[v.index] = decision.items[i]));
+  const authorized = await authorizeItems(req, principal, op, parsed);
+  if (!authorized.ok) return finish(req, authorized.problem);
+  const { authz } = authorized;
   req.seen.authz = authz;
 
   const c: Ctx = { req, principal, sessionRevokedAt, op, handler, taken: [], replayed: new Set(), requestScope: new Map() };

@@ -23,7 +23,7 @@ import {
   type VerifyWord,
 } from "@nd-factory/contracts/rows/decisions";
 import { NOTICE_BEHAVIOR_MAX, type NoticeRow } from "@nd-factory/contracts/rows/notices";
-import { type MachineRow, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
+import { type MachineRow, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -264,6 +264,58 @@ async function noticeNow(deps: AwaitDeps, key: Parameters<typeof openApprovalKey
   }
 }
 
+/** 受けた依頼の、出所と宛て先の欄。待たせる依頼にも、前の答えを送り直す依頼にも同じに書く */
+type Asked = Pick<ApprovalRow, "project_id" | "gate" | "issue" | "pr" | "tracker" | "owner_only"> & { readonly origin: NonNullable<ApprovalRow["origin"]> };
+type AskedApproval = Asked & Pick<ApprovalRow, "approval_id">;
+/** 行に書く依頼の中身と時刻。material は request の材料の、伏せ字にしたもの */
+type Draft = { readonly request: ApprovalRequest; readonly material: ApprovalMaterial; readonly clock: Clock; readonly now: string };
+
+/**
+ * 依頼の出所と宛て先。依頼のリポジトリは、セッションのリポジトリか、プロジェクトに登録したサブリポジトリ（同じコンテナの別のクローン。#1229）。
+ * 登録していないリポジトリは、質問と検証依頼だけを、持ち主だけが読める依頼として受け（#3487）、ほかは null にする
+ */
+async function askedOf(db: Db, container: SessionContainerRow, { machine_id, user_id: owner_id }: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest): Promise<Asked | null> {
+  const { container_id, repository } = request;
+  const gate = gateOf(request.step);
+  const registered = await isProjectRepository(db, container, repository);
+  if (!registered && !isQuestion(gate)) return null;
+  return {
+    project_id: container.project_id,
+    gate,
+    origin: { owner_id, machine_id, container_id, repository },
+    ...(request.issue === null ? {} : { issue: `${repository}#${request.issue}` }),
+    ...(request.pr === null ? {} : { pr: request.pr }),
+    ...(request.tracker === undefined ? {} : { tracker: request.tracker }),
+    ...(registered ? {} : { owner_only: true }),
+  };
+}
+
+/** 要求の承認を取り直す依頼には、前に人が承認した受け入れ条件を入れる（#2560） */
+async function withEarlierCriteria(db: Db, { project_id, gate, issue }: Asked, request: ApprovalRequest): Promise<ApprovalRequest> {
+  if (gate !== "requirement" || issue === undefined) return request;
+  return { ...request, material: await withApprovedCriteria(db, project_id, issue, request.material) };
+}
+
+/** 前の答えを主体 system で送り直す依頼の書き込み */
+function resentWrites(asked: AskedApproval, { request, clock, now }: Draft, previous: AnswerRow, resent: ResentAudit): TransactItem[] {
+  const { project_id, approval_id, origin } = asked;
+  const answer = resentAnswer(previous, newIdempotencyKey(clock), origin.owner_id, now);
+  return [
+    ...approvalItems({ ...asked, ...(request.issuer === undefined ? {} : { issuer: request.issuer }), answer_id: answer.answer_id }, request, now),
+    putIfAbsent({ table: "decisions", item: rowToCreate(answerCodec, { ...answer, project_id, parent_id: approval_id }), onConflict: "rebuild" }),
+    resent({ approvalId: approval_id, projectId: project_id as Id<"prj">, reasons: [REPEATED_QUESTION] }),
+  ];
+}
+
+/** 人か捌く者を待つ依頼の書き込み */
+async function waitingWrites(db: Db, container: SessionContainerRow, asked: AskedApproval, { request, material, clock, now }: Draft, previous: AnswerRow | null): Promise<TransactItem[]> {
+  // ワーカーとレフェリーの依頼は、バトラーかオーガナイザーがいれば捌く者を待たせ、人へは知らせない（人へ出たときに知らせる。#1385・#1445）
+  const triage = await triageOnCreate(db, asked.origin.machine_id as Id<"mch">, container, request.issuer, isAcceptanceTest(material), clock.epochMs());
+  // 前の答えを送り直した後にまた来た問いは、捌く者へ経緯を添える
+  const repeated = previous?.answered_by.kind === "system" ? { repeated: true as const } : {};
+  return approvalItems({ ...asked, notice_pending: true, ...triage, ...repeated }, request, now);
+}
+
 /**
  * 承認資料を受けて依頼を作る。プロジェクトは、セッションを始めたときに決まっている。応答を失った送り直しには、依頼を書かず、PR のチェックだけを付け直して recorded を返す。
  * どの依頼も知らせる印を付けて作り、人を待つ依頼はすぐ通知の行を作って印を消す。捌く者を待つ依頼は、捌く者が人へ出したときに知らせる（triagesNoticed）。ほかは、人を待つようになったときにハートビートが知らせる。
@@ -273,21 +325,16 @@ async function noticeNow(deps: AwaitDeps, key: Parameters<typeof openApprovalKey
 async function createApproval(deps: AwaitDeps & { readonly github: Github }, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger, resent: ResentAudit): Promise<"recorded" | "closed"> {
   const { db, github } = deps;
   const { container_id, repository, digest } = request;
-  const { machine_id, user_id: owner_id } = machine;
+  const { machine_id } = machine;
   const container = await load(db, sessionContainerCodec, sessionContainerKey({ machine_id, session_id: container_id }), "local");
-  const openKey = { machine_id, container_id, digest };
   if (container === null) return "closed";
-  const { project_id } = container.row;
-  const issue = request.issue === null ? undefined : `${repository}#${request.issue}`;
-  const gate = gateOf(request.step);
-  // 依頼のリポジトリは、セッションのリポジトリか、プロジェクトに登録したサブリポジトリ（同じコンテナの別のクローン。#1229）。
-  // 登録していないリポジトリは、質問と検証依頼だけを、持ち主だけが読める依頼として受ける（#3487）
-  const registered = await isProjectRepository(db, container.row, repository);
-  if (!registered && !isQuestion(gate)) return "closed";
-  const origin = { owner_id, machine_id, container_id, repository };
+  const openKey = { machine_id, container_id, digest };
+  const received = await askedOf(db, container.row, machine, request);
+  if (received === null) return "closed";
+  const { project_id, gate } = received;
   // 本番へ出す承認を待ち始めた PR は、人が承認するまでチェックを成功にしない。
   // 依頼を書いた要求がチェックを付ける前に途切れることがあるので、行が既にある送り直しでも付ける
-  const syncCheck = (approval_id: string) => syncMergeCheckOf(github, db, { project_id, approval_id, gate, origin, ...(issue === undefined ? {} : { issue }), ...(request.pr === null ? {} : { pr: request.pr }) }, log);
+  const syncCheck = (approval_id: string) => syncMergeCheckOf(github, db, { ...received, approval_id }, log);
   const recorded = async (): Promise<boolean> => {
     const open = await load(db, openApprovalCodec, openApprovalKey(openKey), "decisions");
     if (open !== null) await syncCheck(open.row.approval_id);
@@ -296,40 +343,24 @@ async function createApproval(deps: AwaitDeps & { readonly github: Github }, mac
   if (await recorded()) return "recorded";
   const now = clock.iso();
   const approval_id = newId("apr", clock);
-  // 要求の承認を取り直す依頼には、前に人が承認した受け入れ条件を入れる（#2560）
-  const asked = gate === "requirement" && issue !== undefined ? { ...request, material: await withApprovedCriteria(db, project_id, issue, request.material) } : request;
-  const material = cleanMaterial(asked.material);
-  const about = { project_id, approval_id, gate, ...(issue === undefined ? {} : { issue }), ...(request.tracker === undefined ? {} : { tracker: request.tracker }), ...(registered ? {} : { owner_only: true as const }) };
+  const asked = { ...received, approval_id };
+  const filled = await withEarlierCriteria(db, received, request);
+  const draft: Draft = { request: filled, material: cleanMaterial(filled.material), clock, now };
   const openItem = putIfAbsent({ table: "decisions", item: rowToCreate(openApprovalCodec, { ...openKey, version: 1, approval_id, project_id }), onConflict: "rebuild" });
   const previous = await previousAnswerOf(db, openKey, repository, clock.epochMs());
   // 前の答えの使い回しで、人に限る承認（要求・リリース・取り返しのつかない操作など）を代えない
-  const resend = previous !== null && previous.answered_by.kind !== "system" && organizerMayAnswer(about.gate, material);
-  let writes: TransactItem[];
-  if (resend) {
-    const answer = resentAnswer(previous, newIdempotencyKey(clock), owner_id, now);
-    writes = [
-      openItem,
-      ...approvalItems({ ...about, origin, ...(request.pr === null ? {} : { pr: request.pr }), ...(request.issuer === undefined ? {} : { issuer: request.issuer }), answer_id: answer.answer_id }, asked, now),
-      putIfAbsent({ table: "decisions", item: rowToCreate(answerCodec, { ...answer, project_id, parent_id: approval_id }), onConflict: "rebuild" }),
-      resent({ approvalId: approval_id, projectId: project_id as Id<"prj">, reasons: [REPEATED_QUESTION] }),
-    ];
-  } else {
-    // ワーカーとレフェリーの依頼は、バトラーかオーガナイザーがいれば捌く者を待たせ、人へは知らせない（人へ出たときに知らせる。#1385・#1445）
-    const triage = await triageOnCreate(db, machine_id as Id<"mch">, container.row, request.issuer, isAcceptanceTest(material), clock.epochMs());
-    // 前の答えを送り直した後にまた来た問いは、捌く者へ経緯を添える
-    const repeated = previous?.answered_by.kind === "system" ? { repeated: true as const } : {};
-    writes = [
-      openItem,
-      ...approvalItems({ ...about, origin, ...(request.pr === null ? {} : { pr: request.pr }), notice_pending: true, ...triage, ...repeated }, asked, now),
-    ];
+  const resend = previous !== null && previous.answered_by.kind !== "system" && organizerMayAnswer(gate, draft.material);
+  const writes = resend ? resentWrites(asked, draft, previous, resent) : await waitingWrites(db, container.row, asked, draft, previous);
+  const written = await writeAtomically(db, [openItem, ...writes], log);
+  if (written.ok) {
+    await syncCheck(approval_id);
+    // 出し直した依頼の前の依頼と、待つ実行の無い依頼を閉じる
+    await cancelUnwaited(db, project_id, log);
+    await noticeNow(deps, openKey, now, log);
+    return "recorded";
   }
-  const written = await writeAtomically(db, writes, log);
-  if (written.ok) await syncCheck(approval_id);
-  // 出し直した依頼の前の依頼と、待つ実行の無い依頼を閉じる
-  if (written.ok) await cancelUnwaited(db, project_id, log);
-  if (written.ok) await noticeNow(deps, openKey, now, log);
   // 並んだ同じ要求が先に書いていれば、印がある。どちらでもなければ、マシンに送り直させる
-  if (written.ok || (await recorded())) return "recorded";
+  if (await recorded()) return "recorded";
   throw new Error("セッションの承認の依頼を書けない");
 }
 
