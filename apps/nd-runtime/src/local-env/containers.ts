@@ -8,7 +8,7 @@ import { maskLines, SHORT_MS, textOf } from "../session-containers.ts";
 /** 検証環境の名前を持つラベル。検証環境の資源は、どれもこのラベルで選ぶ */
 export const LOCAL_ENV_LABEL = "dev.nd-factory.local-env";
 /** ボリュームの種類のラベル。data は残すデータ、cache は作り直せるもの、code はコードの写し */
-const KIND_LABEL = `${LOCAL_ENV_LABEL}.kind`;
+export const KIND_LABEL = `${LOCAL_ENV_LABEL}.kind`;
 /** 権限を戻してよいイメージ。初めに root で持ち主を替え、利用者を切り替えて動く DB の公式のイメージだけにする */
 const RESTORED_IMAGES: ReadonlySet<string> = new Set(["postgres", "mysql", "mariadb", "mongo", "redis", "valkey/valkey"]);
 /** 戻す権限。KILL は、`--init` が利用者を切り替えた後の DB へ止める合図を渡すために要る。無いと DB が片付けをせずに落ちる */
@@ -28,6 +28,12 @@ export const LOCAL_ENV_FAILURE_CODES = [
   "memory_limit",
   /** 同時に動かせる数を超える。details は動いている検証環境の名前 */
   "too_many",
+  /** イメージの合計が上限を超える */
+  "images_too_large",
+  /** 空きが、使う見込みの量に足りない */
+  "storage_short",
+  /** 写したコードが無く、写す元も渡されていない */
+  "code_missing",
   /** Docker から状態を読めないか、止める・消す操作に失敗した */
   "docker_failed",
 ] as const;
@@ -40,6 +46,15 @@ export class LocalEnvFailure extends Error {
     super(code);
     this.code = code;
     this.details = details.map(maskLines);
+  }
+}
+
+/** PC の空きが足りない。`shortageMb` は足りない量で、空きは足りたが段階がまだ「停止」なら 0 */
+export class StorageShort extends LocalEnvFailure {
+  readonly shortageMb: number;
+  constructor(shortageMb: number) {
+    super("storage_short", [shortageMb > 0 ? `あと ${(shortageMb / 1000).toFixed(1)} GB` : "空きは戻りました。しばらく待ってから、もう一度実行してください"]);
+    this.shortageMb = shortageMb;
   }
 }
 
@@ -102,6 +117,14 @@ export function serviceRunArgs(env: string, service: string, definition: LocalEn
 
 /** 出力の空でない行 */
 export const linesOf = ({ stdout }: CommandResult): string[] => stdout.split("\n").filter((line) => line !== "");
+
+/** 検証環境のラベルを持つ資源を並べて消し、消した数を返す。`kind` を渡せば、その種類のボリュームだけにする */
+export async function removeLabeled(docker: CommandRunner, env: string, list: readonly string[], remove: readonly string[], kind?: "cache" | "code"): Promise<number> {
+  const filters = [`label=${LOCAL_ENV_LABEL}=${env}`, ...(kind === undefined ? [] : [`label=${KIND_LABEL}=${kind}`])];
+  const found = new Set(linesOf(checked(await docker([...list, "--quiet", ...filters.flatMap((filter) => ["--filter", filter])], { timeoutMs: SHORT_MS }), "docker_failed")));
+  if (found.size > 0) checked(await docker([...remove, ...found], { timeoutMs: SHORT_MS }), "docker_failed");
+  return found.size;
+}
 
 /** 検証環境のコンテナの ID。止まっているものも含む */
 export const containerIds = async (docker: CommandRunner, env: string): Promise<string[]> =>

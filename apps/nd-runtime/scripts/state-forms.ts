@@ -4,6 +4,7 @@ import { savedAcceptanceLists } from "../src/acceptance-tests.ts";
 import { fileSchema as approvalAnswers } from "../src/approval-answers.ts";
 import { detachRecord } from "../src/detach-record.ts";
 import { choicesSchema } from "../src/dev-containers.ts";
+import { localEnvLedger } from "../src/local-env/ledger.ts";
 import { localEnvRecord } from "../src/local-env/records.ts";
 import { localEnvSession } from "../src/local-env/sessions.ts";
 import { ownService } from "../src/own-service.ts";
@@ -29,6 +30,7 @@ export const STATE_FORMS: Readonly<Record<string, z.ZodType>> = {
   "dev-containers.json": choicesSchema,
   "issue-titles.json": savedTitlesFile,
   "local-env-sessions.json": z.array(localEnvSession),
+  "local-env-storage.json": localEnvLedger,
   "local-envs.json": z.array(localEnvRecord),
   "own-service.json": ownService,
   "pause-log.json": pauseLog,

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { idOf } from "@nd-factory/contracts/ids";
+import { type LocalEnvDefinition, parseLocalEnvDefinition } from "@nd-factory/contracts/local-env-definition";
 import { localEnvName, localEnvStatus } from "@nd-factory/contracts/rows/local/local-envs";
 import { z } from "zod";
 import { readTextOrNull, writeSmall } from "../state.ts";
@@ -26,7 +27,22 @@ export const localEnvRecord = z.object({
   gate_started_at: z.string().nullable(),
   code_at: time.nullable(),
   memory_mb: localEnvStatus.shape.memory_mb,
+  /** 止まるか起動できなくなった時刻。動いているか起こしている間は null。片付けの期限を数える元にする */
+  stopped_at: time.nullable().default(null),
+  /** 最後に測った、データと作り直せるもの */
+  storage_mb: localEnvStatus.shape.storage_mb.default(null),
+  /** そのうちの、`caches` とコンテナの書き込みの層 */
+  caches_mb: time.default(0),
+  /** 最後に始めようとしたとき、空きが足りなかった量 */
+  shortage_mb: time.nullable().default(null),
 });
+/** 環境定義のサービス。検査に外れる環境定義なら空 */
+export function servicesOf(definition: unknown): LocalEnvDefinition["services"] {
+  const parsed = parseLocalEnvDefinition(definition);
+  return parsed.ok ? parsed.definition.services : {};
+}
+/** 止まっているか、起動できなかったか */
+export const isAtRest = ({ phase }: Pick<LocalEnvRecord, "phase">): boolean => phase === "stopped" || phase === "failed";
 export type LocalEnvStatus = z.infer<typeof localEnvStatus>;
 export type LocalEnvRecord = z.infer<typeof localEnvRecord>;
 

@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { StorageStage } from "@nd-factory/contracts/rows/local";
 import { localEnvStatus } from "@nd-factory/contracts/rows/local/local-envs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createLocalEnvs, type LocalEnvGiven } from "../src/local-env/envs.ts";
@@ -26,10 +27,12 @@ const given = (project_id = SHOP, over: Partial<LocalEnvGiven> = {}): LocalEnvGi
 
 let dir: string;
 let clock: number;
+/** PC の空きと段階 */
+let disk: { stage: StorageStage; freeBytes: number; totalBytes: number };
 let fake: ReturnType<typeof fakeEnvDocker>;
 const now = () => clock;
 /** 起こし直した nd ランタイムも、同じ状態ディレクトリで作る */
-const boot = async () => await createLocalEnvs({ dir, docker: fake.docker, pipe: async () => ({ from: ok(), to: ok() }), now, sleep: async () => undefined, freeHosts: async () => ["127.0.0.1"] });
+const boot = async () => await createLocalEnvs({ dir, docker: fake.docker, pipe: async () => ({ from: ok(), to: ok() }), now, sleep: async () => undefined, space: { stage: () => disk.stage, measure: async () => disk }, freeHosts: async () => ["127.0.0.1"] });
 const ACTIVE: readonly ProjectSession[] = [{ active: true }];
 const none = (): readonly ProjectSession[] => [];
 const ended = (endedAtMs: number): ProjectSession => ({ active: false, endedAtMs });
@@ -48,6 +51,7 @@ beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "nd-local-envs-"));
   clock = Date.parse("2026-12-27T03:10:00Z");
   fake = fakeEnvDocker(now);
+  disk = { stage: "normal", freeBytes: 500e9, totalBytes: 1000e9 };
 });
 afterEach(async () => await rm(dir, { recursive: true, force: true }));
 
@@ -64,6 +68,7 @@ describe("起こす・止める・消す・状態を読む", () => {
       storage_mb: null,
       urls: { local: "http://shop.localhost:18081", tailnet: null },
       code_at: "2026-12-27T03:10:00.000Z",
+      last_used_at: "2026-12-27T03:10:00.000Z",
     });
   });
 

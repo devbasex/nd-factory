@@ -99,6 +99,8 @@ export type StorageCleanerDeps = {
   logger: Pick<LogWriter, "info" | "warn">;
   /** 待ち（テストは差し替える） */
   wait?: (ms: number) => Promise<void>;
+  /** ローカル検証環境の、作り直せるものの片付け。`isTight` は段階が注意以上か。消せないものがあれば偽を返す（local-env/cleanup.ts） */
+  cleanLocalEnvs?: (isTight: boolean) => Promise<boolean>;
   /** 1 回の片付けの結果（片付けたセッション・消したテスト用コンテナ・片付けられなかった数）。推移の記録の出来事に残す（disk-space.md の「切断の間とつながり直した後」） */
   onCleaned?: (summary: { readonly sessions: number; readonly test_containers: number; readonly failed: number }) => void;
 };
@@ -353,6 +355,11 @@ export function createStorageCleaner(deps: StorageCleanerDeps): StorageCleaner {
         for (const session of await deps.sessions()) await cleanSession(session, round);
       } catch {
         noteFailed(tools, round, { target: "sessions" });
+      }
+      try {
+        if ((await deps.cleanLocalEnvs?.(round.tight)) === false) noteFailed(tools, round, { target: "local_envs" });
+      } catch {
+        noteFailed(tools, round, { target: "local_envs" });
       } finally {
         running = false;
       }

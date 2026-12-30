@@ -268,6 +268,16 @@ describe("nd ランタイムとの受け渡し", () => {
     expect(await at.list()).toMatchObject([{ state: "stopped", reason: "idle" }]);
   });
 
+  it("最後に使った時刻と、始められなかったときの不足の量を一覧に出し、届かなくなったら消す", async () => {
+    const at = receiving();
+    await at.report({ ...STOPPED_ENV, state: "failed", reason: null, last_used_at: "2026-12-10T04:00:00.000Z", storage_shortage_mb: 3200 });
+    expect(await at.list()).toMatchObject([{ state: "failed", last_used_at: "2026-12-10T04:00:00.000Z", storage_shortage_mb: 3200 }]);
+    await at.report({ ...ENV, last_used_at: "2026-12-10T05:00:00.000Z" });
+    const [item] = await at.list();
+    expect(item).toMatchObject({ state: "running", last_used_at: "2026-12-10T05:00:00.000Z" });
+    expect(item).not.toHaveProperty("storage_shortage_mb");
+  });
+
   it("動いていない検証環境の合言葉は残さない", async () => {
     const at = receiving();
     await at.report(ENV);

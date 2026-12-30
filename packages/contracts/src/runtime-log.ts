@@ -177,6 +177,8 @@ export const RUNTIME_LOG_LINES = {
   local_env_asked: { kind: "session", scope: "session", shown: ["session_id", "op", "result"] },
   // どのセッションの検証環境か分からない
   local_env_stopped: { kind: "session", scope: "none", hidden: ["reason"] },
+  // 上限と期限による片付け。removed は消したイメージ・ボリューム・ビルドキャッシュの記録の数、failed は消せなかった種類の数
+  local_env_cleaned: { kind: "storage", scope: "none", hidden: ["removed", "failed"] },
   local_env_failed: { kind: "session", scope: "none", hidden: ["step", "reason"] },
   feature_usage_read: { kind: "session", scope: "session", shown: ["session_id", "result"] },
   // nd-diagnose でログか状態を読んだ。command は logs か status。読んだ中身は書かない

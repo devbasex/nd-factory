@@ -31,7 +31,7 @@ const FORECAST_WINDOW_MS = 2 * HOUR_MS;
 /** 停止の下限までこれより短い見込みなら注意 */
 const FORECAST_ATTENTION_MS = 24 * HOUR_MS;
 /** 段階が良くなる向きに移るのは、下限よりこれだけ多い空きが HOLD の間続いたときだけ */
-const RECOVER_MARGIN_BYTES = 5 * GB;
+export const RECOVER_MARGIN_BYTES = 5 * GB;
 const RECOVER_HOLD_MS = 15 * MINUTE_MS;
 /** 推移の記録を残す日数 */
 const HISTORY_KEEP_MS = 30 * 24 * HOUR_MS;

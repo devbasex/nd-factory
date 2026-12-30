@@ -697,6 +697,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       storage_mb: { data: 1229, rebuildable: 4505 },
       urls: { local: "http://shop.localhost:18081", tailnet: null },
       code_at: AT,
+      last_used_at: AT,
       gate_key: "EXAMPLE-".repeat(5),
       request: null,
       reported_at: AT,

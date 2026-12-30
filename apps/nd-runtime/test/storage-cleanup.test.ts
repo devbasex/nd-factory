@@ -127,6 +127,17 @@ function cleanerOf(fake: ReturnType<typeof fakeDocker>, clock: { now: number }, 
 }
 
 describe("平常の片付け", () => {
+  it("ローカル検証環境の片付けを、平常は期限どおりに、注意以上なら早めて呼び、消せなければ片付けられなかった数に入れる", async () => {
+    const clock = { now: 0 };
+    const asked: boolean[] = [];
+    const failed: number[] = [];
+    const { cleaner } = cleanerOf(fakeDocker(), clock, { cleanLocalEnvs: async (isTight) => (asked.push(isTight), !isTight), onCleaned: (summary) => void failed.push(summary.failed) });
+    await cleaner.tick("normal");
+    await cleaner.tick("attention");
+    expect(asked).toEqual([false, true]);
+    expect(failed.at(-1)).toBe(1);
+  });
+
   it("動いているセッションのサイドカーのビルドキャッシュを 1 時間ごとに上限の 10 GB まで減らす", async () => {
     const fake = fakeDocker();
     const inner: Inner = { cache: 15 * GB, containers: [] };

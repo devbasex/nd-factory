@@ -1,5 +1,5 @@
 {
-  "digest": "a86369d34832dd45",
+  "digest": "985032a4f94b3a9e",
   "forms": {
     "db-audit/audit": {"written":"050a43efb5f686e0","readable":["050a43efb5f686e0"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -29,7 +29,7 @@
     "db-local/detach_changes": {"written":"806627d5607373df","readable":["806627d5607373df"]},
     "db-local/dev_containers": {"written":"2ddcd25a4825c8e9","readable":["2ddcd25a4825c8e9"]},
     "db-local/github_request": {"written":"587d906ca1d83163","readable":["587d906ca1d83163"]},
-    "db-local/local_env": {"written":"f393cc32e4e148c0","readable":["f393cc32e4e148c0"]},
+    "db-local/local_env": {"written":"abe006f53a7e9c12","readable":["abe006f53a7e9c12"]},
     "db-local/local_input": {"written":"dab773404edfcbfa","readable":["8c12b7b77b011646","dab773404edfcbfa"]},
     "db-local/local_session": {"written":"65559d892b361188","readable":["65559d892b361188","457d77c65c8bde4e"]},
     "db-local/machine": {"written":"8f5b4e21d51c4eec","readable":["8f5b4e21d51c4eec","37d01ac12b0ee19c"]},
@@ -137,7 +137,8 @@
     "nd-runtime/dev-containers.json": {"written":"71059901cf187958","readable":["71059901cf187958"]},
     "nd-runtime/issue-titles.json": {"written":"48f09ce58f64094a","readable":["48f09ce58f64094a"]},
     "nd-runtime/local-env-sessions.json": {"written":"acede7dd97c02b3a","readable":["acede7dd97c02b3a"]},
-    "nd-runtime/local-envs.json": {"written":"5a62149bc5b76807","readable":["5a62149bc5b76807"]},
+    "nd-runtime/local-env-storage.json": {"written":"a1190528b1e6b26c","readable":["a1190528b1e6b26c"]},
+    "nd-runtime/local-envs.json": {"written":"298512d8c619cdaa","readable":["298512d8c619cdaa"]},
     "nd-runtime/own-service.json": {"written":"c611a378eb9311f0","readable":["c611a378eb9311f0"]},
     "nd-runtime/pause-log.json": {"written":"2a9ead52ee6b9637","readable":["2a9ead52ee6b9637"]},
     "nd-runtime/paused-sessions.json": {"written":"67e0d94a2e9803e4","readable":["67e0d94a2e9803e4"]},

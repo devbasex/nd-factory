@@ -288,6 +288,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
       const state = await messageOnce(collector, { container_id: sessionId, session_id: organizer.session.session_id }, { input_id: inputId, text });
       return state !== null && (state.message === inputId || state.handed === inputId);
     },
+    cleanLocalEnvs: async (isTight) => await localEnvs.clean(isTight),
     onInterrupted: (sessionIds) => stops.interruptions.add(sessionIds),
   });
   const stops = createStops(base, {
@@ -300,7 +301,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
       waker.wake();
     },
   });
-  const localEnvs = await createLocalEnvKeeper(base, { docker: sessionDocker, containersAllowed, featureFlags, sessions });
+  const localEnvs = await createLocalEnvKeeper(base, { docker: sessionDocker, containersAllowed, featureFlags, sessions, space: storage });
   const queues = createQueues(base, { docker: collector.docker, sessions, notices, storage, readSoon: polls.ndfSoon });
   const approvals = createApprovals(base, { link, sessions, askersOf: notices.askersOf, readSoon: polls.ndfSoon, onTouched: queues.touched });
   const inputs = createInputs(base, { link, collector, readings, dev, notices, jobs: sessions.jobs, onTouched: queues.touched });
