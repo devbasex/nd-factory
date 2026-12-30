@@ -37,7 +37,8 @@ export const isUnanswered = (failed: SendFailure): boolean => failed !== UNREADA
 export type Step = { exit: number } | { exit?: undefined };
 type Answer<T> = { data: T; failed: null } | { data: null; failed: SendFailure };
 
-export type Link = {
+/** 要求の列の今の値 */
+type LinkState = {
   lastRequestAtMs: number | null;
   lastRequestKind: RequestKind | null;
   lastHeartbeatAtMs: number | null;
@@ -57,6 +58,9 @@ export type Link = {
   /** 要求の最後の失敗（状態の写しに載せる）。要求が通ったら消す */
   lastFailure: RuntimeSnapshot["last_failure"];
   stopReason: string;
+};
+
+export type Link = LinkState & {
   /** これから送る種類と時刻と、特定のセッションの分を運ぶ要求なら、運ぶセッション（コンテナ）の ID を覚える。ID は失敗の行に残す */
   mark(kind: RequestKind, sessions?: readonly string[]): void;
   /** 1 回送り、応答を読む。形の違う応答は `UNREADABLE` にする。運ぶセッションが `mark` の後に決まるときは `sessions` で渡す */
@@ -73,13 +77,8 @@ export type Link = {
   clockJumped(moved: number): void;
 };
 
-/** `sendTimes` は、前の起動までに送った時刻（読めなければ null）。`onOk` は 2xx の後に、読み直した状態を渡して呼ぶ */
-export function createLink(base: RunBase, sendTimes: readonly number[] | null, onOk: (state: RuntimeState | null) => void): Link {
-  const { dir, io, ctx, now, log } = base;
-  /** つながらないときの、すべての要求の間隔 */
-  let retryDelayMs = REQUEST_SPACING_MS;
-  /** 時計のずれで続けて断られた回数 */
-  let clockSkews = 0;
+/** 続いている失敗を数え、送れなかった行と、また通った行を残す */
+function createStreaks(link: LinkState, log: RunBase["log"]) {
   /** 直前に送った要求が運ぶセッション。結果を扱い終えたら null（送らずに終えた回を、通ったと数えない） */
   let carried: readonly string[] | null = null;
   /** 続いている失敗。要求の種類と、運んだセッションごとに数える（ほかのセッションの失敗を、回数に混ぜない） */
@@ -93,31 +92,48 @@ export function createLink(base: RunBase, sendTimes: readonly number[] | null, o
     const targets = sessions.length === 0 ? [{ kind }] : sessions.map((session_id) => ({ kind, session_id }));
     return targets.map((fields) => ({ key: JSON.stringify(fields), fields }));
   };
-  const noteFailed = (result: Extract<SendFailure, { kind: "retry" | "rejected" }>, at: number): void => {
-    const { response } = result;
-    const reason = result.kind === "retry" ? result.reason : String(result.status);
-    link.lastFailure = { at: new Date(at).toISOString(), reason, ...(result.kind === "retry" && result.network !== undefined ? { network: result.network } : {}) };
-    for (const { key, fields } of takeTargets()) {
-      const { sinceMs, failures } = streaks.get(key) ?? { sinceMs: at, failures: 0 };
-      streaks.set(key, { sinceMs, failures: failures + 1 });
-      log("send_failed", {
-        ...fields,
-        reason,
-        ...(response === undefined ? {} : { status: response.status, api_reason: response.reason, signed: response.signed }),
-        since: new Date(sinceMs).toISOString(),
-        failures: failures + 1,
-      });
-    }
+  return {
+    carry: (sessions: readonly string[]): void => {
+      carried = sessions;
+    },
+    noteFailed: (result: Extract<SendFailure, { kind: "retry" | "rejected" }>, at: number): void => {
+      const { response } = result;
+      const reason = result.kind === "retry" ? result.reason : String(result.status);
+      link.lastFailure = { at: new Date(at).toISOString(), reason, ...(result.kind === "retry" && result.network !== undefined ? { network: result.network } : {}) };
+      for (const { key, fields } of takeTargets()) {
+        const { sinceMs, failures } = streaks.get(key) ?? { sinceMs: at, failures: 0 };
+        streaks.set(key, { sinceMs, failures: failures + 1 });
+        log("send_failed", {
+          ...fields,
+          reason,
+          ...(response === undefined ? {} : { status: response.status, api_reason: response.reason, signed: response.signed }),
+          since: new Date(sinceMs).toISOString(),
+          failures: failures + 1,
+        });
+      }
+    },
+    noteRecovered: (at: number): void => {
+      if (carried === null) return;
+      for (const { key, fields } of takeTargets()) {
+        const streak = streaks.get(key);
+        if (streak === undefined) continue;
+        streaks.delete(key);
+        log("send_recovered", { ...fields, since: new Date(streak.sinceMs).toISOString(), lasted_ms: at - streak.sinceMs, failures: streak.failures });
+      }
+    },
+    /** 壁時計が `moved` ミリ秒動いた分だけ、始まりをずらす */
+    shift: (moved: number): void => {
+      for (const streak of streaks.values()) streak.sinceMs += moved;
+    },
   };
-  const noteRecovered = (at: number): void => {
-    if (carried === null) return;
-    for (const { key, fields } of takeTargets()) {
-      const streak = streaks.get(key);
-      if (streak === undefined) continue;
-      streaks.delete(key);
-      log("send_recovered", { ...fields, since: new Date(streak.sinceMs).toISOString(), lasted_ms: at - streak.sinceMs, failures: streak.failures });
-    }
-  };
+}
+
+/** 送れなかった結果から、次に送るまでの待ちと、止めるかを決める */
+function createFailureHandler({ io, now, log }: RunBase, link: LinkState, noteFailed: ReturnType<typeof createStreaks>["noteFailed"]) {
+  /** つながらないときの、すべての要求の間隔 */
+  let retryDelayMs = REQUEST_SPACING_MS;
+  /** 時計のずれで続けて断られた回数 */
+  let clockSkews = 0;
 
   const handleFailure = (result: SendFailure): Step => {
     const at = now();
@@ -164,34 +180,18 @@ export function createLink(base: RunBase, sendTimes: readonly number[] | null, o
       }
     }
   };
-
-  const afterOk = async (): Promise<void> => {
-    const state = await readState(dir);
-    if (state?.request_interval_seconds !== undefined) link.intervalMs = state.request_interval_seconds * 1000;
-    onOk(state);
+  /** 要求が通ったので、延ばした間隔と回数を元に戻す */
+  const reset = (): void => {
     retryDelayMs = REQUEST_SPACING_MS;
-    link.backoffs.delete(link.lastRequestKind);
-    link.lastOkAtMs = now();
-    noteRecovered(link.lastOkAtMs);
-    link.signingFailed = null;
-    link.lastFailure = null;
     clockSkews = 0;
   };
+  return { handleFailure, reset };
+}
 
-  const request: Link["request"] = async (route, body, shape, sessions) => {
-    if (sessions !== undefined) carried = sessions;
-    const result = await sendSigned(route, body, ctx);
-    if (result.kind !== "ok") return { data: null, failed: result };
-    const parsed = shape.safeParse(result.body);
-    return parsed.success ? { data: parsed.data, failed: null } : { data: null, failed: UNREADABLE };
-  };
-  const mark: Link["mark"] = (kind, sessions = []) => {
-    link.lastRequestAtMs = now();
-    link.lastRequestKind = kind;
-    carried = sessions;
-  };
-
-  const link: Link = {
+/** `sendTimes` は、前の起動までに送った時刻（読めなければ null）。`onOk` は 2xx の後に、読み直した状態を渡して呼ぶ */
+export function createLink(base: RunBase, sendTimes: readonly number[] | null, onOk: (state: RuntimeState | null) => void): Link {
+  const { dir, ctx, now, log } = base;
+  const state: LinkState = {
     lastRequestAtMs: sendTimes?.at(-1) ?? null,
     lastRequestKind: null,
     lastHeartbeatAtMs: null,
@@ -206,6 +206,36 @@ export function createLink(base: RunBase, sendTimes: readonly number[] | null, o
     signingFailed: null,
     lastFailure: null,
     stopReason: "signal",
+  };
+  const streaks = createStreaks(state, log);
+  const { handleFailure, reset } = createFailureHandler(base, state, streaks.noteFailed);
+
+  const afterOk = async (): Promise<void> => {
+    const saved = await readState(dir);
+    if (saved?.request_interval_seconds !== undefined) state.intervalMs = saved.request_interval_seconds * 1000;
+    onOk(saved);
+    reset();
+    state.backoffs.delete(state.lastRequestKind);
+    state.lastOkAtMs = now();
+    streaks.noteRecovered(state.lastOkAtMs);
+    state.signingFailed = null;
+    state.lastFailure = null;
+  };
+  const request: Link["request"] = async (route, body, shape, sessions) => {
+    if (sessions !== undefined) streaks.carry(sessions);
+    const result = await sendSigned(route, body, ctx);
+    if (result.kind !== "ok") return { data: null, failed: result };
+    const parsed = shape.safeParse(result.body);
+    return parsed.success ? { data: parsed.data, failed: null } : { data: null, failed: UNREADABLE };
+  };
+  const mark: Link["mark"] = (kind, sessions = []) => {
+    state.lastRequestAtMs = now();
+    state.lastRequestKind = kind;
+    streaks.carry(sessions);
+  };
+
+  // 呼び手が書き換える値を上の関数も読むので、写しを作らず state そのものに足して返す
+  return Object.assign(state, {
     mark,
     request,
     exchange: async (kind, route, body, shape, sessions) => {
@@ -220,15 +250,14 @@ export function createLink(base: RunBase, sendTimes: readonly number[] | null, o
     handleFailure,
     afterOk,
     clockJumped: (moved) => {
-      link.lastHeartbeatAtMs = null;
-      link.backoffs.clear();
+      state.lastHeartbeatAtMs = null;
+      state.backoffs.clear();
       if (moved > 0) return;
-      link.lastRequestAtMs = null;
-      link.lastRoundAtMs = null;
-      link.blockedUntilMs += moved;
-      link.chunksBlockedUntilMs += moved;
-      for (const streak of streaks.values()) streak.sinceMs += moved;
+      state.lastRequestAtMs = null;
+      state.lastRoundAtMs = null;
+      state.blockedUntilMs += moved;
+      state.chunksBlockedUntilMs += moved;
+      streaks.shift(moved);
     },
-  };
-  return link;
+  } satisfies Omit<Link, keyof LinkState>);
 }
