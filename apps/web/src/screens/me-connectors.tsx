@@ -5,6 +5,7 @@ import type { ListRow, OneItem, RouteClient, ScreenIo } from "../app/operations.
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
+import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
 import { ProjectChoice, projectChange, type UseSpot } from "./me-plugin-more.tsx";
@@ -34,7 +35,12 @@ const REFUSED: Readonly<Partial<Record<string, MessageKey>>> = {
 const rejectedKey = (_status: number, reason: string): MessageKey => REFUSED[reason] ?? reasonKey(reason);
 
 /** 取り消しが相手へ届かなかったときに出す、相手のページで取り消す手順。種類ごとに 1 つ持つ @internal */
-export const REVOKE_STEPS: Readonly<Partial<Record<string, MessageKey>>> = { notion: "screens.connectors.revokeSteps.notion" };
+export const REVOKE_STEPS: Readonly<Partial<Record<string, MessageKey>>> = { notion: "screens.connectors.revokeSteps.notion", figma: "screens.connectors.revokeSteps.figma" };
+
+/** 本人のチーム。読めていなければ null */
+export type ConnectorTeams = readonly { readonly team_id: string; readonly name: string }[] | null;
+
+const typeOf = (connector: string) => CONNECTORS.find(({ id }) => id === connector);
 
 export type Connectors = {
   /** 使える種類 */
@@ -42,6 +48,8 @@ export type Connectors = {
   /** 選んでいるアカウントグループの行と「どのグループでも使う」行。読めていなければ null */
   rows: readonly Connection[] | null;
   group: GroupScope | undefined;
+  /** チームのアプリでつなぐ種類の、アプリを登録したチームの候補 */
+  teams: ConnectorTeams;
   read: ScreenReadView<unknown>;
   save: InstantSave<Connection>;
   action: SettingsAction;
@@ -55,13 +63,15 @@ export type Connectors = {
   chooseAccess: (row: Connection, access: Connection["access"]) => void;
   /** 使うプロジェクトを 1 か所変える */
   use: (row: Connection, spot: UseSpot) => void;
-  /** つなぐか、row のものをつなぎ直す。相手の許可のページへ移る */
-  connect: (connector: string, row?: Connection) => void;
+  /** つなぐ。teamId は、チームのアプリでつなぐ種類の、アプリを登録したチーム。相手の許可のページへ移る */
+  connect: (connector: string, teamId?: string) => void;
+  /** row のものをつなぎ直す。相手の許可のページへ移る */
+  reconnect: (row: Connection) => void;
   disconnect: (row: Connection) => void;
   clear: () => void;
 };
 
-export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: readonly Connector[], group: GroupScope | undefined, ready: boolean): Connectors {
+export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: readonly Connector[], group: GroupScope | undefined, teams: ConnectorTeams, ready: boolean): Connectors {
   const { t, locale } = useI18n();
   const read = useScreenRead(CONNECTIONS, client, io);
   const { reload } = read;
@@ -93,18 +103,18 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: r
     setAt(where);
     go();
   };
-  const nameOf = (connector: string) => CONNECTORS.find(({ id }) => id === connector)?.name[locale] ?? connector;
+  const nameOf = (connector: string) => typeOf(connector)?.name[locale] ?? connector;
 
-  const connect = (connector: string, row?: Connection) => {
-    const target = row !== undefined ? { connection_id: row.connection_id } : group === undefined ? {} : { account_group: group.selected };
-    press(row?.connection_id ?? connector, () =>
+  const leave = (where: string, connector: string, target: { connection_id: string } | { account_group?: string; team_id?: string }) =>
+    press(where, () =>
       run("connections.create", { connector, ...target }, { ids: {} }, { key: "screens.connectors.leaving", params: { name: nameOf(connector) } }, (item) => {
         const { state, authorize_url } = item as OneItem<"connections.create">;
         saveConnectorFlow(window.sessionStorage, { connector, state, ...(group === undefined ? {} : { group: group.selected }) });
         window.location.assign(authorize_url);
       }),
     );
-  };
+  const connect = (connector: string, teamId?: string) => leave(connector, connector, { ...(group === undefined ? {} : { account_group: group.selected }), ...(teamId === undefined ? {} : { team_id: teamId }) });
+  const reconnect = ({ connection_id, connector }: Connection) => leave(connection_id, connector, { connection_id });
   const disconnect = ({ connection_id, connector }: Connection) => {
     const name = nameOf(connector);
     press(connection_id, () =>
@@ -146,6 +156,7 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: r
     types,
     rows,
     group,
+    teams,
     read,
     save,
     action,
@@ -182,6 +193,7 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: r
       change(projectChange(row, spot, { target: connection_id, name: nameOf(connector), send: (values, version) => ({ op: "connections.update", values, ids: { connection_id }, check: { version } }) }));
     },
     connect,
+    reconnect,
     disconnect,
     clear: () => {
       save.clear();
@@ -245,7 +257,7 @@ export function ConnectorItem({ row, connectors, projects, online }: { row: Conn
   const needsLogin = state === "reauth_required";
   const isBusy = action.busy || ["enabled", "access", "projects"].some((part) => save.saving(id, part));
   const reconnect = (primary: boolean) => (
-    <Button {...(primary ? { variant: "primary" as const } : {})} aria-label={t("screens.connectors.reconnectOf", { name })} needsConnection={!online} busy={isBusy} onClick={() => connectors.connect(connector, row)}>
+    <Button {...(primary ? { variant: "primary" as const } : {})} aria-label={t("screens.connectors.reconnectOf", { name })} needsConnection={!online} busy={isBusy} onClick={() => connectors.reconnect(row)}>
       {t("screens.connectors.reconnect")}
     </Button>
   );
@@ -277,18 +289,21 @@ export function ConnectorItem({ row, connectors, projects, online }: { row: Conn
       {at === id ? <ConnectorNotes {...{ connectors, online }} /> : null}
       {open ? (
         <div id={more} className="nd-plugin-more" data-part="more">
-          <div data-save-part="access">
-            <fieldset className="nd-field nd-plugin-projects" data-part="access">
-              <legend>{t("screens.connectors.scope.title")}</legend>
-              {(["read", "write"] as const).map((access) => (
-                <label key={access}>
-                  <input type="radio" name={`${more}-access`} checked={row.access === access} disabled={!online || action.busy} onChange={() => connectors.chooseAccess(row, access)} />
-                  {t(`screens.connectors.scope.${access}`)}
-                </label>
-              ))}
-            </fieldset>
-            <SaveResult save={save} target={id} part="access" online={online} />
-          </div>
+          {/* 書く道具の無い種類では、書く範囲を選ばせない */}
+          {typeOf(connector)?.tools.some(({ access }) => access === "write") !== true ? null : (
+            <div data-save-part="access">
+              <fieldset className="nd-field nd-plugin-projects" data-part="access">
+                <legend>{t("screens.connectors.scope.title")}</legend>
+                {(["read", "write"] as const).map((access) => (
+                  <label key={access}>
+                    <input type="radio" name={`${more}-access`} checked={row.access === access} disabled={!online || action.busy} onChange={() => connectors.chooseAccess(row, access)} />
+                    {t(`screens.connectors.scope.${access}`)}
+                  </label>
+                ))}
+              </fieldset>
+              <SaveResult save={save} target={id} part="access" online={online} />
+            </div>
+          )}
           <ProjectChoice row={row} target={id} isConnector {...{ projects, online, save }} busy={action.busy} onChange={(spot) => connectors.use(row, spot)} />
           <div className="nd-plugin-kinds">
             {needsLogin ? null : reconnect(false)}
@@ -302,11 +317,20 @@ export function ConnectorItem({ row, connectors, projects, online }: { row: Conn
   );
 }
 
+/** チームのオーナーのアプリの登録が要る種類か */
+export const needsTeamApp = (type: Connector): boolean => type.type === "oauth" && type.app === "team";
+
 /** 追加のページの、種類の 1 行 */
-export function ConnectorOffer({ type: { id, use }, connectors, online }: { type: Connector; connectors: Connectors; online: boolean }) {
+export function ConnectorOffer({ type, connectors, online }: { type: Connector; connectors: Connectors; online: boolean }) {
   const { t, locale } = useI18n();
+  const { id, use } = type;
   const name = connectors.nameOf(id);
   const isConnected = connectors.isConnected(id);
+  const teams = needsTeamApp(type) ? connectors.teams : undefined;
+  const [chosen, setChosen] = useState<string | null>(null);
+  const teamId = teams?.find(({ team_id }) => team_id === chosen)?.team_id ?? teams?.[0]?.team_id;
+  // つないだものを読めるまでは、つないであるかが分からないので、つなぐ操作を出さない
+  const canOffer = connectors.rows !== null && !isConnected;
   return (
     <li data-offer={id}>
       <div className="nd-plugin-offer">
@@ -316,10 +340,11 @@ export function ConnectorOffer({ type: { id, use }, connectors, online }: { type
           <p className="nd-note" data-part="from">
             {t("screens.plugins.add.byService")}
           </p>
+          {canOffer && teams?.length === 0 ? <p className="nd-note">{t("screens.connectors.noTeam")}</p> : null}
+          {canOffer && teams != null && teams.length > 1 ? <SelectField label={t("screens.connectors.connectTeam")} value={teamId ?? ""} options={teams.map(({ team_id, name: label }) => ({ value: team_id, label }))} onChange={setChosen} /> : null}
         </div>
-        {/* つないだものを読めるまでは、つないであるかが分からないので出さない */}
-        {connectors.rows === null || isConnected ? null : (
-          <Button variant="primary" aria-label={t("screens.connectors.connectOf", { name })} needsConnection={!online} busy={connectors.action.busy} onClick={() => connectors.connect(id)}>
+        {!canOffer || (needsTeamApp(type) && teamId === undefined) ? null : (
+          <Button variant="primary" aria-label={t("screens.connectors.connectOf", { name })} needsConnection={!online} busy={connectors.action.busy} onClick={() => connectors.connect(id, teamId)}>
             {t("screens.connectors.connect")}
           </Button>
         )}

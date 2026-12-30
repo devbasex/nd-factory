@@ -47,6 +47,7 @@
 | `mission_scenarios` | `recorded`: 「設定を進める」の一覧から選んで送った（`local_inputs.create`）。会話に自分で書いて起動した分は数えない |
 | `notice.web_push`・`notice.slack` | `recorded`: その種類の通知から開いて、通知を初めて読んだ（`notices.mark_read`）。届いただけでは数えない。既読にする通知を持たない、まとめての通知とストレージの通知から開いた分も数えない |
 | `connectors.notion` | `recorded`: Notion の道具を呼び、相手が答えた |
+| `connectors.figma` | `recorded`: Figma の道具を呼び、相手が答えた |
 | `acceptance_tests` | `acceptance_tests.start`（「テスト開始」と「このテストは要らない」）。一覧の受け取りと読み取りは、ひとりでに呼ばれるので数えない |
 | `message_history` | `unmeasured`: 履歴は端末から読むだけで、開いても API に何も送らない |
 | `terminal_panel` | `session_terminals.open` |
@@ -60,6 +61,7 @@
 | `pc_diagnosis_guide` | `unmeasured`: 案内は端末で出すだけで、渡すのはほかの会話の文と同じ `local_inputs.create` である。専用の操作が無い |
 | `self_diagnosis` | `unmeasured`: `nd-diagnose` は PC の中だけで答え、API に何も送らない |
 | `stopped_session_reading` | `unmeasured`: 同じく、`nd-diagnose session` は PC の中だけで答える |
+| `change_marks` | `unmeasured`: 一覧の読み直し方が変わるだけで、人の操作が無い |
 | `account_groups` | `account_groups.create` |
 | `mfa` | `mfa_methods.create` |
 
@@ -67,7 +69,7 @@
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる
 - `feature` に残すのは、トグルの名前だけである。もともと書く行に列を 1 つ足すだけなので、書き込みの回数は増えない
 - `feature` を残すのは、1 回の使用につき 1 行だけである。成功した要素の行に残し、その要求の要約の行には残さないので、二重に数えない
-- `connectors.notion` は、コネクタの中継が渡す記録（`ConnectorCallRecord` の `feature`）から数える。操作の記録には中継の起点（`apps/api/src/entries/connector-fn.ts`）が書く。トグルが既定で Off の間、中継はどの呼び出しも断って記録を書かないので、On にするまで `recent` になる
+- `connectors.notion` と `connectors.figma` は、コネクタの中継が渡す記録（`ConnectorCallRecord` の `feature`）から数える。操作の記録には中継の起点（`apps/api/src/entries/connector-fn.ts`）が書く。トグル `connectors` が既定で Off の間、中継はどの呼び出しも断って記録を書かないので、On にするまで `recent` になる
 
 ## 使われ方の少ない機能
 

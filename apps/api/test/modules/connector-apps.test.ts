@@ -1,7 +1,6 @@
 import { CONNECTORS, type OauthConnector } from "@nd-factory/contracts/connectors";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectorAppCodec, connectorAppKey, type ConnectorAppRow, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorValueKey } from "@nd-factory/contracts/rows/connectors";
-import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { Principal } from "@nd-factory/core/auth";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { API_FN_CONNECTOR_GRANTS, MACHINE_API_GRANTS } from "../../../../packages/contracts/test/fixtures/machine-tables.ts";
@@ -11,12 +10,12 @@ import { clientOf } from "../../src/modules/connectors/clients.ts";
 import { createConnectorStore } from "../../src/modules/connectors/store.ts";
 import { type ConnectorCaller, readUsableConnector } from "../../src/modules/local/connector-proofs.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
-import { AT, base, CAP, CNN, fakeKms } from "./connector-harness.ts";
+import { AT, base, CAP, CNN, fakeKms, flagRows } from "./connector-harness.ts";
 import { delegation, human, MEMBER, mission, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, world } from "./world.ts";
 
 // チームのアプリの登録の操作（docs/nd-factory/connector-connections.md の「チームのアプリの操作」）。偽にするのは表の中身と KMS だけである
 
-// チームの登録が要る種類は、まだ宣言に無い。Notion の宣言を、チームのアプリでつなぐ形に変えて確かめる
+// Notion の宣言を、チームのアプリでつなぐ形に変えて確かめる。要らない種類の断りと、同じ種類で比べるため
 const notion = CONNECTORS.find(({ id }) => id === "notion") as { app: OauthConnector["app"] };
 const declared = notion.app;
 beforeEach(() => void (notion.app = "team"));
@@ -31,7 +30,7 @@ function setup({ on = ["connectors", "connectors.notion"] }: { on?: readonly str
   const cipher = createConnectorCipher("acme-key", fakeKms());
   const lines: string[] = [];
   const w = world({ sealAppSecret: cipher.sealAppSecret, logSink: (line) => lines.push(line) });
-  for (const name of on) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: true, updated_at: AT }));
+  for (const row of flagRows(on)) w.table.seed("saas", row);
   // 表 connectors は、スタックが api-fn に許す操作の外を拒む
   const others = Object.fromEntries(["users", "teams", "projects", "saas", "audit", "idempotency", "secrets", "local"].map((name) => [name, [...MACHINE_API_GRANTS.local!]]));
   Object.assign(w.deps, { db: grantedDb(w.db, { ...others, connectors: API_FN_CONNECTOR_GRANTS }) });

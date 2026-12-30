@@ -5,7 +5,7 @@ import type { Clock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import type { ConnectorTokens } from "./cipher.ts";
 import { clientOf, type PeerClient } from "./clients.ts";
-import { endpointOf, postForm } from "./endpoints.ts";
+import { endpointOf, hasEndpoint, postForm } from "./endpoints.ts";
 import type { ConnectorRelayDeps } from "./ports.ts";
 
 // 相手の token を読み、要れば更新する（docs/nd-factory/connectors.md の「保管と更新」）。更新するのは、行に「更新中」の印を条件つきで
@@ -44,7 +44,7 @@ type RefreshOutcome =
 
 async function requestRefresh(deps: TokenDeps, connector: OauthConnector, client: PeerClient, refreshToken: string): Promise<RefreshOutcome> {
   // 使い終えた更新用の token を送り直すと、相手が接続ごと取り消しうるので、冪等でない要求として送る
-  const { status, body } = await postForm(deps, endpointOf(connector, "token"), { grant_type: "refresh_token", refresh_token: refreshToken, ...client }, false);
+  const { status, body } = await postForm(deps, connector, endpointOf(connector, hasEndpoint(connector, "refresh") ? "refresh" : "token"), client, { grant_type: "refresh_token", refresh_token: refreshToken }, false);
   if (status === 429) return { kind: "untouched" };
   if (status === 400 || status === 401 || status === 403) return { kind: "rejected" };
   const response = tokenResponse.safeParse(body);

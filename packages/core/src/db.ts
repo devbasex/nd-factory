@@ -1,7 +1,8 @@
-import { ConditionalCheckFailedException, DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { ConditionalCheckFailedException, DynamoDBClient, TransactionCanceledException } from "@aws-sdk/client-dynamodb";
 import { BatchGetCommand, DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand, TransactWriteCommand, UpdateCommand, type TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
 import type { SettledIndex } from "@nd-factory/contracts/tables";
-import { checkAuditAppendOnly, expressionsOf, WriteConversionError, WriteSpecError, type TransactItem } from "./conditional-write.ts";
+import { withMarks } from "./change-marks.ts";
+import { checkAuditAppendOnly, expressionsOf, TRANSACT_MAX_ITEMS, WriteConversionError, WriteSpecError, type TransactItem } from "./conditional-write.ts";
 import { awsClient } from "./outbound.ts";
 import { addReadUnits, addWrites, noteUnreadableIndex } from "./read-meter.ts";
 
@@ -70,10 +71,11 @@ export type Db = {
   queryNewIndex(table: TableName, index: string, keyCond: KeyCondition, opts: QueryOptions): Promise<Page | null>;
   // 表の移しと片付けが使う（API の要求の処理は使わない。api-fn の権限に Scan は無い）
   scan(table: TableName, opts: ScanOptions): Promise<{ readonly items: StoredRow[]; readonly lastKey: RowKey | null }>;
-  // 1 つのトランザクションで書く。条件の外れと衝突は SDK の TransactionCanceledException のまま投げる（訳しは writeAtomically）。
+  // 1 つのトランザクションで書く。番号を進める行があれば、変化の印の行も足す（change-marks.ts の withMarks）。足した後の件数が 100 を超えると投げる。条件の外れと衝突は SDK の TransactionCanceledException のまま投げる（訳しは writeAtomically）。
   // 記録の表への追記でない件（更新・削除・照らし・条件の無い上書き）があれば送らずに AuditAppendOnlyError を投げる
   transactWrite(items: readonly TransactItem[]): Promise<void>;
   // 1 行だけを条件つきで書く（足す・更新・削除）。1 行はそれだけで全部か無しかに決まるので、2 倍の費用がかかるトランザクションにしない。
+  // 変化の印の番号を進める行だけは、印の行と 1 つのトランザクションで書く。どちらで書いても失敗の名前は同じである。
   // 条件の外れと衝突は SDK の ConditionalCheckFailedException・TransactionConflictException のまま投げる（訳しは conditional-write の writeOne）。
   // 記録の表の扱いは transactWrite と同じ
   writeOne(item: TransactItem): Promise<void>;
@@ -199,6 +201,16 @@ function isOwnAudit(item: TransactItem, error: unknown): boolean {
   return (error.$metadata.attempts ?? 1) > 1;
 }
 
+// 1 件の書き込みを印の行と一緒に送って断られたとき、条件の外れと衝突を、1 行の書き込みと同じ名前の失敗にする。
+// ほかの取り消し（呼びすぎなど）は、SDK が繰り返さないトランザクションのまま返し、writeOne に繰り返させる
+function singleFailureOf(error: unknown): unknown {
+  if (!(error instanceof TransactionCanceledException)) return error;
+  const codes = new Set(error.CancellationReasons?.map(({ Code }) => Code ?? "None").filter((code) => code !== "None"));
+  if (codes.has("ConditionalCheckFailed")) return new ConditionalCheckFailedException({ message: error.message, $metadata: error.$metadata });
+  if (codes.size === 1 && codes.has("TransactionConflict")) return Object.assign(new Error(error.message, { cause: error }), { name: "TransactionConflictException" });
+  return error;
+}
+
 export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db {
   // 表か索引の 1 頁を読み、読んだ量を数える。only は、読む先ごとに違う指定
   const queryPage = async (table: TableName, keyCond: KeyCondition, opts: QueryOptions, only: { ConsistentRead: boolean } | { IndexName: string }): Promise<Page> => {
@@ -211,6 +223,13 @@ export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db 
     if (Update !== undefined) return await client.send(markConversion(new UpdateCommand({ ...Update, ...METERED })));
     if (Delete !== undefined) return await client.send(markConversion(new DeleteCommand({ ...Delete, ...METERED })));
     throw new WriteSpecError("照らしだけの件は 1 行の書き込みにできない");
+  };
+  const sendAll = async (items: readonly TransactItem[]): Promise<void> => {
+    if (items.length > TRANSACT_MAX_ITEMS) throw new WriteSpecError(`変化の印の行を足した書き込みが ${TRANSACT_MAX_ITEMS} 件を越える: ${items.length}`);
+    // 件を組み終えてから送る。名前の無い表を 1 件でも含めば、何も送らずに投げる
+    const TransactItems = items.map((item) => transactItemOf(item, names));
+    const out = await client.send(markConversion(new TransactWriteCommand({ TransactItems, ...METERED })));
+    for (const used of out.ConsumedCapacity ?? []) addWrites(items.filter((item) => names[item.table] === used.TableName), used.CapacityUnits, 2);
   };
   return {
     async get(table, key, consistent) {
@@ -258,13 +277,18 @@ export function createDb(client: DynamoDBDocumentClient, names: TableNames): Db 
     async transactWrite(items) {
       // writeAtomically を通らずに呼ばれても、記録の表の書き換え・消し・上書きを送らない（I9）
       checkAuditAppendOnly(items);
-      // 件を組み終えてから送る。名前の無い表を 1 件でも含めば、何も送らずに投げる
-      const TransactItems = items.map((item) => transactItemOf(item, names));
-      const out = await client.send(markConversion(new TransactWriteCommand({ TransactItems, ...METERED })));
-      for (const used of out.ConsumedCapacity ?? []) addWrites(items.filter((item) => names[item.table] === used.TableName), used.CapacityUnits, 2);
+      await sendAll(withMarks(items));
     },
     async writeOne(item) {
       checkAuditAppendOnly([item]);
+      const marked = withMarks([item]);
+      if (marked.length > 1) {
+        try {
+          return await sendAll(marked);
+        } catch (error) {
+          throw singleFailureOf(error);
+        }
+      }
       try {
         const out = await sendOne(transactItemOf(item, names));
         addWrites([item], out.ConsumedCapacity?.CapacityUnits, 1);

@@ -9,7 +9,7 @@ import { CopyButton } from "../ui/copy-button.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import { ConnectorResult, ConnectorsUnread } from "./me-connectors.tsx";
+import { ConnectorResult, ConnectorsUnread, needsTeamApp } from "./me-connectors.tsx";
 import { useCancel } from "./settings/settings-pane.tsx";
 import { DifferenceGuide } from "./shared/difference-guide.tsx";
 import type { FieldErrors } from "./shared/form.ts";
@@ -122,9 +122,6 @@ function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props
     </>
   );
 }
-
-/** チームのオーナーのアプリの登録が要る種類か */
-const needsTeamApp = (type: Connector): boolean => type.type === "oauth" && type.app === "team";
 
 type TypeRowProps = { type: Connector; app: App | undefined; owner: boolean; online: boolean; isRead: boolean; busy: boolean; open: boolean; onToggle: () => void; onDelete: () => void };
 

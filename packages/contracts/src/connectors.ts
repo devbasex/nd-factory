@@ -22,6 +22,16 @@ const common = {
 const tool = z.strictObject({ name: text, access: connectorAccess, label: localized, target: text.optional() });
 const uniqueTools = <T extends typeof tool>(one: T) => z.array(one).min(1).refine((tools) => isUnique(tools.map(({ name }) => name)), { message: "道具の名前が重なる" });
 
+// 公式の MCP サーバーを使えない種類の道具の呼び出し。中継が GET で送る。url の {名前} は渡す値で埋め、残りの値は問い合わせの文字列にする。
+// description と input_schema は AI が読む。中継は、input_schema に合わない値を送らない
+const restCall = z
+  .strictObject({
+    url: z.string().regex(/^https:\/\/[a-z0-9.-]+\/[^?#]*$/),
+    description: text,
+    input_schema: z.strictObject({ type: z.literal("object"), properties: z.record(text, z.looseObject({ type: text, description: text })), required: z.array(text), additionalProperties: z.literal(false) }),
+  })
+  .refine(({ url, input_schema }) => [...url.matchAll(/\{(\w+)\}/g)].every(([, name]) => input_schema.required.includes(name!)), { message: "URL に入れる値は、必ず渡す値にする" });
+
 // 相手の許可のページへ移る型
 const oauthConnector = z
   .strictObject({
@@ -29,15 +39,19 @@ const oauthConnector = z
     type: z.literal("oauth"),
     // アプリの登録。auto は自動の登録、team はチームのオーナーが登録する
     app: z.enum(["auto", "team"]),
-    // 相手の URL。mcp は道具の呼び出し、token は token の受け取りと更新、revoke は取り消し、register はアプリの自動の登録。
+    // アプリの ID と秘密の送り方。basic は HTTP の Basic 認証。無ければフォームに入れる
+    client_auth: z.literal("basic").optional(),
+    // 相手の URL。mcp は道具の呼び出し、token は token の受け取りと更新、refresh は更新だけの URL が別にある相手の更新、revoke は取り消し、register はアプリの自動の登録。
     // authorize は本人のブラウザーが開く許可のページで、サーバーからは送らない
-    endpoints: z.array(z.strictObject({ use: z.enum(["mcp", "token", "revoke", "authorize", "register"]), url: z.url({ protocol: /^https$/ }) })).min(1),
+    endpoints: z.array(z.strictObject({ use: z.enum(["mcp", "token", "refresh", "revoke", "authorize", "register"]), url: z.url({ protocol: /^https$/ }) })).min(1),
     // 読むだけのときと、書くときに相手へ求める権限
     scopes: z.strictObject({ read: z.array(text), write: z.array(text) }),
-    tools: uniqueTools(tool),
+    tools: uniqueTools(tool.extend({ rest: restCall.optional() })),
   })
   .refine(({ endpoints }) => endpoints.some(({ use }) => use === "authorize"), { message: "oauth の型は許可のページの URL を持つ" })
-  .refine(({ app, endpoints }) => app !== "auto" || endpoints.some(({ use }) => use === "register"), { message: "自動の登録は、登録の URL を持つ" });
+  .refine(({ app, endpoints }) => app !== "auto" || endpoints.some(({ use }) => use === "register"), { message: "自動の登録は、登録の URL を持つ" })
+  .refine(({ endpoints, tools }) => tools.every(({ rest }) => (rest === undefined) === endpoints.some(({ use }) => use === "mcp")), { message: "道具は、MCP サーバーか REST API のどちらか一方で呼ぶ" })
+  .refine(({ tools }) => tools.every(({ access, rest }) => rest === undefined || access === "read"), { message: "REST API の道具は読むだけにする" });
 
 // 本人のログインを預ける型。アプリの登録と token の URL を持たない
 const loginConnector = z.strictObject({
@@ -55,6 +69,7 @@ export type Connector = z.infer<typeof connector>;
 export type OauthConnector = Extract<Connector, { readonly type: "oauth" }>;
 export type LoginConnector = Extract<Connector, { readonly type: "login" }>;
 export type ConnectorTool = z.infer<typeof tool>;
+export type ConnectorRestCall = z.infer<typeof restCall>;
 
 export const connectors = z.array(connector).refine((all) => isUnique(all.map(({ id }) => id)), { message: "id が重なる" });
 export const CONNECTORS: readonly Connector[] = connectors.parse(data);
@@ -63,7 +78,7 @@ export const CONNECTORS: readonly Connector[] = connectors.parse(data);
 export const connectorsOn = (flags: ReadonlyMap<string, boolean>): readonly Connector[] => (flags.get("connectors") === true ? CONNECTORS.filter(({ flag }) => flags.get(flag) === true) : []);
 
 /** 宣言にある道具。無ければ null で、中継は一覧に出さず、送りもしない */
-export const connectorToolOf = ({ tools }: { readonly tools: readonly ConnectorTool[] }, name: string): ConnectorTool | null => tools.find((tool) => tool.name === name) ?? null;
+export const connectorToolOf = <T extends ConnectorTool>({ tools }: { readonly tools: readonly T[] }, name: string): T | null => tools.find((tool) => tool.name === name) ?? null;
 
 /** 相手の許可のページが、許可の後に本人のブラウザーを戻すフロントの path。どの種類も同じで、相手に登録する戻り先（redirect_uri）になる */
 export const CONNECTOR_RETURN_PATH = "/connectors/return";

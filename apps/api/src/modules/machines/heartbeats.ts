@@ -3,7 +3,8 @@ import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import { machineKey, PLACES_MAX, type PlaceEntry } from "@nd-factory/contracts/rows/local";
 import { machineTerminals } from "@nd-factory/contracts/rows/local/session-terminals";
 import { settledDisconnections } from "@nd-factory/contracts/triage-window";
-import { cond, type TransactItem, writeOne } from "@nd-factory/core/conditional-write";
+import { transactionsOf, withMarks } from "@nd-factory/core/change-marks";
+import { cond, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
@@ -25,6 +26,9 @@ import { finishedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 
 // ハートビート（エンドポイント machine の machine.heartbeats.create）。照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・収集コンテナの状態・
 // 一時停止・置き場の一覧・token の差し替えを重ね、手元の会話の行とセッションの状態の行の書き込みを同じトランザクションで書く
+
+// マシンへの書き込み（machine-form.ts）が 1 つのトランザクションに入れる件の、最も多い数。マシンの行を分けた形へ移す回の 6 件と、PC の変化の印の行
+const MACHINE_ITEMS = 7;
 
 // removed の置き場を残す長さ（一覧の長さの上限は行の形の PLACES_MAX）
 const REMOVED_KEEP_MS = 30 * 86_400_000;
@@ -232,7 +236,8 @@ async function plannedWrites(beat: Beat, approvals: ApprovalMachineRoutes, first
   const stopped = stopColumns(row, request, new Date(nowMs).toISOString(), supportsFeature(context.runtime, "machine_quit"));
   Object.assign(set, stopped.set);
   const isUndone = row.detach !== undefined && isDetachOver(row, request.stop, supportsFeature(context.runtime, "machine_detach"));
-  const also: TransactItem[] = request.paused ? [] : await activeWrites(beat, set);
+  const conversations = request.paused ? [] : await activeWrites(beat, set);
+  const also: TransactItem[] = [];
   if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, request.dev_containers, nowMs));
   if (isUndone) also.push(dropDetachChanges(auth.machineId));
   const storage = storageHeartbeat(row, request, nowMs);
@@ -244,7 +249,7 @@ async function plannedWrites(beat: Beat, approvals: ApprovalMachineRoutes, first
   // 会話の案内で登録した PC が最初につながった。登録待ちを終える書き込みと一緒に書くので、知らせは 1 回だけ残る
   const connected = first ? await connectedNotice(deps.db, row, { clock: deps.clock, webOrigin: deps.webOrigin, audit: context.askAudit }) : null;
   also.push(...storage.writes, ...(connected?.writes ?? []), ...context.ownAudit(request.placed_plugins === undefined ? {} : { placedPlugins: request.placed_plugins }));
-  return { set, remove: [...stopped.remove, ...(isUndone ? ["detach"] : [])], also, devRequests, isUndone, storageSet: storage.set, notified: connected?.notified ?? null };
+  return { set, remove: [...stopped.remove, ...(isUndone ? ["detach"] : [])], conversations, also, devRequests, isUndone, storageSet: storage.set, notified: connected?.notified ?? null };
 }
 
 // セッションのコンテナ・手元の Chrome・再開を、報告に合わせる。nd ランタイムに指示を読ませるかと、受けた再開・休ませた PC の世代を返す
@@ -360,12 +365,16 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const token = `ndfm_${auth.userId}.${auth.machineId}.${secret}`;
 
   const planned = await plannedWrites(beat, approvals, first);
+  // 会話と状態の行が 1 つのトランザクションに収まらなければ、あふれた分を先に確定する。後の確定が外れても、次のハートビートが同じ中身を書き直す。
+  // 後に確定すると、ここで失敗した状態の行が、変わったときにしか届かないので失われる
+  const [together = [], ...earlier] = transactionsOf(planned.conversations, MACHINE_ITEMS + withMarks(planned.also).length);
+  for (const group of earlier) if (!(await writeAtomically(deps.db, group, context.log)).ok) return { kind: "conflict" };
   const outcome = await commitMachineRequest(
     deps.db,
     row,
     auth.accept,
     { nowMs, expectState: first ? "pending" : "online", moves: auth.moves, set: planned.set, remove: planned.remove, rotation: "replace", newSha256: sha256Hex(secret), advanceNonce: true },
-    planned.also,
+    [...together, ...planned.also],
     context.log,
   );
   if (outcome === "conflict") return { kind: "conflict" };

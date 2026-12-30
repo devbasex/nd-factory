@@ -20,11 +20,11 @@ const TABLE = "connectors";
 export const rowKeyOf = (raw: StoredRow): RowKey => ({ pk: String(raw["pk"]), sk: String(raw["sk"]) });
 
 /** 相手へ取り消しを求める（RFC 7009）。更新用の token と access token の両方を送り、どちらも受けられたときだけ true */
-export async function revokeTokens(deps: PeerDeps & Pick<RemovalDeps, "policy">, connector: Pick<OauthConnector, "endpoints">, client: PeerClient, { access_token, refresh_token }: ConnectorTokens): Promise<boolean> {
+export async function revokeTokens(deps: PeerDeps & Pick<RemovalDeps, "policy">, connector: Pick<OauthConnector, "endpoints" | "client_auth">, client: PeerClient, { access_token, refresh_token }: ConnectorTokens): Promise<boolean> {
   const url = connector.endpoints.find(({ use }) => use === "revoke")?.url;
   if (url === undefined) return false;
   const forms = [...(refresh_token === undefined ? [] : [{ token: refresh_token, token_type_hint: "refresh_token" }]), { token: access_token, token_type_hint: "access_token" }];
-  const answers = await Promise.all(forms.map((form) => postForm(deps, url, { ...form, ...client }, true, deps.policy)));
+  const answers = await Promise.all(forms.map((form) => postForm(deps, connector, url, client, form, true, deps.policy)));
   return answers.every(({ status }) => status === 200);
 }
 

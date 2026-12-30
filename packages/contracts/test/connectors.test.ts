@@ -50,6 +50,7 @@ describe("種類の宣言", () => {
     ["定義に無いトグル", (one) => ({ ...one, id: "example", flag: "connectors.example" })],
     ["許可のページの URL の無い OAuth の型", (one) => ({ ...one, endpoints: one.endpoints.filter(({ use }) => use !== "authorize") })],
     ["登録の URL の無い自動の登録", (one) => ({ ...one, endpoints: one.endpoints.filter(({ use }) => use !== "register") })],
+    ["MCP サーバーも REST API の送り先も無い道具", (one) => ({ ...one, endpoints: one.endpoints.filter(({ use }) => use !== "mcp") })],
     ["知らない欄", (one) => ({ ...one, client_secret: "example" })],
   ])("%sのある宣言は読めない", (_name, broken) => {
     expect(connectors.safeParse([notion]).success).toBe(true);
@@ -78,6 +79,16 @@ describe("種類の宣言", () => {
     ["ほかの種類のトグル", { flag: "connectors" }],
   ])("ログインの型で、%sのある宣言は読めない", (_name, over) => {
     expect(connectors.safeParse([{ ...login, ...over }]).success).toBe(false);
+  });
+
+  it.each<[string, (tool: OauthConnector["tools"][number]) => unknown]>([
+    ["書く道具", (tool) => ({ ...tool, access: "write" })],
+    ["必ず渡すとは限らない値を URL に入れる道具", (tool) => ({ ...tool, rest: { ...tool.rest, input_schema: { ...tool.rest!.input_schema, required: [] } } })],
+    ["https でない URL の道具", (tool) => ({ ...tool, rest: { ...tool.rest, url: "http://api.figma.com/v1/files/{file_key}" } })],
+  ])("REST API の種類に、%sは宣言できない", (_name, broken) => {
+    const figma = CONNECTORS.find((one): one is OauthConnector => one.id === "figma")!;
+    expect(connectors.safeParse([figma]).success).toBe(true);
+    expect(connectors.safeParse([{ ...figma, tools: [broken(figma.tools[0]!)] }]).success).toBe(false);
   });
 
   it("id の重なる宣言は読めない", () => {

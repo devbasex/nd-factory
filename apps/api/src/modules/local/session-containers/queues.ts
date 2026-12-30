@@ -3,6 +3,7 @@ import { failureTitle, isEscalated, queueFailures, queueStops, strayStops } from
 import { orderableItems, sameMembers, sameOrder } from "@nd-factory/contracts/queue-order";
 import type { Triager } from "@nd-factory/contracts/triage";
 import { type Disconnection, disconnectionsOf } from "@nd-factory/contracts/triage-window";
+import { sameValue } from "@nd-factory/contracts/row-codec";
 import { DISMISSED_RUNS_MAX, FAILURE_TEXT_MAX, type LocalInputRow, type MachineRow, QUEUE_REASON_MAX, type QueueRunTarget, sessionContainerCodec, sessionContainerKey, type SessionContainerRow, sessionQueueCodec, sessionQueueKey, type SessionQueue, type SessionQueueRow } from "@nd-factory/contracts/rows/local";
 import { isSelf } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
@@ -177,7 +178,8 @@ async function writeSentQueues(db: Db, machineId: Id<"mch">, queues: readonly He
     const before = isPlain ? null : ((await readQueue(db, machineId, session_id, nowMs))?.queue ?? null);
     const queue = keepTitles(stampSince(sent, before, received_at), before);
     const item = rowToCreate(sessionQueueCodec, { version: 1, machine_id: machineId, session_id, queue, received_at, expire_at: Math.floor(nowMs / 1000) + QUEUE_RETENTION_SECONDS });
-    await writeOne(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
+    const isSame = before !== null && sameValue(before, queue);
+    await writeOne(db, { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY, ...(isSame ? { marks: [] } : {}) });
     written.push({ container, queue });
   }
   return written;

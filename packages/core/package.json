@@ -18,6 +18,7 @@
     "./read-meter": "./src/read-meter.ts",
     "./reading": "./src/reading.ts",
     "./state-changes": "./src/state-changes.ts",
+    "./change-marks": "./src/change-marks.ts",
     "./conditional-write": "./src/conditional-write.ts",
     "./auth": "./src/auth/authenticate.ts",
     "./auth/verify-login-link": "./src/auth/verify-login-link.ts",
