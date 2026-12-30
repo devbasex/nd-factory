@@ -54,7 +54,8 @@ function defaultWorker(): WorkerLike | null {
 }
 
 type Waiter = { resolve: (reply: WorkerReply | null) => void };
-type Task = { request: Extract<WorkerRequest, { type: "append" | "prepend" | "reset" | "close" }>; waiters: Waiter[] };
+type TaskWaiter = Waiter & { reject: (error: unknown) => void };
+type Task = { request: Extract<WorkerRequest, { type: "append" | "prepend" | "reset" | "close" }>; waiters: TaskWaiter[] };
 
 type TranscriptController = {
   subscribe(listener: () => void): () => void;
@@ -124,8 +125,14 @@ function createTaskQueue(send: (request: Task["request"]) => Promise<WorkerReply
     busy = true;
     try {
       for (let task = queue.shift(); task !== undefined; task = queue.shift()) {
-        const reply = await send(task.request);
-        for (const waiter of task.waiters) waiter.resolve(reply);
+        try {
+          const reply = await send(task.request);
+          for (const waiter of task.waiters) waiter.resolve(reply);
+        } catch (error) {
+          // 待っている側へ失敗を返し、列の次の要求へ進む
+          apiFailureRecorder(`transcript_worker.${task.request.type}`)({ status: 0, reason: "send_failed" });
+          for (const waiter of task.waiters) waiter.reject(error);
+        }
       }
     } finally {
       busy = false;
@@ -134,8 +141,8 @@ function createTaskQueue(send: (request: Task["request"]) => Promise<WorkerReply
 
   return {
     enqueue(request: Task["request"]): Promise<WorkerReply | null> {
-      return new Promise((resolve) => {
-        const waiter: Waiter = { resolve };
+      return new Promise((resolve, reject) => {
+        const waiter: TaskWaiter = { resolve, reject };
         const last = queue.at(-1);
         // 待っている間に来た append は 1 つにまとめて送る
         if (request.type === "append" && last?.request.type === "append" && last.request.stream === request.stream) {
@@ -231,6 +238,8 @@ function createWorkerLink({ makeWorker, log, views, cancelQueued }: LinkDeps) {
   // Worker へ送り、答えを待つ。期限までに答えなければ、落ちたときと同じく作り直す
   function request(message: WorkerRequest, id?: number): Promise<WorkerReply | null> {
     const asked = worker;
+    // 答えを待ち始める前に送る。送れずに例外になったら、期限と待ち手を残さない
+    asked?.postMessage(message);
     // 残すのは要求の種類の名前だけ。会話の中身と ID は渡さない
     const record = apiFailureRecorder(`transcript_worker.${message.type}`);
     const deadline = startDeadline(() => {
@@ -238,9 +247,7 @@ function createWorkerLink({ makeWorker, log, views, cancelQueued }: LinkDeps) {
       record({ status: 0, reason: "timeout" });
       crash("worker_timeout");
     });
-    const answer = waiters.wait(id);
-    asked?.postMessage(message);
-    return answer.finally(deadline.stop);
+    return waiters.wait(id).finally(deadline.stop);
   }
 
   function crash(code: "worker_crashed" | "worker_timeout"): void {
@@ -316,7 +323,8 @@ function createTranscriptController(options: TranscriptOptions = {}): Transcript
       await queue.enqueue(stream === undefined ? { type: "reset" } : { type: "reset", stream });
     },
     closeStream(stream) {
-      void queue.enqueue({ type: "close", stream });
+      // 送れなかったことは、列が失敗の記録に残す
+      void queue.enqueue({ type: "close", stream }).catch(() => {});
     },
     async image(stream, ref) {
       const reply = await link.ask({ type: "image", stream, ref, id: nextId++ });

@@ -20,6 +20,9 @@ import { type TalkRequest, TalkRequestContext } from "../src/screens/frame/talk-
 import { WatchMachineContext } from "../src/screens/shared/machine-messages.tsx";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { RESPONSE_TIMEOUT_MS } from "../src/offline/deadline.ts";
+import { forgetFrontFailures, frontFailures } from "../src/offline/front-failures.ts";
+import { BODY_STALL_MS } from "../src/screens/local/body-watch.ts";
+import { createTranscriptEngine, type WorkerRequest } from "../src/transcript/engine.ts";
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
 import { useTranscript, type UseTranscript } from "../src/transcript/use-transcript.ts";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
@@ -934,18 +937,41 @@ describe("会話の読み出しの分かれ道", () => {
     expect(reads(world)).toMatchObject([{ direction: "newer", cursor: "1" }, { direction: "older", limit: 20 }]);
   });
 
-  it("上限で新しい方を落としている間は続きを読まず、押すと落とした所から読むか、最新のページへ戻る", async () => {
-    const pad = "x".repeat(1024 * 1024);
-    const big = (n: number) => JSON.stringify({ type: "user", uuid: `u-${n}`, message: { role: "user", content: [{ type: "text", text: `発言 ${n}。` }, { type: "image", source: { type: "base64", media_type: "image/png", data: pad } }] } });
-    const world = worldOf({ main: chunks(Array.from({ length: 30 }, (_, i) => big(i)), 100) });
+  // 1 行が 1 MB の会話。30 行なら、古い分を 1 回読み足すと、上限（24 MB）で新しい側が落ちる
+  const LATEST = "この先は読み込んでいません。最新へ戻る";
+  const big = (n: number) => JSON.stringify({ type: "user", uuid: `u-${n}`, message: { role: "user", content: [{ type: "text", text: `発言 ${n}。` }, { type: "image", source: { type: "base64", media_type: "image/png", data: "x".repeat(1024 * 1024) } }] } });
+  const longWorld = (rows = 30) => worldOf({ main: chunks(Array.from({ length: rows }, (_, i) => big(i)), 100) });
+  const older = async (host: HTMLElement) => {
+    click(buttonNamed(host, "以前のメッセージを読み込む"));
+    await advance(0);
+    await advance(0);
+  };
+  // 流れの下端を、下に固定した領域の上端から distance だけ下に置いて送る（jsdom は寸法を持たず、固定した領域の上端は 0 になる）
+  const scrollFlow = async (host: HTMLElement, distance: number) => {
+    const box = { top: -window.innerHeight * 5, bottom: distance, height: window.innerHeight * 5 + distance } as DOMRect;
+    vi.spyOn(host.querySelector("ol")!, "getBoundingClientRect").mockReturnValue(box);
+    await act(async () => void window.dispatchEvent(new Event("scroll")));
+  };
+  /** 上へ送って古い分を読み足し、新しい側が落ちた会話 */
+  const openTrimmed = async (world: World) => {
     const { host } = await open(world);
-    const older = async () => {
-      click(buttonNamed(host, "以前のメッセージを読み込む"));
-      await advance(0);
-      await advance(0);
-    };
-    await older();
+    // 開いた直後は数フレームのあいだ末尾に付け直すので、終わるのを待つ
+    await advance(400);
+    await scrollFlow(host, 5000);
+    await older(host);
     expect(text(host)).not.toContain("発言 29。");
+    return host;
+  };
+  /** サーバーが新しい発言を 1 つ受けた */
+  const receive = (world: World, n: number, at: string) => {
+    const tail = world.main.at(-1)!;
+    world.main.push(...chunks([human(n)], tail.seq + 1, tail.offset + tail.length));
+    world.session = sessionRow({ last_chunk_at: at });
+  };
+
+  it("上限で新しい方を落とし、末尾から離れている間は続きを読まず、押すと落とした所から読むか、最新のページへ戻る", async () => {
+    const world = longWorld();
+    const host = await openTrimmed(world);
     world.calls.length = 0;
     await advance(2000);
     expect(reads(world)).toEqual([]);
@@ -956,15 +982,98 @@ describe("会話の読み出しの分かれ道", () => {
     expect(reads(world)).toMatchObject([{ direction: "newer" }]);
     expect(text(host)).toContain("発言 29。");
     expect(buttonNamed(host, "新しいメッセージを読み込む")).toBeUndefined();
+    expect(buttonNamed(host, LATEST)).toBeUndefined();
 
-    await older();
+    await older(host);
     world.calls.length = 0;
-    click(buttonNamed(host, "最新へ戻る"));
+    // 読んでいないことと最新へ移る操作は、末尾から離れていても見える、下端に固定した領域に出る
+    expect(buttonNamed(host.querySelector<HTMLElement>(".nd-chat-dock")!, LATEST)).toBeDefined();
+    click(buttonNamed(host, LATEST));
     await advance(0);
     await advance(0);
     expect(reads(world)).toMatchObject([{ direction: "older", limit: 20 }]);
     expect(text(host)).toContain("発言 29。");
     expect(text(host)).not.toContain("発言 5。");
+  });
+
+  it("新しい側の行が落ちた後でも、会話の末尾へ送ると、最新の発言が出て、その後に届いた発言も出る（#3593）", async () => {
+    const world = longWorld();
+    const host = await openTrimmed(world);
+    receive(world, 30, "2026-01-02T00:01:00.000Z");
+    await advance(4000);
+    expect(text(host)).not.toContain("発言 30");
+
+    await scrollFlow(host, 0);
+    await advance(2000);
+    await advance(0);
+    expect(text(host)).toContain("発言 30");
+    expect(buttonNamed(host, LATEST)).toBeUndefined();
+    receive(world, 31, "2026-01-02T00:02:00.000Z");
+    await advance(2000);
+    expect(text(host)).toContain("発言 31");
+  });
+
+  it("末尾に付いたまま自動の読み足しで上限に達しても、新しい側を読み直した後は、読み足しと読み直しを繰り返さない（#3593）", async () => {
+    // 読み足しが会話の先頭に届いて止まらない長さにする
+    const world = longWorld(60);
+    const { host } = await open(world);
+    await advance(400);
+    // 流れの全体が、見えている高さに収まる（上端にも末尾にも近い）
+    vi.spyOn(host.querySelector("ol")!, "getBoundingClientRect").mockReturnValue({ top: -window.innerHeight, bottom: 0, height: window.innerHeight } as DOMRect);
+    await act(async () => void window.dispatchEvent(new Event("scroll")));
+    await advance(4000);
+    expect(text(host)).toContain("発言 59。");
+    world.calls.length = 0;
+    await advance(10_000);
+    expect(reads(world).filter((item) => item["direction"] === "older")).toEqual([]);
+    expect(text(host)).toContain("発言 59。");
+  });
+
+  it("会話の Worker へ送るときに例外が投げられても、次の間隔でまた読んで発言を出す（#3593）", async () => {
+    let failures = 1;
+    // 実物と同じ解釈をする Worker。初めの 1 回だけ、本文を送ると例外になる
+    class FailingWorker implements WorkerLike {
+      onmessage: WorkerLike["onmessage"] = null;
+      onerror: WorkerLike["onerror"] = null;
+      private readonly engine = createTranscriptEngine();
+      postMessage(message: WorkerRequest): void {
+        if (message.type === "append" && failures > 0) {
+          failures -= 1;
+          throw new Error("送れない");
+        }
+        const answer = this.engine.handle(message);
+        if (answer !== null) void Promise.resolve().then(() => this.onmessage?.({ data: answer }));
+      }
+      terminate(): void {}
+    }
+    vi.stubGlobal("Worker", FailingWorker);
+    try {
+      const { host } = await open(worldOf({ main: chunks([human(1)], 1) }));
+      expect(failures).toBe(0);
+      expect(text(host)).not.toContain("発言 1");
+      await advance(2000);
+      expect(text(host)).toContain("発言 1");
+    } finally {
+      unmountAll();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("「最終受信」が進んでも本文が決めた時間より長く増えないと、理由を見分ける値だけを失敗の記録に 1 回残す（#3593）", async () => {
+    forgetFrontFailures();
+    const world = longWorld();
+    await openTrimmed(world);
+    // 何も届いていない間は、増えなくても残さない
+    await advance(BODY_STALL_MS * 2);
+    expect(frontFailures().failures).toEqual([]);
+
+    receive(world, 30, "2026-01-02T00:05:00.000Z");
+    await advance(BODY_STALL_MS - 2000);
+    expect(frontFailures().failures).toEqual([]);
+    await advance(BODY_STALL_MS);
+    expect(frontFailures().failures).toEqual([
+      { operation: "local_messages.body", status: 0, reason: "not_growing", body: { newer_trimmed: true, read: 0 }, count: 1, first: expect.any(Number), last: expect.any(Number) },
+    ]);
   });
 
   it("つながる会話の並びが入れ替わったら、今の会話の最新のページから読み直す", async () => {

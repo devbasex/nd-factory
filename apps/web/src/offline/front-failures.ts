@@ -10,7 +10,9 @@ const FAILURE_KEEP_MS = 30 * 60 * 1000;
 
 // 理由のコードと例外の種類の名前。文は空白か記号を含むので、この形に合わない
 const code = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/).catch("unknown");
-const failureShape = z.object({ operation: z.string().regex(/^[a-z_]+(\.[a-z_]+)+$/).catch("unknown"), status: z.number().int().catch(0), reason: code });
+// 会話の本文が増えないときの、理由を見分ける値。newer_trimmed は新しい側の行を落としているか、read は増えない間に読んだチャンクの数
+const bodyShape = z.object({ newer_trimmed: z.boolean(), read: z.number().int() });
+const failureShape = z.object({ operation: z.string().regex(/^[a-z_]+(\.[a-z_]+)+$/).catch("unknown"), status: z.number().int().catch(0), reason: code, body: bodyShape.optional().catch(undefined) });
 // key は、名前を埋める前の文のキー。描画の失敗は、例外の種類の名前だけを持ち、文を持たない
 const errorShape = z.object({ code, key: z.custom<MessageKey>((key) => typeof key === "string" && /^[A-Za-z][\w.]*$/.test(key)).nullable().catch(null) });
 
@@ -27,7 +29,7 @@ let generation = 0;
 const fresh = (now: number) => failures.filter(({ last }) => now - last <= FAILURE_KEEP_MS);
 
 /** 送る前に呼び、失敗を覚える関数を受け取る */
-export function apiFailureRecorder(operation: string): (failed: Pick<ApiFailure, "status" | "reason">) => void {
+export function apiFailureRecorder(operation: string): (failed: Pick<ApiFailure, "status" | "reason" | "body">) => void {
   const started = generation;
   return (failed) => {
     if (started !== generation) return;
