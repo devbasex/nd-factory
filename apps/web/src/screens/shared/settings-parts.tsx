@@ -10,6 +10,7 @@ import { FailureSteps } from "../../ui/failure-steps.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import type { ScreenReadView } from "./read.ts";
+import { RefusalNextStep } from "./refusal-next-step.tsx";
 import type { SettingsAction } from "./settings-action.ts";
 import type { PressAsk } from "./write.ts";
 
@@ -41,13 +42,23 @@ export function ListState({ rows, emptyKey, unreadKey, children }: ListStateProp
   return <ul className="nd-queue">{children}</ul>;
 }
 
-// 書き込みの結果の文言。拒まれた理由と失敗は、補足でなく誤りの見た目で出す。part は、文言の行を指す名前
-export function ActionNote({ action: { note }, part = "note" }: { action: SettingsAction; part?: string }) {
+// 書き込みの結果の文言。拒まれた理由と失敗は、補足でなく誤りの見た目で出し、次の一手があれば下に添える。part は、文言の行を指す名前
+export function ActionNote({ action, part = "note" }: { action: SettingsAction; part?: string }) {
+  const refused = action.note?.refused;
+  return (
+    <>
+      <NoteText note={action.note} part={part} />
+      {refused === undefined ? null : <RefusalNextStep next={refused.next} busy={action.busy} onAgain={action.again} />}
+    </>
+  );
+}
+
+function NoteText({ note, part }: { note: SettingsAction["note"]; part: string }) {
   const { t, guideMode } = useI18n();
   if (note?.alert === true && guideMode === "beginner") {
     return (
       <div className="nd-error" role="alert" data-part={part}>
-        <FailureSteps happened={t(note.key, note.params)} next={t("failure.nextCheck")} />
+        <FailureSteps happened={t(note.key, note.params)} next={t(note.refused === undefined ? "failure.nextCheck" : "write.refused.first")} />
       </div>
     );
   }

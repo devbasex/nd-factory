@@ -18,7 +18,7 @@
       "github_installation_not_visible": "Your GitHub account cannot see any installation. Install the GitHub App and start again",
       "github_repositories_too_many": "The GitHub App covers more than 1000 repositories. Narrow the selection on GitHub and start again",
       "github_repository_not_readable": "You cannot read some of the chosen repositories. Start again",
-      "repo_not_in_project": "This repository is not in the project. Add it in the project settings",
+      "repo_not_in_project": "This repository is not in the project, so this operation is not available. Add it in the project settings to use it",
       "issues_unreadable": "The GitHub App cannot read issues in this repository. Approve its issue read permission on GitHub and include the repository",
       "issue_not_open": "No open issue was found. Check the number",
       "github_rate_limited": "The GitHub rate limit was reached. Try again later (up to an hour)",

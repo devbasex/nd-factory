@@ -126,7 +126,9 @@ describe("画像を添える", () => {
     expect(buttonNamed(view.host, "画像を添える")).toBeUndefined();
     await view.give("paste", [imageOf("a.png")]);
     expect(view.attached()).toEqual([]);
-    expect(view.problems()[0]).toContain("nd ランタイムは画像を受け取れません");
+    expect(view.problems()).toEqual([
+      "a.png: PC の nd ランタイムが古いため、画像を受け取れません。nd ランタイムを更新すると、画像を送れるようになります",
+    ]);
   });
 });
 
