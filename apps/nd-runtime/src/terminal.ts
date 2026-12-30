@@ -1,7 +1,10 @@
 import { join } from "node:path";
 import { RELAY_ROOT } from "./collect.ts";
+import { WAKE_LINE } from "@nd-factory/contracts/hook-notice";
 import type { TerminalWaitingKind } from "@nd-factory/contracts/rows/local";
+import type { SessionJobParams, SessionJobResult } from "@nd-factory/contracts/runtime-channel";
 import type { CommandRunner } from "./command.ts";
+import { messagesDir } from "./messages.ts";
 import { type SessionNotice, workingPath } from "./sessions.ts";
 
 // セッションのコンテナの端末が、人の選ぶ答えを待っているか（Claude Code のお知らせ・許可の確認など）を見る部分と、閉じてよいお知らせを Esc で閉じる部分と、応答を Esc で止める部分。
@@ -116,17 +119,20 @@ export async function settleTerminal(tmux: CommandRunner, role: TerminalRole, wa
   return after === null ? kind : choiceKind(after);
 }
 
-/**
- * 会話のプロセス（$2）が `session` の端末の下に無ければ、終了コード 1 で抜ける。下にあれば、端末をさかのぼって読んでいる間はキーが届かないので、先に抜ける。
- * 応答を止める手順と命令を打つ手順の頭に置く（同じ会話のプロセスを、同じ決まりで確かめる）
- */
-const UNDER_SESSION_PANE = `t() { tmux -L ndf-lanes "$@"; }
-pane=$(t display-message -p -t session '#{pane_pid}') && [ -n "$pane" ] || exit 1
+/** tmux を呼ぶ関数。下の手順の頭に置く */
+const TMUX_SCRIPT = `t() { tmux -L ndf-lanes "$@"; }`;
+/** 会話のプロセス（$2）が端末 `terminal` の下に無ければ、終了コード `missing` で抜ける */
+const underPane = (terminal: string, missing: number): string => `pane=$(t display-message -p -t ${terminal} '#{pane_pid}') && [ -n "$pane" ] || exit ${missing}
 p=$2
 while [ "$p" != "$pane" ]; do
-  p=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$p/status") && [ "\${p:-0}" -gt 1 ] || exit 1
-done
-t send-keys -t session -X cancel 2> /dev/null`;
+  p=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$p/status") && [ "\${p:-0}" -gt 1 ] || exit ${missing}
+done`;
+/** 端末をさかのぼって読んでいる間はキーが届かないので、打つ前に抜ける */
+const leaveScroll = (terminal: string): string => `t send-keys -t ${terminal} -X cancel 2> /dev/null`;
+/** 応答を止める手順と命令を打つ手順の頭に置く（同じ会話のプロセスを、同じ決まりで確かめる） */
+const UNDER_SESSION_PANE = `${TMUX_SCRIPT}
+${underPane(TERMINALS.organizer, 1)}
+${leaveScroll(TERMINALS.organizer)}`;
 
 /** 会話の作業の印が無いときの、下の手順の終了コード */
 const IDLE = 3;
@@ -236,4 +242,82 @@ export async function typeCommand(sh: CommandRunner, notice: Pick<SessionNotice,
   const result = await sh(["-c", TYPE_COMMAND, "sh", marker, String(notice.process.pid), line], { timeoutMs: INTERRUPT_TIMEOUT_MS }).catch(() => null);
   if (result === null) return "half";
   return result.code === 0 ? "typed" : result.code === BUSY ? "busy" : result.code === 1 ? "missing" : "half";
+}
+
+// ---- 文を受け取れない会話を起こす（machine-messages.md の「文を受け取れない会話」） ----
+
+type WakeResult = SessionJobResult<"wake_conversation">;
+
+/** 下の手順の終了コード。docker exec の失敗（1・126 など）と重ならない値にし、表に無いコードは unreadable とみなす */
+const WAKE_CODES = { woken: 0, awake: 10, waiting: 11, working: 12, draft: 13, unreadable: 14, gone: 15, elsewhere: 16, ended: 17 } as const satisfies Partial<Record<WakeResult, number>>;
+const WAKE_RESULTS = new Map(Object.entries(WAKE_CODES).map(([result, code]): [number, WakeResult] => [code, result as keyof typeof WAKE_CODES]));
+
+/** 入力欄の折り返しと空白を除いた文。折り返しの位置は端末の幅で変わる */
+const compact = (text: string): string => text.replace(/\s/g, "");
+
+/**
+ * 会話のプロセス（$2。分からなければ空）が役の端末の下にあり、文を受け取れる印（$3 の idle か busy）も作業の途中の印（$1）も無いときだけ、起こす行（$4）を打つ。
+ * 印と表示の確かめと打つことを 1 つの手順で続け、調べてから打つまでに会話が動き出す行き違いを減らす。$5 は空白を除いた起こす行、$6 は起こす行の字数、$7 はすること。
+ * 打つのは入力欄が空のときだけ。Enter の前に読み直し、欄が起こす行と同じときだけ Enter を打つ。人の文字が混ざれば、欄の終わりに残る起こす行だけを消す。
+ * 欄が起こす行だけなら、前に Enter の前で切れたものとみなして Enter だけを打つ。打てない表示は、選択の表示かを分けるために標準出力へ返す。
+ * `box` は、入力欄の文を空白と折り返しを除いて出す。欄の見つけ方は terminalDraft と同じ
+ */
+const wakeScript = (terminal: string): string => `
+${TMUX_SCRIPT}
+working=$1 marks=$3 text=$4 line=$5 count=$6 action=$7
+awake() { [ -e "$marks.idle" ] || [ -e "$marks.busy" ]; }
+box() {
+  t capture-pane -p -t ${terminal} | awk '
+    { text[NR] = $0; if (index($0, "───") == 1) { top = bottom; bottom = NR } }
+    END {
+      if (!top || bottom == top + 1 || index(text[top + 1], "❯") != 1) exit 1
+      sub(/^❯/, "", text[top + 1])
+      for (i = top + 1; i < bottom; i++) out = out text[i]
+      gsub(/\u00a0/, "", out)
+      gsub(/[ \\t\\r]/, "", out)
+      print out
+    }'
+}
+erase() { case "$(box)" in *"$line") t send-keys -t ${terminal} -N "$count" BSpace ;; esac; }
+t has-session -t '=${terminal}' 2> /dev/null || exit ${WAKE_CODES.ended}
+[ -n "$2" ] && [ -e "/proc/$2" ] || exit ${WAKE_CODES.gone}
+${underPane(terminal, WAKE_CODES.elsewhere)}
+awake && exit ${WAKE_CODES.awake}
+case "$action" in
+  look) exit ${WAKE_CODES.waiting} ;;
+  clear) erase; exit ${WAKE_CODES.waiting} ;;
+esac
+[ -e "$working" ] && exit ${WAKE_CODES.working}
+typed=$(box) || { t capture-pane -p -t ${terminal}; exit ${WAKE_CODES.unreadable}; }
+case "$typed" in
+  "")
+    awake && exit ${WAKE_CODES.awake}
+    ${leaveScroll(terminal)}
+    t send-keys -t ${terminal} -l -- "$text" || exit ${WAKE_CODES.unreadable} ;;
+  "$line") ;;
+  *) t capture-pane -p -t ${terminal}; exit ${WAKE_CODES.draft} ;;
+esac
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  sleep 0.2
+  if awake; then erase; exit ${WAKE_CODES.awake}; fi
+  typed=$(box) || exit ${WAKE_CODES.unreadable}
+  case "$typed" in
+    "$line") t send-keys -t ${terminal} Enter || exit ${WAKE_CODES.unreadable}; exit ${WAKE_CODES.woken} ;;
+    *"$line") break ;;
+  esac
+done
+erase
+case "$line" in "$typed"*) exit ${WAKE_CODES.unreadable} ;; esac
+exit ${WAKE_CODES.draft}`;
+
+/**
+ * 文を受け取れない会話へ起こす行を打つか、様子だけを見る（`action`）。打つ文は決まった起こす行だけで、届いた文は受け取らない。
+ * 会話のプロセスが分からないときは、役の端末があるか（ended か gone か）だけが分かる
+ */
+export async function wakeConversation(sh: CommandRunner, notice: Pick<SessionNotice, "containerId" | "sessionId" | "process">, role: TerminalRole, action: SessionJobParams<"wake_conversation">["action"]): Promise<WakeResult> {
+  const relay = join(RELAY_ROOT, notice.containerId);
+  const args = [workingPath(relay, notice.sessionId), String(notice.process?.pid ?? ""), join(messagesDir(relay), notice.sessionId), WAKE_LINE, compact(WAKE_LINE), String([...WAKE_LINE].length), action];
+  const result = await sh(["-c", wakeScript(TERMINALS[role]), "sh", ...args], { timeoutMs: INTERRUPT_TIMEOUT_MS }).catch(() => null);
+  const found = (result === null ? undefined : WAKE_RESULTS.get(result.code ?? -1)) ?? "unreadable";
+  return (found === "draft" || found === "unreadable") && awaitsChoice(result?.stdout ?? "") ? "choice" : found;
 }

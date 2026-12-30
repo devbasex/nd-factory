@@ -2,7 +2,8 @@ import { approvalRequest } from "@nd-factory/contracts/machine-endpoint";
 import { describe, expect, it } from "vitest";
 import { cut } from "../src/approvals.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
-import { answerAsk, askOf, readAsks } from "../src/session-asks.ts";
+import { OUTPUT_BROKEN } from "../src/ndf-runs.ts";
+import { type Asks, answerAsk, askOf, readAsks } from "../src/session-asks.ts";
 
 // `ndf ask` の質問を読み、依頼の資料にする（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）
 
@@ -139,16 +140,14 @@ describe("readAsks", () => {
   it("ndf ask list を終わったものも含めて読み、依頼にするのは回答を待つ質問だけで、ID は終わったものも残す", async () => {
     const calls: string[][] = [];
     const ndf: CommandRunner = async (args) => (calls.push([...args]), json(0, { status: "ok", items: [question(), question({ id: "f".repeat(32), state: "retracted" })], metrics: { ask_version: 1 } }));
-    const asks = await readAsks(ndf, "/work/web");
-    expect(asks?.waiting.map((ask) => ask.material.ask?.question_id)).toEqual(["0123456789abcdef0123456789abcdef"]);
-    expect([...(asks?.ids ?? [])]).toEqual(["0123456789abcdef0123456789abcdef", "f".repeat(32)]);
+    expect(await readAsks(ndf, "/work/web")).toMatchObject({ waiting: [{ material: { ask: { question_id: "0123456789abcdef0123456789abcdef" } } }], ids: new Set(["0123456789abcdef0123456789abcdef", "f".repeat(32)]), unknown: 0 });
     expect(calls).toEqual([["--output-format=json", "ask", "list", "--all"]]);
   });
 
-  it("ndf ask の無い古い NDF は空（会話は標準の質問で聞く）、読めなければ null", async () => {
-    expect(await readAsks(async () => json(2, { status: "stopped", cause: { kind: "invalid" } }), "/work/web")).toEqual({ waiting: [], ids: new Set() });
+  it("ndf ask の無い古い NDF は空（会話は標準の質問で聞く）、読めなければ null、出力が壊れていれば壊れていると返す", async () => {
+    expect(await readAsks(async () => json(2, { status: "stopped", cause: { kind: "invalid" } }), "/work/web")).toEqual({ waiting: [], malformed: [], ids: new Set(), unknown: 0 });
     expect(await readAsks(async () => json(1, {}), "/work/web")).toBeNull();
-    expect(await readAsks(async () => ({ code: 0, stdout: "壊れた出力", stderr: "" }), "/work/web")).toBeNull();
+    expect(await readAsks(async () => ({ code: 0, stdout: "壊れた出力", stderr: "" }), "/work/web")).toBe(OUTPUT_BROKEN);
   });
 });
 
@@ -276,7 +275,7 @@ describe("askOf（検証依頼）", () => {
 
   it("ndf ask list に質問と検証依頼が混ざっても、どちらも読む", async () => {
     const ndf: CommandRunner = async () => json(0, { status: "ok", items: [question(), verification()], metrics: { ask_version: 1 } });
-    expect((await readAsks(ndf, "/work/web"))?.waiting.map((ask) => ask.step)).toEqual(["ask", "ask_verification"]);
+    expect(await readAsks(ndf, "/work/web")).toMatchObject({ waiting: [{ step: "ask" }, { step: "ask_verification" }] });
   });
 
   it("検証依頼の「期待と違う」は、違った手順の番号を --step で渡す。ほかの回答には付けない", async () => {
@@ -314,4 +313,42 @@ describe("askOf（質問と検証依頼が同じに持つ欄）", () => {
       expect(askOf(make({ session: null, repo: undefined }))).toMatchObject({ asker: null, repo: null });
     });
   }
+});
+
+// 形に合わない質問の知らせ（#3490。docs/nd-factory/detail/decisions.md の「形に合わない質問の知らせ」）
+describe("readAsks（形に合わないもの）", () => {
+  const read = async (...items: unknown[]) => (await readAsks(async () => json(0, { items }), "/work/web")) as Asks;
+  const ASK_ID = question().id;
+  const VERIFY_ID = verification().id;
+
+  it("形に合わない質問と検証依頼を、ID と合わない項目の名前で返し、合うものは依頼にする", async () => {
+    const { steps: _steps, ...request } = verification().request;
+    const { waiting, malformed } = await read(question({ findings: [], recommendation: { option: "足す" } }), verification({ request: { ...request, cost: 5 } }), question());
+    expect(malformed).toEqual([
+      { question_id: ASK_ID, kind: "ask", fields: ["findings", "recommendation.reason"] },
+      { question_id: VERIFY_ID, kind: "verify", fields: ["request.cost", "request.steps"] },
+    ]);
+    expect(waiting).toHaveLength(1);
+  });
+
+  it("NDF の形には合うが、依頼の資料の形に合わないものも返す", async () => {
+    const options = question().options.map((o) => ({ ...o, label: "長".repeat(1_000) }));
+    expect((await read(question({ options }))).malformed).toEqual([{ question_id: ASK_ID, kind: "ask", fields: ["options.label"] }]);
+  });
+
+  it.each(["answered", "retracted"])("待っていないもの（%s）は、形に合わなくても返さない", async (state) => {
+    expect((await read(question({ state, findings: [] }), verification({ state, request: null }))).malformed).toEqual([]);
+  });
+
+  it("状態も読めないものと、物でない行も返す。ID が形に合わなければ null にする", async () => {
+    const { malformed } = await read(question({ id: "token-value", state: undefined }), "文");
+    expect(malformed[0]).toEqual({ question_id: null, kind: "ask", fields: ["id", "state"] });
+    expect(malformed[1]).toMatchObject({ question_id: null, kind: "ask", fields: expect.arrayContaining(["id", "question"]) as string[] });
+  });
+
+  it("質問の本文と値は返さない。質問を書いた会話が付けた、比べる観点の名前も返さない", async () => {
+    const secret = `ghp_${"A1b2".repeat(9)}`;
+    const { malformed } = await read(question({ id: secret, question: secret, findings: secret, options: [{ label: "足す", changes: secret, compare: { [secret]: 1 } }, question().options[1]] }));
+    expect(malformed).toEqual([{ question_id: null, kind: "ask", fields: ["id", "findings", "options.compare"] }]);
+  });
 });

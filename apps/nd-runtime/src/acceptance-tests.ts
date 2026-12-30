@@ -5,6 +5,7 @@ import { type AcceptanceList, acceptanceList } from "@nd-factory/contracts/runti
 import { githubRepo } from "@nd-factory/contracts/values";
 import { z } from "zod";
 import { canonical, cut } from "./approvals.ts";
+import { OUTPUT_BROKEN } from "./ndf-runs.ts";
 import { cloneOf, type SessionPlace } from "./session-approvals.ts";
 import { readAsks } from "./session-asks.ts";
 import { safeText } from "./session-queue-items.ts";
@@ -141,7 +142,7 @@ export async function acceptanceListsOf({ rows, readAt, previous, githubOf, read
 export async function readAskedTests(place: SessionPlace, signal?: AbortSignal): Promise<ReadonlySet<string> | null> {
   const clone = await cloneOf(place, signal);
   const asks = clone === null ? null : await readAsks(place.run("ndf"), clone.path, signal);
-  return asks === null ? null : new Set(asks.waiting.flatMap(({ material }) => material.verify?.acceptance_test_id ?? []));
+  return asks === null || asks === OUTPUT_BROKEN ? null : new Set(asks.waiting.flatMap(({ material }) => material.verify?.acceptance_test_id ?? []));
 }
 
 /** ハートビートに載せる要約値と数 */

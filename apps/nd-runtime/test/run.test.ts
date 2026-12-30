@@ -1415,7 +1415,7 @@ describe("runCommand: フロントから会話へ送る文", () => {
     h.server.inputs = [inputOf(1)];
     h.start();
     await h.runUntil(() => h!.server.inputs.length === 0);
-    expect(h.server.inputResults).toEqual([{ input_id: inputId(1), state: "failed", failure: "not_delivered" }]);
+    expect(h.server.inputResults).toEqual([{ input_id: inputId(1), state: "failed", failure: "not_delivered", cause: "no_terminal" }]);
   });
 
   it("作業中に送った文は、待つ間にセッションを停止しても捨てず、再開すると 1 回だけ渡す（#849）", async () => {
@@ -1597,9 +1597,9 @@ describe("runCommand: フロントから会話へ送る文", () => {
       await harness.runUntil(() => placed(relay));
       await end(relay);
       await harness.runUntil(() => harness.server.inputs.length === 0);
-      expect(harness.server.inputResults.at(-1)).toEqual({ input_id: inputId(1), state: "failed", failure: "not_delivered" });
+      expect(harness.server.inputResults.at(-1)).toEqual({ input_id: inputId(1), state: "failed", failure: "not_delivered", cause: "no_terminal" });
       await harness.settle();
-      expect(undelivered(harness)).toMatchObject([{ session_id: CONTAINER_ID, conversation_id: "w-org", reason: "conversation_closed", origin: "secrets_given" }]);
+      expect(undelivered(harness)).toMatchObject([{ session_id: CONTAINER_ID, conversation_id: "w-org", reason: "no_terminal", origin: "secrets_given" }]);
       expect(harness.io.err.join("\n")).not.toContain("ACME_TOKEN");
     });
 

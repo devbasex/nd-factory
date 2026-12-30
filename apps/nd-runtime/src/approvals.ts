@@ -242,6 +242,9 @@ const QUESTION_STEP = "supervisor_ask";
 /** GitHub の上の承認かマージを待つ材料の印。済めば回答なしで進むので、回答を求めない */
 const ON_GITHUB = "on_github";
 
+/** スーパーバイザーの項目が、GitHub の上の承認かマージを待つものか */
+export const isOnGithub = (item: unknown): boolean => z.looseObject({ approval: z.looseObject({ [ON_GITHUB]: z.unknown() }) }).safeParse(item).data?.approval[ON_GITHUB] !== undefined;
+
 /** スーパーバイザーへ `ndf supervisor --ask` で渡す回答の文。決まった形の答えを持たない前の版の NDF と、その形で答えられないものに使う。却下の文の後には理由を続ける */
 type SupervisorReply = { approved: string; rejected: string };
 /**

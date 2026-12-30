@@ -25,7 +25,7 @@ export type InputsDeps = {
   readonly readings: Readings;
   readonly dev: DevWatch;
   readonly notices: Notices;
-  readonly jobs: Pick<SessionJobs, "terminal_awaits_choice" | "command_terminal" | "type_command" | "interrupt_response" | "follow_switches">;
+  readonly jobs: Pick<SessionJobs, "terminal_awaits_choice" | "command_terminal" | "type_command" | "wake_conversation" | "interrupt_response" | "follow_switches">;
   /** 人が触ったコンテナ */
   readonly onTouched: (containerIds: string[]) => void;
 };
@@ -39,7 +39,7 @@ function createInputKinds(base: RunBase, { collector, readings, dev, notices, jo
   const holds = createHeldReports();
   const answers = createInputAnswers(base, { received, collector, dev, jobs });
   const commands = createInputCommands(base, { received, relayed, readings, notices, holds, jobs });
-  const messages = createInputMessages(base, { received, relayed, collector, readings, dev, notices, jobs, isRefused });
+  const messages = createInputMessages(base, { received, relayed, collector, readings, dev, notices, holds, jobs, isRefused });
   const interrupts = createInputInterrupts(base, { received, readings, commands, messages, jobs });
   return { received, relayed, isRefused, holds, answers, commands, messages, interrupts };
 }
@@ -91,11 +91,11 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
   };
 
   /** 確定した入力と、もう渡せない入力を片付ける */
-  const closeInput = async (input: MachineInput, failed: boolean): Promise<void> => {
+  const closeInput = async (input: MachineInput, result: InputResult | undefined): Promise<void> => {
     if (interrupts.forget(input.input_id)) return;
     const { question_id } = input;
     if (input.command === true) commands.forget(input.input_id);
-    else if (question_id === null) await messages.close(input, failed);
+    else if (question_id === null) await messages.close(input, result);
     else return await answers.close({ ...input, question_id }, received.list);
     // サーバーは会話の文と命令を 1 つずつ返すので、待っている次の文を受け取りに行く
     received.due = true;
@@ -112,16 +112,19 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
       return handleFailure(failed ?? UNREADABLE);
     }
     const ended = new Set<string>();
-    const failedIds = new Set(results.flatMap(({ input_id, state }) => (state === "failed" ? [input_id] : [])));
     for (const [index, result] of results.entries()) {
       const { input_id, state } = result;
-      holds.note(result);
-      if ((state === "claimed" || state === "pending") && data.results[index] === "recorded") received.list = received.list.map((i) => (i.input_id === input_id ? { ...i, state } : i));
-      else ended.add(input_id);
+      if ((state === "claimed" || state === "pending") && data.results[index] === "recorded") {
+        received.list = received.list.map((i) => (i.input_id === input_id ? { ...i, state } : i));
+        holds.note(result);
+      } else {
+        ended.add(input_id);
+        holds.forget(input_id);
+      }
     }
     const closed = received.list.filter((i) => ended.has(i.input_id));
     received.list = received.list.filter((i) => !ended.has(i.input_id));
-    for (const input of closed) await closeInput(input, failedIds.has(input.input_id));
+    for (const input of closed) await closeInput(input, results.find(({ input_id }) => input_id === input.input_id));
     await afterOk();
     return {};
   };
@@ -140,10 +143,13 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
       if (muted || status.paused) return;
       await commands.type();
       await answers.look();
+      await messages.wake();
       const plan = inputPlan();
       await messages.place(plan.messages);
       await answers.place(plan.answers);
     },
+    /** 起こしている会話を、次に見る時刻 */
+    nextAtMs: (): number => (muted || status.paused ? Number.POSITIVE_INFINITY : messages.nextAtMs()),
     area: {
       steps: { inputs: doInputs, results: doResults },
       due: () => ({ inputsDue: received.due, resultsDue: inputPlan().results.length > 0 }),
