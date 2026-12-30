@@ -50,6 +50,18 @@ export type SessionMove = {
 /** PC の名前。登録を解除していれば ID のまま */
 const nameIn = (machines: SessionFeed["machines"], machineId: string): string => machines.find((m) => m.machine_id === machineId)?.name ?? machineId;
 
+/** 会話の動く PC へつないで、ファイルを受け取れるか */
+const canReach = (machines: SessionFeed["machines"], container: ContainerRow): boolean => editorBlockOf(container, machines.find((m) => m.machine_id === container.machine_id) ?? null) === null;
+
+/** 選べる PC。listed は、ほかの PC の NDF の認証を読む前の選択肢。facts が null（選ばせない）なら、どちらも空で、認証も読まない */
+function useMoveChoices(facts: Omit<Parameters<typeof moveChoices>[0], "authOf"> | null, online: boolean): { readonly listed: readonly MoveChoice[]; readonly choices: readonly MoveChoice[] } {
+  const writer = useContext(NewSessionWriterContext);
+  const listed = facts === null ? [] : moveChoices({ ...facts, authOf: () => "unknown" });
+  const others = listed.flatMap((c) => (c.isSource ? [] : [c.machine.machine_id]));
+  const authOf = useMachineAuths(writer?.client ?? null, others.sort(), online);
+  return { listed, choices: facts === null ? [] : moveChoices({ ...facts, authOf }) };
+}
+
 /** 引き継がなかったものの一覧を、今の PC から受け取る関数。つなぐ部品は、受け取るときに読み込む */
 function useReadOmitted(client: MoveClient, container: ContainerRow | null): () => Promise<CarryList | null> {
   const { machine_id, session_id } = container ?? {};
@@ -86,23 +98,17 @@ function useHandoffOffer(stranded: ContainerRow | null, feed: SessionFeed | null
 /** feed を渡した口だけが PC を選べる。フィーチャートグル session_move が Off の間は null で、何も出さず何も読まない */
 export function useSessionMove(client: MoveClient, io: ScreenIo, feed: SessionFeed | null, container: ContainerRow | null, teamId: string | null, returnTo: string): SessionMove | null {
   const isOn = useContext(FeatureFlagsContext).get("session_move") === true;
-  const writer = useContext(NewSessionWriterContext);
   const online = io.online();
   const [picked, setPicked] = useState<string | null>(null);
   const facts = feed === null || container === null || !isOn ? null : { container, machines: feed.machines, containers: feed.containers, teamId };
-  // 選ばせるときだけ、ほかの PC の NDF の認証を読む
-  const listed = facts === null ? [] : moveChoices({ ...facts, authOf: () => "unknown" });
-  const others = listed.flatMap((c) => (c.isSource ? [] : [c.machine.machine_id]));
-  const authOf = useMachineAuths(writer?.client ?? null, others.sort(), online);
+  const { listed, choices } = useMoveChoices(facts, online);
   const offer = useHandoffOffer(container !== null && needsHandoff(container, listed) ? container : null, feed, teamId, online);
   // 閉じたことは、移すたびに分けて端末に覚える
   const [closed, setClosed] = useRememberedFlag(`nd-move-closed:${container?.session_id}:${container?.carried?.created_at}`);
   const readOmitted = useReadOmitted(client, container);
   if (feed === null || facts === null) return null;
-  const choices = moveChoices({ ...facts, authOf });
   const found = movePhase(facts.container, feed.containers);
   const phase = found?.kind === "arrived" && closed ? null : found;
-  const machine = feed.machines.find((m) => m.machine_id === facts.container.machine_id) ?? null;
   return {
     choices,
     chosen: chosenOf(choices, picked),
@@ -110,7 +116,7 @@ export function useSessionMove(client: MoveClient, io: ScreenIo, feed: SessionFe
     phase,
     carry: facts.container.carry,
     nameOf: (machineId) => nameIn(feed.machines, machineId),
-    readOmitted: online && editorBlockOf(facts.container, machine) === null ? readOmitted : null,
+    readOmitted: online && canReach(feed.machines, facts.container) ? readOmitted : null,
     left: leftBehind(feed, facts.container).map((left) => <LeftDelete key={left.machine_id} {...{ client: client as RouteClient<"R17">, io, feed, returnTo }} container={left} />),
     closeArrival: () => setClosed(true),
     targetPath: phase?.kind === "moved" && phase.target !== null ? containerPath(feed, phase.target) : null,
