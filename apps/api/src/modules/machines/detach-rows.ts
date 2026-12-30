@@ -6,7 +6,7 @@ import type { Db } from "@nd-factory/core/db";
 import { load } from "../projects/rows.ts";
 import { supportsFeature } from "./features.ts";
 import type { MachineListRow } from "./limits.ts";
-import { ANY } from "./rows.ts";
+import { ANY } from "./machine-form.ts";
 
 // つながっている PC の切り離しの進み（マシンの行の detach）と、変更の一覧と答えの行の読み方（docs/nd-factory/detail/pc-stops.md の「つながっている PC の切り離しの受け渡し」）。
 // 操作と PC からの知らせは machine-detaches.ts

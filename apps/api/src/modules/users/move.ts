@@ -25,10 +25,10 @@ const usersRow =
     return "other";
   };
 
-// db-local: マシン・登録の途中・接続・削除待ちは PC。マシンの数・短いセッション ID の採番・最終閲覧時刻は中身を持たず、ミッションの証明は期限で消えるので止めない
+// db-local: マシン（分けた照合の行・様子の行・保存した量の行を含む）・登録の途中・接続・削除待ちは PC。マシンの数・短いセッション ID の採番・最終閲覧時刻は中身を持たず、ミッションの証明は期限で消えるので止めない
 const localRow: Classify = (sk) => {
   if (sk === "MACHINE_COUNT" || sk === "SESSION_NUMBER" || sk === "LOCAL_READ" || sk.startsWith("MISSION#")) return null;
-  if (sk.startsWith("MACHINE#") || sk.startsWith("REGISTRATION#") || sk.startsWith("CONNECTION#") || sk === "PURGE_USER") return "machines";
+  if (/^MACHINE(_AUTH|_PULSE|_BYTES)?#/.test(sk) || sk.startsWith("REGISTRATION#") || sk.startsWith("CONNECTION#") || sk === "PURGE_USER") return "machines";
   return "other";
 };
 

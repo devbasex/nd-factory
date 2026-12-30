@@ -1,12 +1,13 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { idOf, type IdKind } from "@nd-factory/contracts/ids";
-import { connectionCodec, machineCodec, PROJECT_RETENTION_DAYS, projectPurgeMarkCodec, purgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, PROJECT_RETENTION_DAYS, projectPurgeMarkCodec, purgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { cond, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import { withStateChangeLog } from "@nd-factory/core/state-changes";
 import type { Context } from "aws-lambda";
+import { assembleMachines, type Machine } from "../modules/machines/machine-form.ts";
 
 // 定期ジョブ（docs/nd-factory/detail/machines.md）。登録を解除したマシンの会話の行（パーティション MACHINE#<マシン>）と、
 // 退会（users.delete）が削除待ちの行を書いた利用者のマシンの会話・利用者の区切りの行（表 local・users・notices の USER#<利用者>）と、
@@ -46,7 +47,7 @@ export type ScheduledDeps = {
   readonly remainingMs: () => number;
   // 手元のマシンのモジュールの buildRetire（マシンを登録解除にし、削除待ちのフラグを作り、接続の行を消し、持ち主のマシンの数を引く書き込み。
   // マシンの行の版を条件にする）。起点がモジュールの入口から渡す。この部品は modules/machines を import しない
-  readonly buildRetire: (row: MachineRow, kind: "owner_deleted", nowMs: number) => readonly TransactItem[];
+  readonly buildRetire: (row: Machine, kind: "owner_deleted", nowMs: number) => readonly TransactItem[];
   // 承認のモジュールの closeMachineApprovals。登録を解除したマシンの、待っている承認の依頼を取り消す
   readonly closeApprovals: (machineId: string) => Promise<void>;
   // 手元の会話のモジュールの closeLinks。登録を解除したマシンのセッションのエディターと手元の Chrome への接続を切る
@@ -352,7 +353,7 @@ async function readOwnerRows(deps: ScheduledDeps, userId: string, remainingMs: (
 // 登録を解除していないマシンを 1 台ずつ登録解除し、接続を切る。条件に外れたマシンがあるか、残り時間が足りず止めたら true（次の回に回す）
 async function retireMachines(
   deps: ScheduledDeps,
-  machines: readonly MachineRow[],
+  machines: readonly Machine[],
   rows: readonly StoredRow[],
   stats: UserStats,
   remainingMs: () => number,
@@ -385,10 +386,9 @@ async function purgeUserStep(deps: ScheduledDeps, userId: string, remainingMs: (
   return guarded(async () => {
     const rows = await readOwnerRows(deps, userId, remainingMs);
     if (rows === null) return "partial";
-    const reads = rows.filter((row) => typeof row["sk"] === "string" && row["sk"].startsWith("MACHINE#")).map((row) => readRow(machineCodec, row));
-    const machines = reads.flatMap((read) => (read.ok ? [read.row] : []));
+    const { machines, unreadable } = assembleMachines(rows);
     // 形を読めないマシンの行は、登録解除できないので消さない
-    let pending = machines.length !== reads.length;
+    let pending = unreadable > 0;
     if (await retireMachines(deps, machines, rows, stats, remainingMs)) return "partial";
     if (pending) return "partial";
     // どのマシンにも削除待ちのフラグが残っていなければ、マシンの会話は消え終えている。残る間は purgeRetiredMachines が消すので次の回に回す

@@ -64,8 +64,8 @@ export type OfflineReason = z.infer<typeof offlineReason>;
 export const unplacedPlugins = z.array(z.strictObject({ name: pluginName, commit_sha: commitSha, reason: z.enum(PLUGIN_UNPLACED_REASONS), session_ids: z.array(idOf("ses")).min(1).max(SESSION_CONTAINERS_MAX) })).max(PLUGINS_MAX);
 export type UnplacedPlugins = z.infer<typeof unplacedPlugins>;
 
-// マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
-export const machineRow = overwriteRow(1, {
+// 1 つのマシンの値。版 1 は、すべてを 1 つの行に置く
+const machineColumns = {
   user_id: idOf("usr"),
   machine_id: idOf("mch"),
   // 登録した時点の、持ち主の呼び名。最初のハートビートの応答に載せる
@@ -150,9 +150,11 @@ export const machineRow = overwriteRow(1, {
   // 本体の会話の行がどれも listed_container_id を持つ印。無い間は、会話の一覧を索引 listed-sessions で読まない（#2950）
   sessions_listed: z.literal(true).optional(),
   created_at: utcDateTime,
-});
+};
+// マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
+export const machineRow = overwriteRow(1, machineColumns);
 export type MachineRow = z.infer<typeof machineRow>;
-export const machineKey = (row: MachineRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `MACHINE#${row.machine_id}` });
+export const machineKey = (row: Pick<MachineRow, "user_id" | "machine_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: `MACHINE#${row.machine_id}` });
 
 // マシンの数（USER#<持ち主> / MACHINE_COUNT）。登録を解除していないマシンの数。上書き
 export const machineCountRow = overwriteRow(1, {
@@ -173,6 +175,7 @@ export const connectionRow = overwriteRow(1, {
 export type ConnectionRow = z.infer<typeof connectionRow>;
 export const connectionKey = (row: ConnectionRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `CONNECTION#${row.machine_id}` });
 
+// 新しく作る行の書き手。新しい形へ移すまでは版 1 で作る（issues/3522/design.md の「保存済みの行を移す」）
 export const machineCodec = rowCodec({ latest: { version: 1, schema: machineRow }, writeVersion: 1, keyOf: machineKey });
 export const machineCountCodec = rowCodec({ latest: { version: 1, schema: machineCountRow }, writeVersion: 1, keyOf: machineCountKey });
 export const connectionCodec = rowCodec({ latest: { version: 1, schema: connectionRow }, writeVersion: 1, keyOf: connectionKey });

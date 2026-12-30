@@ -92,7 +92,7 @@ function subjectOf(overrides: Partial<DpopSubject> = {}): DpopSubject {
       retired: [digests.retired],
     },
     serverNonce: SERVER_NONCE,
-    jtis: [],
+    recentCount: 0,
     ...overrides,
   };
 }
@@ -104,6 +104,9 @@ type Harness = {
   readonly notify: ReturnType<typeof vi.fn>;
 };
 
+// 偽のポートが、600 秒以内に受けたと答える jti
+const SEEN_JTI = "seen";
+
 function harness(
   subject: DpopSubject | null | (DpopSubject | null)[],
   suspendResults: ("done" | "conflict")[] = [],
@@ -114,7 +117,8 @@ function harness(
   );
   const suspend = vi.fn(async () => suspendResults.shift() ?? "done");
   const notify = vi.fn(async () => undefined);
-  return { port: { load, suspend, notify }, load, suspend, notify };
+  const isReplayed = async (_subject: DpopSubject, jti: string) => jti === SEEN_JTI;
+  return { port: { load, isReplayed, suspend, notify }, load, suspend, notify };
 }
 
 const options = (extra: { log?: Logger } = {}) => ({
@@ -360,36 +364,12 @@ describe("verifyDpopRequest の通る行（13）", () => {
   });
 
   it("600 秒以内の jti が 449 個なら通る", async () => {
-    const jtis = Array.from({ length: DPOP_JTI_LIMIT - 1 }, (_, i) => ({
-      jti: `old-${i}`,
-      atMs: NOW_MS - 1000,
-    }));
-    const h = harness(subjectOf({ jtis }));
+    const h = harness(subjectOf({ recentCount: DPOP_JTI_LIMIT - 1 }));
     expect(
       (await verifyDpopRequest(requestOf(await proofFor()), h.port, options()))
         .ok,
     ).toBe(true);
     expect(h.suspend).not.toHaveBeenCalled();
-  });
-
-  it("600 秒より前の jti は数えず、同じ値でも再送にしない", async () => {
-    const jtis = [
-      ...Array.from({ length: DPOP_JTI_LIMIT }, (_, i) => ({
-        jti: `old-${i}`,
-        atMs: NOW_MS - 600_001,
-      })),
-      { jti: "again", atMs: NOW_MS - 600_001 },
-    ];
-    const h = harness(subjectOf({ jtis }));
-    expect(
-      (
-        await verifyDpopRequest(
-          requestOf(await proofFor({ jti: "again" })),
-          h.port,
-          options(),
-        )
-      ).ok,
-    ).toBe(true);
   });
 });
 
@@ -699,10 +679,7 @@ describe("verifyDpopRequest の拒む行", () => {
   });
 
   it("9: jti が 600 秒以内に受けたものと同じ", async () => {
-    const subject = subjectOf({
-      jtis: [{ jti: "seen", atMs: NOW_MS - 599_000 }],
-    });
-    await expectRow(subject, requestOf(await proofFor({ jti: "seen" })), {
+    await expectRow(subjectOf(), requestOf(await proofFor({ jti: SEEN_JTI })), {
       row: 9,
       reason: "dpop_replayed",
       notify: "always",
@@ -737,11 +714,7 @@ describe("verifyDpopRequest の拒む行", () => {
   });
 
   it("11: 600 秒以内の jti が 450 個に達した後の正しい proof でマシンを止める", async () => {
-    const jtis = Array.from({ length: DPOP_JTI_LIMIT }, (_, i) => ({
-      jti: `old-${i}`,
-      atMs: NOW_MS - 1000,
-    }));
-    await expectRow(subjectOf({ jtis }), requestOf(await proofFor()), {
+    await expectRow(subjectOf({ recentCount: DPOP_JTI_LIMIT }), requestOf(await proofFor()), {
       row: 11,
       reason: "machine_suspended",
       notify: "always",
