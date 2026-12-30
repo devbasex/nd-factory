@@ -1,6 +1,4 @@
 import {
-  documentTargetOf,
-  documentUrl,
   mockPathsOf,
   mockTargetOf,
 } from "@nd-factory/contracts/relay-rules";
@@ -13,11 +11,8 @@ import { documentsPath } from "../../routes/route-table.ts";
 import {
   issueRefText,
   issueUrl,
-  type Redmine,
   type RefRepo,
-  refParts,
   RefRepoContext,
-  refUrl,
 } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { UrlText, urlParts } from "../../ui/url-text.tsx";
@@ -27,9 +22,10 @@ import {
   pullDocumentsPath,
   refRepoOf,
 } from "./approval-material.tsx";
-import { type Ask, AskText, EvidenceLink } from "./ask-material.tsx";
+import { type Ask, AskText, EvidenceLink, NoLinkNote } from "./ask-material.tsx";
 import { DesignMaterial } from "./design-material.tsx";
-import { DocumentContent, type DocumentEvidence } from "./document-content.tsx";
+import { DocumentContent, type ShownEvidence } from "./document-content.tsx";
+import { MaterialLink, openableUrl, refHref } from "./material-link.tsx";
 import { asksIssueFix, IssueDesigns, lookPointOf } from "./release-designs.tsx";
 import { isDoneAsk, verifyWordKeys } from "./verify-material.tsx";
 
@@ -37,14 +33,14 @@ import { isDoneAsk, verifyWordKeys } from "./verify-material.tsx";
 // 並びは、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つ。取り次ぎの資料があればそれから、無ければ元の資料から組む。
 // 元の資料の残り（変わる動作・確認結果・差分など）は、この 5 つと重なるものを除いて後に出す
 
-/** 読む資料 1 件。href は GitHub で開く URL、to はこのページの中の行き先。どちらも無ければリンクにしない（コマンドの出力など）。
- * content は取り次ぎの資料が持つ中身（#1506）、excerptAt は元の質問の根拠のうち、抜粋を持つものの位置（「根拠」のタブで開く） */
+/** 読む資料 1 件。href は資料の URL、to はこのページの中の行き先。どちらも無ければリンクにせず、content があれば理由と抜粋を出す。
+ * content は取り次ぎの資料が持つ中身（#1506）か、開くリンクの無い根拠、excerptAt は元の質問の根拠のうち、抜粋を持つものの位置（「根拠」のタブで開く） */
 type OutlineDocument = {
   readonly title: string;
   readonly note: string | null;
   readonly href: string | null;
   readonly to: string | null;
-  readonly content?: DocumentEvidence;
+  readonly content?: ShownEvidence;
   readonly excerptAt?: number;
 };
 
@@ -79,25 +75,6 @@ export function plainText(text: string): string {
     .join("")
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .trim();
-}
-
-/**
- * 根拠か読む資料の ref を、GitHub で開く URL にする。リポジトリは ref に無ければ repo。ファイルは既定のブランチの今の版を指す。
- * 管理先が Redmine なら、Issue の ref の行き先は文の中の参照と同じ決まりにする（裸の `#番号` は PR かチケットかが決まらないので null） @internal
- */
-export function refHref(
-  kind: string,
-  ref: string,
-  repo: string | null,
-  redmine: Redmine | null = null,
-): string | null {
-  if (kind === "issue" && redmine !== null) {
-    const [part] = refParts(ref, repo, redmine);
-    return part === undefined || typeof part === "string" ? null : refUrl(part);
-  }
-  const target = documentTargetOf(kind, ref);
-  const owner = target?.repo ?? repo;
-  return target === null || owner === null ? null : documentUrl(target, owner);
 }
 
 const DECIDE_KEYS: Record<Approval["gate"], MessageKey> = {
@@ -223,7 +200,7 @@ function relayDocuments(
       note: e.note,
       // 中身（content）を持つ資料は、nd ランタイムがリンクも決めている。url が null なら GitHub に無いもの（Redmine のチケット）なので、ref から補わない（#2358）
       href:
-        e.url ??
+        openableUrl(e.url) ??
         (e.content === undefined ? refHref(e.kind, e.ref, repo, redmine) : null),
       to:
         mock === null ? null : documentsPath(mock.project_id, { doc: mock.doc }),
@@ -343,13 +320,16 @@ function originalOutline(
         label: o.label,
         description: o.changes,
       })),
-      documents: ask.evidence.map((e, index) => ({
-        title: e.ref,
-        note: e.note,
-        href: e.url ?? refHref(e.kind, e.ref, repo, redmine),
-        to: null,
-        ...(e.excerpt === "" ? {} : { excerptAt: index }),
-      })),
+      documents: ask.evidence.map((e, index) => {
+        const href = openableUrl(e.url) ?? refHref(e.kind, e.ref, repo, redmine);
+        return {
+          title: e.ref,
+          note: e.note,
+          href,
+          to: null,
+          ...(href === null ? { content: e } : e.excerpt === "" ? {} : { excerptAt: index }),
+        };
+      }),
     };
   }
   const verify = material?.verify;
@@ -434,13 +414,7 @@ function DocumentLine({ document }: { document: OutlineDocument }) {
   const title = plainText(document.title);
   const link =
     document.href !== null ? (
-      <a
-        href={document.href}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        {title}
-      </a>
+      <MaterialLink url={document.href}>{title}</MaterialLink>
     ) : document.to !== null ? (
       <Link to={document.to}>
         {title}
@@ -464,13 +438,16 @@ function DocumentLine({ document }: { document: OutlineDocument }) {
         </p>
       )}
       {document.content === undefined ? null : (
-        <DocumentContent evidence={document.content} />
+        <>
+          {document.href === null && document.to === null && document.content.content?.kind !== "unavailable" ? <NoLinkNote evidence={document.content} /> : null}
+          <DocumentContent evidence={{ ...document.content, url: document.href }} />
+        </>
       )}
     </li>
   );
 }
 
-/** 文。記号を除き、https: の URL（#2601）と、PR と Issue の参照をリンクにする。元の質問の文は、根拠の場所も根拠を開くリンクにする（#1153） */
+/** 文。記号を除き、URL（#2601）と、PR と Issue の参照をリンクにする。元の質問の文は、根拠の場所も根拠を開くリンクにする（#1153） */
 function Text({ text, ask }: { text: string; ask: Ask | null }) {
   const plain = plainText(text);
   return ask === null ? (

@@ -46,6 +46,13 @@
       "clipped": "上限を超えたので、抜粋を省略しました",
       "redacted": "機密情報の可能性がある値を隠しました",
       "openGithub": "GitHub で開く",
+      "openHere": "開く",
+      "hiddenUrl": "（値を隠したため、このリンクは開けません）",
+      "noLink": {
+        "output": "コマンドの出力なので、開くリンクはありません。",
+        "other": "GitHub に無いか、リンクの中の値を隠したため、リンクでは開けません。",
+        "noExcerpt": "抜粋もありません。"
+      },
       "tabs": {
         "label": "判断資料の見出し",
         "overview": "概要",

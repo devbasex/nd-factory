@@ -371,7 +371,7 @@ function Overview({ approval }: { approval: Approval }) {
       {material === null || material.summary === null ? null : (
         <section>
           <h3>{t("screens.approvalDetail.items.summary")}</h3>
-          <DocumentBody markdown={material.summary} links="app-or-https-confirm" />
+          <DocumentBody markdown={material.summary} links="app-or-web-confirm" />
         </section>
       )}
       {isRelease(gate) ? <ReleaseReason material={material} /> : <ChangeReason material={material} />}
@@ -469,7 +469,7 @@ function Findings({ findings }: { findings: readonly Finding[] }) {
       {findings.map((f, index) => (
         <li key={index}>
           <strong>{f.severity}</strong> {f.aspect} <code>{f.line === null ? f.path : `${f.path}:${f.line}`}</code>
-          <DocumentBody markdown={f.body} links="app-or-https-confirm" />
+          <DocumentBody markdown={f.body} links="app-or-web-confirm" />
         </li>
       ))}
     </ul>

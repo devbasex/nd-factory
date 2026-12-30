@@ -6,6 +6,9 @@ import { SECRET_SHAPES } from "./data.ts";
 const KEY_NAMES = SECRET_SHAPES.keyNames;
 const VALUE_PATTERNS = SECRET_SHAPES.valuePatterns.map((p) => ({ name: p.name, pattern: new RegExp(p.pattern, "u") }));
 
+/** 伏せた値の所に置く印。フロントは、これの入った URL を押せない形で出す */
+export const REDACTED = "[redacted]";
+
 /** 秘密の値を持つ鍵の名前か。大文字と小文字を分けず、秘密の名前を含めば当たる（access_token・Authorization など） */
 export function isSecretKey(key: string): boolean {
   const lower = key.toLowerCase();
