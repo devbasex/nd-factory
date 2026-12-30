@@ -74,6 +74,20 @@ type Problem = ReturnType<typeof problemOf>;
 const isPressable = (update: Update, available: string | null, problem: Problem): boolean => update.supported && (available !== null || (problem !== null && update.available_version !== null));
 const needsSteps = (update: Update, available: string | null, problem: Problem): boolean => problem?.manual === true || (available !== null && !update.supported);
 
+const versionLine = (key: MessageKey, version: string): MessageLine => ({ key, values: { version: displayVersion(version) } });
+// 終わった更新の文。PC の版がまだ分からなければ、求めた版を出す
+const doneLine = (machine: Machine, state: State): MessageLine => versionLine("local.runtimeUpdate.done", machine.runtime_version ?? state.version);
+/** 失敗した理由・入れられる版・フロントから更新できないことの文。当たらなければ null */
+function resultLines(update: Update | null, available: string | null, problem: Problem): Record<"failed" | "newer" | "unsupported", MessageLine | null> {
+  const state = update?.state ?? null;
+  return {
+    failed: problem === null || state === null ? null : versionLine(problem.key, state.version),
+    newer: available === null ? null : versionLine("local.runtimeUpdate.available", available),
+    unsupported: available !== null && update?.supported === false ? { key: "local.runtimeUpdate.unsupported" } : null,
+  };
+}
+const stepsOf = ({ step }: (typeof STAGES)[Underway]) => (step === null ? null : { step, total: STAGE_TOTAL });
+
 /** 更新のボタンと、進んでいる段階と、終わった結果。更新も結果も無ければ何も描かない */
 function RuntimeUpdate<R extends RouteId>({ machine, client, io, returnTo, reload, steps, band = false }: Props<R>) {
   const { t, now } = useI18n();
@@ -86,25 +100,39 @@ function RuntimeUpdate<R extends RouteId>({ machine, client, io, returnTo, reloa
   if (stage !== null && state !== null) {
     return (
       <div data-part="runtime-update" data-phase={state.phase}>
-        <WorkingNote label={t(stage.key, { version: displayVersion(state.version) })} steps={stage.step === null ? null : { step: stage.step, total: STAGE_TOTAL }} since={state.started_at} />
-        {isWaiting(machine, state) ? <p className="nd-note">{t("local.runtimeUpdate.offline")}</p> : null}
+        <WorkingNote label={t(stage.key, { version: displayVersion(state.version) })} steps={stepsOf(stage)} since={state.started_at} />
+        <WaitingNote machine={machine} state={state} />
       </div>
     );
   }
   const available = offered(machine, band);
   const problem = problemOf(state);
-  const done = isJustDone(state, now());
-  if (available === null && problem === null && !done) return null;
+  const done = isJustDone(state, now()) ? doneLine(machine, state) : null;
+  if (available === null && problem === null && done === null) return null;
   return (
     <div data-part="runtime-update" data-phase={state?.phase}>
-      {done ? <p role="status">{t("local.runtimeUpdate.done", { version: displayVersion(machine.runtime_version ?? state.version) })}</p> : null}
-      {problem === null || state === null ? null : <p role="alert">{t(problem.key, { version: displayVersion(state.version) })}</p>}
-      {available === null ? null : <p>{t("local.runtimeUpdate.available", { version: displayVersion(available) })}</p>}
-      {available !== null && !update.supported ? <p className="nd-note">{t("local.runtimeUpdate.unsupported")}</p> : null}
+      <ResultNotes done={done} {...resultLines(update, available, problem)} />
       {/* 帯で失敗を知らせるときも、その場でやり直せるようにする */}
       {isPressable(update, available, problem) ? <UpdateButton machine={machine} client={client} io={io} returnTo={returnTo} reload={reload} /> : null}
       {needsSteps(update, available, problem) ? steps : null}
     </div>
+  );
+}
+
+function WaitingNote({ machine, state }: { machine: Machine; state: State }) {
+  const { t } = useI18n();
+  return isWaiting(machine, state) ? <p className="nd-note">{t("local.runtimeUpdate.offline")}</p> : null;
+}
+
+function ResultNotes({ done, failed, newer, unsupported }: { done: MessageLine | null } & ReturnType<typeof resultLines>) {
+  const { t } = useI18n();
+  return (
+    <>
+      {done === null ? null : <p role="status">{t(done.key, done.values)}</p>}
+      {failed === null ? null : <p role="alert">{t(failed.key, failed.values)}</p>}
+      {newer === null ? null : <p>{t(newer.key, newer.values)}</p>}
+      {unsupported === null ? null : <p className="nd-note">{t(unsupported.key, unsupported.values)}</p>}
+    </>
   );
 }
 
@@ -153,46 +181,43 @@ const UPDATE_STYLES: Readonly<Record<State["phase"], MessageStyle>> = {
   failed: "action",
 };
 
+type UpdateMessage = Omit<SystemMessage, "scope" | "title">;
+
 /**
  * 更新のシステムメッセージ。1 台の PC に 1 つで、進んでいる段階が結果に替わる。出すことが無ければ null。
  * outdated は、最小の版より古いことの知らせ（machineNotices の outdated）
  */
-export function updateMessage<R extends RouteId>(props: Omit<Props<R>, "band">, { t, now }: I18n, outdated: MessageLine | null): Omit<SystemMessage, "scope" | "title"> | null {
-  const { machine, steps, ...button } = props;
-  const targets = [{ machine_id: machine.machine_id }];
-  const update = machine.runtime_update ?? null;
-  const state = update?.state ?? null;
+export function updateMessage<R extends RouteId>(props: Omit<Props<R>, "band">, { t, now }: I18n, outdated: MessageLine | null): UpdateMessage | null {
+  const { machine } = props;
+  const state = machine.runtime_update?.state ?? null;
   const stage = stageOf(state);
   if (state !== null && stage !== null) {
-    const lines = linesOf({ key: stage.key, values: { version: displayVersion(state.version) } }, isWaiting(machine, state) ? { key: "local.runtimeUpdate.offline" } : null);
-    return {
-      kind: "update",
-      // 段階が変わっても、同じ更新のトーストのままにする
-      mark: `underway:${state.started_at}`,
-      style: UPDATE_STYLES[state.phase],
-      text: textOf(lines, t),
-      record: { lines, targets },
-      detail: <WorkingNote steps={stage.step === null ? null : { step: stage.step, total: STAGE_TOTAL }} since={state.started_at} />,
-    };
+    const lines = linesOf(versionLine(stage.key, state.version), isWaiting(machine, state) ? { key: "local.runtimeUpdate.offline" } : null);
+    // 段階が変わっても、同じ更新のトーストのままにする
+    return { ...messageOf(machine, `underway:${state.started_at}`, state.phase, lines, t), detail: <WorkingNote steps={stepsOf(stage)} since={state.started_at} /> };
   }
-  const available = offered(machine, true);
   const problem = problemOf(state);
-  if (outdated === null && problem === null) {
-    if (!isJustDone(state, now())) return null;
-    const lines: readonly MessageLine[] = [{ key: "local.runtimeUpdate.done", values: { version: displayVersion(machine.runtime_version ?? state.version) } }];
-    return { kind: "update", mark: `done:${state.started_at}`, style: UPDATE_STYLES.succeeded, text: textOf(lines, t), record: { lines, targets } };
-  }
-  const failed: MessageLine | null = problem === null || state === null ? null : { key: problem.key, values: { version: displayVersion(state.version) } };
-  const newer: MessageLine | null = available === null ? null : { key: "local.runtimeUpdate.available", values: { version: displayVersion(available) } };
-  const unsupported: MessageLine | null = available !== null && update?.supported === false ? { key: "local.runtimeUpdate.unsupported" } : null;
-  const lines = linesOf(failed, outdated, newer, unsupported);
+  if (outdated !== null || problem !== null) return actionMessage(props, t, outdated, problem);
+  return isJustDone(state, now()) ? messageOf(machine, `done:${state.started_at}`, "succeeded", [doneLine(machine, state)], t) : null;
+}
+
+const messageOf = (machine: Machine, mark: string, phase: State["phase"], lines: readonly MessageLine[], t: I18n["t"]): UpdateMessage => ({
+  kind: "update",
+  mark,
+  style: UPDATE_STYLES[phase],
+  text: textOf(lines, t),
+  record: { lines, targets: [{ machine_id: machine.machine_id }] },
+});
+
+/** 対処が要る知らせ。更新できなかったか、最小の版より古い */
+function actionMessage<R extends RouteId>({ machine, steps, ...button }: Omit<Props<R>, "band">, t: I18n["t"], outdated: MessageLine | null, problem: Problem): UpdateMessage {
+  const update = machine.runtime_update ?? null;
+  const available = offered(machine, true);
+  const { failed, newer, unsupported } = resultLines(update, available, problem);
   const pressable = update !== null && isPressable(update, available, problem);
+  const mark = failed === null ? `outdated:${machine.min_runtime_version}` : `failed:${update?.state?.started_at ?? ""}`;
   return {
-    kind: "update",
-    mark: failed === null ? `outdated:${machine.min_runtime_version}` : `failed:${state?.started_at ?? ""}`,
-    style: UPDATE_STYLES.failed,
-    text: textOf(lines, t),
-    record: { lines, targets },
+    ...messageOf(machine, mark, "failed", linesOf(failed, outdated, newer, unsupported), t),
     detail: (
       <>
         {pressable ? <UpdateButton machine={machine} {...button} /> : null}
