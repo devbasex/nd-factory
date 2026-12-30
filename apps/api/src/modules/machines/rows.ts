@@ -19,7 +19,7 @@ import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import { DPOP_JTI_LIMIT, type DpopVerdict } from "@nd-factory/core/dpop";
 import type { Id } from "@nd-factory/core/ids";
 import { displayNameOf } from "../teams/seats.ts";
-import { ANY, assembleMachine, assembleMachines, authWrites, checkOf, checkOfAuth, createWrites, encodeJti, isSplit, type Machine, type MachineCheck, moveWrites, type NewMachine, proofWrite, recentProofs, setsOf, sha256Hex, type SplitCheck, splitWrites, stateWrites, wholeCondition } from "./machine-form.ts";
+import { ANY, assembleMachine, assembleMachines, authWrites, checkOf, checkOfAuth, createWrites, encodeJti, isMachineChanged, isSplit, type Machine, type MachineCheck, moveWrites, type NewMachine, proofWrite, recentProofs, setsOf, sha256Hex, type SplitCheck, splitWrites, stateWrites, wholeCondition } from "./machine-form.ts";
 
 // 手元のマシンの行の読み書き。マシンの行は持ち主のパーティション（USER#<持ち主>）に置き、チームの席も役割も見ない（machines.md の決定 218）
 
@@ -245,7 +245,7 @@ export async function commitMachineRequest(db: Db, row: Machine, accept: Machine
     return "invalid";
   }
   const commit = { nowMs: patch.nowMs, jti: accept.jti, expectState: patch.expectState, set: sets, remove: removed, next: next.data };
-  const inPlace = () => (isSplit(row) ? splitWrites(row, commit) : [wholeWrite(row, patch.expectState, sets, row.status_keys === undefined ? removed : [...removed, "status_keys"]), proofWrite(row.machine_id, accept.jti, patch.nowMs)]);
+  const inPlace = () => (isSplit(row) ? splitWrites(row, commit) : [{ ...wholeWrite(row, patch.expectState, sets, row.status_keys === undefined ? removed : [...removed, "status_keys"]), ...(isMachineChanged(row, commit) ? {} : { marks: [] }) }, proofWrite(row.machine_id, accept.jti, patch.nowMs)]);
   const writes = patch.moves && !isSplit(row) ? moveWrites(row, commit) : inPlace();
   const outcome = await writeAtomically(db, [...writes, ...also], log);
   return outcome.ok ? "ok" : "conflict";

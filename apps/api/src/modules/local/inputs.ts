@@ -4,6 +4,7 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { acceptsScreenInput, type InputImage, isAcceptanceOrigin, isPausedContainer, isSessionContainer, localInputCodec, localInputWithImagesCodec, type LocalInputRow, type MachineRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { parseBuiltinCommand } from "@nd-factory/contracts/session-commands";
 import { isNoReplyNotice } from "@nd-factory/contracts/triage";
+import { marksOf } from "@nd-factory/core/change-marks";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { isSelf } from "@nd-factory/core/auth";
 import type { Db, StoredRow } from "@nd-factory/core/db";
@@ -139,6 +140,7 @@ export async function keepInputs(db: Db, store: ImageStore | undefined, { machin
     update: [...Object.entries(expiryOf(row, nowMs, PAUSED_INPUT_TTL_SECONDS)).map(([path, value]) => ({ kind: "set" as const, path, value })), { kind: "increment", path: "version", by: 1 }],
     condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
     onConflict: "rebuild",
+    marks: marksOf("local_input", row),
   }));
 }
 
@@ -154,6 +156,7 @@ export const patchInput = (row: LocalInputRow, patch: Partial<Pick<LocalInputRow
   ],
   condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
   onConflict,
+  marks: marksOf("local_input", row),
 });
 
 // 状態を移す書き込み。渡し終えたか取り下げた人の文と答えは、渡す期限で消す（長く残すのは、渡せなかったと見せるためだけで、残すと読む行が増える）

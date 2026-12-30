@@ -1,6 +1,7 @@
 import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
 import { TABLES } from "@nd-factory/contracts/tables";
-import { checkAuditAppendOnly, type Condition, type TransactItem, type Update } from "../../src/conditional-write.ts";
+import { withMarks } from "../../src/change-marks.ts";
+import { checkAuditAppendOnly, columnsOf, type Condition, type TransactItem, type Update } from "../../src/conditional-write.ts";
 import { type Db, type KeyCondition, nullWhileFilling, type Page, type QueryOptions, type RowKey, type StoredRow, type TableName } from "../../src/db.ts";
 
 // 索引 listed-sessions に載る列
@@ -21,7 +22,7 @@ function rowKey(key: RowKey): string {
 
 function getPath(row: Mutable | undefined, path: string): unknown {
   let current: unknown = row;
-  for (const segment of path.split(".")) {
+  for (const segment of columnsOf(path)) {
     if (current === null || typeof current !== "object") return undefined;
     current = (current as Mutable)[segment];
   }
@@ -72,7 +73,7 @@ function validationError(message: string): Error {
 
 // DynamoDB と同じく、入れ子の道の親の地図が無ければ更新を拒む
 function parentOf(row: Mutable, path: string): { parent: Mutable; leaf: string } {
-  const segments = path.split(".");
+  const segments = [...columnsOf(path)];
   const leaf = segments.pop() ?? "";
   let parent: Mutable = row;
   for (const segment of segments) {
@@ -87,10 +88,11 @@ function applyUpdate(base: Mutable, update: Update): Mutable {
   const row = structuredClone(base);
   for (const action of update) {
     const { parent, leaf } = parentOf(row, action.path);
-    if (action.kind === "set") parent[leaf] = structuredClone(action.value);
+    if (action.kind === "set") parent[leaf] = action.ifAbsent === true && parent[leaf] !== undefined ? parent[leaf] : structuredClone(action.value);
     else if (action.kind === "remove") delete parent[leaf];
     else {
-      const current = parent[leaf] ?? action.from;
+      // DynamoDB の式は、どれも更新の前の値を読む
+      const current = (action.base === undefined ? parent[leaf] : getPath(base, action.base)) ?? action.from;
       if (typeof current !== "number") throw validationError("An operand in the update expression has an incorrect data type");
       parent[leaf] = current + action.by;
     }
@@ -225,7 +227,7 @@ export function fakeTable() {
       }
       if (codes.includes("ConditionalCheckFailed")) throw cancelled(codes);
       // 更新を先に全部組んでから書く（途中の誤りで半端に書かない）
-      const next = items.map((item) => {
+      const next = withMarks(items).map((item) => {
         const existing = tableOf(item.table).get(rowKey(item.key));
         if (item.op === "put") return { item, row: structuredClone({ ...item.item }) as Mutable | null };
         if (item.op === "delete") return { item, row: null };

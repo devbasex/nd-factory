@@ -1,3 +1,4 @@
+import { withMarks } from "@nd-factory/core/change-marks";
 import type { Db } from "@nd-factory/core/db";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
@@ -37,7 +38,10 @@ const kindOf = ({ pk, sk }: { readonly pk: string; readonly sk: string | null })
 /** 渡した Db の書き込みに数えを挟む。返す関数は、前に呼んだ後の分を返して空にする */
 function writesOf(db: Db, table: Env["table"]): () => Written[] {
   let written: Written[] = [];
-  const metered = <T extends readonly Parameters<Db["writeOne"]>[0][]>(perKb: 1 | 2, items: T, write: () => Promise<void>) => {
+  const metered = (single: boolean, given: Parameters<Db["transactWrite"]>[0], write: () => Promise<void>) => {
+    // 変化の印の行も同じ確定で書く。1 行だけの書き込みは、印を足すとまとめ書きになる
+    const items = withMarks(given);
+    const perKb = single && items.length === 1 ? 1 : 2;
     const sizesOf = () => items.map((item) => rowBytes(table.row(item.table, item.key) ?? {}));
     const before = sizesOf();
     return write().then(() => {
@@ -47,8 +51,8 @@ function writesOf(db: Db, table: Env["table"]): () => Written[] {
   };
   const { transactWrite, writeOne } = db;
   Object.assign(db, {
-    transactWrite: (items: Parameters<Db["transactWrite"]>[0]) => metered(2, items, () => transactWrite(items)),
-    writeOne: (item: Parameters<Db["writeOne"]>[0]) => metered(1, [item], () => writeOne(item)),
+    transactWrite: (items: Parameters<Db["transactWrite"]>[0]) => metered(false, items, () => transactWrite(items)),
+    writeOne: (item: Parameters<Db["writeOne"]>[0]) => metered(true, [item], () => writeOne(item)),
   } satisfies Partial<Db>);
   return () => {
     const taken = written;
@@ -116,26 +120,26 @@ describe("手元のマシンの要求 1 回の書き込み単位", () => {
     expect(unitsOf(written)).toBeLessThanOrEqual(4);
   });
 
-  it("中身の変わらないハートビートは 8 単位に、会話 10 本の確かめた時刻を進める回も 28 単位に収まり、マシンの行と送り済みの位置の行を書かない", async () => {
+  it("中身の変わらないハートビートは 10 単位に、会話 10 本の確かめた時刻を進める回も 30 単位に収まり、マシンの行と送り済みの位置の行を書かない", async () => {
     const { e, post } = await pc();
     const beat = async (ms: number) => {
       e.clock.ms = NOW + ms;
       return post("heartbeats/create", beatAt(NOW + ms));
     };
     const still = await beat(30_000);
-    expect(kindsOf(still)).toEqual(["MACHINE_AUTH", "MACHINE_PULSE", "PROOF"]);
-    expect(unitsOf(still)).toBeLessThanOrEqual(8);
+    expect(kindsOf(still)).toEqual(["MACHINE_AUTH", "MACHINE_PULSE", "MARK", "PROOF"]);
+    expect(unitsOf(still)).toBeLessThanOrEqual(10);
     const checked = await beat(MIN);
-    expect(kindsOf(checked)).toEqual(["MACHINE_AUTH", "MACHINE_PULSE", "PROOF", ...Array.from({ length: 10 }, () => "SESSION")]);
-    expect(unitsOf(checked)).toBeLessThanOrEqual(28);
+    expect(kindsOf(checked)).toEqual(["MACHINE_AUTH", "MACHINE_PULSE", "MARK", "PROOF", ...Array.from({ length: 10 }, () => "SESSION")]);
+    expect(unitsOf(checked)).toBeLessThanOrEqual(30);
   });
 
-  it("3 KB の本文 1 つの会話の送信は、末尾が上限の 4 KB でも 28 単位に収まり、マシンの行を書かない", async () => {
+  it("3 KB の本文 1 つの会話の送信は、末尾が上限の 4 KB でも 30 単位に収まり、マシンの行を書かない", async () => {
     const { post } = await pc();
     await post("local_messages/create", { chunks: [chunk(0, 8 * KB)] });
     const written = await post("local_messages/create", { chunks: [chunk(8 * KB, 3 * KB)] });
-    expect(kindsOf(written)).toEqual(["CHUNK", "FILES", "MACHINE_AUTH", "MACHINE_BYTES", "PROOF", "SESSION", "TAIL"]);
-    expect(unitsOf(written)).toBeLessThanOrEqual(28);
+    expect(kindsOf(written)).toEqual(["CHUNK", "FILES", "MACHINE_AUTH", "MACHINE_BYTES", "MARK", "PROOF", "SESSION", "TAIL"]);
+    expect(unitsOf(written)).toBeLessThanOrEqual(30);
   });
 
   it("約 23 KB の ndf設定の写しの報告は 28 単位に収まり、マシンの行を書かない", async () => {
@@ -159,7 +163,7 @@ describe("手元のマシンの要求 1 回の書き込み単位", () => {
     e.clock.ms = NOW + 2 * MIN;
     const next = await post("heartbeats/create", beatAt(e.clock.ms));
     expect(kindsOf(next)).not.toContain("MACHINE");
-    expect(unitsOf(next)).toBeLessThanOrEqual(28);
+    expect(unitsOf(next)).toBeLessThanOrEqual(30);
   });
 });
 
@@ -172,13 +176,13 @@ describe("1 行だけの書き込みの単位", () => {
     return take();
   };
 
-  it("12 KB のキュー 1 本の報告は 13 単位に収まる", async () => {
+  it("12 KB のキュー 1 本の報告は、印の行とのまとめ書きで 26 単位に収まる", async () => {
     const run = (n: number) => ({ repo: "web", issue: n, title: "作業の題".repeat(20), result: "merged", step: null, reason: null, pr: n, usd: 1, started_at: isoOf(NOW), updated_at: isoOf(NOW), steps: [] });
     const queue = { status_version: "1", state: "running", concurrency: 5, running: 0, items: [], runs: Array.from({ length: 30 }, (_, n) => run(n + 1)) };
     expect(rowBytes(queue)).toBeGreaterThan(11 * KB);
     const written = await measured((db, w) => queuesHeartbeat(db, MCH, [{ session_id: SES, queue }] as never, w.now.ms));
-    expect(kindsOf(written)).toEqual(["QUEUE"]);
-    expect(unitsOf(written)).toBeLessThanOrEqual(13);
+    expect(kindsOf(written)).toEqual(["MARK", "QUEUE"]);
+    expect(unitsOf(written)).toBeLessThanOrEqual(26);
   });
 
   it("最終閲覧時刻は 1 単位に収まる", async () => {

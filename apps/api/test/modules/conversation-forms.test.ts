@@ -194,14 +194,16 @@ describe.each(FORMS)("%s の会話", (form) => {
 
   it("確かめた時刻だけが進んだハートビートでは、保存した時刻から 60 秒たつまで会話の行を書かない", async () => {
     const { e, beat } = await talking(form);
-    const before = e.table.rows("local").filter((row) => row["pk"] === PK);
+    // 変化の印の行は、ハートビートのたびに時刻を進める（change-marks.test.ts）
+    const written = () => e.table.rows("local").filter((row) => row["pk"] === PK && row["sk"] !== "MARK");
+    const before = written();
     const beatAt = async (ms: number) => {
       e.clock.ms = NOW + ms;
       await beat(beatOf({ state: { kind: "working", at: isoOf(NOW + ms) } }));
     };
     await beatAt(30_000);
     await beatAt(59_999);
-    expect(e.table.rows("local").filter((row) => row["pk"] === PK)).toEqual(before);
+    expect(written()).toEqual(before);
     await beatAt(60_000);
     expect(talkRow(e)).toMatchObject({ state: { kind: "working", at: isoOf(NOW + 60_000) } });
     await beatAt(90_000);
@@ -276,7 +278,8 @@ describe("新しい形の会話だけの守り", () => {
   it("相談の会話を消すと、送り済みの位置の行も消える", async () => {
     const { e } = await talking("新しい形");
     await purgeConversation(e.userDb, MCH, "dev-0");
-    expect(e.table.rows("local").filter((row) => row["pk"] === PK)).toEqual([]);
+    // 残るのは PC の変化の印だけ
+    expect(e.table.rows("local").filter((row) => row["pk"] === PK).map((row) => row["sk"])).toEqual(["MARK"]);
   });
 });
 

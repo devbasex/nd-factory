@@ -594,7 +594,7 @@ describe("再開用のコピー（session-move.md の「置き場と消える時
     const fresh = seedCarry(h.table, M1, 2, NOW - DEADLINE_MS + 1);
     await createScheduledHandler(h.deps)({}, { getRemainingTimeInMillis: () => 60_000 } as Context);
     expect(removed.sort()).toEqual(["first", "rest"].map((part) => `${M1}/${old}/1-${NOW - DEADLINE_MS}/${part}`));
-    expect(h.table.rows("local").map((row) => row["sk"])).toEqual([`CARRY#${fresh}`]);
+    expect(h.table.rows("local").map((row) => row["sk"]).filter((sk) => sk !== "MARK")).toEqual([`CARRY#${fresh}`]);
   });
 
   it("登録を解除したマシンで続いていた相談の、元の PC に残した会話は、マシンの行を消す前に消す。消せない回は行を残す", async () => {
