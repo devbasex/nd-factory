@@ -175,7 +175,7 @@ const changedWrites = (row: SessionContainerRow, report: SessionReport, after: P
 export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports: readonly SessionReport[], nowMs: number, editors?: EditorAccess, notice?: SecretsGivenNotice, log?: Logger, stableReads = 0): Promise<("recorded" | "closed")[]> {
   const now = new Date(nowMs).toISOString();
   // 持ち主の分からない呼び出しでは、書く形を選べないので前の形のまま書く
-  const maySplit = notice === undefined ? async () => false : maySplitBranches({ db, stableReads, ...(log === undefined ? {} : { log }) }, notice.userId);
+  const maySplit = notice === undefined ? async () => ({ kind: "none" as const }) : maySplitBranches({ db, stableReads, ...(log === undefined ? {} : { log }) }, notice.userId);
   const record = async (report: SessionReport): Promise<"recorded" | "closed"> => {
     const row = await readContainer(db, machineId, report.session_id);
     if (row === null) return "closed";

@@ -2,6 +2,7 @@ import { type RepositoryFacts, SESSION_BRANCHES_FORM, SESSION_BRANCHES_PREFIX, s
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { type FormDeps, mayWriteOwnForm } from "@nd-factory/core/data-form-writes";
 import type { Db } from "@nd-factory/core/db";
+import { type Reading, readingOf } from "@nd-factory/core/reading";
 import { load, loadAll } from "../projects/rows.ts";
 import { ANY } from "./rows.ts";
 
@@ -23,20 +24,20 @@ const branchesPut = ({ machine_id, session_id }: Session, branches: readonly str
 export type BranchesWrite = { readonly patch: { readonly repository_facts?: NonNullable<Facts> }; readonly writes: readonly TransactItem[] };
 const UNCHANGED: BranchesWrite = { patch: {}, writes: [] };
 
-/** ブランチの一覧を分けた形で書いてよいかを選ぶ関数。利用者の行を読むので、前の形の行を書くときだけ呼ぶ */
-type MaySplit = () => Promise<boolean>;
+/** ブランチの一覧を分けた形で書いてよいかを選ぶ関数。選べないこと（unreadable）を、書けないことと分けて返す。利用者の行を読むので、前の形の行を書くときだけ呼ぶ */
+type MaySplit = () => Promise<Reading<boolean>>;
 
-/** 持ち主の行を分けた形で書いてよいか。選べなければ前の形のまま書き、次に書くときにまた選ぶ */
+/** 持ち主の行を分けた形で書いてよいか。選べなければ記録に残す */
 export const maySplitBranches =
   (deps: FormDeps, userId: string): MaySplit =>
   async () => {
-    try {
-      return await mayWriteOwnForm(deps, userId, SESSION_BRANCHES_FORM);
-    } catch (error) {
-      deps.log?.warn("ブランチの一覧を書く形を選べない。前の形のまま書く", { error: error instanceof Error ? error.name : "unknown" });
-      return false;
-    }
+    const chosen = await readingOf(() => mayWriteOwnForm(deps, userId, SESSION_BRANCHES_FORM));
+    if (chosen.kind === "unreadable") deps.log?.warn("ブランチの一覧を書く形を選べない。前の形のまま書く", { error: chosen.error instanceof Error ? chosen.error.name : "unknown" });
+    return chosen;
   };
+
+/** 分けた形で書くか。書いてよいと確かめたときだけ真。選べなければ、どの版も読める前の形のまま書き、次に書くときにまた選ぶ */
+const splits = (chosen: Reading<boolean>): boolean => chosen.kind === "found" && chosen.value;
 
 function splitFacts(session: Session, { branches, ...rest }: RepositoryFacts): BranchesWrite {
   return { patch: { repository_facts: rest }, writes: [branchesPut(session, branches)] };
@@ -49,7 +50,7 @@ const wholeFacts = (facts: Facts): RepositoryFacts | null => (facts?.branches ==
 export async function reportedBranches(row: SessionContainerRow, reported: RepositoryFacts | undefined, maySplit: MaySplit): Promise<BranchesWrite> {
   const facts = reported ?? wholeFacts(row.repository_facts);
   if (facts === null) return UNCHANGED;
-  if (isApart(row.repository_facts) || (await maySplit())) return splitFacts(row, facts);
+  if (isApart(row.repository_facts) || splits(await maySplit())) return splitFacts(row, facts);
   return reported === undefined ? UNCHANGED : { patch: { repository_facts: reported }, writes: [] };
 }
 
@@ -60,7 +61,7 @@ export async function movedBranches(db: Db, source: SessionContainerRow, target:
     return loaded === null ? UNCHANGED : { patch: {}, writes: [branchesPut(target, loaded.row.branches)] };
   }
   const facts = wholeFacts(source.repository_facts);
-  return facts !== null && (await maySplit()) ? splitFacts(target, facts) : UNCHANGED;
+  return facts !== null && splits(await maySplit()) ? splitFacts(target, facts) : UNCHANGED;
 }
 
 /** 1 台のマシンのセッションの、一覧に出すリポジトリの値を返す関数。分けた行は、頼まれていて、分けたセッションがあるときだけ読む。読まなかったときと、行が無いときは、ブランチの一覧を空にする */
