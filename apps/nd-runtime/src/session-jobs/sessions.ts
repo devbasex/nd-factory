@@ -8,7 +8,7 @@ import { cloneFor, type OpenIssues, readSessionApprovals, type SessionPlace } fr
 import { answerAsk, readAsks } from "../session-asks.ts";
 import { statusRunner } from "../session-status.ts";
 import type { SessionNotice } from "../sessions.ts";
-import { commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, typeCommand } from "../terminal.ts";
+import { commandTerminal, interruptResponse, settleTerminal, terminalAwaitsChoice, typeCommand, wakeConversation } from "../terminal.ts";
 import type { SessionJobsDeps, UnknownResults } from "./area.ts";
 
 // セッションの範囲の仕事。承認と依頼の読み取り・答えの受け渡し・端末の見分け（docs/nd-factory/runtime-split.md の「3 で作った形」）
@@ -83,6 +83,7 @@ export function createJobs({ runnerOf, sharedRunnerOf, signal }: SessionJobsDeps
     terminal_awaits_choice: async ({ session_id, role }) => await terminalAwaitsChoice(runnerOf(session_id, "tmux"), role),
     command_terminal: async ({ session_id }) => await commandTerminal(runnerOf(session_id, "tmux")),
     type_command: async ({ line, ...conversation }) => await typeCommand(runnerOf(conversation.session_id, "sh"), noticeOf(conversation), line),
+    wake_conversation: async ({ role, action, ...conversation }) => await wakeConversation(runnerOf(conversation.session_id, "sh"), noticeOf(conversation), role, action),
     interrupt_response: async ({ starting, ...conversation }) => await interruptResponse(runnerOf(conversation.session_id, "sh"), noticeOf(conversation), starting),
     browser_approval: async ({ session_id, now }) => await readBrowserApproval(runnerOf(session_id, "sh"), now),
     follow_switches: async (params) => followSwitches(params),
@@ -92,5 +93,6 @@ export function createJobs({ runnerOf, sharedRunnerOf, signal }: SessionJobsDeps
 export const UNKNOWN_RESULTS: UnknownResults<"sessions"> = {
   give_answer: { state: "unknown", text: null },
   type_command: "half",
+  wake_conversation: "unreadable",
   interrupt_response: null,
 };
