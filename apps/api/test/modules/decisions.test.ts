@@ -14,6 +14,8 @@ import { connectionCodec, localSessionCodec, type LocalInputRow } from "@nd-fact
 import { TRIAGE_REPEATED_NOTE } from "@nd-factory/contracts/triage";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import { inputsList, moveTo, readInputs } from "../../src/modules/local/inputs.ts";
+import { disconnectedSet } from "../../src/modules/machines/heartbeats.ts";
+import { readMachine } from "../../src/modules/machines/rows.ts";
 import { bodyOf, fakeConnections, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OUTSIDER, OWNER, PRJ, refusal, SES, uuid, world } from "./world.ts";
 
@@ -1118,9 +1120,13 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
       ...(terminalWaiting ? { state: { kind: "waiting" as const, at: new Date(w.now.ms).toISOString(), terminal_waiting: true as const } } : {}),
     });
 
+  // 時刻を進めても PC の接続が切れたことにならないよう、最後のハートビートを先の時刻にする
+  const stayConnected = (w: World) => w.machine(MCH, OWNER, { last_heartbeat_at: new Date(w.now.ms + 86_400_000).toISOString() });
+
   // オーガナイザーの会話（人が話す会話）があるセッションで、ワーカーが依頼を出す。butler が真なら、バトラーの会話もある。butlerStuck が真なら、その端末が選択画面で止まっている
   async function held(over: Partial<ApprovalRequest> = asking(), options: { conversation?: boolean; butler?: boolean; butlerStuck?: boolean } = {}) {
     const w = sessionWorld({ pullRequest: async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success" }) });
+    stayConnected(w);
     if (options.conversation !== false) w.table.seed("local", conversationRow(w, "organizer"));
     if (options.butler === true) w.table.seed("local", conversationRow(w, "butler", options.butlerStuck === true));
     expect(await w.waits([place([DIGEST])])).toEqual({ approvals_wanted: [{ container_id: SES, digest: DIGEST }] });
@@ -1475,6 +1481,71 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await w.triages([triage({ action: "answer", word: "reply" as const, option: "足さない" })])).toEqual([{ result: "refused", status: 409, reason: "triage_closed" }]);
   });
 
+  // PC の接続が切れている間（#3606）。reconnect は、つながり直した最初のハートビートがマシンの行と依頼へ書くもの
+  const MINUTE = 60_000;
+  const disconnected = async (options: Parameters<typeof held>[1]) => {
+    const at = await held(asking(), options);
+    const { w } = at;
+    w.machine(MCH, OWNER, { last_heartbeat_at: new Date(w.now.ms).toISOString() });
+    const reconnect = async () => {
+      const machine = await readMachine(w.db, OWNER, MCH);
+      w.machine(MCH, OWNER, { ...disconnectedSet(machine!, w.now.ms), last_heartbeat_at: new Date(w.now.ms).toISOString() });
+      await w.waits([place([DIGEST])]);
+    };
+    return { ...at, reconnect };
+  };
+
+  it("PC の接続が 19 分切れても、バトラー待ちの依頼を人へ出さず知らせず、つながった後に残りの時間から数える（#3606）", async () => {
+    const { w, id, counts, reconnect } = await disconnected({ butler: true });
+    w.now.ms += 19 * MINUTE;
+    expect(await counts()).toEqual({ waiting: 0, stopped: 0 });
+    expect(await listed(w)).toEqual([expect.objectContaining({ answerable: false, triaged_by: "butler" })]);
+    expect(await detail(w, id)).toMatchObject({ answerable: false, triage_reason: null });
+    await reconnect();
+    expect(w.table.rows("notices")).toEqual([]);
+    expect(await toldTo(w, "organizer-1")).toEqual([]);
+    expect(approvalRow(w, id)).toMatchObject({ triage: "butler" });
+    // 切れたと分かるまでの 1 分半は進んでいるので、残りは 8 分半
+    w.machine(MCH, OWNER, { ...(await readMachine(w.db, OWNER, MCH)), last_heartbeat_at: new Date(w.now.ms + 86_400_000).toISOString() });
+    w.now.ms += 8.5 * MINUTE - 1;
+    expect(await counts()).toEqual({ waiting: 0, stopped: 0 });
+    w.now.ms += 1;
+    expect(await detail(w, id)).toMatchObject({ answerable: true, triage_reason: "timed_out" });
+  });
+
+  it("つながり直した後の、期限の残る依頼への捌く者の答えを受ける（#3606）", async () => {
+    const { w, id, reconnect } = await disconnected({ butler: true });
+    w.now.ms += 19 * MINUTE;
+    await reconnect();
+    expect(await w.triages([triage({ action: "answer", word: "reply" as const, option: "足さない" })])).toEqual([{ result: "recorded", question_id: null }]);
+    expect(await detail(w, id)).toMatchObject({ state: "answered" });
+  });
+
+  it.each([["バトラー", true, 1], ["オーガナイザー", false, 0]] as const)("接続が 1 時間切れたら、%s待ちの依頼を理由 disconnected で人へ出し、つながった後も理由を残して 1 回だけ知らせる（#3606）", async (_name, butler, reports) => {
+    const { w, id, counts, reconnect } = await disconnected({ butler });
+    w.now.ms += 61.5 * MINUTE - 1;
+    expect(await counts()).toEqual({ waiting: 0, stopped: 0 });
+    w.now.ms += 1;
+    expect(await counts()).toEqual({ waiting: 1, stopped: 0 });
+    const item = await detail(w, id);
+    expect(item).toMatchObject({ answerable: true, can_answer: true, triage_reason: "disconnected" });
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
+    await reconnect();
+    await reconnect();
+    expect(approvalRow(w, id)).toMatchObject({ triage: "human", triage_reason: "disconnected" });
+    expect(w.table.rows("notices")).toHaveLength(1);
+    expect((await toldTo(w, "organizer-1")).filter((text) => text.includes("PC の接続が切れていて捌けず人へ出た"))).toHaveLength(reports);
+  });
+
+  it("人だけが回答する依頼は、PC の接続が切れても一覧に残る（#3606）", async () => {
+    const { w, id } = await held(verifying({ ...VERIFY, acceptance_test_id: "acme-row-1" }), { butler: true });
+    w.machine(MCH, OWNER, { last_heartbeat_at: new Date(w.now.ms).toISOString() });
+    for (const minutes of [5, 30, 120]) {
+      w.now.ms += minutes * MINUTE;
+      expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: true, triaged_by: null })]);
+    }
+  });
+
   it.each([
     ["要求の承認", { step: "approve_requirement", issue: 12 }],
     ["PR を作らないリリースの承認（#2306）", { step: "release", issue: null }],
@@ -1688,6 +1759,7 @@ describe("同じ問いへ前の答えを送り直す（#1448）", () => {
     expect(await toldButler(w)).toHaveLength(1);
     expect(w.table.rows("notices")).toEqual([]);
     w.now.ms += 10 * 60_000;
+    w.machine(MCH);
     await w.waits([place([DIGEST])]);
     await w.waits([place([DIGEST])]);
     expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: true })]);
@@ -1806,7 +1878,8 @@ describe("承認待ちが変わったと分かる値（#2290。session_container
 
   it("行が書き換わらなくても、オーガナイザーの捌く期限を過ぎて人へ出たときに変わる", async () => {
     const { w } = await requested();
-    w.machine(MCH, OWNER, { containers: "ready" });
+    // 時刻を進めても PC の接続が切れたことにならないよう、最後のハートビートを先の時刻にする
+    w.machine(MCH, OWNER, { containers: "ready", last_heartbeat_at: new Date(w.now.ms + 86_400_000).toISOString() });
     const row = w.table.rows("decisions").find((r) => /^APPROVAL#[^#]+$/.test(String(r["sk"])))!;
     w.table.seed("decisions", { ...row, triage: "organizer", triage_until: new Date(w.now.ms + 20 * 60_000).toISOString() });
     const held = await markOf(w);

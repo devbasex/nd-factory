@@ -339,6 +339,8 @@ describe("一覧に行が出る依頼だけを送る（#2288）", () => {
     await s.add(phone.item);
     await s.requestApproval();
     change(s, s.rows()[0]?.["target_id"], { issuer: "worker", triage: "organizer", triage_until: new Date(s.w.now.ms + 20 * 60_000).toISOString() });
+    // 時刻を進めても PC の接続が切れたことにならないよう、最後のハートビートを先の時刻にする
+    s.w.machine(MCH, OWNER, { last_heartbeat_at: new Date(s.w.now.ms + 86_400_000).toISOString() });
     await s.deliver();
     await s.digest();
     expect(await listed(s)).toEqual([]);

@@ -2,7 +2,8 @@ import type { HeartbeatQueue, QueueOrderResult, QueueOrderWanted } from "@nd-fac
 import { failureTitle, isEscalated, queueFailures, queueStops, strayStops } from "@nd-factory/contracts/queue-failures";
 import { orderableItems, sameMembers, sameOrder } from "@nd-factory/contracts/queue-order";
 import type { Triager } from "@nd-factory/contracts/triage";
-import { DISMISSED_RUNS_MAX, FAILURE_TEXT_MAX, type LocalInputRow, QUEUE_REASON_MAX, type QueueRunTarget, sessionContainerCodec, sessionContainerKey, type SessionContainerRow, sessionQueueCodec, sessionQueueKey, type SessionQueue, type SessionQueueRow } from "@nd-factory/contracts/rows/local";
+import { type Disconnection, disconnectionsOf } from "@nd-factory/contracts/triage-window";
+import { DISMISSED_RUNS_MAX, FAILURE_TEXT_MAX, type LocalInputRow, type MachineRow, QUEUE_REASON_MAX, type QueueRunTarget, sessionContainerCodec, sessionContainerKey, type SessionContainerRow, sessionQueueCodec, sessionQueueKey, type SessionQueue, type SessionQueueRow } from "@nd-factory/contracts/rows/local";
 import { isSelf } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Clock } from "@nd-factory/core/clock";
@@ -46,17 +47,18 @@ const queuesListHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   if (isSelf(ctx.principal) && item.run !== undefined) await markQueueViewed(ctx.db, machine.machine_id, sessionId, item.run, nowMs, deps.log);
   const row = await readQueue(ctx.db, machine.machine_id, sessionId, nowMs);
   if (row === null) return EMPTY_LIST;
-  const triage = await failureTriageOf(ctx.db, machine.machine_id as Id<"mch">, row, nowMs);
+  const triage = await failureTriageOf(ctx.db, machine, row, nowMs);
   return { result: { ok: true, items: [{ machine_id: row.machine_id, session_id: row.session_id, queue: row.queue, received_at: row.received_at, ...triage }], next_cursor: null }, writes: [] };
 };
 
-// キューの失敗の捌き（#1507）。会話へ頼んだ失敗・今捌ける会話の役・捌く者が人へ回した失敗。失敗が無ければ、会話と会話への文を読まない
-async function failureTriageOf(db: Db, machineId: Id<"mch">, { session_id, queue }: SessionQueueRow, nowMs: number) {
+// キューの失敗の捌き（#1507）。会話へ頼んだ失敗・今捌ける会話の役・捌く者が人へ回した失敗・PC の接続が切れていた間。失敗が無ければ、会話と会話への文を読まない
+async function failureTriageOf(db: Db, machine: MachineRow, { session_id, queue }: SessionQueueRow, nowMs: number) {
   const stops = queueStops(queue, nowMs);
   if (stops.length === 0) return { asked: [] };
+  const machineId = machine.machine_id as Id<"mch">;
   const [container, sessions, inputs] = await Promise.all([load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id }), "local"), readContainerSessions(db, machineId, [session_id]), readInputs(db, machineId, nowMs, false)]);
   const escalated = (container?.row.escalated_failures ?? []).filter((e) => stops.some((s) => s.repo === e.repo && s.name === e.name && s.reason === e.reason && isEscalated(s.since, e.at)));
-  return { asked: askedFailures(session_id, stops, inputs, sessions), triager: container === null ? null : triagerOf(container.row, sessions, nowMs), escalated };
+  return { asked: askedFailures(session_id, stops, inputs, sessions), triager: container === null ? null : triagerOf(container.row, sessions, nowMs), escalated, disconnections: [...disconnectionsOf(machine, nowMs)] };
 }
 
 /**
@@ -157,8 +159,8 @@ function keepTitles(queue: SessionQueue, before: SessionQueue | null): SessionQu
   return { ...queue, items: queue.items.map((item) => ({ ...item, title: item.title ?? known.get(keyOf(item, item.name)) ?? null })), runs };
 }
 
-/** キューの失敗を会話へ自動で頼むのに要るもの（#1084）。clock は会話への文の ID と時刻、audit は頼んだことを残す操作の記録の行 */
-export type QueueAsk = { readonly clock: Clock; readonly audit: AskAudit };
+/** キューの失敗を会話へ自動で頼むのに要るもの（#1084）。clock は会話への文の ID と時刻、audit は頼んだことを残す操作の記録の行、disconnections はこの PC の接続が切れていた間 */
+export type QueueAsk = { readonly clock: Clock; readonly audit: AskAudit; readonly disconnections: readonly Disconnection[] };
 
 /** キューと、そのセッションのコンテナの行 */
 type Triaged = { readonly container: SessionContainerRow; readonly queue: SessionQueue | null };

@@ -617,6 +617,13 @@ describe("失敗は、捌く者が人へ回すか、段を尽くして捌けな�
     expect(items(marked, 40 * MINUTE)).toMatchObject([{ kind: "failure", title, about: { escalated: { why: reason, todo: "続きから実行する", unhandled: asks } } }]);
   });
 
+  it("PC の接続が切れている間は失敗を出さず、1 時間切れたら、接続が切れていて捌けていないことを添えて出す（#3606）", () => {
+    const asks = [{ at: AT, by: "butler" as const }];
+    const row = rowOf([item({ kind: "release", name: "patch" })], [], { asked: [{ repo: "web", name: "patch", reason: "止まった", asks }], disconnections: [{ from: AT, to: null }] });
+    expect(items(row, 60 * MINUTE - 1)).toEqual([]);
+    expect(items(row, 60 * MINUTE)).toMatchObject([{ kind: "failure", title: "webpatch", about: { escalated: { why: "止まった", unhandled: asks, disconnected: true } } }]);
+  });
+
   it("計画が待たせている実行（着手の条件が足された止まりと、条件待ち・ndf: watch の Issue）は、捌く会話が無くても、期限を過ぎても出さず、進捗では着手の条件待ちに置く。ほかの理由の止まりは出す（#1864）", () => {
     const added = { reason: "流している間に、本文の着手の条件へ満たされていない行が足された。揃うまで待つ: after: acme/web#1" };
     const held = { reason: "検査が落ちた", held: true as const };

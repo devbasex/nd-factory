@@ -126,6 +126,17 @@ describe("読んだ形のまま書く", () => {
     expect(await readMachine(e.userDb, OWNER as never, MCH as never)).toMatchObject({ last_heartbeat_at: isoOf(NOW + MIN), free_memory_bytes: 2_000, places: richBeat(NOW + MIN, 0).places });
   });
 
+  it.each(["前の形", "新しい形"] as const)("%sのマシンは、間が空いてつながり直したら、接続が切れていた間を残す。間が空かなければ残さない（#3606）", async (form) => {
+    const { e, beat } = await pc(form);
+    const lost = async () => (await readMachine(e.userDb, OWNER as never, MCH as never))?.disconnections;
+    e.clock.ms = NOW + MIN;
+    expect((await beat(richBeat(e.clock.ms, 2_000))).statusCode).toBe(200);
+    expect(await lost()).toBeUndefined();
+    e.clock.ms = NOW + 20 * MIN;
+    expect((await beat(richBeat(e.clock.ms, 2_000))).statusCode).toBe(200);
+    expect(await lost()).toEqual([{ from: isoOf(NOW + 2.5 * MIN), to: isoOf(NOW + 20 * MIN) }]);
+  });
+
   it("新しい形のマシンが受けた本文の量は、保存した量の行にだけ書く", async () => {
     const { e } = await pc("新しい形");
     const machine = (await readMachine(e.userDb, OWNER as never, MCH as never))!;

@@ -1028,19 +1028,24 @@ export function EscalatedNoteText({ note }: { note: EscalatedNote }) {
     note.unhandled === undefined
       ? []
       : [
-          { name: t("local.queue.escalated.unhandled"), value: <span data-part="escalated-unhandled">{t("local.queue.escalated.unhandledNote")}</span> },
-          {
-            name: t("local.queue.escalated.history"),
-            value: (
-              <ol data-part="escalated-history">
-                {note.unhandled.map(({ at, by }) => (
-                  <li key={at}>
-                    <TimeText iso={at} mode="absolute" /> {t("local.queue.escalated.asked", { who: by === undefined ? "" : t(`local.queue.holderName.${by}`) })}
-                  </li>
-                ))}
-              </ol>
-            ),
-          },
+          { name: t("local.queue.escalated.unhandled"), value: <span data-part="escalated-unhandled">{t(note.disconnected === true ? "local.queue.escalated.disconnectedNote" : "local.queue.escalated.unhandledNote")}</span> },
+          // 頼む前に接続が切れたものには、経過が無い
+          ...(note.unhandled.length === 0
+            ? []
+            : [
+                {
+                  name: t("local.queue.escalated.history"),
+                  value: (
+                    <ol data-part="escalated-history">
+                      {note.unhandled.map(({ at, by }) => (
+                        <li key={at}>
+                          <TimeText iso={at} mode="absolute" /> {t("local.queue.escalated.asked", { who: by === undefined ? "" : t(`local.queue.holderName.${by}`) })}
+                        </li>
+                      ))}
+                    </ol>
+                  ),
+                },
+              ]),
         ];
   return (
     <DetailList

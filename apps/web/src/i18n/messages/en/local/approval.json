@@ -18,7 +18,8 @@
       "options": "Choices",
       "note": "Notes (optional)",
       "optionRequired": "Choose one of the choices",
-      "timedOut": "The organizer did not handle this in time, so it is shown as it was asked"
+      "timedOut": "The organizer did not handle this in time, so it is shown as it was asked",
+      "disconnected": "The PC was disconnected for an hour or more and the AI could not handle this, so it is shown as it was asked"
     }
   }
 }

@@ -2,6 +2,7 @@ import { againAskFixText, autoAskFixText, failureReasonText, failureStage, handO
 import { currentConversationOf, type EscalatedFailure, FAILURE_TEXT_MAX, type FailureAsk, type InputOrigin, localInputCodec, type LocalInputRow, type LocalRole, type SessionContainerRow, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
 import type { Triager } from "@nd-factory/contracts/triage";
+import type { Disconnection } from "@nd-factory/contracts/triage-window";
 import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { type Id, newId } from "@nd-factory/core/ids";
@@ -82,20 +83,22 @@ type AskInput = {
   readonly inputs: readonly LocalInputRow[];
   readonly clock: Clock;
   readonly audit: AskAudit;
+  // この PC の接続が切れていた間
+  readonly disconnections: readonly Disconnection[];
 };
 
 /** 早い方の時刻 */
 const earlierOf = (a: string | null, b: string): string => (a === null || b < a ? b : a);
 
-/** 頼んだ結果。writes は会話への文の行と操作の記録の行、marks は段を尽くした失敗の、人へ回した印。due は次に段の期限を見る時刻（無ければ null） */
+/** 頼んだ結果。writes は会話への文の行と操作の記録の行、marks は捌かれなかった失敗の、人へ回した印。due は次に段の期限を見る時刻（無ければ null） */
 export type AutoAsks = { readonly writes: TransactItem[]; readonly marks: EscalatedFailure[]; readonly due: string | null };
 
 /**
  * キューの失敗ごとに段を決め（failureStage）、今頼む段のものを会話へ頼む。期限の中のものは頼まず、その期限を due に入れる。
- * 段を尽くしたものは人へ回した印を作る。捌く会話が無いもの（orphan）は頼まない（フロントがセッションごとに再開を案内する）。
+ * 段を尽くしたものと、PC の接続が長く切れていて捌けなかったものは、人へ回した印を作る。捌く会話が無いもの（orphan）は頼まない（フロントがセッションごとに再開を案内する）。
  * 見張りはハートビートのたびに行うが、キューの行を読むのは due を過ぎたときだけ
  */
-export function autoAskWrites({ machineId, container, queue, sessions, inputs, clock, audit }: AskInput): AutoAsks {
+export function autoAskWrites({ machineId, container, queue, sessions, inputs, clock, audit, disconnections }: AskInput): AutoAsks {
   const nowMs = clock.epochMs();
   const now = clock.iso();
   const triager = triagerOf(container, sessions, nowMs);
@@ -107,11 +110,11 @@ export function autoAskWrites({ machineId, container, queue, sessions, inputs, c
     if (isDismissed(container, fact)) continue;
     const { asks, last } = asksOf(container.session_id, fact, inputs, sessions);
     const mark = (container.escalated_failures ?? []).find((e) => e.repo === fact.repo && e.name === fact.name && e.reason === fact.reason && isEscalated(fact.since, e.at));
-    const stage = failureStage({ owner: fact.owner, since: fact.since, triager, organizer: organizer !== null, asks, escalatedAt: mark?.at ?? null }, nowMs);
+    const stage = failureStage({ owner: fact.owner, since: fact.since, triager, organizer: organizer !== null, asks, escalatedAt: mark?.at ?? null, disconnections }, nowMs);
     if (stage.kind === "held") due = earlierOf(due, stage.holder.until);
     // 捌く会話が無い間は、会話ができたらすぐ頼めるよう、期限を過ぎたままにしてハートビートのたびに見る（届いた時刻で止め、行を書き直さない）
     if (stage.kind === "orphan") due = earlierOf(due, fact.since ?? now);
-    if (stage.kind === "unhandled") marks.push(unhandledMark(fact, asks, now));
+    if (stage.kind === "unhandled" || stage.kind === "disconnected") marks.push(unhandledMark(stage.kind, fact, asks, now));
     if (stage.kind !== "ask") continue;
     const digest = failureDigest(fact);
     const target = stage.to === "organizer" ? (organizer === null ? null : { conversation: organizer, triager: "organizer" as const }) : askTargetOf(fact, container, sessions, inputs, nowMs);
@@ -127,9 +130,9 @@ export function autoAskWrites({ machineId, container, queue, sessions, inputs, c
   return { writes: [...sends].flatMap(([text, conversation]) => askConversationWrites({ machineId, conversation, text, clock, audit })), marks, due };
 }
 
-/** 段を尽くしても捌かれなかった失敗の、人へ回した印。理由は失敗の理由、人がすることは決まった文、経過は頼んだ順 */
-function unhandledMark(fact: QueueStop, asks: readonly FailureAsk[], at: string): EscalatedFailure {
-  return { repo: fact.repo, name: fact.name, reason: fact.reason, why: [...failureReasonText(fact.reason)].slice(0, FAILURE_TEXT_MAX).join(""), todo: UNHANDLED_TODO, at, kind: "unhandled", asks: [...asks] };
+/** 捌かれなかった失敗の、人へ回した印。kind は、段を尽くしたか、PC の接続が長く切れていたか。理由は失敗の理由、人がすることは決まった文、経過は頼んだ順 */
+function unhandledMark(kind: "unhandled" | "disconnected", fact: QueueStop, asks: readonly FailureAsk[], at: string): EscalatedFailure {
+  return { repo: fact.repo, name: fact.name, reason: fact.reason, why: [...failureReasonText(fact.reason)].slice(0, FAILURE_TEXT_MAX).join(""), todo: UNHANDLED_TODO, at, kind, asks: [...asks] };
 }
 
 type MessageOf = { readonly machineId: Id<"mch">; readonly conversation: ListedSessionRow; readonly text: string; readonly clock: Clock; readonly audit?: AskAudit };

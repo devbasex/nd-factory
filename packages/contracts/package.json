@@ -49,6 +49,7 @@
     "./storage-alerts": "./src/storage-alerts.ts",
     "./queue-order": "./src/queue-order.ts",
     "./triage": "./src/triage.ts",
+    "./triage-window": "./src/triage-window.ts",
     "./relay-rules": "./src/relay-rules.ts",
     "./data": "./src/data.ts",
     "./aws-sso": "./src/aws-sso.ts",

@@ -1,8 +1,11 @@
-import { answerCodec, answerKey, type AnswerRow, approvalCodec, approvalKey, type ApprovalRow, isHeld, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import { answerCodec, answerKey, type AnswerRow, approvalCodec, approvalKey, type ApprovalRow, isHeld, isTriaging, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
 import type { AcceptanceStartRow } from "@nd-factory/contracts/rows/local/acceptance-tests";
+import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import { type Disconnection, disconnectionsOf } from "@nd-factory/contracts/triage-window";
 import type { Principal } from "@nd-factory/core/auth";
 import type { Db, StoredRow } from "@nd-factory/core/db";
-import { sha256Hex } from "../machines/rows.ts";
+import type { Id } from "@nd-factory/core/ids";
+import { readMachine, sha256Hex } from "../machines/rows.ts";
 import { startedTestOf } from "../local/acceptance-starts.ts";
 import { load, loadAll, type Loaded, parsed, projectPk } from "../projects/rows.ts";
 
@@ -57,6 +60,13 @@ export async function humanApprovalOf(db: Db, row: ApprovalRow): Promise<AnswerR
 export const isWaitOf = (open: OpenApprovalRow, { origin, material_digest, approval_id }: ApprovalRow): boolean =>
   open.approval_id === approval_id && open.machine_id === origin?.machine_id && open.container_id === origin.container_id && open.digest === material_digest;
 
+/** 依頼を捌く会話のある PC の、接続が切れていた間（#3606）。捌く者を待っていない依頼には要らないので、マシンの行を読まずに空を返す */
+export async function disconnectionsOfRow(db: Db, row: ApprovalRow, nowMs: number, read: (db: Db, ownerId: Id<"usr">, machineId: Id<"mch">) => Promise<MachineRow | null> = readMachine): Promise<readonly Disconnection[]> {
+  if (!isTriaging(row) || row.origin === undefined) return [];
+  const machine = await read(db, row.origin.owner_id as Id<"usr">, row.origin.machine_id as Id<"mch">);
+  return machine === null ? [] : disconnectionsOf(machine, nowMs);
+}
+
 /** まだその承認を待っているか。印の行が今も同じ依頼を指している */
 export async function sessionWaits(db: Db, row: ApprovalRow): Promise<Loaded<OpenApprovalRow> | null> {
   if (row.origin === undefined) return null;
@@ -84,11 +94,12 @@ export async function startOf(db: Db, { origin, acceptance_test_id: test_id }: P
  * マシンのコンテナごとの、待っている依頼が変わると変わる値を引く関数。フロントが 5 秒ごとに読む一覧に添えるので、GitHub を読まない。
  * 依頼が出た・答えた・取り下げた・行が書き換わった（人へ出した、通知の行を作った）ときと、捌く期限を過ぎて人へ出たときと、受け入れテストを始めたか、始めていない状態へ戻したときに変わる
  */
-export async function approvalMarksOf(db: Db, machineId: string, nowMs: number): Promise<(containerId: string) => string> {
+export async function approvalMarksOf(db: Db, machine: MachineRow, nowMs: number): Promise<(containerId: string) => string> {
+  const disconnections = disconnectionsOf(machine, nowMs);
   const waiting = await Promise.all(
-    (await openApprovals(db, machineId))
+    (await openApprovals(db, machine.machine_id))
       .flatMap(({ open, approval }) => (approval !== null && stateOf(approval.row) === "waiting" ? [{ containerId: open.row.container_id, row: approval.row }] : []))
-      .map(async ({ containerId, row }) => ({ containerId, facts: [row.approval_id, row.version, isHeld(row, nowMs), (await startOf(db, row, nowMs))?.row.start_id ?? null] })),
+      .map(async ({ containerId, row }) => ({ containerId, facts: [row.approval_id, row.version, isHeld(row, nowMs, disconnections), (await startOf(db, row, nowMs))?.row.start_id ?? null] })),
   );
   return (containerId) => sha256Hex(JSON.stringify(waiting.filter((row) => row.containerId === containerId).map((row) => row.facts))).slice(0, 16);
 }
