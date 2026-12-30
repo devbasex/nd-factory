@@ -2,12 +2,12 @@ import type { DockviewApi, DockviewGroupPanel, IDockviewPanel } from "dockview-r
 import { createRef, type ReactNode, type RefObject, useState } from "react";
 import { type Location, type NavigateFunction, useLocation, useNavigate } from "react-router";
 import { type I18n, useI18n } from "../../i18n/context.ts";
-import { type DetailTabId, type EditorPanelId, homeOf, type InitialWidths, type LayoutForm, type PanelHomes, type PanelKindId, type PaneId, ROUTED_KINDS, type RoutedKind, type SessionIds, type SideKindId, type TalkTarget, type TerminalPanelId } from "../../ui/panels.ts";
+import { type DetailTabId, type EditorPanelId, homeOf, type InitialWidths, isPaneId, isTerminalPanelId, type LayoutForm, type PanelHomes, type PanelKindId, type PaneId, ROUTED_KINDS, type RoutedKind, type SessionIds, type SideKindId, type TalkTarget, type TerminalPanelId } from "../../ui/panels.ts";
 import { holdReadings } from "../../ui/panel-body.ts";
 import type { OpenDocumentUrl } from "../documents/document-url.ts";
 import type { FileLabel } from "../local/editor-file-label.tsx";
 import { useOpenFiles } from "../local/editor-open-files.ts";
-import { useTerminalPanels } from "../local/terminal-panels.ts";
+import { placeTerminals, useTerminalPanels } from "../local/terminal-panels.ts";
 import type { CarriedPanels } from "./carried-panels.ts";
 import type { DockPanels } from "./dock-places.ts";
 import type { DockState } from "./dock-state.ts";
@@ -196,8 +196,14 @@ export const homeIn =
   (kind) =>
     paneIn(layout, api, homeNow(layout, kind));
 
-/** 設定とヘルプのパネルが見えているかを、変わったときだけ知らせる */
+/** 設定とヘルプのパネルが見えているか（変わったときだけ）と、ターミナルのタブの並びを知らせる */
 export function reportShown(layout: LayoutState, api: DockviewApi): void {
+  placeTerminals(
+    api.groups.flatMap((group) => {
+      const pane = layout.now.form === "desktop" && isPaneId(group.id) ? group.id : null;
+      return group.panels.flatMap((panel) => (isTerminalPanelId(panel.id) ? [{ id: panel.id, pane, isFront: group.activePanel === panel }] : []));
+    }),
+  );
   for (const kind of ROUTED_KINDS) {
     const shown = api.getPanel(kind)?.api.isVisible ?? false;
     if (layout.shownBefore[kind] === shown) continue;

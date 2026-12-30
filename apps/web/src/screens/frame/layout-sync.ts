@@ -1,8 +1,9 @@
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { useEffect, useLayoutEffect } from "react";
-import { type DetailTabId, dockKindOfPanel, type DockPanelId, type EditorPanelId, isContentKind, isDetailTabId, isPanelKind, isSessionFilesId, isTalkDetailId, PANEL_KINDS, ROUTED_KINDS, type RoutedKind, type SessionIds, sessionOfPanel } from "../../ui/panels.ts";
+import { type DetailTabId, dockKindOfPanel, type DockPanelId, type EditorPanelId, isContentKind, isDetailTabId, isPanelKind, isSessionFilesId, isTalkDetailId, PANEL_KINDS, ROUTED_KINDS, type RoutedKind, type SessionIds, sessionOfPanel, type TerminalPanelId } from "../../ui/panels.ts";
 import { keepsFocus } from "../documents/document-url.ts";
 import { tabTitle } from "../local/editor-file-label.tsx";
+import { terminalPlacement } from "../local/terminal-panels.ts";
 import type { Place } from "../shared/place.tsx";
 import { focusCarried, isDockKind, selectCarried } from "./carried-panels.ts";
 import { type DockPlaces, idsOfPath, isByFocus, openDocks, talkDocks } from "./dock-places.ts";
@@ -143,12 +144,26 @@ function syncFiles(layout: LayoutState, api: DockviewApi): boolean {
   return gone.some(({ id }) => id === layout.pointedFile);
 }
 
-/** ターミナルのタブを、開いているターミナルに合わせて出し入れする */
-function syncTerminals(layout: LayoutState, api: DockviewApi): void {
+/** ターミナルのタブを、開いているターミナルに合わせて出し入れする。前にあったペインがあれば、そこへ戻す。返すのは、足したうち、前に出ていたタブ */
+function syncTerminals(layout: LayoutState, api: DockviewApi): readonly TerminalPanelId[] {
   const { openTerminals: { rows }, t } = layout.now;
   for (const panel of api.panels.filter(({ id, api: { component } }) => component === "terminal" && !rows.some((row) => row.id === id))) hidePanel(api, panel);
-  for (const { id, number } of rows) {
-    if (api.getPanel(id) === undefined) api.addPanel({ id, component: "terminal", title: t("local.terminal.title", { number }), inactive: true, position: { referenceGroup: homeIn(layout, api)("terminal") } });
+  // 足している間に置き場所が書き換わるので、先に読む
+  const added = rows.filter(({ id }) => api.getPanel(id) === undefined).map(({ id, number }) => ({ id, number, ...terminalPlacement(id) }));
+  for (const { id, number, pane } of added) {
+    const referenceGroup = pane === null ? homeIn(layout, api)("terminal") : paneIn(layout, api, pane);
+    api.addPanel({ id, component: "terminal", title: t("local.terminal.title", { number }), inactive: true, position: { referenceGroup } });
+  }
+  return added.filter(({ isFront }) => isFront).map(({ id }) => id);
+}
+
+/** 戻したターミナルを、そのペインの前に出す。フォーカスのあるペインでは、URL の中身を隠さないよう、後ろに置いたままにする */
+function showFront(api: DockviewApi, ids: readonly TerminalPanelId[]): void {
+  for (const id of ids) {
+    const [panel, active] = [api.getPanel(id), api.activePanel];
+    if (panel === undefined || panel.group === active?.group) continue;
+    panel.api.setActive();
+    active?.api.setActive();
   }
 }
 
@@ -285,8 +300,9 @@ function syncAll(layout: LayoutState, api: DockviewApi, urlKey: string): void {
   const focusedBody = isFocusInBody();
   let isFileClosed = false;
   quietly(layout, () => void (isFileClosed = syncFiles(layout, api)));
-  quietly(layout, () => syncTerminals(layout, api));
+  const front = quietly(layout, () => syncTerminals(layout, api));
   quietly(layout, () => sync(layout, api, opened));
+  quietly(layout, () => showFront(api, front));
   raiseFile(layout, api);
   raiseTerminal(layout, api);
   if (opened) layout.focusLost.current = focusedBody && !isFocusInBody();

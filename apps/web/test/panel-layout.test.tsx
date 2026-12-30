@@ -12,7 +12,7 @@ import { createPanelDock } from "../src/screens/frame/panel-dock.ts";
 import { usePanelHosts } from "../src/screens/frame/panel-hosts.tsx";
 import { PanelLayout } from "../src/screens/frame/panel-layout.tsx";
 import { moveToPane, openPane } from "../src/screens/frame/panes.ts";
-import { closeTerminalPanel, openTerminalPanel } from "../src/screens/local/terminal-panels.ts";
+import { closeTerminalPanel, openTerminalPanel, restoreTerminals, terminalPlacement } from "../src/screens/local/terminal-panels.ts";
 import type { LayoutForm, PaneId, SessionIds, TerminalPanelId } from "../src/ui/panels.ts";
 import { click, render, unmountAll } from "./support/render.tsx";
 
@@ -607,6 +607,30 @@ describe("システムメッセージの履歴", () => {
     expect(view.api.getPanel(MESSAGES)).toBeDefined();
     view.show({ flags: new Map([["message_history", false]]) });
     expect(view.api.getPanel(MESSAGES)).toBeUndefined();
+  });
+});
+
+describe("読み込み直した後のターミナル（docs/nd-factory/terminal-panel-reload.md）", () => {
+  it("記録したペインと並びに戻し、前に出ていたタブを選ぶ。URL の会話は隠さず、フォーカスも移さない。1 つのペインで出す幅では、ペインの記録を変えない", () => {
+    const view = open("desktop");
+    const kept = (number: number, pane: PaneId, isFront: boolean) => ({ ...SESSION, number, pane, isFront, terminal_id: `trm_${number}` });
+    const client = { call: async () => ({ kind: "aborted" }) } as never;
+    act(() => restoreTerminals(client, [kept(3, "terminal", false), kept(1, "terminal", true), kept(4, "terminal", false), kept(2, "sub", true), kept(5, "main", true)]));
+    const titles = (pane: PaneId) => view.api.groups.find(({ id }) => id === pane)!.panels.map((panel) => panel.title);
+    const front = (pane: PaneId) => view.api.groups.find(({ id }) => id === pane)!.activePanel!;
+    expect(titles("terminal")).toEqual(["ターミナル 3", "ターミナル 1", "ターミナル 4"]);
+    expect([front("terminal").title, front("sub").title, front("main").id]).toEqual(["ターミナル 1", "ターミナル 2", CHAT]);
+    expect([view.api.activePanel?.id, document.activeElement]).toEqual([CHAT, document.body]);
+    const id = front("sub").id as TerminalPanelId;
+    view.show({ form: "tablet" });
+    expect(terminalPlacement(id).pane).toBe("sub");
+    view.show({ form: "desktop" });
+    expect(view.api.getPanel(id)!.group.id).toBe("sub");
+    // 動かすと、記録も変わる
+    moveTo(view.api, id, "terminal");
+    view.show({});
+    expect(terminalPlacement(id).pane).toBe("terminal");
+    for (const panel of view.api.panels.filter((one) => one.id.startsWith("terminal:"))) act(() => closeTerminalPanel(panel.id as TerminalPanelId));
   });
 });
 
