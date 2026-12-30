@@ -1,9 +1,14 @@
 // @vitest-environment node
+import { resolve } from "node:path";
 import { CONNECTORS } from "@nd-factory/contracts/connectors";
+import { readHelp } from "@nd-factory/contracts/help-docs";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
 import { findDummyLeaks, sampleValues } from "../scripts/check-dummy-free.ts";
 import { stripExamples } from "../scripts/strip-examples-plugin.ts";
+
+// ヘルプの文書は公開のリポジトリから通信で取るので、テストの時間の上限が掛からない、ファイルの読み込みの間に読む
+const { bodies } = readHelp(resolve(import.meta.dirname, "../../.."));
 
 describe("findDummyLeaks", () => {
   it("違反が無ければ 0 件で、翻訳の文に connection があっても通る", () => {
@@ -55,6 +60,14 @@ describe("操作の見本の値", () => {
     expect(findDummyLeaks(modules, [{ path: "a.js", text: JSON.stringify(prose) }], [".ndf/project.json"], prose)).toEqual([]);
     expect(findDummyLeaks(modules, [{ path: "a.js", text: JSON.stringify(prose) }], [".ndf/project.json"])).toHaveLength(1);
     expect(findDummyLeaks(modules, [{ path: "a.js", text: 'x=".ndf/project.json"' }], [".ndf/project.json"], prose)).toHaveLength(1);
+  });
+
+  it("ヘルプに載せる文書は、例のコードに操作の見本と同じ値を引用符で囲んで書かない", () => {
+    const modules = [{ id: "/repo/apps/web/src/main.tsx", renderedExports: [] }];
+    const files = Object.entries(bodies).map(([path, text]) => ({ path, text }));
+    expect(files.length).toBeGreaterThan(0);
+    const samples = sampleValues(OPERATIONS.map((op) => op.examples));
+    expect(findDummyLeaks(modules, files, samples, Object.values(bodies).join("\n"))).toEqual([]);
   });
 
   it("見本を外すと、見本の値は null になり、最上位の定数は使われなければ落とせる形になる", () => {

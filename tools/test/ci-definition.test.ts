@@ -541,14 +541,12 @@ function pullRequestChecks(workflows: LoadedWorkflow[]): string[] {
 /** 結合のテストを実行する npm のスクリプト（`vitest.integration.config.ts` を使う） */
 const INTEGRATION_COMMAND = "npm run test:integration";
 
-/** CI に載せる `tools/test/` と `apps/web/test/` の `*.integration.test.ts` を、木の根からの相対で、並べ替えて返す */
+/** 木の根からの相対の `tools/test/` の `*.integration.test.ts` を、並べ替えて返す */
 export function integrationFiles(root: string): string[] {
-  return ["apps/web/test", "tools/test"].flatMap((dir) =>
-    readdirSync(join(root, dir))
-      .filter((name) => name.endsWith(".integration.test.ts"))
-      .sort()
-      .map((name) => `${dir}/${name}`),
-  );
+  return readdirSync(join(root, "tools", "test"))
+    .filter((name) => name.endsWith(".integration.test.ts"))
+    .sort()
+    .map((name) => `tools/test/${name}`);
 }
 
 /**
@@ -1468,13 +1466,12 @@ describe("evaluateIf・simulateRun（Pull Request と定期の回と push で、
 describe("integrationFiles・integrationJobs", () => {
   const ci = (): LoadedWorkflow => loadWorkflowFile(ROOT, CI_PATH);
 
-  it("tools/test/ と apps/web/test/ の結合のテストを、相対パスで並べ替えて返す", () => {
+  it("tools/test/ の結合のテストを、相対パスで並べ替えて返す", () => {
     const files = integrationFiles(ROOT);
     expect(files).toEqual([...files].sort());
     expect(files).toContain("tools/test/leak-scan.integration.test.ts");
     expect(files).toContain("tools/test/workflow-audit.integration.test.ts");
-    expect(files).toContain("apps/web/test/help-catalog-samples.integration.test.ts");
-    expect(files.every((file) => /^(?:tools|apps\/web)\/test\/[^/]+\.integration\.test\.ts$/.test(file))).toBe(true);
+    expect(files.every((file) => /^tools\/test\/[^/]+\.integration\.test\.ts$/.test(file))).toBe(true);
   });
 
   it("絞り込みの語を含むファイルだけを、その手順のジョブで実行する", () => {

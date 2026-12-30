@@ -96,7 +96,7 @@ describe("会話へ対処を頼む止まり（#1330）", () => {
   });
 
   it("同じ理由で後からまた起きた失敗は、起きた時刻から期限を数え直す（#1507）", () => {
-    const facts = { owner: "conversation" as const, triager: "butler" as const, asks: [{ at: AT, by: "butler" as const }], escalatedAt: null };
+    const facts = { owner: "conversation" as const, triager: "butler" as const, asks: [{ at: AT, by: "butler" as const }], escalatedAt: null, disconnections: [] };
     const again = new Date(NOW + 60 * 60_000).toISOString();
     expect(stopHolder({ ...facts, since: AT }, NOW + 60 * 60_000)).toBeNull();
     expect(stopHolder({ ...facts, since: again }, NOW + 60 * 60_000)).toEqual({ by: "butler", until: new Date(NOW + 70 * 60_000).toISOString() });
@@ -116,7 +116,19 @@ describe("会話へ対処を頼む止まり（#1330）", () => {
 describe("期限を過ぎた失敗の段（#1656）", () => {
   const MINUTE = 60_000;
   const at = (ms: number): string => new Date(NOW + ms).toISOString();
-  const base = { owner: "conversation" as const, since: AT, triager: "butler" as const, asks: [], escalatedAt: null };
+  const base = { owner: "conversation" as const, since: AT, triager: "butler" as const, asks: [], escalatedAt: null, disconnections: [] };
+
+  it("PC の接続が切れている間は、どの受け持ちの期限も進めず、合計 1 時間に達したら人へ出す（#3606）", () => {
+    const lost = [{ from: at(5 * MINUTE), to: at(24 * MINUTE) }];
+    const asked = { ...base, asks: [{ at: AT, by: "butler" as const }] };
+    for (const [facts, minutes] of [[asked, 29], [{ ...base, owner: "referee" as const }, 39]] as const) {
+      expect(failureStage({ ...facts, disconnections: lost }, NOW + minutes * MINUTE - 1)).toMatchObject({ kind: "held", holder: { until: at(minutes * MINUTE) } });
+      expect(failureStage({ ...facts, disconnections: lost }, NOW + minutes * MINUTE)).toMatchObject({ kind: "ask" });
+      const ongoing = { ...facts, disconnections: [{ from: at(5 * MINUTE), to: null }] };
+      expect(failureStage(ongoing, NOW + 65 * MINUTE - 1)).toMatchObject({ kind: "held" });
+      expect(failureStage(ongoing, NOW + 65 * MINUTE)).toEqual({ kind: "disconnected" });
+    }
+  });
 
   it("会話が受け持つ失敗は、初めに頼み、期限を過ぎたら同じ会話へ頼み直し、バトラーなら次にオーガナイザーへ上げ、それも過ぎたら捌けなかったとする", () => {
     expect(failureStage(base, NOW)).toEqual({ kind: "ask", to: "first" });

@@ -8,13 +8,12 @@ import { helpPlugin } from "./apps/web/scripts/help-plugin.ts";
 const webPlugins = () => [elementPickerPlugin(), browserExtensionPlugin(), helpPlugin()];
 
 const WEB_LOGIC = "apps/web/test/**/*.test.ts";
-const WEB_INTEGRATION = "apps/web/test/**/*.integration.test.ts";
 const API_UNIT = "apps/api/test/**/*.test.ts";
 const API_INTEGRATION = "apps/api/test/**/*.integration.test.ts";
 // モジュールを差し替えるか読み込み直すテストは、使い回すとほかのファイルへ漏れ、先に読み込まれたモジュールには効かないので、ファイルごとに分けて打つ
 const mockingIn = (include: string, exclude: string[] = []) =>
   globSync(include, { cwd: import.meta.dirname, exclude }).filter((file) => /\bvi\.(mock|doMock|resetModules)\(/.test(readFileSync(join(import.meta.dirname, file), "utf8")));
-const webMocking = mockingIn(WEB_LOGIC, [WEB_INTEGRATION]);
+const webMocking = mockingIn(WEB_LOGIC);
 const apiMocking = mockingIn(API_UNIT, [API_INTEGRATION]);
 
 // ワークスペースごとのテストを 1 回の `vitest run` で打つ。フロントだけ DOM の環境で動かす。
@@ -36,7 +35,7 @@ export default defineConfig({
       // DOM を使うファイルだけが、先頭に `// @vitest-environment jsdom` を書く。差し替えたグローバルは、次のテストの前に戻す
       {
         plugins: webPlugins(),
-        test: { name: "web-logic", include: [WEB_LOGIC], exclude: [WEB_INTEGRATION, ...webMocking], environment: "node", isolate: false, unstubGlobals: true, unstubEnvs: true, restoreMocks: true },
+        test: { name: "web-logic", include: [WEB_LOGIC], exclude: webMocking, environment: "node", isolate: false, unstubGlobals: true, unstubEnvs: true, restoreMocks: true },
       },
       { plugins: webPlugins(), test: { name: "web-mocking", include: webMocking, environment: "node" } },
       { test: { name: "browser-extension", include: ["apps/browser-extension/test/**/*.test.ts"], environment: "jsdom" } },

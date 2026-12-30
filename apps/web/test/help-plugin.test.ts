@@ -105,3 +105,13 @@ it("先にまとめて取った文書は、後から 1 本ずつ取りに行か�
   // まとめて取る対象に挙げなかったものは、手元に無い
   expect(() => pinned.bytes("docs/images/b.png")).toThrow("文書を取れない");
 });
+
+it("文書の一覧を取れた後でも、本文をまとめて取れなければ失敗し、何も出さない", async () => {
+  git("config", "uploadpack.allowFilter", "true");
+  git("config", "uploadpack.allowAnySHA1InWant", "true");
+  const url = `file://${ndf}`;
+  pinnedRepository(root, { repository: "acme/ndf", commit, tag: "ndf--v1.2.3" }, url);
+  rmSync(ndf, { recursive: true });
+  await expect(buildFront("main.js", url)).rejects.toThrow(`ヘルプに載せる acme/ndf の文書を取れない（${commit}、git fetch）`);
+  expect(existsSync(join(root, OUT))).toBe(false);
+});

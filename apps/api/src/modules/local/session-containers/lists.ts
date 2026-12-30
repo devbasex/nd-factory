@@ -23,9 +23,10 @@ import { shownExtension } from "../context-extensions.ts";
 // マシンごとの、承認待ちが変わったと分かる値を引く関数。読めなかったマシンは入れない（フロントは 30 秒ごとの読み直しで続け、一覧は止めない）
 async function readApprovalMarks(deps: LocalDeps, ctx: HandlerContext, machines: readonly MachineRow[]): Promise<ReadonlyMap<string, (containerId: string) => string>> {
   const read = await Promise.all(
-    machines.map(async ({ machine_id }) => {
+    machines.map(async (machine) => {
+      const { machine_id } = machine;
       try {
-        return [[machine_id, await approvalMarksOf(ctx.db, machine_id, ctx.clock.epochMs())] as const];
+        return [[machine_id, await approvalMarksOf(ctx.db, machine, ctx.clock.epochMs())] as const];
       } catch (error) {
         deps.log?.warn("承認待ちが変わったと分かる値を作れない", { machine_id, error: error instanceof Error ? error.name : "unknown" });
         return [];
