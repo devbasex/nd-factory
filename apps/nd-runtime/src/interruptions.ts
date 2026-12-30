@@ -62,83 +62,134 @@ export type Interruptions = {
   osEnding(deadline: Promise<void>): Promise<void>;
 };
 
-export function createInterruptions(deps: InterruptionDeps): Interruptions {
-  const { dir, docker, logger } = deps;
+/** 作業場所を読むだけの、ログインもネットワークも無い一時のコンテナで確かめる。確かめられなければ、記録に残して壊れていないとみなす（再開を止め続けない） */
+async function brokenRepositories({ docker, logger, machineId }: InterruptionDeps, sessionId: string): Promise<string[]> {
+  const names = sessionNames(sessionId, machineId);
+  const image = await containerImage(docker, names.container, SHORT_MS);
+  const result = image === null ? null : await docker(["run", "--rm", "--init", "--label", `${LABEL}.machine=${machineId}`, "--label", `${LABEL}.role=check`, "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--network", "none", "--mount", `type=volume,src=${names.work},dst=${WORK},readonly`, image, "bash", "-c", CHECK_SCRIPT, "bash", WORK], { timeoutMs: CHECK_MS }).catch(() => null);
+  const lines = result?.code === 0 ? result.stdout.split("\n") : [];
+  const done = lines.find((line) => line.startsWith("checked: "));
+  if (done === undefined) {
+    logger.warn("session_check_failed", { session_id: sessionId });
+    return [];
+  }
+  const broken = lines.flatMap((line) => (line.startsWith("broken: ") ? [line.slice("broken: ".length, "broken: ".length + BROKEN_REPOSITORY_NAME_MAX)] : []));
+  logger.info("session_checked", { session_id: sessionId, broken: broken.length, runs: Number(done.slice("checked: ".length)) });
+  return broken.slice(0, BROKEN_REPOSITORIES_MAX);
+}
+
+/** 止まったセッションの作業場所の確かめと、その結果 */
+function createChecks(deps: InterruptionDeps) {
+  /** 確かめたセッションと、壊れていたリポジトリ */
+  const checked = new Map<string, readonly string[]>();
+  let checking = false;
+  return {
+    /** 確かめを始める。前の確かめが済んでいなければ何もしない */
+    start: async (sessionIds: readonly string[]): Promise<void> => {
+      if (checking) return;
+      checking = true;
+      await Promise.all(sessionIds.map(async (id) => checked.set(id, await brokenRepositories(deps, id))));
+      checking = false;
+      deps.onChecked();
+    },
+    /** 壊れていたリポジトリ。まだ確かめていなければ undefined */
+    brokenOf: (sessionId: string): readonly string[] | undefined => checked.get(sessionId),
+    forget: (sessionId: string): void => void checked.delete(sessionId),
+    clear: (): void => checked.clear(),
+  };
+}
+
+type Checks = ReturnType<typeof createChecks>;
+
+/** 操作せずに止まったセッションと、動いていた記録（running-sessions.json） */
+function createLostSessions(dir: string, checks: Checks) {
   /** Docker を見られない間があった。起動の後の最初の回も、前の常駐がどう終わったか分からないので真 */
   let missed = true;
-  let ending = false;
   const lost = new Set<string>();
   /** lost のうち、満杯からの復旧で止まったもの */
   const fromFull = new Set<string>();
   const stoppedByUser = new Set<string>();
-  /** 確かめたセッションと、壊れていたリポジトリ */
-  const checked = new Map<string, readonly string[]>();
-  let checking = false;
-  /** 最後に送った starting の写し */
-  let sent: StopMark | null = null;
 
-  /** 作業場所を読むだけの、ログインもネットワークも無い一時のコンテナで確かめる。確かめられなければ、記録に残して壊れていないとみなす（再開を止め続けない） */
-  const brokenRepositories = async (sessionId: string): Promise<string[]> => {
-    const names = sessionNames(sessionId, deps.machineId);
-    const image = await containerImage(docker, names.container, SHORT_MS);
-    const result = image === null ? null : await docker(["run", "--rm", "--init", "--label", `${LABEL}.machine=${deps.machineId}`, "--label", `${LABEL}.role=check`, "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--network", "none", "--mount", `type=volume,src=${names.work},dst=${WORK},readonly`, image, "bash", "-c", CHECK_SCRIPT, "bash", WORK], { timeoutMs: CHECK_MS }).catch(() => null);
-    const lines = result?.code === 0 ? result.stdout.split("\n") : [];
-    const done = lines.find((line) => line.startsWith("checked: "));
-    if (done === undefined) {
-      logger.warn("session_check_failed", { session_id: sessionId });
-      return [];
-    }
-    const broken = lines.flatMap((line) => (line.startsWith("broken: ") ? [line.slice("broken: ".length, "broken: ".length + BROKEN_REPOSITORY_NAME_MAX)] : []));
-    logger.info("session_checked", { session_id: sessionId, broken: broken.length, runs: Number(done.slice("checked: ".length)) });
-    return broken.slice(0, BROKEN_REPOSITORIES_MAX);
-  };
-
-  const check = async (sessionIds: readonly string[]): Promise<void> => {
-    if (checking) return;
-    checking = true;
-    await Promise.all(sessionIds.map(async (id) => checked.set(id, await brokenRepositories(id))));
-    checking = false;
-    deps.onChecked();
-  };
+  const record = (sessionIds: Iterable<string>): Promise<void> => writeRunning(dir, [...new Set(sessionIds)].filter((id) => !stoppedByUser.has(id)));
 
   /** 止まったセッションとして追うのをやめる */
   const forget = (sessionId: string): void => {
     lost.delete(sessionId);
     fromFull.delete(sessionId);
-    checked.delete(sessionId);
+    checks.forget(sessionId);
   };
 
-  /** 見られない間に止まったものを足し、動いているものと消えたものを外して、動いていた記録を書き直す。動いているセッションを返す */
-  const trackSessions = async (sessions: NonNullable<HeartbeatContainers["sessions"]>, mark: StopMark | null): Promise<ReadonlySet<string>> => {
-    if (missed) for (const id of await readRunning(dir)) lost.add(id);
-    missed = false;
-    const running = new Set(sessions.flatMap((s) => (s.state === "running" ? [s.session_id] : [])));
-    // 一時停止中のセッションは止まっていない。人が動かさないと選んだので、止まっても再開しない
-    for (const { session_id, state } of sessions) if (state !== "stopped") forget(session_id);
-    // 復旧の間に消えたコンテナは、再開を頼まない。戻している途中の印にあるものは、印の写しで頼む
-    const present = new Set<string>(sessions.map((s) => s.session_id));
-    for (const id of [...fromFull]) {
-      if (!present.has(id)) forget(id);
-      else if (mark?.sessions.some((marked) => marked === id) === true) fromFull.delete(id);
-    }
-    await writeRunning(dir, [...running, ...lost].filter((id) => !stoppedByUser.has(id)));
-    return running;
+  return {
+    forget,
+    ids: (): readonly string[] => [...lost],
+    isFromFull: (sessionId: string): boolean => fromFull.has(sessionId),
+    missed: (): void => {
+      missed = true;
+    },
+    addFromFull: (sessionIds: readonly string[]): void => {
+      for (const id of sessionIds) {
+        lost.add(id);
+        fromFull.add(id);
+      }
+    },
+    instructed: (instructions: Parameters<Interruptions["instructed"]>[0]): void => {
+      for (const { session_id, kind } of instructions) {
+        if (kind === "start") stoppedByUser.delete(session_id);
+        if (kind !== "stop" && kind !== "delete") continue;
+        stoppedByUser.add(session_id);
+        forget(session_id);
+      }
+    },
+    /** 利用者が休ませた。追っていたものと、動いていた記録を消す */
+    clear: async (): Promise<void> => {
+      lost.clear();
+      fromFull.clear();
+      checks.clear();
+      await writeRunning(dir, []);
+    },
+    /** 見られない間に止まったものを足し、動いているものと消えたものを外して、動いていた記録を書き直す。動いているセッションを返す */
+    track: async (sessions: NonNullable<HeartbeatContainers["sessions"]>, mark: StopMark | null): Promise<ReadonlySet<string>> => {
+      if (missed) for (const id of await readRunning(dir)) lost.add(id);
+      missed = false;
+      const running = new Set(sessions.flatMap((s) => (s.state === "running" ? [s.session_id] : [])));
+      // 一時停止中のセッションは止まっていない。人が動かさないと選んだので、止まっても再開しない
+      for (const { session_id, state } of sessions) if (state !== "stopped") forget(session_id);
+      // 復旧の間に消えたコンテナは、再開を頼まない。戻している途中の印にあるものは、印の写しで頼む
+      const present = new Set<string>(sessions.map((s) => s.session_id));
+      for (const id of [...fromFull]) {
+        if (!present.has(id)) forget(id);
+        else if (mark?.sessions.some((marked) => marked === id) === true) fromFull.delete(id);
+      }
+      await record([...running, ...lost]);
+      return running;
+    },
+    /** OS の終了で止めたセッションを、動いていた記録に足す */
+    recordStopped: async (sessionIds: readonly string[]): Promise<void> => record([...(await readRunning(dir)), ...sessionIds]),
   };
+}
+
+export function createInterruptions(deps: InterruptionDeps): Interruptions {
+  const { dir, logger } = deps;
+  const checks = createChecks(deps);
+  const lost = createLostSessions(dir, checks);
+  let ending = false;
+  /** 最後に送った starting の写し */
+  let sent: StopMark | null = null;
 
   /** 起こすセッションを載せた starting の写し。まだ確かめていないものがあれば、確かめを始めて null。起こすものが無ければ印のまま */
   const startingCopy = (mark: StopMark | null, running: ReadonlySet<string>): StopMark | null => {
-    const wanted = [...new Set([...(mark?.sessions ?? []), ...lost])].slice(0, SESSION_CONTAINERS_MAX);
+    const wanted = [...new Set([...(mark?.sessions ?? []), ...lost.ids()])].slice(0, SESSION_CONTAINERS_MAX);
     if (wanted.length === 0) return mark;
-    const unchecked = wanted.filter((id) => !running.has(id) && !checked.has(id));
+    const unchecked = wanted.filter((id) => !running.has(id) && checks.brokenOf(id) === undefined);
     if (unchecked.length > 0) {
-      void check(unchecked);
+      void checks.start(unchecked);
       return null;
     }
     const broken = wanted.flatMap((session_id) => {
-      const repositories = [...(checked.get(session_id) ?? [])];
+      const repositories = [...(checks.brokenOf(session_id) ?? [])];
       return repositories.length === 0 ? [] : [{ session_id, repositories }];
     });
-    const sound = wanted.filter((id) => !fromFull.has(id) && !broken.some((b) => b.session_id === id));
+    const sound = wanted.filter((id) => !lost.isFromFull(id) && !broken.some((b) => b.session_id === id));
     // 写しで頼むものが無い（満杯からの復旧の分だけで、壊れていない）
     if (mark === null && sound.length === 0 && broken.length === 0) return null;
     const base = mark ?? { kind: "rest", generation: 1, stopped_at: new Date(deps.now()).toISOString(), from: "os", phase: "starting", left: [] };
@@ -147,27 +198,13 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
   };
 
   return {
-    dockerLost: () => {
-      missed = true;
-    },
-    add: (sessionIds) => {
-      for (const id of sessionIds) {
-        lost.add(id);
-        fromFull.add(id);
-      }
-    },
-    checkedOf: (sessionIds) => sessionIds.filter((id) => fromFull.has(id) && checked.get(id)?.length === 0),
+    dockerLost: lost.missed,
+    add: lost.addFromFull,
+    checkedOf: (sessionIds) => sessionIds.filter((id) => lost.isFromFull(id) && checks.brokenOf(id)?.length === 0),
     resumed: (sessionIds) => {
-      for (const id of sessionIds) forget(id);
+      for (const id of sessionIds) lost.forget(id);
     },
-    instructed: (instructions) => {
-      for (const { session_id, kind } of instructions) {
-        if (kind === "start") stoppedByUser.delete(session_id);
-        if (kind !== "stop" && kind !== "delete") continue;
-        stoppedByUser.add(session_id);
-        forget(session_id);
-      }
-    },
+    instructed: lost.instructed,
     copy: async (reading) => {
       sent = null;
       let mark: StopMark | null;
@@ -179,27 +216,24 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
       }
       if (mark !== null && mark.phase !== "starting") {
         // 利用者が止めた。戻すときに起こすのは、印のセッションだけ
-        lost.clear();
-        fromFull.clear();
-        checked.clear();
-        await writeRunning(dir, []);
+        await lost.clear();
         return mark;
       }
       if (reading === undefined || ending) return mark;
       if (reading.sessions === undefined) {
-        missed = true;
-        checked.clear();
+        lost.missed();
+        checks.clear();
         return mark;
       }
       // コンテナを起こせない間（予備タンクを確かめる前）は、サーバーも再開しない
       if (reading.state !== "ready") return mark;
 
-      return startingCopy(mark, await trackSessions(reading.sessions, mark));
+      return startingCopy(mark, await lost.track(reading.sessions, mark));
     },
     settled: async (seen) => {
       const removed = await settleStart(dir, seen);
       if (sent?.generation !== seen) return removed;
-      for (const id of [...sent.sessions, ...(sent.broken ?? []).map((b) => b.session_id)]) forget(id);
+      for (const id of [...sent.sessions, ...(sent.broken ?? []).map((b) => b.session_id)]) lost.forget(id);
       sent = null;
       return true;
     },
@@ -209,7 +243,7 @@ export function createInterruptions(deps: InterruptionDeps): Interruptions {
       ending = true;
       const stopped = await forceStopSessions(deps.stop, deadline);
       if (stopped === null) return;
-      await writeRunning(dir, [...new Set([...(await readRunning(dir)), ...stopped.sessions])].filter((id) => !stoppedByUser.has(id)));
+      await lost.recordStopped(stopped.sessions);
       logger.info("sessions_stopped_for_os", { count: stopped.sessions.length, left: stopped.left.length });
     },
   };
