@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { itemFailure } from "../src/item-failure.ts";
-import { itemReasonsOf } from "../src/operation.ts";
-import { OPERATIONS } from "../src/operations/index.ts";
+import { itemReasonsOf, resultSchemaOf } from "../src/operation.ts";
+import { operationByName, OPERATIONS } from "../src/operations/index.ts";
+import { approvalResponse, approvalTriageResult, heartbeatResponse } from "../src/operations/machine-endpoint.ts";
 import { ITEM_REASONS, REQUEST_REASONS, type ReasonDef } from "../src/reasons.ts";
 import { refusal } from "../src/refusal.ts";
 
@@ -52,5 +53,46 @@ describe("理由が、断ってよい理由のどれに当たるか", () => {
       });
     });
     expect(accepted).toEqual([]);
+  });
+});
+
+describe("待たせている承認と断った承認の形（#3493）", () => {
+  const HOLD = { result: "held", reason: "repository_unregistered", next: "register" };
+  const interval = { request_interval_seconds: 60 };
+  const PLACE = { container_id: "ses_01890a5d-ac96-774b-bcce-000000000001", digest: "3f9a1c7e".repeat(8) };
+
+  it.each([
+    ["受けた", { result: "recorded" }, true],
+    ["もう待っていない", { result: "closed" }, true],
+    ["待たせている", HOLD, true],
+    ["断った", { result: "refused", reason: "not_found", next: "none" }, true],
+    ["理由の無い、待たせている結果", { result: "held" }, false],
+    ["承認では使わない、減らした結果", { ...HOLD, result: "reduced" }, false],
+  ])("承認を送った応答: %s", (_label, value, accepted) => {
+    expect(approvalResponse.safeParse({ ...value, ...interval }).success).toBe(accepted);
+  });
+
+  it("捌く返しの応答は、待たせている結果と、今までの断りの両方を受ける", () => {
+    for (const value of [HOLD, { result: "refused", status: 409, reason: "triage_closed" }]) expect(approvalTriageResult.parse(value)).toEqual(value);
+  });
+
+  it("ハートビートの応答は、待たせている承認の一覧と残りの数を持て、無くても読める", () => {
+    const held = { approvals_held: [{ ...PLACE, reason: HOLD.reason, next: HOLD.next }], approvals_held_remaining: 2 };
+    expect(heartbeatResponse.parse({ ...interval, ...held })).toMatchObject(held);
+    expect(heartbeatResponse.safeParse(interval).success).toBe(true);
+  });
+
+  it("一覧と詳細は hold を持て、無い応答（今の API）も読める", () => {
+    for (const name of ["approvals.list", "approvals.get"]) {
+      const op = operationByName(name)!;
+      const [sample] = op.examples!.normal as [{ item?: object; items?: object[] }];
+      const withHold = (hold: object) => (sample.items === undefined ? { ...sample, item: { ...sample.item, ...hold } } : { ...sample, items: sample.items.map((row) => ({ ...row, ...hold })) });
+      for (const hold of [{}, { hold: null }, { hold: HOLD }]) expect([name, resultSchemaOf(op).safeParse(withHold(hold)).success]).toEqual([name, true]);
+      expect(resultSchemaOf(op).safeParse(withHold({ hold: { ...HOLD, result: "refused" } })).success).toBe(false);
+    }
+  });
+
+  it("未登録のリポジトリは、断りでなく待たせる理由（409）で、approvals.answer が持つ", () => {
+    expect(operationByName("approvals.answer")!.reasons.find(({ code }) => code === HOLD.reason)).toMatchObject({ status: 409, ground: "wait" });
   });
 });

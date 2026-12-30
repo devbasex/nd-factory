@@ -11,10 +11,11 @@ import { Loading } from "../ui/loading.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { detailPanelId } from "../ui/panels.ts";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
-import { approvalKey, BELL_KINDS, type BellItem, type BellKind, bySince, kindOfGate } from "./frame/bell-items.ts";
+import { approvalKey, BELL_KINDS, type BellItem, type BellKind, bySince, isActionable, kindOfGate } from "./frame/bell-items.ts";
 import { PanelDockContext } from "./frame/panel-dock.ts";
 import type { AskedQuestion } from "./local/chunks.ts";
 import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
+import { type Hold, HoldBadge, HoldNext, holdReasonKey } from "./shared/approval-hold.tsx";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
 import { isInputRefused } from "./shared/dev-container-input.tsx";
 import { SearchLink, usePlace } from "./shared/place.tsx";
@@ -74,6 +75,8 @@ export type Entry = {
   since: string | null;
   // 検証依頼のかかる時間と影響。ほかの種類は null
   estimate: string | null;
+  // 待たせている依頼の理由と次にすること。ほかは null（#3493）
+  hold: Hold | null;
   // 同じ鍵の中身が替わったかを見る値。答えた後に、読み直す前の古い行だけを外す
   mark: string;
   approval: { id: string; projectId: string } | null;
@@ -105,6 +108,7 @@ const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
   since: row.waiting_since,
   // 前の版が端末に残した写しには estimate が無い
   estimate: row.estimate ?? null,
+  hold: row.hold ?? null,
   mark: String(row.version),
   approval: { id: row.approval_id, projectId: row.project_id },
   organizer: row.organizer_title,
@@ -117,8 +121,8 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
   const { about } = item;
   const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item };
   if (about.type === "approval") {
-    const { gate, issues, projectId, approvalId, version, estimate } = about;
-    return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, estimate, mark: String(version), approval: { id: approvalId, projectId } };
+    const { gate, issues, projectId, approvalId, version, estimate, hold = null } = about;
+    return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, estimate, hold, mark: String(version), approval: { id: approvalId, projectId } };
   }
   return {
     ...base,
@@ -127,6 +131,7 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
     blocks: about.type === "login" && about.reason !== undefined ? "screens.approvals.blocks.loginExpired" : `screens.approvals.blocks.${about.type}`,
     issues: [],
     estimate: null,
+    hold: null,
     projectId: containerProject(item.place?.container_id),
     // 実行の無い項目（リリースの失敗など）は、止まった時刻が同じでも理由が変われば新しい失敗なので、理由も含める
     mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? [item.since ?? "", about.item?.reason ?? ""].join("\n") : about.type === "resume" ? String(about.count) : "",
@@ -153,8 +158,8 @@ function entriesOf(approvals: readonly ApprovalRow[], items: readonly BellItem[]
   const containerProject = (id: string | undefined) => feed.containers.find((c) => c.session_id === id)?.project_id ?? null;
   // フロントから答えられない開発コンテナのものは、入口の件数と同じく並べない
   const isRefused = ({ place }: ApprovalRow) => place !== null && isInputRefused(feed.machines.find((m) => m.machine_id === place.machine_id), place.container_id);
-  // 人が今答えても進まない依頼（API の判定 answerable が偽。オーガナイザーが先に捌いている依頼を含む。#1385）は並べない。前の版の写しは answerable を持たない
-  const rows = approvals.filter((r) => r.state === "waiting" && r.answerable !== false && !isRefused(r)).map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
+  // 人が今手を打っても進まない依頼（オーガナイザーが先に捌いている依頼を含む。#1385）は並べない
+  const rows = approvals.filter((r) => r.state === "waiting" && isActionable(r) && !isRefused(r)).map((r) => entryOfApproval(r, itemOf.get(approvalKey(r.approval_id)) ?? null));
   const listed = new Set(rows.map((entry) => entry.key));
   const all = [...rows, ...items.filter((item) => !listed.has(item.key)).map((item) => entryOfItem(item, containerProject))]
     .filter((entry) => entry.kind === "question" && entry.approval === null ? true : !isAnsweredIn(answered, entry))
@@ -504,6 +509,7 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
           </span>
         ) : null}
         <StatusBadge {...entry.badge} />
+        {entry.hold === null ? null : <HoldBadge hold={entry.hold} />}
         <span data-part="question">{text}</span>
         {item === null || item.machine === null ? null : (
           <span className="nd-note">
@@ -529,9 +535,11 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
         {answered ? <StatusBadge tone="pending" labelKey="screens.approvals.items.sent" /> : null}
         {entry.organizer === null ? null : <span className="nd-note">{t("screens.approvals.items.organizer", { title: entry.organizer })}</span>}
         <span className="nd-note nd-waiting-blocks" data-part="blocks">
-          {t(entry.blocks)}
+          {t(entry.hold === null ? entry.blocks : holdReasonKey(entry.hold))}
         </span>
       </SearchLink>
+      {/* 行の全体がリンクなので、次の一手はその外に置く */}
+      {entry.hold === null || entry.projectId === null ? null : <HoldNext hold={entry.hold} projectId={entry.projectId} />}
     </li>
   );
 }

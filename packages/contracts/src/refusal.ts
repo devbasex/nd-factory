@@ -22,3 +22,6 @@ export const refusal = z.strictObject({
   next: z.enum(["fix", "unblock", "wait", "update", "register", "reduce", "none"]),
   detail: refusalDetail.optional(),
 });
+
+// 待たせている結果だけの形
+export const heldRefusal = refusal.extend({ result: z.literal("held") });
