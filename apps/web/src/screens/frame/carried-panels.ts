@@ -13,9 +13,9 @@ export type CarriedPanels = { form: LayoutForm; key: string; panels: readonly Ca
 
 export const isDockKind = (kind: string): kind is DockKind => DOCK_KINDS.some((dock) => dock === kind);
 
-/** 開いているパネルとフォーカスを残す。サイドバーは、どちらの形でも枠が決めるので残さない */
+/** 開いているパネルとフォーカスを残す。サイドバーは、どちらの形でも枠が決めるので残さない。ターミナルは、前にあったペインへ戻すので layout-sync.ts が足す */
 export function carriedFrom(api: DockviewApi, form: LayoutForm, key: string, root: HTMLElement | null): CarriedPanels {
-  const panels = api.panels.flatMap(({ id, title, params, api: { component: kind } }) => (isPanelKind(kind) && kind !== "side" ? [{ id, kind, title, params: params ?? {} }] : []));
+  const panels = api.panels.flatMap(({ id, title, params, api: { component: kind } }) => (isPanelKind(kind) && kind !== "side" && kind !== "terminal" ? [{ id, kind, title, params: params ?? {} }] : []));
   const focused = document.activeElement;
   return { form, key, panels, active: api.activePanel?.id ?? null, focused: root?.contains(focused) === true ? focused : null };
 }

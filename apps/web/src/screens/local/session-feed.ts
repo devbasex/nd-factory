@@ -344,6 +344,13 @@ function approvalsMarkOf(containers: readonly ContainerRow[]): string | null {
   return marks.length === 0 ? null : marks.sort().join();
 }
 
+/** 席のあるチームのプロジェクトのコンテナ */
+export function seatedContainers(containers: readonly ContainerRow[], teams: readonly Pick<TeamRow, "team_id">[], projects: readonly ProjectRow[]): readonly ContainerRow[] {
+  const teamIds = new Set(teams.map(({ team_id }) => team_id));
+  const projectIds = new Set(projects.filter(({ team_id }) => teamIds.has(team_id)).map(({ project_id }) => project_id));
+  return containers.filter(({ project_id }) => projectIds.has(project_id));
+}
+
 /**
  * セッションを削除したか、そのチームの席を失ったら、開いているファイルと書きかけを聞かずに消す。止まったら、前に読んだツリーと残した接続だけを消す。containers は今の値を読めた回だけ渡し、ほかは null。
  * 前に見えていて今は見えないものだけを消すので、読めていない一覧や古い写しで書きかけを失わない @internal
@@ -354,9 +361,7 @@ export function useForgetGoneFiles(containers: readonly ContainerRow[] | null, t
     if (containers === null) return;
     const before = last.current;
     const listed = new Set(containers.map(containerKey));
-    const teamIds = new Set(teams?.map(({ team_id }) => team_id));
-    const projectIds = new Set(projects?.filter(({ team_id }) => teamIds.has(team_id)).map(({ project_id }) => project_id));
-    const seated = teams === null || projects === null ? before.seated : new Set(containers.filter(({ project_id }) => projectIds.has(project_id)).map(containerKey));
+    const seated = teams === null || projects === null ? before.seated : new Set(seatedContainers(containers, teams, projects).map(containerKey));
     last.current = { listed, seated };
     const stopped = new Set(containers.filter(({ state }) => state !== "running").map(containerKey));
     restSessionFiles((key) => stopped.has(key));
