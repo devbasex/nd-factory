@@ -91,7 +91,8 @@
     "command": "コマンドをコピー",
     "deviceCode": "コードをコピー",
     "url": "URL をコピー",
-    "document": "本文をコピー"
+    "document": "本文をコピー",
+    "keptText": "書きかけの文をコピー"
   },
   "task": {
     "done": "完了",

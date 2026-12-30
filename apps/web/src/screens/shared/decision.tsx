@@ -68,6 +68,8 @@ type DecisionOptions = {
   projectId: string;
   returnTo: string;
   reload: () => void;
+  // この端末の答えが確定したときに呼ぶ
+  onConfirmed: () => void;
 };
 
 const CHANGED: MessageKey = "screens.decision.states.changed";
@@ -107,7 +109,7 @@ export type Decision = {
 };
 
 export function useDecision(o: DecisionOptions): Decision {
-  const { client, io, op, ids, targetId, projectId, returnTo, reload } = o;
+  const { client, io, op, ids, targetId, projectId, returnTo, reload, onConfirmed } = o;
   const writer = useWriter(client, io, { returnTo, routeProjectId: projectId });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<MessageKey | null>(null);
@@ -125,6 +127,7 @@ export function useDecision(o: DecisionOptions): Decision {
       case "confirmed":
         setNote(null);
         setClosed(true);
+        onConfirmed();
         reload();
         return;
       case "rejected":

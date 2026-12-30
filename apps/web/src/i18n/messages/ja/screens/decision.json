@@ -9,6 +9,7 @@
         "answeredAt": "回答日時",
         "none": "なし"
       },
+      "keptText": "この端末に、書きかけの文が残っています",
       "states": {
         "changed": "承認資料が変わりました",
         "notWaiting": "この依頼はもう回答を待っていません",

@@ -129,6 +129,7 @@ export const RUNTIME_FEATURES = [
   "machine_quit",
   "machine_stop",
   "message_cancel",
+  "message_wake",
   "mission",
   "mission_development",
   "mission_token",

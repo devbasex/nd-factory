@@ -9,7 +9,7 @@ import type { MessageKey } from "../i18n/translate.ts";
 import { CopyButton } from "../ui/copy-button.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import type { BellItem } from "./frame/bell-items.ts";
+import { approvalKey, type BellItem } from "./frame/bell-items.ts";
 import { useDetailTalk } from "./frame/talk-request.ts";
 import { type AskedQuestion, askedQuestionsOf } from "./local/chunks.ts";
 import { EditorOpenerContext } from "./local/editor-open.tsx";
@@ -22,6 +22,8 @@ import { containerOfRow } from "./local/session-list.ts";
 import { sessionPath } from "./local/session-nav.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
 import { AskButton } from "./shared/approval-ask.tsx";
+import { DetailMarksContext } from "./shared/detail-marks.ts";
+import { KeptText } from "./shared/kept-text.tsx";
 import { useRestartAsk } from "./shared/restart-ask.tsx";
 import { useForegroundPolling } from "./shared/foreground-polling.ts";
 import { CommandBlock, RunOnMachine } from "./shared/run-on-machine.tsx";
@@ -88,6 +90,11 @@ export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSe
   const restart = useRestartAsk(client, io, "/approvals");
   const { ask, openFile } = useDetailTalk(open.approval?.place ?? null);
   const title = open.approval?.title;
+  const marks = useContext(DetailMarksContext);
+  const state = open.approval?.state;
+  useEffect(() => {
+    if (state !== undefined) marks.opened(approvalKey(approvalId), state !== "waiting");
+  }, [marks, approvalId, state]);
   const notFound = open.read.kind === "notFound" || open.read.kind === "empty";
   useEffect(() => {
     onRead?.({ title: title ?? null, missing: notFound });
@@ -109,7 +116,7 @@ export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSe
 }
 
 /** 標準の質問（AskUserQuestion）。会話のカードと同じ欄で答える */
-function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: DetailProps & { place: Place; openQuestions: readonly string[]; asked: readonly AskedQuestion[]; onSent: () => void }) {
+function QuestionWaiting({ client, io, detailKey, place, openQuestions, asked, onSent }: DetailProps & { detailKey: string; place: Place; openQuestions: readonly string[]; asked: readonly AskedQuestion[]; onSent: () => void }) {
   const { t } = useI18n();
   const [inputs, setInputs] = useState<readonly LocalInput[]>([]);
   const { machine_id, container_id, session_id } = place;
@@ -124,6 +131,8 @@ function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: De
   const action = useSettingsAction(client, io, { returnTo: "/approvals", failed: "local.answer.actionFailed", reload: () => void readInputs().catch(() => {}) });
   const online = io.online();
   const held = useIsHeld(place);
+  const marks = useContext(DetailMarksContext);
+  useEffect(() => marks.opened(detailKey, false), [marks, detailKey]);
   const answers = useMemo<QuestionAnswers>(
     () => ({
       openQuestions,
@@ -131,14 +140,24 @@ function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: De
       online,
       held,
       busy: action.busy,
-      send: (questionId, values) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids: { machine_id, container_id, session_id } }, "local.answer.sent", onSent),
+      send: (questionId, values) => action.run("local_inputs.create", { question_id: questionId, answers: values }, { ids: { machine_id, container_id, session_id } }, "local.answer.sent", () => {
+          marks.answered(detailKey, questionId);
+          onSent();
+        }),
       withdraw: (inputId) => action.run("local_inputs.withdraw", {}, { ids: { machine_id, input_id: inputId } }, "local.answer.withdrawn"),
       draft: null,
       // 書きかけを残すのは会話のページだけ（#1040）
       kept: NO_KEPT_DRAFTS,
+      onText: (questionId, texts) => marks.wrote(detailKey, questionId, texts),
     }),
-    [openQuestions, inputs, online, held, action, machine_id, container_id, session_id, onSent],
+    [openQuestions, inputs, online, held, action, machine_id, container_id, session_id, onSent, marks, detailKey],
   );
+  // まだ答えられる問いの文と、この端末から届いた回答の文は出さない。複数選択の回答は、選んだ案の後ろに文をつなぐ
+  const hidesText = (questionId: string, text: string) => {
+    const sent = inputs.filter((input) => input.question_id === questionId && input.state !== "withdrawn" && input.state !== "failed");
+    if (sent.length === 0) return openQuestions.includes(questionId);
+    return sent.some((input) => input.answers.some((answer) => answer === text.trim() || answer.endsWith(`, ${text.trim()}`)));
+  };
   return (
     <>
       {asked.length === 0 ? <p className="nd-note">{t(openQuestions.length === 0 ? "screens.approvals.detail.askPreparing" : "screens.approvals.detail.questionLoading")}</p> : null}
@@ -151,6 +170,7 @@ function QuestionWaiting({ client, io, place, openQuestions, asked, onSent }: De
           </section>
         ))}
       </QuestionAnswersContext>
+      <KeptText detailKey={detailKey} hides={hidesText} />
       <ActionNotes action={action} online={online} />
       <AskDialog action={action} />
     </>
@@ -243,7 +263,7 @@ export function ItemWaiting({ client, io, item, asked, onSent, onDismissed, onAn
   const { about, place } = item;
   return (
     <>
-      {about.type === "question" && place !== null ? <QuestionWaiting client={client} io={io} place={place} openQuestions={about.openQuestions} asked={asked} onSent={onSent} /> : null}
+      {about.type === "question" && place !== null ? <QuestionWaiting client={client} io={io} detailKey={item.key} place={place} openQuestions={about.openQuestions} asked={asked} onSent={onSent} /> : null}
       {about.type === "permission" && place !== null ? <PermissionWaiting item={item} place={place} choice={about.choice} /> : null}
       {about.type === "browser" ? <BrowserWaiting approval={about.approval} now={io.clock.epochMs()} /> : null}
       {about.type === "failure" || about.type === "interrupted" ? (

@@ -2,22 +2,31 @@ import type { MessageState } from "@nd-factory/contracts/machine-endpoint";
 import { isSessionContainer } from "@nd-factory/contracts/rows/local";
 import type { SessionJobParams, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import type { RelayedMemory } from "@nd-factory/contracts/runtime-channel/sessions";
-import type { ConversationView } from "./messages.ts";
+import type { Conversation, ConversationView } from "./messages.ts";
 import type { SessionNotice } from "./sessions.ts";
 
 // 中継（ndf relay）が会話を切り替えている間と、セッションが止まっている間と、その後の、フロントの文の渡し先を決める部分。
 // 前の会話が閉じてから続きの会話が文を受けられるまでには間がある。その間の文を、渡せなかったことにしない。
 // 続きの見分け（followSwitches）はセッションの仕事で、コンテナの部分が行う。覚えている並びは本体が持って毎回渡すので、行う側が替わっても続きから見分けられる
 
-/** 中継の子の会話が文を受けられなくなってから、続きを待つ長さ（ミリ秒）。切り替えの間にプラグインの更新が入ると、数分かかる */
+/** 中継の子の会話が文を受けられなくなってから、起こさずに続きを待つ長さ（ミリ秒）。切り替えの間にプラグインの更新が入ると、数分かかる */
 export const SWITCH_WAIT_MS = 300_000;
 
 type Relayed = RelayedMemory["known"][number];
 
+type RelayedView = Pick<ConversationView, "currentOf"> & {
+  /** 中継が切り替えている途中で、続きの会話がこれから始まるか */
+  readonly switching: (conversation: Conversation) => boolean;
+  /** セッションのコンテナに、人が話す会話が 1 つも無いか */
+  readonly resting: (containerId: string) => boolean;
+  /** 上のどちらかで、文を受ける会話がこれから始まるか */
+  readonly awaited: (conversation: Conversation) => boolean;
+};
+
 export type RelayedSessions = {
   /** 読めた会話と、文の受け渡しの状態を取り込む */
   update: (notices: readonly SessionNotice[], states: readonly (MessageState & { container_id: string })[]) => Promise<void>;
-  view: () => Pick<ConversationView, "currentOf" | "awaited">;
+  view: () => RelayedView;
 };
 
 const isSame = (a: Pick<Relayed, "container_id" | "session_id">, b: Pick<Relayed, "container_id" | "session_id">): boolean => a.container_id === b.container_id && a.session_id === b.session_id;
@@ -66,10 +75,14 @@ export function createRelayedSessions(jobs: Pick<SessionJobs, "follow_switches">
     view: () => {
       const { known, occupied } = memory;
       const nowMs = now();
+      const switching = (conversation: Conversation): boolean => known.some((one) => isSame(one, conversation) && waits(one, nowMs));
+      const resting = (containerId: string): boolean => isResting(occupied, containerId);
       return {
         currentOf: ({ container_id, session_id }) =>
           known.filter((one) => one.container_id === container_id && one.continues.includes(session_id)).sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))[0]?.session_id ?? session_id,
-        awaited: (conversation) => isResting(occupied, conversation.container_id) || known.some((one) => isSame(one, conversation) && waits(one, nowMs)),
+        switching,
+        resting,
+        awaited: (conversation) => resting(conversation.container_id) || switching(conversation),
       };
     },
   };

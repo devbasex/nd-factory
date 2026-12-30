@@ -714,6 +714,14 @@ describe("セッションの承認", () => {
       expect(await detail(w, id)).toMatchObject({ state: "canceled" });
     });
 
+    it("リリースの承認が載る、全部を読めた一覧でも、無くなった依頼だけを閉じる（#3645）", async () => {
+      const { w, id } = await made();
+      const release = "e".repeat(64);
+      const { approvals_wanted } = await w.waits([{ ...place([release]), complete: true }]);
+      expect(approvals_wanted).toEqual([expect.objectContaining({ digest: release })]);
+      expect(await detail(w, id)).toMatchObject({ state: "canceled" });
+    });
+
     it("全部ではない一覧に無い承認は、取り消さず、理由と一緒に残す。数にも通知にも入れず、答えも受けない", async () => {
       const { w, id } = await made();
       expect(await readiness(w, id)).toBe("ready");

@@ -3,7 +3,7 @@ import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessi
 import { gateOf } from "@nd-factory/contracts/rows/decisions";
 import { createAnswerRunner } from "../approval-answers.ts";
 import { createTriageQueue, outcomeOf, type PlacedTriage, triagesOf } from "../approval-triages.ts";
-import { approvalKey, type Askers, keepWaiting, sessionApprovalDue, waitingPlaces } from "../session-approvals.ts";
+import { approvalKey, type Askers, keepWaiting, malformedAsks, sessionApprovalDue, waitingPlaces } from "../session-approvals.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
 import { isSettled, isUnanswered, type Link, type Step } from "./link.ts";
@@ -28,13 +28,13 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   const { jobs } = sessions;
   /** 動いているセッションの ID */
   const runningIds = async (): Promise<string[]> => (await sessions.places()).map((place) => place.container_id);
-  /** セッションのコンテナの実行が待っている承認（読み終えるまでは null）と、最後の応答が資料を求めたもの、最後に 2xx を受けた要約値の一覧（メモリ） */
+  /** セッションのコンテナの実行が待っている承認（読み終えるまでは null）と、最後の応答が資料を求めたもの、最後に 2xx を受けた要約値と形に合わない質問の一覧（メモリ） */
   let placeApprovals: PlaceApprovals[] | null = null;
   let wantedApprovals: readonly WantedApproval[] = [];
   let sentWaiting: string | null = null;
   /** サーバーが拒んだ承認（approvalKey）。資料が変わるか待たなくなるまで送らない（メモリ） */
   const rejectedApprovals = new Set<string>();
-  const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify(waitingPlaces(placeApprovals)));
+  const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify([waitingPlaces(placeApprovals), malformedAsks(placeApprovals)]));
   /** 待っている承認を読み直す。変わっていれば真 */
   const read = async (at: number): Promise<boolean> => {
       const found = await jobs.read_approvals({ session_ids: await runningIds(), now: at });
@@ -150,7 +150,7 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
       }),
       unreported: () => waitingNow() !== sentWaiting,
       reported: (body) => {
-        if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify(body.approvals_waiting);
+        if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify([body.approvals_waiting, body.malformed_asks ?? []]);
       },
       heard: (response) => {
         if (response.has_approval_answers === true) answersDue = true;

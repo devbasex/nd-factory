@@ -12,10 +12,12 @@ import { approvalIdOf } from "./frame/bell-items.ts";
 import { DetailTabContext } from "./frame/detail-tab.ts";
 import type { AskedQuestion } from "./local/chunks.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
+import { DetailMarksContext } from "./shared/detail-marks.ts";
+import { KeptText } from "./shared/kept-text.tsx";
 import { useNoticeRead } from "./shared/notice-read.ts";
 import { BackLink, usePlace } from "./shared/place.tsx";
 import { ApprovalWaiting, ConversationLink, ItemWaiting } from "./waiting-detail.tsx";
-import { ApprovalsNotices, type Entry, type ProjectsSource, useWaitingList, WaitingList } from "./waiting-list.tsx";
+import { ApprovalsNotices, type Entry, MalformedAsks, type ProjectsSource, useWaitingList, WaitingList } from "./waiting-list.tsx";
 
 // R16 承認待ち・問い合わせ。自分の答えを待つものを、すべてのセッションとプロジェクトから 1 か所に集め、その場で答える
 // （docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。一覧の読み出し・並び・行は、サイドバーと同じ部品（waiting-list.tsx）を使う
@@ -148,6 +150,8 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
   const everShown = useDetailFocus(selected?.key ?? null, paned, detail);
   const unlisted = useUnlisted(list, selected, paned);
   useTabNotice(selectedTitle, unlisted, everShown);
+  const marks = useContext(DetailMarksContext);
+  useEffect(() => (selectedKey === null ? undefined : () => marks.drop(selectedKey)), [marks, selectedKey]);
 
   const back = paned ? null : <BackLink to={{ pathname, search: hrefOf(null) }} text={t("screens.approvals.detail.backShort")} label={t("screens.approvals.detail.back")} />;
   const stateBody = unlisted.id === null ? list.stateBody(selectedKey === null) : null;
@@ -155,6 +159,8 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
     <>
       <TopBar title={t("routes.approvals.title")} />
       <ApprovalsNotices failedAt={list.failedAt} unreadProjects={list.unreadProjects} />
+      {/* 640 px 以上では、サイドバーの一覧の上に出す */}
+      {paned || selectedKey !== null ? null : <MalformedAsks />}
       <AnsweredNotice notice={notice} selectedKey={selectedKey} onClose={closeNotice} />
       {stateBody ?? (
         <div className="nd-waiting" data-state="rows" data-selected={selectedKey !== null}>
@@ -168,7 +174,7 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
               {selected === null ? (
                 <>
                   {back}
-                  <UnlistedDetail client={client} io={io} frame={frame} unlisted={unlisted} onSettled={list.read.reload} />
+                  <UnlistedDetail client={client} io={io} frame={frame} detailKey={selectedKey} unlisted={unlisted} onSettled={list.read.reload} />
                 </>
               ) : (
                 <div key={selected.key}>
@@ -196,9 +202,21 @@ function AnsweredNotice({ notice, selectedKey, onClose }: { notice: Notice | nul
 }
 
 // 一覧に無い行の中身。読んだ依頼か、もう待っていないこと
-function UnlistedDetail({ client, io, frame, unlisted, onSettled }: Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { unlisted: Unlisted; onSettled: () => void }) {
+function UnlistedDetail({ client, io, frame, detailKey, unlisted, onSettled }: Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { detailKey: string; unlisted: Unlisted; onSettled: () => void }) {
   const { t } = useI18n();
-  if (unlisted.id === null) return <p>{t(unlisted.reading ? "common.loading" : "screens.approvals.detail.gone")}</p>;
+  const marks = useContext(DetailMarksContext);
+  const gone = unlisted.id === null && !unlisted.reading;
+  useEffect(() => {
+    if (gone) marks.opened(detailKey, true);
+  }, [marks, detailKey, gone]);
+  if (unlisted.id === null) {
+    return (
+      <>
+        <p>{t(gone ? "screens.approvals.detail.gone" : "common.loading")}</p>
+        {gone ? <KeptText detailKey={detailKey} /> : null}
+      </>
+    );
+  }
   return (
     <ApprovalWaiting
       key={unlisted.id}
