@@ -263,49 +263,57 @@ function failure(error: unknown): Refusal {
 
 /** 頼み 1 つを判定し、許したものだけを行う */
 async function perform(connection: Connection, request: BrowserRequest): Promise<BrowserReply> {
-  const { tabs } = connection;
   // 本人が許すまでは、空のタブも開かない
   if (connection.phase !== "open") return refusal("origin");
   if (request.op === "tabs") return { ok: true, tabs: await Promise.all(readyTabs(connection).map(viewOf)) };
-  if (request.op === "open") {
-    if (!canOpen(request.url, lockedInMade(connection))) return refusal("origin");
-    const tab = await openBlank(connection);
-    connection.made.add(tab);
-    try {
-      await adopt(connection, tab);
-      if (request.url !== "about:blank") {
-        const { errorText } = await cdp(tab, null, "Page.navigate", { url: request.url });
-        if (typeof errorText === "string") throw new Error(errorText);
-      }
-    } catch (error) {
-      void chrome.tabs.remove(tab).catch(ignore);
-      throw error;
-    }
-    return { ok: true, tab };
-  }
-  const tab = tabs.get(request.tab);
+  if (request.op === "open") return await openTab(connection, request.url);
+  const tab = connection.tabs.get(request.tab);
   if (tab?.ready !== true) return refusal("tab");
-  if (request.op === "close") {
-    await chrome.tabs.remove(request.tab);
-    return { ok: true };
+  if (request.op === "command") return await command(connection, tab, request);
+  await chrome.tabs.remove(request.tab);
+  return { ok: true };
+}
+
+/** AI のためにタブを開き、操作に加えてから `url` へ移す。移せなければタブを閉じて投げる */
+async function openTab(connection: Connection, url: string): Promise<BrowserReply> {
+  if (!canOpen(url, lockedInMade(connection))) return refusal("origin");
+  const tab = await openBlank(connection);
+  connection.made.add(tab);
+  try {
+    await adopt(connection, tab);
+    if (url !== "about:blank") {
+      const { errorText } = await cdp(tab, null, "Page.navigate", { url });
+      if (typeof errorText === "string") throw new Error(errorText);
+    }
+  } catch (error) {
+    void chrome.tabs.remove(tab).catch(ignore);
+    throw error;
   }
-  const { session, method, params } = request;
+  return { ok: true, tab };
+}
+
+/** 操作に加えたタブへ、CDP の命令 1 つを送る */
+async function command(connection: Connection, tab: Tab, { tab: tabId, session, method, params }: Extract<BrowserRequest, { op: "command" }>): Promise<BrowserReply> {
   if (!isKnown(tab, session)) return refusal("tab");
-  if (opensRefused(method, params, lockedOf(connection, request.tab))) return refusal("origin");
+  if (opensRefused(method, params, lockedOf(connection, tabId))) return refusal("origin");
   if (method === "Target.setAutoAttach") {
-    watchChildren(connection, request.tab, tab, session, params);
+    watchChildren(connection, tabId, tab, session, params);
     return { ok: true, result: {} };
   }
+  noteAsked(tab, session, method);
+  if (GUARD_REMOVERS.has(method)) return { ok: true, result: {} };
+  const result = await (session === null && method === "Page.captureScreenshot" ? capture(tabId, tab, params) : cdp(tabId, session, method, params));
+  // 待つ間に操作の外に出たタブの中身は渡さない
+  return connection.tabs.get(tabId) === tab ? { ok: true, result } : refusal("tab");
+}
+
+/** 相手が頼んだ領域とスクリーンキャストを覚える。有効にした直後の知らせは答えより先に来るので、Chrome へ送る前に呼ぶ */
+function noteAsked(tab: Tab, session: Session, method: string): void {
   const [domain = "", action] = method.split(".");
-  // 有効にした直後の知らせは、答えより先に来る
   if (action === "enable") tab.enabled.set(session, new Set(tab.enabled.get(session)).add(domain));
   if (action === "disable") tab.enabled.get(session)?.delete(domain);
-  if (GUARD_REMOVERS.has(method)) return { ok: true, result: {} };
   if (method === "Page.startScreencast") tab.casting = true;
   if (method === "Page.stopScreencast") tab.casting = false;
-  const result = await (session === null && method === "Page.captureScreenshot" ? capture(request.tab, tab, params) : cdp(request.tab, session, method, params));
-  // 待つ間に操作の外に出たタブの中身は渡さない
-  return tabs.get(request.tab) === tab ? { ok: true, result } : refusal("tab");
 }
 
 // ---- 埋め込み。守りを掛けるために拡張機能がいつもつなぎ、相手には、求められたときにだけ見せる ----
