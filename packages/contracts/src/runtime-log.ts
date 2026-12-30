@@ -217,6 +217,10 @@ export const RUNTIME_LOG_LINES = {
   browser_refused: { kind: "session", scope: "none", hidden: ["status"] },
   browser_relay_error: { kind: "session", scope: "none", hidden: ["reason"] },
   browser_port_failed: { kind: "session", scope: "none", hidden: ["reason"] },
+  // 断られたことの、出した側の会話への知らせ
+  refusal_marks_unreadable: { kind: "session", scope: "none" },
+  refusal_unreadable: { kind: "session", scope: "session", shown: ["session_id"] },
+  refusal_undelivered: { kind: "session", scope: "session", shown: ["session_id"] },
 } as const satisfies Record<string, RuntimeLogLine>;
 
 type Lines = typeof RUNTIME_LOG_LINES;

@@ -6,6 +6,7 @@ import type { DisplayUnit } from "../../transcript/types.ts";
 import { Button } from "../../ui/button.tsx";
 import { RefRepoContext } from "../../ui/github-ref.tsx";
 import { Loading } from "../../ui/loading.tsx";
+import { StatusBadge } from "../../ui/status-badge.tsx";
 import { ConversationFlow, type ConversationFlowProps } from "../conversation.tsx";
 import { openDocks } from "../frame/dock-places.ts";
 import { DevContainerInputNote } from "../shared/dev-container-input.tsx";
@@ -26,7 +27,7 @@ import { SessionRepoContext } from "./session-links.ts";
 import { SessionMessages } from "./session-messages.tsx";
 import { SessionStartPanel } from "./session-start.tsx";
 import { SettingPlans } from "./setting-plans.tsx";
-import type { SubagentSource } from "./tool-view.tsx";
+import { Disclosure, type SubagentSource } from "./tool-view.tsx";
 import { TranscriptDetailContext } from "./transcript-detail.ts";
 import { ReadImagesContext, type SourceLoader, UnitView } from "./unit-view.tsx";
 
@@ -119,7 +120,7 @@ const unitOfRow = (row: SentRow): DisplayUnit =>
     : { kind: "secrets_notice", key: row.key, at: row.at, text: row.text, ...row.notice, source: { lines: [] } };
 
 /** 流れの 1 件の、鍵・指紋と、描く単位と状態。会話ログにある単位だけが、元の行を開ける（isLogged） */
-function entryOf(item: FlowItem, byUnit: SentPlacement["byUnit"]): Pick<Item, "key" | "mark"> & { unit: DisplayUnit; sent: SentMark | null; isLogged: boolean } {
+function entryOf(item: Exclude<FlowItem, { notices: unknown }>, byUnit: SentPlacement["byUnit"]): Pick<Item, "key" | "mark"> & { unit: DisplayUnit; sent: SentMark | null; isLogged: boolean } {
   if ("row" in item) {
     const { row } = item;
     // シークレットを渡した知らせには、送った状態を添えない
@@ -132,10 +133,38 @@ function entryOf(item: FlowItem, byUnit: SentPlacement["byUnit"]): Pick<Item, "k
   return { key: sent?.key ?? unit.key, mark: () => markOf(unit), unit: typed, sent: unit.kind === "secrets_notice" ? null : (sent?.mark ?? null), isLogged: true };
 }
 
+/** 渡せなかった、返事の要らない知らせ。1 行にまとめ、開くと 1 つずつの状態と全文を出す */
+function FailedNotices({ rows }: { rows: readonly SentRow[] }) {
+  const { t } = useI18n();
+  const label = t("local.message.noReplyNotices", { count: rows.length });
+  // 届いたか分からないものが混ざれば、行の状態もそちらにする。届いていないと言い切らない
+  const { badge } = (rows.find((row) => row.mark.badge.labelKey === "local.message.unconfirmedShort") ?? rows[0]!).mark;
+  return (
+    <li>
+      <article aria-label={label} data-part="failed-notices">
+        <div className="nd-task-notice">
+          <Disclosure label={label} badge={<StatusBadge {...badge} />}>
+            {rows.map((row) => (
+              <div key={row.key}>
+                <p className="nd-plain">{row.text}</p>
+                <SentState mark={row.mark} />
+              </div>
+            ))}
+          </Disclosure>
+        </div>
+      </article>
+    </li>
+  );
+}
+
 function flowItemsOf({ flow, read: { transcript }, subagents }: Talk): Item[] {
   return flow.items.map((item) => {
+    if ("notices" in item) {
+      const { key } = item.notices[0];
+      return { key, mark: () => key, uncounted: true, node: <FailedNotices rows={item.notices} /> };
+    }
     const { key, mark, unit, sent, isLogged } = entryOf(item, flow.placed.byUnit);
-    return { key, mark, node: <UnitRow unit={unit} images={transcript.images} sources={isLogged ? transcript.sources : null} subagents={subagents} sent={sent} /> };
+    return { key, mark, uncounted: !isLogged, node: <UnitRow unit={unit} images={transcript.images} sources={isLogged ? transcript.sources : null} subagents={subagents} sent={sent} /> };
   });
 }
 
@@ -225,7 +254,7 @@ export function TalkChat({ talk, state, onDeleted }: ChatProps & { onDeleted: ((
   const { failed, units } = read.transcript;
   const { opened, dock } = place;
   const items = flowItemsOf(talk);
-  const expiredNote: Item = { key: "older-expired", mark: () => "older-expired", node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
+  const expiredNote: Item = { key: "older-expired", mark: () => "older-expired", uncounted: true, node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
   return (
     <section className="nd-chat" aria-label={t("local.session.flow")} onMouseDown={keepFieldFocus} onClickCapture={passFieldFocus}>
       {failed ? <Loading /> : null}

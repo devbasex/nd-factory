@@ -128,7 +128,9 @@ function lineOf(sources: LineSources): ReactNode {
   const { id, t, progress, activity, context } = sources;
   const { error, voice } = sources.writing;
   const { sent, stopped } = context;
-  const failed = sent.find((input) => input.state === "failed");
+  // 人が送った文を、仕組みが送った知らせより先にする。先に失敗した知らせが残っていても、送り直しと取り消しを 1 回で押せる（#3592）
+  const failures = sent.filter((input) => input.state === "failed");
+  const failed = failures.find((input) => input.origin === undefined) ?? failures[0];
   if (stopped) {
     // 停止中は、待っている文の取り下げと再開の案内をここに出す。動いている間の文は、会話の末尾の行で分かる
     const shown = failed ?? sent.at(-1);

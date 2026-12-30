@@ -1989,6 +1989,37 @@ describe("会話の文", () => {
     expect(shown(host)).toEqual([]);
   });
 
+  describe("渡せなかった文があるとき（#3592）", () => {
+    const answerLine = (n: number, second: number) => human(n).replace("00:00:00.000Z", `00:00:${String(second).padStart(2, "0")}.000Z`);
+    const failedAt = (n: number, second: number, over: Row = {}): Row => ({ ...inputOf(n, "failed"), created_at: `2026-01-02T00:00:${String(second).padStart(2, "0")}.000Z`, failure: "not_delivered", ...over });
+
+    it("末尾から離れている間に届いた発言だけを「新しい発言 N 件」に数える", async () => {
+      // 末尾に、渡せなかった文と送信中の文が並んでいる
+      const world = worldOf({ main: chunks([human(1)], 1), inputs: [failedAt(1, 5), { ...inputOf(2, "pending"), created_at: "2026-01-02T00:00:06.000Z" }] });
+      const { host } = await openWith(world);
+      await advance(400);
+      vi.spyOn(host.querySelector("ol")!, "getBoundingClientRect").mockReturnValue({ bottom: window.innerHeight + 500 } as DOMRect);
+      await act(async () => void window.dispatchEvent(new Event("scroll")));
+      const tail = world.main.at(-1)!;
+      world.main.push(...chunks([answerLine(2, 10), answerLine(3, 20)], 2, tail.offset + tail.length));
+      world.inputs = [...world.inputs, failedAt(3, 15)];
+      await advance(2000);
+      expect(buttonNamed(host, "新しい発言 2 件")).toBeDefined();
+    });
+
+    it("返事の要らない知らせは 1 行にまとめ、開くと 1 つずつの文と状態を出す", async () => {
+      const notice = (n: number, over: Row = {}) => failedAt(n, n, { origin: "ask_conversation", answers: [`見本の知らせ ${n}（知らせだけで、返事は要りません）。`], ...over });
+      const world = worldOf({ main: chunks([human(1), answerLine(2, 30)], 1), inputs: [notice(1), notice(2, { failure: "unconfirmed" }), notice(3)] });
+      const { host } = await openWith(world);
+      const lines = [...host.querySelectorAll<HTMLElement>('[data-part="failed-notices"]')];
+      expect(lines.map((line) => line.textContent)).toEqual([expect.stringMatching(/返事が不要な知らせ 3 件.*届いたか不明です/)]);
+      expect(lines[0]!.textContent).not.toContain("見本の知らせ");
+      click(lines[0]!.querySelector("button")!);
+      expect([...lines[0]!.querySelectorAll('[data-part="sent-state"]')].map((state) => state.textContent?.slice(1))).toEqual(["送れませんでした", "届いたか不明です", "送れませんでした"]);
+      expect(lines[0]!.textContent).toContain("見本の知らせ 3");
+    });
+  });
+
   it("停止中も、待っている文を取り下げられる（#849）", async () => {
     const world = worldOf({ main: chunks([human(1)], 1000), session: sessionRow({ place_state: "stopped" }), inputs: [inputOf(1, "pending")] });
     const { host } = await openWith(world);

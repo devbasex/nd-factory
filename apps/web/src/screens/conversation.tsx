@@ -108,12 +108,23 @@ function gapToEnd(flow: HTMLElement, bottom: number): number {
   return end.getBoundingClientRect().bottom + margin - bottom;
 }
 
-/** 末尾に付いているかを scroll の事象で保ち、付いていない間に増えた単位を数える */
+// 末尾に付いていたときに見えていた項目の鍵と、そのうち数える最後の項目の鍵（無ければ null）
+type Seen = { keys: ReadonlySet<string>; last: string | null };
+
+/** 末尾から離れている間に届いた発言の数。uncounted の行は位置が動くので、数えず、数え始める位置にも使わない（#3592） */
+function unseenCount(items: ConversationFlowProps["items"], seen: Seen | null): number {
+  if (seen === null) return 0;
+  const at = items.findIndex((item) => item.key === seen.last);
+  if (seen.last !== null && at < 0) return 0;
+  return items.slice(at + 1).filter((item) => item.uncounted !== true && !seen.keys.has(item.key)).length;
+}
+
+/** 末尾に付いているかを scroll の事象で保ち、付いていない間に届いた発言を数える */
 function useFollowTail(
   flow: RefObject<HTMLElement | null>,
   dock: RefObject<HTMLElement | null>,
   followKey: string | null,
-  keys: readonly string[],
+  items: ConversationFlowProps["items"],
   run: RunFrames,
   hold: Hold,
   atEndRef: RefObject<boolean>,
@@ -121,9 +132,7 @@ function useFollowTail(
   const [atEnd, setAtEnd] = useState(true);
   // 渡された ref は、前に描いた流れの値を持っていることがある
   useEffect(() => void (atEndRef.current = true), [atEndRef]);
-  // 末尾に付いていたときの最後の単位の鍵（これより後ろが「新しい発言」）
-  const [baseline, setBaseline] = useState<string | null>(null);
-  const lastKey = keys.at(-1) ?? null;
+  const seen = useRef<Seen | null>(null);
   // 下に固定した領域の、送り直しを済ませた高さ。ResizeObserver が無ければ null のまま
   const dockHeight = useRef<number | null>(null);
   // なめらかに送っている間は真。送っている途中の位置で、末尾から離れたとみなさない
@@ -220,18 +229,17 @@ function useFollowTail(
   }, [dock, jumpToEnd, atEndRef]);
 
   useEffect(() => {
-    if (atEnd) setBaseline(lastKey);
-  }, [atEnd, lastKey]);
+    if (atEnd) seen.current = { keys: new Set(items.map((item) => item.key)), last: items.findLast((item) => item.uncounted !== true)?.key ?? null };
+  }, [atEnd, items]);
 
-  const at = baseline === null ? -1 : keys.indexOf(baseline);
-  const unseen = atEnd || baseline === null || at < 0 ? 0 : keys.length - 1 - at;
+  const unseen = atEnd ? 0 : unseenCount(items, seen.current);
   return { atEnd, unseen, jumpToEnd };
 }
 
 export type ConversationFlowProps = {
   label: string;
-  // mark は、読み直しても変わらない中身の指紋
-  items: readonly { key: string; node: ReactNode; mark?: () => string }[];
+  // mark は、読み直しても変わらない中身の指紋。uncounted は、届いた発言でない行（送った文の行など）で、「新しい発言」に数えない
+  items: readonly { key: string; node: ReactNode; mark?: () => string; uncounted?: boolean }[];
   // 古い分を前に足す。無ければ「古い分を読む」を出さない。ahead は、押したのでなく、上端に近づいたための読み足しか
   onLoadOlder: ((ahead?: boolean) => void) | null;
   followKey: string | null;
@@ -390,7 +398,7 @@ export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLa
   const keys = useMemo(() => items.map((item) => item.key), [items]);
   const ownAtEnd = useRef(true);
   const atEndRef = sharedAtEnd ?? ownAtEnd;
-  const { atEnd, unseen, jumpToEnd } = useFollowTail(flowRef, dockRef, followKey, keys, run, hold, atEndRef);
+  const { atEnd, unseen, jumpToEnd } = useFollowTail(flowRef, dockRef, followKey, items, run, hold, atEndRef);
   const firstKey = keys[0] ?? null;
   // 古い分を前に足すと決めたか。足した分を描き直す直前に、見えていた最初の単位（末尾から数えた位置）と、その単位の画面の上端からの距離を測り、
   // 描き直した直後に、その単位が同じ距離に戻るようにスクロールを直す（overflow-anchor と、画面の外の単位の高さの見積もりに頼らない）。
