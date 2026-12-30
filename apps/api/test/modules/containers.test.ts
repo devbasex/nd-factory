@@ -15,7 +15,7 @@ import { markQueueViewed, queueRunViewed } from "../../src/modules/local/queue-v
 import { localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { createMachineHandler } from "../../src/modules/machines/endpoint.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
-import { bodyOf, fakeConnections, heartbeatBody, MCH as ENDPOINT_MCH, newEnv, send, serverNonceOf } from "./machine-harness.ts";
+import { bodyOf, fakeConnections, heartbeatBody, MCH as ENDPOINT_MCH, newEnv, send, serverNonceOf, machineRowNow } from "./machine-harness.ts";
 import { splitBranches } from "./machine-split.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
@@ -1283,7 +1283,7 @@ describe("ハートビート", () => {
     expect(bodyOf(heartbeat)["shared_document_places"]).toEqual([]);
     expect(bodyOf(heartbeat)["session_numbers"]).toEqual([]);
     // 空いているメモリも残し、新しいセッションのマシンを勧める順に使う（#627）
-    const row = e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#"));
+    const row = machineRowNow(e);
     expect(row).toMatchObject({ containers: "ready", free_memory_bytes: 4096 });
     expect(machineView(row as never, localLimitsOf({}), T0)).toMatchObject({ containers: "ready", free_memory_bytes: 4096 });
     const token = bodyOf(heartbeat)["token"] as string;
@@ -1360,7 +1360,7 @@ describe("ハートビート", () => {
     const storage = { stage: "attention", reasons: ["free"], kind: "docker_desktop_mac", free_bytes: 55_000_000_000, total_bytes: 460_000_000_000, vdisk_bytes: 200_000_000_000, forecast_seconds: null, top: [{ name: "docker:Build Cache", bytes: 15_460_000_000 }], measured_at: "2026-12-21T00:00:00.000Z" };
     const first = await send(e, { body: heartbeatBody({ paused: true, storage }, e.key) });
     expect(first.statusCode).toBe(200);
-    const machineRow = () => e.table.rows("local").find((r) => String(r["sk"]).startsWith("MACHINE#"));
+    const machineRow = () => machineRowNow(e);
     expect(machineRow()?.["storage"]).toEqual(storage);
     const older = await send(e, { body: heartbeatBody({}), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
     expect(older.statusCode).toBe(200);

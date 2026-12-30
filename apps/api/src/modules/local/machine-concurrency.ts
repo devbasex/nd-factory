@@ -1,5 +1,5 @@
 import type { Handler } from "@nd-factory/core/dispatch";
-import { machineWrite } from "../machines/rows.ts";
+import { machineWrite } from "../machines/machine-form.ts";
 import { ownerMachine } from "./inputs.ts";
 
 // 同時実行の上限（#628。runner.md の「同時実行の上限」）を変える操作。マシンの持ち主本人のログインとミッションの証明だけ（委任は操作の印 human_only で認可が断つ）。

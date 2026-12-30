@@ -2,15 +2,15 @@ import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { LOCAL_STATUS_ROWS_MAX, type MachineRow, statusCodec } from "@nd-factory/contracts/rows/local";
 import type { Principal } from "@nd-factory/core/auth";
+import { cond } from "@nd-factory/core/conditional-write";
 import { dispatch, type DispatchDeps } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { purgeConversation } from "../../src/modules/local/consultations.ts";
 import { createLocalHandlers, localTargetOf } from "../../src/modules/local/index.ts";
-import { splitConversations } from "./conversation-split.ts";
-import { bodyOf, type Env, heartbeatBody, INCARNATION, machineKeyOf, machineRowNow, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
-import { splitStored } from "./machine-split.ts";
+import { joinConversations } from "./conversation-split.ts";
+import { bodyOf, type Env, heartbeatBody, INCARNATION, storedMachine, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
 
 // 手元の会話の行の前の形（版 1）と新しい形（版 2）の読み書き（#3572。issues/3522/design.md の決定 3・4・8）
 
@@ -63,7 +63,7 @@ async function talking(form: Form) {
   const held = await pc();
   await held.chunks(chunk(0, 5_000));
   await held.beat(beatOf());
-  if (form === "新しい形") splitConversations(held.e.table);
+  if (form === "前の形") joinConversations(held.e.table);
   return held;
 }
 
@@ -84,15 +84,64 @@ async function read(e: Env, operation: string, item: object): Promise<Record<str
   return first["items"] as Record<string, unknown>[];
 }
 
-describe("読んだ形のまま書く", () => {
-  it("前の形で保存済みの会話は、ハートビートと本文を受けても前の形のまま書き、送り済みの位置の行を作らない", async () => {
-    const { e, beat, chunks } = await talking("前の形");
-    await beat(beatOf({ name: "renamed" }));
-    expect(await chunks(chunk(5_000, 6_000))).toEqual([{ result: "stored", next_offset: 6_000 }]);
-    expect(talkRow(e)).toMatchObject({ schema_version: 1, name: "renamed", files: { [FILE]: { next_offset: 6_000 } }, next_seq: expect.any(Number) });
-    expect(positionRows(e)).toEqual([]);
+describe("前の形で保存済みの会話を移す", () => {
+  const FORMED = (e: Env) => {
+    const row = talkRow(e) ?? {};
+    return [row["schema_version"], ["files", "next_seq"].filter((column) => column in row), positionRows(e).length];
+  };
+
+  it.each([
+    ["ハートビート", async ({ beat }: Awaited<ReturnType<typeof talking>>) => beat(beatOf({ name: "renamed" })), chunk(0, 5_000)],
+    ["本文", async ({ chunks }: Awaited<ReturnType<typeof talking>>) => expect(await chunks(chunk(5_000, 6_000))).toEqual([{ result: "stored", next_offset: 6_000 }]), chunk(5_000, 6_000)],
+  ])("次に%sで書くときに、会話の行と送り済みの位置の行を 1 回の確定で移す", async (_name, write, last) => {
+    const held = await talking("前の形");
+    const { e, chunks } = held;
+    expect(FORMED(e)).toEqual([1, ["files", "next_seq"], 0]);
+    const sent = e.table.transactions.length;
+    await write(held);
+    const moving = e.table.transactions.slice(sent).find((items) => items.some(({ key }) => key.sk?.startsWith("FILES#")));
+    expect(moving?.map(({ key }) => key.sk)).toEqual(["SESSION#dev-0#talk-1", "FILES#dev-0#talk-1"]);
+    expect(FORMED(e)).toEqual([2, [], 1]);
+    // 位置を引き継ぐので、受けた本文の送り直しを 2 回保存しない
+    expect(await chunks(last)).toEqual([{ result: "duplicate", next_offset: last.offset + last.length }]);
   });
 
+  it("書くことの無いハートビートでは移さない", async () => {
+    const { e, beat } = await talking("前の形");
+    await beat(beatOf());
+    expect(FORMED(e)).toEqual([1, ["files", "next_seq"], 0]);
+  });
+
+  it.each([
+    ["ハートビート", "heartbeats/create", heartbeatBody({ sessions: [beatOf({ name: "renamed" })] })],
+    ["本文", "local_messages/create", { chunks: [chunk(5_000, 6_000)] }],
+  ])("%sで移す書き込みが確定しなければ前の形のまま残り、次の書き込みで移る", async (_name, path, body) => {
+    const { e, post } = await talking("前の形");
+    const rowsOf = () => e.table.rows("local").filter((row) => row["pk"] === PK);
+    const before = rowsOf();
+    const { db } = e.deps;
+    const { transactWrite } = db;
+    Object.assign(db, { transactWrite: async (items: Parameters<typeof transactWrite>[0]) => transactWrite(items.map((item) => (item.key.sk?.startsWith("FILES#") === true ? { ...item, condition: cond.exists("pk") } : item))) });
+    expect((await post(path, body)).status).not.toBe(200);
+    expect(rowsOf()).toEqual(before);
+    Object.assign(db, { transactWrite });
+    expect((await post(path, body)).status).toBe(200);
+    expect(FORMED(e)).toEqual([2, [], 1]);
+  });
+
+  it("前の形の会話が上限の 50 本あるハートビートでも、すべて移して受ける", async () => {
+    const { e, beat } = await pc();
+    const talks = (name: string) => Array.from({ length: 50 }, (_, n) => beatOf({ session_id: `talk-${n}`, name }));
+    await beat(...talks("acme"));
+    joinConversations(e.table);
+    await beat(...talks("renamed"));
+    const rows = e.table.rows("local").filter((row) => String(row["sk"]).startsWith("SESSION#"));
+    expect(rows.filter((row) => row["schema_version"] === 2 && row["name"] === "renamed")).toHaveLength(50);
+    expect(positionRows(e)).toHaveLength(50);
+  });
+});
+
+describe("新しい形で書く", () => {
   it("新しい形の会話は、続けて本文を受けても新しい形のままで、位置と連番を送り済みの位置の行だけで進める", async () => {
     const { e, chunks } = await talking("新しい形");
     e.clock.ms = NOW + 1_000;
@@ -103,15 +152,15 @@ describe("読んだ形のまま書く", () => {
     expect(positionRow(e)).toMatchObject({ files: { [FILE]: { next_offset: 6_000 } }, next_seq: NOW + 1_001, expire_at: row["expire_at"] });
   });
 
-  it("新しく作る会話は、ハートビートで作っても本文で作っても、マシンが新しい形でも前の形で、送り済みの位置の行を作らない", async () => {
+  it("新しく始まった会話は、ハートビートで作っても本文で作っても、作った時から新しい形で、本文を受けた会話だけに送り済みの位置の行ができる", async () => {
     const { e, beat, chunks } = await pc();
-    splitStored(e.table, machineKeyOf());
     await beat(beatOf({ session_id: "by-beat" }));
     await chunks(chunk(0, 100), chunk(0, 100, SUB));
-    await beat(beatOf(), beatOf({ session_id: "by-beat", name: "renamed" }));
     const made = e.table.rows("local").filter((row) => row["started_at"] !== undefined && String(row["sk"]).startsWith("SESSION#"));
-    expect(Object.fromEntries(made.map((row) => [row["sk"], row["schema_version"]]))).toEqual({ "SESSION#dev-0#by-beat": 1, "SESSION#dev-0#talk-1": 1, "SESSION#dev-0#talk-1#SUB#agent1": 1 });
-    expect(positionRows(e)).toEqual([]);
+    expect(Object.fromEntries(made.map((row) => [row["sk"], row["schema_version"]]))).toEqual({ "SESSION#dev-0#by-beat": 2, "SESSION#dev-0#talk-1": 2, "SESSION#dev-0#talk-1#SUB#agent1": 2 });
+    expect(made.filter((row) => "files" in row || "next_seq" in row)).toEqual([]);
+    expect(positionRows(e).map((row) => row["sk"]).sort()).toEqual(["FILES#dev-0#talk-1", "FILES#dev-0#talk-1#SUB#agent1"]);
+    expect(await chunks(chunk(0, 100, { ...TALK, session_id: "by-beat" }))).toEqual([{ result: "stored", next_offset: 100 }]);
   });
 });
 
@@ -125,12 +174,11 @@ describe.each(FORMS)("%s の会話", (form) => {
   });
 
   it("本体とサブエージェントの会話ログの位置を分けて進める", async () => {
-    const { e, chunks } = await talking("前の形");
+    const { e, chunks } = await talking("新しい形");
     await chunks(chunk(0, 100, SUB));
-    if (form === "新しい形") splitConversations(e.table);
+    if (form === "前の形") joinConversations(e.table);
     expect(await chunks(chunk(5_000, 6_000), chunk(100, 200, SUB))).toEqual([{ result: "stored", next_offset: 6_000 }, { result: "stored", next_offset: 200 }]);
-    const held = form === "新しい形" ? positionRow : talkRow;
-    expect([held(e), held(e, "#SUB#agent1")]).toMatchObject([{ files: { [FILE]: { next_offset: 6_000 } } }, { files: { [SUB_FILE]: { next_offset: 200 } } }]);
+    expect([positionRow(e), positionRow(e, "#SUB#agent1")]).toMatchObject([{ files: { [FILE]: { next_offset: 6_000 } } }, { files: { [SUB_FILE]: { next_offset: 200 } } }]);
   });
 
   it("期限を過ぎた会話は、ハートビートの後に位置を空から始め、連番を戻さない", async () => {
@@ -140,8 +188,8 @@ describe.each(FORMS)("%s の会話", (form) => {
     await beat(again);
     expect(Number(talkRow(e)?.["expire_at"]) * 1000).toBeGreaterThan(e.clock.ms);
     expect(await chunks(chunk(0, 300))).toEqual([{ result: "stored", next_offset: 300 }]);
-    expect((form === "新しい形" ? positionRow(e) : talkRow(e))?.["next_seq"]).toBe(e.clock.ms + 1);
-    expect(talkRow(e)?.["schema_version"]).toBe(form === "新しい形" ? 2 : 1);
+    expect(positionRow(e)?.["next_seq"]).toBe(e.clock.ms + 1);
+    expect(talkRow(e)?.["schema_version"]).toBe(2);
   });
 
   it("確かめた時刻だけが進んだハートビートでは、保存した時刻から 60 秒たつまで会話の行を書かない", async () => {
@@ -172,13 +220,17 @@ describe.each(FORMS)("%s の会話", (form) => {
     ["コンテナの名前", { container_name: "acme-dev" }, { container_name: "acme-dev" }],
     ["前の会話", { continues: "talk-0" }, { continues: "talk-0" }],
     ["始まった時刻", { started_at: AT }, { started_at: AT }],
-  ])("%s が変わったハートビートでは、60 秒を待たずに会話の行へ保存し、送り済みの位置の行は書かない", async (_name, over, saved) => {
+  ])("%s が変わったハートビートでは、60 秒を待たずに会話の行へ保存し、送り済みの位置は変えない", async (_name, over, saved) => {
     const { e, beat } = await talking(form);
-    const position = positionRow(e);
+    const heldOf = () => {
+      const { files, next_seq } = positionRow(e) ?? talkRow(e) ?? {};
+      return { files, next_seq };
+    };
+    const position = heldOf();
     e.clock.ms = NOW + 1_000;
     await beat(beatOf({ state: { kind: "working", at: AT }, ...over }));
     expect(talkRow(e)).toMatchObject(saved);
-    expect(positionRow(e)).toEqual(position);
+    expect(heldOf()).toEqual(position);
   });
 
   it.each(["state", "ndf_version"])("%s を載せなくなったハートビートでは、すぐに前の値を消す", async (column) => {
@@ -230,11 +282,11 @@ describe("新しい形の会話だけの守り", () => {
 
 describe("一覧と本文", () => {
   const STATES = [
-    ["新しい形", () => true],
+    ["前の形", () => true],
     ["混ざった状態", (sk: string) => sk.includes("talk-1")],
   ] as const;
 
-  it.each(STATES)("%s でも、会話・セッションの一覧と会話の本文が前の形と同じ内容で読める", async (_name, isMoved) => {
+  it.each(STATES)("%s でも、会話・セッションの一覧と会話の本文が新しい形と同じ内容で読める", async (_name, isJoined) => {
     const { e, post, beat, chunks } = await pc({ sessions_listed: true });
     await chunks(chunk(0, 5_000), chunk(0, 100, SUB), chunk(0, 200, { ...TALK, session_id: "talk-2" }));
     await post("heartbeats/create", heartbeatBody({ sessions: [beatOf()], collector: "running", places: [{ container_id: "dev-0", container_name: "acme-dev", state: "running", last_seen_at: isoOf(NOW) }], statuses: [statusItem("talk-1")] }));
@@ -256,8 +308,9 @@ describe("一覧と本文", () => {
     };
     const before = await answers();
     expect(before.map((items) => items.length)).toEqual([3, 2, 1, 2, 1, 1, 1]);
-    splitConversations(e.table, isMoved);
-    expect(positionRows(e).length).toBeGreaterThan(0);
+    const held = positionRows(e).length;
+    joinConversations(e.table, isJoined);
+    expect(positionRows(e).length).toBeLessThan(held);
     expect(await answers()).toEqual(before);
   });
 
@@ -267,10 +320,7 @@ describe("一覧と本文", () => {
     await post("heartbeats/create", heartbeatBody({ statuses: [statusItem("talk-1", "dev-1"), statusItem("talk-1", "zdev-1")] }));
     const active = async () => (await read(e, "local_sessions.list", { state: "active" })).map((row) => row["container_id"]).sort();
     expect(await active()).toEqual(["dev-1", "zdev-1"]);
-    splitStored(e.table, machineKeyOf());
-    const { status_keys: _keys, ...machine } = machineRowNow(e)!;
-    e.table.seed("local", machine as never);
-    expect(await active()).toEqual(["dev-1", "zdev-1"]);
+    expect(storedMachine(e)).not.toHaveProperty("status_keys");
   });
 });
 
@@ -279,7 +329,6 @@ describe("status_keys を持たない新しい形のマシンの、状態の行�
   async function counted(count: number) {
     const held = await pc();
     const { e } = held;
-    splitStored(e.table, machineKeyOf());
     for (let n = 0; n < count; n += 1) {
       e.table.seed("local", writeRow(statusCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id: MCH as MachineRow["machine_id"], container_id: "dev-0", session_id: `w-${n}`, status: { schema: 1 } as never, received_at: isoOf(NOW - DAY - n * 1_000), expire_at: Math.floor((NOW + DAY) / 1000) }));
     }
@@ -304,7 +353,7 @@ describe("status_keys を持たない新しい形のマシンの、状態の行�
     const left = statusRows(e);
     expect([left.length, left.includes("new-1"), left.includes(oldest)]).toEqual([LOCAL_STATUS_ROWS_MAX, true, false]);
     expect(counts.reads).toBe(1);
-    expect(machineRowNow(e)).not.toHaveProperty("status_keys");
+    expect(storedMachine(e)).not.toHaveProperty("status_keys");
   });
 
   it("256 行にちょうど収まる新しい状態では、どの行も消さない", async () => {

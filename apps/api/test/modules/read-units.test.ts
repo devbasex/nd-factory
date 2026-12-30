@@ -254,7 +254,7 @@ describe("実際に近い量のデータでの、1 回の要求の読み取り�
     const [measured, before] = [328, 270.5];
     expect(before).toBeGreaterThanOrEqual(measured * 0.8);
     const meter = await beatMeter(0);
-    expect({ units: meter.units, containers: meter.kinds["local CONTAINER"]?.units }).toEqual({ units: 197.5, containers: 95 });
+    expect({ units: meter.units, containers: meter.kinds["local CONTAINER"]?.units }).toEqual({ units: 193.5, containers: 95 });
     expect(meter.units).toBeLessThanOrEqual(210);
     expect((await beatMeter(ENDED_TALKS)).units).toBe(meter.units);
   });

@@ -3,7 +3,6 @@ import {
   connectionCodec,
   type MachineCountRow,
   type MachineRow,
-  machineCodec,
   machineCountCodec,
   machineKey,
   machineRow,
@@ -14,21 +13,18 @@ import {
   retiredKeyKey,
 } from "@nd-factory/contracts/rows/local";
 import { machineAuthKey, machineBytesKey, machinePulseKey } from "@nd-factory/contracts/rows/local/machine-parts";
-import { cond, type Condition, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction, writeAtomically } from "@nd-factory/core/conditional-write";
+import { cond, type Condition, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
-import { DPOP_JTI_LIMIT, type DpopVerdict } from "@nd-factory/core/dpop";
+import type { DpopVerdict } from "@nd-factory/core/dpop";
 import type { Id } from "@nd-factory/core/ids";
 import { displayNameOf } from "../teams/seats.ts";
-import { ANY, assembleMachine, assembleMachines, isSplit, type Machine, proofWrite, recentProofs, setsOf, sha256Hex, splitWrites, stateWrites } from "./machine-form.ts";
+import { ANY, assembleMachine, assembleMachines, createWrites, type Machine, moveMachine, type NewMachine, sha256Hex, splitWrites, stateWrites } from "./machine-form.ts";
 
 // 手元のマシンの行の読み書き。マシンの行は持ち主のパーティション（USER#<持ち主>）に置き、チームの席も役割も見ない（machines.md の決定 218）
 
 // 持ち主のマシンの数の行の鍵（USER#<持ち主> / MACHINE_COUNT）
 const countKeyOf = (userId: string): RowKey => ({ pk: `USER#${userId}`, sk: "MACHINE_COUNT" });
-
-// 作る登録待ちの行の列（schema_version と incarnation は書き手が入れる）
-type NewMachine = Omit<MachineRow, "incarnation" | "schema_version">;
 
 // 照合の行を先に読むので、読む間に移ったマシンは照合の行が無く見える。もう一度だけ読めば、移した後の形で読める
 const READ_ATTEMPTS = 2;
@@ -77,20 +73,6 @@ export async function readMachineCount(db: Db, userId: Id<"usr">): Promise<Machi
   return read.row;
 }
 
-// マシンの行だけを書き換える。ハートビートと並んだら組み直す
-export function machineWrite(machine: MachineRow, actions: UpdateAction[]): TransactItem[] {
-  return [
-    {
-      table: "local",
-      op: "update",
-      key: machineKey(machine),
-      update: [...actions, { kind: "increment", path: "version", by: 1 }],
-      condition: cond.and(cond.eq("version", machine.version), cond.ne("state", "deleted")),
-      onConflict: "rebuild",
-    },
-  ];
-}
-
 export type RegisterInput = {
   readonly row: NewMachine;
   // 持ち主のマシンの数の行（読んだ値。無ければ null）
@@ -103,18 +85,18 @@ export function buildKeyRetire(fingerprint: string): TransactItem {
   return { ...putIfAbsent({ table: "local", item: rowToCreate(retiredKeyCodec, { fingerprint }), onConflict: "fail" }), condition: ANY };
 }
 
-// 登録の書き込み: [マシンの行（登録待ち）を無いときだけ作る, マシンの数の行の active を 1 足す]。1 回のトランザクションで確定する。
+// 登録の書き込み: [マシンの行（登録待ち）を無いときだけ作る, マシンの数の行の active を 1 足す, 止めたキーの照合, 照合の行を作る]。1 回のトランザクションで確定する。
 // 数の行が無ければ active 1 の行を無いときだけ作る（外れたら、数の行を読み直して組み直す rebuild）。あれば active が上限より小さいことを条件に 1 足す。
-// 最後の 1 つは、フィンガープリントが止めたキーでないことの照合（止めた直後の登録も、同じトランザクションの強整合の読みで拒む）
-export function buildRegister(input: RegisterInput): readonly [TransactItem, TransactItem, TransactItem] {
-  const machine = putIfAbsent({ table: "local", item: rowToCreate(machineCodec, input.row), onConflict: "fail" });
+// 3 つ目は、フィンガープリントが止めたキーでないことの照合（止めた直後の登録も、同じトランザクションの強整合の読みで拒む）
+export function buildRegister(input: RegisterInput): readonly [TransactItem, TransactItem, TransactItem, TransactItem] {
+  const { machine, auth } = createWrites(input.row);
   const countKey = countKeyOf(input.row.user_id);
   const count: TransactItem =
     input.count === null
       ? putIfAbsent({ table: "local", item: rowToCreate(machineCountCodec, { version: 1, user_id: input.row.user_id, active: 1 }), onConflict: "rebuild" })
       : { table: "local", op: "update", key: countKey, update: [{ kind: "increment", path: "active", by: 1 }], condition: cond.and(cond.exists("pk"), cond.lt("active", input.maxMachines)), onConflict: "fail" };
   const keyCheck: TransactItem = { table: "local", op: "check", key: retiredKeyKey(input.row), condition: cond.notExists("pk"), onConflict: "fail" };
-  return [machine, count, keyCheck];
+  return [machine, count, keyCheck, auth];
 }
 
 // 持ち主の今の呼び名の列。人の操作を受ける api-fn が、行を作るときに入れる（マシンの API の関数は利用者のテーブルを読めない。#944）。呼び名が無ければ列を省く
@@ -163,16 +145,10 @@ export { sha256Hex };
 
 // ---- エンドポイント machine の要求の照合の書き込み ----
 
-// 受けた proof の jti は「<受けた時刻のミリ秒>:<jti>」の形でマシンの行に控える（行の列は文字列の並びで、時刻を別に持たないため）
-function encodeJti(jti: string, atMs: number): string {
-  return `${atMs}:${jti}`;
-}
-
-// 控える jti の長さの上限（行の形の recent_jtis の要素の上限から、時刻と区切りの分を引いた長さ）。行の形を正本にし、値を別に持たない
+// 受ける jti の長さの上限。前の形（版 1）が「<受けた時刻のミリ秒>:<jti>」で控えていたときの上限を、行の形から引く
 const STORED_JTI_MAX = machineRow.shape.recent_jtis.element.maxLength ?? 0;
-// 受けた時刻 atMs で控えたとき、行の形の上限に収まる jti か
 export function fitsStoredJti(jti: string, atMs: number): boolean {
-  return encodeJti(jti, atMs).length <= STORED_JTI_MAX;
+  return `${atMs}:${jti}`.length <= STORED_JTI_MAX;
 }
 
 // 行に書く nd ランタイムの版の長さの上限（行の形の runtime_version の上限）
@@ -216,39 +192,30 @@ function rotateTokens(current: MachineRow["token_sha256"], use: "current" | "unu
   return { current: promoted, ...fresh, retired: [current.current, ...current.retired].slice(0, RETIRED_MAX) };
 }
 
-// 版と token の組と状態を条件に、jti・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine-security.md の「要求の検証の判定」）。読んだ行の形のまま書く。
+// 版と token の組と状態を条件に、jti・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine-security.md の「要求の検証の判定」）。
+// 前の形（版 1）のマシンは、先に 1 回の確定で新しい形へ移す。移す書き込みは値を変えないので、後の書き込みが外れても移したまま残してよい。
+//
 // also は同じトランザクションに足す（手元の会話の行・状態の行・接続の行・操作の記録）。条件に外れたら "conflict"（呼び手が行を読み直して扱いを決める）。
 // 書いた後の行が行の形（machineRow）に合わなければ書かずに "invalid" を返す（受けた値で行を壊し、以後そのマシンを読めなくしないため）
 export async function commitMachineRequest(db: Db, row: Machine, accept: MachineAccept, patch: MachineRowPatch, also: readonly TransactItem[] = [], log?: Logger): Promise<"ok" | "conflict" | "invalid"> {
-  // 版 1 は、マシンの行を書く条件で同じことを照らす
-  if (isSplit(row) && row.state !== patch.expectState) return "conflict";
-  const sets: Record<string, unknown> = {
+  // 状態だけは行を書かずに照らす。読んだ後の変更は、照合の行の版が外れて確定しない
+  if (row.state !== patch.expectState) return "conflict";
+  const sets = {
     ...(patch.advanceNonce ? { server_nonce: accept.nextServerNonce } : {}),
     ...(patch.rotation === "keep" ? {} : { token_sha256: rotateTokens(row.token_sha256, accept.tokenUse, patch.rotation, patch.newSha256) }),
     ...patch.set,
   };
-  if (!isSplit(row)) sets["recent_jtis"] = [...recentProofs(row.recent_jtis, patch.nowMs).map((entry) => encodeJti(entry.jti, entry.atMs)), encodeJti(accept.jti, patch.nowMs)].slice(-DPOP_JTI_LIMIT);
   const removed = patch.remove ?? [];
   const next = machineRow.safeParse(Object.fromEntries(Object.entries({ ...row, ...sets, version: row.version + 1 }).filter(([path]) => !removed.includes(path))));
   if (!next.success) {
     log?.warn("マシンの行の形に合わない値を書かない", { machine_id: row.machine_id });
     return "invalid";
   }
-  const writes = isSplit(row) ? splitWrites(row, { nowMs: patch.nowMs, jti: accept.jti, expectState: patch.expectState, set: sets, remove: removed, next: next.data }) : [wholeWrite(row, patch.expectState, sets, removed), proofWrite(row.machine_id, accept.jti, patch.nowMs)];
+  const machine = await moveMachine(db, row, log);
+  if (machine === null) return "conflict";
+  const writes = splitWrites(machine, { nowMs: patch.nowMs, jti: accept.jti, expectState: patch.expectState, set: sets, remove: removed, next: next.data });
   const outcome = await writeAtomically(db, [...writes, ...also], log);
   return outcome.ok ? "ok" : "conflict";
-}
-
-// 照合を通った要求 1 つの、版 1 のマシンの行への書き込み
-function wholeWrite(row: MachineRow, expectState: MachineRow["state"], sets: Readonly<Record<string, unknown>>, removed: readonly string[]): TransactItem {
-  return {
-    table: "local",
-    op: "update",
-    key: machineKey(row),
-    update: [...setsOf(sets), ...removed.map((path): UpdateAction => ({ kind: "remove", path })), { kind: "increment", path: "version", by: 1 }],
-    condition: cond.and(cond.exists("pk"), cond.eq("version", row.version), cond.eq("state", expectState), cond.eq("token_sha256.current", row.token_sha256.current)),
-    onConflict: "fail",
-  };
 }
 
 // WebSocket の接続の行の上書き。無くても有っても書く

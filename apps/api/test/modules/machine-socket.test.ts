@@ -1,7 +1,7 @@
 import { createDpopProof } from "@nd-factory/core/dpop";
 import { describe, expect, it } from "vitest";
 import { createSocketHandler, type WebSocketEvent } from "../../src/entries/machine-socket-fn.ts";
-import { MCH, NOW, OWNER, SOCKET_URL, machineRowNow, makeKey, newEnv, nextJti, register, tokenOf, type Env } from "./machine-harness.ts";
+import { MCH, NOW, OWNER, SOCKET_URL, machineRowNow, makeKey, newEnv, nextJti, register, tokenOf, type Env, changeMachine } from "./machine-harness.ts";
 
 // WebSocket の $connect の照合。エンドポイント machine と同じ判定（htm は GET、htu は WebSocket の URL、本文は空）を、本物の proof で確かめる
 
@@ -27,19 +27,22 @@ const online = async (e: Env) => register(e);
 const refusedConnects = (e: Env) => e.table.rows("audit").filter((row) => row["operation"] === "").map(({ pk, result, count }) => ({ pk, result, count }));
 const refusedRow = (status: number, reason: string, count?: number) => ({ pk: `USER#${OWNER}`, result: { outcome: "rejected", status, reasons: [reason] }, count });
 
+const proofsOf = (e: Env) => e.table.rows("local").filter((row) => row["pk"] === `PROOF#${MCH}`).length;
+
 describe("socketConnect（$connect）", () => {
   it("正しい proof で接続の行ができ、jti が記され、サーバーの nonce と token は変わらず、要求の数が 1 進み、操作の記録は増えない", async () => {
     const e = await newEnv();
     const first = await online(e);
     const before = machineRowNow(e) as Record<string, unknown>;
     const audits = e.table.rows("audit").length;
+    const proofs = proofsOf(e);
     const result = await connect(e, { token: first.token, nonce: first.nonce, connectionId: "conn-1" });
     expect(result.statusCode).toBe(200);
     expect(e.table.rows("audit")).toHaveLength(audits);
     const after = machineRowNow(e) as Record<string, unknown>;
     expect(after["server_nonce"]).toBe(before["server_nonce"]);
     expect(after["token_sha256"]).toEqual(before["token_sha256"]);
-    expect((after["recent_jtis"] as string[]).length).toBe((before["recent_jtis"] as string[]).length + 1);
+    expect(proofsOf(e)).toBe(proofs + 1);
     expect(after["rate_window_count"]).toBe(Number(before["rate_window_count"]) + 1);
     expect(connectionOf(e)).toMatchObject({ connection_id: "conn-1", user_id: OWNER, machine_id: MCH });
     // 接続の行は、接続の最長（2 時間）の後に消える TTL を持つ
@@ -114,7 +117,7 @@ describe("socketConnect（$connect）", () => {
   it("同じマシンの HTTP の要求が先に書いて条件に外れたら 409 で、断ったことを記録に残す", async () => {
     const e = await newEnv();
     const first = await online(e);
-    e.afterMachineRead = () => e.table.seed("local", { ...(machineRowNow(e) as Record<string, unknown>), version: 99 });
+    e.afterMachineRead = () => changeMachine(e);
     expect((await connect(e, { token: first.token, nonce: first.nonce })).statusCode).toBe(409);
     expect(connectionOf(e)).toBeUndefined();
     expect(refusedConnects(e)).toEqual([refusedRow(409, "token_conflict")]);

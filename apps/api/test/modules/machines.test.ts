@@ -118,10 +118,11 @@ describe("machines.create", () => {
     expect(machineToken.safeParse(item.token).success).toBe(true);
     expect(item.token.startsWith(`ndfm_${OWNER}.${item.machine_id}.`)).toBe(true);
     const row = machineOf(s.table, OWNER, item.machine_id);
-    expect(row).toMatchObject({ user_id: OWNER, machine_id: item.machine_id, name: "acme-pc", fingerprint: FINGERPRINT, state: "pending", recent_jtis: [] });
+    expect(row).toMatchObject({ user_id: OWNER, machine_id: item.machine_id, name: "acme-pc", fingerprint: FINGERPRINT, state: "pending" });
     // 控えるのは秘密の部分の SHA-256 だけで、token そのものは行に無い
     const secret = item.token.split(".")[2] ?? "";
-    expect(row?.["token_sha256"]).toEqual({ current: createHash("sha256").update(secret).digest("hex"), retired: [] });
+    const auth = s.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE_AUTH#${item.machine_id}` });
+    expect(auth?.["token_sha256"]).toEqual({ current: createHash("sha256").update(secret).digest("hex"), retired: [] });
     expect(JSON.stringify(row)).not.toContain(secret);
     expect(item.register_command).toBe(`node nd-runtime.mjs register --api ${API_URL}`);
     expect(s.table.reads.filter((r) => r.table === "teams")).toEqual([]);
@@ -374,12 +375,12 @@ describe("machines.delete", () => {
     expect(countOf(s.table, OWNER)).toBe(0);
   });
 
-  it("4 つの書き込みを 1 回のトランザクションで確定する", async () => {
+  it("前の形のマシンを新しい形へ移す分も含めて、1 回のトランザクションで確定する", async () => {
     const s = withMachine();
     await del(s, id("mch", 1));
     const writes = s.table.transactions.filter((t) => t.some((i) => i.table === "local"));
     expect(writes).toHaveLength(1);
-    expect(writes[0]?.filter((i) => i.table === "local").map((i) => `${i.op}:${i.key.sk}`)).toEqual([`update:MACHINE#${id("mch", 1)}`, "put:PURGE", `delete:CONNECTION#${id("mch", 1)}`, "update:MACHINE_COUNT"]);
+    expect(writes[0]?.filter((i) => i.table === "local").map((i) => `${i.op}:${i.key.sk}`)).toEqual([`update:MACHINE#${id("mch", 1)}`, `put:MACHINE_AUTH#${id("mch", 1)}`, `put:MACHINE_PULSE#${id("mch", 1)}`, "put:PURGE", `delete:CONNECTION#${id("mch", 1)}`, "update:MACHINE_COUNT"]);
   });
 
   it("理由の種類 compromised は行に残る", async () => {

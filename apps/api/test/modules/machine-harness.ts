@@ -11,6 +11,7 @@ import { createLogger } from "@nd-factory/core/log";
 import { createLocalMachineRoutes, type LocalDeps } from "../../src/modules/local/index.ts";
 import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
+import { assembleMachines } from "../../src/modules/machines/machine-form.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../../src/modules/machines/machine-auth.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
@@ -145,7 +146,33 @@ export async function newEnv(over: { machine?: Partial<MachineRow>; limits?: Par
   return built;
 }
 
-export const machineRowNow = (e: Env, machineId: string = MCH): Record<string, unknown> | undefined => e.table.row("local", machineKeyOf(machineId));
+/** 表にあるマシンの行そのもの */
+export const storedMachine = (e: Env, machineId: string = MCH): Record<string, unknown> | undefined => e.table.row("local", machineKeyOf(machineId));
+
+/** 分けた行を合わせた、マシンの今の値（分ける前の 1 行の形） */
+export function machineRowNow(e: Env, machineId: string = MCH): Record<string, unknown> | undefined {
+  const machine = assembleMachines(e.table.rows("local").filter((row) => String(row["sk"]).endsWith(`#${machineId}`))).machines[0];
+  if (machine === undefined) return undefined;
+  const { split: _split, ...row } = machine;
+  return { ...row, ...machineKeyOf(machineId) };
+}
+
+/** 並んだ書き込みがマシンの状態を変えたことにする。本物の書き込みと同じく、マシンの行と照合の行の版を上げる */
+export function changeMachine(e: Env, over: Record<string, unknown> = {}): void {
+  const auth = { pk: `USER#${OWNER}`, sk: `MACHINE_AUTH#${MCH}` };
+  for (const [key, set] of [[machineKeyOf(), over], [auth, {}]] as const) {
+    const row = e.table.row("local", key);
+    if (row !== undefined) e.table.seed("local", { ...row, ...set, version: Number(row["version"]) + 1 });
+  }
+}
+
+/** 会話の行に、送り済みの位置の行の値を合わせたもの */
+export function conversationOf(table: FakeTable, sk: string): Record<string, unknown> | undefined {
+  const pk = `MACHINE#${MCH}`;
+  const row = table.row("local", { pk, sk });
+  const position = table.row("local", { pk, sk: sk.replace("SESSION#", "FILES#") });
+  return row === undefined ? undefined : { ...row, ...(position === undefined ? {} : { files: position["files"], next_seq: position["next_seq"] }) };
+}
 
 export type SendOptions = {
   readonly path?: string;

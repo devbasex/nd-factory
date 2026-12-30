@@ -5,7 +5,7 @@ import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
 import { mayExist, readingOf } from "@nd-factory/core/reading";
-import { machineWrite } from "../machines/rows.ts";
+import { machineWrite } from "../machines/machine-form.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { countActiveContainers } from "./containers.ts";

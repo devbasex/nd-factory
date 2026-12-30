@@ -1127,7 +1127,7 @@ async function online(over: Parameters<typeof mh.newEnv>[0] = {}): Promise<Sessi
   return { e, step, post: (body) => step(CHUNK_PATH, body), heartbeat: async (body) => (await step(mh.HEARTBEAT_PATH, mh.heartbeatBody(body))).status };
 }
 
-const sessionRow = (e: mh.Env, ses: Ses) => e.table.row("local", { pk: `MACHINE#${mh.MCH}`, sk: `SESSION#${ses.container_id}#${ses.session_id}${ses.agent_id === undefined ? "" : `#SUB#${ses.agent_id}`}` }) as LocalSessionRow | undefined;
+const sessionRow = (e: mh.Env, ses: Ses) => mh.conversationOf(e.table, `SESSION#${ses.container_id}#${ses.session_id}${ses.agent_id === undefined ? "" : `#SUB#${ses.agent_id}`}`) as LocalSessionRow | undefined;
 const tailRowOf = (e: mh.Env, ses: Ses, fileId: string) => e.table.row("local", { pk: `MACHINE#${mh.MCH}`, sk: `TAIL#${ses.container_id}#${ses.session_id}#${fileId}` }) as Record<string, unknown> | undefined;
 const chunkRows = (e: mh.Env, ses?: Ses) =>
   e.table
@@ -1399,7 +1399,7 @@ describe("messagesCreate（チャンクの受け取り）", () => {
 
   it("照合の後に登録の解除を挟むと、チャンクの行も手元の会話の行も書かれず 401 machine_deleted", async () => {
     const s = await online();
-    s.e.afterMachineRead = () => s.e.table.seed("local", { ...(mh.machineRowNow(s.e) as Record<string, unknown>), state: "deleted", deleted_at: new Date(mh.NOW).toISOString(), version: 99 });
+    s.e.afterMachineRead = () => mh.changeMachine(s.e, { state: "deleted", deleted_at: new Date(mh.NOW).toISOString() });
     const content = filler(100);
     const response = await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, 0, 100)] });
     expect(response.status).toBe(401);
@@ -1447,7 +1447,6 @@ describe("messagesCreate（チャンクの受け取り）", () => {
     expect(response.status).toBe(200);
     expect(results(response.body).every((r) => r["result"] === "stored")).toBe(true);
     expect(s.e.table.rows("local").filter((row) => String(row["sk"]).startsWith("STATUS#"))).toHaveLength(16);
-    expect(Object.keys((mh.machineRowNow(s.e)?.["status_keys"] as Record<string, number>) ?? {})).toHaveLength(16);
   });
 });
 

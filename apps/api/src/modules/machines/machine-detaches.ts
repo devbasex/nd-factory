@@ -13,7 +13,7 @@ import { supportsFeature } from "./features.ts";
 import type { MachineDeps } from "./index.ts";
 import { stateOf } from "./limits.ts";
 import { retireMachine } from "./registry.ts";
-import { machineWrite } from "./rows.ts";
+import { type Machine, machineWrite } from "./machine-form.ts";
 
 // PC の切り離し（docs/nd-factory/detail/pc-stops.md）。
 // 無くした・壊れた PC（#2814）は、サーバーの側だけで行う。登録の解除は machines.delete と同じ処理で行い、待っている承認の依頼は、解除したマシンの消去（定期の処理）が取り消す。
@@ -39,7 +39,7 @@ export function machineDetachesCreateHandler(deps: MachineDeps): Handler {
   });
 }
 
-async function detachConnected(ctx: HandlerContext, machine: MachineRow, removal_kind: MachineDetach["removal_kind"], connected: Connected): Promise<HandlerOutput> {
+async function detachConnected(ctx: HandlerContext, machine: Machine, removal_kind: MachineDetach["removal_kind"], connected: Connected): Promise<HandlerOutput> {
   if (!supportsFeature(machine, "machine_detach")) return refuse(409, "runtime_outdated");
   return connected.step === "start" ? started(ctx, machine, removal_kind) : await answered(ctx, machine, removal_kind, connected);
 }
@@ -48,7 +48,7 @@ const accepted = (machine: MachineRow, writes: readonly TransactItem[]): Handler
 const detachSet = (value: MachineDetach): UpdateAction => ({ kind: "set", path: "detach", value });
 
 /** 始める。もう止めていれば残し直さない。一覧が届いた後や失敗した後は、止める所から始め直す。答えを受けた後は、PC が残し始めうるので受けない */
-function started(ctx: HandlerContext, machine: MachineRow, removal_kind: MachineDetach["removal_kind"]): HandlerOutput {
+function started(ctx: HandlerContext, machine: Machine, removal_kind: MachineDetach["removal_kind"]): HandlerOutput {
   const phase = machine.detach?.phase;
   if (phase === "answered" || phase === "saving") return refuse(409, "state_mismatch");
   if (phase === "stopping") return accepted(machine, []);
@@ -74,7 +74,7 @@ function matchesList(changes: readonly DetachChange[], answers: readonly DetachA
 }
 
 /** 選んだ答えを受ける。一覧と 1 つでも合わなければ、何も残さずに断る */
-async function answered(ctx: HandlerContext, machine: MachineRow, removal_kind: MachineDetach["removal_kind"], { detach_id, answers }: Extract<Connected, { step: "answer" }>): Promise<HandlerOutput> {
+async function answered(ctx: HandlerContext, machine: Machine, removal_kind: MachineDetach["removal_kind"], { detach_id, answers }: Extract<Connected, { step: "answer" }>): Promise<HandlerOutput> {
   const { detach } = machine;
   if (detach?.detach_id !== detach_id || detach.phase !== "choosing") return refuse(409, "state_mismatch");
   const { read, current } = await loadDetachChanges(ctx.db, machine);

@@ -69,17 +69,18 @@ export const machineProofsBeforeRow = overwriteRow(1, { machine_id: idOf("mch"),
 export type MachineProofsBeforeRow = z.infer<typeof machineProofsBeforeRow>;
 export const machineProofsBeforeKey = (row: Pick<MachineProofsBeforeRow, "machine_id">): RowKey => ({ pk: `PROOF#${row.machine_id}`, sk: "BEFORE" });
 
-// マシンの行の読み手。版 1 と版 2 の両方を読む。行を書くのは、読んだ形のまま一部の列だけを更新する書き手と、版 1 で作る machineCodec
+// マシンの行。版 1 と版 2 の両方を読み、版 2 で作る。版 1 の行は、次の書き込みで分けた行と一緒に版 2 へ移す
 export const machineFormsCodec = rowCodec({
   latest: { version: 2, schema: machineRowV2 },
   previous: {
     version: 1,
     schema: machineRow,
     upgrade: (row) => ({ ...row, schema_version: 2 }),
-    // 版 2 で保存した行は、分けた値を持たないので版 1 へ下げられない（machineRow の形を通らず、書き手が投げる）
+    // 版 2 で保存した行は、分けた値を持たないので版 1 へ下げられない（downgradable を false にし、書き手は呼ばない）
     downgrade: (row: MachineRowV2) => ({ ...row, schema_version: 1 }) as z.infer<typeof machineRow>,
   },
-  writeVersion: 1,
+  writeVersion: 2,
+  downgradable: false,
   keyOf: (row) => machineKey(row),
 });
 export const machineAuthCodec = rowCodec({ latest: { version: 1, schema: machineAuthRow }, writeVersion: 1, keyOf: machineAuthKey });

@@ -7,7 +7,7 @@ import { ownerMachine } from "../local/inputs.ts";
 import { wakeMachines } from "../local/wake.ts";
 import { type RuntimeFacts, supportsFeature } from "./features.ts";
 import type { MachineDeps } from "./index.ts";
-import { machineWrite } from "./rows.ts";
+import { machineWrite } from "./machine-form.ts";
 import { compareVersions } from "./version.ts";
 
 // nd ランタイムの更新（#700。runtime-update.md の「フロントからの更新」）。持ち主が求めた更新と、自動の更新と、nd ランタイムが知らせる段階を、マシンの行の
