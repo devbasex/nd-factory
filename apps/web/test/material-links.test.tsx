@@ -3,7 +3,8 @@ import approvalsGetDoc from "@nd-factory/contracts/generated/dummy/approvals.get
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Approval, Material } from "../src/screens/shared/approval-material.tsx";
 import { DecisionOutline } from "../src/screens/shared/decision-outline.tsx";
-import { click, render, unmountAll } from "./support/render.tsx";
+import type { DesignRow, KnownDesign } from "../src/screens/shared/design-material.tsx";
+import { buttonNamed, click, render, unmountAll, until } from "./support/render.tsx";
 
 // 承認と問い合わせの資料の開き方と、開けない資料の理由（#3491）。値はどれも作り物
 
@@ -128,5 +129,139 @@ describe("資料の開き方", () => {
     expect(verify).toContain("リンクでは開けません");
     expect(verify).toContain("載っている中身");
     expect(verify).toBe(ask);
+  });
+});
+
+// 自由な文を出す項目ごとに、name を渡して作った文を入れた承認。names は、そのうち承認の詳細に出るはずの項目
+type Say = (name: string) => string;
+const COMMON = ["unverified.what", "unverified.impact", "rollback", "reask", "onGithub", "confirmations", "into"];
+const common = (say: Say): Partial<ApprovalMaterial> => ({
+  unverified: { state: "known", items: [{ what: say("unverified.what"), impact: say("unverified.impact") }] },
+  rollback: { state: "known", steps: say("rollback"), minutes: 5, data_change: false },
+  on_github: say("onGithub"),
+  confirmations: say("confirmations"),
+});
+const mergeOf = (say: Say, over: Partial<NonNullable<ApprovalMaterial["merge"]>>): ApprovalMaterial["merge"] => ({ into: say("into"), head: null, reask: say("reask"), risks: [], pulls: [], deploys_checked: [], ...over });
+const change = (say: Say): Partial<ApprovalMaterial> => ({
+  behavior_change: { state: "known", before: say("before"), after: say("after") },
+  impact: {
+    state: "known",
+    changed: [say("changed")],
+    api: { result: "changed", detail: say("api") },
+    data: { result: "unchanged", detail: say("data") },
+    config: { result: "unchecked", detail: say("config") },
+  },
+  criteria: { state: "known", items: [{ criterion: say("criterion"), met: true, test: say("test") }] },
+});
+const CHANGE = ["before", "after", "changed", "api", "data", "config", "criterion", "test"];
+const rowsOf = (gate: "design" | "release", say: Say): DesignRow[] => {
+  const known = sampleOf(gate).material!.designs!.find((row): row is KnownDesign => row.state === "known" && row.chapters.length > 0)!;
+  const { approved: _, ...base } = known;
+  const place = { issue: null, title: null };
+  return [
+    { ...base, detail: say("designDetail"), chapters: [{ ...known.chapters[0]!, change: say("chapter") }], mocks: [] },
+    { ...place, state: "none", pr: 901, detail: say("designNone") },
+    { ...place, state: "unavailable", pr: 902, reason: say("designUnavailable") },
+  ];
+};
+
+const GATES: [string, readonly string[], (say: Say) => Approval][] = [
+  [
+    "設計",
+    [...COMMON, ...CHANGE, "acceptance", "pulls", "reviewSkipped", "chapter", "designNone", "designUnavailable"],
+    (say) =>
+      withMaterial(sampleOf("design"), {
+        ...common(say),
+        ...change(say),
+        merge: mergeOf(say, { pulls: [say("pulls")] }),
+        acceptance_criteria: [say("acceptance")],
+        design_review: { skipped: say("reviewSkipped"), rounds: null, findings: [] },
+        designs: rowsOf("design", say),
+      }),
+  ],
+  [
+    "要求",
+    [...COMMON, ...CHANGE, "purpose", "acceptance", "removed", "unchanged", "decide", "recommendation", "reason"],
+    (say) =>
+      withMaterial(sampleOf("requirement"), {
+        ...common(say),
+        ...change(say),
+        merge: mergeOf(say, {}),
+        purpose: say("purpose"),
+        acceptance_criteria: [say("acceptance")],
+        approved_criteria: ["前の条件", say("removed")],
+        unchanged: [say("unchanged")],
+        decisions: [{ decide: say("decide"), recommendation: say("recommendation"), reason: say("reason") }],
+      }),
+  ],
+  [
+    "リリース",
+    [...COMMON, "features", "fixes", "compatibility", "level", "unreleased", "risk", "deploys", "designDetail", "chapter", "designNone", "designUnavailable"],
+    (say) =>
+      withMaterial(sampleOf("release"), {
+        ...common(say),
+        merge: mergeOf(say, { risks: [say("risk")], deploys_checked: [say("deploys")] }),
+        user_impact: { state: "known", features: [say("features")], fixes: [say("fixes")], compatibility: say("compatibility") },
+        level_reason: { state: "known", text: say("level") },
+        unreleased: say("unreleased"),
+        designs: rowsOf("release", say),
+      }),
+  ],
+];
+
+/** 承認の詳細に出るものを、閉じた Issue と「確認結果」のタブも開いて集める */
+async function shown<T>(approval: Approval, read: (host: Element) => T[]): Promise<T[]> {
+  const { host } = render(<><DecisionOutline approval={approval} /><Material approval={approval} /></>);
+  const issues = [...host.querySelectorAll<HTMLDetailsElement>("details[data-design]")];
+  for (const details of issues) details.open = true;
+  await until(() => expect(issues.filter((details) => details.children.length === 1)).toEqual([]));
+  const first = read(host);
+  const checks = [...host.querySelectorAll("button")].some((b) => b.textContent === "確認結果");
+  if (!checks) return first;
+  click(buttonNamed(host, "確認結果"));
+  return [...first, ...read(host)];
+}
+
+describe.each(GATES)("%sの承認の、自由な文を出すどの項目でも", (_gate, names, approvalOf) => {
+  it.each(["https://docs.example.com/", "http://localhost:5173/", "https://github.com/acme/api/tree/main/"])("%s の URL を押せる", async (base) => {
+    const links = await shown(approvalOf((name) => `見る ${base}${name} を`), textsOf);
+    expect(names.filter((name) => !links.includes(`${base}${name}`))).toEqual([]);
+  });
+
+  it("伏せた印の入った URL は、GitHub の URL だけの行でも押せず、開けない理由が出る", async () => {
+    const base = "https://github.com/[redacted]/api/tree/main/";
+    const approval = approvalOf((name) => `${base}${name}`);
+    expect((await shown(approval, textsOf)).filter((text) => text?.includes("redacted"))).toEqual([]);
+    const text = (await shown(approval, (host) => [host.textContent])).join();
+    expect(names.filter((name) => !text.includes(`${base}${name}（値を隠したため、このリンクは開けません）`))).toEqual([]);
+  });
+
+  it("Pull Request と Issue の参照は、GitHub の Issue へのリンクになる", async () => {
+    const hrefs = (host: Element) => [...host.querySelectorAll("a[data-github-ref]")].map((a) => a.getAttribute("href"));
+    const numbers = new Map(names.map((name, index) => [name, 1000 + index]));
+    const numberOf = (name: string) => numbers.get(name) ?? 999;
+    for (const refOf of [(n: number) => `acme/api#${n}`, (n: number) => `https://github.com/acme/api/pull/${n}`]) {
+      const links = await shown(approvalOf((name) => `見る ${refOf(numberOf(name))} を`), hrefs);
+      expect(names.filter((name) => !links.includes(`https://github.com/acme/api/issues/${numberOf(name)}`))).toEqual([]);
+    }
+  });
+});
+
+describe("含まれる Pull Request の行", () => {
+  const linesOf = (line: string) => {
+    const approval = withMaterial(sampleOf("design"), { merge: mergeOf(() => "main へ", { pulls: [line] }) });
+    return render(<Material approval={approval} />).host;
+  };
+
+  it("Pull Request の URL だけの行は、その URL へのリンクになる", () => {
+    const url = "https://github.com/acme/api/pull/34";
+    expect([...linesOf(url).querySelectorAll("a")].map((a) => a.getAttribute("href"))).toContain(url);
+  });
+
+  it("伏せた印の入った Pull Request の URL だけの行は、押せず、開けない理由が出る", () => {
+    const url = "https://github.com/[redacted]/api/pull/34";
+    const host = linesOf(url);
+    expect(textsOf(host)).not.toContain(url);
+    expect(host.textContent).toContain(`${url}（値を隠したため、このリンクは開けません）`);
   });
 });
