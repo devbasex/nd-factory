@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { ISSUE_STEP, sha256Hex, STOP_TEXT_MAX, uuid } from "../../rows/common.ts";
-import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, VERIFY_STEPS_MAX } from "../../rows/decisions.ts";
+import { ANSWER_REASON_MAX, approvalIssuer, approvalMaterial, askMaterial, askOption, deliveryReason, unreadWaitings, VERIFY_STEPS_MAX } from "../../rows/decisions.ts";
 import { substitution } from "../../rows/local/acceptance-environments.ts";
 import { githubRepo, issueTracker, utcDateTime } from "../../values.ts";
 import { ownedBy, PERIODIC } from "../marks.ts";
@@ -28,9 +28,11 @@ export type ApprovalRequest = z.infer<typeof approvalRequest>;
 // closed は、その承認をもう待っていない。何も変えない
 export const approvalResponse = z.strictObject({ result: z.enum(["recorded", "closed"]), request_interval_seconds: requestIntervalSeconds });
 
-// セッションのコンテナごとの、今待っている承認の要約値。読めなかったコンテナは載せない（サーバーは前の依頼を保つ）
+// セッションのコンテナごとの、今待っている承認の要約値。読めなかったコンテナは載せない（サーバーは前の依頼を保つ）。
+// complete は、待っているものを全部読めて、切ってもいなければ真。偽なら、サーバーは digests に無い依頼を取り消さず、確かめられない依頼として残す。
+// unread は、偽のときの、読めなかった理由と件数。どちらも送らない前の版の一覧は、全部とみなす（#3558）
 export const WAITING_APPROVALS_MAX = 50;
-export const waitingPlace = z.strictObject({ container_id: idOf("ses"), repository: githubRepo, digests: z.array(sha256Hex).max(WAITING_APPROVALS_MAX) });
+export const waitingPlace = z.strictObject({ container_id: idOf("ses"), repository: githubRepo, digests: z.array(sha256Hex).max(WAITING_APPROVALS_MAX), complete: z.boolean().optional(), unread: unreadWaitings.optional() });
 export type WaitingPlace = z.infer<typeof waitingPlace>;
 // 依頼をまだ作っていない承認。nd ランタイムは machine.approvals.create で承認資料を送る
 export const wantedApproval = z.object({ container_id: idOf("ses"), digest: sha256Hex });

@@ -66,7 +66,7 @@ const overKeys = OVER.map(({ issue }) => `a#${issue}`);
 export const PC_COMBINATIONS: readonly PcCombination[] = [
   sessions(1, "セッションが 2 つあり、計画が別々", [session("a", [WEB, API]), docs()], [calm("a#12", "a#21", "b#31")]),
   sessions(2, "同じリポジトリが、片方では主、もう片方ではサブ", [session("a", [], { main: "acme/api", subs: ["acme/web"] }), session("b", [API])], [calm("b#21")]),
-  sessions(3, "2 つのセッションが、同じリポジトリの同じ PR を待つ", [session("a", [WEB]), session("b", [{ ...WEB, until: 1 }])], [calm("a#12", "b#12"), calm("a#12")], { pending: { api: 3558 } }),
+  sessions(3, "2 つのセッションが、同じリポジトリの同じ PR を待つ", [session("a", [WEB]), session("b", [{ ...WEB, until: 1 }])], [calm("a#12", "b#12"), calm("a#12")]),
   ...(
     [
       ["読めない", "plan_failed", {}],
@@ -80,12 +80,12 @@ export const PC_COMBINATIONS: readonly PcCombination[] = [
       ["課題の管理先", "tracker_unreadable"],
     ] as const
   ).map(([title, trouble]) =>
-    sessions(5, `サブリポジトリの \`origin\` か課題の管理先を、今だけ読めない: ${title}`, [session("a", [WEB, API])], [calm("a#12", "a#21"), { trouble: { a: trouble }, kept: ["a#12", "a#21"] }, calm("a#12", "a#21")], { pending: { runtime: 3558, api: 3558 } }),
+    sessions(5, `サブリポジトリの \`origin\` か課題の管理先を、今だけ読めない: ${title}`, [session("a", [WEB, API])], [calm("a#12", "a#21"), { trouble: { a: trouble }, kept: ["a#12", "a#21"] }, calm("a#12", "a#21")], { pending: { runtime: 3558 } }),
   ),
   sessions(6, "プロジェクトが別々で、同じリポジトリを使う", [session("a", [WEB]), session("b", [WEB], { project: "another", subs: [] })], [calm("a#12", "b#12")]),
   sessions(7, "登録していないリポジトリの承認", [session("a", [WEB, { issue: 41, repo: "acme/lost" }], { subs: ["acme/lost"] })], [calm("a#12", "a#41")], { pending: { api: 3493 } }),
   sessions(8, "片方を一時停止・待機・停止した", [session("a", [WEB, API]), docs()], [calm("a#12", "a#21", "b#31"), { trouble: { b: "stopped" }, kept: ["a#12", "a#21", "b#31"] }]),
-  sessions(9, "一覧が送る上限を超える（待ち 51 件・置き場 33 個）: 待ち 51 件", [session("a", OVER)], [calm(...overKeys.slice(1)), calm(...overKeys)], { pending: { runtime: 3558, api: 3558 } }),
+  sessions(9, "一覧が送る上限を超える（待ち 51 件・置き場 33 個）: 待ち 51 件", [session("a", OVER)], [calm(...overKeys.slice(1)), calm(...overKeys)], { pending: { runtime: 3558 } }),
   { kind: "places", number: 9, title: "一覧が送る上限を超える（待ち 51 件・置き場 33 個）: 置き場 33 個", count: 33, pending: { runtime: 3561, api: 3561 } },
   sessions(10, "新しい版の PC と前の版の PC が並ぶ", [session("a", [WEB, API]), docs({ pc: "second", version: "old" })], [calm("a#12", "a#21", "b#31")]),
   sessions(11, "ミッションのセッションと開発のセッションが並ぶ", [session("a", [WEB], { role: "mission" }), docs(), session("c", [API], { main: "acme/api", subs: [] })], [calm("a#12", "b#31", "c#21")], { refused: { from: "b", to: "c", reason: "not_mission" } }),

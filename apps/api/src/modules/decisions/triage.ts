@@ -18,7 +18,7 @@ import { conversationLanguageOfUser } from "../users/profile.ts";
 import { answeredWrites } from "./answer.ts";
 import { validAnswer } from "./answer-rules.ts";
 import { cleanRelay, materialParts, readMaterial } from "./material.ts";
-import { loadApproval } from "./waiting.ts";
+import { isOpenToAnswer, loadApproval } from "./waiting.ts";
 
 // 依頼を先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」、#1385・#1445）。
 // ワーカーとレフェリーの依頼は、同じセッションにバトラーの会話があればバトラー待ち（期限 10 分）、無くオーガナイザーの会話があれば
@@ -219,6 +219,7 @@ async function applyWithdraw({ db, log, found, recorded, applied }: Held): Promi
 async function applyAnswer({ db, log, found, by, recorded, applied }: Held, item: TriageOf<"answer">, clock: Clock): Promise<Applied> {
   const { open, approval } = found;
   const { row } = approval;
+  if (!isOpenToAnswer(row)) return plain(refused(409, "state_mismatch"));
   const material = await readMaterial(db, row.approval_id);
   if (!organizerMayAnswer(row.gate, material)) return plain(refused(403, "human_only"));
   const fields = { answer: item.word, ...(item.text === undefined ? {} : { reason: item.text }), ...(item.option === undefined ? {} : { option: item.option }), ...(item.step === undefined ? {} : { step: item.step }) };

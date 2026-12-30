@@ -290,6 +290,15 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     ...over,
   });
 
+  it("待ちの一覧は、全部を読めたかの complete と、読めなかった理由と件数の unread を受け、どちらも無い前の版の形も受ける（#3558）", () => {
+    const listed = { container_id: "ses_01890a5d-ac96-774b-bcce-b302099a8057", repository: "acme/web", digests: ["a".repeat(64)] };
+    const beat = (over: object) => ok(heartbeatRequest, heartbeat({ approvals_waiting: [{ ...listed, ...over }] }));
+    expect(beat({})).toBe(true);
+    expect(beat({ complete: true })).toBe(true);
+    expect(beat({ complete: false, unread: [{ reason: "origin_unreadable", count: 1 }, { reason: "limit_exceeded", count: 3 }] })).toBe(true);
+    expect(beat({ complete: false, unread: [{ reason: "自由な文", count: 1 }] })).toBe(false);
+  });
+
   it("ハートビートは、3 つのコンテナの見本と、1 つの置き場に 3 つのセッションの見本が通る", () => {
     expect(ok(heartbeatRequest, heartbeat())).toBe(true);
     expect(ok(heartbeatRequest, heartbeat({ sessions: [session("c1", "a"), session("c1", "b"), session("c1", "c")], places: [place("c1")] }))).toBe(true);
