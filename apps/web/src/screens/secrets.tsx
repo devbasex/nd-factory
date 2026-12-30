@@ -42,7 +42,7 @@ type Props<R extends SecretRoute> = {
   onList?: (list: readonly Secret[] | null) => void;
   // 項目の行と足りないものの欄が、外から開くよう頼む欄。同じものを 2 度は開かない
   ask?: SecretAsk | null;
-  // 頼まれて開いた欄を閉じた。頼んだ側が ask を捨てる
+  // 頼まれて開いた欄を閉じたか、その欄から登録を送った。頼んだ側が ask を捨てる
   onAskEnd?: () => void;
   // アカウントグループを 2 つ以上持つ人が選んでいるもの。選んだものと「どのグループでも使う」ものだけを並べ、登録はここへ入れる
   group?: GroupScope | undefined;
@@ -392,7 +392,11 @@ export function SecretList<R extends SecretRoute>(props: Props<R>) {
           // 同じ名前は、アカウントグループごとに 1 つずつ登録できる
           registered={list?.filter((secret) => group === undefined || secret.account_group === group.selected) ?? []}
           onKeep={adding.setKept}
-          onCreate={adding.create}
+          onCreate={(items, onDone) => {
+            // 送った後にページが保留になって部品を作り直しても、登録できた行を空の登録の欄で隠さない
+            onAskEnd?.();
+            adding.create(items, onDone);
+          }}
           onReplace={(secret) => {
             adding.close();
             row.replace(secret);
