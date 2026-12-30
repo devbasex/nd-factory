@@ -218,21 +218,54 @@ async function developerRuleWrites(db: Db, container: SessionContainerRow, clock
   });
 }
 
+type OpenItem = ConnectionTarget & { readonly local_browser_id: string; readonly challenge: string; readonly signature: string; readonly resume?: true };
+type SignedOpen = { readonly ok: true; readonly browser: NonNullable<Awaited<ReturnType<typeof findOwnBrowser>>> } | { readonly ok: false; readonly refused: HandlerOutput };
+
+/** 登録済みの本人の Chrome が、今の値に署名したか。値は 1 回しか使えない */
+async function signedOpen({ webOrigin }: LocalDeps, db: Db, userId: Id<"usr">, row: BrowserConnectionRow, item: OpenItem): Promise<SignedOpen> {
+  const refused = (reason: string): SignedOpen => ({ ok: false, refused: refuse(409, reason) });
+  if (webOrigin === undefined || webOrigin === null) return refused("browser_relay_unavailable");
+  const browser = await findOwnBrowser(db, userId, item.local_browser_id);
+  if (browser === undefined) return refused("local_browser_not_registered");
+  if (item.challenge !== row.challenge) return refused("browser_challenge_used");
+  if (!(await isSignedBy(browser.row.public_key, connectionSignatureText(webOrigin, row.connection_id, row.challenge), item.signature))) return refused("browser_signature_invalid");
+  return { ok: true, browser };
+}
+
+/** 自動でつなぎ直せるか。続いている接続か、途切れただけの接続に限る。ended は、開いている接続がもう終わっているときの理由 */
+const isResumable = (row: BrowserConnectionRow, ended: BrowserEndReason | null): boolean => (isOpen(row) ? ended === null || INTERRUPTIONS.has(ended) : INTERRUPTIONS.has(row.end_reason));
+
+/** 前のページの接続が残っていれば切り、切れた理由を返す。残っていなければ null。同じ接続の両端は、いつも 1 組だけにする */
+async function cutPrevious(access: EditorAccess, row: BrowserConnectionRow, ended: BrowserEndReason | null): Promise<BrowserEndReason | null> {
+  if (!isOpen(row)) return null;
+  await cutLink(access, editorIdOf(row.link));
+  return ended ?? "replaced";
+}
+
+/** フロント用のチケットを作ってチケットの表へ置き、接続の行に書く結びと一緒に返す */
+async function issueLink({ access, principal }: { readonly access: EditorAccess; readonly principal: Parameters<typeof signInOf>[0] }, joined: Pick<Link, "local_browser_id" | "opened_at" | "linked_at">, nowMs: number, clock: Clock) {
+  const linkExpiresAtMs = nowMs + EDITOR_LINK_TTL_MS;
+  const editorId = newId("edt", clock);
+  const ticket = newEditorTicket(nowMs);
+  // チケットの表へ先に置く。確定が外れても、表の行は 60 秒で使えなくなり、15 分で止まる
+  await access.store.create({ editorId, hashes: { browser: ticket.hash }, ticketExpiresAtMs: ticket.expiresAtMs, linkExpiresAtMs });
+  const link: Link = { editor_id: editorId, ...joined, ...signInOf(principal), runtime_ticket: "pending" };
+  return { link, item: { relay_url: access.relayUrl, ticket: ticket.ticket, ticket_expires_at: new Date(ticket.expiresAtMs).toISOString(), link_expires_at: new Date(linkExpiresAtMs).toISOString() } };
+}
+
 /** 頼みを、本人が選んだ Chrome とつなぎ、フロント用のチケットを 1 回だけ返す */
 function openHandler(deps: LocalDeps): Handler {
   return async (raw, ctx) => {
-    const item = raw as ConnectionTarget & { readonly local_browser_id: string; readonly challenge: string; readonly signature: string; readonly resume?: true };
+    const item = raw as OpenItem;
     const session = await openableSession(deps, ctx, item, "browser_relay_unavailable");
     if (!session.ok) return session.refused;
     const { principal, machine, container, access } = session;
     const read = await ownConnection(ctx, item);
     if (read === null) return NOT_FOUND;
     const { row } = read;
-    if (deps.webOrigin === undefined || deps.webOrigin === null) return refuse(409, "browser_relay_unavailable");
-    const browser = await findOwnBrowser(ctx.db, principal.userId, item.local_browser_id);
-    if (browser === undefined) return refuse(409, "local_browser_not_registered");
-    if (item.challenge !== row.challenge) return refuse(409, "browser_challenge_used");
-    if (!(await isSignedBy(browser.row.public_key, connectionSignatureText(deps.webOrigin, row.connection_id, row.challenge), item.signature))) return refuse(409, "browser_signature_invalid");
+    const signed = await signedOpen(deps, ctx.db, principal.userId, row, item);
+    if (!signed.ok) return signed.refused;
+    const { browser } = signed;
 
     // 開発者モードかは、コンテナの頼みによらず、つなぐたびに判定する
     const developer = await developerModeChecks(ctx.db, principal.userId, container.project_id);
@@ -240,27 +273,17 @@ function openHandler(deps: LocalDeps): Handler {
     const nowMs = ctx.clock.epochMs();
     const now = ctx.clock.iso();
     const ended = await endOf(access, row, nowMs);
-    // 自動のつなぎ直しは、続いている接続か、途切れただけの接続に限る
-    const isInterrupted = isOpen(row) ? ended === null || INTERRUPTIONS.has(ended) : INTERRUPTIONS.has(row.end_reason);
-    if (item.resume === true && !isInterrupted) return refuse(409, "browser_connection_closed");
-    // 前のページの接続が残っていれば切る。同じ接続の両端は、いつも 1 組だけにする
-    const replaced = isOpen(row) ? (ended ?? "replaced") : null;
-    if (isOpen(row)) await cutLink(access, editorIdOf(row.link));
+    if (item.resume === true && !isResumable(row, ended)) return refuse(409, "browser_connection_closed");
+    const replaced = await cutPrevious(access, row, ended);
     const continued = continuedLink(row);
-    const opened_at = continued?.opened_at ?? now;
     const wasTold = continued !== null && row.developer_rule_told === true;
     const rule = developer_mode && !wasTold ? await developerRuleWrites(ctx.db, container, ctx.clock) : [];
-    const linkExpiresAtMs = nowMs + EDITOR_LINK_TTL_MS;
-    const editorId = newId("edt", ctx.clock);
-    const ticket = newEditorTicket(nowMs);
-    // チケットの表へ先に置く。確定が外れても、表の行は 60 秒で使えなくなり、15 分で止まる
-    await access.store.create({ editorId, hashes: { browser: ticket.hash }, ticketExpiresAtMs: ticket.expiresAtMs, linkExpiresAtMs });
-    const link: Link = { editor_id: editorId, local_browser_id: browser.row.local_browser_id, ...signInOf(principal), runtime_ticket: "pending", opened_at, linked_at: now };
+    const issued = await issueLink(session, { local_browser_id: browser.row.local_browser_id, opened_at: continued?.opened_at ?? now, linked_at: now }, nowMs, ctx.clock);
     return {
-      result: { ok: true, item: { connection_id: row.connection_id, session_id: row.session_id, origins: row.origins, relay_url: access.relayUrl, ticket: ticket.ticket, ticket_expires_at: new Date(ticket.expiresAtMs).toISOString(), link_expires_at: new Date(linkExpiresAtMs).toISOString(), developer_mode } },
+      result: { ok: true, item: { connection_id: row.connection_id, session_id: row.session_id, origins: row.origins, ...issued.item, developer_mode } },
       writes: [
         // 並んだ要求に外れたら読み直す。先の要求が値を替えているので、同じ署名は 2 回通らない
-        change(read, { state: "open", challenge: newTokenSecret(), link, end_reason: null, developer_mode, developer_rule_told: wasTold || rule.length > 0 }, nowMs, "rebuild"),
+        change(read, { state: "open", challenge: newTokenSecret(), link: issued.link, end_reason: null, developer_mode, developer_rule_told: wasTold || rule.length > 0 }, nowMs, "rebuild"),
         ...rule,
         ...(developer ?? []),
         // 登録の削除と並んでつながない
