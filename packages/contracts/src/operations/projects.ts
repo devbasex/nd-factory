@@ -223,24 +223,24 @@ const REPOSITORY_UPDATE_FIELDS = z.strictObject({ doc_branch: docBranch, doc_pat
 const CREATE_ITEM_FIELDS = CREATE_FIELDS.partial({ primary_repository: true });
 
 // 呼び出した人に見えるプロジェクトの、共有文書の置き場。登録すると、Issue とセッションの候補に出る
-export const REPOSITORY_IS_DOCUMENT_PLACE = { code: "repository_is_document_place", status: 409, when: "always" } as const;
+export const REPOSITORY_IS_DOCUMENT_PLACE = { code: "repository_is_document_place", status: 409, when: "always", ground: "visibility" } as const;
 
 // 登録の 409。not_allowed は、登録する人が GitHub で読めると確かめて選んだ一覧（github_installations.link）の外か、導入が使えない
 const REPOSITORY_REASONS = [
-  { code: "repository_not_allowed", status: 409, when: "always" },
-  { code: "repository_already_added", status: 409, when: "always" },
+  { code: "repository_not_allowed", status: 409, when: "always", ground: "identity" },
+  { code: "repository_already_added", status: 409, when: "always", ground: "corruption" },
   // 呼び出した人の仕事のリポジトリ。ほかのプロジェクトへ足すと、チームの人に見える（I36）
-  { code: "repository_is_work", status: 409, when: "always" },
+  { code: "repository_is_work", status: 409, when: "always", ground: "visibility" },
   REPOSITORY_IS_DOCUMENT_PLACE,
 ] as const;
 
 // 同じチームの別のプロジェクトが、同じリポジトリをもうメインにしている（#775）
-export const PRIMARY_TAKEN = { code: "primary_repository_taken", status: 409, when: "always" } as const;
+export const PRIMARY_TAKEN = { code: "primary_repository_taken", status: 409, when: "always", ground: "corruption" } as const;
 
 // GitHub App を設定していない設置
-const APP_UNCONFIGURED = { code: "github_app_unconfigured", status: 409, when: "always" } as const;
+const APP_UNCONFIGURED = { code: "github_app_unconfigured", status: 409, when: "always", ground: "off" } as const;
 // 取引が無い・期限切れ・ほかの人かほかのセッションかほかのチームのもの・済んだものを分けない（ほかの人の取引の有無を伝えない）
-const FLOW_INVALID = { code: "github_flow_invalid", status: 409, when: "always" } as const;
+const FLOW_INVALID = { code: "github_flow_invalid", status: 409, when: "always", ground: "corruption" } as const;
 
 const REPOSITORIES_PER_INSTALLATION_MAX = 1000;
 const githubId = z.int().min(1);
@@ -279,10 +279,10 @@ const INCOMING: IncomingTransferRow = {
 
 // 割り当ての移行の間は 409（I20）
 export const TRANSFER_BLOCKED = [
-  { code: "project_transfer_in_progress", status: 409, when: "always" },
+  { code: "project_transfer_in_progress", status: 409, when: "always", ground: "wait" },
 ] as const;
 
-export const SESSIONS_NOT_STOPPED = { code: "sessions_not_stopped", status: 409, when: "always" } as const;
+export const SESSIONS_NOT_STOPPED = { code: "sessions_not_stopped", status: 409, when: "always", ground: "wait" } as const;
 
 // 移した後と取り下げた後の 1 件。見本のプロジェクトごとに、変えた後の行
 const transferred = (p: ProjectDetail, state: z.infer<typeof transferView>["state"]): ProjectDetail => ({
@@ -374,7 +374,7 @@ export const PROJECT_OPERATIONS = [
   }),
   human("projects.create", ["F4"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: PROJECTS_CREATE_MAX_ITEMS }, ...missionClosed("/projects?team={team_id}&new=1") }, {
     fields: CREATE_FIELDS,
-    reasons: [{ code: "primary_repository_missing", status: 409, when: "always" }, PRIMARY_TAKEN, ...REPOSITORY_REASONS],
+    reasons: [{ code: "primary_repository_missing", status: 409, when: "always", ground: "corruption" }, PRIMARY_TAKEN, ...REPOSITORY_REASONS],
     item: itemWith(CREATE_ITEM_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
     sameTarget: "item",
     result: okItem(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team") })),
@@ -400,12 +400,12 @@ export const PROJECT_OPERATIONS = [
     item: itemWith(SHARED_DOCUMENT_PLACE_FIELDS, { project_id: idOf("prj"), version }),
     sameTarget: ["project_id"],
     reasons: [
-      { code: "repository_not_allowed", status: 409, when: "always" },
+      { code: "repository_not_allowed", status: 409, when: "always", ground: "identity" },
       // GitHub で private と確かめられない（公開・組織の内部への公開を含む）
-      { code: "repository_not_private", status: 409, when: "always" },
-      { code: "repository_is_work", status: 409, when: "always" },
+      { code: "repository_not_private", status: 409, when: "always", ground: "visibility" },
+      { code: "repository_is_work", status: 409, when: "always", ground: "visibility" },
       // 呼び出した人に見えるプロジェクトが登録している。登録したリポジトリは、Issue とセッションの候補に出る
-      { code: "repository_in_project", status: 409, when: "always" },
+      { code: "repository_in_project", status: 409, when: "always", ground: "visibility" },
     ],
     result: okItem(z.strictObject({ project_id: idOf("prj"), version })),
     after: [{ read: "projects.get", target: "item.project_id" }],
@@ -417,7 +417,7 @@ export const PROJECT_OPERATIONS = [
     item: itemWith(CLOUD_FEDERATION_FIELDS, { project_id: idOf("prj"), version }),
     sameTarget: ["project_id"],
     // 設定のファイルに cloud_federation を書かない設置
-    reasons: [{ code: "cloud_federation_unconfigured", status: 409, when: "always" }],
+    reasons: [{ code: "cloud_federation_unconfigured", status: 409, when: "always", ground: "off" }],
     result: okItem(z.strictObject({ project_id: idOf("prj"), version })),
     after: [{ read: "projects.get", target: "item.project_id" }],
     examples: { normal: [one({ project_id: PROJECT_A, version: 2 })], edge: [] },
@@ -456,9 +456,9 @@ export const PROJECT_OPERATIONS = [
     reasons: [
       APP_UNCONFIGURED,
       FLOW_INVALID,
-      { code: "github_code_rejected", status: 409, when: "always" },
-      { code: "github_installation_not_visible", status: 409, when: "always" },
-      { code: "github_repositories_too_many", status: 409, when: "always" },
+      { code: "github_code_rejected", status: 409, when: "always", ground: "identity" },
+      { code: "github_installation_not_visible", status: 409, when: "always", ground: "identity" },
+      { code: "github_repositories_too_many", status: 409, when: "always", ground: "capacity" },
     ],
     result: okItem(
       z.strictObject({
@@ -525,7 +525,7 @@ export const PROJECT_OPERATIONS = [
       idempotency_key: uuidValue,
     }),
     sameTarget: "item",
-    reasons: [FLOW_INVALID, { code: "github_repository_not_readable", status: 409, when: "always" }],
+    reasons: [FLOW_INVALID, { code: "github_repository_not_readable", status: 409, when: "always", ground: "identity" }],
     result: okItem(z.strictObject({ team_id: idOf("team"), installation_id: githubId })),
     examples: { normal: [one({ team_id: TEAM_A, installation_id: 1001 })], edge: [] },
   }),
@@ -556,7 +556,7 @@ export const PROJECT_OPERATIONS = [
     // primary は、主を替えようとする要求を 409 で拒む（I1）ための項目。登録できるのはサブだけ。
     // doc_branch と doc_paths は、外したリポジトリを元に戻すときに、文書の場所も 1 回で戻すための項目。無ければ既定にする
     item: itemWith(ADD_FIELDS, { project_id: idOf("prj"), primary: z.boolean().optional(), doc_branch: docBranch.optional(), doc_paths: docPaths.optional(), idempotency_key: uuidValue }),
-    reasons: [{ code: "primary_repository_exists", status: 409, when: "always" }, ...REPOSITORY_REASONS],
+    reasons: [{ code: "primary_repository_exists", status: 409, when: "always", ground: "corruption" }, ...REPOSITORY_REASONS],
     sameTarget: "item",
     result: okItem(z.strictObject({ repo_id: idOf("repo"), project_id: idOf("prj") })),
     after: [{ read: "repositories.list", target: "result.item.repo_id" }],
@@ -576,7 +576,7 @@ export const PROJECT_OPERATIONS = [
     fields: REASON_FIELDS,
     item: itemWith(REASON_FIELDS, { repo_id: idOf("repo"), project_id: idOf("prj") }),
     sameTarget: ["repo_id"],
-    reasons: [{ code: "primary_repository", status: 409, when: "always" }],
+    reasons: [{ code: "primary_repository", status: 409, when: "always", ground: "corruption" }],
     result: okItem(z.strictObject({ repo_id: idOf("repo") })),
     examples: { normal: [one({ repo_id: REPOSITORIES[1]!.repo_id })], edge: [] },
   }),
@@ -626,7 +626,7 @@ export const PROJECT_OPERATIONS = [
     sameTarget: ["project_id"],
     result: okItem(z.strictObject({ project_id: idOf("prj") })),
     // 割り当ての移し・オーガナイザー・セッションの順に見て、最初に当たったものを返す
-    reasons: [...TRANSFER_BLOCKED, { code: "organizers_not_ended", status: 409, when: "always" }, SESSIONS_NOT_STOPPED],
+    reasons: [...TRANSFER_BLOCKED, { code: "organizers_not_ended", status: 409, when: "always", ground: "wait" }, SESSIONS_NOT_STOPPED],
     examples: { normal: [one({ project_id: PROJECT_A })], edge: [] },
   }),
   // 指せない理由は、プロジェクトに登録していないリポジトリ・GitHub App がそのリポジトリの Issue を読めない（App の権限か導入の範囲）・
@@ -638,9 +638,9 @@ export const PROJECT_OPERATIONS = [
     // 行はプロジェクトの ID も持つので、行自身の ID の項目を示す
     rowId: "issue",
     reasons: [
-      { code: "repo_not_in_project", status: 409, when: "always" },
-      { code: "issues_unreadable", status: 409, when: "always" },
-      { code: "issue_not_open", status: 409, when: "always" },
+      { code: "repo_not_in_project", status: 409, when: "always", ground: "wait" },
+      { code: "issues_unreadable", status: 409, when: "always", ground: "wait" },
+      { code: "issue_not_open", status: 409, when: "always", ground: "corruption" },
     ],
     examples: {
       normal: [list(CANDIDATES)],

@@ -94,7 +94,7 @@ const notesGather = defineOperation({
   }),
   sameTarget: "item",
   result: okItem(z.strictObject({ title: z.string() })),
-  reasons: [{ code: "result_unknown", status: 409, when: "always" }],
+  reasons: [{ code: "result_unknown", status: 409, when: "always", ground: "irreversible" }],
   owner: "#2",
 });
 

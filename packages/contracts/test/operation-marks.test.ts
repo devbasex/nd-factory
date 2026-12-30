@@ -163,13 +163,13 @@ describe("defineOperation の印の検査の順", () => {
     ["委任の種類が要らないのが並びより先", machine({ delegationKind: "run", order: "seq の順" }), "machine.events.create: 委任から呼べない操作は委任の種類を持たない"],
     [
       "並びが理由より先",
-      write({ order: "created_at の古い順", reasons: [{ code: "not_found", status: 404, when: "always" }] }),
+      write({ order: "created_at の古い順", reasons: [{ code: "not_found", status: 404, when: "always", ground: "visibility" }] }),
       "reports.create: 並びは list の操作だけが持つ",
     ],
     ["並びが成功の結果より先", write({ order: "created_at の古い順", result: z.strictObject({ ok: z.literal(true) }) as never }), "reports.create: 並びは list の操作だけが持つ"],
     [
       "印が通れば理由を照らす",
-      write({ reasons: [{ code: "not_found", status: 404, when: "always" }] }),
+      write({ reasons: [{ code: "not_found", status: 404, when: "always", ground: "visibility" }] }),
       "reports.create: 共通の理由のコードを書いている: not_found",
     ],
   ])("%s", (_why, def, message) => {

@@ -20,7 +20,7 @@ export type ReasonDef = {
   // 権限の喪失を示さない理由（役割の不足・使える量の上限・置き場の不許可など）の印。true だけを書き、省けば偽
   readonly keepsAccess?: true;
   // 応答と生成物には載せない
-  readonly ground?: ReasonGround;
+  readonly ground: ReasonGround;
 };
 
 // 理由のコードの形

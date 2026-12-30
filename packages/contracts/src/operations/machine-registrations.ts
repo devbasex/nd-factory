@@ -75,7 +75,7 @@ export const MACHINE_REGISTRATION_OPERATIONS = [
     result: okItem(z.strictObject({ machine_id: idOf("mch"), code: z.string().min(1).nullable(), confirm_code: confirmCode.nullable(), commands: setupCommands.nullable(), expires_at: at })),
     onceOnly: ["item.code", "item.confirm_code", "item.commands"],
     after: [{ read: "machine_registrations.get", target: "result.item.machine_id" }],
-    reasons: [{ code: "machine_limit_reached", when: "always", status: 409 }],
+    reasons: [{ code: "machine_limit_reached", when: "always", status: 409, ground: "capacity" }],
     examples: {
       normal: Array.from({ length: AFTER_ROWS }, (_, k) => ({
         ok: true,
@@ -97,7 +97,7 @@ export const MACHINE_REGISTRATION_OPERATIONS = [
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), confirm_code: confirmCode.nullable() })),
     onceOnly: ["item.confirm_code"],
-    reasons: [{ code: "registration_not_confirming", when: "always", status: 409 }],
+    reasons: [{ code: "registration_not_confirming", when: "always", status: 409, ground: "corruption" }],
     examples: { normal: [one({ machine_id: MACHINE(2), confirm_code: "654321" })], edge: [] },
   }),
 ] as const;

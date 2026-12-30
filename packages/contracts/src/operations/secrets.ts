@@ -112,11 +112,11 @@ const AUDITED = { auditKeys: ["secret_id", "project_id", "team_id", "account_gro
 const WRITE_REASONS = [
   // アカウントグループを指したのに、トグル account_groups が Off
   FEATURE_DISABLED,
-  { code: "value_too_long", status: 400, when: "always" },
+  { code: "value_too_long", status: 400, when: "always", ground: "capacity" },
   // 長く使えるクラウドのキー
-  { code: "cloud_key_not_allowed", status: 400, when: "always" },
+  { code: "cloud_key_not_allowed", status: 400, when: "always", ground: "visibility" },
   // 用途の欄に、秘密の値の形の文字がある
-  { code: "description_looks_secret", status: 400, when: "always" },
+  { code: "description_looks_secret", status: 400, when: "always", ground: "visibility" },
 ] as const;
 
 // 始めるセッションに証明を渡せるクラウドの行。渡し方の決め方はシークレットと同じ
@@ -169,7 +169,7 @@ export const SECRET_OPERATIONS = [
     sameTarget: "item",
     secretFields: ["value"],
     result: okItem(secretItem),
-    reasons: [{ code: "name_taken", status: 409, when: "always" }, { code: "name_not_allowed", status: 400, when: "always" }, { code: "description_required", status: 400, when: "always" }, { code: "account_group_required", status: 400, when: "always" }, ...WRITE_REASONS],
+    reasons: [{ code: "name_taken", status: 409, when: "always", ground: "corruption" }, { code: "name_not_allowed", status: 400, when: "always", ground: "corruption" }, { code: "description_required", status: 400, when: "always", ground: "corruption" }, { code: "account_group_required", status: 400, when: "always", ground: "corruption" }, ...WRITE_REASONS],
     examples: { normal: [one(secret(4, { name: "ACME_API_KEY" }))], edge: [] },
   }),
   human("secrets.update", ["F44"], "secrets.list", { ...AUDITED, secretInput: true }, {
@@ -178,7 +178,7 @@ export const SECRET_OPERATIONS = [
     sameTarget: ["secret_id"],
     result: okItem(secretItem),
     // account_group_plan_required は、ミッションのセッションの AI が、自分のセッションのものでないアカウントグループへ直に移そうとしたとき。設定の案（secret_move）にする
-    reasons: [{ code: "value_required", status: 400, when: "always" }, { code: "name_taken", status: 409, when: "always" }, { code: "account_group_plan_required", status: 403, when: "always" }, ...WRITE_REASONS],
+    reasons: [{ code: "value_required", status: 400, when: "always", ground: "corruption" }, { code: "name_taken", status: 409, when: "always", ground: "corruption" }, { code: "account_group_plan_required", status: 403, when: "always", ground: "identity" }, ...WRITE_REASONS],
     examples: { normal: [one({ ...SECRETS[0]!, delivery: "ask", version: 2 })], edge: [] },
   }),
   human("secrets.delete", ["F44"], "secrets.list", AUDITED, {
@@ -207,10 +207,10 @@ export const SECRET_OPERATIONS = [
     sameTarget: ["session_id"],
     result: okItem(givenTo),
     reasons: [
-      { code: "repo_not_in_project", status: 409, when: "always" },
-      { code: "team_not_enabled", status: 409, when: "always" },
-      { code: "project_transfer_in_progress", status: 409, when: "always" },
-      { code: "too_many_secrets", status: 409, when: "always" },
+      { code: "repo_not_in_project", status: 409, when: "always", ground: "wait" },
+      { code: "team_not_enabled", status: 409, when: "always", ground: "identity" },
+      { code: "project_transfer_in_progress", status: 409, when: "always", ground: "wait" },
+      { code: "too_many_secrets", status: 409, when: "always", ground: "capacity" },
     ],
     examples: { normal: [one({ session_id: `ses_${uuid(0x51)}`, state: "running" })], edge: [] },
   }),
