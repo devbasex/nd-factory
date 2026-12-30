@@ -79,6 +79,7 @@ import { RELEASE_METADATA } from "./runtime-release.ts";
 import { passStableReadsTo } from "./stable-reads.ts";
 import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
+import { webConfigOf } from "./web-config.ts";
 import { WEB_MARK_CODE, WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
 
 // アプリのスタック: 利用者プール・フロントの配信・API・サービスの表・フロントの設定の値と、GitHub のサインインの仲介と、費用の見張り。
@@ -205,26 +206,8 @@ export class AppStack extends Stack {
     const s = props.settings;
     const names = appResourceNames(s);
     const github = s.login.github;
-    const infra = infraValues(s);
 
-    // サービスの利用者の表。GitHub の仲介が使った認可コードの印を書き、#4 の利用者の行もこの表に置く。
-    // 構成の ID を変えると表が作り直されるので、GitHub の設定の有無によらず同じ ID で作る（#86 が作った定義のまま）
-    const users = new ServiceTable(this, USERS_TABLE_CONSTRUCT_ID, { purpose: "users", names: s });
-    // チーム・席・招待、操作の記録、冪等の記録の表（#4）
-    const teams = new ServiceTable(this, "DbTeams", { purpose: "teams", names: s });
-    // プロジェクト・リポジトリ・割り当て・GitHub App の導入の表（#5）
-    const projects = new ServiceTable(this, "DbProjects", { purpose: "projects", names: s });
-    // 廃止したスプリントの表（#632）。どの関数にも渡さない。消す設定を反映してから、次の反映で定義を外す（docs/operations/retire-unused-tables.md）
-    new ServiceTable(this, "DbSprints", { purpose: "sprints", names: s });
-    new ServiceTable(this, "DbEvents", { purpose: "events", names: s });
-    // 承認の依頼・資料・答えの表（#8）
-    const decisions = new ServiceTable(this, "DbDecisions", { purpose: "decisions", names: s });
-    // 通知と通知先の表（#286）。通知の行ができたことをストリームで送る関数へ伝える
-    const notices = new ServiceTable(this, "DbNotices", { purpose: "notices", names: s, stream: true });
-    const audit = new ServiceTable(this, "DbAudit", { purpose: "audit", names: s });
-    const idempotency = new ServiceTable(this, "DbIdempotency", { purpose: "idempotency", names: s });
-    // フィーチャートグルの環境の値の表（#1750）。関数はまだ読むだけで、書き手は SaaS 管理ページが足す
-    const saas = new ServiceTable(this, "DbSaas", { purpose: "saas", names: s });
+    const { users, teams, projects, decisions, notices, audit, idempotency, saas } = this.addServiceTables(s);
     const secrets = addSecretStore(this, s);
     const connectors = addConnectorStore(this, s);
 
@@ -262,18 +245,7 @@ export class AppStack extends Stack {
     this.addNotificationTargets(names, fn, senders);
     this.addWebPush(names, s.web_push, [fn, ...senders]);
 
-    // API。認証は api-fn の中の 1 か所で行い、HTTP API の JWT の認可を持たない（API の決定 48）
-    const api = new HttpApi(this, "Api", {
-      apiName: names.api,
-      corsPreflight: {
-        allowOrigins: [webOrigin],
-        allowMethods: [CorsHttpMethod.POST],
-        allowHeaders: ["authorization", "content-type"],
-        // フロントが API の時刻と、呼びすぎのときに待つ長さを読めるように公開する（docs/nd-factory/detail/app-stack.md の「資源ごとの形」）
-        exposeHeaders: ["date", "retry-after"],
-        maxAge: Duration.hours(1),
-      },
-    });
+    const api = this.addHttpApi(names, webOrigin);
     this.addApiRoutes(api, fn);
     // client_id は、人が秘密の器へ client secret を入れた後に書く。無い間は仲介を作らない
     if (github?.client_id && githubSecret) {
@@ -303,19 +275,7 @@ export class AppStack extends Stack {
     // 書かない設置には、署名の鍵・公開の端点の関数・経路・環境変数・権限を作らない
     if (s.cloud_federation) this.addCloudOidc({ names, settings: s.cloud_federation, api, machineApi, userApi: fn });
 
-    this.webConfig = {
-      api_url: api.apiEndpoint,
-      authority: loginDomainUrl(s, this.region),
-      client_id: client.userPoolClientId,
-      // Google か GitHub のクライアントの ID が入るまでは、フロントはログインへ送らずに設定の待ちを示す
-      login_ready: s.login.google.client_id !== undefined || github?.client_id !== undefined,
-      idps,
-      ...(s.web_push?.public_key ? { web_push_public_key: s.web_push.public_key } : {}),
-      // 独自のドメインへ移した設置は、サインインのページで、サインインと通知の端末の追加をし直す案内を出す
-      ...(s.domain ? { origin_moved: true as const } : {}),
-      // フロントが見せる番号。配布物に埋めず、ここにだけ書く
-      ...(props.serviceVersion === undefined ? {} : { service_version: props.serviceVersion }),
-    };
+    this.webConfig = webConfigOf(s, { apiUrl: api.apiEndpoint, authority: loginDomainUrl(s, this.region), clientId: client.userPoolClientId, idps, serviceVersion: props.serviceVersion });
 
     // 反映のステージがこの値に番号を足し、Release Manifest に署名する（release-manifest.ts）
     if (s.pipeline) {
@@ -323,8 +283,62 @@ export class AppStack extends Stack {
       passStableReadsTo(this);
     }
 
+    this.addWebDeployment({ webDistPath: props.webDistPath, webBucket, distribution, downloads });
+    this.addWebPurge(names, webBucket);
+
+    this.costWatch = this.addCostWatch(names, s);
+
+    new CfnOutput(this, "WebUrl", { value: webRoot });
+    new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });
+
+    this.setConfirmationStage(confirmationStage(s));
+    addLogGroups(this);
+    limitDeploymentWait(this);
+    applyTags(this, s);
+  }
+
+  // サービスの表。使わなくなった表は作るだけで、返さない
+  private addServiceTables(s: Settings) {
+    // サービスの利用者の表。GitHub の仲介が使った認可コードの印を書き、#4 の利用者の行もこの表に置く。
+    // 構成の ID を変えると表が作り直されるので、GitHub の設定の有無によらず同じ ID で作る（#86 が作った定義のまま）
+    const users = new ServiceTable(this, USERS_TABLE_CONSTRUCT_ID, { purpose: "users", names: s });
+    // チーム・席・招待、操作の記録、冪等の記録の表（#4）
+    const teams = new ServiceTable(this, "DbTeams", { purpose: "teams", names: s });
+    // プロジェクト・リポジトリ・割り当て・GitHub App の導入の表（#5）
+    const projects = new ServiceTable(this, "DbProjects", { purpose: "projects", names: s });
+    // 廃止したスプリントの表（#632）。どの関数にも渡さない。消す設定を反映してから、次の反映で定義を外す（docs/operations/retire-unused-tables.md）
+    new ServiceTable(this, "DbSprints", { purpose: "sprints", names: s });
+    new ServiceTable(this, "DbEvents", { purpose: "events", names: s });
+    // 承認の依頼・資料・答えの表（#8）
+    const decisions = new ServiceTable(this, "DbDecisions", { purpose: "decisions", names: s });
+    // 通知と通知先の表（#286）。通知の行ができたことをストリームで送る関数へ伝える
+    const notices = new ServiceTable(this, "DbNotices", { purpose: "notices", names: s, stream: true });
+    const audit = new ServiceTable(this, "DbAudit", { purpose: "audit", names: s });
+    const idempotency = new ServiceTable(this, "DbIdempotency", { purpose: "idempotency", names: s });
+    // フィーチャートグルの環境の値の表（#1750）。関数はまだ読むだけで、書き手は SaaS 管理ページが足す
+    const saas = new ServiceTable(this, "DbSaas", { purpose: "saas", names: s });
+    return { users, teams, projects, decisions, notices, audit, idempotency, saas };
+  }
+
+  // API。認証は api-fn の中の 1 か所で行い、HTTP API の JWT の認可を持たない（API の決定 48）
+  private addHttpApi(names: AppResourceNames, webOrigin: string): HttpApi {
+    return new HttpApi(this, "Api", {
+      apiName: names.api,
+      corsPreflight: {
+        allowOrigins: [webOrigin],
+        allowMethods: [CorsHttpMethod.POST],
+        allowHeaders: ["authorization", "content-type"],
+        // フロントが API の時刻と、呼びすぎのときに待つ長さを読めるように公開する（docs/nd-factory/detail/app-stack.md の「資源ごとの形」）
+        exposeHeaders: ["date", "retry-after"],
+        maxAge: Duration.hours(1),
+      },
+    });
+  }
+
+  // フロントのファイルと、フロントの設定の値の配布
+  private addWebDeployment({ webDistPath, webBucket, distribution, downloads }: { webDistPath: string; webBucket: Bucket; distribution: Distribution; downloads: readonly string[] }): void {
     new BucketDeployment(this, "WebDeployment", {
-      sources: [Source.asset(props.webDistPath), Source.jsonData("config.json", this.webConfig), Source.jsonData(WEB_FILES_KEY, webFilesOf(props.webDistPath, downloads))],
+      sources: [Source.asset(webDistPath), Source.jsonData("config.json", this.webConfig), Source.jsonData(WEB_FILES_KEY, webFilesOf(webDistPath, downloads))],
       destinationBucket: webBucket,
       distribution,
       distributionPaths: ["/*"],
@@ -334,23 +348,12 @@ export class AppStack extends Stack {
       // 置き換わってから残す期間を過ぎたものは、古い版のファイルを消す関数が消す（#2710）
       prune: false,
     });
-    this.addWebPurge(names, webBucket);
+  }
 
-    this.costWatch = new CostWatch(this, "CostWatch", {
-      budgetUsd: infra.budgetUsd,
-      budgetScope: infra.budgetScope,
-      emails: infra.opsEmails,
-      tags: { prefix: s.prefix, env: s.environment },
-      names,
-    });
-
-    new CfnOutput(this, "WebUrl", { value: webRoot });
-    new CfnOutput(this, "ApiUrl", { value: api.apiEndpoint });
-
-    this.setConfirmationStage(confirmationStage(s));
-    addLogGroups(this);
-    limitDeploymentWait(this);
-    applyTags(this, s);
+  // 費用の見張り
+  private addCostWatch(names: AppResourceNames, s: Settings): CostWatch {
+    const { budgetUsd, budgetScope, opsEmails } = infraValues(s);
+    return new CostWatch(this, "CostWatch", { budgetUsd, budgetScope, emails: opsEmails, tags: { prefix: s.prefix, env: s.environment }, names });
   }
 
   // 人の確定の段階（docs/nd-factory/detail/api.md の「人の確定の段階」）を、設定から決めて関数の環境変数へ入れる。
