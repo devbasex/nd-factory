@@ -432,7 +432,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
       ...given("guide_mode", guideMode),
       concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
       ...listed("dev_containers_wanted", planned.devRequests),
-      ...flagged("has_runtime_update", runtimeUpdateWanted(row, context.runtime, deps.release, nowMs) !== null),
+      ...flagged("has_runtime_update", runtimeUpdateWanted(row, context.runtime, deps, nowMs) !== null),
     },
   };
 }

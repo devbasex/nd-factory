@@ -1,4 +1,5 @@
-import { type RuntimeUpdateResponse, type RuntimeUpdateRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type ReleaseManifestOffer, type RuntimeUpdateResponse, type RuntimeUpdateRequest } from "@nd-factory/contracts/machine-endpoint";
+import { releaseManifestKey } from "@nd-factory/contracts/release-files";
 import { type MachineRow, type RuntimeUpdate } from "@nd-factory/contracts/rows/local";
 import { isSelf } from "@nd-factory/core/auth";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -8,10 +9,10 @@ import { wakeMachines } from "../local/wake.ts";
 import { type RuntimeFacts, supportsFeature } from "./features.ts";
 import type { MachineDeps } from "./index.ts";
 import { machineWrite } from "./machine-form.ts";
-import { compareVersions } from "./version.ts";
+import { compareVersions, isOlder, isReleaseNumber } from "./version.ts";
 
 // nd ランタイムの更新（#700。runtime-update.md の「フロントからの更新」）。持ち主が求めた更新と、自動の更新と、nd ランタイムが知らせる段階を、マシンの行の
-// runtime_update に重ねる。どの版を入れるかは、反映のステージが署名した配布のマニフェスト（RuntimeRelease）だけが決め、
+// runtime_update に重ねる。どの版を入れるかは、反映のステージが署名した配布のマニフェスト（RuntimeRelease か Release Manifest）だけが決め、
 // その中身は nd ランタイムが配布キーで確かめる（API は確かめない）
 
 // 配っている版。manifest は api-fn では持たない（署名は machine-fn だけが渡す）
@@ -23,15 +24,39 @@ export function releaseOf(value: string | null): ReleasedRuntime | null {
   return compareVersions(version, version) === null ? null : { version, manifest: manifest === undefined || manifest === "" ? null : manifest };
 }
 
+// dev のチャンネルが指す Release Manifest。url は署名したものの置き場、version はその nd ランタイムの版
+export type PointedRelease = Pick<ReleaseManifestOffer, "version" | "url">;
+
+// 環境変数 RELEASE_CHANNEL_DEV の値（<通し番号>,<nd ランタイムの版>）を読む。置き場は配布物と同じ配信の下にある。
+// 版が年月日の番号の間は、まだ渡さないので null
+export function pointedReleaseOf(value: string | null, downloadUrl: string | null): PointedRelease | null {
+  const [sequence, version = ""] = (value ?? "").split(",");
+  if (downloadUrl === null || !(Number(sequence) > 0) || !isReleaseNumber(version)) return null;
+  return { version, url: new URL(`/${releaseManifestKey(Number(sequence))}`, downloadUrl).href };
+}
+
+export type Releases = Pick<MachineDeps, "release" | "pointedRelease">;
+type Runtime = Pick<MachineRow, "runtime_version" | "runtime_features">;
+
+// そのマシンに Release Manifest を渡すなら、渡すもの。渡さなければ null で、年月日の版（release）を渡す
+export const releaseManifestFor = (machine: Runtime, { pointedRelease }: Releases): PointedRelease | null => (supportsFeature(machine, "release_manifest") ? pointedRelease : null);
+
+// そのマシンに入れる版。更新が無ければ null。Release Manifest を渡すマシンでは、番号の大小で比べず、指し先と違えば更新がある
+// （新しいかは、nd ランタイムが通し番号で確かめる）
+function newVersionFor(machine: Runtime, releases: Releases): string | null {
+  const current = machine.runtime_version;
+  if (current === undefined) return null;
+  const pointed = releaseManifestFor(machine, releases);
+  if (pointed !== null) return pointed.version === current ? null : pointed.version;
+  const { release } = releases;
+  return release !== null && isOlder(current, release.version) ? release.version : null;
+}
+
 // 求めたか始めた更新が、この長さのあいだ進まなければ、応答が無いとフロントに出す。取得できなかった自動の更新をやり直すまでの長さにも使う
 const STALLED_MS = 10 * 60_000;
 // 求めてからこの長さのあいだは、フロントの読み出しのたびにマシンを起こす（受け取りそこねを防ぐ。containers.ts と同じ形）
 const WAKE_WINDOW_MS = 60_000;
 
-const older = (version: string, than: string): boolean => {
-  const against = compareVersions(version, than);
-  return against !== null && against < 0;
-};
 const underway = (update: RuntimeUpdate): boolean => update.phase !== "succeeded" && update.phase !== "failed";
 const quiet = (update: RuntimeUpdate, nowMs: number): boolean => nowMs - Date.parse(update.at) > STALLED_MS;
 
@@ -43,12 +68,11 @@ type UpdateView = {
 };
 
 // machines.list の runtime_update
-export function runtimeUpdateView(row: MachineRow, release: string | null, nowMs: number): UpdateView {
-  const current = row.runtime_version;
+export function runtimeUpdateView(row: MachineRow, releases: Releases, nowMs: number): UpdateView {
   const update = row.runtime_update;
   const stalled = update !== undefined && underway(update) && quiet(update, nowMs);
   return {
-    available_version: release !== null && current !== undefined && older(current, release) ? release : null,
+    available_version: newVersionFor(row, releases),
     supported: supportsFeature(row, "runtime_update"),
     auto: row.runtime_auto_update ?? true,
     state:
@@ -59,12 +83,14 @@ export function runtimeUpdateView(row: MachineRow, release: string | null, nowMs
 }
 
 // 今、入れるか。持ち主が求めたものはいつでも、自動は、オフでなく、同じ版で失敗していないとき（取得できなかったときだけ、時間を置いてやり直す）
-export function runtimeUpdateWanted(row: MachineRow, runtime: RuntimeFacts, release: ReleasedRuntime | null, nowMs: number): RuntimeUpdateResponse["wanted"] {
-  if (release === null || release.manifest === null || !older(runtime.runtime_version, release.version) || !supportsFeature(runtime, "runtime_update")) return null;
+export function runtimeUpdateWanted(row: MachineRow, runtime: RuntimeFacts, releases: Releases, nowMs: number): RuntimeUpdateResponse["wanted"] {
+  const version = newVersionFor(runtime, releases);
+  if (version === null || !supportsFeature(runtime, "runtime_update")) return null;
+  if (releaseManifestFor(runtime, releases) === null && releases.release?.manifest === null) return null;
   const last = row.runtime_update;
   if (last?.phase === "requested") return "requested";
   if (row.runtime_auto_update === false) return null;
-  if (last?.phase === "failed" && last.version === release.version) return last.problem === "fetch_failed" && quiet(last, nowMs) ? "auto" : null;
+  if (last?.phase === "failed" && last.version === version) return last.problem === "fetch_failed" && quiet(last, nowMs) ? "auto" : null;
   return "auto";
 }
 
@@ -75,7 +101,7 @@ export function reportedUpdate(last: RuntimeUpdate | undefined, report: NonNulla
 
 // 入れるはずだった版以上でハートビートが届いたら、更新は済んだ（手順で入れ直したときも）。変わらなければ null
 export function finishedUpdate(last: RuntimeUpdate | undefined, runtimeVersion: string, nowIso: string): RuntimeUpdate | null {
-  if (last === undefined || last.phase === "succeeded" || older(runtimeVersion, last.version)) return null;
+  if (last === undefined || last.phase === "succeeded" || isOlder(runtimeVersion, last.version)) return null;
   return { phase: "succeeded", version: last.version, started_at: last.started_at, at: nowIso };
 }
 
@@ -92,12 +118,12 @@ export async function wakeRequested(deps: MachineDeps, ctx: Parameters<Handler>[
 const NOT_FOUND: HandlerOutput = { result: { ok: false, status: 404, reason: "not_found" }, writes: [] };
 
 // 更新を求める。既に進めているときは、求め直さずに受ける
-export function machineRuntimeUpdateHandler(deps: Pick<MachineDeps, "release">): Handler {
+export function machineRuntimeUpdateHandler(deps: Releases): Handler {
   return async (raw, ctx) => {
     const machine = await ownerMachine(ctx, (raw as { readonly machine_id?: unknown }).machine_id);
     if (machine === null) return NOT_FOUND;
     const nowMs = ctx.clock.epochMs();
-    const { available_version: version, supported, state } = runtimeUpdateView(machine, deps.release?.version ?? null, nowMs);
+    const { available_version: version, supported, state } = runtimeUpdateView(machine, deps, nowMs);
     if (version === null || !supported) return { result: { ok: false, status: 409, reason: "runtime_update_unavailable" }, writes: [] };
     const result = { ok: true, item: { machine_id: machine.machine_id, version } } as const;
     if (state !== null && state.phase !== "failed" && state.phase !== "succeeded") return { result, writes: [] };

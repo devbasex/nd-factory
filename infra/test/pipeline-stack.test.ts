@@ -420,18 +420,19 @@ describe("deployBuildSpec", () => {
   });
 
   it("検査と要約値の照合の後に応答キーの証明と配布物の署名を作り、空でないときだけアプリのスタックのパラメーターへ渡す", () => {
-    expect(commands.at(-3)).toBe('RELEASE_CHANNEL_DEV="$(node /tmp/nd-deploy-guard.mjs cdk.out release-manifest)"');
-    expect(commands.at(-4)).toBe('RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"');
-    expect(commands.at(-5)).toBe('RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"');
+    expect(commands.at(-4)).toBe('RELEASE_CHANNEL_DEV="$(node /tmp/nd-deploy-guard.mjs cdk.out release-manifest)"');
+    expect(commands.at(-5)).toBe('RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"');
+    expect(commands.at(-6)).toBe('RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"');
     expect(indexOf("RESPONSE_KEY_CHAIN=")).toBeGreaterThan(indexOf("exit 1"));
     expect(indexOf("GUARD_PASSED_AT=")).toBe(2);
     const args = (chain: string, release = "", channel = "") =>
-      execFileSync("bash", ["-c", `cdk() { printf '%s\\n' "$@"; }; ${commands.at(-1)}`], { encoding: "utf8", env: { ...process.env, RESPONSE_KEY_CHAIN: chain, RUNTIME_RELEASE: release, RELEASE_CHANNEL_DEV: channel } })
+      execFileSync("bash", ["-c", `cdk() { printf '%s\\n' "$@"; }; ${commands.at(-3)}; ${commands.at(-1)}`], { encoding: "utf8", env: { ...process.env, RESPONSE_KEY_CHAIN: chain, RUNTIME_RELEASE: release, RELEASE_CHANNEL_DEV: channel } })
         .trim()
         .split("\n");
     expect(args("a.b-c,d_e").slice(-3)).toEqual(["acme-test-app", "--parameters", "acme-test-app:ResponseKeyChain=a.b-c,d_e"]);
-    expect(args("a.b-c", "0.5.0,h.p.s").slice(-2)).toEqual(["--parameters", "acme-test-app:RuntimeRelease=0.5.0,h.p.s"]);
-    expect(args("a.b-c", "0.5.0,h.p.s", "1042").slice(-2)).toEqual(["--parameters", "acme-test-app:ReleaseChannelDev=1042"]);
+    expect(args("a.b-c", "0.5.0,h.p.s", ",").slice(-2)).toEqual(["--parameters", "acme-test-app:RuntimeRelease=0.5.0,h.p.s"]);
+    expect(args("a.b-c", "0.5.0,h.p.s", "1042,12.21.1-dev.3").slice(-4)).toEqual(["--parameters", "acme-test-app:ReleaseChannelDev=1042", "--parameters", "acme-test-app:ReleaseChannelDevRuntime=12.21.1-dev.3"]);
+    expect(args("a.b-c", "0.5.0,h.p.s", "1042,").slice(-2)).toEqual(["--parameters", "acme-test-app:ReleaseChannelDev=1042"]);
     expect(args("").at(-1)).toBe("acme-test-app");
   });
 

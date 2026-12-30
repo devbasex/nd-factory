@@ -97,7 +97,7 @@ describe("Release Manifest", () => {
   });
 
   it("指し先を受けない版へ戻す反映には、何も渡さない", async () => {
-    expect(await releaseManifest(GUARD, {}, "1", core, { aws: async () => { throw new Error("呼ばない"); }, fetch, sleep: async () => {}, log: () => {} })).toBe("");
+    expect(await releaseManifest(GUARD, {}, "1", core, { aws: async () => { throw new Error("呼ばない"); }, fetch, sleep: async () => {}, log: () => {} })).toEqual({ sequence: "", runtime: "" });
   });
 
   it("反映のステージだけをやり直すと、前の回が置いたものを使い、中身が違えば使わない", async () => {
@@ -135,6 +135,28 @@ describe("中身の同じ部品", () => {
   it("要約値は、版の文字列が違っても同じで、中身が違えば変わる", () => {
     expect(contentDigest(bundle("1.0.0"), "1.0.0")).toBe(contentDigest(bundle("1.0.10"), "1.0.10"));
     expect(contentDigest(bundle("1.0.0", "1"), "1.0.0")).not.toBe(contentDigest(bundle("1.0.0"), "1.0.0"));
+  });
+});
+
+describe("指し先の nd ランタイムの版", () => {
+  const runtimeOf = async (sequence: number) => (await w.manifest(sequence)).components.runtime.version;
+
+  it("通し番号と一緒に、Release Manifest に書いた版を渡す。作れなければ、今の指し先の版のままにする", async () => {
+    const sequence = await w.deploy();
+    expect(w.state).toMatchObject({ channel: "1", channelRuntime: await runtimeOf(sequence) });
+    w.state.channelRuntime = "12.21.0-dev.1";
+    w.state.failing = "sign";
+    expect(await w.point(await w.claim())).toEqual({ sequence: "1", runtime: "12.21.0-dev.1" });
+  });
+
+  it("中身が同じで前の版を引き継いだら、組み立てた版でなく、引き継いだ版を渡す", async () => {
+    await w.deploy();
+    const renamed = { ...draft, components: { ...draft.components, runtime: { ...draft.components.runtime, version: "2099.101.1" } } };
+    expect(await w.point(await w.claim(), renamed)).toEqual({ sequence: "2", runtime: draft.components.runtime.version });
+  });
+
+  it("通し番号だけを受けるテンプレートには、版を渡さない", async () => {
+    expect(await w.point(await w.claim(), draft, { Parameters: { ReleaseChannelDev: {} }, Metadata: { ReleaseDraft: draft } })).toEqual({ sequence: "1", runtime: "" });
   });
 });
 
@@ -181,9 +203,13 @@ describe("アプリのスタック", () => {
     expect(Parameters).not.toHaveProperty("StableDataReadsTo");
   });
 
-  it("指し先のパラメーターを、まだどの資源にも渡さない（今の PC の更新の動きを変えない）", () => {
-    const stack = synth(PIPELINE_SETTINGS);
-    expect(stack.Parameters).toHaveProperty("ReleaseChannelDev");
-    expect(JSON.stringify(stack.Resources)).not.toContain("ReleaseChannelDev");
+  it("指し先を、更新の受け渡しを受ける関数と、フロントの操作を受ける関数へ渡す。既定は空で、版だけが無くても反映できる", () => {
+    const { Parameters, Resources } = synth(PIPELINE_SETTINGS);
+    for (const name of ["ReleaseChannelDev", "ReleaseChannelDevRuntime"]) expect(Parameters[name]).toMatchObject({ Default: "" });
+    const functions = Object.values(Resources as Record<string, { Properties?: { FunctionName?: string; Environment?: { Variables: Record<string, unknown> } } }>);
+    for (const name of ["acme-test-api-fn", "acme-test-machine-api"]) {
+      const fn = functions.find(({ Properties }) => Properties?.FunctionName === name);
+      expect(fn?.Properties?.Environment?.Variables["RELEASE_CHANNEL_DEV"], name).toEqual({ "Fn::Join": [",", [{ Ref: "ReleaseChannelDev" }, { Ref: "ReleaseChannelDevRuntime" }]] });
+    }
   });
 });

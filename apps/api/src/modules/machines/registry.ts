@@ -96,7 +96,7 @@ export function machinesListHandler(deps: MachineDeps): Handler {
     const detaching = await readDetachChanges(ctx.db, page);
     const hidden = page.some((row) => row.stop !== undefined || row.detach !== undefined) ? await hiddenContainers(ctx) : new Set<string>();
     const items = page.map((row) => {
-      const view = machineView(row, deps.limits, nowMs, deps.release?.version ?? null);
+      const view = machineView(row, deps.limits, nowMs, deps);
       return { ...view, stop: withoutHidden(view.stop, hidden), detach: detachView(row, detaching.get(row.machine_id)?.changes ?? null, hidden) };
     });
     return {

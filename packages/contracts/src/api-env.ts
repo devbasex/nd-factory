@@ -55,6 +55,8 @@ export const API_ENV_NAMES = Object.freeze({
   // 今の stable が読めるデータの形の番号の上限（Release Manifest の data.reads.to）。反映のパイプラインがある設置だけが持ち、stable が無い間は空。
   // packages/core/src/stable-reads.ts が読む
   stableDataReadsTo: "STABLE_DATA_READS_TO",
+  // dev のチャンネルの指し先（<通し番号>,<その nd ランタイムの版>）。反映のパイプラインがある設置だけが持ち、指し先が無い間は「,」だけ
+  releaseChannelDev: "RELEASE_CHANNEL_DEV",
 } as const);
 
 // 動いている API のバージョンだけを返す、認証の無い GET の経路。中身は持たず、応答のヘッダー nd-service-version で返す。

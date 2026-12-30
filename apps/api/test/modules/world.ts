@@ -156,7 +156,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; pl
     "sessions.delete": users["sessions.delete"],
     "logins.delete": users["logins.delete"],
     "users.get": users["users.get"],
-    ...createMachineHandlers({ limits: localLimitsOf({}), downloads: null, release: RELEASE, apiUrl: null, responseChain: null, flags, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }) }),
+    ...createMachineHandlers({ limits: localLimitsOf({}), downloads: null, release: RELEASE, pointedRelease: null, apiUrl: null, responseChain: null, flags, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }) }),
     ...createAllowedDomainHandlers(),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: options.editors, db, nowMs: now.ms }, userId, localBrowserId)),
     ...createPluginHandlers({ flags, github, log, ...(options.copies === undefined ? {} : { copies: options.copies }) }),

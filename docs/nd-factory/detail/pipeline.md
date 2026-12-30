@@ -106,7 +106,7 @@ covers:
 
 ### Release Manifest を作る
 
-部品の版をまとめた [Release Manifest](../release-channels.md#release-manifest) を、反映のたびに 1 つ作る。**まだどの PC にも渡さない**（[登録済みの PC を切り替える手順](../release-channels.md#登録済みの-pc-を切り替える手順) の段 2）。
+部品の版をまとめた [Release Manifest](../release-channels.md#release-manifest) を、反映のたびに 1 つ作る。指し先は、通し番号（パラメーター `ReleaseChannelDev`）とその nd ランタイムの版（`ReleaseChannelDevRuntime`）を、環境変数 `RELEASE_CHANNEL_DEV` で API の関数へ渡す。**版が年月日の番号の間は、まだどの PC にも渡さない**（[登録済みの PC を切り替える手順](../release-channels.md#登録済みの-pc-を切り替える手順) の段 2）。
 
 | 起きたこと | 扱い |
 | --- | --- |
