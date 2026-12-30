@@ -130,81 +130,96 @@ def _relayed(listed: Path) -> set[Key]:
         return set()
 
 
+class _HistoryTargets:
+    """履歴の対象の blob の全体と、アーカイブの中のファイルを写しに足す。同じ中身を読み直さないための控えを持つ。"""
+
+    def __init__(self, ctx: Context, repo: CopyRepo, outcome: Outcome) -> None:
+        self._root = ctx.root
+        self._repo = repo
+        self._outcome = outcome
+        self._blobs = history.Blobs(ctx.root)
+        self._budget = archive.new_budget()
+        self._expanded: set[tuple[str, str, str]] = set()
+        # 同じ中身の変更は、取り込みのマージの数だけ現れる。足した行は blob の組とパスで決まるので、1 回だけ求める
+        self._added_of: dict[tuple[str, str, str], tuple[range, ...]] = {}
+        # 読んで、NUL も中のファイルも無いと確かめた（パス、blob）。次に現れたときは読み直さない
+        self._plain: set[tuple[str, str]] = set()
+        # 対象ごとの（変更後の blob、変更前の blob）。変更前を読めなければ変更前は None
+        self.contents: dict[Key, tuple[bytes, bytes | None]] = {}
+
+    def close(self) -> None:
+        self._blobs.close()
+
+    def fail(self) -> None:
+        self._outcome.marks.add(Mark.HISTORY)
+
+    def add(self, entry: Entry, whole: bool) -> None:
+        """whole は、中身を読む前から、全体を足すと決まっているか。"""
+        if not whole and (entry.path, entry.blob) in self._plain:
+            return
+        blob = self._read(entry.blob)
+        if blob is None:
+            return
+        has_nul = b"\0" in blob
+        if entry.needs_marker and blob and (whole or has_nul):
+            self._add_whole(entry, blob)
+        once = (entry.commit, entry.path, entry.blob)
+        if once in self._expanded:
+            return
+        self._expanded.add(once)
+        leaves = archive.expand(entry.path, blob, self._budget)
+        count = add_leaves(self._repo, leaves, entry.commit, entry.parent, entry.path, self.fail)
+        if not has_nul and count == 0:
+            self._plain.add((entry.path, entry.blob))
+
+    def _read(self, sha: str) -> bytes | None:
+        """読めなければ失敗の印を付け、Blobs を作り直して None を返す。"""
+        try:
+            return self._blobs.read(sha)
+        except GitError:
+            self.fail()
+            self._blobs.close()
+            self._blobs = history.Blobs(self._root)
+            return None
+
+    def _added_lines(self, entry: Entry) -> tuple[range, ...] | None:
+        """足した行。求められなければ失敗の印を付けて None を返す。"""
+        change = (entry.old_blob, entry.blob, entry.path)
+        try:
+            if change not in self._added_of:
+                self._added_of[change] = tuple(history.added_lines(self._root, entry))
+        except GitError:
+            self.fail()
+        return self._added_of.get(change)
+
+    def _add_whole(self, entry: Entry, blob: bytes) -> None:
+        """変更後と変更前の blob の全体を足す。"""
+        place = (entry.commit, entry.parent, entry.path, entry.path, entry.path)
+        if not add_or_fail(self._repo, Target(*place, added=self._added_lines(entry)), blob, self.fail):
+            return
+        old = self._read(entry.old_blob) if entry.old_blob else b""
+        if old and not add_or_fail(self._repo, Target(*place, before=True), old, self.fail):
+            old = None
+        self.contents[entry.key] = (blob, old)
+
+
 def _add_history_targets(ctx: Context, entries: list[Entry], allowlisted: list[Entry], repo: CopyRepo, outcome: Outcome):
     """バイナリと全体の許可が外した対象の blob の全体と、アーカイブの中のファイルを写しに足す。
 
     戻り値は、対象ごとの（変更後の blob、変更前の blob）。変更前を読めなければ変更前は None。
     """
-    blobs = history.Blobs(ctx.root)
-    contents: dict[Key, tuple[bytes, bytes | None]] = {}
-    budget = archive.new_budget()
-    expanded: set[tuple[str, str, str]] = set()
-    # 同じ中身の変更は、取り込みのマージの数だけ現れる。足した行は blob の組とパスで決まるので、1 回だけ求める
-    added_of: dict[tuple[str, str, str], tuple[range, ...]] = {}
-    # 読んで、NUL も中のファイルも無いと確かめた（パス、blob）。次に現れたときは読み直さない
-    plain: set[tuple[str, str]] = set()
-
-    def fail() -> None:
-        outcome.marks.add(Mark.HISTORY)
-
-    def add(target: Target, data: bytes) -> bool:
-        return add_or_fail(repo, target, data, fail)
-
-    def read(sha: str) -> bytes | None:
-        """読めなければ失敗の印を付け、Blobs を作り直して None を返す。"""
-        nonlocal blobs
-        try:
-            return blobs.read(sha)
-        except GitError:
-            fail()
-            blobs.close()
-            blobs = history.Blobs(ctx.root)
-            return None
-
-    try:
+    with closing(_HistoryTargets(ctx, repo, outcome)) as targets:
         numstat: set[Key] = set()
         unset: set[tuple[str, str]] = set()
         try:
             numstat = history.numstat_binary(ctx.root, entries)
             unset = history.unset_diff(ctx.root, entries)
         except (GitError, ValueError):
-            fail()
+            targets.fail()
         wanted = {entry.key for entry in allowlisted}
         for entry in entries:
-            whole = entry.key in wanted or history.is_marked_binary(entry, numstat, unset)
-            if not whole and (entry.path, entry.blob) in plain:
-                continue
-            blob = read(entry.blob)
-            if blob is None:
-                continue
-            has_nul = b"\0" in blob
-            if entry.needs_marker and blob and (whole or has_nul):
-                change = (entry.old_blob, entry.blob, entry.path)
-                try:
-                    if change not in added_of:
-                        added_of[change] = tuple(history.added_lines(ctx.root, entry))
-                except GitError:
-                    fail()
-                added = added_of.get(change)
-                if add(Target(entry.commit, entry.parent, entry.path, entry.path, entry.path, added=added), blob):
-                    old: bytes | None = b""
-                    if entry.old_blob:
-                        old = read(entry.old_blob)
-                    if old and not add(
-                        Target(entry.commit, entry.parent, entry.path, entry.path, entry.path, before=True), old
-                    ):
-                        old = None
-                    contents[entry.key] = (blob, old)
-            once = (entry.commit, entry.path, entry.blob)
-            if once in expanded:
-                continue
-            expanded.add(once)
-            leaves = add_leaves(repo, archive.expand(entry.path, blob, budget), entry.commit, entry.parent, entry.path, fail)
-            if not has_nul and leaves == 0:
-                plain.add((entry.path, entry.blob))
-    finally:
-        blobs.close()
-    return contents
+            targets.add(entry, entry.key in wanted or history.is_marked_binary(entry, numstat, unset))
+        return targets.contents
 
 
 def _attribute_all(found, contents, scanned_ok: bool) -> tuple[list[Finding], list[Finding]]:
