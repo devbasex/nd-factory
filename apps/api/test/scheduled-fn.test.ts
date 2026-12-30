@@ -10,6 +10,8 @@ import { describe, expect, it } from "vitest";
 import { fakeTable, type FakeTable } from "../../../packages/core/test/fakes/table.ts";
 import { purgeExpiredCarries, removeMachineCarries } from "../src/modules/local/session-carries.ts";
 import { createScheduledHandler, purgeDeletedUsers, purgeMachine, purgeRetiredMachines, purgeUser, type ScheduledDeps } from "../src/entries/scheduled-fn.ts";
+import { buildRetire } from "../src/modules/machines/index.ts";
+import { splitStored } from "./modules/machine-split.ts";
 
 // 定期ジョブ（登録を解除したマシンと、消した利用者の分の削除）。設計は docs/nd-factory/detail/machines.md
 
@@ -288,6 +290,19 @@ describe("purgeRetiredMachines", () => {
 });
 
 describe("purgeUser", () => {
+  it("行を分けた新しい形のマシンも登録解除し、次の回に分けた行ごと消す", async () => {
+    const h = harness({ buildRetire });
+    seedOwner(h.table, USER, [{ id: M1 }]);
+    splitStored(h.table, { pk: `USER#${USER}`, sk: `MACHINE#${M1}` });
+    seedUserMark(h.table, USER, NOW - 1000);
+
+    expect(await purgeUser(h.deps, USER as Usr, () => 60_000)).toBe("partial");
+    expect(h.table.row("local", { pk: `USER#${USER}`, sk: `MACHINE#${M1}` })).toMatchObject({ schema_version: 2, state: "deleted", removal_kind: "owner_deleted" });
+    expect(await purgeMachine(h.deps, M1 as Mch, () => 60_000)).toBe("done");
+    expect(await purgeUser(h.deps, USER as Usr, () => 60_000)).toBe("done");
+    expect(rowsOf(h.table, `USER#${USER}`)).toEqual([]);
+  });
+
   it("2 台のマシンを持つ利用者は、1 回目にマシンを owner_deleted で登録解除して接続を切り、会話が消えた次の回にパーティションの行と削除待ちの行を消す", async () => {
     const h = harness();
     seedOwner(h.table, USER, [{ id: M1 }, { id: M2 }]);

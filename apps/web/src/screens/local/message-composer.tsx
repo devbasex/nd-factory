@@ -16,7 +16,7 @@ import { useWriting, type Writing } from "./composer-writing.ts";
 import { DockLine } from "./dock-line.tsx";
 import type { Attachments } from "./image-attachments.tsx";
 import type { KeptDrafts } from "./kept-draft.ts";
-import { isMessage } from "./message-history.ts";
+import { isActionable } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 import { type SentContext, sentLine, unlandedOf } from "./sent-line.tsx";
 import type { RecognizerMaker } from "./voice-input.ts";
@@ -128,7 +128,9 @@ function lineOf(sources: LineSources): ReactNode {
   const { id, t, progress, activity, context } = sources;
   const { error, voice } = sources.writing;
   const { sent, stopped } = context;
-  const failed = sent.find((input) => input.state === "failed");
+  // 人が送った文を、仕組みが送った知らせより先にする。先に失敗した知らせが残っていても、送り直しと取り消しを 1 回で押せる（#3592）
+  const failures = sent.filter((input) => input.state === "failed");
+  const failed = failures.find((input) => input.origin === undefined) ?? failures[0];
   if (stopped) {
     // 停止中は、待っている文の取り下げと再開の案内をここに出す。動いている間の文は、会話の末尾の行で分かる
     const shown = failed ?? sent.at(-1);
@@ -177,8 +179,7 @@ export function MessageComposer(props: MessageComposerProps) {
   const { attachments, voice, focusField } = writing;
   const touch = useMedia(TOUCH);
   const tab = useContext(SessionTabContext);
-  // シークレットを渡した知らせは人の文でないので、欄へ戻す・取り下げる文に数えない。渡せなかったことは、会話の流れの行に出る
-  const messages = props.inputs.filter((input) => isMessage(input) && input.origin !== "secrets_given");
+  const messages = props.inputs.filter(isActionable);
   const waiting = messages.findLast((input) => input.state === "pending");
   const { halt, progress, pullBack } = useHalt({ ...props, waiting, putBack: writing.putBack });
   // チャットのタブを並べているときは、最後にフォーカスのあった会話だけが Esc を受け、設定のパネルにフォーカスがある間は受けない。見えない会話の応答を止めない

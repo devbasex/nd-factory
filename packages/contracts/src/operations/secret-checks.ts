@@ -63,7 +63,7 @@ export const SECRET_CHECK_OPERATIONS = [
     item: itemWith(FIELDS, { idempotency_key: uuidValue }),
     sameTarget: ["project_id", "secret_id"],
     // runtime_outdated: 確認を打てる nd ランタイムの PC が無い。値が無い・同じ名前のほかの置き場が勝つ・ツールの分からないシークレットは state_mismatch
-    reasons: [FEATURE_DISABLED, { code: "runtime_outdated", status: 409, when: "always" }],
+    reasons: [FEATURE_DISABLED, { code: "runtime_outdated", status: 409, when: "always", ground: "wait" }],
     result: okItem(check),
     examples: { normal: [one(checkOf(4, {}))], edge: [] },
   }),

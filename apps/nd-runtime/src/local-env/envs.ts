@@ -209,6 +209,7 @@ function createJudge({ docker, now }: LocalEnvDeps, { records, markUsed }: Book,
   return judge;
 }
 
+export type LocalEnvs = Awaited<ReturnType<typeof createLocalEnvs>>;
 /** `dir` は状態ディレクトリ。名前がプロジェクトごとに違うことは、呼ぶ側が守る */
 export async function createLocalEnvs(deps: LocalEnvDeps & { readonly dir: string }) {
   const { dir, docker, now } = deps;

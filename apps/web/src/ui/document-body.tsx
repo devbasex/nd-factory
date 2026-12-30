@@ -1,3 +1,4 @@
+import { REDACTED } from "@nd-factory/contracts/secret-shapes";
 import type { Code, Image, ImageReference, ListItem, Nodes, Root, Table } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
@@ -14,7 +15,8 @@ import { useExternalLink } from "./external-link.ts";
 // リンクの行き先の決まり。どちらも、アプリと同じオリジンでルートマップに合うパスをフロントの中の行き先にする。
 // app-or-github は外の行き先を https://github.com の下だけにし（オーガナイザーの答えなど）、app-or-https は https: の全体を許す。
 // app-or-https-confirm は手元の会話（R17）の決まりで、手元のマシンのホストを外した https: を、押すと許可されたドメインのほかは確認のダイアログを挟んで開く
-type LinkPolicy = "app-or-github" | "app-or-https" | "app-or-https-confirm";
+// app-or-web-confirm は承認と問い合わせの資料の決まりで、http: と手元のマシンのホストも、押すと確認を挟んで開く。GitHub はそのまま開く（#3491）
+type LinkPolicy = "app-or-github" | "app-or-https" | "app-or-https-confirm" | "app-or-web-confirm";
 
 /**
  * 文の中の語をリンクにする関数が返す、ただの文字かリンクの並び。行き先も resolveLink の決まりを通す。
@@ -26,7 +28,13 @@ type AutoLink = (text: string) => readonly AutoLinkPart[];
 // autolink を渡すと、文の節（コードとリンクの中を除く）の語をリンクにする。trackerUrl はチケットの管理先の URL で、その下のチケットだけは http: も開ける（#2359）
 export type DocumentBodyProps = { markdown: string; links?: LinkPolicy; origin?: string; copyCode?: boolean; autolink?: AutoLink; trackerUrl?: string | null };
 
-export type ResolvedLink = { kind: "app"; to: string } | { kind: "external"; href: string } | { kind: "confirm"; href: string };
+export type ResolvedLink = { kind: "app"; to: string } | { kind: "external"; href: string } | { kind: "confirm"; href: string } | { kind: "hidden" };
+
+// Markdown の書き戻しで、伏せた印が % の形になることがある
+const HIDDEN_MARKS = [REDACTED, encodeURI(REDACTED)];
+
+/** 伏せた印の入った URL か。開いても別の所を指すので、リンクにしない（#3491） */
+export const isHiddenUrl = (url: string): boolean => HIDDEN_MARKS.some((mark) => url.includes(mark));
 
 const GITHUB_ORIGIN = "https://github.com";
 
@@ -36,8 +44,9 @@ function isLocalHost(hostname: string): boolean {
   return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
 }
 
-/** 行き先をアプリのオリジンを基に解析し、決まりに合えば返す。合わなければ null（文字だけを描く）。http: は、trackerUrl の下のチケットだけを許す */
+/** 行き先をアプリのオリジンを基に解析し、決まりに合えば返す。合わなければ null（文字だけを描く）。http: は、trackerUrl の下のチケットと、app-or-web-confirm だけに許す */
 export function resolveLink(href: string, policy: LinkPolicy, origin: string, trackerUrl: string | null = null): ResolvedLink | null {
+  if (policy === "app-or-web-confirm" && isHiddenUrl(href)) return { kind: "hidden" };
   let url: URL;
   try {
     url = new URL(href, origin);
@@ -48,6 +57,7 @@ export function resolveLink(href: string, policy: LinkPolicy, origin: string, tr
   // アプリのオリジンのルートマップに無いパスは、外のリンクにもしない
   if (url.origin === new URL(origin).origin) return isMapPath(url.pathname) ? { kind: "app", to: `${url.pathname}${url.search}${url.hash}` } : null;
   const isTicket = trackerUrl !== null && href.startsWith(`${trackerUrl}/issues/`);
+  if (policy === "app-or-web-confirm" && (url.protocol === "https:" || url.protocol === "http:")) return { kind: url.origin === GITHUB_ORIGIN ? "external" : "confirm", href: url.href };
   if (url.protocol !== "https:" && !(url.protocol === "http:" && isTicket)) return null;
   if (policy === "app-or-https-confirm") return isLocalHost(url.hostname) ? null : { kind: "confirm", href: url.href };
   return policy === "app-or-https" || url.origin === GITHUB_ORIGIN ? { kind: "external", href: url.href } : null;
@@ -55,8 +65,21 @@ export function resolveLink(href: string, policy: LinkPolicy, origin: string, tr
 
 type Render = (node: Nodes, key: number) => ReactNode;
 
+/** 伏せた値が入っていて、開けない理由 */
+function HiddenLinkNote() {
+  return useI18n().t("local.ask.hiddenUrl");
+}
+
 /** 決めた行き先のリンク。行き先が null なら文字だけを描く。確認を挟む行き先は onFollow（external-link.ts の follow）に任せる */
 export function link(target: ResolvedLink | null, children: ReactNode, key: number, onFollow: (href: string) => void): ReactNode {
+  if (target?.kind === "hidden") {
+    return (
+      <span key={key}>
+        {children}
+        <HiddenLinkNote />
+      </span>
+    );
+  }
   if (target?.kind === "confirm") {
     // href を持たせない。新しいタブで開くのは、確認の後か、許可されたドメインのときだけ
     return (

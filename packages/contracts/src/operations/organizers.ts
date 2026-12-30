@@ -103,12 +103,12 @@ const STATE_RESULT = okItem(z.strictObject({ organizer_id: idOf("org"), state: o
 
 // 送る・取り下げる・終える・再開するを、立てた人でない主体が呼んだときの理由（docs/nd-factory/detail/organizer.md の「呼べる主体」）。
 // プロジェクトは読めたままなので、権限の喪失を示さない印を付ける
-const OWNER_ONLY = { code: "organizer_owner_only", status: 403, when: "always", keepsAccess: true } as const;
+const OWNER_ONLY = { code: "organizer_owner_only", status: 403, when: "always", ground: "identity", keepsAccess: true } as const;
 // 作って動かし始めるときと、止まったものを動かし直すときに断る理由
 const START_REASONS = [
-  { code: "organizer_limit", status: 409, when: "always" },
-  { code: "project_transfer_in_progress", status: 409, when: "always" },
-  { code: "monthly_cap_reached", status: 403, when: "always", keepsAccess: true },
+  { code: "organizer_limit", status: 409, when: "always", ground: "wait" },
+  { code: "project_transfer_in_progress", status: 409, when: "always", ground: "wait" },
+  { code: "monthly_cap_reached", status: 403, when: "always", ground: "capacity", keepsAccess: true },
 ] as const;
 // 状態を変えた後に読み直すもの
 const STATE_AFTER = [
@@ -326,7 +326,7 @@ export const ORGANIZER_OPERATIONS = [
     result: okItem(z.strictObject({ message_id: idOf("msg"), organizer_id: idOf("org"), withdrawn_at: at })),
     after: [{ read: "organizer_messages.list", target: "item.organizer_id", appendedRef: "withdraws" }],
     // 渡した後の項目は取り下げられない（docs/nd-factory/detail/organizer.md の「会話」）
-    reasons: [{ code: "already_delivered", status: 409, when: "always" }, OWNER_ONLY],
+    reasons: [{ code: "already_delivered", status: 409, when: "always", ground: "irreversible" }, OWNER_ONLY],
     examples: {
       normal: [one({ message_id: MESSAGES[7]!.message_id, organizer_id: ORG_ACTIVE, withdrawn_at: "2026-01-02T03:10:00.000Z" })],
       edge: [],

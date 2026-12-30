@@ -69,7 +69,7 @@ const UPDATE_FIELDS = z.strictObject({
 });
 
 // 外すログインを持たない流れの理由。流れの行が無い・期限切れ・別のセッションの流れ・IdP の主体を引けないなど、始め直すしかない外れ
-const LINK_INVALID = { code: "link_invalid", status: 409, when: "always" } as const;
+const LINK_INVALID = { code: "link_invalid", status: 409, when: "always", ground: "corruption" } as const;
 
 // logins.create のアイテム。1 回の呼び出しに 2 種類を入れられる。
 // 交換: 認可コード（code）を token に交換し、流れの行を verified へ進める（まだ結ばない）。確定: confirm: true で、利用者が確かめたアカウントを結ぶ。
@@ -127,7 +127,7 @@ export const USER_OPERATIONS = [
   human("sessions.create", ["F1"], "users.get", { ...IDEMPOTENT, ...missionClosed("/signin") }, {
     item: z.strictObject({ idempotency_key: uuidValue, start_new: z.literal(true).optional() }),
     sameTarget: "item",
-    reasons: [{ code: "first_signin", status: 409, when: "always" }],
+    reasons: [{ code: "first_signin", status: 409, when: "always", ground: "identity" }],
     result: okItem(z.strictObject({ user_id: idOf("usr") })),
     examples: { normal: [{ ok: true, item: { user_id: SAMPLE_SELF_ID } }], edge: [] },
   }),
@@ -179,9 +179,9 @@ export const USER_OPERATIONS = [
     // login_not_movable: 別の利用者に結ばれたアカウントで、その利用者にチームや PC などが残っているため、ログインを移さない（#720）
     reasons: [
       LINK_INVALID,
-      { code: "already_linked", status: 409, when: "always" },
-      { code: "account_unidentifiable", status: 409, when: "always" },
-      { code: "login_not_movable", status: 409, when: "always" },
+      { code: "already_linked", status: 409, when: "always", ground: "corruption" },
+      { code: "account_unidentifiable", status: 409, when: "always", ground: "identity" },
+      { code: "login_not_movable", status: 409, when: "always", ground: "irreversible" },
     ],
     result: okItem(loginsCreateResult),
     examples: {
@@ -205,10 +205,10 @@ export const USER_OPERATIONS = [
     // Cognito を呼ばずに終わった。解除は確定していない（#106 の受け入れ条件 2）
     // result_unknown は結果の照会だけが返す。保存済みの結果が無いため、解除したかを答えられない（#158 の受け入れ条件 3）
     reasons: [
-      { code: "login_delete_in_progress", status: 409, when: "always" },
-      { code: "result_unknown", status: 409, when: "always" },
+      { code: "login_delete_in_progress", status: 409, when: "always", ground: "wait" },
+      { code: "result_unknown", status: 409, when: "always", ground: "irreversible" },
       // 最後の 1 つのログインの連携は解除できない（サインインの手段が 0 になる）
-      { code: "last_login", status: 409, when: "always" },
+      { code: "last_login", status: 409, when: "always", ground: "irreversible" },
     ],
     result: okItem(z.strictObject({ idp, subject: z.string().min(1).max(255) })),
     examples: { normal: [{ ok: true, item: { idp: GITHUB.idp, subject: GITHUB.subject } }], edge: [] },
@@ -221,10 +221,10 @@ export const USER_OPERATIONS = [
     // last_owner: ほかに持ち主のいないチームがある（先に持ち主を譲るか、チームを消す）。too_many_teams: 1 回の書き込みで外せない数の席がある（先に抜ける）。
     // login_delete_in_progress: ログインの連携の解除が途中で止まっている。last_saas_owner: 最後の SaaS オーナー（先にほかの人を SaaS オーナーにする）
     reasons: [
-      { code: "last_owner", status: 409, when: "always" },
+      { code: "last_owner", status: 409, when: "always", ground: "irreversible" },
       LAST_SAAS_OWNER,
-      { code: "too_many_teams", status: 409, when: "always" },
-      { code: "login_delete_in_progress", status: 409, when: "always" },
+      { code: "too_many_teams", status: 409, when: "always", ground: "capacity" },
+      { code: "login_delete_in_progress", status: 409, when: "always", ground: "wait" },
     ],
     result: okItem(z.strictObject({ user_id: idOf("usr") })),
     examples: { normal: [{ ok: true, item: { user_id: SAMPLE_SELF_ID } }], edge: [] },

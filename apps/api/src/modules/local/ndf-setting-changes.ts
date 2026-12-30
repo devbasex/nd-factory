@@ -22,6 +22,7 @@ import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
 import { type NdfSettingRefusal, ndfSettingRefusal, sameNdfValue } from "@nd-factory/core/ndf-setting";
+import { mayExist, readingOf } from "@nd-factory/core/reading";
 import { supportsFeature } from "../machines/features.ts";
 import { readOwnerMachines } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
@@ -270,14 +271,14 @@ export const ndfSettingChangeHandlers = (deps: LocalDeps): Readonly<Record<strin
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
 
-// 渡すか取り消す変更か、まだ受け取っていないユーザーの設定があるか。読めなければ無いものとする（次のハートビートで知らせる）
+// 渡すか取り消す変更か、まだ受け取っていないユーザーの設定があるか。読めなければ、あるものとして読みに行かせる
 export async function hasNdfSettingChanges(db: Db, machine: Owned, nowMs: number): Promise<boolean> {
-  try {
-    const [changes, pulls, settings, receipt] = await Promise.all([dueChanges(db, nowMs, machine.machine_id), duePulls(db, machine, nowMs), readUserSettings(db, machine.user_id), readReceipt(db, machine.machine_id)]);
-    return changes.length > 0 || pulls.length > 0 || (settings !== null && (receipt?.settings_version ?? 0) < settings.version);
-  } catch {
-    return false;
-  }
+  return mayExist(
+    await readingOf(async () => {
+      const [changes, pulls, settings, receipt] = await Promise.all([dueChanges(db, nowMs, machine.machine_id), duePulls(db, machine, nowMs), readUserSettings(db, machine.user_id), readReceipt(db, machine.machine_id)]);
+      return changes[0] ?? pulls[0] ?? (settings !== null && (receipt?.settings_version ?? 0) < settings.version ? settings : null);
+    }),
+  );
 }
 
 // マシンの持ち主のユーザーのスコープに書く NDF のフラグ（ハートビートの応答の ndf_features）。読めなければ投げ、呼び手が項目ごと載せない

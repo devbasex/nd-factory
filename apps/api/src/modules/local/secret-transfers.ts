@@ -20,6 +20,7 @@ import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } fr
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
+import { mayExist, readingOf } from "@nd-factory/core/reading";
 import { groupToEnter, refOf, whenGroupsOn } from "../secrets/account-group-choices.ts";
 import type { TransferRegister } from "../secrets/index.ts";
 import { supportsFeature } from "../machines/features.ts";
@@ -151,13 +152,9 @@ export const secretTransferHandlers = (deps: LocalDeps): Readonly<Record<string,
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
 
-// まだ値を送っていない、期限の内の確定があるか。読めなければ無いものとする（次のハートビートで知らせる）
+// まだ値を送っていない、期限の内の確定があるか。読めなければ、あるものとして読みに行かせる
 export async function hasSecretTransfers(db: Db, machineId: Id<"mch">, nowMs: number): Promise<boolean> {
-  try {
-    return (await readTransfers(db, machineId)).some((row) => isDue(row, nowMs));
-  } catch {
-    return false;
-  }
+  return mayExist(await readingOf(async () => (await readTransfers(db, machineId)).find((row) => isDue(row, nowMs))));
 }
 
 // マシンへ渡す確定。古い順に、1 回に渡す上限まで。値の読み方（種類・場所・PC での名前）だけを渡す

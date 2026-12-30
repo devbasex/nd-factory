@@ -10,12 +10,13 @@ import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
 import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
-import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionCommandsCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, projectPurgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
+import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionCommandsCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, projectPurgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
 import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
 import { localEnvCodec } from "./rows/local/local-envs.ts";
 import { detachChangesCodec } from "./rows/local/machine-detaches.ts";
+import { machineAuthCodec, machineBytesCodec, machineFormsCodec, machineProofCodec, machineProofsBeforeCodec, machinePulseCodec } from "./rows/local/machine-parts.ts";
 import { missionTokenCodec } from "./rows/local/mission-tokens.ts";
 import { receivingKeyCodec } from "./rows/local/receiving-keys.ts";
 import { sessionCarryCodec } from "./rows/local/session-carries.ts";
@@ -243,7 +244,13 @@ export const TABLES = defineTables([
       { name: "listed-sessions", partitionKey: "listed_container_id", sortKey: "started_at", projection: ["container_name", "name", "role", "last_chunk_at", "ndf_version", "open_questions", "state", "continues", "expire_at"] },
     ],
     rows: [
-      { name: "machine", skPattern: new RegExp(`^MACHINE#${ID}$`), codec: machineCodec, writes: "overwrite" },
+      { name: "machine", skPattern: new RegExp(`^MACHINE#${ID}$`), codec: machineFormsCodec, writes: "overwrite" },
+      // マシンの行の版 2 から分けた行（#3522）。版 1 のマシンには無い
+      { name: "machine_auth", skPattern: new RegExp(`^MACHINE_AUTH#${ID}$`), codec: machineAuthCodec, writes: "overwrite" },
+      { name: "machine_pulse", skPattern: new RegExp(`^MACHINE_PULSE#${ID}$`), codec: machinePulseCodec, writes: "overwrite" },
+      { name: "machine_bytes", skPattern: new RegExp(`^MACHINE_BYTES#${ID}$`), codec: machineBytesCodec, writes: "overwrite" },
+      { name: "machine_proof", skPattern: /^[0-9a-f]{64}$/, codec: machineProofCodec, writes: "overwrite" },
+      { name: "machine_proofs_before", skPattern: /^BEFORE$/, codec: machineProofsBeforeCodec, writes: "overwrite" },
       { name: "machine_count", skPattern: /^MACHINE_COUNT$/, codec: machineCountCodec, writes: "overwrite" },
       { name: "session_number", skPattern: /^SESSION_NUMBER$/, codec: sessionNumberCodec, writes: "overwrite" },
       { name: "registration", skPattern: new RegExp(`^REGISTRATION#${ID}$`), codec: registrationCodec, writes: "overwrite" },

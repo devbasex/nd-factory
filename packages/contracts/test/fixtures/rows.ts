@@ -72,7 +72,6 @@ import {
   sessionNumberRow,
   machineCountRow,
   machineKey,
-  machineRow,
   purgeMarkKey,
   purgeMarkRow,
   readMarkKey,
@@ -98,6 +97,7 @@ import {
 } from "../../src/rows/local.ts";
 import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorProofKey, connectorProofRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
 import { detachChangesKey, detachChangesRow } from "../../src/rows/local/machine-detaches.ts";
+import { machineAuthKey, machineAuthRow, machineBytesKey, machineBytesRow, machineProofKey, machineProofRow, machineProofsBeforeKey, machineProofsBeforeRow, machinePulseKey, machinePulseRow, machineRowV2 } from "../../src/rows/local/machine-parts.ts";
 import { missionTokenKey, missionTokenRow } from "../../src/rows/local/mission-tokens.ts";
 import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving-keys.ts";
 import { sessionCarryKey, sessionCarryRow } from "../../src/rows/local/session-carries.ts";
@@ -353,11 +353,11 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     sample: { schema_version: 1, version: 1, incarnation: INC, invitation_id: id("inv", 8), team_id: TEAM, email: "ops@example.com", role: "member", created_by: USR, created_at: AT, expires_at: AT },
   },
   machine: {
-    schema: machineRow,
+    schema: machineRowV2,
     keyOf: machineKey,
     overwrite: true,
     sample: {
-      schema_version: 1,
+      schema_version: 2,
       version: 1,
       incarnation: INC,
       user_id: USR,
@@ -369,6 +369,36 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       state: "pending",
       created_at: AT,
     },
+  },
+  machine_auth: {
+    schema: machineAuthRow,
+    keyOf: machineAuthKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, machine_id: id("mch", 9), token_sha256: { current: SHA, retired: [] }, server_nonce: "acme-nonce", request_counts: [{ minute_start: 1_796_958_240_000, count: 3 }] },
+  },
+  machine_pulse: {
+    schema: machinePulseRow,
+    keyOf: machinePulseKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, machine_id: id("mch", 9), last_heartbeat_at: AT, clock_skew_seconds: 0, free_memory_bytes: 1024, places_seen_at: AT },
+  },
+  machine_bytes: {
+    schema: machineBytesRow,
+    keyOf: machineBytesKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, machine_id: id("mch", 9), stored_bytes_by_day: { "2026-12-11": 1024 } },
+  },
+  machine_proof: {
+    schema: machineProofRow,
+    keyOf: machineProofKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), proof_sha256: SHA, received_ms: 1_796_958_245_000, expire_at: 1_796_958_845 },
+  },
+  machine_proofs_before: {
+    schema: machineProofsBeforeRow,
+    keyOf: machineProofsBeforeKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), recent_jtis: ["1796958245000:acme-jti"], expire_at: 1_796_958_845 },
   },
   machine_count: {
     schema: machineCountRow,

@@ -417,7 +417,7 @@ describe("db-local のキーの関数", () => {
   const chunkOf = (over: Record<string, unknown> = {}) => chunkRow.parse(sample("chunk", over));
 
   it("見本の行からキーを作る", () => {
-    const m = machineRow.parse(sample("machine"));
+    const m = machineRow.parse({ ...sample("machine"), schema_version: 1 });
     const conn = connectionRow.parse(sample("connection"));
     const s = session();
     expect(machineKey(m)).toEqual({ pk: `USER#${m.user_id}`, sk: `MACHINE#${m.machine_id}` });

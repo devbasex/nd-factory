@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { secretsNoticeText } from "@nd-factory/contracts/secrets-notice";
+import { triageReportText } from "@nd-factory/contracts/triage";
 import type { MessageKey } from "../src/i18n/translate.ts";
 import type { LocalInput } from "../src/screens/local/question-answer.tsx";
 import { arrangeFlow, placeSent, type SentContext } from "../src/screens/local/sent-rows.ts";
@@ -78,15 +79,15 @@ describe("placeSent", () => {
       const { tail } = placeSent([], [failed(1, { failure: "not_delivered", missing: ["aws"] })], false, null, context());
       expect(tail.map((row) => row.notice)).toEqual([{ names: [], missing: ["aws"] }]);
       const flow = arrangeFlow([screenUnit("後の文")], tail);
-      expect(flow.items.map((item) => ("row" in item ? "notice" : item.unit.kind))).toEqual(["notice", "human"]);
+      expect(flow.items.map((item) => ("unit" in item ? item.unit.kind : "notice"))).toEqual(["notice", "human"]);
       expect(flow.misplaced).toEqual([]);
     });
 
-    it("人の文と、ほかの仕組みの文の失敗は、今までどおり印を付けて末尾に残す", () => {
+    it("人の文と、ほかの仕組みの文の失敗は、印を付けて並べ、後の発言が来たら末尾から外す（#3592）", () => {
       const human = { ...input(1, "failed"), failure: "not_delivered" } as LocalInput;
       const { tail } = placeSent([], [human, failed(2, { failure: "not_delivered", origin: "ask_conversation" })], false, null, context());
       expect(tail.map((row) => row.mark.badge.labelKey)).toEqual(["local.message.failedShort", "local.message.failedShort"]);
-      expect(arrangeFlow([screenUnit("後の文")], tail).items.map((item) => "row" in item)).toEqual([false, true, true]);
+      expect(arrangeFlow([screenUnit("後の文")], tail).items.map((item) => "row" in item)).toEqual([true, true, false]);
     });
   });
 
@@ -174,5 +175,35 @@ describe("arrangeFlow", () => {
     expect([order(read), read.misplaced]).toEqual([["a-1", "a-5", "文 1"], []]);
     const claimed = arrangeFlow(units, placeSent(units, [sentAt(1, "claimed", 3)], false, null, context()).tail);
     expect([order(claimed), claimed.misplaced]).toEqual([["a-1", "a-5", "文 1"], []]);
+  });
+
+  describe("渡せなかった文（#3592）", () => {
+    const flowOf = (units: readonly DisplayUnit[], inputs: readonly LocalInput[], hasOlder = false) => arrangeFlow(units, placeSent(units, inputs, hasOlder, null, context()).tail);
+    const report = triageReportText([{ outcome: "answered", title: "見本", repository: "acme/web", issue: null, reason: null }])!;
+    const notice = (n: number, second: number, over: Partial<LocalInput> = {}): LocalInput => ({ ...sentAt(n, "failed", second), origin: "ask_conversation", answers: [report], ...over });
+
+    it("送った時刻の位置に置き、後から届いた発言をその下に出す。まだ渡っていない文は末尾に残す", () => {
+      const flow = flowOf([answer(1), answer(5), answer(9)], [sentAt(1, "failed", 3), sentAt(2, "pending", 4), sentAt(3, "claimed", 6)]);
+      expect(order(flow)).toEqual(["a-1", "文 1", "a-5", "a-9", "文 2", "文 3"]);
+      expect(flow.misplaced).toEqual([]);
+    });
+
+    it("読み込んだ会話より前に送ったものは、前の会話を読み込むまで並べない", () => {
+      const units = [answer(5), answer(9)];
+      expect(order(flowOf(units, [sentAt(1, "failed", 3)], true))).toEqual(["a-5", "a-9"]);
+      expect(order(flowOf(units, [sentAt(1, "failed", 3)]))).toEqual(["文 1", "a-5", "a-9"]);
+    });
+
+    it("返事の要らない知らせは、待っている間も渡せなかったときも並べず、ほかの文だけを出す（#3601）", () => {
+      const units = [answer(1), answer(5)];
+      const hidden = (["pending", "claimed", "failed"] as const).map((state, i) => notice(i + 1, i + 2, { state }));
+      expect(order(flowOf(units, [...hidden, sentAt(9, "pending", 9)]))).toEqual(["a-1", "a-5", "文 9"]);
+      expect(order(flowOf(units, hidden))).toEqual(["a-1", "a-5"]);
+    });
+
+    it("人の文・別のセッションから届いた文・対処を頼む文は、同じ語があっても今までどおり並べる", () => {
+      const inputs = [notice(1, 1, { origin: undefined } as never), notice(2, 1, { origin: "session_message" }), notice(3, 1, { answers: ["対処してください"] })];
+      expect(flowOf([], inputs).items).toHaveLength(3);
+    });
   });
 });

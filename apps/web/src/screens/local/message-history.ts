@@ -1,5 +1,6 @@
 import { landingForm } from "@nd-factory/contracts/hook-notice";
 import { splitImageLines } from "@nd-factory/contracts/image-lines";
+import { isNoReplyNotice } from "@nd-factory/contracts/triage";
 import type { ListRow } from "../../app/operations.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 
@@ -42,6 +43,15 @@ export const typedTextOf = (unitText: string, input: SentInput): string => textO
 /** フロントから送った文か（問いへの答えと、応答の停止を除く） */
 export const isMessage = (input: SentInput): boolean => input.question_id === null && input.interrupt !== true;
 
+/** 欄の上の行と、取り消し・止める操作の対象にする文か。人の文でも対処を頼む文でもない、シークレットを渡した知らせと、返事の要らない知らせを除く（#3601） */
+export const isActionable = (input: SentInput): boolean => isMessage(input) && input.origin !== "secrets_given" && !isNoReplyNotice(input);
+
+/** まだ読み込んでいない前の会話があるとき、読み込んだ会話の始まりの時刻。前の会話が無いか、時刻が分からなければ null */
+export function loadedSince(units: readonly DisplayUnit[], hasOlder: boolean): number | null {
+  const first = hasOlder ? units.map((unit) => ("at" in unit ? unit.at : null)).find((at) => at !== null) : undefined;
+  return first === undefined ? null : Date.parse(first);
+}
+
 /**
  * PC が受け取った文と渡した文（送った順）を、読み込んだ会話の発言と 1 対 1 で照らす。同じ中身の文は、先に送ったものから順に当てる。
  * shown は会話に見つかった文。landed は、それに、読み込んだ会話より前に載ったとみなす文を足したもの。byUnit は、見つかった発言の単位の鍵から、当てた文を引く表。hasOlder は、まだ読み込んでいない前の会話があるか
@@ -52,9 +62,9 @@ export function matchDelivered<T extends SentInput>(units: readonly DisplayUnit[
     if (unit.kind === "secrets_notice") return [{ key: unit.key, ...sentOf(unit.text), at: unit.at, agent: true }];
     return unit.kind === "human" && (unit.fromScreen || unit.agent !== undefined) ? [{ key: unit.key, ...sentOf(unit.text), at: unit.at, agent: unit.agent !== undefined }] : [];
   });
-  const first = hasOlder ? units.map((unit) => ("at" in unit ? unit.at : null)).find((at) => at !== null) : undefined;
+  const since = loadedSince(units, hasOlder);
   // 載ったとみなすのは、渡したとした文だけ。受け取っただけの文は、まだ載っていないことがある
-  const isBefore = (input: T): boolean => input.state === "delivered" && first !== undefined && Date.parse(input.created_at) < Date.parse(first);
+  const isBefore = (input: T): boolean => input.state === "delivered" && since !== null && Date.parse(input.created_at) < since;
   const handed = inputs.filter((input) => isMessage(input) && HANDED.has(input.state));
   const before = handed.filter(isBefore);
   const byUnit = new Map<string, T>();

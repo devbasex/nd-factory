@@ -46,6 +46,13 @@
       "clipped": "The excerpt was cut at the size limit",
       "redacted": "Values that look like secrets were hidden",
       "openGithub": "Open on GitHub",
+      "openHere": "Open",
+      "hiddenUrl": " (cannot be opened because a value in it is hidden)",
+      "noLink": {
+        "output": "This is command output, so there is no link to open.",
+        "other": "This cannot be opened from a link: it is not on GitHub, or a value in the link is hidden.",
+        "noExcerpt": " There is no excerpt either."
+      },
       "tabs": {
         "label": "Decision material sections",
         "overview": "Overview",

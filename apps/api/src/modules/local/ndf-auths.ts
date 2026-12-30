@@ -4,6 +4,7 @@ import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } fr
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
+import { mayExist, readingOf } from "@nd-factory/core/reading";
 import { machineWrite } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import type { LocalDeps } from "./index.ts";
@@ -183,13 +184,9 @@ export const ndfAuthHandlers = (deps: LocalDeps): Readonly<Record<string, Handle
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
 
-// 始めるか、受け取るか、止めるべきログインか、認証を外す指示があるか。読めなければ無いものとする（次のハートビートで知らせる）
+// 始めるか、受け取るか、止めるべきログインか、認証を外す指示があるか。読めなければ、あるものとして読みに行かせる
 export async function hasAuthLogins(db: Db, machineId: Id<"mch">, nowMs: number): Promise<boolean> {
-  try {
-    return (await readLogins(db, machineId)).some((row) => isDue(row, nowMs) || isCancelled(row, nowMs));
-  } catch {
-    return false;
-  }
+  return mayExist(await readingOf(async () => (await readLogins(db, machineId)).find((row) => isDue(row, nowMs) || isCancelled(row, nowMs))));
 }
 
 // マシンへ渡すログインと、CLI を止めるログイン（cancelled）。暗号文は sent のときだけ載せる。

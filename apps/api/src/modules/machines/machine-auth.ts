@@ -10,10 +10,11 @@ import type { LogContext, Logger } from "@nd-factory/core/log";
 import type { AuditBrowser, AuditGithub, AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import { machineToken } from "@nd-factory/contracts/tokens";
 import { operationByName } from "@nd-factory/contracts/operations";
-import { machineKey, type MachineRow } from "@nd-factory/contracts/rows/local";
+import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import type { MachineDeps } from "./index.ts";
 import { timingSafeEqual } from "node:crypto";
-import { buildKeyRetire, decodeJtis, fitsStoredJti, readMachine, sha256Hex, type MachineAccept } from "./rows.ts";
+import { isProofReplayed, type Machine, recentRequestCount, stateWrites } from "./machine-form.ts";
+import { buildKeyRetire, fitsStoredJti, readMachine, sha256Hex, type MachineAccept } from "./rows.ts";
 import type { FeatureFlags } from "../saas/flags.ts";
 
 // エンドポイント machine の照合（HTTP の要求と WebSocket の $connect の両方から呼ぶ）。
@@ -54,7 +55,7 @@ export type MachineAuthOk = {
   readonly userId: Id<"usr">;
   readonly machineId: Id<"mch">;
   // 照合の元にしたマシンの行（この行の版を条件に書く）
-  readonly row: MachineRow;
+  readonly row: Machine;
   readonly accept: MachineAccept;
 };
 
@@ -85,27 +86,9 @@ function machineIdsOf(token: string): { readonly userId: Id<"usr">; readonly mac
 }
 
 // 止めた状態にし、そのキーを止めたキーとして控える条件付きの書き込み。読んだ版のままで、登録解除していないときだけ書く。条件に外れたら false
-async function suspendMachine(db: Db, row: MachineRow, nowMs: number, log?: Logger): Promise<boolean> {
-  const outcome = await writeAtomically(
-    db,
-    [
-      {
-        table: "local",
-        op: "update",
-        key: machineKey(row),
-        update: [
-          { kind: "set", path: "state", value: "suspended" },
-          { kind: "set", path: "suspended_at", value: new Date(nowMs).toISOString() },
-          { kind: "set", path: "suspend_reason", value: "token_reused" },
-          { kind: "increment", path: "version", by: 1 },
-        ],
-        condition: cond.and(cond.exists("pk"), cond.eq("version", row.version), cond.ne("state", "deleted"), cond.ne("state", "suspended")),
-        onConflict: "fail",
-      },
-      ...(row.state === "pending" ? [] : [buildKeyRetire(row.fingerprint)]),
-    ],
-    log,
-  );
+async function suspendMachine(db: Db, row: Machine, nowMs: number, log?: Logger): Promise<boolean> {
+  const suspended = { state: "suspended", suspended_at: new Date(nowMs).toISOString(), suspend_reason: "token_reused" } as const;
+  const outcome = await writeAtomically(db, [...stateWrites(row, suspended, "fail", [cond.ne("state", "suspended")]), ...(row.state === "pending" ? [] : [buildKeyRetire(row.fingerprint)])], log);
   return outcome.ok;
 }
 
@@ -121,7 +104,7 @@ function registrationJwkOf(body: Uint8Array): DpopRequest["registrationJwk"] {
   }
 }
 
-function subjectOf(row: MachineRow): DpopSubject {
+function subjectOf(row: Machine, nowMs: number): DpopSubject {
   const base = row.last_heartbeat_at ?? row.created_at;
   return {
     state: row.state,
@@ -129,7 +112,7 @@ function subjectOf(row: MachineRow): DpopSubject {
     jkt: row.fingerprint,
     tokens: { current: row.token_sha256.current, unused: row.token_sha256.sent ?? null, retired: row.token_sha256.retired },
     serverNonce: row.server_nonce ?? null,
-    jtis: decodeJtis(row.recent_jtis),
+    recentCount: recentRequestCount(row, nowMs),
   };
 }
 
@@ -192,7 +175,7 @@ function attributable(row: MachineRow, token: string, verdictRow: number): boole
 
 export async function authenticateMachine(input: MachineRequestInput, deps: MachineEndpointDeps): Promise<MachineAuth> {
   // 照合が最後に読んだマシンの行（止める書き込みと、通ったときの書き込みの元になる）
-  const seen: { row: MachineRow | null; recorded: boolean } = { row: null, recorded: false };
+  const seen: { row: Machine | null; recorded: boolean } = { row: null, recorded: false };
   const ids = machineIdsOf(input.token);
   const record = async (row: MachineRow, reasons: readonly string[]): Promise<void> => {
     seen.recorded = true;
@@ -203,8 +186,9 @@ export async function authenticateMachine(input: MachineRequestInput, deps: Mach
       const parsed = machineIdsOf(token);
       if (parsed === null) return null;
       seen.row = await readMachine(deps.db, parsed.userId, parsed.machineId);
-      return seen.row === null ? null : subjectOf(seen.row);
+      return seen.row === null ? null : subjectOf(seen.row, deps.clock.epochMs());
     },
+    isReplayed: async (_subject, jti) => seen.row !== null && isProofReplayed(deps.db, seen.row, jti, deps.clock.epochMs()),
     async suspend(_subject, reason) {
       const row = seen.row;
       if (row === null) return "conflict";

@@ -102,9 +102,9 @@ export const SETTINGS_BACKUPS_HIDDEN_FROM_DELEGATION = ["settings_backups.get"] 
 // 控えを読む操作の理由
 const READ_REASONS = [
   // GitHub で private と確かめられない（I38）
-  { code: "repository_not_private", status: 409, when: "always" },
-  { code: "documents_unreadable", status: 409, when: "always" },
-  { code: "github_rate_limited", status: 503, when: "always" },
+  { code: "repository_not_private", status: 409, when: "always", ground: "visibility" },
+  { code: "documents_unreadable", status: 409, when: "always", ground: "wait" },
+  { code: "github_rate_limited", status: 503, when: "always", ground: "wait" },
 ] as const;
 
 // 止めた控えを選ぶ 2 つの操作の形。commit は、本人が見た控えのコミット（settings_backups.get の応答の値）。止めた控えでないか、控えのコミットが違えば state_mismatch
@@ -137,7 +137,7 @@ export const SETTINGS_BACKUP_OPERATIONS = [
     },
   }),
   // 取り込むを選び、取り込みの案の確定を終えた。控えに、まだ取り込んでいないものが残っていれば断る
-  human("settings_backups.complete_import", ["F43"], "settings_backups.get", { auditKeys: ["project_id"] }, { ...CHOICE, reasons: [...READ_REASONS, { code: "settings_backup_not_imported", status: 409, when: "always" }] }),
+  human("settings_backups.complete_import", ["F43"], "settings_backups.get", { auditKeys: ["project_id"] }, { ...CHOICE, reasons: [...READ_REASONS, { code: "settings_backup_not_imported", status: 409, when: "always", ground: "irreversible" }] }),
   // こちらで上書きするを選んだ。控えにだけあるものは消える
   human("settings_backups.overwrite", ["F43"], "settings_backups.get", { auditKeys: ["project_id"] }, { ...CHOICE, reasons: READ_REASONS }),
 ] as const;

@@ -37,6 +37,7 @@ describe("渡し始めた後の文の止め方（#2375）", () => {
     for (const state of [waiting(0), working(-60_000), { kind: "asking" as const, at: at(0) }, null]) expect(kindOf([sent("claimed")], new Map(), state)).toBe("cancel");
     expect(kindOf([sent("pending")], new Map(), waiting(0))).toBeNull();
     expect(kindOf([{ ...sent("claimed"), origin: "secrets_given" }], new Map(), waiting(0))).toBeNull();
+    expect(kindOf([{ ...sent("claimed"), origin: "ask_conversation", answers: ["見本（知らせだけで、返事は要りません）。"] }], new Map(), waiting(0))).toBeNull();
   });
 
   it("会話に載った文は、応答が始まったと届くまでの間も、その文の応答として止める", () => {

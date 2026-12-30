@@ -1,10 +1,11 @@
 import type { InputOrigin } from "@nd-factory/contracts/rows/local";
 import { hasNews, readSecretsNotice, type SecretsNotice } from "@nd-factory/contracts/secrets-notice";
+import { isNoReplyNotice } from "@nd-factory/contracts/triage";
 import type { MessageKey } from "../../i18n/translate.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
 import type { StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { isDelayed } from "./message-delay.ts";
-import { isMessage, matchDelivered, typedTextOf } from "./message-history.ts";
+import { isMessage, loadedSince, matchDelivered, typedTextOf } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
 // 会話の流れに出す、フロントから送った文の行（docs/nd-factory/detail/local-conversation.md の「送った文の行」）。
@@ -17,7 +18,7 @@ export type Sending = { key: string; text: string; images: number; at: string; i
 export type SentMark = { badge: StatusBadgeProps; note: MessageKey | null };
 
 /**
- * まだ会話に載っていない文の行。会話の末尾に並べる。images は添えた画像の枚数。origin は、nd-factory の仕組み（エージェント）が組んだ文の出所。
+ * まだ会話に載っていない文の行。並べる位置は arrangeFlow が決める。images は添えた画像の枚数。origin は、nd-factory の仕組み（エージェント）が組んだ文の出所。
  * fromSession は、別のセッションから届いた文の送り元の番号。
  * notice は、シークレットを渡した知らせのうち人に見せるもの。発言として出さず、1 行にたたむ。
  * inputId は一覧に出た文の ID（押した直後で一覧に出ていなければ null）。read は、Claude が読んだ（会話ログに載った）のに、読み込んだ会話の発言に当てられない文
@@ -55,21 +56,26 @@ const noticeOf = (input: LocalInput): SecretsNotice | null => {
 };
 
 /**
- * 送った文を、会話に載った発言と、会話の末尾に並べる行に分ける。末尾には、終わっていない文・渡せなかった文と、最後に送った文で読んだが会話にまだ見えないものを並べる。
- * Claude がいつ読むかの注記は、末尾の最後の行に 1 回だけ添える。シークレットを渡した知らせの行には添えず、渡し直しただけの知らせは並べない。
- * AI に渡せなかった知らせは、人にできることが無いので、入れられなかった CLI があるときだけ並べる（#2043）
+ * 送った文を、会話に載った発言と、会話に載っていない行（tail）に分ける。tail は、終わっていない文・渡せなかった文と、最後に送った文で読んだが会話にまだ見えないもの。
+ * 渡せなかった文は送った時刻の位置に並べるので、読み込んだ会話より前に送ったものは、その前の会話を読み込むまで入れない（#3592）。
+ * Claude がいつ読むかの注記は、最後の行に 1 回だけ添える。シークレットを渡した知らせの行には添えず、渡し直しただけの知らせは並べない。
+ * AI に渡せなかった知らせは、人にできることが無いので、入れられなかった CLI があるときだけ並べる（#2043）。
+ * 返事の要らない知らせも人にできることが無いので、渡るまで並べない。待っている間も、渡せなかったときも出さない（#3601）
  */
 export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalInput[], hasOlder: boolean, sending: Sending | null, context: SentContext): SentPlacement {
   const { byUnit, landed } = matchDelivered(units, inputs, hasOlder);
   const unitTexts = new Map(units.flatMap((unit) => (unit.kind === "human" ? [[unit.key, unit.text] as const] : [])));
   const keyOf = (inputId: string): string => context.keys.get(inputId) ?? `sent:${inputId}`;
   const messages = inputs.filter(isMessage);
+  const since = loadedSince(units, hasOlder);
+  const isUnloaded = (input: LocalInput): boolean => input.state === "failed" && since !== null && Date.parse(input.created_at) < since;
   const listed = messages.filter(
-    (input, i): input is Listed => input.state !== "withdrawn" && !landed.has(input) && !(input.state === "delivered" && i < messages.length - 1),
+    (input, i): input is Listed => input.state !== "withdrawn" && !landed.has(input) && !isUnloaded(input) && !(input.state === "delivered" && i < messages.length - 1),
   );
   const rows = listed.flatMap((input) => {
     const notice = noticeOf(input);
     if (isUndeliveredNotice(input) && notice === null) return [];
+    if (input.state !== "delivered" && isNoReplyNotice(input)) return [];
     if (notice !== null && !hasNews(notice)) return [];
     return [{ key: keyOf(input.input_id), text: input.answers.join("\n"), images: input.images?.length ?? 0, at: input.created_at, input, notice }];
   });
@@ -112,10 +118,12 @@ const atOf = (unit: DisplayUnit): number | null => ("at" in unit && unit.at !== 
 /** 会話の流れの 1 項目。会話の単位か、送った文の行 */
 export type FlowItem = { unit: DisplayUnit } | { row: SentRow };
 
+const isFailed = (row: SentRow): boolean => row.mark.badge.tone === "failed";
+
 /**
  * 会話の単位と送った文の行を、会話の流れの順に並べる。送った文の行は末尾に並べる。
  * ただし、Claude が読んだのに発言に当てられない文（read）は、送った時刻より後の最初の単位の前に置き、その後の答えより下に出さない（#1272）。
- * AI に渡せなかったシークレットの知らせも、会話の末尾に残り続けないよう、同じ位置に置く（#2043）。
+ * 渡せなかった文も、会話の末尾に残り続けて新しい発言を隠さないよう、同じ位置に置く（#2043・#3592）。
  * misplaced は、読んだのに末尾より前に置いた行。会話ログとの照合が外れたことを、呼ぶ側がログに残すために返す
  */
 export function arrangeFlow(units: readonly DisplayUnit[], rows: readonly SentRow[]): { items: readonly FlowItem[]; misplaced: readonly SentRow[] } {
@@ -123,7 +131,7 @@ export function arrangeFlow(units: readonly DisplayUnit[], rows: readonly SentRo
   const tail: SentRow[] = [];
   for (const row of rows) {
     const sentAt = Date.parse(row.at);
-    const at = row.read || (row.notice !== undefined && row.mark.badge.tone === "failed") ? units.findIndex((unit) => (atOf(unit) ?? -Infinity) > sentAt) : -1;
+    const at = row.read || isFailed(row) ? units.findIndex((unit) => (atOf(unit) ?? -Infinity) > sentAt) : -1;
     if (at === -1) tail.push(row);
     else before.set(at, [...(before.get(at) ?? []), row]);
   }

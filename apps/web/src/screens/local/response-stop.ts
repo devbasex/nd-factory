@@ -1,6 +1,6 @@
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { isMessage } from "./message-history.ts";
+import { isActionable } from "./message-history.ts";
 import type { LocalInput } from "./question-answer.tsx";
 
 // 応答の停止の、今の様子（docs/nd-factory/detail/local-conversation.md の「送信の取り下げと応答の停止」）
@@ -34,7 +34,7 @@ export type HandedStop = { input: LocalInput; kind: "cancel" | "stop" };
  * 応答が始まったとフロントに届くまでの間も止められるよう、会話の状態がその文より前に確かめたものなら、これから始まるとみなす
  */
 export function handedStopOf(inputs: readonly LocalInput[], landedAt: ReadonlyMap<string, string | null>, state: ListRow<"local_sessions.list">["state"], now: number): HandedStop | null {
-  const input = inputs.findLast((one) => isMessage(one) && one.origin !== "secrets_given" && one.state !== "withdrawn");
+  const input = inputs.findLast((one) => isActionable(one) && one.state !== "withdrawn");
   if (input === undefined || (input.state !== "claimed" && input.state !== "delivered")) return null;
   const at = landedAt.get(input.input_id);
   if (at === undefined && input.state === "claimed") return { input, kind: "cancel" };

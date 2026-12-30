@@ -135,7 +135,7 @@ function entryOf(item: FlowItem, byUnit: SentPlacement["byUnit"]): Pick<Item, "k
 function flowItemsOf({ flow, read: { transcript }, subagents }: Talk): Item[] {
   return flow.items.map((item) => {
     const { key, mark, unit, sent, isLogged } = entryOf(item, flow.placed.byUnit);
-    return { key, mark, node: <UnitRow unit={unit} images={transcript.images} sources={isLogged ? transcript.sources : null} subagents={subagents} sent={sent} /> };
+    return { key, mark, uncounted: !isLogged, node: <UnitRow unit={unit} images={transcript.images} sources={isLogged ? transcript.sources : null} subagents={subagents} sent={sent} /> };
   });
 }
 
@@ -226,7 +226,7 @@ export function TalkChat({ talk, state, onDeleted }: ChatProps & { onDeleted: ((
   const { failed, units } = read.transcript;
   const { opened, dock } = place;
   const items = flowItemsOf(talk);
-  const expiredNote: Item = { key: "older-expired", mark: () => "older-expired", node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
+  const expiredNote: Item = { key: "older-expired", mark: () => "older-expired", uncounted: true, node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
   return (
     <section className="nd-chat" aria-label={t("local.session.flow")} onMouseDown={keepFieldFocus} onClickCapture={passFieldFocus}>
       {failed ? <Loading /> : null}

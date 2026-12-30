@@ -16,7 +16,7 @@ import { useMedia } from "../documents/media.ts";
 import { BrowserInstallGuide, BrowserUpdateGuide } from "../shared/browser-install-guide.tsx";
 import { usePollHidden, usePollWhile } from "../shared/poll.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
-import { useSettingsAction } from "../shared/settings-action.ts";
+import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { BrowserChoices } from "./browser-choices.tsx";
 import {
@@ -269,37 +269,43 @@ export function useSessionConnection<R extends ConnectionRoute>({ client, io, ma
   return { read, latest, link, end, isOwn, automatic, shown: shown?.kind === "ask" && automatic.connecting && !connecting ? null : shown, connecting, failure, connect };
 }
 
-/** 会話の末尾のカード。AI が頼んだ接続を、本人がつなぐ・断る。このページで開いている間に途中で切れたら、トーストを 1 回出す */
-export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShown, onElsewhere }: CardProps) {
-  const { t } = useI18n();
-  const { latest, link, end, isOwn, automatic, shown, connecting, failure, connect } = useSessionConnection({ client, io, machineId, sessionId, returnTo });
-  const action = useSettingsAction(client, io, { returnTo, failed: "local.browser.failed" });
+type EndNoticeInput = {
+  /** このセッションの、いちばん新しい接続の行 */
+  latest: BrowserConnection | undefined;
+  link: BrowserLink | null;
+  end: BrowserEnd | null;
+  isOwn: boolean;
+  reconnecting: Reconnecting;
+};
+
+/** このページで切れた接続を知らせるトースト。知らせなければ null */
+function endToastOf(end: BrowserEnd, link: BrowserLink | null, reconnecting: Reconnecting): EndToast | null {
+  const { wasDeveloper } = end;
+  if (reconnecting !== "over" && !FINISHED_REASONS.has(end.reason)) return { title: end.reason === "busy" ? "local.browser.ended.busy" : "local.browser.ended.lost", wasDeveloper };
+  // 終わりにした接続でも、取り出された token への備えを知らせる。もうつなぎ直していれば、次に切れたときに知らせる
+  return wasDeveloper && link?.connection_id !== end.connection_id ? { title: ENDED, wasDeveloper, isFinished: true } : null;
+}
+
+/** 見ていた別のページの接続が、開発者モードのまま終わりになったか */
+const isDeveloperFinished = (before: Watched | null, row: BrowserConnection): boolean =>
+  before !== null && before.opens > 0 && before.challenge === row.challenge && row.state === "closed" && row.developer_mode && row.end_reason !== "refused" && FINISHED_REASONS.has(row.end_reason);
+
+/** 途中で切れたと決めてよいだけ、続けて読めたか */
+const isSurelyLost = ({ losts }: Watched, { end_reason }: BrowserConnection): boolean => losts >= (RESUMABLE_REASONS.has(end_reason) ? RESUME_READS : SURE_READS);
+
+/** 開いている間に切れた接続を、切れるたびに 1 回だけトーストで知らせる */
+function useEndNotices(client: CardProps["client"], io: ScreenIo, sessionId: string, { latest, link, end, isOwn, reconnecting }: EndNoticeInput): void {
   const { raise, close } = useEndToast(client, io);
-  const ready = useExtensionReady();
-  const outdated = useExtensionOutdated();
-  const inApp = useMedia(APP_WINDOW_MEDIA);
-  const [guideOpen, setGuideOpen] = useState(false);
-  const [choicesOpen, setChoicesOpen] = useState(false);
-  const elsewhere = shown?.kind === "elsewhere" ? shown.row.connection_id : null;
-  const isElsewhereDeveloper = elsewhere !== null && latest?.developer_mode === true;
-  const key = shown === null || elsewhere !== null ? "" : `${shown.row.connection_id}/${shown.kind}`;
-  useEffect(() => onShown(key), [key, onShown]);
-  useEffect(() => onElsewhere(elsewhere === null ? null : { connection_id: elsewhere, developer_mode: isElsewhereDeveloper }), [elsewhere, isElsewhereDeveloper, onElsewhere]);
   const known = useRef(end);
   useEffect(() => {
     // 自動で戻せそうな間は、切れたと知らせない
-    if (end === known.current || (end?.session_id === sessionId && automatic.reconnecting === "trying")) return;
+    if (end === known.current || (end?.session_id === sessionId && reconnecting === "trying")) return;
     known.current = end;
     if (end === null || end.session_id !== sessionId) return;
-    const { wasDeveloper } = end;
-    if (automatic.reconnecting !== "over" && !FINISHED_REASONS.has(end.reason)) {
-      raise(end, { title: end.reason === "busy" ? "local.browser.ended.busy" : "local.browser.ended.lost", wasDeveloper });
-    } else if (wasDeveloper && link?.connection_id !== end.connection_id) {
-      // 終わりにした接続でも、取り出された token への備えを知らせる。もうつなぎ直していれば、次に切れたときに知らせる
-      raise(end, { title: ENDED, wasDeveloper, isFinished: true });
-    }
+    const toast = endToastOf(end, link, reconnecting);
+    if (toast !== null) raise(end, toast);
     // raise は描くたびに作るが、出すのは切れたときの 1 回だけ
-  }, [end, sessionId, automatic.reconnecting]);
+  }, [end, sessionId, reconnecting]);
   // 知らせた後に自動で戻ったら、「再接続」を残さない。開発者モードの案内は、本人がつないだときも閉じ、次に切れたときに出し直す
   const isBack = link?.session_id === sessionId && (link.isAutomatic || link.isDeveloper) && link.scope !== null;
   useEffect(() => {
@@ -307,40 +313,80 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
   }, [isBack, sessionId]);
   const watched = useRef<Watched | null>(null);
   useEffect(() => {
-    const wasElsewhere = watched.current !== null && watched.current.opens > 0 && watched.current.challenge === latest?.challenge;
-    watched.current = latest === undefined || isOwn ? null : watchNext(watched.current, latest);
-    if (wasElsewhere && !isOwn && latest?.state === "closed" && latest.developer_mode && latest.end_reason !== "refused" && FINISHED_REASONS.has(latest.end_reason)) raise(latest, { title: ENDED, wasDeveloper: true, isFinished: true });
-    const sure = RESUMABLE_REASONS.has(latest?.end_reason ?? null) ? RESUME_READS : SURE_READS;
-    if (latest !== undefined && watched.current !== null && watched.current.losts >= sure) {
+    const before = watched.current;
+    watched.current = latest === undefined || isOwn ? null : watchNext(before, latest);
+    if (latest === undefined || isOwn) return;
+    if (isDeveloperFinished(before, latest)) raise(latest, { title: ENDED, wasDeveloper: true, isFinished: true });
+    if (watched.current !== null && isSurelyLost(watched.current, latest)) {
       watched.current = null;
       raise(latest, { title: "local.browser.ended.lost", wasDeveloper: latest.developer_mode });
     }
     // 読み直すたびに行の実体が替わるので、1 回の読み直しで 1 回だけ数える
   }, [latest]);
+}
+
+/** 会話の末尾のカード。AI が頼んだ接続を、本人がつなぐ・断る。このページで開いている間に途中で切れたら、トーストを 1 回出す */
+export function BrowserCard({ onShown, onElsewhere, ...target }: CardProps) {
+  const { client, io, sessionId, returnTo } = target;
+  const { latest, link, end, isOwn, automatic, shown, connecting, failure, connect } = useSessionConnection(target);
+  const action = useSettingsAction(client, io, { returnTo, failed: "local.browser.failed" });
+  // 開いた手順と一覧は、カードが次の頼みに替わっても開いたままにするので、頼みのカードの外に持つ
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [choicesOpen, setChoicesOpen] = useState(false);
+  const elsewhere = shown?.kind === "elsewhere" ? shown.row.connection_id : null;
+  const isElsewhereDeveloper = elsewhere !== null && latest?.developer_mode === true;
+  const key = shown === null || elsewhere !== null ? "" : `${shown.row.connection_id}/${shown.kind}`;
+  useEffect(() => onShown(key), [key, onShown]);
+  useEffect(() => onElsewhere(elsewhere === null ? null : { connection_id: elsewhere, developer_mode: isElsewhereDeveloper }), [elsewhere, isElsewhereDeveloper, onElsewhere]);
+  useEndNotices(client, io, sessionId, { latest, link, end, isOwn, reconnecting: automatic.reconnecting });
   if (shown === null || shown.kind === "elsewhere") return null;
+  return (
+    <RequestCard
+      target={target}
+      row={shown.row}
+      waiting={shown.kind === "waiting" ? { isDeveloper: link?.isDeveloper === true } : null}
+      action={action}
+      dialog={<AskDialog action={action} />}
+      connecting={connecting}
+      failure={failure}
+      connect={connect}
+      guide={{ isOpen: guideOpen, setOpen: setGuideOpen }}
+      choices={{ isOpen: choicesOpen, setOpen: setChoicesOpen }}
+    />
+  );
+}
 
-  const online = io.online();
-  const { row } = shown;
-  const refuse = () => action.run("browser_connections.close", { reason: "refused" }, { ids: { machine_id: machineId, session_id: sessionId, connection_id: row.connection_id } }, "result.confirmed", () => action.setNote(null));
+/** 押すたびに開くか畳む所 */
+type Fold = { isOpen: boolean; setOpen: (isOpen: boolean) => void };
+type RequestCardProps = Pick<ReturnType<typeof useSessionConnection>, "connecting" | "failure" | "connect"> & {
+  target: ConnectionTarget<"R17">;
+  row: BrowserConnection;
+  /** つないで、相手のサイトの範囲が決まるのを待つ間の接続。本人の答えを待つ間は null */
+  waiting: { isDeveloper: boolean } | null;
+  action: SettingsAction;
+  /** action の確認のダイアログ。action を作る部品が置き、頼みのカードの中に出す */
+  dialog: ReactNode;
+  guide: Fold;
+  choices: Fold;
+};
 
-  if (shown.kind === "waiting") {
-    return <Card title="local.browser.waiting" row={row} isDeveloper={link?.isDeveloper === true} actions={<Button onClick={() => disconnectBrowser("refused")}>{t("local.browser.refuse")}</Button>} />;
+/**
+ * AI の頼みのカード。つなぐ・断るボタンと、拡張機能の手順、別の PC の Chrome の一覧を出す。
+ * つないで待つ間のカードも、この部品が描く。別の部品に分けると、替わるときに、開いた「詳細」が閉じる
+ */
+function RequestCard({ target, row, waiting, action, dialog, connecting, failure, connect, guide, choices }: RequestCardProps) {
+  const { t } = useI18n();
+  const ready = useExtensionReady();
+  const { io, machineId, sessionId } = target;
+  if (waiting !== null) {
+    return <Card title="local.browser.waiting" row={row} isDeveloper={waiting.isDeveloper} actions={<Button onClick={() => disconnectBrowser("refused")}>{t("local.browser.refuse")}</Button>} />;
   }
+  const online = io.online();
+  const refuse = () => action.run("browser_connections.close", { reason: "refused" }, { ids: { machine_id: machineId, session_id: sessionId, connection_id: row.connection_id } }, "result.confirmed", () => action.setNote(null));
   const actions = (
     <>
-      {inApp ? (
-        <BrowserPageLinks path={browserPagePath(machineId, sessionId)} />
-      ) : ready ? (
-        <Button variant="primary" needsConnection={!online} disabled={connecting || action.busy} onClick={() => void connect(row)}>
-          {t("local.browser.connect")}
-        </Button>
-      ) : null}
-      {inApp || (ready && !outdated) ? null : (
-        <button type="button" className="nd-link-button" aria-expanded={guideOpen} onClick={() => setGuideOpen(!guideOpen)}>
-          {t(ready ? "local.browser.update" : "local.browser.setup")}
-        </button>
-      )}
-      <button type="button" className="nd-link-button" aria-expanded={choicesOpen} onClick={() => setChoicesOpen(!choicesOpen)}>
+      <ConnectActions path={browserPagePath(machineId, sessionId)} ready={ready} online={online} disabled={connecting || action.busy} onConnect={() => void connect(row)} guide={guide} />
+      <button type="button" className="nd-link-button" aria-expanded={choices.isOpen} onClick={() => choices.setOpen(!choices.isOpen)}>
         {t("local.browser.choices.title")}
       </button>
       <Button needsConnection={!online} disabled={connecting || action.busy} onClick={refuse}>
@@ -350,17 +396,41 @@ export function BrowserCard({ client, io, machineId, sessionId, returnTo, onShow
   );
   return (
     <Card title="local.browser.asked" row={row} isDeveloper={row.developer_mode} actions={actions}>
-      {choicesOpen ? <BrowserChoices client={client} io={io} machineId={machineId} sessionId={sessionId} returnTo={returnTo} connectionId={row.connection_id} /> : null}
-      {guideOpen && !ready ? <BrowserInstallGuide titleKey="local.browser.guideTitle" lastKey="local.browser.guideLast" /> : null}
-      {guideOpen ? <BrowserUpdateGuide io={io} /> : null}
+      {choices.isOpen ? <BrowserChoices {...target} connectionId={row.connection_id} /> : null}
+      {guide.isOpen && !ready ? <BrowserInstallGuide titleKey="local.browser.guideTitle" lastKey="local.browser.guideLast" /> : null}
+      {guide.isOpen ? <BrowserUpdateGuide io={io} /> : null}
       {failure === null ? null : (
         <p className="nd-error" role="alert">
           {t(failure)}
         </p>
       )}
       <ActionNotes action={action} online={online} />
-      <AskDialog action={action} />
+      {dialog}
     </Card>
+  );
+}
+
+type ConnectActionsProps = { path: string; ready: boolean; online: boolean; disabled: boolean; onConnect: () => void; guide: Fold };
+
+/** 「接続」と、拡張機能の準備か更新の手順を開くボタン。アプリの窓では、接続専用のページへのリンクだけを出す */
+function ConnectActions({ path, ready, online, disabled, onConnect, guide }: ConnectActionsProps) {
+  const { t } = useI18n();
+  const outdated = useExtensionOutdated();
+  const inApp = useMedia(APP_WINDOW_MEDIA);
+  if (inApp) return <BrowserPageLinks path={path} />;
+  return (
+    <>
+      {ready ? (
+        <Button variant="primary" needsConnection={!online} disabled={disabled} onClick={onConnect}>
+          {t("local.browser.connect")}
+        </Button>
+      ) : null}
+      {ready && !outdated ? null : (
+        <button type="button" className="nd-link-button" aria-expanded={guide.isOpen} onClick={() => guide.setOpen(!guide.isOpen)}>
+          {t(ready ? "local.browser.update" : "local.browser.setup")}
+        </button>
+      )}
+    </>
   );
 }
 

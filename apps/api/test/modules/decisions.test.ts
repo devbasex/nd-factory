@@ -10,9 +10,10 @@ import { approvalsAnswerHandler } from "../../src/modules/decisions/answer.ts";
 import { materialParts } from "../../src/modules/decisions/material.ts";
 import { readinessOf } from "../../src/modules/notices/deliver.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
-import { connectionCodec, localSessionCodec } from "@nd-factory/contracts/rows/local";
+import { connectionCodec, localSessionCodec, type LocalInputRow } from "@nd-factory/contracts/rows/local";
 import { TRIAGE_REPEATED_NOTE } from "@nd-factory/contracts/triage";
-import { readInputs } from "../../src/modules/local/inputs.ts";
+import { writeAtomically } from "@nd-factory/core/conditional-write";
+import { inputsList, moveTo, readInputs } from "../../src/modules/local/inputs.ts";
 import { bodyOf, fakeConnections, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OUTSIDER, OWNER, PRJ, refusal, SES, uuid, world } from "./world.ts";
 
@@ -1420,6 +1421,77 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     // 応答を失って送り直した返しは、もう一度知らせない
     expect(await w.triages([answer])).toEqual([{ result: "recorded", question_id: null }]);
     expect(await toldTo(w, "organizer-1")).toHaveLength(1);
+  });
+
+  describe("まだ渡っていない前の知らせがあるとき（#3601）", () => {
+    const notices = async (w: World) => (await readInputs(w.db, MCH, w.now.ms)).filter((r) => r.session_id === "organizer-1" && r.answers[0]?.startsWith("バトラーが") === true);
+    const rowsOf = (row: LocalInputRow | undefined) => row?.answers[0]?.split("\n").slice(1);
+    const ANSWERED = `- acme/web・自分で回答した・${ASK.question}・待ちは 1 日`;
+    const ESCALATED = `- acme/web・人へ出した・${ASK.question}・${RELAY.title}`;
+    const answer = () => triage({ action: "answer", word: "reply" as const, option: "足さない", text: "待ちは 1 日" });
+    const escalate = () => ({ ...triage({ action: "escalate", relay: RELAY }), digest: CHANGED });
+    const twoAsks = async () => {
+      const { w } = await held(asking(), { butler: true });
+      expect(await w.requestApproval({ ...asking(), digest: CHANGED })).toBe("recorded");
+      return w;
+    };
+
+    it("別々の返しの結果を、待っている 1 つの文にまとめ、前の文は渡さない", async () => {
+      const w = await twoAsks();
+      await w.triages([answer()]);
+      await w.triages([escalate()]);
+      expect((await notices(w)).map((row) => row.state)).toEqual(["withdrawn", "pending"]);
+      const { inputs } = (await inputsList(w.db, MCH, { messages: true, origins: true }, w.now.ms))!;
+      expect(inputs.filter((i) => i.session_id === "organizer-1").map((i) => i.answers[0]?.split("\n").slice(1))).toEqual([[ANSWERED, ESCALATED]]);
+    });
+
+    it("期限切れの知らせも、待っている文にまとめる", async () => {
+      const w = await twoAsks();
+      await w.triages([answer()]);
+      w.now.ms += 10 * 60_000;
+      await w.waits([place([DIGEST, CHANGED])]);
+      const waiting = (await notices(w)).filter((row) => row.state === "pending");
+      expect(waiting.map(rowsOf)).toEqual([[ANSWERED, `- acme/web・期限までに捌かず人へ出た・${ASK.question}`]]);
+    });
+
+    it("渡し始めた知らせには足さず、新しい文を作る", async () => {
+      const w = await twoAsks();
+      await w.triages([answer()]);
+      const [first] = await notices(w);
+      expect((await writeAtomically(w.db, [moveTo(first!, { state: "claimed", failure: undefined }, "fail")])).ok).toBe(true);
+      await w.triages([escalate()]);
+      expect((await notices(w)).map((row) => [row.state, rowsOf(row)])).toEqual([["claimed", [ANSWERED]], ["pending", [ESCALATED]]]);
+    });
+
+    it("まとめる間に前の知らせを渡し始めたら、読み直して新しい文を作り、結果を失わない", async () => {
+      const w = await twoAsks();
+      await w.triages([answer()]);
+      const [first] = await notices(w);
+      const { transactWrite } = w.db;
+      let raced = false;
+      w.db.transactWrite = async (items) => {
+        if (!raced && items.some((item) => "key" in item && item.key["sk"] === `INPUT#${first!.input_id}`)) {
+          raced = true;
+          w.table.seed("local", { ...w.table.rows("local").find((r) => r["input_id"] === first!.input_id)!, state: "claimed", version: first!.version + 1 });
+        }
+        return await transactWrite.call(w.db, items);
+      };
+      await w.triages([escalate()]);
+      expect(raced).toBe(true);
+      expect((await notices(w)).map((row) => [row.state, rowsOf(row)])).toEqual([["claimed", [ANSWERED]], ["pending", [ESCALATED]]]);
+    });
+
+    it("止まっているセッションは、知らせが待っていても再開しない", async () => {
+      const w = await twoAsks();
+      await w.triages([answer()]);
+      const containers = () => w.table.rows("local").filter((r) => String(r["sk"]).startsWith("CONTAINER#") || r["session_id"] === SES);
+      const row = containers().find((r) => r["state"] === "running")!;
+      w.table.seed("local", { ...row, state: "stopped" });
+      const before = containers();
+      await w.waits([place([DIGEST, CHANGED])]);
+      expect(containers()).toEqual(before);
+      expect((await notices(w)).map((r) => r.state)).toEqual(["pending"]);
+    });
   });
 
   it("オーガナイザーがいなければ、バトラーが捌いた結果も期限切れも送らない", async () => {

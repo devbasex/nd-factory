@@ -1,11 +1,10 @@
-import { isSecretKey, secretShapeIn } from "@nd-factory/contracts/secret-shapes";
+import { isSecretKey, REDACTED, secretShapeIn } from "@nd-factory/contracts/secret-shapes";
 
 export { secretShapeIn };
 
 // 値の木を写し、秘密の鍵の名前の下の値と、秘密の形に当たる文字列を伏せる。秘密の形の判定は contracts の secret-shapes.ts が持つ
 // フロントでも動くよう node: の組み込みを読まない（決定 6）
 
-const REDACTED = "[redacted]";
 const CYCLE = "[cycle]";
 
 // 当たった文字列は丸ごと伏せる。当たった所だけを替えると、私有鍵の本体のように形の外へ続く秘密が残る

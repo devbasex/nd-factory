@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { createTranslator } from "../src/i18n/translate.ts";
 import type { Approval } from "../src/screens/shared/approval-material.tsx";
 import { splitExcerpt } from "../src/screens/shared/document-content.tsx";
-import { outlineOf, plainText, refHref } from "../src/screens/shared/decision-outline.tsx";
+import { outlineOf, plainText } from "../src/screens/shared/decision-outline.tsx";
+import { refHref } from "../src/screens/shared/material-link.tsx";
 
 // 承認と問い合わせの 5 つの並び（決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料）を、取り次ぎの資料か元の資料から組む（#1488）
 
@@ -23,10 +24,10 @@ describe("文の中の Markdown の記号", () => {
 });
 
 describe("根拠の ref のリンク", () => {
-  it("Issue・PR・ファイル・コミットは ref から GitHub の URL にし、リポジトリが無ければ置き場のリポジトリを使う。読めない ref と出力はリンクにしない", () => {
+  it("Issue と PR は ref から GitHub の URL にし、リポジトリが無ければ置き場のリポジトリを使う。GitHub にあるか分からないファイル・コミットと、出力はリンクにしない（#3491）", () => {
     expect(refHref("issue", "#34", "acme/api")).toBe("https://github.com/acme/api/issues/34");
-    expect(refHref("file", "src/env.ts:10-12", "acme/api")).toBe("https://github.com/acme/api/blob/HEAD/src/env.ts#L10-L12");
-    expect(refHref("file", "acme/plugins:docs/a.md", "acme/api")).toBe("https://github.com/acme/plugins/blob/HEAD/docs/a.md");
+    expect(refHref("file", "src/env.ts:10-12", "acme/api")).toBeNull();
+    expect(refHref("commit", "0123456", "acme/api")).toBeNull();
     expect(refHref("output", "npm test", "acme/api")).toBeNull();
     expect(refHref("issue", "#34", null)).toBeNull();
   });
@@ -67,12 +68,13 @@ describe("5 つの並び", () => {
     expect(outline.points).toEqual(["共有の環境は来週まで埋まっている"]);
   });
 
-  it("取り次ぎの資料が無い質問は、元の質問から組み、ファイルの根拠も GitHub のリンクにする", () => {
+  it("取り次ぎの資料が無い質問は、元の質問から組み、URL の無いファイルの根拠は、リンクにせずに抜粋を持たせる（#3491）", () => {
     const ask = of("ask");
     const outline = outlineOf(ask, t);
     expect(outline.decide).toBe(ask.material!.ask!.question);
     expect(outline.heading).toBeNull();
-    expect(outline.documents.map((d) => d.href)).toEqual(["https://github.com/acme/api/blob/HEAD/src/env.ts#L10-L12", "https://github.com/acme/api/issues/34"]);
+    expect(outline.documents.map((d) => d.href)).toEqual([null, "https://github.com/acme/api/issues/34"]);
+    expect(outline.documents[0]?.content?.excerpt).toBe(ask.material!.ask!.evidence[0]!.excerpt);
   });
 
   it("枠の見出しが依頼のタイトルを出す所では、同じ文の見出しと決めることを繰り返さない", () => {

@@ -142,7 +142,7 @@ const REAL: readonly Real[] = [
     operation: "session_queues.list",
     measured: 66,
     before: 64,
-    after: 51,
+    after: 52,
     goal: 58,
     seed: async () => {
       const w = realWorld();
@@ -186,8 +186,8 @@ const REST: readonly Real[] = [
   },
   { operation: "session_containers.list", measured: 37.1, before: 44, after: 34.5, goal: 40, seed: async () => [{ w: realWorld(), operation: "session_containers.list", items: [{}] }] },
   { operation: "machines.list", measured: 16.5, before: 19, after: 18, goal: 20, seed: async () => [{ w: realWorld(), operation: "machines.list", items: [{}] }] },
-  { operation: "local_messages.list", measured: 13.3, before: 14, after: 13, goal: 15, seed: async () => [{ w: realWorld(), operation: "local_messages.list", items: [{ machine_id: MCH, container_id: realSes(0), session_id: "talk-0" }], isEmpty: true }] },
-  { operation: "browser_connections.list", measured: 13.5, before: 14, after: 8.5, goal: 11, seed: async () => [{ w: realWorld(), operation: "browser_connections.list", items: [placeOf(0)], isEmpty: true }] },
+  { operation: "local_messages.list", measured: 13.3, before: 14, after: 14, goal: 15, seed: async () => [{ w: realWorld(), operation: "local_messages.list", items: [{ machine_id: MCH, container_id: realSes(0), session_id: "talk-0" }], isEmpty: true }] },
+  { operation: "browser_connections.list", measured: 13.5, before: 14, after: 9, goal: 11, seed: async () => [{ w: realWorld(), operation: "browser_connections.list", items: [placeOf(0)], isEmpty: true }] },
 ];
 
 describe("実際に近い量のデータでの、1 回の要求の読み取り単位（#2940・#3324）", () => {
@@ -254,7 +254,7 @@ describe("実際に近い量のデータでの、1 回の要求の読み取り�
     const [measured, before] = [328, 270.5];
     expect(before).toBeGreaterThanOrEqual(measured * 0.8);
     const meter = await beatMeter(0);
-    expect({ units: meter.units, containers: meter.kinds["local CONTAINER"]?.units }).toEqual({ units: 194.5, containers: 95 });
+    expect({ units: meter.units, containers: meter.kinds["local CONTAINER"]?.units }).toEqual({ units: 196.5, containers: 95 });
     expect(meter.units).toBeLessThanOrEqual(210);
     expect((await beatMeter(ENDED_TALKS)).units).toBe(meter.units);
   });

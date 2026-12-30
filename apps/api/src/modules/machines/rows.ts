@@ -13,13 +13,14 @@ import {
   retiredKeyCodec,
   retiredKeyKey,
 } from "@nd-factory/contracts/rows/local";
+import { machineAuthKey, machineBytesKey, machinePulseKey } from "@nd-factory/contracts/rows/local/machine-parts";
 import { cond, type Condition, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
-import { DPOP_JTI_LIMIT, DPOP_JTI_WINDOW_MS, type DpopVerdict } from "@nd-factory/core/dpop";
+import { DPOP_JTI_LIMIT, type DpopVerdict } from "@nd-factory/core/dpop";
 import type { Id } from "@nd-factory/core/ids";
-import { createHash } from "node:crypto";
 import { displayNameOf } from "../teams/seats.ts";
+import { ANY, assembleMachine, assembleMachines, isSplit, type Machine, recentProofs, setsOf, sha256Hex, splitWrites, stateWrites } from "./machine-form.ts";
 
 // 手元のマシンの行の読み書き。マシンの行は持ち主のパーティション（USER#<持ち主>）に置き、チームの席も役割も見ない（machines.md の決定 218）
 
@@ -29,32 +30,43 @@ const countKeyOf = (userId: string): RowKey => ({ pk: `USER#${userId}`, sk: "MAC
 // 作る登録待ちの行の列（schema_version と incarnation は書き手が入れる）
 type NewMachine = Omit<MachineRow, "incarnation" | "schema_version">;
 
-// マシンの行を強整合で 1 回読む。無い行と、読めない行（形が合わない版）は null（無いものとして扱う）
-export async function readMachine(db: Db, userId: Id<"usr">, machineId: Id<"mch">, consistent = true): Promise<MachineRow | null> {
-  const raw = await db.get("local", { pk: `USER#${userId}`, sk: `MACHINE#${machineId}` }, consistent);
-  if (raw === null) return null;
-  const read = readRow(machineCodec, raw);
-  return read.ok ? read.row : null;
+// 照合の行を先に読むので、読む間に移ったマシンは照合の行が無く見える。もう一度だけ読めば、移した後の形で読める
+const READ_ATTEMPTS = 2;
+
+// マシンを読む。無い行と、読めない行（形が合わない版）は null（無いものとして扱う）。
+// 照合の行はマシンの行より先に読む。後に読むと、間に止めたマシンの古い state と新しい版がそろい、止めたマシンの要求が確定する
+export async function readMachine(db: Db, userId: Id<"usr">, machineId: Id<"mch">, consistent = true): Promise<Machine | null> {
+  const ids = { user_id: userId, machine_id: machineId };
+  for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
+    // 結果整合で照合の行が見えなければ、2 回目は強整合で読む
+    const isStrong = consistent || attempt > 0;
+    const auth = await db.get("local", machineAuthKey(ids), isStrong);
+    const partOf = (key: RowKey) => (auth === null ? null : db.get("local", key, isStrong));
+    const [raw, pulse, bytes] = await Promise.all([db.get("local", machineKey(ids), isStrong), partOf(machinePulseKey(ids)), partOf(machineBytesKey(ids))]);
+    const machine = raw === null ? null : assembleMachine(raw, { auth, pulse, bytes });
+    if (machine !== "auth_missing") return machine;
+  }
+  return null;
 }
 
-// 持ち主のマシンの行を、登録を解除したものも含めてすべて読む。読めない行は見せない（迷うときは見せない）
-// 強整合で読む。マシンの行は大きいので、短い間隔で読み直す表示だけ、consistent を偽にして結果整合で読む（単位が半分になる）
-export async function readEveryMachine(db: Db, userId: Id<"usr">, consistent = true): Promise<MachineRow[]> {
+// 持ち主のマシンを、登録を解除したものも含めてすべて読む。読めない行は見せない（迷うときは見せない）
+// 強整合で読む。短い間隔で読み直す表示だけ、consistent を偽にして結果整合で読む（単位が半分になる）
+export async function readEveryMachine(db: Db, userId: Id<"usr">, consistent = true): Promise<Machine[]> {
   const rows: StoredRow[] = [];
   let startKey: StoredRow | null = null;
   do {
-    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: `USER#${userId}` }, sort: { column: "sk", op: "begins_with", value: "MACHINE#" } }, { consistent, startKey });
+    // 分けた行（MACHINE_AUTH#・MACHINE_PULSE#・MACHINE_BYTES#）も一緒に読む
+    const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: `USER#${userId}` }, sort: { column: "sk", op: "begins_with", value: "MACHINE" } }, { consistent, startKey });
     rows.push(...page.items);
     startKey = page.lastKey;
   } while (startKey !== null);
-  return rows.flatMap((raw) => {
-    const read = readRow(machineCodec, raw);
-    return read.ok ? [read.row] : [];
-  });
+  const { machines, authMissing } = assembleMachines(rows);
+  // 結果整合では、移したばかりの照合の行がまだ見えないことがある
+  return authMissing > 0 && !consistent ? readEveryMachine(db, userId) : machines;
 }
 
 // 持ち主の登録を解除していないマシンの行をすべて読む。consistent は readEveryMachine と同じ
-export const readOwnerMachines = async (db: Db, userId: Id<"usr">, consistent = true): Promise<MachineRow[]> => (await readEveryMachine(db, userId, consistent)).filter((row) => row.state !== "deleted");
+export const readOwnerMachines = async (db: Db, userId: Id<"usr">, consistent = true): Promise<Machine[]> => (await readEveryMachine(db, userId, consistent)).filter((row) => row.state !== "deleted");
 
 // 持ち主のマシンの数の行を強整合で読む。無ければ null（最初の登録の前）。読めない行は投げる（数を 0 とみなして上限を抜けない）
 export async function readMachineCount(db: Db, userId: Id<"usr">): Promise<MachineCountRow | null> {
@@ -123,27 +135,11 @@ export const teamsUnchanged = (machine: Pick<MachineRow, "enabled_team_ids">): C
 // 登録の解除の理由の種類（machines.delete の入力の 2 つに、利用者を消したときの owner_deleted を足す）
 export type RemovalKind = NonNullable<MachineRow["removal_kind"]>;
 
-// 値の有無によらず通る条件（接続の行などの削除に使う。行が無くても通る）
-export const ANY = cond.or(cond.exists("pk"), cond.notExists("pk"));
-
 // 登録を解除する書き込み: [マシンの行を deleted にする（行の版と、解除していないことを条件にする）, 削除待ちのフラグを作る,
 // 接続の行を消す, 持ち主のマシンの数を 1 引く, 止めたキーの行を作る（止めたか、盗まれた疑いで解除したときだけ）]。1 回のトランザクションで確定する。
 // フラグを作る書き込みと接続の行を消す書き込みを同じトランザクションにするので、フラグが立った後に接続の行が残らない
-export function buildRetire(row: MachineRow, kind: RemovalKind, nowMs: number): readonly TransactItem[] {
-  return [
-    {
-      table: "local",
-      op: "update",
-      key: machineKey(row),
-      update: [
-        ...Object.entries(retiredColumns(kind, nowMs)).map(([path, value]): UpdateAction => ({ kind: "set", path, value })),
-        { kind: "increment", path: "version", by: 1 },
-      ],
-      condition: cond.and(cond.exists("pk"), cond.eq("version", row.version), cond.ne("state", "deleted")),
-      onConflict: "state_mismatch",
-    },
-    ...retireAlso(row, kind, nowMs),
-  ];
+export function buildRetire(row: Machine, kind: RemovalKind, nowMs: number): readonly TransactItem[] {
+  return [...stateWrites(row, retiredColumns(kind, nowMs), "state_mismatch"), ...retireAlso(row, kind, nowMs)];
 }
 
 /** 登録を解除したマシンの行に書く列。PC が自分で解除するときは、要求の照合の書き込みに重ねる */
@@ -163,7 +159,7 @@ export function retireAlso(row: MachineRow, kind: RemovalKind, nowMs: number): r
 }
 
 // 登録の token の秘密の部分の SHA-256（16 進）。マシンの行へ控えるのはこの値だけで、token そのものは控えない
-export const sha256Hex = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex");
+export { sha256Hex };
 
 // ---- エンドポイント machine の要求の照合の書き込み ----
 
@@ -181,14 +177,6 @@ export function fitsStoredJti(jti: string, atMs: number): boolean {
 
 // 行に書く nd ランタイムの版の長さの上限（行の形の runtime_version の上限）
 export const RUNTIME_VERSION_MAX = machineRow.shape.runtime_version.unwrap().maxLength ?? 0;
-
-export function decodeJtis(stored: readonly string[]): { readonly jti: string; readonly atMs: number }[] {
-  return stored.flatMap((entry) => {
-    const cut = entry.indexOf(":");
-    const atMs = cut <= 0 ? Number.NaN : Number(entry.slice(0, cut));
-    return Number.isFinite(atMs) ? [{ jti: entry.slice(cut + 1), atMs }] : [];
-  });
-}
 
 // 照合を通った要求がマシンの行へ書く値。core の DPoP の判定が通ったときの accept をそのまま使う
 export type MachineAccept = Extract<DpopVerdict, { ok: true }>["accept"];
@@ -228,34 +216,39 @@ function rotateTokens(current: MachineRow["token_sha256"], use: "current" | "unu
   return { current: promoted, ...fresh, retired: [current.current, ...current.retired].slice(0, RETIRED_MAX) };
 }
 
-// 版と token の組と状態を条件に、jti・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine-security.md の「要求の検証の判定」）。
+// 版と token の組と状態を条件に、jti・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine-security.md の「要求の検証の判定」）。読んだ行の形のまま書く。
 // also は同じトランザクションに足す（手元の会話の行・状態の行・接続の行・操作の記録）。条件に外れたら "conflict"（呼び手が行を読み直して扱いを決める）。
 // 書いた後の行が行の形（machineRow）に合わなければ書かずに "invalid" を返す（受けた値で行を壊し、以後そのマシンを読めなくしないため）
-export async function commitMachineRequest(db: Db, row: MachineRow, accept: MachineAccept, patch: MachineRowPatch, also: readonly TransactItem[] = [], log?: Logger): Promise<"ok" | "conflict" | "invalid"> {
-  const recent = decodeJtis(row.recent_jtis).filter((entry) => entry.atMs > patch.nowMs - DPOP_JTI_WINDOW_MS);
-  const jtis = [...recent.map((entry) => encodeJti(entry.jti, entry.atMs)), encodeJti(accept.jti, patch.nowMs)].slice(-DPOP_JTI_LIMIT);
-  const sets: Record<string, unknown> = { recent_jtis: jtis };
-  if (patch.advanceNonce) sets["server_nonce"] = accept.nextServerNonce;
-  if (patch.rotation !== "keep") sets["token_sha256"] = rotateTokens(row.token_sha256, accept.tokenUse, patch.rotation, patch.newSha256);
-  Object.assign(sets, patch.set ?? {});
+export async function commitMachineRequest(db: Db, row: Machine, accept: MachineAccept, patch: MachineRowPatch, also: readonly TransactItem[] = [], log?: Logger): Promise<"ok" | "conflict" | "invalid"> {
+  // 版 1 は、マシンの行を書く条件で同じことを照らす
+  if (isSplit(row) && row.state !== patch.expectState) return "conflict";
+  const sets: Record<string, unknown> = {
+    ...(patch.advanceNonce ? { server_nonce: accept.nextServerNonce } : {}),
+    ...(patch.rotation === "keep" ? {} : { token_sha256: rotateTokens(row.token_sha256, accept.tokenUse, patch.rotation, patch.newSha256) }),
+    ...patch.set,
+  };
+  if (!isSplit(row)) sets["recent_jtis"] = [...recentProofs(row.recent_jtis, patch.nowMs).map((entry) => encodeJti(entry.jti, entry.atMs)), encodeJti(accept.jti, patch.nowMs)].slice(-DPOP_JTI_LIMIT);
   const removed = patch.remove ?? [];
-  const next = Object.fromEntries(Object.entries({ ...row, ...sets, version: row.version + 1 }).filter(([path]) => !removed.includes(path)));
-  if (!machineRow.safeParse(next).success) {
+  const next = machineRow.safeParse(Object.fromEntries(Object.entries({ ...row, ...sets, version: row.version + 1 }).filter(([path]) => !removed.includes(path))));
+  if (!next.success) {
     log?.warn("マシンの行の形に合わない値を書かない", { machine_id: row.machine_id });
     return "invalid";
   }
-  const update: UpdateAction[] = Object.entries(sets).map(([path, value]): UpdateAction => ({ kind: "set", path, value }));
-  update.push(...removed.map((path): UpdateAction => ({ kind: "remove", path })), { kind: "increment", path: "version", by: 1 });
-  const machine: TransactItem = {
+  const writes = isSplit(row) ? splitWrites(row, { nowMs: patch.nowMs, jti: accept.jti, expectState: patch.expectState, set: sets, remove: removed, next: next.data }) : [wholeWrite(row, patch.expectState, sets, removed)];
+  const outcome = await writeAtomically(db, [...writes, ...also], log);
+  return outcome.ok ? "ok" : "conflict";
+}
+
+// 照合を通った要求 1 つの、版 1 のマシンの行への書き込み
+function wholeWrite(row: MachineRow, expectState: MachineRow["state"], sets: Readonly<Record<string, unknown>>, removed: readonly string[]): TransactItem {
+  return {
     table: "local",
     op: "update",
     key: machineKey(row),
-    update,
-    condition: cond.and(cond.exists("pk"), cond.eq("version", row.version), cond.eq("state", patch.expectState), cond.eq("token_sha256.current", row.token_sha256.current)),
+    update: [...setsOf(sets), ...removed.map((path): UpdateAction => ({ kind: "remove", path })), { kind: "increment", path: "version", by: 1 }],
+    condition: cond.and(cond.exists("pk"), cond.eq("version", row.version), cond.eq("state", expectState), cond.eq("token_sha256.current", row.token_sha256.current)),
     onConflict: "fail",
   };
-  const outcome = await writeAtomically(db, [machine, ...also], log);
-  return outcome.ok ? "ok" : "conflict";
 }
 
 // WebSocket の接続の行の上書き。無くても有っても書く

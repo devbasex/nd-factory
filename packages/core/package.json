@@ -16,6 +16,7 @@
     "./data-form-writes": "./src/data-form-writes.ts",
     "./stable-reads": "./src/stable-reads.ts",
     "./read-meter": "./src/read-meter.ts",
+    "./reading": "./src/reading.ts",
     "./state-changes": "./src/state-changes.ts",
     "./conditional-write": "./src/conditional-write.ts",
     "./auth": "./src/auth/authenticate.ts",
