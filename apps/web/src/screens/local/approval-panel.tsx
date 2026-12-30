@@ -2,10 +2,10 @@ import { type ReactNode, useCallback, useContext, useMemo } from "react";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeNote } from "../../ui/time-text.tsx";
 import { ApprovalBody, useApproval } from "../shared/approval-answer.tsx";
+import { AskButton } from "../shared/approval-ask.tsx";
 import { GATE_KEYS } from "../shared/approval-material.tsx";
 import { useNoticeRead } from "../shared/notice-read.ts";
 import { SearchLink, usePlace } from "../shared/place.tsx";
@@ -86,23 +86,19 @@ export function answerablesOf(approvals: readonly ApprovalRow[], items: readonly
 }
 
 /** 承認資料と判断資料のパネルの中身。onAsk は、会話の入力欄に質問の下書きを入れる。送れない会話では null。onSettled は、答えが確定したときに呼ぶ */
-export function ApprovalPanel({ client, io, frame, onAsk, onSettled }: { client: LocalClient; io: ScreenIo; frame: FrameState; onAsk: ((title: string) => void) | null; onSettled: () => void }) {
+export function ApprovalPanel({ client, io, frame, onAsk, onSettled }: { client: LocalClient; io: ScreenIo; frame: FrameState; onAsk: ((draft: string) => void) | null; onSettled: () => void }) {
   const { search } = usePlace();
   const approvalId = new URLSearchParams(search).get("id") ?? "";
   useNoticeRead(client, io);
   return <OneApproval key={approvalId} client={client} io={io} frame={frame} approvalId={approvalId} onAsk={onAsk} onSettled={onSettled} />;
 }
 
-function OneApproval({ client, io, frame, approvalId, onAsk, onSettled }: { client: LocalClient; io: ScreenIo; frame: FrameState; approvalId: string; onAsk: ((title: string) => void) | null; onSettled: () => void }) {
-  const { t } = useI18n();
+function OneApproval({ client, io, frame, approvalId, onAsk, onSettled }: { client: LocalClient; io: ScreenIo; frame: FrameState; approvalId: string; onAsk: ((draft: string) => void) | null; onSettled: () => void }) {
   const { pathname, search } = usePlace();
   const returnTo = `${pathname}${search}`;
   const open = useApproval({ client, io, approvalId, returnTo, onSettled });
   const restart = useRestartAsk(client, io, returnTo);
-  const title = open.approval?.title;
-  return (
-    <ApprovalBody open={open} io={io} frame={frame} restart={restart} extra={onAsk === null || title === undefined ? null : <Button onClick={() => onAsk(title)}>{t("local.approval.ask")}</Button>} />
-  );
+  return <ApprovalBody open={open} io={io} frame={frame} restart={restart} extra={<AskButton approval={open.approval} onAsk={onAsk} />} />;
 }
 
 function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {

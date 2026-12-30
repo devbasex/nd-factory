@@ -68,8 +68,10 @@
         "review": "Review findings",
         "codeReviewed": "Rounds of review: {{rounds}}. Rounds of fixes: {{fixes}}. Findings: {{count}}",
         "readDocuments": "Read the documents in this pull request",
-        "category": "Approval category"
+        "category": "Approval category",
+        "questionId": "Question ID"
       },
+      "copyQuestionId": "Copy question ID {{id}}",
       "words": {
         "approved": "Approve",
         "request_changes": "Reject",
