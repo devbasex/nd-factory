@@ -30,13 +30,13 @@ describe("文の中の URL の切り出し", () => {
     expect(urlParts(text).map((part) => (typeof part === "string" ? part : part.url)).join("")).toBe(text);
   });
 
-  it.each(["http://example.com/a", "ftp://example.com/a", "javascript:alert(1)", "example.com/a", "xhttps://example.com", "https://", "https://<名前>.example.com"])("%s はリンクにしない", (text) => {
+  it.each(["ftp://example.com/a", "javascript:alert(1)", "example.com/a", "xhttps://example.com", "https://", "https://<名前>.example.com"])("%s はリンクにしない", (text) => {
     expect(urls(text)).toEqual([]);
   });
 });
 
 describe("URL と参照の出し分け", () => {
-  it("GitHub の Issue の URL と番号は今までどおり GitHub へのリンクにし、手元のマシンの URL は文字のまま出す", () => {
+  it("GitHub の Issue の URL と番号は今までどおり GitHub へのリンクにし、ほかの URL は、手元のマシンのものも確認を挟んで開くボタンにする（#3491）", () => {
     const text = "https://github.com/acme/api/issues/12 と #3 と https://localhost:8080/a と https://example.com/x?r=acme/api#12";
     const { host } = render(
       <RefRepoContext value={{ repo: "acme/api", redmine: null }}>
@@ -45,7 +45,7 @@ describe("URL と参照の出し分け", () => {
     );
     expect(host.textContent).toBe(text);
     expect([...host.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["https://github.com/acme/api/issues/12", "https://github.com/acme/api/issues/3"]);
-    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["https://example.com/x?r=acme/api#12"]);
+    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["https://localhost:8080/a", "https://example.com/x?r=acme/api#12"]);
   });
 });
 

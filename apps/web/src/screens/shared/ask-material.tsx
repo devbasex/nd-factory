@@ -1,12 +1,14 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useContext, useEffect, useRef } from "react";
 import { useNavigate } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import { DetailList } from "../../ui/detail-list.tsx";
+import { RefRepoContext } from "../../ui/github-ref.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { UrlText, urlParts } from "../../ui/url-text.tsx";
 import { EditorFileButton, fileRefOf } from "../local/editor-open.tsx";
 import type { Approval } from "./approval-material.tsx";
 import { ExcerptBody, isMarkdownEvidence } from "./document-content.tsx";
+import { appPathOf, MaterialLink, openableUrl, refHref } from "./material-link.tsx";
 import { SearchLink, usePlace } from "./place.tsx";
 
 // `ndf ask` の質問の判断資料（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）。決めること・推奨・選択肢・読む資料は、
@@ -30,7 +32,7 @@ const evidenceSearch = (search: string, index: number): string => {
 
 /**
  * 文の中の根拠の場所（`src/a.ts:10-12`・`acme/api#34` など）を、根拠を開くリンクにする。長い場所から先に当てる。
- * 根拠に無い PR と Issue の参照は GitHub へのリンクに（#1153）、https: の URL はその URL へのリンクにする（#2601）
+ * 根拠に無い PR と Issue の参照は GitHub へのリンクに（#1153）、URL はその URL へのリンクにする（#2601）
  */
 function Linked({ text, ask, hrefOf }: { text: string; ask: Ask; hrefOf: EvidenceHref }) {
   // URL の一部が根拠の場所と同じでも、URL を途中で切らない
@@ -177,9 +179,21 @@ function Compare({ ask, hrefOf }: { ask: Ask; hrefOf: EvidenceHref }) {
   );
 }
 
-/** 根拠の抜粋と、開くリンク。GitHub でない URL は、行き先が分かるようにそのまま出す。chosen の根拠へ移ってフォーカスを置く */
+/** 開くリンクの無い資料の、開けない理由 */
+export function NoLinkNote({ evidence: { kind, excerpt } }: { evidence: { readonly kind: string; readonly excerpt: string } }) {
+  const { t } = useI18n();
+  return (
+    <p className="nd-note" data-part="no-link">
+      {t(kind === "output" ? "local.ask.noLink.output" : "local.ask.noLink.other")}
+      {excerpt === "" ? t("local.ask.noLink.noExcerpt") : null}
+    </p>
+  );
+}
+
+/** 根拠の抜粋と、開くリンクか開けない理由。GitHub でも共有文書でもない URL は、行き先が分かるようにそのまま出す。chosen の根拠へ移ってフォーカスを置く */
 function Evidence({ evidence, chosen, repo }: { evidence: Ask["evidence"]; chosen: number | null; repo: string | undefined }) {
   const { t } = useI18n();
+  const refRepo = useContext(RefRepoContext);
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
     if (chosen === null) return;
@@ -189,34 +203,38 @@ function Evidence({ evidence, chosen, repo }: { evidence: Ask["evidence"]; chose
   }, [chosen]);
   return (
     <ol ref={list} data-part="ask-evidence">
-      {evidence.map((e, index) => (
-        <li key={index} data-evidence={index} tabIndex={-1} aria-current={chosen === index ? "true" : undefined}>
-          <p>
-            <StatusBadge tone="neutral" labelKey={`local.ask.evidenceKinds.${e.kind}`} />{" "}
-            <EditorFileButton target={e.kind === "file" ? fileRefOf(e.ref, { issue: null, ...(repo === undefined ? {} : { repo }) }) : null}>
-              <code>{e.ref}</code>
-            </EditorFileButton>
-            {e.url === null ? null : (
-              <>
-                {" "}
-                <a className="nd-inline" href={e.url} target="_blank" rel="noopener noreferrer">
-                  {e.url.startsWith("https://github.com/") ? t("local.ask.openGithub") : e.url}
-                </a>
-              </>
-            )}
-          </p>
-          {e.note === null ? null : (
+      {evidence.map((e, index) => {
+        const href = openableUrl(e.url) ?? refHref(e.kind, e.ref, refRepo.repo, refRepo.redmine);
+        return (
+          <li key={index} data-evidence={index} tabIndex={-1} aria-current={chosen === index ? "true" : undefined}>
             <p>
-              <UrlText text={e.note} />
+              <StatusBadge tone="neutral" labelKey={`local.ask.evidenceKinds.${e.kind}`} />{" "}
+              <EditorFileButton target={e.kind === "file" ? fileRefOf(e.ref, { issue: null, ...(repo === undefined ? {} : { repo }) }) : null}>
+                <code>{e.ref}</code>
+              </EditorFileButton>
+              {href === null ? null : (
+                <>
+                  {" "}
+                  <MaterialLink className="nd-inline" url={href}>
+                    {href.startsWith("https://github.com/") ? t("local.ask.openGithub") : appPathOf(href) !== null ? t("local.ask.openHere") : href}
+                  </MaterialLink>
+                </>
+              )}
             </p>
-          )}
-          {e.command === null ? null : <p className="nd-note">{t("local.ask.command", { command: e.command })}</p>}
-          {/* 抜粋の無い資料に空の枠を出さない（#1488） */}
-          {e.excerpt === "" ? null : <ExcerptBody text={e.excerpt} markdown={isMarkdownEvidence(e.kind, e.ref)} />}
-          {e.clipped ? <p className="nd-note">{t("local.ask.clipped")}</p> : null}
-          {e.redacted ? <p className="nd-note">{t("local.ask.redacted")}</p> : null}
-        </li>
-      ))}
+            {href === null ? <NoLinkNote evidence={e} /> : null}
+            {e.note === null ? null : (
+              <p>
+                <UrlText text={e.note} />
+              </p>
+            )}
+            {e.command === null ? null : <p className="nd-note">{t("local.ask.command", { command: e.command })}</p>}
+            {/* 抜粋の無い資料に空の枠を出さない（#1488） */}
+            {e.excerpt === "" ? null : <ExcerptBody text={e.excerpt} markdown={isMarkdownEvidence(e.kind, e.ref)} />}
+            {e.clipped ? <p className="nd-note">{t("local.ask.clipped")}</p> : null}
+            {e.redacted ? <p className="nd-note">{t("local.ask.redacted")}</p> : null}
+          </li>
+        );
+      })}
     </ol>
   );
 }
