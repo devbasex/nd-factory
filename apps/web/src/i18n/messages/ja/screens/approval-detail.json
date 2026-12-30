@@ -70,8 +70,10 @@
         "readDocuments": "この Pull Request の文書を読む",
         "category": "承認の区分",
         "sharedAnswer_one": "同じ承認を待つほかの {{count}} 件の実行にも、この回答が届きます",
-        "sharedAnswer_other": "同じ承認を待つほかの {{count}} 件の実行にも、この回答が届きます"
+        "sharedAnswer_other": "同じ承認を待つほかの {{count}} 件の実行にも、この回答が届きます",
+        "questionId": "質問の ID"
       },
+      "copyQuestionId": "質問の ID {{id}} をコピー",
       "words": {
         "approved": "承認",
         "request_changes": "却下",

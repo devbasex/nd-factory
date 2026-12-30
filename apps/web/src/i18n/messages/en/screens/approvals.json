@@ -43,7 +43,12 @@
       },
       "states": {
         "unreadProjects_one": "{{count}} project could not be read",
-        "unreadProjects_other": "{{count}} projects could not be read"
+        "unreadProjects_other": "{{count}} projects could not be read",
+        "malformed": {
+          "ask": "A question can't be shown because its format is invalid ({{session}}, ID {{id}}, invalid fields: {{fields}}). This notice disappears when the organizer fixes it",
+          "verify": "A verification request can't be shown because its format is invalid ({{session}}, ID {{id}}, invalid fields: {{fields}}). This notice disappears when the organizer fixes it",
+          "noId": "unknown"
+        }
       },
       "titles": {
         "approval": "Approval request",

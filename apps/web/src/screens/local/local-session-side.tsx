@@ -28,11 +28,10 @@ const EditorPanel = lazy(async () => ({ default: (await import("./editor-panel.t
 type BodyProps = { talk: Talk; state: TalkState; search: string };
 
 function MaterialBody({ talk, state: { session } }: BodyProps) {
-  const { t } = useI18n();
   const { client, io, frame, writing, panels, approvals } = talk;
   // 承認資料の「質問する」は、質問のカードと同じ下書きの入口で入力欄へ入れる
-  const ask = (title: string) => {
-    writing.appendDraft(t("local.approval.askDraft", { title }));
+  const ask = (draft: string) => {
+    writing.appendDraft(draft);
     // パネルが会話を覆っていれば、閉じて入力欄を見せる
     if (panels.panel !== null) panels.closePanel();
   };

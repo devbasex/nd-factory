@@ -65,6 +65,8 @@ export function safeText(text: string, max: number): string {
 export const atLeast = (value: number | null | undefined, min: number): number | null => (value != null && value >= min ? value : null);
 export const word = (text: string): string => cut(text, 32) || "-";
 export const repoName = (path: string): string => cut(posix.basename(path) || "-", 128);
+/** `metrics.repos` の 1 件の作業場所。文字列か、`repo` を持つ形 */
+export const repoPathOf = (raw: unknown): string | null => (typeof raw === "string" ? raw : (z.looseObject({ repo: z.string() }).safeParse(raw).data?.repo ?? null));
 
 /** NDF が送った番号の並び。1 以上の整数だけを、重ねず小さい順に、上限まで */
 const numbersOf = (raw: readonly unknown[] | null | undefined, max: number): number[] =>

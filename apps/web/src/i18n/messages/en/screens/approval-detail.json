@@ -70,8 +70,10 @@
         "readDocuments": "Read the documents in this pull request",
         "category": "Approval category",
         "sharedAnswer_one": "Your answer also goes to {{count}} other run waiting for the same approval.",
-        "sharedAnswer_other": "Your answer also goes to {{count}} other runs waiting for the same approval."
+        "sharedAnswer_other": "Your answer also goes to {{count}} other runs waiting for the same approval.",
+        "questionId": "Question ID"
       },
+      "copyQuestionId": "Copy question ID {{id}}",
       "words": {
         "approved": "Approve",
         "request_changes": "Reject",

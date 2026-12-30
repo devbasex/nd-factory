@@ -45,7 +45,8 @@ export async function triageOnCreate(db: Db, machineId: Id<"mch">, container: Se
 /** 捌く者の会話へ頼むのに要るもの。clock は会話への文の ID と時刻、audit は頼んだことを残す操作の記録の行 */
 export type TriageAsk = { readonly clock: Clock; readonly audit: AskAudit };
 
-const containerOf = async (db: Db, machineId: Id<"mch">, containerId: string) =>
+/** セッションのコンテナの行。無ければ null */
+export const containerOf = async (db: Db, machineId: Id<"mch">, containerId: string) =>
   (await load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: containerId }), "local"))?.row ?? null;
 
 /**

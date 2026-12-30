@@ -1,5 +1,6 @@
 import type { ApprovalGate, ApprovalIssuer } from "./rows/decisions.ts";
 import { INPUT_ANSWER_MAX, type InputOrigin } from "./rows/local.ts";
+import type { MalformedAsk } from "./rows/local/malformed-asks.ts";
 import { RELAY_WRITING_RULES } from "./relay-rules.ts";
 
 // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」、#1385・#1445）。
@@ -133,4 +134,24 @@ export function triageAskDigest(text: string): string | null {
 export function triageAskTriager(text: string): Triager | null {
   if (triageAskDigest(text) === null) return null;
   return (["butler", "organizer"] as const).find((triager) => text.includes(`${ISSUER_NAMES[triager]}${TRIAGER_MARK}`)) ?? null;
+}
+
+/**
+ * 形に合わず、依頼にできない質問を、出し直すようオーガナイザーの会話へ頼む 1 つの文（#3490）。ID と合わない項目の名前だけを書き、質問の本文は書かない。
+ * 会話への文 1 つの長さ（INPUT_ANSWER_MAX）に収まる分だけを先頭から書き、書いた件数を told に返す。残りは次の文で頼む
+ */
+export function malformedAsksText(asks: readonly Pick<MalformedAsk, "question_id" | "kind" | "fields">[]): { readonly text: string; readonly told: number } {
+  const lines = [
+    "次の質問は形が合わないので、フロントに出せません。`ndf ask retract <ID> --reason=<文>` で取り下げ、合わない項目を直して出し直してください。",
+    "合わない項目に version があれば、nd ランタイムが NDF より古いことがあります。出し直さず、nd ランタイムの更新を利用者に頼んでください。",
+  ];
+  const head = lines.length;
+  let length = lines.join("\n").length;
+  for (const { question_id, kind, fields } of asks) {
+    const line = `- ${kind === "verify" ? "検証依頼" : "質問"} ${question_id ?? "（ID も合わない）"}・合わない項目: ${fields.join(", ")}`;
+    if (length + 1 + line.length > INPUT_ANSWER_MAX) break;
+    lines.push(line);
+    length += 1 + line.length;
+  }
+  return { text: lines.join("\n"), told: lines.length - head };
 }

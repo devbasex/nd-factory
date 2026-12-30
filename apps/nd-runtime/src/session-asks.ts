@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { NDF_ASK_LIST_ARGS, ndfAskAnswerArgs } from "@nd-factory/contracts/ndf-run";
 import { type ApprovalMaterial, ASK_ITEMS_MAX, ASK_URL_MAX, type AskMaterial, askMaterial, clipAskExcerpt, VERIFY_STEPS_MAX, verifyMaterial } from "@nd-factory/contracts/rows/decisions";
+import { askQuestionId, MALFORMED_FIELDS_MAX, type MalformedAsk } from "@nd-factory/contracts/rows/local/malformed-asks";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { type Approval, canonical, cut } from "./approvals.ts";
 import type { CommandRunner } from "./command.ts";
-import { failureOf } from "./ndf-runs.ts";
+import { failureOf, OUTPUT_BROKEN, outputOf, waitsOf } from "./ndf-runs.ts";
 import { isErrno } from "./state.ts";
 
 // セッションのコンテナの中の会話が `ndf ask` で出した、回答を待つ質問と検証依頼を読み、回答を渡す
@@ -40,7 +41,7 @@ const link = z.looseObject({ url: text, title: text });
 // 質問と検証依頼が同じに持つ欄。版と ID が先頭に、出した時刻・状態・会話・リポジトリが末尾に並ぶ
 const askHead = {
   version: z.literal(ASK_VERSION),
-  id: z.string().regex(/^[0-9a-f]{32}$/),
+  id: askQuestionId,
 };
 const askLifecycle = {
   asked_at: z.iso.datetime({ offset: true }),
@@ -128,9 +129,31 @@ function cutter() {
   };
 }
 
-/** 回答を待つ検証依頼 1 つの依頼の材料。読めない形なら null。依頼は対象の Issue を指す */
-function verificationOf(raw: unknown): AskApproval | null {
-  const read = verificationSchema.safeParse(raw).data;
+/** 形に合わず、依頼にできない質問か検証依頼。本文と値は持たない */
+type Malformed = Omit<MalformedAsk, "container_id">;
+type OnMalformed = (malformed: Malformed) => void;
+const isObject = (raw: unknown): raw is Record<string, unknown> => typeof raw === "object" && raw !== null;
+
+/** 合わない項目の名前。並びの番号は除く。比べる観点（compare）の下の名前は、質問を書いた会話が付けた文なので出さない */
+function fieldOf(path: readonly PropertyKey[]): string {
+  const names = path.filter((part): part is string => typeof part === "string");
+  const free = names.indexOf("compare");
+  return (free === -1 ? names : names.slice(0, free + 1)).join(".");
+}
+
+/** 形に合わない質問か検証依頼を知らせる。回答済みと取り下げたものは知らせない */
+function tellMalformed(raw: unknown, kind: Malformed["kind"], { issues }: z.ZodError, onMalformed: OnMalformed): void {
+  const { id, state } = isObject(raw) ? raw : {};
+  if (typeof state === "string" && state !== "waiting") return;
+  const fields = [...new Set(issues.map(({ path }) => fieldOf(path)))].filter((field) => field !== "").slice(0, MALFORMED_FIELDS_MAX);
+  onMalformed({ question_id: askQuestionId.safeParse(id).data ?? null, kind, fields });
+}
+
+/** 回答を待つ検証依頼 1 つの依頼の材料。読めない形なら onMalformed に知らせて null。依頼は対象の Issue を指す */
+function verificationOf(raw: unknown, onMalformed: OnMalformed): AskApproval | null {
+  const parsed = verificationSchema.safeParse(raw);
+  if (!parsed.success) tellMalformed(raw, "verify", parsed.error, onMalformed);
+  const read = parsed.data;
   if (read === undefined || read.state !== "waiting") return null;
   const { request } = read;
   const digest = createHash("sha256").update(canonical({ step: VERIFY_STEP, question: { id: read.id, request, asked_at: read.asked_at } })).digest("hex");
@@ -151,7 +174,10 @@ function verificationOf(raw: unknown): AskApproval | null {
     ...(request.acceptance_test_id == null ? {} : { acceptance_test_id: request.acceptance_test_id }),
     has_condition: request.condition != null,
   });
-  if (!material.success) return null;
+  if (!material.success) {
+    tellMalformed(raw, "verify", material.error, onMalformed);
+    return null;
+  }
   const issue = Number(request.target.ref.slice(1));
   return {
     asker: read.session ?? null,
@@ -165,10 +191,13 @@ function verificationOf(raw: unknown): AskApproval | null {
   };
 }
 
-/** 回答を待つ質問か検証依頼 1 つの依頼の材料。読めない形なら null */
-export function askOf(raw: unknown): AskApproval | null {
-  if (typeof raw === "object" && raw !== null && (raw as { kind?: unknown }).kind === "verification") return verificationOf(raw);
-  const read = questionSchema.safeParse(raw).data;
+/** 回答を待つ質問か検証依頼 1 つの依頼の材料。読めない形なら onMalformed に知らせて null */
+export function askOf(raw: unknown, onMalformed: OnMalformed = () => undefined): AskApproval | null {
+  if (isObject(raw) && raw["kind"] === "verification") return verificationOf(raw, onMalformed);
+  // 物でない行も、足りない項目の名前で知らせる
+  const parsed = questionSchema.safeParse(isObject(raw) ? raw : {});
+  if (!parsed.success) tellMalformed(raw, "ask", parsed.error, onMalformed);
+  const read = parsed.data;
   if (read === undefined || read.state !== "waiting") return null;
   const links = read.links ?? [];
   const content = { ...Object.fromEntries(CONTENT.map((name) => [name, (read as Record<string, unknown>)[name] ?? null])), ...(links.length === 0 ? {} : { links }) };
@@ -227,31 +256,38 @@ export function askOf(raw: unknown): AskApproval | null {
     reversible: orNull("reversible", q.reversible),
     asked_at: new Date(read.asked_at).toISOString(),
   });
-  if (!material.success) return null;
+  if (!material.success) {
+    tellMalformed(raw, "ask", material.error, onMalformed);
+    return null;
+  }
   const about = read.decide?.issue ?? read.intake?.issue ?? null;
   return { asker: read.session ?? null, repo: read.repo ?? null, about, issue: null, step: ASK_STEP, what: cut(q.question, 200), digest, material: { summary: null, design_review: null, diff: null, merge: null, ask: material.data, unknown_fields: [], ...told() } };
 }
 
-/** クローンの `ndf ask` の質問。`waiting` は回答を待つ質問と検証依頼の依頼の材料、`ids` は回答済みと取り下げたものも含む、残っている質問の ID */
-export type Asks = { waiting: AskApproval[]; ids: ReadonlySet<string> };
-const NO_ASKS: Asks = { waiting: [], ids: new Set() };
+/**
+ * クローンの `ndf ask` の質問。`waiting` は回答を待つ質問と検証依頼の依頼の材料、`malformed` は形に合わず依頼にできないもの、
+ * `ids` は回答済みと取り下げたものも含む、残っている質問の ID、`unknown` は待っているかもしれないのに形に合わず除いた数
+ */
+export type Asks = { waiting: AskApproval[]; malformed: Malformed[]; ids: ReadonlySet<string>; unknown: number };
+const NO_ASKS: Asks = { waiting: [], malformed: [], ids: new Set(), unknown: 0 };
 const idOf = (item: unknown): string[] => {
   const id = z.looseObject({ id: z.string() }).safeParse(item).data?.id;
   return id === undefined ? [] : [id];
 };
 
 /**
- * リポジトリのクローンで、質問と検証依頼を読む。`ndf ask` の無い版は空（会話は標準の質問で聞く）、読めなければ null。
+ * リポジトリのクローンで、質問と検証依頼を読む。`ndf ask` の無い版は空（会話は標準の質問で聞く）、読めなければ null、出力が壊れていれば OUTPUT_BROKEN。
  * 止める合図のほかでは投げない
  */
-export async function readAsks(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<Asks | null> {
+export async function readAsks(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<Asks | typeof OUTPUT_BROKEN | null> {
   try {
     const result = await ndf(NDF_ASK_LIST_ARGS, { cwd: path, timeoutMs: ASK_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
     if (result.code !== 0) return result.code === USAGE_ERROR_CODE ? NO_ASKS : null;
-    const output = listOutput.safeParse(JSON.parse(result.stdout));
-    if (!output.success) return null;
-    const { items } = output.data;
-    return { waiting: items.flatMap((item) => askOf(item) ?? []), ids: new Set(items.flatMap(idOf)) };
+    const output = outputOf(listOutput, result.stdout);
+    if (output === OUTPUT_BROKEN) return output;
+    const malformed: Malformed[] = [];
+    const { waits, unknown } = waitsOf(output.items, "state", "waiting", (item) => askOf(item, (one) => malformed.push(one)));
+    return { waiting: waits, malformed, ids: new Set(output.items.flatMap(idOf)), unknown };
   } catch (error) {
     signal?.throwIfAborted();
     return isErrno(error, "ENOENT") ? NO_ASKS : null;

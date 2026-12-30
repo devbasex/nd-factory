@@ -394,8 +394,8 @@ async function turn(run: Run): Promise<number | undefined> {
   let decision = nextSend(buildView(run), at);
   if (decision.kind !== "wait" && windowFreeAt > at) decision = { kind: "wait", atMs: windowFreeAt };
   if (decision.kind === "wait") {
-    // オーガナイザーの返しは、コンテナの中のコマンドが待っているので、その間隔でも起きて見に行く
-    await waker.wait(Math.max(Math.min(decision.atMs - at, polls.nextAtMs() - at, WAIT_CAP_MS), 0));
+    // オーガナイザーの返しは、コンテナの中のコマンドが待っているので、その間隔でも起きて見に行く。起こしている会話も同じ
+    await waker.wait(Math.max(Math.min(decision.atMs - at, polls.nextAtMs() - at, inputs.nextAtMs() - at, WAIT_CAP_MS), 0));
     return undefined;
   }
   if (decision.kind === "connect") {

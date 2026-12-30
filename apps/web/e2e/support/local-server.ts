@@ -84,6 +84,7 @@ export function machineRow(over: Row = {}): Row {
     storage_unmeasured: false,
     node_switch_problem: null,
     own_service: null,
+    malformed_asks: [],
     terminals: null,
     stop: { supported: true, quit_supported: true, reported: null, wanted: null },
     detach: { supported: false, progress: null },
