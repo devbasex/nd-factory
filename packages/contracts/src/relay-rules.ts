@@ -102,27 +102,36 @@ export type DocumentTarget =
 /** ファイルのパスとして読めるか。根からのパス・`.` と `..` の区切り・空の区切りは読まない */
 const isPlainPath = (path: string): boolean => path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 
+type TargetOf<K extends DocumentTarget["kind"]> = Extract<DocumentTarget, { readonly kind: K }> | null;
+
+function issueTargetOf(text: string): TargetOf<"issue"> {
+  const [, repo, number, section] = ISSUE_REF.exec(text) ?? [];
+  return number === undefined || Number(number) < 1 ? null : { kind: "issue", repo: repo ?? null, number: Number(number), section: section?.trim() || null };
+}
+
+function commitTargetOf(text: string): TargetOf<"commit"> {
+  const [, repo, sha] = COMMIT_REF.exec(text) ?? [];
+  return sha === undefined ? null : { kind: "commit", repo: repo ?? null, sha };
+}
+
+function fileTargetOf(text: string): TargetOf<"file"> {
+  // `src/a.ts:10` の `src/a.ts` は owner/name の形にも合うので、コロンの後ろが行の番号だけならリポジトリと読まない
+  const prefixed = REPO_PREFIX.exec(text);
+  const [repo, rest] = prefixed !== null && !/^\d+(?:-\d+)?$/.test(prefixed[2] ?? "") ? [prefixed[1] ?? null, prefixed[2] ?? ""] : [null, text];
+  const [, path, line, end] = PATH_LINES.exec(rest) ?? [];
+  if (path === undefined || !isPlainPath(path)) return null;
+  return { kind: "file", repo, path, line: line === undefined ? null : Number(line), end: end === undefined ? null : Number(end) };
+}
+
 /**
  * 読む資料の ref を、指す先にする。書ける形は Issue と PR が `owner/name#番号[:節の見出し]` か `#番号[:節の見出し]`、コミットが `owner/name@<SHA>` か `<SHA>`、
  * ファイルが `owner/name:<パス>[:行[-行]]` か `<パス>[:行[-行]]`。読めなければ null
  */
 export function documentTargetOf(kind: string, ref: string): DocumentTarget | null {
   const text = ref.trim();
-  if (kind === "issue") {
-    const [, repo, number, section] = ISSUE_REF.exec(text) ?? [];
-    return number === undefined || Number(number) < 1 ? null : { kind, repo: repo ?? null, number: Number(number), section: section?.trim() || null };
-  }
-  if (kind === "commit") {
-    const [, repo, sha] = COMMIT_REF.exec(text) ?? [];
-    return sha === undefined ? null : { kind, repo: repo ?? null, sha };
-  }
-  if (kind !== "file") return null;
-  // `src/a.ts:10` の `src/a.ts` は owner/name の形にも合うので、コロンの後ろが行の番号だけならリポジトリと読まない
-  const prefixed = REPO_PREFIX.exec(text);
-  const [repo, rest] = prefixed !== null && !/^\d+(?:-\d+)?$/.test(prefixed[2] ?? "") ? [prefixed[1] ?? null, prefixed[2] ?? ""] : [null, text];
-  const [, path, line, end] = PATH_LINES.exec(rest) ?? [];
-  if (path === undefined || !isPlainPath(path)) return null;
-  return { kind, repo, path, line: line === undefined ? null : Number(line), end: end === undefined ? null : Number(end) };
+  if (kind === "issue") return issueTargetOf(text);
+  if (kind === "commit") return commitTargetOf(text);
+  return kind === "file" ? fileTargetOf(text) : null;
 }
 
 /** URL の 1 区切り。承認資料に載せてよい URL の文字（apps/api の urls.ts）に収まるよう、`!'()*` も符号にする */

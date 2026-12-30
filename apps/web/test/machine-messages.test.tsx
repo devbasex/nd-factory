@@ -101,6 +101,38 @@ describe("PC のシステムメッセージ", () => {
     expect(rows()).toEqual([["update", "action"]]);
   });
 
+  const messageText = (host: HTMLElement) => host.querySelector("[data-message]")?.textContent;
+
+  it("つながらない PC に求めた更新は、段の数を出さず、つながったら始まることを添える（現状固定）", () => {
+    const { host, rows } = open(machineOf({ ...updateOf("requested"), state: "offline" }));
+    expect(rows()).toContainEqual(["update", "progress"]);
+    expect(host.querySelector('[data-message="update"]')!.textContent).toContain("PC に接続");
+    expect(host.querySelector('[data-message="update"] progress')).toBeNull();
+  });
+
+  it("終わった更新の文は、PC の版が分からなければ、求めた版を出す（現状固定）", () => {
+    const { host, read } = open(machineOf({ ...updateOf("succeeded"), runtime_version: "0.6.0" }));
+    expect(messageText(host)).toContain("0.6.0 に更新しました");
+    read(machineOf({ ...updateOf("succeeded"), runtime_version: null }));
+    expect(messageText(host)).toContain("0.5.0 に更新しました");
+  });
+
+  it("最小の版より古い PC は、更新できれば「更新する」を、できなければ手順だけを出す（現状固定）", () => {
+    const { host, rows, read } = open(machineOf({ ...updateOf(null, null, "0.5.0"), runtime_outdated: true }));
+    expect(rows()).toEqual([["update", "action"]]);
+    expect(messageText(host)).toContain("0.5.0 があります");
+    expect(buttonNamed(host, "更新する")).toBeDefined();
+    expect(host.querySelector("[data-message] a")).toBeNull();
+    read(machineOf({ ...updateOf(null, null, "0.5.0", false), runtime_outdated: true }));
+    expect(messageText(host)).toContain("1 回だけ PC で更新すると");
+    expect(buttonNamed(host, "更新する")).toBeUndefined();
+    expect(host.querySelector("[data-message] a")!.textContent).toBe("更新の手順");
+    // runtime_update の無い前の写し
+    read(machineOf({ runtime_outdated: true }));
+    expect(rows()).toEqual([["update", "action"]]);
+    expect(host.querySelector("[data-message] a")!.textContent).toBe("更新の手順");
+  });
+
   it("失敗した更新は、トーストの「更新する」でやり直せ、PC での打ち直しが要るものには手順を添える", async () => {
     Object.defineProperty(navigator, "locks", { value: { request: async (name: string, _o: unknown, fn: (lock: unknown) => unknown) => fn({ name }) }, configurable: true });
     const { host, calls, read } = open(machineOf(updateOf("failed", "fetch_failed", "0.5.0")));

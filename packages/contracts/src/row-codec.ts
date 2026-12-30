@@ -86,7 +86,7 @@ function assertSchemaVersion(which: string, schema: z.ZodType, version: number):
   if (values === null || values.length !== 1 || values[0] !== version) throw new RowCodecError("codec_invalid", `${which}.schema の schema_version は z.literal(${version})`);
 }
 
-export function rowCodec<L, P>(spec: {
+export type RowCodecSpec<L, P> = {
   latest: { version: number; schema: z.ZodType<L> };
   previous?: { version: number; schema: z.ZodType<P>; upgrade: (row: P) => L; downgrade: (row: L) => P };
   writeVersion: number;
@@ -97,23 +97,32 @@ export function rowCodec<L, P>(spec: {
   // 次の版だけの値を狭める読み手の直し（手順の 4a から）。writeVersion はどちらの版でもよい（3b で writeVersion だけを前の版へ戻し、narrow は残す）
   narrow?: (row: L) => L;
   keyOf: (row: L) => RowKey;
-}): RowCodec<L> {
-  const { latest, previous, writeVersion, keyOf } = spec;
-  if (spec.repair !== undefined && typeof spec.repair !== "function") throw new RowCodecError("codec_invalid", "repair は関数");
-  if (spec.narrow !== undefined && typeof spec.narrow !== "function") throw new RowCodecError("codec_invalid", "narrow は関数");
-  const downgradable = previous !== undefined && spec.downgradable !== false;
+};
+
+function assertPreviousSpec<L, P>(previous: NonNullable<RowCodecSpec<L, P>["previous"]>, latestVersion: number): void {
+  if (!isVersion(previous.version)) throw new RowCodecError("codec_invalid", `previous.version は 1 以上の整数: ${previous.version}`);
+  if (previous.version !== latestVersion - 1) throw new RowCodecError("codec_invalid", `previous.version は latest.version - 1: ${previous.version}`);
+  if (typeof previous.upgrade !== "function" || typeof previous.downgrade !== "function") throw new RowCodecError("codec_invalid", "previous は upgrade と downgrade を持つ");
+  assertSchemaVersion("previous", previous.schema, previous.version);
+}
+
+/** 引数の誤りを投げる。downgradable は、既定を当てた後の値 */
+function assertSpec<L, P>({ latest, previous, writeVersion, repair, narrow }: RowCodecSpec<L, P>, downgradable: boolean): void {
+  if (repair !== undefined && typeof repair !== "function") throw new RowCodecError("codec_invalid", "repair は関数");
+  if (narrow !== undefined && typeof narrow !== "function") throw new RowCodecError("codec_invalid", "narrow は関数");
   // 狭めた値が前の版で表せることを writeRow に確かめさせるため（downgradable の間だけ writeRow が下げて上げ直す）
-  if (spec.narrow !== undefined && !downgradable) throw new RowCodecError("codec_invalid", "narrow があれば downgradable は true（previous が要る）");
+  if (narrow !== undefined && !downgradable) throw new RowCodecError("codec_invalid", "narrow があれば downgradable は true（previous が要る）");
   if (!isVersion(latest.version)) throw new RowCodecError("codec_invalid", `latest.version は 1 以上の整数: ${latest.version}`);
   assertSchemaVersion("latest", latest.schema, latest.version);
-  if (previous !== undefined) {
-    if (!isVersion(previous.version)) throw new RowCodecError("codec_invalid", `previous.version は 1 以上の整数: ${previous.version}`);
-    if (previous.version !== latest.version - 1) throw new RowCodecError("codec_invalid", `previous.version は latest.version - 1: ${previous.version}`);
-    if (typeof previous.upgrade !== "function" || typeof previous.downgrade !== "function") throw new RowCodecError("codec_invalid", "previous は upgrade と downgrade を持つ");
-    assertSchemaVersion("previous", previous.schema, previous.version);
-  }
+  if (previous !== undefined) assertPreviousSpec(previous, latest.version);
   if (writeVersion !== latest.version && writeVersion !== previous?.version) throw new RowCodecError("codec_invalid", `writeVersion は latest.version か previous.version: ${writeVersion}`);
   if (previous !== undefined && !downgradable && writeVersion === previous.version) throw new RowCodecError("codec_invalid", "downgradable が false なら writeVersion は latest.version");
+}
+
+export function rowCodec<L, P>(spec: RowCodecSpec<L, P>): RowCodec<L> {
+  const { latest, previous, writeVersion, keyOf } = spec;
+  const downgradable = previous !== undefined && spec.downgradable !== false;
+  assertSpec(spec, downgradable);
   return {
     latest,
     previous:

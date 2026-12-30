@@ -172,8 +172,29 @@ type Change = Pick<PluginRow, "plugin_id" | "version"> & {
   readonly remove_project_ids?: ProjectIds;
 };
 
+/** 変更を断る答え。断らなければ null */
+function changeRefusal(row: PluginRow, { version, enabled, commit_sha, future_projects }: Change, caller: Caller): HandlerOutput | null {
+  if (row.version !== version) return refused(409, "version_mismatch");
+  // 「すべて」の形にするのは本人だけ。行の全部に効く変更は、範囲の外にも効くものにはできない
+  if (caller.isDelegated && future_projects !== undefined) return SCOPE_INSUFFICIENT;
+  return (enabled !== undefined || commit_sha !== undefined) && isOwnerOnly(row, caller) ? SCOPE_INSUFFICIENT : null;
+}
+
+/** 有効かと使うプロジェクトの変更を当てた行。中身の SHA は変えない */
+function withChange(row: PluginRow, { enabled, future_projects, add_project_ids = [], remove_project_ids = [] }: Change, caller: Caller): PluginRow {
+  const seen = withoutUnseen(row.scope, caller.visible);
+  const scope = withProjects(future_projects === undefined ? seen : withFuture(seen, future_projects, caller.visible), [...add_project_ids], [...remove_project_ids]);
+  return { ...row, enabled: enabled ?? row.enabled, scope };
+}
+
+/** 前の SHA へ戻すときの、中身の一覧。写しからは消えていることがあるので、行に残したものを使う。戻すのでなければ undefined */
+function keptListing({ path, previous_commit_sha, previous_manifest: previous }: PluginRow, commitSha: string): ListedManifests | undefined {
+  return commitSha === previous_commit_sha && previous !== undefined ? async () => new Map([[path, previous]]) : undefined;
+}
+
 const updateHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => {
-  const { plugin_id, version, enabled, commit_sha, future_projects, add_project_ids: add = [], remove_project_ids: remove = [] } = raw as Change;
+  const change = raw as Change;
+  const { plugin_id, version, commit_sha, add_project_ids: add = [], remove_project_ids: remove = [] } = change;
   const caller = await callerOf(ctx);
   // 名前の重なりを見る前に、利用者の行の版を読む
   const serial = commit_sha === undefined ? null : await oneByOne(ctx.db, caller.userId);
@@ -181,21 +202,14 @@ const updateHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => {
   const read = plugins.find((p) => p.row.plugin_id === plugin_id);
   if (read === undefined || !isListed(read.row, caller) || ![...add, ...remove].every((id) => caller.shown.has(id))) return NOT_FOUND;
   const { row } = read;
-  if (row.version !== version) return refused(409, "version_mismatch");
-  // 「すべて」の形にするのは本人だけ。行の全部に効く変更は、範囲の外にも効くものにはできない
-  if (caller.isDelegated && future_projects !== undefined) return SCOPE_INSUFFICIENT;
-  if ((enabled !== undefined || commit_sha !== undefined) && isOwnerOnly(row, caller)) return SCOPE_INSUFFICIENT;
+  const refusal = changeRefusal(row, change, caller);
+  if (refusal !== null) return refusal;
 
-  const seen = withoutUnseen(row.scope, caller.visible);
-  const scope = withProjects(future_projects === undefined ? seen : withFuture(seen, future_projects, caller.visible), [...add], [...remove]);
-  const kept = { ...row, enabled: enabled ?? row.enabled, scope };
+  const kept = withChange(row, change, caller);
   if (serial === null || commit_sha === undefined || commit_sha === row.commit_sha) {
     return { result: changed(kept, version + 1), writes: [replaceRead({ table: "users", codec: pluginCodec, read, next: kept, onConflict: "version_mismatch" })] };
   }
-  // 前の SHA の中身の一覧は、写しからは消えていることがあるので、行に残したものを使う
-  const { previous_manifest: previous } = row;
-  const listed: ListedManifests | undefined = commit_sha === row.previous_commit_sha && previous !== undefined ? async () => new Map([[row.path, previous]]) : undefined;
-  const found = await find(deps, ctx, caller, { ...row, commit_sha }, plugins.filter((p) => p !== read), listed);
+  const found = await find(deps, ctx, caller, { ...row, commit_sha }, plugins.filter((p) => p !== read), keptListing(row, commit_sha));
   if ("result" in found) return found;
   // 見つけていた新しい SHA は、前の SHA から見たものなので残さない
   const { latest: _latest, manifest, previous_manifest: _previous, ...rest } = kept;

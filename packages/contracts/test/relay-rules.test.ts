@@ -92,6 +92,24 @@ describe("読む資料の指す先", () => {
     expect(documentTargetOf("file", "/etc/passwd")).toBeNull();
   });
 
+  it.each([
+    ["issue", " #12 ", { kind: "issue", repo: null, number: 12, section: null }],
+    ["issue", "#12: ", null],
+    ["issue", "#12:  節 ", { kind: "issue", repo: null, number: 12, section: "節" }],
+    ["commit", "0a1b2c3", { kind: "commit", repo: null, sha: "0a1b2c3" }],
+    ["commit", "main", null],
+    ["file", "docs/a.md", { kind: "file", repo: null, path: "docs/a.md", line: null, end: null }],
+    ["file", "src/a.ts:10", { kind: "file", repo: null, path: "src/a.ts", line: 10, end: null }],
+    ["file", "acme/web:src/a.ts:3-5", { kind: "file", repo: "acme/web", path: "src/a.ts", line: 3, end: 5 }],
+    ["file", "acme/web:../a.ts", null],
+    ["file", "src//a.ts", null],
+    ["file", "", null],
+    ["mock", "docs/a.md", null],
+    ["", "#12", null],
+  ])("種類 %s の %j を読む（現状固定）", (kind, ref, target) => {
+    expect(documentTargetOf(kind, ref)).toEqual(target);
+  });
+
   it("ファイルとコミットは、確かめたコミットの SHA の URL にし、区切りの記号も符号にする（載せてよい URL の条件は apps/api の material.test.ts が見る）", () => {
     const file = documentTargetOf("file", "acme/web:docs/設計 (案).md:3-5");
     expect(file).not.toBeNull();

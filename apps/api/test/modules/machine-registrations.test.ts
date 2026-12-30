@@ -1,9 +1,9 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { localSessionCodec, type LocalSessionRow, machineCodec, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { localSessionCodec, type LocalSessionRow, machineCodec, machineCountCodec, retiredKeyKey, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { machineRegistrationsConfirmCodeHandler, machineRegistrationsCreateHandler, machineRegistrationsGetHandler, setupCommandsOf } from "../../src/modules/machines/registrations.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
@@ -252,6 +252,95 @@ describe("コマンド 1 つの登録", () => {
     // nd-setup.sh を配っていなければ、コマンドを出さない
     expect(await setupCommandsOf({ downloads: { url: "https://cdn.example.com/nd-runtime.mjs", sha256: "a".repeat(64) }, apiUrl: API_URL, responseChain: null }, "ndfr_example")).toBeNull();
     expect(await setupCommandsOf({ downloads: null, apiUrl: API_URL, responseChain: null }, "ndfr_example")).toBeNull();
+  });
+});
+
+describe("登録の確認の断り（現状固定）", () => {
+  /** 見つけた後、確認を送る前まで進める */
+  async function found(e: Env): Promise<{ key: KeyPair; issued: Issued }> {
+    const key = await makeKey();
+    const issued = await issue(e);
+    expect((await claim(e, issued.code, key)).statusCode).toBe(200);
+    return { key, issued };
+  }
+  const seedCount = (e: Env, active: number) => e.table.seed("local", writeRow(machineCountCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, active }));
+  const retire = (e: Env, key: KeyPair) => e.table.seed("local", { ...retiredKeyKey({ fingerprint: key.jkt }), schema_version: 1, fingerprint: key.jkt });
+  /** 確認の行を読んだ後、書く直前に割り込む */
+  const beforeWrite = (e: Env, change: () => void) => {
+    const write = e.deps.db.transactWrite.bind(e.deps.db);
+    vi.spyOn(e.deps.db, "transactWrite").mockImplementationOnce(async (items) => {
+      change();
+      return await write(items);
+    });
+  };
+  const bump = (e: Env, machineId: string) => () => {
+    const row = e.table.row("local", { pk: `USER#${OWNER}`, sk: `REGISTRATION#${machineId}` })!;
+    e.table.seed("local", { ...row, version: Number(row["version"]) + 1 });
+  };
+
+  it("本文の形が違えば 400 body_invalid", async () => {
+    const e = await newEnv();
+    const { key, issued } = await found(e);
+    const response = await send(e, { path: CONFIRM_PATH, token: issued.code, key, body: {} });
+    expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([400, "body_invalid"]);
+  });
+
+  it("見つける前と、期限を過ぎた後の確認は、登録コードが閉じていると断る", async () => {
+    const e = await newEnv();
+    const waiting = await issue(e);
+    expect(bodyOf(await confirm(e, waiting.code, await makeKey(), waiting.confirm_code))["reason"]).toBe("registration_closed");
+    const { key, issued } = await found(e);
+    e.clock.ms += 600_001;
+    expect(bodyOf(await confirm(e, issued.code, key, issued.confirm_code))["reason"]).toBe("registration_closed");
+    expect(bodyOf(await confirm(e, issued.code, await makeKey(), issued.confirm_code))["reason"]).toBe("registration_invalid");
+  });
+
+  it("マシンの数が上限なら 409 machine_limit_reached で、登録コードは閉じない", async () => {
+    const e = await newEnv();
+    const { key, issued } = await found(e);
+    seedCount(e, 10);
+    const response = await confirm(e, issued.code, key, issued.confirm_code);
+    expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([409, "machine_limit_reached"]);
+    expect(machineRowNow(e, issued.machine_id)).toBeUndefined();
+    expect((await stepOf(e, issued.machine_id))["step"]).toBe("found");
+  });
+
+  it("数を読んだ後に上限へ達しても 409 machine_limit_reached", async () => {
+    const e = await newEnv();
+    const { key, issued } = await found(e);
+    seedCount(e, 9);
+    beforeWrite(e, () => seedCount(e, 10));
+    const response = await confirm(e, issued.code, key, issued.confirm_code);
+    expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([409, "machine_limit_reached"]);
+  });
+
+  it("止めた端末キーは 409 machine_key_retired", async () => {
+    const e = await newEnv();
+    const { key, issued } = await found(e);
+    retire(e, key);
+    const response = await confirm(e, issued.code, key, issued.confirm_code);
+    expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([409, "machine_key_retired"]);
+    expect(machineRowNow(e, issued.machine_id)).toBeUndefined();
+  });
+
+  it.each([
+    ["端末で断る", () => null],
+    ["違う確認コード", (issued: Issued) => wrong(issued.confirm_code)],
+    ["正しい確認コード", (issued: Issued) => issued.confirm_code],
+  ])("登録の行がほかの書き込みと重なったら、登録コードが閉じていると断る: %s", async (_name, codeOf) => {
+    const e = await newEnv();
+    const { key, issued } = await found(e);
+    beforeWrite(e, bump(e, issued.machine_id));
+    expect(bodyOf(await confirm(e, issued.code, key, codeOf(issued)))["reason"]).toBe("registration_closed");
+    expect(machineRowNow(e, issued.machine_id)).toBeUndefined();
+  });
+
+  it("登録済みのマシンの更新も、ほかの書き込みと重なったら閉じていると断る", async () => {
+    const e = await newEnv({ machine: { state: "online" } });
+    const issued = await issue(e);
+    await claim(e, issued.code, e.key, { existing_machine_id: MCH });
+    beforeWrite(e, bump(e, issued.machine_id));
+    expect(bodyOf(await confirm(e, issued.code, e.key, issued.confirm_code))["reason"]).toBe("registration_closed");
   });
 });
 
