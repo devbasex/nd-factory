@@ -124,6 +124,7 @@
 "machine_downloads.list": "machine_downloads.list.json",
 "local_sessions.list": "local_sessions.list.json",
 "local_messages.list": "local_messages.list.json",
+"change_marks.get": "change_marks.get.json",
 "local_inputs.list": "local_inputs.list.json",
 "local_inputs.create": "local_inputs.create.json",
 "local_input_images.create": "local_input_images.create.json",
