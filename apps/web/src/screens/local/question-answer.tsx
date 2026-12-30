@@ -31,6 +31,8 @@ export type QuestionAnswers = {
   draft: ((text: string) => void) | null;
   /** この会話の書きかけの置き場。欄が外れても、戻ったときに同じ選びと文を出す（#1040） */
   kept: KeptDrafts;
+  /** 答える欄の、今の文を受ける */
+  onText?: (questionId: string, texts: readonly string[]) => void;
 };
 
 // 会話のページの外（読むだけの所）では、答える欄を出さない
@@ -110,10 +112,13 @@ function AnswerForm({ questions, questionId, answers }: { questions: readonly Lo
   const [errors, setErrors] = useState<FieldErrors>({});
   // 今見せている問いの番号。問いが 1 つなら 0 のまま
   const [step, setStep] = useState(0);
-  const { kept } = answers;
+  const { kept, onText } = answers;
   useEffect(() => {
     kept.write(keptName, drafts.some((draft) => draft.picks.length > 0 || draft.text !== "" || draft.delegated === true) ? drafts : null);
   }, [kept, keptName, drafts]);
+  useEffect(() => {
+    onText?.(questionId, drafts.map((draft) => draft.text));
+  }, [onText, questionId, drafts]);
   // 書いた文は TextField が数える
   useUnsaved(drafts.some((draft) => draft.picks.length > 0 || draft.delegated === true));
   const change = (index: number, next: Draft) => setDrafts(drafts.map((draft, i) => (i === index ? next : draft)));

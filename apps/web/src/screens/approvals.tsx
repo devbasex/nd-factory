@@ -12,6 +12,8 @@ import { approvalIdOf } from "./frame/bell-items.ts";
 import { DetailTabContext } from "./frame/detail-tab.ts";
 import type { AskedQuestion } from "./local/chunks.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
+import { DetailMarksContext } from "./shared/detail-marks.ts";
+import { KeptText } from "./shared/kept-text.tsx";
 import { useNoticeRead } from "./shared/notice-read.ts";
 import { BackLink, usePlace } from "./shared/place.tsx";
 import { ApprovalWaiting, ConversationLink, ItemWaiting } from "./waiting-detail.tsx";
@@ -148,6 +150,8 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
   const everShown = useDetailFocus(selected?.key ?? null, paned, detail);
   const unlisted = useUnlisted(list, selected, paned);
   useTabNotice(selectedTitle, unlisted, everShown);
+  const marks = useContext(DetailMarksContext);
+  useEffect(() => (selectedKey === null ? undefined : () => marks.drop(selectedKey)), [marks, selectedKey]);
 
   const back = paned ? null : <BackLink to={{ pathname, search: hrefOf(null) }} text={t("screens.approvals.detail.backShort")} label={t("screens.approvals.detail.back")} />;
   const stateBody = unlisted.id === null ? list.stateBody(selectedKey === null) : null;
@@ -168,7 +172,7 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
               {selected === null ? (
                 <>
                   {back}
-                  <UnlistedDetail client={client} io={io} frame={frame} unlisted={unlisted} onSettled={list.read.reload} />
+                  <UnlistedDetail client={client} io={io} frame={frame} detailKey={selectedKey} unlisted={unlisted} onSettled={list.read.reload} />
                 </>
               ) : (
                 <div key={selected.key}>
@@ -196,9 +200,21 @@ function AnsweredNotice({ notice, selectedKey, onClose }: { notice: Notice | nul
 }
 
 // 一覧に無い行の中身。読んだ依頼か、もう待っていないこと
-function UnlistedDetail({ client, io, frame, unlisted, onSettled }: Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { unlisted: Unlisted; onSettled: () => void }) {
+function UnlistedDetail({ client, io, frame, detailKey, unlisted, onSettled }: Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { detailKey: string; unlisted: Unlisted; onSettled: () => void }) {
   const { t } = useI18n();
-  if (unlisted.id === null) return <p>{t(unlisted.reading ? "common.loading" : "screens.approvals.detail.gone")}</p>;
+  const marks = useContext(DetailMarksContext);
+  const gone = unlisted.id === null && !unlisted.reading;
+  useEffect(() => {
+    if (gone) marks.opened(detailKey, true);
+  }, [marks, detailKey, gone]);
+  if (unlisted.id === null) {
+    return (
+      <>
+        <p>{t(gone ? "screens.approvals.detail.gone" : "common.loading")}</p>
+        {gone ? <KeptText detailKey={detailKey} /> : null}
+      </>
+    );
+  }
   return (
     <ApprovalWaiting
       key={unlisted.id}

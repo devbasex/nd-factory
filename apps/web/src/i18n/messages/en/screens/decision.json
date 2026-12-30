@@ -9,6 +9,7 @@
         "answeredAt": "Answered at",
         "none": "None"
       },
+      "keptText": "Your unfinished draft is still on this device",
       "states": {
         "changed": "The approval material has changed",
         "notWaiting": "This request is no longer waiting for an answer",
