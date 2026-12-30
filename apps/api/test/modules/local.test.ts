@@ -610,7 +610,7 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
     const receivedOf = async (ended: number): Promise<{ items: string[]; rows: StoredRow[] }> => {
       const e = env();
       const place = (container_id: string, state: "running" | "stopped") => ({ container_id, container_name: container_id, state, last_seen_at: "2026-12-11T03:00:00.000Z" });
-      e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH, { places: [place("dev-1", "running"), place("dev-2", "stopped")] })));
+      e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH, { places: [place("dev-1", "running"), place("dev-2", "stopped")], status_keys: { "dev-1#live": NOW, ...Object.fromEntries(Array.from({ length: ended }, (_, i) => [`dev-2#old-${i}`, NOW])) } })));
       const commands = { skills: [{ name: "ndf:release", description: "Release a merged change." }], builtins: [] };
       const seed = (container_id: string, session_id: string) => {
         seedSession(e, { container_id, session_id, commands });
@@ -1127,7 +1127,7 @@ async function online(over: Parameters<typeof mh.newEnv>[0] = {}): Promise<Sessi
   return { e, step, post: (body) => step(CHUNK_PATH, body), heartbeat: async (body) => (await step(mh.HEARTBEAT_PATH, mh.heartbeatBody(body))).status };
 }
 
-const sessionRow = (e: mh.Env, ses: Ses) => e.table.row("local", { pk: `MACHINE#${mh.MCH}`, sk: `SESSION#${ses.container_id}#${ses.session_id}${ses.agent_id === undefined ? "" : `#SUB#${ses.agent_id}`}` }) as LocalSessionRow | undefined;
+const sessionRow = (e: mh.Env, ses: Ses) => mh.conversationOf(e.table, `SESSION#${ses.container_id}#${ses.session_id}${ses.agent_id === undefined ? "" : `#SUB#${ses.agent_id}`}`) as LocalSessionRow | undefined;
 const tailRowOf = (e: mh.Env, ses: Ses, fileId: string) => e.table.row("local", { pk: `MACHINE#${mh.MCH}`, sk: `TAIL#${ses.container_id}#${ses.session_id}#${fileId}` }) as Record<string, unknown> | undefined;
 const chunkRows = (e: mh.Env, ses?: Ses) =>
   e.table
@@ -1399,7 +1399,7 @@ describe("messagesCreate（チャンクの受け取り）", () => {
 
   it("照合の後に登録の解除を挟むと、チャンクの行も手元の会話の行も書かれず 401 machine_deleted", async () => {
     const s = await online();
-    s.e.afterMachineRead = () => s.e.table.seed("local", { ...(mh.machineRowNow(s.e) as Record<string, unknown>), state: "deleted", deleted_at: new Date(mh.NOW).toISOString(), version: 99 });
+    s.e.afterMachineRead = () => mh.changeMachine(s.e, { state: "deleted", deleted_at: new Date(mh.NOW).toISOString() });
     const content = filler(100);
     const response = await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, 0, 100)] });
     expect(response.status).toBe(401);

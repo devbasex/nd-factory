@@ -22,7 +22,7 @@ import { DPOP_JTI_WINDOW_MS } from "@nd-factory/core/dpop";
 import { createHash } from "node:crypto";
 
 // マシンの行の 2 つの形（issues/3522/design.md の決定 1・2・8）。版 1 は 1 つの行に、版 2 はマシンの行・照合の行・様子の行・保存した量の行・proof の行に分けて置く。
-// ここの読み手が、どちらの形も同じ値（MachineRow）にそろえる。書き手は読んだ行の形のまま書き、照合を通った PC の要求だけが、版 1 の行を版 2 へ移す
+// ここの読み手が、どちらの形も同じ値（MachineRow）にそろえる。書き手は、作るときも版 2 で書き、版 1 の行は次の書き込みと同じ確定で版 2 へ移す
 
 /** 版 2 で分けた行。版と、書き換える前の値に使う */
 type MachineSplit = { readonly auth: MachineAuthRow; readonly pulse: MachinePulseRow | null; readonly bytes: MachineBytesRow | null };
@@ -146,12 +146,24 @@ export function recentRequestCount({ auth, recent_jtis }: MachineCheck, nowMs: n
   return auth.request_counts.filter(({ minute_start }) => isInWindow(minute_start, nowMs)).reduce((sum, { count }) => sum + count, 0);
 }
 
-// 今の分に 1 を足した、分ごとの数。関数の時計が前の書き手より遅れていれば、最後の分に足す（分の並びを崩さず、数を落とさない）
-function countedRequests(counts: MachineAuthRow["request_counts"], nowMs: number): MachineAuthRow["request_counts"] {
+// 過ぎた分の数を、この長さごとに 1 つへまとめる。分ごとに残すと、続けて使うマシンの照合の行が 1 KB を超え、どの要求の書き込みも 2 倍になる
+const PAST_MINUTES_MS = 3 * MINUTE_MS;
+
+/**
+ * 今の分に 1 を足した、分ごとの数。関数の時計が前の書き手より遅れていれば、最後の分に足す（分の並びを崩さず、数を落とさない）。
+ * 過ぎた分は、まとまりの中の最も新しい分の数に寄せる。消えるのが最大 2 分遅れるだけなので、600 秒の数を少なく数えることは無い
+ */
+export function countedRequests(counts: MachineAuthRow["request_counts"], nowMs: number): MachineAuthRow["request_counts"] {
   const last = counts.at(-1);
   const minute_start = Math.max(Math.floor(nowMs / MINUTE_MS) * MINUTE_MS, last?.minute_start ?? 0);
   const count = last?.minute_start === minute_start ? last.count + 1 : 1;
-  return [...counts.filter((entry) => entry.minute_start !== minute_start && isInWindow(entry.minute_start, Math.max(nowMs, minute_start))), { minute_start, count }];
+  const past = new Map<number, MachineAuthRow["request_counts"][number]>();
+  for (const entry of counts) {
+    if (entry.minute_start === minute_start || !isInWindow(entry.minute_start, Math.max(nowMs, minute_start))) continue;
+    const group = Math.floor(entry.minute_start / PAST_MINUTES_MS);
+    past.set(group, { minute_start: entry.minute_start, count: entry.count + (past.get(group)?.count ?? 0) });
+  }
+  return [...past.values(), { minute_start, count }];
 }
 
 // 移す前の proof の行を、いつまで照らすか。写し（checked）の無い照合の行は、いつ移したか分からないので、今移したとみなす
@@ -171,33 +183,41 @@ export async function isProofReplayed(db: Db, machine: MachineCheck, jti: string
 
 // ---- 書く ----
 
+const raise: UpdateAction = { kind: "increment", path: "version", by: 1 };
+
 /** 版 2 のマシンに、読んだ後の要求がまだ届いていないことの照らし。版 1 はマシンの行の版がこれを兼ねるので空 */
 export const noRequestSince = (machine: Machine): readonly TransactItem[] =>
   isSplit(machine) ? [{ table: "local", op: "check", key: machineAuthKey(machine), condition: cond.eq("version", machine.split.auth.version), onConflict: "fail" }] : [];
 
 /**
- * 要求の外でマシンの行の state を変える書き込み。読んだ版のままで、登録を解除していないときだけ書く。
- * 版 2 では照合の行の版も上げ、読んだ後に state が変わったマシンの要求を確定させない
+ * 要求の外でマシンの行だけを書き換える書き込み。読んだ版のままで、登録を解除していないときだけ書く。版 1 の行は、同じ確定で版 2 へ移す。
+ * 先頭はいつもマシンの行である
  */
-export function stateWrites(machine: Machine, set: { readonly state: MachineRow["state"] } & Partial<MachineRow>, onConflict: ConflictRule, extra: readonly Condition[] = []): readonly TransactItem[] {
-  const raise: UpdateAction = { kind: "increment", path: "version", by: 1 };
+export function machineWrite(machine: Machine, actions: readonly UpdateAction[], onConflict: ConflictRule = "rebuild", extra: readonly Condition[] = []): TransactItem[] {
+  const moving = isSplit(machine) ? null : movingOf(machine);
   const row: TransactItem = {
     table: "local",
     op: "update",
     key: machineKey(machine),
-    update: [...setsOf(set), raise],
+    update: [...(moving?.update ?? []), ...actions, raise],
     condition: cond.and(cond.exists("pk"), cond.eq("version", machine.version), cond.ne("state", "deleted"), ...extra),
     onConflict,
   };
-  return isSplit(machine) ? [row, { table: "local", op: "update", key: machineAuthKey(machine), update: [raise], condition: cond.eq("version", machine.split.auth.version), onConflict }] : [row];
+  return [row, ...(moving?.writes ?? [])];
+}
+
+/** 要求の外でマシンの行の state を変える書き込み。照合の行の版も上げ、読んだ後に state が変わったマシンの要求を確定させない（版 1 では、マシンの行の版がこれを兼ねる） */
+export function stateWrites(machine: Machine, set: { readonly state: MachineRow["state"] } & Partial<MachineRow>, onConflict: ConflictRule, extra: readonly Condition[] = []): readonly TransactItem[] {
+  const writes = machineWrite(machine, setsOf(set), onConflict, extra);
+  return isSplit(machine) ? [...writes, { table: "local", op: "update", key: machineAuthKey(machine), update: [raise], condition: cond.eq("version", machine.split.auth.version), onConflict }] : writes;
 }
 
 export const setsOf = (values: Readonly<Record<string, unknown>>): UpdateAction[] => Object.entries(values).map(([path, value]) => ({ kind: "set", path, value }));
 
 // 様子の行が持つ列（置き場を最後に見た時刻のほか）
 const PULSE_COLUMNS = ["last_heartbeat_at", "clock_skew_seconds", "free_memory_bytes", "storage"] as const;
-// マシンの行の版 2 に書かない列
-const MOVED_COLUMNS: ReadonlySet<string> = new Set([...PULSE_COLUMNS, "token_sha256", "server_nonce", "recent_jtis", "rate_window_start", "rate_window_count", "stored_bytes_by_day"]);
+// マシンの行の版 2 に書かない列。status_keys は、状態の行そのものから数えるので移さずに捨てる
+const MOVED_COLUMNS: ReadonlySet<string> = new Set([...PULSE_COLUMNS, "token_sha256", "server_nonce", "recent_jtis", "rate_window_start", "rate_window_count", "stored_bytes_by_day", "status_keys"]);
 
 // 動いている置き場の時刻を外した置き場の一覧と、外した時刻。1 回の調べの時刻はどれも同じなので 1 つだけ持ち、違う時刻の置き場には残す
 function withoutSeenAt(places: readonly PlaceEntry[]): { readonly places: NonNullable<MachineRowV2["places"]>; readonly seenAt: string | undefined } {
@@ -212,6 +232,73 @@ const samePlaces = (a: MachineRow["places"], b: MachineRow["places"]): boolean =
 
 // 要求ごとに 1 つの書き手だけが書く行を、丸ごと置き換える。並んだ書き込みは、同じトランザクションで版を照らす行（照合の行か会話の行）が断る
 export const overwrite = (item: Row): TransactItem => ({ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
+
+// 様子の行に置く値
+function pulseOf(row: Pick<MachineRow, (typeof PULSE_COLUMNS)[number] | "places">): Partial<MachinePulseRow> {
+  const { seenAt } = withoutSeenAt(row.places ?? []);
+  return { ...pick(row, PULSE_COLUMNS), ...(seenAt === undefined ? {} : { places_seen_at: seenAt }) };
+}
+
+// ---- 版 2 で作る・版 1 から移す ----
+
+/** 作る登録待ちのマシンの列。schema_version と incarnation は書き手が入れる */
+export type NewMachine = Omit<MachineRow, "incarnation" | "schema_version">;
+
+/** 登録待ちのマシンを、版 2 のマシンの行と照合の行で作る書き込み */
+export function createWrites(row: NewMachine): { readonly machine: TransactItem; readonly auth: TransactItem } {
+  const { token_sha256, recent_jtis: _none, ...columns } = row;
+  const { user_id, machine_id } = row;
+  return {
+    machine: putIfAbsent({ table: "local", item: rowToCreate(machineFormsCodec, columns), onConflict: "fail" }),
+    auth: putIfAbsent({ table: "local", item: rowToCreate(machineAuthCodec, { version: 1, user_id, machine_id, token_sha256, request_counts: [] }), onConflict: "fail" }),
+  };
+}
+
+// 版 1 の控えから数えた、分ごとの要求の数。600 秒は最後に受けた時刻から数える
+function countsOf(proofs: ReturnType<typeof decodeJtis>, newestMs: number): MachineAuthRow["request_counts"] {
+  const counts = new Map<number, number>();
+  for (const { atMs } of proofs) {
+    const minute = Math.floor(atMs / MINUTE_MS) * MINUTE_MS;
+    if (isInWindow(minute, newestMs)) counts.set(minute, (counts.get(minute) ?? 0) + 1);
+  }
+  return [...counts].sort(([a], [b]) => a - b).map(([minute_start, count]) => ({ minute_start, count }));
+}
+
+type MovingRequest = Pick<SplitCommit, "nowMs" | "set" | "remove" | "next">;
+
+/**
+ * 版 1 のマシンを版 2 へ移すときの、マシンの行の更新と、同じ確定で作る分けた行。マシンの行の版を条件にするので、外れれば 1 行も移らない。
+ * request は、照合を通った要求の書き込みに重ねるときだけ渡し、分けた行をその要求の後の値で作る。
+ * 移す前の proof は 1 行に写し、600 秒の間は一緒に照らす。status_keys は、状態の行そのものから数えるので写さない
+ */
+function movingOf(machine: Machine, request?: MovingRequest): { readonly update: readonly UpdateAction[]; readonly writes: readonly TransactItem[] } {
+  const { user_id, machine_id } = machine;
+  const { set, remove, next }: Omit<MovingRequest, "nowMs"> = request ?? { set: {}, remove: [], next: machine };
+  const owned = { version: 1, user_id, machine_id };
+  const proofs = request === undefined ? decodeJtis(machine.recent_jtis) : recentProofs(machine.recent_jtis, request.nowMs);
+  const newestMs = Math.max(request?.nowMs ?? 0, ...proofs.map(({ atMs }) => atMs));
+  const beforeUntilMs = proofs.length === 0 ? 0 : newestMs + DPOP_JTI_WINDOW_MS;
+  const counts = countsOf(proofs, newestMs);
+  // 要求の外で移すときは写し（checked）を置かず、次の要求の照合にマシンの行を読ませる
+  const authed = request === undefined ? { request_counts: counts } : { request_counts: countedRequests(counts, request.nowMs), ...checkedOf(1, checkOf({ ...next, split: null }), beforeUntilMs, request.nowMs) };
+  const { token_sha256, server_nonce, stored_bytes_by_day, places } = next;
+  const seen = pulseOf(next);
+  const isDropped = (path: string): boolean => MOVED_COLUMNS.has(path) || remove.includes(path);
+  const kept = { ...set, schema_version: 2, ...(places === undefined ? {} : { places: withoutSeenAt(places).places }) };
+  const rows = [
+    rowToCreate(machineAuthCodec, { ...owned, token_sha256, ...(server_nonce === undefined ? {} : { server_nonce }), ...authed }),
+    ...(Object.keys(seen).length === 0 ? [] : [rowToCreate(machinePulseCodec, { ...owned, ...seen })]),
+    ...(stored_bytes_by_day === undefined ? [] : [rowToCreate(machineBytesCodec, { ...owned, stored_bytes_by_day })]),
+    ...(proofs.length === 0 ? [] : [rowToCreate(machineProofsBeforeCodec, { version: 1, machine_id, recent_jtis: proofs.map(({ jti, atMs }) => encodeJti(jti, atMs)), expire_at: expireAtSeconds(beforeUntilMs) + 1 })]),
+  ];
+  return {
+    update: [
+      ...setsOf(Object.fromEntries(Object.entries(kept).filter(([path]) => !isDropped(path)))),
+      ...Object.entries(machine).flatMap(([path, value]): UpdateAction[] => (value !== undefined && isDropped(path) ? [{ kind: "remove", path }] : [])),
+    ],
+    writes: rows.map((row) => overwrite(row)),
+  };
+}
 
 /** 受けた proof の行。無いか、600 秒を過ぎているときだけ書けるので、並んだ同じ proof は片方しか確定しない。期限の秒は切り捨てなので 1 秒足し、600 秒より前に TTL で消えないようにする */
 export const proofWrite = (machine_id: MachineRow["machine_id"], jti: string, nowMs: number): TransactItem => ({
@@ -233,7 +320,7 @@ export function authWrites({ auth, user_id, machine_id }: Pick<SplitCheck, "auth
       table: "local",
       op: "update",
       key: machineAuthKey({ user_id, machine_id }),
-      update: [...setsOf(authSet), { kind: "increment", path: "version", by: 1 }],
+      update: [...setsOf(authSet), raise],
       condition: cond.and(cond.exists("pk"), cond.eq("version", auth.version), cond.eq("token_sha256.current", auth.token_sha256.current)),
       onConflict: "fail",
     },
@@ -252,57 +339,13 @@ export type SplitCommit = {
   readonly next: MachineRow;
 };
 
-// 様子の行に置く値
-function pulseOf(next: MachineRow): Partial<MachinePulseRow> {
-  const { seenAt } = withoutSeenAt(next.places ?? []);
-  return { ...pick(next, PULSE_COLUMNS), ...(seenAt === undefined ? {} : { places_seen_at: seenAt }) };
-}
-
-// 版 1 の控えから数えた、分ごとの要求の数
-function countsOf(proofs: ReturnType<typeof decodeJtis>, newestMs: number): MachineAuthRow["request_counts"] {
-  const counts = new Map<number, number>();
-  for (const { atMs } of proofs) {
-    const minute = Math.floor(atMs / MINUTE_MS) * MINUTE_MS;
-    if (isInWindow(minute, newestMs)) counts.set(minute, (counts.get(minute) ?? 0) + 1);
-  }
-  return [...counts].sort(([a], [b]) => a - b).map(([minute_start, count]) => ({ minute_start, count }));
-}
-
-/**
- * 照合を通った要求 1 つの書き込みに重ねて、版 1 のマシンを版 2 へ移す。マシンの行の版を条件にするので、外れれば 1 行も移らない。
- * 移す前の proof は 1 行に写し、600 秒の間は一緒に照らす。status_keys は、状態の行そのものから数えるので写さない
- */
-export function moveWrites(machine: Machine, { nowMs, jti, set, remove, next, expectState }: SplitCommit): TransactItem[] {
-  const { user_id, machine_id } = machine;
-  const owned = { version: 1, user_id, machine_id };
-  const recent = recentProofs(machine.recent_jtis, nowMs);
-  const newestMs = Math.max(nowMs, ...recent.map(({ atMs }) => atMs));
-  const beforeUntilMs = recent.length === 0 ? 0 : newestMs + DPOP_JTI_WINDOW_MS;
-  const { token_sha256, server_nonce, stored_bytes_by_day } = next;
-  const auth = { ...owned, token_sha256, ...(server_nonce === undefined ? {} : { server_nonce }), request_counts: countedRequests(countsOf(recent, newestMs), nowMs), ...checkedOf(1, checkOf({ ...next, split: null }), beforeUntilMs, nowMs) };
-  const seen = pulseOf(next);
-  const isDropped = (path: string): boolean => MOVED_COLUMNS.has(path) || path === "status_keys" || remove.includes(path);
-  const kept = { ...set, schema_version: 2, ...(next.places === undefined ? {} : { places: withoutSeenAt(next.places).places }) };
+/** 照合を通った要求 1 つの書き込みに重ねて、版 1 のマシンを版 2 へ移す */
+export function moveWrites(machine: Machine, commit: SplitCommit): TransactItem[] {
+  const { update, writes } = movingOf(machine, commit);
   return [
-    {
-      table: "local",
-      op: "update",
-      key: machineKey(machine),
-      update: [
-        ...setsOf(Object.fromEntries(Object.entries(kept).filter(([path]) => !isDropped(path)))),
-        ...Object.entries(machine).flatMap(([path, value]): UpdateAction[] => (value !== undefined && isDropped(path) ? [{ kind: "remove", path }] : [])),
-        { kind: "increment", path: "version", by: 1 },
-      ],
-      condition: wholeCondition(machine, expectState),
-      onConflict: "fail",
-    },
-    overwrite(rowToCreate(machineAuthCodec, auth)),
-    proofWrite(machine_id, jti, nowMs),
-    ...(Object.keys(seen).length === 0 ? [] : [overwrite(rowToCreate(machinePulseCodec, { ...owned, ...seen }))]),
-    ...(stored_bytes_by_day === undefined ? [] : [overwrite(rowToCreate(machineBytesCodec, { ...owned, stored_bytes_by_day }))]),
-    ...(recent.length === 0
-      ? []
-      : [overwrite(rowToCreate(machineProofsBeforeCodec, { version: 1, machine_id, recent_jtis: recent.map((entry) => encodeJti(entry.jti, entry.atMs)), expire_at: expireAtSeconds(beforeUntilMs) + 1 }))]),
+    { table: "local", op: "update", key: machineKey(machine), update: [...update, raise], condition: wholeCondition(machine, commit.expectState), onConflict: "fail" },
+    ...writes,
+    proofWrite(machine.machine_id, commit.jti, commit.nowMs),
   ];
 }
 
@@ -333,7 +376,7 @@ export function splitWrites(machine: SplitMachine, commit: SplitCommit): Transac
       update: [
         ...setsOf(Object.fromEntries(changed.map(([path, value]) => [path, path === "places" ? withoutSeenAt(next.places ?? []).places : value]))),
         ...removed.map((path): UpdateAction => ({ kind: "remove", path })),
-        { kind: "increment", path: "version", by: 1 },
+        raise,
       ],
       condition: cond.and(cond.exists("pk"), cond.eq("version", machine.version), cond.eq("state", commit.expectState)),
       onConflict: "fail",

@@ -63,6 +63,8 @@ export type RowSpec = {
   readonly skPattern: RegExp | null;
   readonly codec: AnyRowCodec;
   readonly writes: RowWrites;
+  // 前の版の行を、書き手が次の書き込みで別の行と一緒に移す種類。1 行の置き換えでは分けた行を作れず値を失うので、表の移しは前の版の行に触れない
+  readonly isMovedByWriter?: true;
 };
 
 export type TableSpec = {
@@ -244,7 +246,7 @@ export const TABLES = defineTables([
       { name: "listed-sessions", partitionKey: "listed_container_id", sortKey: "started_at", projection: ["container_name", "name", "role", "last_chunk_at", "ndf_version", "open_questions", "state", "continues", "expire_at"] },
     ],
     rows: [
-      { name: "machine", skPattern: new RegExp(`^MACHINE#${ID}$`), codec: machineFormsCodec, writes: "overwrite" },
+      { name: "machine", skPattern: new RegExp(`^MACHINE#${ID}$`), codec: machineFormsCodec, writes: "overwrite", isMovedByWriter: true },
       // マシンの行の版 2 から分けた行（#3522）。版 1 のマシンには、proof の行だけがある
       { name: "machine_auth", skPattern: new RegExp(`^MACHINE_AUTH#${ID}$`), codec: machineAuthCodec, writes: "overwrite" },
       { name: "machine_pulse", skPattern: new RegExp(`^MACHINE_PULSE#${ID}$`), codec: machinePulseCodec, writes: "overwrite" },
@@ -308,7 +310,7 @@ export const TABLES = defineTables([
       { name: "dev_containers", skPattern: /^DEV_CONTAINERS$/, codec: devContainersCodec, writes: "overwrite" },
       { name: "tail", skPattern: new RegExp(`^TAIL#${ID}#${ID}#${ID}$`), codec: tailCodec, writes: "overwrite" },
       { name: "chunk", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?#CHUNK#\\d{16}$`), codec: chunkCodec, writes: "append" },
-      { name: "local_session", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?$`), codec: localSessionFormsCodec, writes: "overwrite" },
+      { name: "local_session", skPattern: new RegExp(`^SESSION#${ID}#${ID}(?:#SUB#${ID})?$`), codec: localSessionFormsCodec, writes: "overwrite", isMovedByWriter: true },
       // 会話の行の版 2 から分けた、送り済みの位置の行（#3522）。版 1 の会話には無い
       { name: "session_position", skPattern: new RegExp(`^FILES#${ID}#${ID}(?:#SUB#${ID})?$`), codec: sessionPositionCodec, writes: "overwrite" },
     ],

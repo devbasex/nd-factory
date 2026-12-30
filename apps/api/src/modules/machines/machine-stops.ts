@@ -9,7 +9,7 @@ import { awaitedDetachAt, dropDetachChanges } from "./detach-rows.ts";
 import { supportsFeature } from "./features.ts";
 import type { MachineDeps } from "./index.ts";
 import type { MachineListRow } from "./limits.ts";
-import { machineWrite } from "./rows.ts";
+import { type Machine, machineWrite } from "./machine-form.ts";
 
 // PC を休ませる・終了する・戻す指示を作る操作と、その受け渡し（#1769・#1923。docs/nd-factory/pc-stop.md）。サーバーはマシンの行に指示（stop_wanted）と、PC から届いた印の写し（stop）を持つだけで、
 // 止める・戻すのは PC の nd ランタイムが行う。正本は PC の印である
@@ -76,7 +76,7 @@ export async function wakeStops(deps: MachineDeps, ctx: HandlerContext, rows: re
 const refuse = (status: 404 | 409, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
 
 /** 指示を残す。同じ指示を PC がまだ受けていなければ、残し直さない */
-function ordered(ctx: HandlerContext, machine: MachineRow, isPending: boolean, order: MachineStopOrder): HandlerOutput {
+function ordered(ctx: HandlerContext, machine: Machine, isPending: boolean, order: MachineStopOrder): HandlerOutput {
   const result = { ok: true, item: { machine_id: machine.machine_id } } as const;
   if (isPending) return { result, writes: [] };
   const wanted: UpdateAction = { kind: "set", path: "stop_wanted", value: { order, at: ctx.clock.iso() } };

@@ -325,7 +325,7 @@ describe("会話を残す長さ", () => {
     const plain = `ses_${uuid(0x51)}`;
     for (const [container, days] of [[consulting, 7], [plain, 30]] as const) {
       await at.receive(container);
-      await at.db.transactWrite([...buildStatusWrites(MCH, [{ container_id: container, session_id: "organizer-1", status: { schema_version: 1 } }] as never, new Map(), at.now.ms, await retentionOf(at.db, MCH)).writes]);
+      await at.db.transactWrite([...buildStatusWrites(MCH, [{ container_id: container, session_id: "organizer-1", status: { schema_version: 1 } }] as never, new Map(), at.now.ms, await retentionOf(at.db, MCH))]);
       const until = Math.floor(at.now.ms / 1000) + days * DAY;
       expect(at.conversation(container).length).toBeGreaterThanOrEqual(3);
       expect(at.conversation(container).map((row) => row["expire_at"])).toEqual(at.conversation(container).map(() => until));

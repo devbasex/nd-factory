@@ -80,21 +80,21 @@ export const machineProofsBeforeRow = overwriteRow(1, { machine_id: idOf("mch"),
 export type MachineProofsBeforeRow = z.infer<typeof machineProofsBeforeRow>;
 export const machineProofsBeforeKey = (row: Pick<MachineProofsBeforeRow, "machine_id">): RowKey => ({ pk: `PROOF#${row.machine_id}`, sk: "BEFORE" });
 
-// マシンの行の読み手。版 1 と版 2 の両方を読む。行を書くのは、一部の列だけを更新する書き手と、版 1 で作る machineCodec
+// マシンの行。版 1 と版 2 の両方を読み、版 2 で作る。版 1 の行は、次の書き込みで分けた行と一緒に版 2 へ移す
 const machineForms = {
   latest: { version: 2, schema: machineRowV2 },
   previous: {
     version: 1,
     schema: machineRow,
     upgrade: (row: z.infer<typeof machineRow>): MachineRowV2 => ({ ...row, schema_version: 2 }),
-    // 版 2 で保存した行は、分けた値を持たないので版 1 へ下げられない（machineRow の形を通らず、書き手が投げる）
+    // 版 2 で保存した行は、分けた値を持たないので版 1 へ下げられない（downgradable を false にし、書き手は呼ばない）
     downgrade: (row: MachineRowV2) => ({ ...row, schema_version: 1 }) as z.infer<typeof machineRow>,
   },
   keyOf: (row: MachineRowV2) => machineKey(row),
 };
-export const machineFormsCodec = rowCodec({ ...machineForms, writeVersion: 1 });
-/** マシンの行を分けた形（版 2）へ移してよいかを選ぶための組。form は、分けた形で書き始めたデータの形の番号 */
-export const MACHINE_SPLIT = { form: 44, next: rowCodec({ ...machineForms, writeVersion: 2 }), stable: machineFormsCodec } as const;
+export const machineFormsCodec = rowCodec({ ...machineForms, writeVersion: 2, downgradable: false });
+/** 前の形のマシンの行を、PC の要求が分けた形（版 2）へ移してよいかを選ぶための組。form は、分けた形で書き始めたデータの形の番号 */
+export const MACHINE_SPLIT = { form: 44, next: machineFormsCodec, stable: rowCodec({ ...machineForms, writeVersion: 1 }) } as const;
 export const machineAuthCodec = rowCodec({ latest: { version: 1, schema: machineAuthRow }, writeVersion: 1, keyOf: machineAuthKey });
 export const machinePulseCodec = rowCodec({ latest: { version: 1, schema: machinePulseRow }, writeVersion: 1, keyOf: machinePulseKey });
 export const machineBytesCodec = rowCodec({ latest: { version: 1, schema: machineBytesRow }, writeVersion: 1, keyOf: machineBytesKey });

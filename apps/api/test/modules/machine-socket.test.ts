@@ -23,11 +23,11 @@ async function connect(e: Env, o: ConnectOptions = {}): Promise<{ statusCode: nu
 // 最初のハートビートで online にして、次に使う token と nonce を返す
 const online = async (e: Env) => register(e);
 
-const proofsOf = (e: Env) => e.table.rows("local").filter((row) => row["pk"] === `PROOF#${MCH}`).length;
-
 // 断った接続の記録の行の、結果と件数
 const refusedConnects = (e: Env) => e.table.rows("audit").filter((row) => row["operation"] === "").map(({ pk, result, count }) => ({ pk, result, count }));
 const refusedRow = (status: number, reason: string, count?: number) => ({ pk: `USER#${OWNER}`, result: { outcome: "rejected", status, reasons: [reason] }, count });
+
+const proofsOf = (e: Env) => e.table.rows("local").filter((row) => row["pk"] === `PROOF#${MCH}`).length;
 
 describe("socketConnect（$connect）", () => {
   it("正しい proof で接続の行ができ、jti が記され、サーバーの nonce と token は変わらず、要求の数が 1 進み、操作の記録は増えない", async () => {

@@ -5,7 +5,8 @@ import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/co
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import { machineWrite, readOwnerMachines, teamEnabled } from "../machines/rows.ts";
+import { machineWrite } from "../machines/machine-form.ts";
+import { readOwnerMachines, teamEnabled } from "../machines/rows.ts";
 import { createProjectsOfTeams, load, loadProject, repositoriesOf } from "../projects/rows.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { documentPlaceOf } from "./containers.ts";

@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import type { Machine } from "../machines/machine-form.ts";
 import { addStoredBytes, judgeStorage, storedBytesIn30Days } from "./quota.ts";
 import { retentionOf, type Retention } from "./consultations.ts";
-import { readPosition } from "./conversation-form.ts";
+import { moveConversation, readPosition } from "./conversation-form.ts";
 import { buildAccept, machineStatusWrites, liveFile, readSession, readTail } from "./rows.ts";
 
 // チャンクの受け取り（エンドポイント machine の machine.local_messages.create）。本文の中身は読まない。読むのはメタデータと、本文の長さと SHA-256 だけ（決定 4）。
@@ -130,7 +130,9 @@ async function acceptChunk(ctx: ChunkContext, batch: Batch, item: ChunkItem, bod
   const tail = await readTail(db, machineId, item.container_id, item.session_id, item.file_id, nowMs);
   const verdict = judgeOffset(liveFile(accepting?.held ?? null, item.file_id, nowMs, retention(item.container_id)), tail?.tail ?? new Uint8Array(), item, body === null);
   if (verdict.kind !== "accept") return refusedResult(verdict);
-  const accepted = buildAccept(machineId, accepting, tail, item, body, nowMs, retention(item.container_id));
+  // 前の形の会話は、受けると決めてから移す。移した会話の位置の行は、版 1 から始まる
+  const moved = accepting === null || accepting.session.whole === null ? accepting : { session: await moveConversation(db, accepting.session), held: { ...accepting.held, version: 1 } };
+  const accepted = buildAccept(machineId, moved, tail, item, body, nowMs, retention(item.container_id));
   return addToBatch(batch, accepted, body) ? { result: "stored", next_offset: item.offset + item.length } : { result: "deferred" };
 }
 
@@ -153,16 +155,14 @@ export async function messagesCreate(db: Db, input: MessagesCreateInput): Promis
 
   const retention = await retentionOf(db, machineId);
   const statuses = parsed.data.statuses ?? [];
-  const built = await machineStatusWrites(db, machine, statuses, nowMs, retention);
-  const writes = [...built.writes];
-  const machineSet: Record<string, unknown> = { ...built.machineSet };
+  const writes = [...(await machineStatusWrites(db, machineId, statuses, nowMs, retention))];
 
   const ctx: ChunkContext = { db, machineId, nowMs, retention };
   const batch = newBatch(writes);
   const results: ChunkResultItem[] = [];
   for (const [i, item] of chunks.entries()) results.push(await acceptChunk(ctx, batch, item, bodies[i] ?? null));
   const { storedBytes } = batch;
-  if (storedBytes > 0) machineSet["stored_bytes_by_day"] = addStoredBytes(days, storedBytes, nowMs);
+  const machineSet = storedBytes > 0 ? { stored_bytes_by_day: addStoredBytes(days, storedBytes, nowMs) } : {};
 
   const counts = results.reduce<Record<string, number>>((acc, r) => ({ ...acc, [r.result]: (acc[r.result] ?? 0) + 1 }), {});
   log?.info("チャンクを受けた", { machine_id: machineId, chunks: chunks.length, results: counts, stored_bytes: storedBytes, statuses: statuses.length });
