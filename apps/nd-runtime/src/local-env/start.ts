@@ -4,10 +4,11 @@ import { newTokenSecret } from "@nd-factory/core/ids";
 import { readDockerMemory } from "../concurrency.ts";
 import { SHORT_MS, START_MS, textOf } from "../session-containers.ts";
 import { type CodeSource, copyCode } from "./code.ts";
-import { checked, gateContainer, guardArgs, LocalEnvFailure, type LocalEnvFailureCode, localEnvNetwork, removeContainers, serviceContainer, serviceRunArgs, serviceVolumes, volumeCreateArgs } from "./containers.ts";
+import { checked, gateContainer, guardArgs, LocalEnvFailure, type LocalEnvFailureCode, localEnvNetwork, removeContainers, removeLabeled, serviceContainer, serviceRunArgs, serviceVolumes, StorageShort, volumeCreateArgs } from "./containers.ts";
 import { GATE_IMAGE, GATE_PORT, gateRunArgs, localEnvUrl } from "./gate.ts";
-import { ensureServiceImage, type ImageDeps, imageFacts, imageOwner, type LocalEnvImage, pullImage, undeclaredVolumes } from "./images.ts";
+import { checkImageSize, ensureServiceImage, type ImageDeps, imageFacts, imageOwner, pullImage, undeclaredVolumes } from "./images.ts";
 import { ensureGatePort, type freeHosts } from "./port.ts";
+import { checkSpace, type DiskSpace } from "./space.ts";
 
 // ローカル検証環境を立てる手順（docs/nd-factory/local-environment.md）。寿命と数の決まりは envs.ts が持つ
 
@@ -23,6 +24,8 @@ const MEMORY_FLOOR_MB = 2048;
 export type LocalEnvDeps = ImageDeps & {
   readonly now: () => number;
   readonly sleep: (ms: number) => Promise<void>;
+  /** PC 本体の空きと段階（storage.ts） */
+  readonly space: DiskSpace;
   /** PC の空いているポートの見方。省けば本物 */
   readonly freeHosts?: typeof freeHosts;
 };
@@ -32,38 +35,39 @@ export type LocalEnvRequest = {
   readonly definition: unknown;
   /** コードを写す元。無ければ、前に写したコードで起こす */
   readonly source: CodeSource | null;
+  /** `caches` が上限を超えていたので、空にして起こす */
+  readonly dropCaches?: boolean;
 };
 export type LocalEnvStarted = {
   readonly ok: true;
   readonly url: string;
   /** 受付の合言葉。起こすたびに替わる。ログに書かない */
   readonly gateKey: string;
-  readonly images: readonly LocalEnvImage[];
 };
 /** どこまで進んだか。前のコンテナを消したか、コードを写し終えたか */
 type Progress = { replaced: boolean; copied: boolean };
-export type LocalEnvStart = LocalEnvStarted | ({ readonly ok: false; readonly code: LocalEnvFailureCode; readonly details: readonly string[] } & Readonly<Progress>);
+export type LocalEnvStart = LocalEnvStarted | ({ readonly ok: false; readonly code: LocalEnvFailureCode; readonly details: readonly string[]; /** `storage_short` のときの、足りない量 */ readonly shortageMb?: number } & Readonly<Progress>);
 
 type Prepared = { readonly name: string; readonly image: string; readonly owner: string };
 
 const violationText = ({ path, rule }: LocalEnvViolation): string => `${path}: ${rule}`;
 
-/** イメージをそろえ、宣言の無いボリュームが 1 つでもあれば、何も起こさずに断る */
-async function prepareImages(deps: LocalEnvDeps, { env, source }: LocalEnvRequest, { services }: LocalEnvDefinition): Promise<{ readonly prepared: readonly Prepared[]; readonly images: readonly LocalEnvImage[] }> {
-  const images: LocalEnvImage[] = [await pullImage(deps.docker, GATE_IMAGE)];
+/** イメージをそろえ、宣言の無いボリュームが 1 つでもあるか、大きさの合計が上限を超えれば、何も起こさずに断る */
+async function prepareImages(deps: LocalEnvDeps, { env, source }: LocalEnvRequest, { services }: LocalEnvDefinition): Promise<readonly Prepared[]> {
+  await pullImage(deps, GATE_IMAGE);
   const prepared: Prepared[] = [];
   const undeclared: string[] = [];
   for (const [name, service] of Object.entries(services)) {
-    const ready = await ensureServiceImage(deps, env, name, service, source);
-    images.push(ready);
-    const facts = await imageFacts(deps.docker, ready.image);
+    const image = await ensureServiceImage(deps, env, name, service, source);
+    const facts = await imageFacts(deps.docker, image);
     undeclared.push(...undeclaredVolumes(facts, service).map((path) => `services.${name}: ${path}`));
     // 持ち主は、書く場所を持つサービスだけで要る
     const writes = serviceVolumes(env, name, service).length > 0;
-    prepared.push({ name, image: ready.image, owner: writes ? await imageOwner(deps.docker, ready.image, facts) : "0:0" });
+    prepared.push({ name, image, owner: writes ? await imageOwner(deps.docker, image, facts) : "0:0" });
   }
   if (undeclared.length > 0) throw new LocalEnvFailure("undeclared_volume", undeclared);
-  return { prepared, images };
+  await checkImageSize(deps.docker, [GATE_IMAGE, ...prepared.map(({ image }) => image)]);
+  return prepared;
 }
 
 /** サービスのボリュームを作り、root でない利用者のものは持ち主を替え、コードを写す */
@@ -124,9 +128,11 @@ async function checkMemory({ docker }: LocalEnvDeps, { services }: LocalEnvDefin
 async function raise(deps: LocalEnvDeps, request: LocalEnvRequest, definition: LocalEnvDefinition, progress: Progress): Promise<LocalEnvStarted> {
   const env = localEnvName.parse(request.env);
   await checkMemory(deps, definition);
-  const { prepared, images } = await prepareImages(deps, request, definition);
+  await checkSpace(deps, env, definition, request.source);
+  const prepared = await prepareImages(deps, request, definition);
   progress.replaced = true;
   await removeContainers(deps.docker, env);
+  if (request.dropCaches === true) await removeLabeled(deps.docker, env, ["volume", "ls"], ["volume", "rm"], "cache");
   const gatePort = await ensureGatePort(deps.docker, env, deps.freeHosts);
   for (const service of prepared) await prepareVolumes(deps, request, definition, service);
   progress.copied = request.source !== null;
@@ -141,12 +147,12 @@ async function raise(deps: LocalEnvDeps, request: LocalEnvRequest, definition: L
     await removeContainers(deps.docker, env).catch(() => undefined);
     throw error;
   }
-  return { ok: true, url: localEnvUrl(env, gatePort.port), gateKey: key, images };
+  return { ok: true, url: localEnvUrl(env, gatePort.port), gateKey: key };
 }
 
 /**
  * 検証環境を立てる。動いていれば、新しい中身で起こし直す。データ・`caches`・受付のポートは前のものを使う。
- * 環境定義・メモリ・イメージの検査に外れたら、今動いているものに触れずに理由を返す。同じ検証環境の操作は、呼ぶ側が 1 つずつ行う
+ * 環境定義・メモリ・空き・イメージの検査に外れたら、今動いているものに触れずに理由を返す。同じ検証環境の操作は、呼ぶ側が 1 つずつ行う
  */
 export async function startLocalEnv(deps: LocalEnvDeps, request: LocalEnvRequest): Promise<LocalEnvStart> {
   const parsed = parseLocalEnvDefinition(request.definition);
@@ -155,7 +161,7 @@ export async function startLocalEnv(deps: LocalEnvDeps, request: LocalEnvRequest
   try {
     return await raise(deps, request, parsed.definition, progress);
   } catch (error) {
-    if (error instanceof LocalEnvFailure) return { ok: false, code: error.code, details: error.details, ...progress };
+    if (error instanceof LocalEnvFailure) return { ok: false, code: error.code, details: error.details, ...progress, ...(error instanceof StorageShort ? { shortageMb: error.shortageMb } : {}) };
     throw error;
   }
 }

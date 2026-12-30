@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { heartbeatRequest, type HeartbeatContainers, type HeartbeatResponse, type LocalEnvAsk } from "@nd-factory/contracts/machine-endpoint";
+import type { StorageStage } from "@nd-factory/contracts/rows/local";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createFeatureFlagHolder } from "../src/feature-flags.ts";
@@ -32,6 +33,7 @@ const sentFields = z.object({ local_envs: heartbeatRequest.shape.local_envs, loc
 type State = "running" | "paused" | "stopped";
 let dir: string;
 let clock: number;
+let stage: StorageStage;
 let fake: ReturnType<typeof fakeEnvDocker>;
 /** セッションのコンテナ。消したものは無い */
 let containers: Map<string, State>;
@@ -54,6 +56,7 @@ beforeEach(async () => {
   outcomes = new Map();
   isOn = true;
   isAllowed = true;
+  stage = "normal";
   nextId = 0;
 });
 afterEach(async () => await rm(dir, { recursive: true, force: true }));
@@ -83,6 +86,7 @@ async function boot() {
     docker: fake.docker,
     containersAllowed: () => isAllowed,
     featureFlags,
+    space: { stage: () => stage, measure: async () => ({ freeBytes: 500e9, totalBytes: 1000e9 }) },
     freeHosts: async () => ["127.0.0.1"],
     sessions: {
       manager: { state: async () => ({ state: "ready", sessions: listed(), free_memory_bytes: 0 }), reports: () => [], underway: () => [...underway] },
@@ -141,7 +145,28 @@ const addSecond = (project: typeof SHOP | typeof BLOG = SHOP): void => {
   containers.set(SES2, "running");
   places.set(SES2, project);
 };
+const DATA = "nd-env_shop_db_data_data";
 const ask = (kind: LocalEnvAsk["kind"], project_id: LocalEnvAsk["project_id"] = SHOP): LocalEnvAsk => ({ project_id, kind, requested_at: new Date(clock).toISOString() });
+
+describe("ストレージの段階が「停止」に入ったとき", () => {
+  it("次の間隔を待たずに storage の理由で止めて知らせ、データは残る", async () => {
+    const at = await boot();
+    await at.app("up");
+    await at.pass(1);
+    await at.beat();
+    stage = "stop";
+    // 前の判定から 60 秒たっていない
+    await at.pass(1);
+    expect(fake.alive()).toEqual([]);
+    expect(fake.labeled.volume.has(DATA)).toBe(true);
+    expect((await at.beat()).local_envs).toMatchObject([{ project_id: SHOP, env: { state: "stopped", reason: "storage", gate_key: null } }]);
+  });
+
+  it("nd-app up は、足りないことを返す", async () => {
+    stage = "stop";
+    expect(await (await boot()).app("up")).toMatchObject({ result: "refused", code: "storage_short" });
+  });
+});
 
 describe("立ち上げる", () => {
   it("セッションを始めただけでは立ち上がらず、nd-app up で立ち上がって、状態と合言葉をハートビートで知らせる", async () => {

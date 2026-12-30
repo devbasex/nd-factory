@@ -121,12 +121,14 @@ const isUsable = async (db: Db, machine: EnvMachine, projectId: string): Promise
 /** 届いた状態の書き込み。頼みの列には触れないので、同時に残された頼みを消さない */
 function reportWrite(machine: EnvMachine, row: LocalEnvRow | undefined, project_id: LocalEnvRow["project_id"], env: NonNullable<LocalEnvReport["env"]>, now: string): TransactItem {
   const shown = { ...env, gate_key: env.state === "running" ? env.gate_key : null, reported_at: now };
+  // 省ける項目は、届かなければ前の値を残さない
+  const omitted = (["last_used_at", "storage_shortage_mb"] as const).filter((path) => row?.[path] !== undefined && env[path] === undefined);
   if (row === undefined) return putIfAbsent({ table: "local", item: rowToCreate(localEnvCodec, { version: 1, machine_id: machine.machine_id, project_id, ...shown, request: null }), onConflict: "fail" });
   return {
     table: "local",
     op: "update",
     key: localEnvKey(row),
-    update: [...Object.entries(shown).map(([path, value]) => ({ kind: "set" as const, path, value })), { kind: "increment", path: "version", by: 1 }],
+    update: [...Object.entries(shown).map(([path, value]) => ({ kind: "set" as const, path, value })), ...omitted.map((path) => ({ kind: "remove" as const, path })), { kind: "increment", path: "version", by: 1 }],
     condition: cond.eq("incarnation", row.incarnation),
     onConflict: "fail",
   };

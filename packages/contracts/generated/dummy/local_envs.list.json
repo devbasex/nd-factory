@@ -23,6 +23,7 @@
 "tailnet": null
 },
 "code_at": "2026-01-02T23:10:00.000Z",
+"last_used_at": "2026-01-02T23:50:00.000Z",
 "requested": null,
 "reported_at": "2026-01-02T23:59:00.000Z"
 },
@@ -45,6 +46,7 @@
 "tailnet": null
 },
 "code_at": "2026-01-02T23:10:00.000Z",
+"last_used_at": "2026-01-02T23:50:00.000Z",
 "requested": null,
 "reported_at": "2026-01-02T23:59:00.000Z"
 }
@@ -79,6 +81,7 @@
 "tailnet": null
 },
 "code_at": null,
+"last_used_at": "2026-01-02T23:50:00.000Z",
 "requested": null,
 "reported_at": "2026-01-02T23:59:00.000Z"
 }
@@ -107,8 +110,10 @@
 "tailnet": null
 },
 "code_at": "2026-01-02T23:10:00.000Z",
+"last_used_at": "2026-01-02T23:50:00.000Z",
 "requested": "start",
-"reported_at": "2026-01-02T23:59:00.000Z"
+"reported_at": "2026-01-02T23:59:00.000Z",
+"storage_shortage_mb": 3200
 }
 ],
 "next_cursor": null

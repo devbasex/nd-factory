@@ -35,6 +35,10 @@ export const localEnvStatus = z.strictObject({
   urls: z.strictObject({ local: localUrl.nullable(), tailnet: tailnetUrl.nullable() }),
   // 動かしているコードを写した時刻。まだ写していなければ null
   code_at: utcDateTime.nullable(),
+  // 最後に使った時刻。一度も起こしていなければ省く
+  last_used_at: utcDateTime.optional(),
+  // ストレージの空きが見込みに足りずに始められなかったときの、足りない量。ほかのときは省く。空きは足りたが段階がまだ「停止」なら 0
+  storage_shortage_mb: megabytes.optional(),
 });
 
 // 合言葉。受付が照らす乱数で、起こすたびに替わる

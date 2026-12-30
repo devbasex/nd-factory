@@ -1,4 +1,5 @@
 import type { LocalEnvs } from "../local-env/envs.ts";
+import type { DiskSpace } from "../local-env/space.ts";
 import type { EnvSessions } from "../local-env/sessions.ts";
 import { readStopMark } from "../pc-stops.ts";
 import type { RunBase } from "./base.ts";
@@ -13,13 +14,15 @@ const STOP_WAIT_MS = 60_000;
 
 type EnvChecksDeps = {
   readonly base: Pick<RunBase, "dir" | "logger" | "signal" | "sleep">;
+  /** PC 本体のストレージの段階 */
+  readonly space: Pick<DiskSpace, "stage">;
   readonly envs: LocalEnvs;
   readonly names: EnvNames;
   readonly work: EnvWork;
   readonly tracked: EnvSessions;
 };
 
-export function createEnvChecks({ base: { dir, logger, signal, sleep }, envs, names: { nameOf, recordOf }, work: { publish, failed }, tracked }: EnvChecksDeps) {
+export function createEnvChecks({ base: { dir, logger, signal, sleep }, space, envs, names: { nameOf, recordOf }, work: { publish, failed }, tracked }: EnvChecksDeps) {
   /** どのセッションがどのプロジェクトかを受けたか。受けるまでは、最後のセッションの判定をしない */
   let isLearned = false;
   const projects = (): ReadonlySet<string> => new Set(envs.list().map(({ project_id }) => project_id));
@@ -36,6 +39,7 @@ export function createEnvChecks({ base: { dir, logger, signal, sleep }, envs, na
   };
   const judging = new Set<string>();
   let checkAtMs = 0;
+  let wasFull = false;
   const check = async (): Promise<void> => {
     await tracked.refresh(projects());
     await Promise.all(
@@ -48,11 +52,15 @@ export function createEnvChecks({ base: { dir, logger, signal, sleep }, envs, na
           .finally(() => judging.delete(projectId));
       }),
     );
+    await envs.measureNew();
   };
   return {
-    /** 間隔が来ていれば、裏で判定する */
+    /** 間隔が来ているか、ストレージの段階が「停止」に入ったら、裏で判定する */
     poll: (at: number): void => {
-      if (at < checkAtMs) return;
+      const isFull = space.stage() === "stop";
+      const isFilled = isFull && !wasFull;
+      wasFull = isFull;
+      if (at < checkAtMs && !isFilled) return;
       checkAtMs = at + CHECK_MS;
       // トグルを Off にした後も、残った検証環境は決まりのとおりに止める
       if (envs.list().length > 0) void check().catch((error: unknown) => failed("check", error));

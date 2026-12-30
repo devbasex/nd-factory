@@ -56,6 +56,7 @@ function setup({ missing = false, sessions = [{ session_id: "ses_1", state: "run
     reserve,
     lastHeartbeatAtMs: () => null,
     sendToOrganizer: async () => false,
+    cleanLocalEnvs: async () => true,
     onInterrupted: (ids) => void seen.interrupted.push(ids),
   });
   return { storage, seen, reserve, keeper };

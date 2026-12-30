@@ -6,12 +6,12 @@ export type LocalEnvReports = ReturnType<typeof createReports>;
 export function createReports() {
   const latest = new Map<string, LocalEnvReport>();
   const sent = new Map<string, string>();
-  /** すぐ知らせるもの。メモリの量だけの変化は、次のハートビートに載せる */
+  /** すぐ知らせるもの。量と使った時刻だけの変化は、次のハートビートに載せる */
   const urgent = new Set<string>();
   const unsent = (): LocalEnvReport[] => [...latest.values()].filter((report) => sent.get(report.project_id) !== JSON.stringify(report));
   return {
     put: (report: LocalEnvReport): void => {
-      const shape = ({ env }: LocalEnvReport): string => JSON.stringify(env === null ? null : { ...env, memory_mb: null });
+      const shape = ({ env }: LocalEnvReport): string => JSON.stringify(env === null ? null : { ...env, memory_mb: null, storage_mb: null, last_used_at: null });
       const before = latest.get(report.project_id);
       if (before === undefined || shape(before) !== shape(report)) urgent.add(report.project_id);
       latest.set(report.project_id, report);

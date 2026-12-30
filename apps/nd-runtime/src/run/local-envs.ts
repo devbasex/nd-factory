@@ -22,16 +22,18 @@ export type LocalEnvKeeperDeps = {
   readonly docker: CommandRunner;
   readonly containersAllowed: () => boolean;
   readonly featureFlags: FeatureFlagHolder;
+  /** PC 本体の空きと段階 */
+  readonly space: LocalEnvDeps["space"];
   readonly sessions: { readonly manager: Pick<Sessions["manager"], "state" | "reports" | "underway">; readonly jobs: RelayResultJobs; readonly containerOf: (sessionId: string) => string };
   /** PC の空いているポートの見方。省けば本物 */
   readonly freeHosts?: LocalEnvDeps["freeHosts"];
 };
 
-export async function createLocalEnvKeeper(base: RunBase, { docker: anyDocker, containersAllowed, featureFlags, sessions, freeHosts }: LocalEnvKeeperDeps) {
-  const { dir, io, now, signal, sleep } = base;
+export async function createLocalEnvKeeper(base: RunBase, { docker: anyDocker, containersAllowed, featureFlags, space, sessions, freeHosts }: LocalEnvKeeperDeps) {
+  const { dir, io, logger, now, signal, sleep } = base;
   // 起こしている途中でも、止める合図で切り上げる。残ったものは、次に起きたときに片付ける（envs.ts）
   const docker: CommandRunner = async (args, opts) => await anyDocker(args, { ...opts, ...(signal === undefined ? {} : { signal }) });
-  const envs = await createLocalEnvs({ dir, docker, pipe: createIsolatedDockerPipe(dir, io.env, io.home), now, sleep: async (ms) => await sleep(ms), ...(freeHosts === undefined ? {} : { freeHosts }) });
+  const envs = await createLocalEnvs({ dir, docker, pipe: createIsolatedDockerPipe(dir, io.env, io.home), now, sleep: async (ms) => await sleep(ms), space, ...(freeHosts === undefined ? {} : { freeHosts }) });
   const { manager } = sessions;
   const tracked = await createEnvSessions({ dir, docker, now, containerOf: sessions.containerOf, containers: async () => (await manager.state()).sessions, underway: manager.underway });
   const { containerOf, jobs } = sessions;
@@ -41,7 +43,7 @@ export async function createLocalEnvKeeper(base: RunBase, { docker: anyDocker, c
   const work = createEnvWork({ base, docker, envs, names, reports, isOn, containersAllowed });
   const ndAppAsks = createNdAppAsks({ base, docker, envs, names, work, tracked, jobs, containerOf, isOn });
   const apiAsks = createApiAsks({ base, names, work, reports });
-  const checks = createEnvChecks({ base, envs, names, work, tracked });
+  const checks = createEnvChecks({ base, space, envs, names, work, tracked });
   const entries = createNdAppEntries({ docker, containerOf, isWanted: (sessionId) => isOn() && tracked.projectOf(sessionId) !== null });
   /** ハートビートの応答を受けたか。受けるまでは、トグルが分からない */
   let isHeard = false;
@@ -65,6 +67,12 @@ export async function createLocalEnvKeeper(base: RunBase, { docker: anyDocker, c
     sessionStopped: async (sessionId: string, isRestarting: boolean): Promise<string | null> => {
       entries.forget(sessionId);
       return await checks.sessionStopped(sessionId, isRestarting);
+    },
+    /** 作り直せるものを、上限と期限で片付ける。トグルを Off にした後も続ける。消せないものがあれば偽 */
+    clean: async (isTight: boolean): Promise<boolean> => {
+      const cleaned = await envs.clean(isTight);
+      if (cleaned.removed > 0 || cleaned.failed > 0) logger.info("local_env_cleaned", { ...cleaned });
+      return cleaned.failed === 0;
     },
     area: {
       busy: work.isBusy,
