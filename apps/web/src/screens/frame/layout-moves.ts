@@ -6,6 +6,7 @@ import { sessionPath } from "../local/session-nav.tsx";
 import { withPanel } from "../local/side-panel.tsx";
 import { BY_FOCUS, dockPlace, type DockPlaces, idsOfPath } from "./dock-places.ts";
 import { documentUrlOfPanel } from "./document-tabs.ts";
+import { focusMain } from "./focus-main.ts";
 import { type LayoutState, quietly } from "./layout-state.ts";
 import { chatTabs, isSameTalk } from "./session-tabs.ts";
 
@@ -17,6 +18,11 @@ export const FOCUS_MOVED = { panelFocus: true } as const;
 /** そのパネルのペインで選んでいるタブへ、フォーカスを移す */
 export function focusTab(panel: IDockviewPanel | undefined): void {
   panel?.group.element.querySelector<HTMLElement>(".dv-tab.dv-active-tab")?.focus();
+}
+
+/** そのパネルの中身へフォーカスを移す。本文の欄が無ければ、タブへ移す */
+export function focusInto(panel: IDockviewPanel | undefined): void {
+  if (!focusMain(panel?.view.content.element)) focusTab(panel);
 }
 
 /** R2 の一覧へ移る。見る中身が残っていないときに使う */
@@ -121,7 +127,7 @@ function followContent(layout: LayoutState, panel: IDockviewPanel): void {
 }
 
 /** どの URL も指さない種類か */
-const isUnaddressed = (kind: string): boolean => kind === "messages" || kind === "terminal";
+export const isUnaddressed = (kind: string): boolean => kind === "messages" || kind === "terminal";
 
 /** URL が指していたファイルを閉じた後に、隣のタブへ移る。何も残っていなければ R2 の一覧へ移る */
 export function leaveFile(layout: LayoutState, api: DockviewApi): void {

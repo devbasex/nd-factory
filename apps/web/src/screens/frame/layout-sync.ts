@@ -8,7 +8,7 @@ import type { Place } from "../shared/place.tsx";
 import { focusCarried, isDockKind, selectCarried } from "./carried-panels.ts";
 import { type DockPlaces, idsOfPath, isByFocus, openDocks, talkDocks } from "./dock-places.ts";
 import { showDocument } from "./document-tabs.ts";
-import { focusTab, leaveFile, nextTalk, panelOfUrl } from "./layout-moves.ts";
+import { focusInto, focusTab, leaveFile, nextTalk, panelOfUrl } from "./layout-moves.ts";
 import { homeIn, type LayoutState, paneIn, quietly, reportShown } from "./layout-state.ts";
 import { hidePanel } from "./panel-dock.ts";
 import { detailTabs, dropPreviews, isPreview, mergeTabs, pinTab, removePage, showPage, showSession, tabOfTalk, tabPosition } from "./session-tabs.ts";
@@ -293,6 +293,15 @@ function focusKept(layout: LayoutState, api: DockviewApi): void {
   if (panel !== undefined) focusCarried(panel, focused);
 }
 
+/** 閉じた詳細と一緒に消えたフォーカスを、開いたタブの中へ移す。中身は描き先を付けた後に描かれるので、描き終えてから移す */
+function focusOpened(layout: LayoutState, api: DockviewApi): void {
+  if (!layout.focusNext) return;
+  layout.focusNext = false;
+  requestAnimationFrame(() => {
+    if (document.activeElement === document.body) focusInto(api.activePanel);
+  });
+}
+
 /** URL・横のパネルの場所・開いているファイルのどれかが替わった後に、配置を合わせる */
 function syncAll(layout: LayoutState, api: DockviewApi, urlKey: string): void {
   const opened = layout.syncedKey !== urlKey;
@@ -307,6 +316,7 @@ function syncAll(layout: LayoutState, api: DockviewApi, urlKey: string): void {
   raiseTerminal(layout, api);
   if (opened) layout.focusLost.current = focusedBody && !isFocusInBody();
   focusKept(layout, api);
+  if (opened) focusOpened(layout, api);
   reportShown(layout, api);
   layout.quiet = false;
   const { url } = layout.now.panels.places;
