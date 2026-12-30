@@ -3,6 +3,7 @@ import { cloudName } from "../../cloud-federation.ts";
 import { idOf } from "../../ids.ts";
 import { PLUGINS_MAX, pluginManifest, pluginName, pluginPath } from "../../plugins.ts";
 import { branchName, SESSION_CONTAINERS_MAX, sessionContainerState, sessionName, sessionNumber } from "../../rows/local.ts";
+import { githubUserId } from "../../rows/local/own-issues.ts";
 import { secretDescription, secretKind, secretName } from "../../rows/secrets.ts";
 import { commitSha, githubRepo } from "../../values.ts";
 
@@ -57,3 +58,19 @@ export const sessionPlugin = z.object({ name: pluginName, repository: githubRepo
 export type SessionPlugin = z.infer<typeof sessionPlugin>;
 export const sessionPluginsOf = z.object({ session_id: idOf("ses"), plugins: z.array(sessionPlugin).max(PLUGINS_MAX) });
 export type SessionPluginsOf = z.infer<typeof sessionPluginsOf>;
+
+// セッションごとの、今プロジェクトを割り当てているチームのメンバー（docs/nd-factory/detail/session-claude.md の「チームのメンバーの一覧」）。呼び名とメールアドレスは入れない。
+// version はマシンの行の members_version で、マシンごとに数える。members は、渡せる一覧が無ければ（プロジェクトがどのチームにも無いか、持ち主の席がそのチームに無い）null。unlinked は GitHub をつないでいない人数
+export const membersVersion = z.int().min(0);
+export const sessionMembersOf = z.object({
+  session_id: idOf("ses"),
+  version: membersVersion,
+  members: z.object({ github_user_ids: z.array(githubUserId), unlinked: z.int().min(0) }).nullable(),
+});
+export type SessionMembersOf = z.infer<typeof sessionMembersOf>;
+// nd ランタイムが持つ一覧の版と、確かめ直しの求め（confirm）。版の違うセッションと held に無いセッションの分だけを返し、confirm があれば全部を読み直して返す
+export const sessionMembersAsk = z.strictObject({
+  held: z.array(z.strictObject({ session_id: idOf("ses"), version: membersVersion })).max(SESSION_CONTAINERS_MAX),
+  confirm: z.literal(true).optional(),
+});
+export type SessionMembersAsk = z.infer<typeof sessionMembersAsk>;

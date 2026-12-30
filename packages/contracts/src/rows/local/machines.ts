@@ -158,6 +158,8 @@ const machineColumns = {
   status_keys: z.record(z.string().min(3).max(200), z.int().min(0)).optional(),
   // 本体の会話の行がどれも listed_container_id を持つ印。無い間は、会話の一覧を索引 listed-sessions で読まない（#2950）
   sessions_listed: z.literal(true).optional(),
+  // 持ち主が席を持つチームのメンバーか、そのつないだ GitHub が変わるたびに 1 足す数（session-claude.md の「チームのメンバーの一覧」）。一度も変わっていなければ無く、0 と読む
+  members_version: z.int().min(0).optional(),
   created_at: utcDateTime,
 };
 // マシン（USER#<持ち主> / MACHINE#<マシン>）。上書き。登録を解除しても行は残す。チームの ID は持たない
