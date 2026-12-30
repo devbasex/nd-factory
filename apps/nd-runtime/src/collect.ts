@@ -519,7 +519,10 @@ async function collectContainer(root: string, id: string, out: CollectBody, root
       continue;
     }
     // relay: false のセッションは、サブエージェントの会話ログも見ない
-    const subagents = check.ok && item.noRelay !== true ? await listSubagents(check.path, roots) : [];
+    let unreadSubagents = false;
+    const subagents = check.ok && item.noRelay !== true ? await listSubagents(check.path, roots, (reason) => (unreadSubagents ||= reason === "read_error")) : [];
+    // 読めなかったことをログに残させる。会話は残し、サブエージェントの会話ログは送った位置を覚えたまま、読めた回に続きを送る
+    if (unreadSubagents) out.statuses.push({ container_id: id, session_id: item.sessionId, skipped: "unreadable" });
     out.sessions.push({
       container_id: id,
       file: sessionFileOf(item),

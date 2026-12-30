@@ -415,6 +415,19 @@ describe("collectCommand", () => {
     expect(Buffer.from(response.reads[0]!.body, "base64").toString("utf8")).toBe(jsonlLine(2));
   });
 
+  it("サブエージェントの会話ログの置き場を読めなければ、読めなかったと返し、会話は残す", async () => {
+    if (process.getuid?.() === 0) return; // root は権限を越えて読めるので確かめられない
+    const c1 = await makeContainer(root, "c1", { dockerId: "d1" });
+    const body = await addContainerSession(c1, "w-1", { content: jsonlLine(1) });
+    const dir = join(body.slice(0, -".jsonl".length), "subagents");
+    await mkdir(dir, { recursive: true });
+    await chmod(dir, 0o000);
+    const { response } = await runCollect({ op: "collect", cursors: [], max_bytes: 1_048_576 });
+    await chmod(dir, 0o755);
+    expect(response.sessions).toMatchObject([{ container_id: "c1", subagents: [] }]);
+    expect(response.statuses).toEqual([{ container_id: "c1", session_id: "w-1", skipped: "unreadable" }]);
+  });
+
   it("cursors の 1 つの会話ログを読めなくても、その会話ログだけを飛ばし、ほかのコンテナの分は返す", async () => {
     if (process.getuid?.() === 0) return; // root は権限を越えて読めるので確かめられない
     const c1 = await makeContainer(root, "c1", { dockerId: "d1" });

@@ -24,9 +24,14 @@ import type { Storage } from "./storage.ts";
 // ハートビート。手元の様子を 1 つにまとめて送り、応答が知らせたものを領域へ配る
 
 const SESSIONS_MAX = 50;
-/** ハートビートに載せる置き場を選ぶ。サーバーは載っていない置き場を消えたとみなすので、動いているものを先に、残りを最後に動いていたのが新しい順に載せる */
-const placesToSend = (places: readonly HeartbeatPlace[]): HeartbeatPlace[] =>
-  [...places].sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at)).slice(0, PLACES_MAX);
+/**
+ * ハートビートに載せる置き場を選ぶ。サーバーは載っていない置き場を消えたとみなすので、動いているものを先に、残りを最後に動いていたのが新しい順に載せる。
+ * 上限で消えていない置き場を落としたら、全部ではない印を付ける。落としたのが消えた置き場だけなら、消えたとみなされて正しいので付けない
+ */
+const placesToSend = (places: readonly HeartbeatPlace[]): Pick<HeartbeatRequest, "places" | "places_partial"> => {
+  const sorted = [...places].sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at));
+  return { places: sorted.slice(0, PLACES_MAX), ...(sorted.slice(PLACES_MAX).some(({ state }) => state !== "removed") ? { places_partial: true } : {}) };
+};
 /** 止める合図の後の、最後のハートビートを待つ長さ */
 const GOODBYE_WAIT_MS = 5_000;
 
@@ -124,7 +129,7 @@ function createBody({ initial, muted, now, status }: RunBase, deps: Pick<Heartbe
   const { updater, readings, dev, approvals, storage } = deps;
   const { pendingStatuses } = readings;
   const sessionsAt = createSessionList(deps);
-  return (places: HeartbeatPlace[] | undefined, unverified: boolean): HeartbeatRequest => {
+  return (places: ReturnType<typeof placesToSend>, unverified: boolean): HeartbeatRequest => {
     const readAt = new Date(now()).toISOString();
     // 一時停止の間は、在ることも送らない（sessions と statuses を空にする）
     const quiet = muted || status.paused;
@@ -137,7 +142,7 @@ function createBody({ initial, muted, now, status }: RunBase, deps: Pick<Heartbe
     const ownService = updater.ownService();
     return heartbeatRequest.parse({
       sessions,
-      ...(places === undefined ? {} : { places }),
+      ...places,
       ...(statuses.length > 0 ? { statuses } : {}),
       // 会話を送らない設定（muted）でも、セッションの承認は知らせる。変わらなくても毎回載せるので、サーバーが 1 回の書き込みに失敗しても次の回が同じ所から続く
       ...(status.paused || waiting === null ? {} : { approvals_waiting: waitingPlaces(waiting), ...(malformed.length === 0 ? {} : { malformed_asks: malformed }) }),
@@ -221,8 +226,8 @@ export function createHeartbeat(base: RunBase, deps: HeartbeatDeps) {
   const doHeartbeat = async (): Promise<Step> => {
     const allPlaces = await readPlaces();
     if (!muted && !status.paused) await checkProcesses(allPlaces ?? []);
-    const places = allPlaces === undefined ? undefined : placesToSend(allPlaces);
-    if (places !== undefined) readings.lastPlaces = places;
+    const places = allPlaces === undefined ? {} : placesToSend(allPlaces);
+    if (places.places !== undefined) readings.lastPlaces = places.places;
     const containers = await heartbeatContainers();
     // 休ませた印の写し（pc-stop.md の「止めた印」）。サーバーに届かない間に止めても戻しても、つながった回に今の印が届く
     const stopMark = await interruptions.copy(containers);
@@ -273,7 +278,7 @@ export function createHeartbeat(base: RunBase, deps: HeartbeatDeps) {
   const sayGoodbye = async (): Promise<void> => {
     try {
       // 印の無いハートビートは休ませていないことを表すので、最後の回にも印の写しを載せる
-      const body: HeartbeatRequest = { ...heartbeatBody(undefined, false), ...stops.facts(await readStopMark(dir).catch(() => null)), offline_reason: (await isMachineStopped(dir)) ? "user_stopped" : "shutdown" };
+      const body: HeartbeatRequest = { ...heartbeatBody({}, false), ...stops.facts(await readStopMark(dir).catch(() => null)), offline_reason: (await isMachineStopped(dir)) ? "user_stopped" : "shutdown" };
       const sent = await Promise.race([sendSigned("heartbeats/create", body, ctx).then((result) => result.kind), new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), GOODBYE_WAIT_MS).unref())]);
       if (sent !== "ok") log("goodbye_not_sent", { reason: sent });
     } catch {

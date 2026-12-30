@@ -98,7 +98,7 @@ export function ndfSettingsListHandler(deps: LocalDeps): Handler {
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
 
-type Reporter = Pick<MachineRow, "machine_id" | "places">;
+type Reporter = Pick<MachineRow, "machine_id" | "places" | "places_partial">;
 
 // 持ち主が今見ている場所。見ていなければ null
 export async function ndfSettingsViewed(db: Db, machineId: string, nowMs: number): Promise<string | null> {
@@ -106,9 +106,9 @@ export async function ndfSettingsViewed(db: Db, machineId: string, nowMs: number
   return view !== null && nowMs - Date.parse(view.viewed_at) <= VIEW_WINDOW_MS ? view.place : null;
 }
 
-// コンテナの今の状態。削除したセッションと、マシンが知らせていない開発コンテナは null
-async function containerStateOf(db: Db, machine: Reporter, place: string): Promise<PlaceEntry["state"] | SessionContainerState | null> {
-  if (!isSessionContainer(place)) return machine.places?.find((p) => p.container_id === place)?.state ?? null;
+// コンテナの今の状態。削除したセッションと、マシンが知らせていない開発コンテナは null。知らせた置き場が全部ではなければ、載っていない開発コンテナは unknown
+async function containerStateOf(db: Db, machine: Reporter, place: string): Promise<PlaceEntry["state"] | SessionContainerState | "unknown" | null> {
+  if (!isSessionContainer(place)) return machine.places?.find((p) => p.container_id === place)?.state ?? (machine.places_partial === true ? "unknown" : null);
   return (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machine.machine_id, session_id: place }), "local"))?.row.state ?? null;
 }
 

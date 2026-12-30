@@ -86,7 +86,7 @@ export const PC_COMBINATIONS: readonly PcCombination[] = [
   sessions(7, "登録していないリポジトリの承認", [session("a", [WEB, { issue: 41, repo: "acme/lost" }], { subs: ["acme/lost"] })], [calm("a#12", "a#41")], { pending: { api: 3493 } }),
   sessions(8, "片方を一時停止・待機・停止した", [session("a", [WEB, API]), docs()], [calm("a#12", "a#21", "b#31"), { trouble: { b: "stopped" }, kept: ["a#12", "a#21", "b#31"] }]),
   sessions(9, "一覧が送る上限を超える（待ち 51 件・置き場 33 個）: 待ち 51 件", [session("a", OVER)], [calm(...overKeys.slice(1)), calm(...overKeys)]),
-  { kind: "places", number: 9, title: "一覧が送る上限を超える（待ち 51 件・置き場 33 個）: 置き場 33 個", count: 33, pending: { runtime: 3561, api: 3561 } },
+  { kind: "places", number: 9, title: "一覧が送る上限を超える（待ち 51 件・置き場 33 個）: 置き場 33 個", count: 33, pending: {} },
   sessions(10, "新しい版の PC と前の版の PC が並ぶ", [session("a", [WEB, API]), docs({ pc: "second", version: "old" })], [calm("a#12", "a#21", "b#31")]),
   sessions(11, "ミッションのセッションと開発のセッションが並ぶ", [session("a", [WEB], { role: "mission" }), docs(), session("c", [API], { main: "acme/api", subs: [] })], [calm("a#12", "b#31", "c#21")], { refused: { from: "b", to: "c", reason: "not_mission" } }),
   sessions(12, "PC が離れて、また戻る", [session("a", [WEB, API])], [calm("a#12", "a#21"), { trouble: { a: "away" }, kept: ["a#12", "a#21"] }, calm("a#12", "a#21")]),
