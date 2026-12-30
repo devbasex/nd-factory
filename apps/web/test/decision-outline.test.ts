@@ -33,6 +33,25 @@ describe("根拠の ref のリンク", () => {
   });
 });
 
+describe("承認を取り直す依頼の見出し（#3721）", () => {
+  it.each(["requirement", "design", "merge", "release"] as const)("%s の依頼でも、題の頭に印を付ける", (gate) => {
+    const approval = { ...of(gate), reasked: true };
+    expect(outlineOf(approval, t).heading).toBe(`【再承認依頼】${approval.title}`);
+    expect(outlineOf(approval, createTranslator("en")).heading).toBe(`[Re-approval request] ${approval.title}`);
+    expect(outlineOf({ ...approval, reasked: false }, t).heading).toBe(approval.title);
+  });
+
+  it("枠が題を出していれば、見出しに繰り返さない", () => {
+    expect(outlineOf({ ...of("design"), reasked: true }, t, true).heading).toBeNull();
+  });
+
+  it("題が決めることと同じ文でも印を出し、同じ文は 2 回出さない", () => {
+    const approval = of("ask", true);
+    const same = { ...approval, title: "進めてよいか", reasked: true, relay: { ...approval.relay!, title: "進めてよいか", decide: "進めてよいか" } };
+    expect(outlineOf(same, t)).toMatchObject({ heading: "【再承認依頼】進めてよいか", decide: null });
+  });
+});
+
 describe("5 つの並び", () => {
   it("取り次ぎの資料からは、決めること・推す回答・要点・選択肢・タイトルつきの読む資料を組み、見出しは決めることと違うときだけ出す", () => {
     const outline = outlineOf(of("ask", true), t);

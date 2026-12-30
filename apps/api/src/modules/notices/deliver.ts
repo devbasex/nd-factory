@@ -101,7 +101,8 @@ export async function noticeMessage(deps: Pick<DeliverDeps, "db" | "webOrigin">,
   const hidden = ownerOnly || (detailed && work);
   const project = detailed && !hidden ? (await loadProject(db, notice.project_id))?.row.name : undefined;
   // 依頼の題（「承認待ち・問い合わせ」の行の題）は、詳しい内容を出さない通知先にも載せる
-  const subject = !work && !ownerOnly && notice.target_id.startsWith("apr_") ? (await loadApproval(db, notice.project_id, notice.target_id))?.row.title : undefined;
+  const asked = notice.target_id.startsWith("apr_") ? (await loadApproval(db, notice.project_id, notice.target_id))?.row : undefined;
+  const subject = work || ownerOnly ? undefined : asked?.title;
   return {
     kind: notice.kind,
     url: noticeUrl(deps.webOrigin, notice),
@@ -110,6 +111,7 @@ export async function noticeMessage(deps: Pick<DeliverDeps, "db" | "webOrigin">,
     issues: hidden ? [] : notice.issue_numbers,
     // 名前と題を載せない通知では、変わる動作の 1 文も載せない
     approval: hidden && notice.approval !== undefined ? { ...notice.approval, behavior: undefined } : notice.approval,
+    reasked: asked?.reasked === true,
     details: { project, title: hidden ? undefined : notice.issue_title, subject },
   };
 }

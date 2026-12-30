@@ -19,6 +19,7 @@ import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
 import { type Unconfirmed, UnconfirmedReasons } from "./shared/approval-unconfirmed.tsx";
 import { type Hold, HoldBadge, HoldNext, holdReasonKey } from "./shared/approval-hold.tsx";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
+import { approvalTitle } from "./shared/approval-title.ts";
 import { isInputRefused } from "./shared/dev-container-input.tsx";
 import { SearchLink, usePlace } from "./shared/place.tsx";
 import type { ProjectsCheck, ReadSpec, ReadState } from "./shared/read.ts";
@@ -77,6 +78,8 @@ export type Entry = {
   since: string | null;
   // 検証依頼のかかる時間と影響。ほかの種類は null
   estimate: string | null;
+  // 承認を取り直す依頼か。題の頭に印を付ける
+  reasked: boolean;
   // 待たせている依頼の理由と次にすること。ほかは null（#3493）
   hold: Hold | null;
   // 確かめられない依頼の理由と件数。ほかは null（#3610）
@@ -116,6 +119,7 @@ const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
   since: row.waiting_since,
   // 前の版が端末に残した写しには estimate が無い
   estimate: row.estimate ?? null,
+  reasked: row.reasked === true,
   hold: row.hold ?? null,
   unconfirmed: row.unconfirmed ?? null,
   sameKey: sameApprovalKey(row),
@@ -132,8 +136,8 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
   const { about } = item;
   const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item, unconfirmed: null, twins: [] };
   if (about.type === "approval") {
-    const { gate, issues, projectId, approvalId, version, estimate, hold = null, sameKey } = about;
-    return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, estimate, hold, sameKey, mark: String(version), approval: { id: approvalId, projectId } };
+    const { gate, issues, projectId, approvalId, version, estimate, reasked, hold = null, sameKey } = about;
+    return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, estimate, reasked, hold, sameKey, mark: String(version), approval: { id: approvalId, projectId } };
   }
   return {
     ...base,
@@ -142,6 +146,7 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
     blocks: about.type === "login" && about.reason !== undefined ? "screens.approvals.blocks.loginExpired" : `screens.approvals.blocks.${about.type}`,
     issues: [],
     estimate: null,
+    reasked: false,
     hold: null,
     sameKey: null,
     projectId: containerProject(item.place?.container_id),
@@ -372,7 +377,8 @@ function entryTitle(entry: Entry, questions: ReadonlyMap<string, readonly AskedQ
     const { service, operation } = confirmationNames(about.confirmation, locale);
     return t("screens.approvals.titles.connector", { service, operation });
   }
-  return entry.title ?? questions.get(entry.key)?.[0]?.questions[0]?.question ?? t(`screens.approvals.titles.${entry.kind}`);
+  if (entry.title !== null) return approvalTitle({ title: entry.title, reasked: entry.reasked }, t);
+  return questions.get(entry.key)?.[0]?.questions[0]?.question ?? t(`screens.approvals.titles.${entry.kind}`);
 }
 
 // 読めなかったプロジェクトの数。行を読めていなければ 0

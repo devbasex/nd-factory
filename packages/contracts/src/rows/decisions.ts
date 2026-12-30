@@ -452,6 +452,8 @@ export const approvalRow = overwriteRow(1, {
   title: z.string().min(1).max(200),
   // 検証依頼のかかる時間と影響（材料の cost を切ったもの）。一覧が資料を読まずに出す。ほかの区分と前に書いた行には無い
   estimate: z.string().min(1).max(200).optional(),
+  // 承認資料に、もう一度承認を求めた理由（merge.reask）がある。一覧と通知が、資料を読まずに題の頭へ印を付ける。理由の無い依頼と前に書いた行には無い（#3721）
+  reasked: z.literal(true).optional(),
   // 検証依頼の材料の、受け入れテストの行の ID。一覧と通知と 5 秒ごとの読み出しが、資料を読まずに、人が始めたテストの依頼かを決める。受け入れテストでない依頼には無い
   acceptance_test_id: verifyMaterial.shape.acceptance_test_id,
   // Issue の Pull Request か、リリースの PR の番号。まだ無ければ無い

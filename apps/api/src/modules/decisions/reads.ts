@@ -43,6 +43,7 @@ const listView = (ctx: HandlerContext, row: ApprovalRow, answerable: boolean) =>
   issues: row.issue === undefined ? [] : [row.issue],
   title: row.title,
   estimate: row.estimate ?? null,
+  reasked: row.reasked === true,
   state: stateOf(row),
   waiting_since: row.waiting_since ?? null,
   version: row.version,

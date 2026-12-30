@@ -21,6 +21,7 @@ import { connectCommand } from "./local/terminal-dialog.tsx";
 import { containerOfRow } from "./local/session-list.ts";
 import { sessionPath } from "./local/session-nav.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
+import { approvalTitle } from "./shared/approval-title.ts";
 import { AskButton } from "./shared/approval-ask.tsx";
 import { DetailMarksContext } from "./shared/detail-marks.ts";
 import { KeptText } from "./shared/kept-text.tsx";
@@ -86,10 +87,11 @@ type ApprovalWaitingProps = DetailProps & {
 
 /** 承認と `ndf ask` の質問。onSettled は、答えが確定したときに呼ぶ */
 export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSettled, missing, onRead }: ApprovalWaitingProps) {
+  const { t } = useI18n();
   const open = useApproval({ client, io, approvalId, ...(projectId === undefined ? {} : { projectId }), returnTo: "/approvals", onSettled });
   const restart = useRestartAsk(client, io, "/approvals");
   const { ask, openFile } = useDetailTalk(open.approval?.place ?? null);
-  const title = open.approval?.title;
+  const title = open.approval === null ? null : approvalTitle(open.approval, t);
   const marks = useContext(DetailMarksContext);
   const state = open.approval?.state;
   useEffect(() => {
@@ -97,7 +99,7 @@ export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSe
   }, [marks, approvalId, state]);
   const notFound = open.read.kind === "notFound" || open.read.kind === "empty";
   useEffect(() => {
-    onRead?.({ title: title ?? null, missing: notFound });
+    onRead?.({ title, missing: notFound });
   }, [title, notFound]);
   if (missing !== undefined && notFound) return missing;
   return (

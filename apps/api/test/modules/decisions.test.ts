@@ -79,6 +79,26 @@ async function requested(w: World = sessionWorld(), over: Partial<ApprovalReques
   return { w, id, answer: (item: object, principal = human(OWNER)) => answerTo(w, id, item, principal) };
 }
 
+describe("承認を取り直す依頼（#3721）", () => {
+  const reaskedBy = (reask: string | null): ApprovalMaterial => ({ ...MATERIAL, merge: { pulls: [], head: null, into: null, deploys_checked: [], risks: [], reask } });
+
+  it.each(["approve_requirement", "approve_design", "approve_merge", "release", "release_pull"])("%s でも、理由があれば一覧と詳細に印を付け、題と要約値は変えず、同じ依頼を 2 行にしない", async (step) => {
+    const what = "長い題".repeat(100);
+    const { w, id } = await requested(sessionWorld(), { step, what, material: reaskedBy("main と衝突し、先頭が変わった") });
+    await w.requestApproval(requestOf({ step, what, material: reaskedBy("main と衝突し、先頭が変わった") }));
+    const same = { reasked: true, title: what.slice(0, 200), material_digest: DIGEST };
+    expect(await listed(w)).toEqual([expect.objectContaining(same)]);
+    const item = await detail(w, id);
+    expect(item).toMatchObject(same);
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
+  });
+
+  it.each([["merge が無い", MATERIAL], ["理由が無い", reaskedBy(null)], ["理由が空", reaskedBy("")]])("%s 依頼には印を付けない", async (_name, material) => {
+    const { w } = await requested(sessionWorld(), { material });
+    expect(await listed(w)).toEqual([expect.objectContaining({ reasked: false })]);
+  });
+});
+
 describe("承認の依頼を作る（F11）", () => {
   it("資料を受けて依頼を作り、一覧と 1 件で読める", async () => {
     const pullRequest: GithubApp["pullRequest"] = async (_installation, repository, number) => ({ head_sha: HEAD, changed_files: repository === "acme/Web" && number === 80 ? 3 : 0, changed_lines: 40, ci: "success" });

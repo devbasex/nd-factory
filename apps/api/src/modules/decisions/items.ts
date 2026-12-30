@@ -29,6 +29,7 @@ export function approvalItems(
         gate: gateOf(request.step),
         title: fitted(redact(request.what) as string, TITLE_MAX).text,
         ...(request.material.verify === undefined ? {} : { estimate: fitted(redact(request.material.verify.cost) as string, TITLE_MAX).text }),
+        ...((material.merge?.reask ?? "") === "" ? {} : { reasked: true as const }),
         ...(material.verify?.acceptance_test_id === undefined ? {} : { acceptance_test_id: material.verify.acceptance_test_id }),
         ...(about.pr === undefined ? {} : { asked_head: material.merge?.head ?? null }),
         material_digest: request.digest,
