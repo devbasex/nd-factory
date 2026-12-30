@@ -99,6 +99,8 @@ const machineColumns = {
   // 最後のハートビートの値（nd pause の間は真）
   paused: z.boolean().optional(),
   places: z.array(placeEntry).max(PLACES_MAX).optional(),
+  // places は全部ではない。真の間は、places に無い置き場を、消えたのでなく分からないものとして扱う
+  places_partial: z.boolean().optional(),
   // 最後に知らせた、セッションのコンテナを動かせるか（まだ知らせていなければ無い）
   containers: containerHostState.optional(),
   // 最後に知らせた、空いているメモリ（バイト。まだ知らせていなければ無い）

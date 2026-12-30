@@ -45,6 +45,7 @@
     "./ndf-home": "./src/ndf-home.ts",
     "./settings-backup": "./src/settings-backup.ts",
     "./answerable": "./src/answerable.ts",
+    "./pull-ci": "./src/pull-ci.ts",
     "./queue-failures": "./src/queue-failures.ts",
     "./storage-alerts": "./src/storage-alerts.ts",
     "./queue-order": "./src/queue-order.ts",

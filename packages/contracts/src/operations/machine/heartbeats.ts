@@ -85,6 +85,9 @@ export const heartbeatRequest = z
   .object({
     sessions: z.array(heartbeatSession).max(50),
     places: z.array(heartbeatPlace).max(PLACES_MAX).optional(),
+    // places は全部ではない（上限で切り、消えていない置き場を載せきれなかった）。サーバーは、places に無い置き場を消えたとみなさない（#3561）。
+    // 印を知らない前の版は載せず、その places は全部とみなす。前の版の API は読み飛ばす
+    places_partial: z.literal(true).optional(),
     statuses: statusList.optional(),
     // セッションのコンテナの実行が待っている承認。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の依頼を保つ）
     approvals_waiting: z.array(waitingPlace).max(SESSION_CONTAINERS_MAX).optional(),

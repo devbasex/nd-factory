@@ -103,8 +103,8 @@ async function refusedMessage({ from, to, reason }: NonNullable<SessionsCombinat
   return { code, told: err.join("").includes("ミッションのセッションではない") };
 }
 
-/** 置き場が `count` 個ある PC の、ハートビートに載る置き場の数 */
-async function sentPlaces({ count }: PlacesCombination): Promise<number | undefined> {
+/** 置き場が `count` 個ある PC のハートビートを受けたサーバーが、消えたと読む置き場の数。「全部ではない」の印があれば、載っていない置き場を消えたと読まない */
+async function unsaidPlaces({ count }: PlacesCombination): Promise<number> {
   const harness = await createHarness({ server: { interval: 60 } });
   try {
     // 1 個目は harness が作る
@@ -113,7 +113,7 @@ async function sentPlaces({ count }: PlacesCombination): Promise<number | undefi
     harness.start();
     const places = () => harness.server.heartbeats.at(-1)?.places;
     await harness.runUntil(() => (places()?.length ?? 0) > 1);
-    return places()?.length;
+    return harness.server.heartbeats.at(-1)?.places_partial === true ? 0 : count - (places()?.length ?? 0);
   } finally {
     await harness.cleanup();
   }
@@ -121,7 +121,7 @@ async function sentPlaces({ count }: PlacesCombination): Promise<number | undefi
 
 describe("1 台の PC で起きる組み合わせ（nd ランタイム）", () => {
   it.each(PC_COMBINATIONS.map((combination) => [combinationName(combination, "runtime"), combination] as const))("%s", async (_name, combination) => {
-    if (combination.kind === "places") return expectOutcome(combination, "runtime", await sentPlaces(combination), combination.count);
+    if (combination.kind === "places") return expectOutcome(combination, "runtime", await unsaidPlaces(combination), 0);
     expectOutcome(combination, "runtime", await keptByPhase(combination), combination.phases.map(({ kept }) => [...kept].sort()));
     if (combination.refused !== null) expect(await refusedMessage(combination.refused)).toEqual({ code: 1, told: true });
   });

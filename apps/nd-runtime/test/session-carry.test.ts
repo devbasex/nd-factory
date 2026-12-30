@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { zstdDecompressSync } from "node:zlib";
@@ -287,6 +287,56 @@ describe("運ぶもの", () => {
     const { packed } = await packs();
     const { manifest } = await open(packed.rest.file);
     expect([pathsOf(manifest), reasons(manifest)]).toEqual([["trial/readme.md"], { "trial/local": "unsupported" }]);
+  });
+});
+
+describe("読めない記録（#3561）", () => {
+  // 権限を外したものを読めるのは root だけなので、root で流すときは飛ばす
+  const unreadable = it.skipIf(process.getuid?.() === 0);
+  const refusedAt = async (path: string): Promise<void> => {
+    await chmod(path, 0o000);
+    try {
+      await expect(packs()).rejects.toMatchObject({ code: "failed" });
+    } finally {
+      await chmod(path, 0o755);
+    }
+  };
+
+  unreadable.each([
+    ["会話ログの置き場", () => join(relay, "projects")],
+    ["会話ログの、作業場所ごとのフォルダー", () => join(relay, "projects/-work-web")],
+    ["ほかの会話ログ", () => join(relay, "projects/-work-web/other.jsonl")],
+    ["サブエージェントの会話ログの置き場", () => join(relay, "projects/-work-web", TALK, "subagents")],
+    ["nd ランタイムの状態の置き場", () => join(work, ".nd")],
+    ["nd ランタイムの状態", () => join(work, ".nd/planned-plugins")],
+    ["NDF の状態", () => join(work, HOME, ".local/state/ndf/ask")],
+    ["`.ndf/` のファイル", () => join(work, "web/.ndf/handoff/organizer.md")],
+    ["ホーム", () => join(work, HOME)],
+  ])("%s を読めなければ、漏れたまま成功にせずに断り、何も残さない", async (_name, pathOf) => {
+    await put(join(relay, "projects/-work-web/other.jsonl"), "{}\n");
+    await put(join(relay, "projects/-work-web", TALK, "subagents/agent-1.jsonl"), "{}\n");
+    await put(join(work, ".nd/planned-plugins"), "");
+    await put(join(work, HOME, ".local/state/ndf/ask/q1/question.json"), "{}\n");
+    await put(join(work, "web/.ndf/handoff/organizer.md"), "続き\n");
+    await refusedAt(pathOf());
+    for (const name of (await readdir(root)).filter((one) => one.startsWith("out-"))) expect(await readdir(join(root, name))).toEqual([]);
+  });
+
+  it("記録のフォルダーが本当に無ければ、無いものとしてまとめる", async () => {
+    await rm(relay, { recursive: true });
+    await rm(join(work, ".nd"), { recursive: true });
+    const { packed } = await packs();
+    expect([pathsOf((await open(packed.first.file)).manifest), pathsOf((await open(packed.rest.file)).manifest)]).toEqual([[], []]);
+  });
+
+  unreadable("リポジトリの外のファイルを読めなければ、外して名前を出す", async () => {
+    await put(join(work, "draft/plan.md"), "plan\n");
+    await put(join(work, "listed/plan.md"), "plan\n");
+    await chmod(join(work, "draft/plan.md"), 0o000);
+    // 名前は読めるが、中へ入れないフォルダー
+    await chmod(join(work, "listed"), 0o400);
+    const { packed } = await packs().finally(() => chmod(join(work, "listed"), 0o755));
+    expect(reasons((await open(packed.rest.file)).manifest)).toEqual({ "draft/plan.md": "unsupported", "listed/plan.md": "unsupported" });
   });
 });
 

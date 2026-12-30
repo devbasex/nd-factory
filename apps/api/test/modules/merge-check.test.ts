@@ -1,12 +1,13 @@
 import { generateKeyPairSync } from "node:crypto";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import type { ApprovalRequest } from "@nd-factory/contracts/machine-endpoint";
+import { MERGE_CHECK_CONTEXT } from "@nd-factory/contracts/pull-ci";
 import type { ApprovalMaterial } from "@nd-factory/contracts/rows/decisions";
 import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { MERGE_CHECK_WAIT_MS, syncMergeCheck } from "../../src/modules/decisions/merge-check.ts";
-import { type CommitStatus, type CommitStatusRefusal, createGithubApp, type GithubApp, MERGE_CHECK_CONTEXT, type RepositoryInstallation } from "../../src/modules/projects/github-app.ts";
+import { type CommitStatus, type CommitStatusRefusal, createGithubApp, type GithubApp, type RepositoryInstallation } from "../../src/modules/projects/github-app.ts";
 import { delegation, human, OWNER, PRJ, SES, T0, world } from "./world.ts";
 
 // 承認のないマージを GitHub で止める（#258）。PR の先頭に付く承認のチェックを、依頼を作るところから人の承認と答えの受け渡しまで、

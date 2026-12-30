@@ -76,6 +76,45 @@ describe("nd-approvals", () => {
     ]);
   });
 
+  describe("PR の CI か先頭の違いでフロントに出ていない依頼（#3671）", () => {
+    const counts = (all: Record<string, number>) => Object.entries(all).map(([state, count]) => ({ state, count }));
+    /** 承認のチェックが待ちの PR。checks は、ほかのチェックの状態ごとの件数 */
+    const pull = (state: string, checks: Record<string, number>, headRefOid = MERGE.head) => {
+      const totalCount = 1 + Object.values(checks).reduce((sum, count) => sum + count, 0);
+      const contexts = { totalCount, checkRunCountsByState: counts(checks), statusContextCountsByState: counts({ PENDING: 1 }) };
+      return json({ data: { repository: { pullRequest: { headRefOid, commits: { nodes: [{ commit: { status: { context: { state: "PENDING" } }, statusCheckRollup: { state, contexts } } }] } } } } });
+    };
+    const noteOf = async (answer: CommandResult) => {
+      const asked: string[][] = [];
+      const base = inContainer({ runs: [RUN], plans: [PLAN] });
+      const gh: CommandRunner = async (args) => {
+        asked.push([...args]);
+        return answer;
+      };
+      const { code, out } = await run((command) => (command === "gh" ? gh : base(command)));
+      expect(code).toBe(0);
+      // PR を持たない計画の行（#8）は、GitHub に聞かず、何も足さない
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toEqual(expect.arrayContaining(["owner=acme", "name=web", "number=31"]));
+      expect(out[1]?.split("\t")).toHaveLength(7);
+      return out[0]?.split("\t")[7];
+    };
+
+    it.each([
+      ["チェックが動いている", pull("PENDING", { SUCCESS: 18, IN_PROGRESS: 1 }), "フロントに出ていない: PR の CI が終わっていない"],
+      ["チェックが落ちた", pull("FAILURE", { SUCCESS: 18, FAILURE: 1 }), "フロントに出ていない: PR の CI が落ちている"],
+      ["承認のチェックのほかに無い", pull("PENDING", {}), "フロントに出ていない: PR に CI のチェックが無い"],
+      ["先頭が進んだ", pull("PENDING", { SUCCESS: 18 }, "b".repeat(40)), "フロントに出ていない: PR の先頭が、承認資料の先頭と違う"],
+      ["gh で読めない", { code: 1, stdout: "", stderr: "HTTP 401" }, "フロントに出ているか確かめられない: PR を読めない"],
+    ])("理由を行の終わりに出す: %s", async (_name, answer, note) => {
+      expect(await noteOf(answer)).toBe(note);
+    });
+
+    it("承認のチェックだけが待ちなら、フロントに出ているので何も足さない", async () => {
+      expect(await noteOf(pull("PENDING", { SUCCESS: 18, SKIPPED: 2 }))).toBeUndefined();
+    });
+  });
+
   it("秘密の形の値（token など）は出さない", async () => {
     const { out } = await run(inContainer({ plans: [PLAN_SAME] }));
     expect(out.join("\n")).not.toContain(SECRET);

@@ -1,4 +1,4 @@
-import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
+import { createDecipheriv, createECDH, generateKeyPairSync, hkdfSync, randomBytes } from "node:crypto";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { sessionQueueCodec } from "@nd-factory/contracts/rows/local";
@@ -16,7 +16,7 @@ import type { z } from "zod";
 import { createNotifyHandler } from "../../src/entries/notify-fn.ts";
 import { deliverDigests, digestDue } from "../../src/modules/notices/digest.ts";
 import { createSender } from "../../src/modules/notices/send.ts";
-import type { GithubApp } from "../../src/modules/projects/github-app.ts";
+import { createGithubApp, type GithubApp } from "../../src/modules/projects/github-app.ts";
 import { FLAG_CACHE_MS, featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { type Message, messageText, pushTitle, slackPlain } from "../../src/modules/notices/text.ts";
 import { human, INC, MCH, MEMBER, MEMBER_MCH, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
@@ -53,7 +53,7 @@ function device() {
 
 type Sent = { readonly url: string; readonly headers: Headers; readonly body: Buffer };
 
-function setup() {
+function setup(realGithub?: GithubApp) {
   const secrets = new Map<string, string>();
   const sent: Sent[] = [];
   const status = { push: 201, slack: 200, down: false };
@@ -77,7 +77,7 @@ function setup() {
   // Issue 12 の PR 80 の今の先頭と CI。既定は資料と同じ先頭で CI が通ったもの（人が今答えられる）
   const pull: { head_sha: string; ci: "success" | "failure" | "pending" | "none" } = { head_sha: HEAD, ci: "success" };
   const pullRequest = vi.fn(async () => ({ ...pull, changed_files: 1, changed_lines: 1 }));
-  const github = { pullRequest } as unknown as GithubApp;
+  const github = realGithub ?? ({ pullRequest } as unknown as GithubApp);
   const w = world({
     github,
     notices: { send, secrets: { put: async (name, value) => void secrets.set(name, value), remove: async (name) => void secrets.delete(name) } },
@@ -223,6 +223,56 @@ describe("人を待つものを知らせる（S5-1）", () => {
     await s.deliver();
     expect(s.sent).toEqual([]);
     expect(Object.values(s.rows()[0]?.["deliveries"] as object)).toEqual([{ state: "skipped", attempts: 0 }]);
+  });
+});
+
+describe("nd-factory が自分で付けた承認のチェックは、承認を出すのを止めない（#3671）", () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs1", format: "pem" } });
+  /** 付けられたチェックを PR の状態に数える GitHub。others は、ほかのチェックの状態ごとの件数 */
+  function githubWith(others: Record<string, number>) {
+    let own: string | null = null;
+    const fetch = async (input: Request): Promise<Response> => {
+      const { pathname } = new URL(input.url);
+      if (pathname.endsWith("/access_tokens")) return Response.json({ token: "example-token" }, { status: 201 });
+      if (pathname.includes("/statuses/")) {
+        own = ((await input.json()) as { state: string }).state.toUpperCase();
+        return Response.json({}, { status: 201 });
+      }
+      const checkRunCountsByState = Object.entries(others).map(([state, count]) => ({ state, count }));
+      const statusContextCountsByState = own === null ? [] : [{ state: own, count: 1 }];
+      const all = [...checkRunCountsByState, ...statusContextCountsByState];
+      const state = all.some((one) => one.state === "FAILURE") ? "FAILURE" : all.some((one) => one.state === "PENDING" || one.state === "IN_PROGRESS") ? "PENDING" : "SUCCESS";
+      const totalCount = all.reduce((sum, { count }) => sum + count, 0);
+      const commit = { status: own === null ? null : { context: { state: own } }, statusCheckRollup: { state, contexts: { totalCount, checkRunCountsByState, statusContextCountsByState } } };
+      return Response.json({ data: { repository: { pullRequest: { headRefOid: HEAD, changedFiles: 1, additions: 1, deletions: 0, commits: { nodes: [{ commit }] } } } } });
+    };
+    const log = createLogger({ request_id: "-", fn: "test", endpoint: "user" }, () => {});
+    const github = createGithubApp({ appId: "77", clientId: "acme-client", slug: "acme-app", clientSecretId: "secret", privateKeyId: "key" }, async () => privateKey, { clock: createClock(), log, fetch });
+    return { github, own: () => own };
+  }
+  const requested = async (step: string, others: Record<string, number>) => {
+    const { github, own } = githubWith(others);
+    const s = setup(github);
+    await s.slack();
+    expect((await s.requestApproval(MCH, OWNER, { step })).recorded).toBe("recorded");
+    expect(own()).toBe("PENDING");
+    await s.deliver();
+    const [row] = (await s.w.read(human(OWNER), "approvals.list", { state: "waiting" })).items;
+    const count = (await s.w.read(human(OWNER), "waiting_counts.get", {})).item?.["waiting"];
+    return { s, row, shown: { answerable: row?.["answerable"], count, sent: s.sent.length } };
+  };
+
+  it.each(["approve_merge", "release_pull"])("%s の承認は、ほかのチェックが済んでいれば一覧・件数・通知に出て、答えられる", async (step) => {
+    const { s, row, shown } = await requested(step, { SUCCESS: 18, SKIPPED: 2 });
+    expect(shown).toEqual({ answerable: true, count: 1, sent: 1 });
+    expect(await s.w.call(human(OWNER), "approvals.answer", { approval_id: row?.["approval_id"], version: row?.["version"], material_digest: "a".repeat(64), answer: "approved" })).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ["動いている", { SUCCESS: 18, IN_PROGRESS: 1 }],
+    ["落ちている", { SUCCESS: 18, FAILURE: 1 }],
+  ])("ほかのチェックが%s間は、一覧・件数・通知に出さない", async (_name, others) => {
+    expect((await requested("release_pull", others)).shown).toEqual({ answerable: false, count: 0, sent: 0 });
   });
 });
 

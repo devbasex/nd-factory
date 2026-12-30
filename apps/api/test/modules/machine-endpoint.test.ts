@@ -402,6 +402,20 @@ describe("一時停止と置き場", () => {
     }
   });
 
+  it("全部ではない印を行に残し、印のある間は載っていない置き場を removed にしない。印が無くなれば removed にする（#3561）", async () => {
+    const e = await newEnv();
+    let { token, nonce } = await register(e, { places: [place("dev-a", "running"), place("dev-b", "stopped")] });
+    const beat = async (over: Record<string, unknown>) => {
+      const response = await send(e, { token, nonce, body: heartbeatBody({ places: [place("dev-a", "running")], ...over }) });
+      expect(response.statusCode).toBe(200);
+      [token, nonce] = [String(bodyOf(response)["token"]), serverNonceOf(response)];
+      const row = machineRowNow(e);
+      return [row?.["places_partial"], (row?.["places"] as PlaceEntry[]).map(({ container_id, state }) => [container_id, state])];
+    };
+    expect(await beat({ places_partial: true })).toEqual([true, [["dev-a", "running"], ["dev-b", "stopped"]]]);
+    expect(await beat({})).toEqual([false, [["dev-a", "running"], ["dev-b", "removed"]]]);
+  });
+
   it("places の無いハートビート（収集コンテナを使えなかった回）は、前の値を保つ。報告から消えたコンテナは removed になる", async () => {
     const e = await newEnv();
     const first = await register(e, { places: [place("dev-a", "running"), place("dev-b", "stopped")] });
@@ -479,6 +493,15 @@ describe("mergePlaces", () => {
     const merged = mergePlaces(prev, [...running, ...removed], NOW);
     expect(merged).toHaveLength(32);
     expect(merged.filter((p) => p.state === "running")).toEqual([entry("back", "running"), entry("new", "running")]);
+  });
+
+  it("全部ではない報告に無い置き場は、前の状態のまま残る。上限を超えるときは古い removed から落ちる（#3561）", () => {
+    const removed = Array.from({ length: 31 }, (_, n) => ({ container_id: `old-${n}`, container_name: null, state: "removed" as const, last_seen_at: T }));
+    const prev = [entry("dev-b", "stopped"), entry("old-0", "removed", { removed_at: new Date(NOW - DAY).toISOString() })];
+    const merged = mergePlaces(prev, [{ container_id: "dev-a", container_name: null, state: "running", last_seen_at: T }, ...removed], NOW, true);
+    expect(merged).toHaveLength(32);
+    expect(merged.filter((p) => p.state !== "removed")).toEqual([entry("dev-a", "running", { container_name: null }), entry("dev-b", "stopped")]);
+    expect(merged.some((p) => p.container_id === "old-0")).toBe(false);
   });
 
   it("報告が無ければ前の値をそのまま返す", () => {
