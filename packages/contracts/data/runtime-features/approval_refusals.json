@@ -1,0 +1,4 @@
+{
+  "announced": false,
+  "description": "待たせている承認と断った承認の、理由の付いた結果の読み取り（#3493。知らせない版には、今読める recorded・closed・triage_closed で返す）。今の版はまだこの形を読まないので知らせない。nd ランタイムが読む版から知らせる"
+}

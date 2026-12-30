@@ -15639,7 +15639,9 @@
 
 {
 "name": "approvals.list",
+
 "description": "list approvals",
+
 "inputSchema": {
 "type": "object",
 "properties": {
@@ -15685,6 +15687,7 @@
 "items"
 ]
 },
+
 "outputSchema": {
 "type": "array",
 "items": {
@@ -15897,6 +15900,88 @@
 "type": "string",
 "pattern": "^[0-9a-f]{64}$"
 },
+"hold": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"result": {
+"type": "string",
+"const": "held"
+},
+"reason": {
+"type": "string",
+"pattern": "^[a-z][a-z0-9_]*$"
+},
+"next": {
+"type": "string",
+"enum": [
+"fix",
+"wait",
+"update",
+"register",
+"reduce",
+"none"
+]
+},
+"detail": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"MB",
+"GB"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"remaining": {
+"type": "integer",
+"minimum": 0,
+"maximum": 9007199254740991
+}
+},
+"required": [
+"remaining"
+],
+"additionalProperties": false
+}
+]
+}
+},
+"required": [
+"result",
+"reason",
+"next"
+],
+"additionalProperties": false
+},
+{
+"type": "null"
+}
+]
+},
 "triaged_by": {
 "anyOf": [
 {
@@ -16039,6 +16124,7 @@
 ]
 }
 },
+
 "annotations": {
 "readOnlyHint": true,
 "idempotentHint": false,
@@ -16307,6 +16393,89 @@
 "material_digest": {
 "type": "string",
 "pattern": "^[0-9a-f]{64}$"
+},
+
+"hold": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"result": {
+"type": "string",
+"const": "held"
+},
+"reason": {
+"type": "string",
+"pattern": "^[a-z][a-z0-9_]*$"
+},
+"next": {
+"type": "string",
+"enum": [
+"fix",
+"wait",
+"update",
+"register",
+"reduce",
+"none"
+]
+},
+"detail": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"MB",
+"GB"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"remaining": {
+"type": "integer",
+"minimum": 0,
+"maximum": 9007199254740991
+}
+},
+"required": [
+"remaining"
+],
+"additionalProperties": false
+}
+]
+}
+},
+"required": [
+"result",
+"reason",
+"next"
+],
+"additionalProperties": false
+},
+{
+"type": "null"
+}
+]
 },
 
 "tracker": {

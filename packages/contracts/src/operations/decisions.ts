@@ -5,6 +5,7 @@ import { developerMarkKind } from "../rows/audit.ts";
 import { sha256Hex, STOP_TEXT_MAX, uuid as uuidValue } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, approvalIssuer, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, relayMaterial, triageReason, triageState, unreadWaitings, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { containerId } from "../rows/local.ts";
+import { heldRefusal } from "../refusal.ts";
 import { githubIssueRef, githubRepo, issueTracker } from "../values.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
@@ -43,6 +44,9 @@ const waitingRow = {
   // 同じ Pull Request を待つ依頼をフロントがまとめるのに使う、PR の番号（無ければ null）と承認資料の要約値。無いことも許すわけは issuer と同じ（#3558）
   pr: z.int().min(1).nullish(),
   material_digest: sha256Hex.optional(),
+  // 待たせている依頼（リポジトリの登録などが済むまで回答できない）の、理由と次にすること。待たせていなければ null。
+  // 値があれば answerable（詳細では can_answer も）は偽だが、人が今手を打てば進むので、「承認待ち・問い合わせ」とベルに出す。無いことも許すわけは issuer と同じ（#3493）
+  hold: heldRefusal.nullish(),
 };
 const approvalListRow = z.strictObject({
   approval_id: idOf("apr"),
@@ -89,7 +93,7 @@ const approvalDetail = z.strictObject({
   delivery_text: z.string().max(STOP_TEXT_MAX).nullable(),
   // 読んでいる人が答えられるか（マシンの持ち主本人のログインだけ）
   can_answer: z.boolean(),
-  // 待っている依頼に答えられない理由。答えられるときと、待っていない依頼は null（#1181）。
+  // 待っている依頼に答えられない理由。答えられるときと、待っていない依頼と、待たせている依頼（hold に理由がある）は null（#1181）。
   // not_waiting は依頼を出した実行がもう待っていない、replaced は同じセッションが同じ承認を出し直した、unconfirmed は確かめられない依頼、not_owner はマシンの持ち主本人でない
   cannot_answer_reason: z.enum(["not_waiting", "replaced", "unconfirmed", "not_owner"]).nullable(),
   material_digest: sha256Hex,
@@ -631,8 +635,11 @@ export const DECISION_OPERATIONS = [
     sameTarget: ["approval_id"],
     result: okItem(z.strictObject({ approval_id: idOf("apr"), state: decisionState, version })),
     after: [{ read: "approvals.get", target: "item.approval_id", discriminator: "answer" }],
-    // 答えると、マシンの持ち主の権限で続きが動く
-    reasons: [{ code: "not_machine_owner", status: 403, when: "always", ground: "identity", keepsAccess: true }],
+    // 答えると、マシンの持ち主の権限で続きが動く。repository_unregistered は、依頼のリポジトリがプロジェクトに登録されるまで待たせている
+    reasons: [
+      { code: "not_machine_owner", status: 403, when: "always", ground: "identity", keepsAccess: true },
+      { code: "repository_unregistered", status: 409, when: "always", ground: "wait" },
+    ],
     examples: {
       normal: APPROVAL_DETAILS.map((d) => one({ approval_id: d.approval_id, state: "answered", version: 2 })),
       edge: [],
