@@ -9,6 +9,7 @@ import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { restOf } from "../local/machine-rest.ts";
 import { Order, OrderNotes, POLL_MS, useOrder, useSessionLabel } from "./machine-stop.tsx";
 import { usePollWhile } from "./poll.ts";
+import type { SettingsAction } from "./settings-action.ts";
 
 // つながっている PC の切り離し（docs/nd-factory/detail/pc-stops.md の「つながっている PC の切り離しのフロント」）。
 // フロントは、始める指示と、変更ごとに選んだ答えを送るだけで、止める・数える・残す・消すのは PC の nd ランタイムが行う
@@ -168,6 +169,44 @@ function DetachChanges({ machine, changes, busy, online, onAnswer }: ChangesProp
   );
 }
 
+type Send = (connected: object) => void;
+type StepProps = { machine: Machine; progress: Progress; action: SettingsAction; online: boolean; send: Send; onStart: () => void };
+
+/** 進んでいる切り離しの、段ごとの説明と次の操作 */
+function DetachStep({ machine, progress, action, online, send, onStart }: StepProps) {
+  const { t } = useI18n();
+  const { phase, changes, detach_id } = progress;
+  const isConnected = machine.state === "online";
+  const isChoosing = phase === "choosing";
+  const isUnread = isChoosing && changes === null;
+  const isFailed = phase === "failed";
+  return (
+    <>
+      {phase === "stopping" ? <p className="nd-note">{t("local.detach.connected.stoppingHelp")}</p> : null}
+      {LEAVING.has(phase) ? <p className="nd-note">{t("local.detach.connected.savingHelp")}</p> : null}
+      {isChoosing && changes !== null && isConnected ? (
+        <DetachChanges key={`${detach_id} ${progress.at}`} machine={machine} changes={changes} busy={action.busy} online={online} onAnswer={(answers) => send({ step: "answer", detach_id, answers })} />
+      ) : null}
+      {isUnread ? <p>{t("local.detach.connected.listUnread")}</p> : null}
+      {isConnected && (isFailed || isUnread) ? <Order action={action} online={online} labelKey="local.detach.connected.again" onPress={onStart} /> : null}
+      {isChoosing || isFailed ? <p className="nd-note">{t("local.detach.connected.cancelHelp")}</p> : null}
+    </>
+  );
+}
+
+/** 切り離しの今の段と、進められなかった理由 */
+function DetachState({ progress: { phase, problem } }: { progress: Progress }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p role="status">
+        <strong>{t(STATE_KEYS[phase])}</strong>
+      </p>
+      {problem == null ? null : <p role="alert">{t(`local.detach.connected.problem.${problem}`)}</p>}
+    </>
+  );
+}
+
 /** 所有PC の動作環境の、つながっている PC の「この PC を切り離す」・変更の一覧・進み。機能を知らせていない PC には出さない */
 export function ConnectedDetach({ machine, client, io, reload }: { machine: Machine; client: RouteClient<"R19">; io: ScreenIo; reload: () => void }) {
   const { t } = useI18n();
@@ -178,32 +217,21 @@ export function ConnectedDetach({ machine, client, io, reload }: { machine: Mach
   // 切り離していないオフラインの PC は、無くした・壊れた PC として切り離す（machine-detach.tsx）
   if (!isOn || machine.detach?.supported !== true || (!isConnected && progress === null)) return null;
   const online = io.online();
-  const send = (connected: object) => action.run(OPERATION, { removal_kind: REMOVAL_KIND, connected }, { ids: { machine_id: machine.machine_id } }, "local.rest.sent");
+  const send: Send = (connected) => action.run(OPERATION, { removal_kind: REMOVAL_KIND, connected }, { ids: { machine_id: machine.machine_id } }, "local.rest.sent");
   const start = () => send({ step: "start" });
   return (
     <div data-part="machine-detach-connected" data-phase={progress?.phase ?? "none"}>
-      {progress === null ? null : (
-        <p role="status">
-          <strong>{t(STATE_KEYS[progress.phase])}</strong>
-        </p>
-      )}
-      {progress?.problem == null ? null : <p role="alert">{t(`local.detach.connected.problem.${progress.problem}`)}</p>}
+      {progress === null ? null : <DetachState progress={progress} />}
       <OrderNotes action={action} online={online} />
-      {!isConnected ? <p className="nd-note">{t("local.detach.connected.waitsConnection")}</p> : null}
+      {isConnected ? null : <p className="nd-note">{t("local.detach.connected.waitsConnection")}</p>}
       {progress === null ? (
         <>
           <p className="nd-note">{t("local.detach.connected.lead")}</p>
           <Order action={action} online={online} labelKey="local.detach.button" onPress={start} />
         </>
-      ) : null}
-      {progress?.phase === "stopping" ? <p className="nd-note">{t("local.detach.connected.stoppingHelp")}</p> : null}
-      {progress !== null && LEAVING.has(progress.phase) ? <p className="nd-note">{t("local.detach.connected.savingHelp")}</p> : null}
-      {progress?.phase === "choosing" && progress.changes !== null && isConnected ? (
-        <DetachChanges key={`${progress.detach_id} ${progress.at}`} machine={machine} changes={progress.changes} busy={action.busy} online={online} onAnswer={(answers) => send({ step: "answer", detach_id: progress.detach_id, answers })} />
-      ) : null}
-      {progress?.phase === "choosing" && progress.changes === null ? <p>{t("local.detach.connected.listUnread")}</p> : null}
-      {isConnected && (progress?.phase === "failed" || (progress?.phase === "choosing" && progress.changes === null)) ? <Order action={action} online={online} labelKey="local.detach.connected.again" onPress={start} /> : null}
-      {progress?.phase === "choosing" || progress?.phase === "failed" ? <p className="nd-note">{t("local.detach.connected.cancelHelp")}</p> : null}
+      ) : (
+        <DetachStep {...{ machine, progress, action, online, send }} onStart={start} />
+      )}
     </div>
   );
 }
