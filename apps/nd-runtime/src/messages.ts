@@ -2,6 +2,7 @@ import { lchown, lstat, mkdir, readdir, readFile, rename, rm, unlink } from "nod
 import { join } from "node:path";
 import { sessionMessage, type InputResult, type MachineInput, type MessageState, type SessionMessage } from "@nd-factory/contracts/machine-endpoint";
 import { WRAPPER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
+import { isNoReplyNotice } from "@nd-factory/contracts/triage";
 import { createClock } from "@nd-factory/core/clock";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import { z } from "zod";
@@ -105,7 +106,8 @@ export type ConversationView = {
 /**
  * 受けた入力のうち会話の文と、今の会話の状態から、サービスへ返す結果と、手元に置く文（`session_id` は渡す先の会話）を決める。会話の状態を読めた回だけ呼ぶ。
  * hook が受け取った文は、会話ログに載ったのを見てから渡したと返す。載らないまま時間が過ぎたら、届いたか確かめられないと返す。
- * 切り替えの途中と、セッションが止まっている間の文は渡す前のまま待たせる（その間はフロントから取り下げられる）。置いた文が渡らないまま会話が終わったら、渡す前に戻す
+ * 切り替えの途中と、セッションが止まっている間の文は渡す前のまま待たせる（その間はフロントから取り下げられる）。置いた文が渡らないまま会話が終わったら、渡す前に戻す。
+ * 返事の要らない知らせは、会話が文を受け取れない間はいつも待たせ、同じ会話の次の文を止めない（#3601）
  */
 export function planMessages(inputs: readonly MachineInput[], states: readonly (MessageState & Place)[], view: ConversationView): { results: InputResult[]; place: MachineInput[] } {
   const results: InputResult[] = [];
@@ -126,7 +128,9 @@ export function planMessages(inputs: readonly MachineInput[], states: readonly (
       if (handed.landed === true) report("delivered");
       else if (view.lost(input.input_id)) report("failed", "unconfirmed");
     } else if (state === undefined || state.phase === "closed") {
-      if (!view.awaited(target)) report("failed", "not_delivered");
+      const isNotice = isNoReplyNotice(input);
+      if (isNotice) seen.delete(key);
+      if (!isNotice && !view.awaited(target)) report("failed", "not_delivered");
       else if (input.state !== "pending") report("pending");
     } else if (input.state === "pending") {
       if (state.message === null) report("claimed");

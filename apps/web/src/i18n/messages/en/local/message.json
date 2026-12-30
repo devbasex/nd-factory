@@ -22,7 +22,6 @@
       "unconfirmed": "Claude could not be confirmed to have received the message, so send it again if it does not appear in the conversation",
       "failedShort": "Not sent",
       "unconfirmedShort": "Delivery unknown",
-      "noReplyNotices": "Notices that need no reply: {{count}}",
       "resend": "Send again",
       "remove": "Remove",
       "returned": "The message is back in the input field. Check it, then send it",
