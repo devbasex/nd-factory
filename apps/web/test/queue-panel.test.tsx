@@ -174,6 +174,30 @@ describe("状態の種類ごとの表示", () => {
     expect(host.querySelectorAll("a")).toHaveLength(1);
   });
 
+  const AT = "2026-01-02T23:00:00.000Z";
+  const unreadable = queueOf({ status_version: '"99"', state: null, concurrency: null });
+  // 現状固定: 帯が何も持たないと言うか（data-empty）と、帯に並ぶものの順
+  it.each<[string, Partial<Parameters<typeof QueueBand>[0]>, [string, string[]]]>([
+    ["実行も回答待ちも無いセッション", {}, ["true", ["none"]]],
+    ["回答待ちだけがあるセッション", { answers: { count: 1, path: "/approvals?item=a" } }, ["false", ["none", "answer"]]],
+    ["待機モードのセッション", { standbyAt: AT }, ["false", ["standby", "none"]]],
+    ["一時停止中のセッション", { frozenAt: AT }, ["true", ["frozen", "none"]]],
+    ["計画の形の版を読めないセッション", { queue: unreadable }, ["false", ["approvals-unreadable"]]],
+    ["計画の形の版を読めず、回答待ちがあるセッション", { queue: unreadable, answers: { count: 1, path: "/approvals?item=a" } }, ["false", ["approvals-unreadable", "answer"]]],
+    ["実行のあるセッション", { queue }, ["false", ["running", "failed", "blocked", "waiting"]]],
+    ["実行を読めない会話", { session: false, queue: unreadable, answers: { count: 1, path: "/approvals?item=a" }, standbyAt: AT, frozenAt: AT }, ["false", ["answer"]]],
+  ])("%s の帯に並ぶもの", (_label, over, expected) => {
+    const band = render(<QueueBand halted={false} queue={null} search="" session={true} onOpen={() => {}} answers={null} {...over} />).host.querySelector('[data-part="queue-band"]')!;
+    expect([band.getAttribute("data-empty"), [...band.querySelectorAll("[data-group]")].map((part) => part.getAttribute("data-group"))]).toEqual(expected);
+  });
+
+  it("帯のどこを押しても、進捗を開いたと知らせる（現状固定）", () => {
+    let opened = 0;
+    const { host } = render(<QueueBand halted={false} queue={queue} search="" session={true} onOpen={() => (opened += 1)} answers={null} />);
+    click(host.querySelector("a.nd-queue-open")!);
+    expect(opened).toBe(1);
+  });
+
   it("Issue の行を押すと、実行の詳細を開く", () => {
     const { host } = render(<QueuePanelBody queue={queue} receivedAt={null} halted={false} search="?panel=queue" now={NOW} />);
     expect(host.querySelector('[data-entry="acme-app/#5"] a')?.getAttribute("href")).toBe("/?panel=run&repo=acme-app&issue=5");
