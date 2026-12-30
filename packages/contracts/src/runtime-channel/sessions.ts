@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { approvalAnswer, approvalRequest } from "../operations/machine-endpoint.ts";
 import { messageState } from "../operations/machine/collector.ts";
+import { unreadWaitings } from "../rows/decisions.ts";
 import { browserApproval, containerId, localRole, terminalWaitingKind, wrapperId } from "../rows/local.ts";
 import { commandArgs, commandCwd, commandName } from "./command.ts";
 
@@ -36,8 +37,8 @@ const conversation = { session_id: sessionId, conversation_id: z.string().min(1)
 // 待っている承認 1 件と、それを登録するリポジトリ・チケットの管理先・行の元（`ndf run`・計画・`ndf ask`）・質問を出した会話。元と会話は手元だけで使い、サーバーへは送らない
 const placeApproval = approvalRequest.omit({ container_id: true, issuer: true }).extend({ source: z.enum(["run", "plan", "ask"]), asker: z.string().nullish() });
 export type PlaceApproval = z.infer<typeof placeApproval>;
-// コンテナ 1 つの、今待っている承認。repository は主リポジトリ
-const placeApprovals = approvalRequest.pick({ container_id: true, repository: true }).extend({ approvals: z.array(placeApproval) });
+// コンテナ 1 つの、今待っている承認。repository は主リポジトリ。unread は、載せられなかったものの理由と件数で、全部を読めていれば空。1 つ前の版のコンテナは送らないので、空とみなす
+const placeApprovals = approvalRequest.pick({ container_id: true, repository: true }).extend({ approvals: z.array(placeApproval), unread: unreadWaitings.default([]) });
 export type PlaceApprovals = z.infer<typeof placeApprovals>;
 
 // 答えが指す、今待っている承認か質問。reply と target は、スーパーバイザーが待つものだけが持つ
