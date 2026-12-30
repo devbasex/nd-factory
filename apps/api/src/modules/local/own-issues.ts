@@ -45,7 +45,7 @@ function blockedBy({ machine, row }: Opened, nowMs: number): "not_running" | "ma
 }
 
 /** 本人がつないだ GitHub のアカウントの数値の ID。つないでいなければ null */
-async function linkedGithubUsers(db: Db, userId: string): Promise<string[] | null> {
+export async function linkedGithubUsers(db: Db, userId: string): Promise<string[] | null> {
   const logins = await loadAll(db, loginCodec, `USER#${userId}`, "LOGIN#github#", "users");
   return githubUserIds.safeParse(logins.map(({ row }) => row.subject)).data ?? null;
 }

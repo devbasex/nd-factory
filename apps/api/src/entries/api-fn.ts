@@ -34,6 +34,7 @@ import { createMissionReader } from "../modules/local/mission-tokens.ts";
 import { isMissionClosedItem } from "../modules/local/missions.ts";
 import { createConnectionApi, wakeMachines } from "../modules/local/wake.ts";
 import type { EditorAccess } from "../modules/local/editors.ts";
+import { withMembersVersioned } from "../modules/local/session-members.ts";
 import { closeChromeLinks, closeLoginLinks, type LinkClosing, withDeveloperLinksClosed } from "../modules/local/relay-links.ts";
 import { createEditorStore } from "@nd-factory/core/editor-tickets";
 import { createMachineHandler, createMachineHandlers, machineDepsOf, machineTargetOf } from "../modules/machines/index.ts";
@@ -570,7 +571,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   };
   const linkClosing = (on: Db): LinkClosing => ({ access: endpoint.editors, db: on, nowMs: clock.epochMs(), log });
   const connectorCipher = createConnectorCipher(env[API_ENV.connectorsKeyId] ?? "", awsClient(KMSClient, "aws-control"));
-  const handlers: Readonly<Record<string, Handler>> = withDeveloperLinksClosed({
+  const handlers: Readonly<Record<string, Handler>> = withMembersVersioned(withDeveloperLinksClosed({
     ...createApiHandlers(
       {
         cognito: cognitoAdmin,
@@ -605,7 +606,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createConnectorAppHandlers({ flags, sealAppSecret: connectorCipher.sealAppSecret }),
     ...createUnderstandingHandlers(flags),
     ...createSaasHandlers(flags, visibleProjects),
-  }, linkClosing);
+  }, linkClosing), log);
   return {
     ...(serviceVersion === undefined ? {} : { serviceVersion }),
     operations: OPERATIONS,
