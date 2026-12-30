@@ -58,6 +58,12 @@ export const machineBytesRow = overwriteRow(1, { ...ownedByMachine, stored_bytes
 export type MachineBytesRow = z.infer<typeof machineBytesRow>;
 export const machineBytesKey = (row: Owned): RowKey => ({ pk: `USER#${row.user_id}`, sk: `MACHINE_BYTES#${row.machine_id}` });
 
+// 状態の行のキーの行（MACHINE#<マシン> / STATUS_KEYS）。上書き。版 2 のマシンの行に status_keys の列が無いとき、その値をここに置く。
+// 状態が届いた要求と、動いている会話の一覧だけが読む
+export const machineStatusKeysRow = overwriteRow(1, { machine_id: idOf("mch"), status_keys: machineColumns.status_keys.unwrap() });
+export type MachineStatusKeysRow = z.infer<typeof machineStatusKeysRow>;
+export const machineStatusKeysKey = (row: Pick<MachineStatusKeysRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "STATUS_KEYS" });
+
 // proof の行（PROOF#<マシン> / <proof の ID の SHA-256>）。受けた proof の 1 件で、600 秒の間の同じ proof を断る。
 // TTL の削除は遅れるので、期限が過ぎたかは received_ms で見る。過ぎた行は、同じ ID の proof が上書きする
 export const machineProofRow = overwriteRow(1, { machine_id: idOf("mch"), proof_sha256: sha256Hex, received_ms: z.int().min(0), expire_at: expireAt });
@@ -85,5 +91,6 @@ export const machineFormsCodec = rowCodec({
 export const machineAuthCodec = rowCodec({ latest: { version: 1, schema: machineAuthRow }, writeVersion: 1, keyOf: machineAuthKey });
 export const machinePulseCodec = rowCodec({ latest: { version: 1, schema: machinePulseRow }, writeVersion: 1, keyOf: machinePulseKey });
 export const machineBytesCodec = rowCodec({ latest: { version: 1, schema: machineBytesRow }, writeVersion: 1, keyOf: machineBytesKey });
+export const machineStatusKeysCodec = rowCodec({ latest: { version: 1, schema: machineStatusKeysRow }, writeVersion: 1, keyOf: machineStatusKeysKey });
 export const machineProofCodec = rowCodec({ latest: { version: 1, schema: machineProofRow }, writeVersion: 1, keyOf: machineProofKey });
 export const machineProofsBeforeCodec = rowCodec({ latest: { version: 1, schema: machineProofsBeforeRow }, writeVersion: 1, keyOf: machineProofsBeforeKey });

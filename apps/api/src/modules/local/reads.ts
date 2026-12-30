@@ -8,6 +8,7 @@ import { noteReading } from "@nd-factory/core/read-meter";
 import { parseId, type Id } from "@nd-factory/core/ids";
 import { LOCAL_MESSAGES_PAGE_MAX } from "@nd-factory/contracts/operations";
 import { record } from "../machines/registry.ts";
+import { type Machine, statusKeysOf } from "../machines/machine-form.ts";
 import { readMachine, readOwnerMachines } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
@@ -133,9 +134,10 @@ function sessionView(machine: MachineRow, row: ViewedSessionRow, statuses: Reado
 // 会話の置き場が止まっても消えてもいないマシンの置き場。セッションのコンテナならその状態で、ほかの置き場はマシンが届けた置き場の状態で決める（フロントの一覧の停止中と同じ分け方）。
 // 行の無いセッションのコンテナは、削除したもの。状態の届いていない置き場は、会話の状態が届いていれば動いているとみなす（作ったばかりで、次のハートビートが置き場を届ける）。
 // 会話の行を読まずに決めるので、終わった会話が増えても読む量は変わらない（#2940）
-async function livePlacesOf(db: Db, machine: MachineRow, consistent: boolean): Promise<ReadonlySet<string>> {
-  const containers = (await readContainers(db, machine.machine_id, consistent)).filter((row) => !STOPPED_CONTAINER_STATES.includes(row.state)).map((row) => row.session_id as string);
-  const others = [...(machine.places ?? []).map((place) => place.container_id), ...Object.keys(machine.status_keys ?? {}).map((key) => key.split("#")[0] ?? "")].filter((id) => {
+async function livePlacesOf(db: Db, machine: Machine, consistent: boolean): Promise<ReadonlySet<string>> {
+  const [rows, statusKeys] = await Promise.all([readContainers(db, machine.machine_id, consistent), statusKeysOf(db, machine, consistent)]);
+  const containers = rows.filter((row) => !STOPPED_CONTAINER_STATES.includes(row.state)).map((row) => row.session_id as string);
+  const others = [...(machine.places ?? []).map((place) => place.container_id), ...[...statusKeys.known.keys()].map((key) => key.split("#")[0] ?? "")].filter((id) => {
     const state = placeStateOf(machine, id);
     return !isSessionContainer(id) && state !== "stopped" && state !== "removed";
   });

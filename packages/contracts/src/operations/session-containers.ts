@@ -415,7 +415,8 @@ const OWN_ISSUES: z.infer<typeof ownIssues> = {
 export const SESSION_CONTAINER_OPERATIONS = [
   // 自分のマシンのセッションのコンテナ。machine_id を省くと、すべてのマシンの分。1 台の数に上限があるので、ページ送りは無い
   read("session_containers.list", ["F30"], {
-    item: z.strictObject({ machine_id: idOf("mch").optional() }),
+    // branches は、ブランチの一覧を別の行に分けたセッションでも読む印（#3574）。付けなければ、分けたセッションの repository_facts.branches は空になる
+    item: z.strictObject({ machine_id: idOf("mch").optional(), branches: z.literal(true).optional() }),
     result: okList(sessionContainer),
     rowId: "session_id",
     examples: { normal: [list(CONTAINERS)], edge: [list([]), list([CONSULTING]), list(MOVABLE), list(EXTENDING), list(PAUSING)], after: { "session_containers.create": CREATED } },

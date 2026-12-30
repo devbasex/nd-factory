@@ -9,6 +9,7 @@ import { containersHeartbeat, sessionInstructions, sessionNumberLists, sessionRe
 import { purgeLeftConsultations } from "../../src/modules/local/consultations.ts";
 import { claimSession } from "../../src/modules/local/session-moves.ts";
 import { bodyOf, MCH as ENDPOINT_MCH, newEnv, NOW, register, send } from "./machine-harness.ts";
+import { splitBranches } from "./machine-split.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // 停止中のセッションを別の PC で再開する（#2256。docs/nd-factory/session-move.md の「2 台で動かさない守り」）。MCH が元の PC、MCH2 が移す先
@@ -74,6 +75,15 @@ describe("移す先を選んだ再開", () => {
     const before = at.rowOf(MCH2);
     expect(await at.move()).toEqual({ ok: true, item: { session_id: SES, state: "resuming" } });
     expect(at.rowOf(MCH2)).toEqual(before);
+  });
+
+  it("ブランチの一覧を分けたセッションでは、移す先にも一覧を写す（#3574）", async () => {
+    const branches = ["main", "feature/login"];
+    const at = setup({ row: { repository_facts: { ndf: true, branches } } });
+    splitBranches(at.table, MCH, SES);
+    expect(await at.move()).toMatchObject({ ok: true });
+    const listed = await at.read(human(OWNER), "session_containers.list", { machine_id: MCH2, branches: true });
+    expect(listed.items).toMatchObject([{ machine_id: MCH2, repository_facts: { ndf: true, branches } }]);
   });
 
   it("ほかの人の PC とセッションは 404、委任は 403 で、何も書かない", async () => {

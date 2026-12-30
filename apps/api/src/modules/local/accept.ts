@@ -1,10 +1,11 @@
 import { chunkRequest, TAIL_BYTES, type ChunkItem, type ChunkResponse } from "@nd-factory/contracts/machine-endpoint";
-import type { LocalSessionRow, MachineRow } from "@nd-factory/contracts/rows/local";
+import type { LocalSessionRow } from "@nd-factory/contracts/rows/local";
 import { TRANSACT_MAX_ITEMS, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { createHash } from "node:crypto";
+import { type Machine, statusKeysOf } from "../machines/machine-form.ts";
 import { addStoredBytes, judgeStorage, storedBytesIn30Days } from "./quota.ts";
 import { retentionOf, type Retention } from "./consultations.ts";
 import { buildAccept, buildStatusWrites, liveFile, readSession, readTail } from "./rows.ts";
@@ -16,8 +17,8 @@ import { buildAccept, buildStatusWrites, liveFile, readSession, readTail } from 
 const TRANSACT_MAX_BYTES = 4 * 1024 * 1024;
 // 本文と末尾のほかに 1 項目が持つ列（鍵・メタデータ・files の写像）の見積もり
 const ITEM_OVERHEAD_BYTES = 8 * 1024;
-// 手元のマシンのモジュールが同じトランザクションに入れる項目（マシンの行の照合の書き込みと操作の記録）
-const RESERVED_ITEMS = 2;
+// 手元のマシンのモジュールが同じトランザクションに入れる項目。多いのはマシンの行を分けた形で、マシンの行・照合の行・proof の行・保存した量の行と、操作の記録
+const RESERVED_ITEMS = 5;
 
 type FileCursor = LocalSessionRow["files"][string];
 
@@ -50,7 +51,7 @@ type ChunkResultItem = ChunkResponse["results"][number];
 export type MessagesCreateInput = {
   readonly machineId: Id<"mch">;
   // 照合の元にしたマシンの行（保存した量と状態の行のキーを読む）
-  readonly machine: MachineRow;
+  readonly machine: Machine;
   readonly body: unknown;
   readonly nowMs: number;
   readonly maxStoredBytes: number;
@@ -153,9 +154,11 @@ export async function messagesCreate(db: Db, input: MessagesCreateInput): Promis
   const machineSet: Record<string, unknown> = {};
   const statuses = parsed.data.statuses ?? [];
   if (statuses.length > 0) {
-    const built = buildStatusWrites(machineId, statuses, new Map(Object.entries(machine.status_keys ?? {})), nowMs, retention);
-    writes.push(...built.writes);
-    machineSet["status_keys"] = Object.fromEntries(built.statusKeys);
+    const statusKeys = await statusKeysOf(db, machine);
+    const built = buildStatusWrites(machineId, statuses, statusKeys.known, nowMs, retention);
+    const replaced = statusKeys.replaced(built.statusKeys);
+    writes.push(...built.writes, ...replaced.writes);
+    Object.assign(machineSet, replaced.set);
   }
 
   const ctx: ChunkContext = { db, machineId, nowMs, retention };

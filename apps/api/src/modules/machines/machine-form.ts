@@ -15,6 +15,8 @@ import {
   machinePulseCodec,
   type MachinePulseRow,
   type MachineRowV2,
+  machineStatusKeysCodec,
+  machineStatusKeysKey,
 } from "@nd-factory/contracts/rows/local/machine-parts";
 import { type Condition, cond, type ConflictRule, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction } from "@nd-factory/core/conditional-write";
 import type { Db, Row, StoredRow } from "@nd-factory/core/db";
@@ -126,17 +128,37 @@ function countedRequests(counts: MachineAuthRow["request_counts"], nowMs: number
   return [...counts.filter((entry) => entry.minute_start !== minute_start && isInWindow(entry.minute_start, Math.max(nowMs, minute_start))), { minute_start, count }];
 }
 
-/** 600 秒以内に同じ proof を受けたか。版 2 は、proof の行と、移す前の proof の行を強整合で読む。読めない行は投げる（受けていないとみなして通さない） */
+/** 600 秒以内に同じ proof を受けたか。前の列（版 1）か移す前の proof の行（版 2）と、proof の行の両方を強整合で照らす。読めない行は投げる（受けていないとみなして通さない） */
 export async function isProofReplayed(db: Db, machine: Machine, jti: string, nowMs: number): Promise<boolean> {
-  if (!isSplit(machine)) return recentProofs(machine.recent_jtis, nowMs).some((entry) => entry.jti === jti);
   const [rawProof, rawBefore] = await Promise.all([
     db.get("local", machineProofKey({ machine_id: machine.machine_id, proof_sha256: sha256Hex(jti) }), true),
-    db.get("local", machineProofsBeforeKey(machine), true),
+    isSplit(machine) ? db.get("local", machineProofsBeforeKey(machine), true) : null,
   ]);
   const proof = readable(machineProofCodec, rawProof);
   const before = readable(machineProofsBeforeCodec, rawBefore);
   if ((rawProof !== null && proof === null) || (rawBefore !== null && before === null)) throw new Error("proof の行を読めない");
-  return (proof !== null && proof.received_ms > nowMs - DPOP_JTI_WINDOW_MS) || recentProofs(before?.recent_jtis ?? [], nowMs).some((entry) => entry.jti === jti);
+  return (proof !== null && proof.received_ms > nowMs - DPOP_JTI_WINDOW_MS) || recentProofs([...machine.recent_jtis, ...(before?.recent_jtis ?? [])], nowMs).some((entry) => entry.jti === jti);
+}
+
+// ---- 状態の行のキー ----
+
+/** セッションの状態の行のキーと、書き換えるもの。set はマシンの行の列、writes は分けた行 */
+export type StatusKeys = {
+  readonly known: ReadonlyMap<string, number>;
+  replaced(keys: ReadonlyMap<string, number>): { readonly set: Partial<Pick<MachineRow, "status_keys">>; readonly writes: readonly TransactItem[] };
+};
+
+/** 状態の行のキーを、置いてある形のまま読み書きする。版 2 でマシンの行に列が無ければ、分けた行に置く */
+export async function statusKeysOf(db: Db, machine: Machine, consistent = true): Promise<StatusKeys> {
+  if (!isSplit(machine) || machine.status_keys !== undefined) {
+    return { known: new Map(Object.entries(machine.status_keys ?? {})), replaced: (keys) => ({ set: { status_keys: Object.fromEntries(keys) }, writes: [] }) };
+  }
+  const { machine_id } = machine;
+  const row = readable(machineStatusKeysCodec, await db.get("local", machineStatusKeysKey({ machine_id }), consistent));
+  return {
+    known: new Map(Object.entries(row?.status_keys ?? {})),
+    replaced: (keys) => ({ set: {}, writes: [overwrite(rowToCreate(machineStatusKeysCodec, { version: (row?.version ?? 0) + 1, machine_id, status_keys: Object.fromEntries(keys) }))] }),
+  };
 }
 
 // ---- 書く ----
@@ -183,6 +205,12 @@ const samePlaces = (a: MachineRow["places"], b: MachineRow["places"]): boolean =
 // 要求ごとに 1 つの書き手だけが書く行を、丸ごと置き換える。並んだ書き込みは照合の行の版が断る
 const overwrite = (item: Row): TransactItem => ({ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY });
 
+/** 受けた proof の行。無いか、600 秒を過ぎているときだけ書けるので、並んだ同じ proof は片方しか確定しない。期限の秒は切り捨てなので 1 秒足し、600 秒より前に TTL で消えないようにする */
+export const proofWrite = (machine_id: MachineRow["machine_id"], jti: string, nowMs: number): TransactItem => ({
+  ...overwrite(rowToCreate(machineProofCodec, { version: 1, machine_id, proof_sha256: sha256Hex(jti), received_ms: nowMs, expire_at: expireAtSeconds(nowMs + DPOP_JTI_WINDOW_MS) + 1 })),
+  condition: cond.or(cond.notExists("pk"), cond.le("received_ms", nowMs - DPOP_JTI_WINDOW_MS)),
+});
+
 /** 照合を通った要求 1 つの、版 2 のマシンへの書き込み */
 export type SplitCommit = {
   readonly nowMs: number;
@@ -209,11 +237,7 @@ export function splitWrites(machine: SplitMachine, commit: SplitCommit): Transac
       condition: cond.and(cond.exists("pk"), cond.eq("version", auth.version), cond.eq("token_sha256.current", auth.token_sha256.current)),
       onConflict: "fail",
     },
-    {
-      // 期限の秒は切り捨てなので 1 秒足し、600 秒より前に TTL で消えないようにする
-      ...overwrite(rowToCreate(machineProofCodec, { version: 1, machine_id, proof_sha256: sha256Hex(commit.jti), received_ms: nowMs, expire_at: expireAtSeconds(nowMs + DPOP_JTI_WINDOW_MS) + 1 })),
-      condition: cond.or(cond.notExists("pk"), cond.le("received_ms", nowMs - DPOP_JTI_WINDOW_MS)),
-    },
+    proofWrite(machine_id, commit.jti, nowMs),
   ];
 
   const seenAt = withoutSeenAt(next.places ?? []).seenAt;

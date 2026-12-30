@@ -33,6 +33,8 @@ import {
   connectionRow,
   localInputKey,
   localInputRow,
+  sessionBranchesKey,
+  sessionBranchesRow,
   sessionContainerKey,
   sessionContainerRow,
   ndfSchemaKey,
@@ -97,7 +99,7 @@ import {
 } from "../../src/rows/local.ts";
 import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorProofKey, connectorProofRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
 import { detachChangesKey, detachChangesRow } from "../../src/rows/local/machine-detaches.ts";
-import { machineAuthKey, machineAuthRow, machineBytesKey, machineBytesRow, machineProofKey, machineProofRow, machineProofsBeforeKey, machineProofsBeforeRow, machinePulseKey, machinePulseRow, machineRowV2 } from "../../src/rows/local/machine-parts.ts";
+import { machineAuthKey, machineAuthRow, machineBytesKey, machineBytesRow, machineProofKey, machineProofRow, machineProofsBeforeKey, machineProofsBeforeRow, machinePulseKey, machinePulseRow, machineRowV2, machineStatusKeysKey, machineStatusKeysRow } from "../../src/rows/local/machine-parts.ts";
 import { missionTokenKey, missionTokenRow } from "../../src/rows/local/mission-tokens.ts";
 import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving-keys.ts";
 import { sessionCarryKey, sessionCarryRow } from "../../src/rows/local/session-carries.ts";
@@ -400,6 +402,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), recent_jtis: ["1796958245000:acme-jti"], expire_at: 1_796_958_845 },
   },
+  machine_status_keys: {
+    schema: machineStatusKeysRow,
+    keyOf: machineStatusKeysKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), status_keys: { "dev-1#talk-1": 1_796_958_245_000 } },
+  },
   machine_count: {
     schema: machineCountRow,
     keyOf: machineCountKey,
@@ -582,6 +590,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       created_at: AT,
       updated_at: AT,
     },
+  },
+  session_branches: {
+    schema: sessionBranchesRow,
+    keyOf: sessionBranchesKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), session_id: id("ses", 1), branches: ["main", "feature/login"] },
   },
   answered_digest: {
     schema: answeredDigestRow,

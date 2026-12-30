@@ -318,7 +318,7 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions:
   });
 }
 
-// セッションの状態の行の書き込み。known はマシンの行の status_keys（<コンテナの ID>#<ラッパーの ID> から、最後に書いた時刻のミリ秒）。
+// セッションの状態の行の書き込み。known は、マシンの行の status_keys か、そこから分けた行の値（<コンテナの ID>#<ラッパーの ID> から、最後に書いた時刻のミリ秒）。
 // 残す長さ（retention）より前に書いたキーを落とし、要素ごとに状態の行を条件なしで上書きする。キーが無く満ちていれば、最も前に書いたキー（この要求で書くキーを除く）を落として状態の行を消す。
 // status は parseLocalSessionStatus で読み、知らない項目を落とした値を書く
 export function buildStatusWrites(machineId: Id<"mch">, statuses: readonly StatusItem[], known: ReadonlyMap<string, number>, nowMs: number, retention: Retention): { readonly writes: readonly TransactItem[]; readonly statusKeys: ReadonlyMap<string, number> } {

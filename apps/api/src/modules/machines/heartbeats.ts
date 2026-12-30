@@ -17,6 +17,7 @@ import { commitMachineRequest, sha256Hex } from "./rows.ts";
 import { supportsFeature } from "./features.ts";
 import type { RuntimeFacts } from "./features.ts";
 import { detachWantedFor, dropDetachChanges, isDetachOver } from "./detach-rows.ts";
+import { statusKeysOf } from "./machine-form.ts";
 import { stopColumns, stopOrderFor } from "./machine-stops.ts";
 import { acknowledgedLevelOf, storageHeartbeat } from "./storage-alerts.ts";
 import { connectedNotice } from "./registrations.ts";
@@ -171,9 +172,11 @@ async function activeWrites({ auth, request, deps, local, nowMs }: Beat, set: Re
   const retention = await local.retentionOf(deps.db, auth.machineId);
   const writes = [...(await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs, retention))];
   if (statuses.length > 0) {
-    const built = local.buildStatusWrites(auth.machineId, statuses, new Map(Object.entries(row.status_keys ?? {})), nowMs, retention);
-    writes.push(...built.writes);
-    set["status_keys"] = Object.fromEntries(built.statusKeys);
+    const statusKeys = await statusKeysOf(deps.db, row);
+    const built = local.buildStatusWrites(auth.machineId, statuses, statusKeys.known, nowMs, retention);
+    const replaced = statusKeys.replaced(built.statusKeys);
+    writes.push(...built.writes, ...replaced.writes);
+    Object.assign(set, replaced.set);
   }
   return writes;
 }
