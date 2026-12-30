@@ -3,6 +3,7 @@ import { idOf } from "../ids.ts";
 import { approvalAnswer, approvalRequest } from "../operations/machine-endpoint.ts";
 import { messageState } from "../operations/machine/collector.ts";
 import { browserApproval, containerId, localRole, terminalWaitingKind, wrapperId } from "../rows/local.ts";
+import { malformedAsk } from "../rows/local/malformed-asks.ts";
 import { commandArgs, commandCwd, commandName } from "./command.ts";
 
 // 通り道の形のうち、セッションの範囲。承認と問い合わせの読み取り・答えの受け渡し・端末の見分けと、そのためにセッションのコンテナで打つ操作（#1765・#1766）
@@ -36,8 +37,8 @@ const conversation = { session_id: sessionId, conversation_id: z.string().min(1)
 // 待っている承認 1 件と、それを登録するリポジトリ・チケットの管理先・行の元（`ndf run`・計画・`ndf ask`）・質問を出した会話。元と会話は手元だけで使い、サーバーへは送らない
 const placeApproval = approvalRequest.omit({ container_id: true, issuer: true }).extend({ source: z.enum(["run", "plan", "ask"]), asker: z.string().nullish() });
 export type PlaceApproval = z.infer<typeof placeApproval>;
-// コンテナ 1 つの、今待っている承認。repository は主リポジトリ
-const placeApprovals = approvalRequest.pick({ container_id: true, repository: true }).extend({ approvals: z.array(placeApproval) });
+// コンテナ 1 つの、今待っている承認。repository は主リポジトリ。malformed は、形に合わず依頼にできない質問と検証依頼（あるときだけ）
+const placeApprovals = approvalRequest.pick({ container_id: true, repository: true }).extend({ approvals: z.array(placeApproval), malformed: z.array(malformedAsk.omit({ container_id: true })).optional() });
 export type PlaceApprovals = z.infer<typeof placeApprovals>;
 
 // 答えが指す、今待っている承認か質問。reply と target は、スーパーバイザーが待つものだけが持つ

@@ -306,6 +306,26 @@ function ApprovalsFilters({ kinds, kind, onKind, projectIds, project, names, onP
   );
 }
 
+/**
+ * 形に合わず、依頼にできない質問と検証依頼。1 件を 1 行で出す（docs/nd-factory/detail/decisions.md の「形に合わない質問の知らせ」）。
+ * 人は答えられないので、行にも件数にも入れない
+ */
+export function MalformedAsks() {
+  const { t } = useI18n();
+  const { machines, containers } = useContext(SessionFeedContext);
+  // malformed_asks は、この項目ができる前に端末へ置いた写しには無い
+  const asks = machines.flatMap(({ machine_id, malformed_asks }) => (malformed_asks ?? []).map((ask) => ({ ...ask, machine_id })));
+  return asks.map(({ machine_id, container_id, question_id, kind, fields }, index) => (
+    <p key={JSON.stringify([container_id, question_id, kind, fields, index])} className="nd-note" role="status" data-malformed-ask="">
+      {t(`screens.approvals.states.malformed.${kind}`, {
+        id: question_id ?? t("screens.approvals.states.malformed.noId"),
+        fields: fields.join(", "),
+        session: containers.find((c) => c.machine_id === machine_id && c.session_id === container_id)?.name ?? container_id,
+      })}
+    </p>
+  ));
+}
+
 /** 一覧の上の知らせ。読み直しの失敗と、読めないプロジェクトの数 */
 export function ApprovalsNotices({ failedAt, unreadProjects }: { failedAt: number | null; unreadProjects: number }) {
   const { t } = useI18n();
@@ -476,6 +496,7 @@ export function WaitingSide(props: Omit<WaitingListInput, "keep">) {
   return (
     <>
       <ApprovalsNotices failedAt={list.failedAt} unreadProjects={list.unreadProjects} />
+      <MalformedAsks />
       {/* 0 件でも、会話から離れるリンクのある空の状態は出さず、節の中の 1 行で伝える */}
       {list.stateBody(false) ?? (
         <div data-state={empty ? "empty" : "rows"}>

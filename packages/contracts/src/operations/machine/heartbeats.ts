@@ -6,6 +6,7 @@ import { uuid } from "../../rows/common.ts";
 import { collectorState, containerHostState, containerId, DEV_CONTAINERS_MAX, devContainer, devContainerRequest, keyStorage, localRole, localSessionStateShape, machineOwnService, machineStopMark, machineStopOrder, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, OPEN_QUESTIONS_MAX, OWN_ISSUES_READS, PLACES_MAX, placeState, questionId, QUEUE_ADDS_MAX, queueRunTarget, SESSION_CONTAINERS_MAX, sessionQueue, STORAGE_LOG_MAX, storageAlertLevel, storageLogLine, talkId, wrapperId } from "../../rows/local.ts";
 import { ACCEPTANCE_REPOSITORIES_MAX } from "../../rows/local/acceptance-tests.ts";
 import { unplacedPlugins } from "../../rows/local/machines.ts";
+import { MALFORMED_ASKS_MAX, malformedAsk } from "../../rows/local/malformed-asks.ts";
 import { MACHINE_TERMINALS_MAX, machineTerminals } from "../../rows/local/session-terminals.ts";
 import { sessionCommands } from "../../session-commands.ts";
 import { guideMode, utcDateTime } from "../../values.ts";
@@ -87,6 +88,9 @@ export const heartbeatRequest = z
     statuses: statusList.optional(),
     // セッションのコンテナの実行が待っている承認。この項目を知らない前の版と、一時停止の間は載せない（サーバーは前の依頼を保つ）
     approvals_waiting: z.array(waitingPlace).max(SESSION_CONTAINERS_MAX).optional(),
+    // approvals_waiting のセッションの、形に合わない質問と検証依頼の全部（#3490）。あるときだけ載せ、無ければサーバーは、読めたセッションの分を消す。
+    // approvals_waiting の中に足すと、前の版の API が要求ごと断る（waitingPlace は知らない項目を断る）ので、外に置く
+    malformed_asks: z.array(malformedAsk).max(MALFORMED_ASKS_MAX).optional(),
     // セッションのコンテナの今の状態。この項目を知らない前の版と、一時停止の間は載せない
     containers: heartbeatContainers.optional(),
     // PC 本体のストレージ（disk-space.md）。まだ測っていなければ載せない。一時停止の間も載せる。この項目を知らない前の版は載せず、

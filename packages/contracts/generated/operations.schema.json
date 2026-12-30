@@ -34307,6 +34307,53 @@
 ]
 },
 
+"malformed_asks": {
+"type": "array",
+"items": {
+"type": "object",
+"properties": {
+"container_id": {
+"type": "string",
+"pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"question_id": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^[0-9a-f]{32}$"
+},
+{
+"type": "null"
+}
+]
+},
+"kind": {
+"type": "string",
+"enum": [
+"ask",
+"verify"
+]
+},
+"fields": {
+"maxItems": 20,
+"type": "array",
+"items": {
+"type": "string",
+"maxLength": 64,
+"pattern": "^[a-z_]+(\\.[a-z_]+)*$"
+}
+}
+},
+"required": [
+"container_id",
+"question_id",
+"kind",
+"fields"
+],
+"additionalProperties": false
+}
+},
+
 "terminals": {
 "anyOf": [
 {
@@ -34790,6 +34837,7 @@
 "runtime_update",
 "node_switch_problem",
 "own_service",
+"malformed_asks",
 "terminals",
 "stop",
 "detach"

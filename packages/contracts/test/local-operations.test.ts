@@ -299,6 +299,14 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     expect(beat({ complete: false, unread: [{ reason: "自由な文", count: 1 }] })).toBe(false);
   });
 
+  it("ハートビートの知らない項目は断らずに読み飛ばす。形に合わない質問は、この版より前のサーバーにも送れる（#3490）", () => {
+    const parsed = heartbeatRequest.safeParse(heartbeat({ approvals_waiting: [], later_field: [{ question_id: null }] }));
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty("later_field");
+    const malformed_asks = [{ container_id: "ses_01890a5d-ac96-774b-bcce-b302099a8057", question_id: null, kind: "verify", fields: ["request.steps"] }];
+    expect(heartbeatRequest.safeParse(heartbeat({ approvals_waiting: [], malformed_asks })).data?.malformed_asks).toEqual(malformed_asks);
+  });
+
   it("ハートビートは、3 つのコンテナの見本と、1 つの置き場に 3 つのセッションの見本が通る", () => {
     expect(ok(heartbeatRequest, heartbeat())).toBe(true);
     expect(ok(heartbeatRequest, heartbeat({ sessions: [session("c1", "a"), session("c1", "b"), session("c1", "c")], places: [place("c1")] }))).toBe(true);

@@ -15,7 +15,7 @@ import { SessionFeedContext } from "./local/session-feed.ts";
 import { useNoticeRead } from "./shared/notice-read.ts";
 import { BackLink, usePlace } from "./shared/place.tsx";
 import { ApprovalWaiting, ConversationLink, ItemWaiting } from "./waiting-detail.tsx";
-import { ApprovalsNotices, type Entry, type ProjectsSource, useWaitingList, WaitingList } from "./waiting-list.tsx";
+import { ApprovalsNotices, type Entry, MalformedAsks, type ProjectsSource, useWaitingList, WaitingList } from "./waiting-list.tsx";
 
 // R16 承認待ち・問い合わせ。自分の答えを待つものを、すべてのセッションとプロジェクトから 1 か所に集め、その場で答える
 // （docs/nd-factory/detail/web-navigation.md の「承認待ち・問い合わせ」）。一覧の読み出し・並び・行は、サイドバーと同じ部品（waiting-list.tsx）を使う
@@ -155,6 +155,8 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
     <>
       <TopBar title={t("routes.approvals.title")} />
       <ApprovalsNotices failedAt={list.failedAt} unreadProjects={list.unreadProjects} />
+      {/* 640 px 以上では、サイドバーの一覧の上に出す */}
+      {paned || selectedKey !== null ? null : <MalformedAsks />}
       <AnsweredNotice notice={notice} selectedKey={selectedKey} onClose={closeNotice} />
       {stateBody ?? (
         <div className="nd-waiting" data-state="rows" data-selected={selectedKey !== null}>

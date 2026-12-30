@@ -40,7 +40,12 @@
       },
       "states": {
         "unreadProjects_one": "読めないプロジェクトが {{count}} 件あります",
-        "unreadProjects_other": "読めないプロジェクトが {{count}} 件あります"
+        "unreadProjects_other": "読めないプロジェクトが {{count}} 件あります",
+        "malformed": {
+          "ask": "形が合わず出せない質問があります（{{session}}・ID {{id}}・合わない項目: {{fields}}）。オーガナイザーが直すと消えます",
+          "verify": "形が合わず出せない検証依頼があります（{{session}}・ID {{id}}・合わない項目: {{fields}}）。オーガナイザーが直すと消えます",
+          "noId": "不明"
+        }
       },
       "titles": {
         "approval": "承認の依頼",

@@ -8,6 +8,7 @@ import { containerId } from "./conversation-ids.ts";
 import { DEV_CONTAINERS_MAX, devContainerRequest } from "./dev-containers.ts";
 import { machineDetach } from "./machine-detaches.ts";
 import { machineStopMark, machineStopOrder, machineStopProgress } from "./machine-stops.ts";
+import { malformedAsk } from "./malformed-asks.ts";
 import { NDF_AUTHS_MAX, unusedAuth } from "./ndf-auths.ts";
 import { machineOwnService, nodeSwitchProblem, runtimeUpdate } from "./runtime-updates.ts";
 import { SESSION_CONTAINERS_MAX } from "./session-containers.ts";
@@ -132,6 +133,8 @@ const machineColumns = {
   own_service: machineOwnService.nullable().optional(),
   // 最後のハートビートの値。セッションに置けなかったプラグイン。無いか、知らせない前の版では null
   unplaced_plugins: unplacedPlugins.nullable().optional(),
+  // 最後に読めた、形に合わない質問と検証依頼（#3490）。told は、オーガナイザーの会話へ知らせたか。知らせない前の版では無いか空
+  malformed_asks: z.array(malformedAsk.extend({ told: z.boolean() })).optional(),
   // 最後のハートビートの値。ターミナルパネルのシェルの数。知らせない前の版では null
   terminals: machineTerminals.nullable().optional(),
   // PC から最後に届いた、休ませた印の写しと止める途中の進み・届いた時刻（pc-stop.md の「止めた印」）。正本は PC で、印の無いハートビートが届いたら消す

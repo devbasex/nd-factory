@@ -1,5 +1,6 @@
 import { type ApprovalRequest, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import type { ApprovalIssuer } from "@nd-factory/contracts/rows/decisions";
+import { MALFORMED_ASKS_MAX, type MalformedAsk } from "@nd-factory/contracts/rows/local/malformed-asks";
 import type { PlaceApproval, PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import { createClock } from "@nd-factory/core/clock";
 import { retractAsk } from "./approval-triages.ts";
@@ -153,7 +154,7 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
     }
     const subs = await subApprovals(place, clone.path, [...asked, ...questions], signal);
     const { repository } = clone;
-    out.push({ container_id: place.container_id, repository, approvals: [...main.map((approval) => ({ ...approval, repository, ...tracker })), ...subs] });
+    out.push({ container_id: place.container_id, repository, approvals: [...main.map((approval) => ({ ...approval, repository, ...tracker })), ...subs], ...(asks.malformed.length === 0 ? {} : { malformed: asks.malformed }) });
   }
   return { places: out, unread };
 }
@@ -177,6 +178,10 @@ async function subApprovals(place: SessionPlace, mainPath: string, items: readon
 /** ハートビートに載せる、待っている承認の要約値 */
 export const waitingPlaces = (places: readonly PlaceApprovals[]): WaitingPlace[] =>
   places.map(({ container_id, repository, approvals }) => ({ container_id, repository, digests: approvals.slice(0, WAITING_APPROVALS_MAX).map(({ digest }) => digest) }));
+
+/** ハートビートに載せる、形に合わない質問と検証依頼。上限を超えた分は、先のものが直ってから載る */
+export const malformedAsks = (places: readonly PlaceApprovals[]): MalformedAsk[] =>
+  places.flatMap(({ container_id, malformed = [] }) => malformed.map(({ question_id, kind, fields }) => ({ container_id, question_id, kind, fields }))).slice(0, MALFORMED_ASKS_MAX);
 
 /** 承認 1 件を手元で見分ける値（コンテナと要約値） */
 export const approvalKey = ({ container_id, digest }: { container_id: string; digest: string }): string => `${container_id} ${digest}`;

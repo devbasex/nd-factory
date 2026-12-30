@@ -5,6 +5,7 @@ import { conversationLanguage, githubIssueRef, githubRepo, issueTracker, utcDate
 import { developerMark } from "./audit.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, STOP_TEXT_MAX, uuid, versionlessRow } from "./common.ts";
 import { substitution } from "./local/acceptance-environments.ts";
+import { askQuestionId } from "./local/malformed-asks.ts";
 
 // db-decisions の行（承認の依頼・答え・承認資料）。規則は docs/nd-factory/detail/decisions.md にある
 
@@ -171,7 +172,7 @@ export const askOption = z.strictObject({
 });
 export const askMaterial = z.strictObject({
   // NDF の質問の ID。答えを渡すときに使う
-  question_id: z.string().regex(/^[0-9a-f]{32}$/),
+  question_id: askQuestionId,
   source: z.string().min(1).max(100),
   question: askText,
   blocked: askText,
