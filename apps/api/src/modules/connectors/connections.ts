@@ -270,28 +270,45 @@ type Update = {
   readonly remove_project_ids?: readonly Id<"prj">[];
 };
 
-const update: Handle = async (raw, ctx, on) => {
-  const { connection_id, version, enabled, access, account_group, future_projects, add_project_ids: add = [], remove_project_ids: remove = [] } = raw as Update;
-  const { caller, shown } = await readVisible(ctx);
-  const read = shown.find(({ row }) => row.connection_id === connection_id);
-  if (read === undefined || (caller.isDelegated && account_group !== undefined) || ![...add, ...remove].every((id) => caller.shown.has(id))) return NOT_FOUND;
-  const { row } = read;
+/** 指したプロジェクトとアカウントグループが、どれも呼び出した主体に見えるか。委任にはアカウントグループを見せない */
+const pointsAtShown = ({ account_group, add_project_ids: add = [], remove_project_ids: remove = [] }: Update, caller: Caller): boolean =>
+  !(caller.isDelegated && account_group !== undefined) && [...add, ...remove].every((id) => caller.shown.has(id));
+
+/** 見える接続を変えられないときの答え。変えてよければ null */
+function refusalToUpdate({ version, enabled, access, future_projects }: Update, row: ConnectorConnectionRow, caller: Caller, ctx: HandlerContext, on: readonly Connector[]): HandlerOutput | null {
   if (!on.some(({ id }) => id === row.connector)) return OFF;
   if (row.version !== version) return refused(409, "version_mismatch");
   // 書く範囲は、確認に答えられる本人のログインだけが選ぶ。委任にもミッションの証明にも変えさせない
   if (access !== undefined && ctx.principal.kind !== "human") return SCOPE_INSUFFICIENT;
   // 「すべて」の形にするのは本人だけ。行の全部に効く変更は、範囲の外にも効くものにはできない
   if (caller.isDelegated && (future_projects !== undefined || (enabled !== undefined && isOwnerOnly(scopeOf(row), caller)))) return SCOPE_INSUFFICIENT;
+  return null;
+}
+
+/** 変えた後に使うプロジェクト。もう見えないものは落とす */
+function usageAfter({ future_projects, add_project_ids: add = [], remove_project_ids: remove = [] }: Update, row: ConnectorConnectionRow, { visible }: Caller): Pick<ConnectorConnectionRow, "scope" | "chosen_project_ids"> {
+  const seen = withoutUnseen(scopeOf(row).scope, visible);
+  const scope = withProjects(future_projects === undefined ? seen : withFuture(seen, future_projects, visible), [...add], [...remove]);
+  const chosen = (row.chosen_project_ids ?? []).filter((id) => visible.has(id) && remove.every((one) => one !== id));
+  return { scope, chosen_project_ids: [...new Set([...chosen, ...add])] };
+}
+
+const update: Handle = async (raw, ctx, on) => {
+  const item = raw as Update;
+  const { connection_id, version, enabled, access, account_group } = item;
+  const { caller, shown } = await readVisible(ctx);
+  const read = shown.find(({ row }) => row.connection_id === connection_id);
+  if (read === undefined || !pointsAtShown(item, caller)) return NOT_FOUND;
+  const { row } = read;
+  const refusal = refusalToUpdate(item, row, caller, ctx, on);
+  if (refusal !== null) return refusal;
 
   // ミッションのセッションの AI は、自分のセッションのものへだけ移せる。ほかは、在るグループかによらず同じ 404 になる（groupToEnter）
   const place = account_group === undefined || account_group === refOf(row.account_group) ? null : await enter(ctx, caller.userId, row.connector, account_group);
   if (place?.ok === false) return place.refusal;
 
-  const seen = withoutUnseen(scopeOf(row).scope, caller.visible);
-  const scope = withProjects(future_projects === undefined ? seen : withFuture(seen, future_projects, caller.visible), [...add], [...remove]);
-  const chosen = (row.chosen_project_ids ?? []).filter((id) => caller.visible.has(id) && remove.every((one) => one !== id));
   const { account_group: before, ...kept } = row;
-  const next: ConnectorConnectionRow = { ...kept, enabled: enabled ?? row.enabled ?? true, access: access ?? row.access, scope, chosen_project_ids: [...new Set([...chosen, ...add])], ...groupColumn(place === null ? before : place.column), updated_at: ctx.clock.iso() };
+  const next: ConnectorConnectionRow = { ...kept, enabled: enabled ?? row.enabled ?? true, access: access ?? row.access, ...usageAfter(item, row, caller), ...groupColumn(place === null ? before : place.column), updated_at: ctx.clock.iso() };
   return {
     result: changed(next, caller.isDelegated, version + 1),
     writes: [replaceRead({ table: TABLE, codec: connectorConnectionWriterOf(next), read, next, onConflict: "version_mismatch" }), ...(place?.guards ?? [])],

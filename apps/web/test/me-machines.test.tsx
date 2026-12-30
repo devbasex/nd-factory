@@ -370,6 +370,19 @@ describe("R19 の自分のマシン", () => {
       await until(() => expect(sent(calls).map((item) => item["connected"])).toEqual([{ step: "answer", detach_id: DETACH_ID, answers: [{ ...counted(changes[0]!), choice: "export" }, { ...counted(changes[1]!), choice: "discard" }] }]));
     });
 
+    it.each([
+      ["止めている", "online", detaching("stopping"), ["切り離すために止めています", "止め終えると、このPC に残っている変更の一覧が出ます"]],
+      ["変更を残している", "online", detaching("answered"), ["選んだとおりに変更を残しています", "変更を残し終えると、登録を解除し、PC から nd-factory のデータを消します"]],
+      ["一覧を作れなかった", "online", detaching("choosing"), ["変更の残し方を選ぶのを待っています", "変更の一覧を受け取れていません。もう一度始めてください", "もう一度始める", "切り離しをキャンセルするときは、「戻す」を押します"]],
+      ["一覧を作れず、つながっていない", "offline", detaching("choosing"), ["変更の残し方を選ぶのを待っています", "PC に接続すると続けます", "変更の一覧を受け取れていません。もう一度始めてください", "切り離しをキャンセルするときは、「戻す」を押します"]],
+      ["選ぶ変更があるが、つながっていない", "offline", detaching("choosing", [change("b")]), ["変更の残し方を選ぶのを待っています", "PC に接続すると続けます", "切り離しをキャンセルするときは、「戻す」を押します"]],
+      ["失敗した", "online", detaching("failed"), ["変更の一覧を作成できませんでした", "もう一度始める", "切り離しをキャンセルするときは、「戻す」を押します"]],
+      ["失敗して、つながっていない", "offline", detaching("failed"), ["変更の一覧を作成できませんでした", "PC に接続すると続けます", "切り離しをキャンセルするときは、「戻す」を押します"]],
+    ])("%s ときに出す文とボタンを、上から順に並べる", async (_name, state, detach, expected) => {
+      const { host } = machinesScreen({ handler: machinesHandler([machineRow({ state, detach })]) });
+      await until(() => expect([...(part(host)?.children ?? [])].map((e) => e.textContent)).toEqual(expected));
+    });
+
     it("変更を残している途中の PC の登録をフロントから解除しても、切り離しを終えたとは出さない", async () => {
       let rows = [machineRow({ state: "online", detach: detaching("saving") })];
       const over = { "machines.list": () => list(rows), "machines.delete": () => ((rows = []), { ok: true, item: { machine_id: MACHINE } }) };

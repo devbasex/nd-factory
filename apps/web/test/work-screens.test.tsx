@@ -33,11 +33,11 @@ const frameOf = (solo: boolean): FrameState => ({
 
 const installation = (over: Row) => ({ ...((githubDoc as unknown as { normal: { items: Row[] }[] }).normal[0]!.items[0] as Row), state: "active", repositories: ["acme/notes", "acme/web"], private_repositories: ["acme/notes"], readers: null, ...over });
 
-async function openWork(handlers: Record<string, (item: Row) => unknown>, frame: FrameState, projectId: string | null = null, reload = () => {}, feed: SessionFeed = NO_FEED) {
+async function openWork(handlers: Record<string, (item: Row) => unknown>, frame: FrameState, projectId: string | null = null, reload = () => {}, feed: SessionFeed = NO_FEED, screenIo = io) {
   const { client, calls } = clientOf({ "repositories.list": () => list([REPOSITORY]), "secrets.list": () => list([]), "setting_plans.list": () => list([]), "notification_targets.list": () => list([]), ...handlers });
   const { host } = render(
     <SessionFeedContext value={feed}>
-      <MyWork client={client as unknown as RouteClient<"R14">} io={io} frame={frame} projectId={projectId} reload={reload} />
+      <MyWork client={client as unknown as RouteClient<"R14">} io={screenIo} frame={frame} projectId={projectId} reload={reload} />
     </SessionFeedContext>,
     {},
     "/me?item=work",
@@ -251,6 +251,33 @@ describe("設定の控えの状態", () => {
     }
     expect(section(host)?.querySelector('[role="alert"]')?.textContent).toContain("上書きしませんでした");
     expect(sent(calls).map((item) => item["commit"])).toEqual([COMMIT, NEXT]);
+  });
+
+  it("読む間に登録を解除していれば、見出しごと出さない", async () => {
+    const { host } = await open(() => ({ ok: false, status: 404, reason: "not_found" }));
+    expect(section(host)).toBeNull();
+  });
+
+  it("つながらず写しも無ければ、その旨だけを出す", async () => {
+    const { host } = await openWork({ "themes.list": () => (themesListDoc as unknown as Doc).normal[0]! }, frameOf(true), PROJECT, undefined, undefined, { ...io, online: () => false });
+    expect(section(host)?.textContent).toBe("設定の控えオンラインになると表示できます");
+  });
+
+  it("上書きをほかの理由で断られたら、その理由を出す", async () => {
+    const { host } = await open(() => backup("stopped"), { "settings_backups.overwrite": () => ({ ok: false, status: 409, reason: "repository_not_private" }) });
+    click(buttonNamed(host, OVERWRITE));
+    click(buttonNamed(dialog()!, OVERWRITE));
+    await settle();
+    expect(section(host)?.querySelector('[role="alert"]')?.textContent).toContain("非公開（private）と確認できないリポジトリは使えません");
+  });
+
+  it("止まった控えに次にすることを 2 つ並べ、「取り込む」で差分を出した後は「こちらで上書きする」だけを残す", async () => {
+    const { host } = await open(() => backup("stopped"));
+    const buttons = () => [...section(host)!.querySelectorAll("button")].map((e) => e.textContent).slice(0, 2);
+    expect(buttons()).toEqual(["取り込む", OVERWRITE]);
+    click(buttonNamed(host, "取り込む"));
+    expect(buttons()[0]).toBe(OVERWRITE);
+    expect(host.querySelector("[data-difference]")).not.toBeNull();
   });
 
   it("控えを読めなければ、状態の代わりに理由を出す", async () => {

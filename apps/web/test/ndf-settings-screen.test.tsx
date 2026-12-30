@@ -47,7 +47,7 @@ const PC_A: Machine = { machine_id: MACHINE, name: "acme-pc", state: "online" };
 
 async function open(
   at: string,
-  { state = "online", row = reading(), repositoryWritable = true, device = null as ScreenIo["device"], deviceOpening = false, sessions = [SES], machines = undefined as Machine[] | undefined, rowOf = (_machineId: string): Row | null => row, userValues = [] as Row[], repositories = [] as string[], changed = {} as Row, containerState = "running", online = true, epochMs = () => NOW, listed = async (): Promise<ApiReply | null> => null } = {},
+  { state = "online", row = reading(), repositoryWritable = true, device = null as ScreenIo["device"], deviceOpening = false, kind = "ready", sessions = [SES], machines = undefined as Machine[] | undefined, rowOf = (_machineId: string): Row | null => row, userValues = [] as Row[], repositories = [] as string[], changed = {} as Row, containerState = "running", online = true, epochMs = () => NOW, listed = async (): Promise<ApiReply | null> => null } = {},
 ) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
@@ -71,7 +71,7 @@ async function open(
   };
   const feed = {
     ...NO_FEED,
-    kind: "ready",
+    kind,
     machines: (machines ?? [{ ...PC_A, state }]).map((m) => ({ ...m, paused: false, places: [] })),
     repositories: repositories.map((github_repo) => ({ project_id: PROJECT, github_repo })),
     // 2 つ目からのセッションは、別のリポジトリ
@@ -222,6 +222,26 @@ describe("最初に出す場所", () => {
     expect(placeOf(await open(AT, { deviceOpening: true, sessions }))).not.toBe("acme/api");
     expect(placeOf(await open(AT, { device: deviceOf(() => new Promise(() => {})), sessions }))).not.toBe("acme/api");
     expect(placeOf(await open(AT, { sessions }))).toBe("acme/api");
+  });
+});
+
+describe("場所を選べないとき", () => {
+  it.each([
+    ["写しの無いオフライン", { kind: "uncached" }, "オンラインになると表示できますセッションの一覧へ移る"],
+    ["読めなかった", { kind: "error" }, "今は利用できませんもう一度"],
+    ["読んでいる", { kind: "loading" }, "読み込んでいます"],
+    ["所有PC が無い", { machines: [] }, "PC を登録すると、NDF の設定を表示できます"],
+  ])("%s なら、スコープも選ばせず、その旨だけを出す", async (_name, given, expected) => {
+    const host = await open("/me/ndf-settings", given);
+    expect(host.querySelector('[aria-labelledby="ndf-scope-label"]')).toBeNull();
+    expect(host.textContent).toContain(expected);
+  });
+
+  it("リポジトリが 1 つも無ければ、スコープは選べるまま、その旨を出す", async () => {
+    const host = await open("/me/ndf-settings?scope=repo", { sessions: [], repositories: [] });
+    expect(host.querySelector('[aria-labelledby="ndf-scope-label"]')).not.toBeNull();
+    expect(host.querySelector('[data-part="ndf-no-repository"]')).not.toBeNull();
+    expect(host.querySelector('[data-part="ndf-place"]')).toBeNull();
   });
 });
 

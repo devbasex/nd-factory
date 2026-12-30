@@ -13,7 +13,7 @@ import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import { SessionFeedContext } from "./local/session-feed.ts";
+import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
 import { reasonText, scopeName } from "./ndf-settings-scope.ts";
 import { BLOCKED_KEYS, ChangeBadge, DraftBar, type Editing, RecentChanges, RepositoryBadge, ScopeEditor, useChanges } from "./ndf-settings-edit.tsx";
 import { defaultPlace, type Drafts, groupsOf, latestChange, matchesQuery, type NdfPick, type NdfPlace, newestReading, placeOfScope, placesOf, readersOf, repositoryNamesOf, rowsOfReading, SCOPES, type Scope, settableRows, type SettingRow, statusOf, unusedKeysOf, userValueOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
@@ -45,18 +45,20 @@ const PROBLEM_KEYS: Readonly<Record<NonNullable<Reading["problem"]>["code"], Mes
   unreadable: "settings.ndf.problems.unreadable",
 };
 
-export function NdfSettingsScreen({ client, io, frame }: RouteScreenProps<"R23">) {
-  const { t } = useI18n();
-  const feed = useContext(SessionFeedContext);
+/** 選ぶ前の所有PC とリポジトリ。URL の ?place=、無ければ最後に開いたセッションの場所から始める。最後のセッションを読み終わるまでは undefined */
+function initialPick(places: readonly NdfPlace[], placeId: string | null, last: ReturnType<typeof useLastOpened>): NdfPick | undefined {
+  const named = places.find((p) => p.id === placeId);
+  if (named === undefined && last === undefined) return undefined;
+  const at = named ?? defaultPlace(places, last == null ? null : { machineId: last.machine_id, sessionId: last.container_id });
+  return { machineId: at?.machineId ?? null, repository: at?.kind === "repository" ? at.name : null };
+}
+
+/** 選んだスコープと、そのスコープに要る場所。スコープに要らない部分は使わない */
+function useScopePlace(places: readonly NdfPlace[], { io, frame }: Pick<RouteScreenProps<"R23">, "io" | "frame">) {
   const last = useLastOpened(io.device, frame.deviceOpening === true);
   const [search, setSearch] = useSearchParams();
-  // 設定可能な項目だけに絞るか。場所を切り替えると下の部品は作り直すので、ここで持つ
-  const [only, setOnly] = useState(true);
   // 選んだ所有PC とリポジトリ。スコープを行き来しても保つ（#1571）
   const [picked, setPicked] = useState<NdfPick | null>(null);
-  // まだ Pull Request にしていないリポジトリの変更。スコープを行き来しても保ち、ほかの場所を選ぶと捨てる
-  const [held, setHeld] = useState<{ readonly placeId: string; readonly drafts: Drafts } | null>(null);
-  const places = useMemo(() => placesOf(feed), [feed]);
   const chosen = search.get("scope");
   const scope: Scope = SCOPES.find((s) => s === chosen) ?? "user";
   const setParam = (name: string, value: string) =>
@@ -68,76 +70,100 @@ export function NdfSettingsScreen({ client, io, frame }: RouteScreenProps<"R23">
       },
       { replace: true },
     );
-  // 選ぶ前は、URL の ?place=、無ければ最後に開いたセッションの場所から始める。スコープに要らない部分は使わない
-  const initial = places.find((p) => p.id === search.get("place")) ?? (last === undefined ? undefined : defaultPlace(places, last === null ? null : { machineId: last.machine_id, sessionId: last.container_id }));
-  const pick: NdfPick | undefined = picked ?? (initial === undefined ? undefined : { machineId: initial?.machineId ?? null, repository: initial?.kind === "repository" ? initial.name : null });
-  const place = scope === "user" || pick === undefined ? null : placeOfScope(places, scope, pick);
-  const choose = (next: NdfPick) => {
-    setPicked(next);
-    const at = scope === "user" ? null : placeOfScope(places, scope, next);
-    if (at !== null) setParam("place", at.id);
+  const placeFor = (pick: NdfPick | undefined): NdfPlace | null => (scope === "user" || pick === undefined ? null : placeOfScope(places, scope, pick));
+  const pick = picked ?? initialPick(places, search.get("place"), last);
+  return {
+    scope,
+    setScope: (next: Scope) => setParam("scope", next),
+    pick,
+    place: placeFor(pick),
+    choose: (next: NdfPick) => {
+      setPicked(next);
+      const at = placeFor(next);
+      if (at !== null) setParam("place", at.id);
+    },
   };
+}
+type ScopePlace = ReturnType<typeof useScopePlace>;
 
-  let body;
-  if (feed.kind === "uncached") body = <EmptyState kind="offlineNotCached" nextTo="/" />;
-  else if (feed.kind === "error") body = <ErrorNotice code="unavailable" onRetry={feed.reload} />;
-  else if (feed.kind === "ready" && places.length === 0) {
-    body = (
-      <div data-part="ndf-no-machine" data-state="empty">
-        <p>
-          <strong>{t("settings.ndf.noMachine.title")}</strong>
-        </p>
-        <p>{t("settings.ndf.noMachine.body")}</p>
-        <Link className="nd-button" data-variant="primary" to={routePath("R20")}>
-          {t("settings.ndf.noMachine.act")}
-        </Link>
-      </div>
-    );
-  } else if (feed.kind !== "ready") body = <Loading />;
-  else {
-    const filter = { only, setOnly };
-    const draftsOf = (at: NdfPlace) => ({ drafts: held?.placeId === at.id ? held.drafts : {}, setDrafts: (drafts: Drafts) => setHeld({ placeId: at.id, drafts }) });
-    let settings;
-    if (scope === "user") settings = <UserSettings places={places.filter((p) => p.kind === "pc")} client={client} io={io} filter={filter} />;
-    else if (pick === undefined) settings = <Loading />;
-    else if (place === null) settings = <p data-part="ndf-no-repository">{t("settings.ndf.noRepository")}</p>;
-    else {
-      settings = (
-        <>
-          {/* 選ぶのはスコープに要るものだけで、コンテナは出さない。repo の値はリポジトリのセッションから裏で読む（#1374・#1571） */}
-          <fieldset className="nd-field" data-part="ndf-place">
-            <legend>{t("settings.ndf.place")}</legend>
-            {scope === "repo" ? <Choice label={t("settings.ndf.repository")} value={place.name} options={repositoryNamesOf(places).map((name) => ({ value: name, label: name }))} onChange={(repository) => choose({ machineId: pick.machineId, repository })} /> : null}
-            <Choice label={t("settings.ndf.machine")} value={place.machineId} options={(scope === "repo" ? readersOf(places, place.name) : places.filter((p) => p.kind === "pc")).map((p) => ({ value: p.machineId, label: p.machineName }))} onChange={(machineId) => choose({ machineId, repository: place.kind === "repository" ? place.name : pick.repository })} />
-          </fieldset>
-          {place.kind === "repository" && place.session !== "running" ? (
-            <p role="status" data-part="ndf-no-session" data-session={place.session}>
-              {t(place.session === "none" ? "settings.ndf.noSession.none" : "settings.ndf.noSession.stopped", { repository: place.name })}
-            </p>
-          ) : null}
-          <PlaceSettings key={place.id} place={place} scope={scope} client={client} io={io} filter={filter} {...draftsOf(place)} />
-        </>
-      );
-    }
-    body = (
-      <>
-        <p className="nd-note">{t("settings.ndf.lead")}</p>
-        <p id="ndf-scope-label">{t("settings.ndf.scope")}</p>
-        <div className="nd-ndf-scopes" role="group" aria-labelledby="ndf-scope-label">
-          {SCOPES.map((s) => (
-            <button key={s} type="button" aria-pressed={s === scope} onClick={() => setParam("scope", s)}>
-              {scopeName(t, s)}
-            </button>
-          ))}
-        </div>
-        {settings}
-      </>
-    );
-  }
+export function NdfSettingsScreen({ client, io, frame }: RouteScreenProps<"R23">) {
+  const { t } = useI18n();
+  const feed = useContext(SessionFeedContext);
+  // 設定可能な項目だけに絞るか。場所を切り替えると下の部品は作り直すので、ここで持つ
+  const [only, setOnly] = useState(true);
+  // まだ Pull Request にしていないリポジトリの変更。スコープを行き来しても保ち、ほかの場所を選ぶと捨てる
+  const [held, setHeld] = useState<HeldDrafts | null>(null);
+  const places = useMemo(() => placesOf(feed), [feed]);
+  const picking = useScopePlace(places, { io, frame });
+  const { scope, setScope } = picking;
+  const shared = { places, client, io, filter: { only, setOnly } };
   return (
     <SettingsFrame tab="ndf" items={[]}>
-      {body}
+      {feed.kind !== "ready" || places.length === 0 ? (
+        <NoPlaces feed={feed} />
+      ) : (
+        <>
+          <p className="nd-note">{t("settings.ndf.lead")}</p>
+          <p id="ndf-scope-label">{t("settings.ndf.scope")}</p>
+          <div className="nd-ndf-scopes" role="group" aria-labelledby="ndf-scope-label">
+            {SCOPES.map((s) => (
+              <button key={s} type="button" aria-pressed={s === scope} onClick={() => setScope(s)}>
+                {scopeName(t, s)}
+              </button>
+            ))}
+          </div>
+          {scope === "user" ? <UserSettings {...shared} places={places.filter((p) => p.kind === "pc")} /> : <PlacedSettings {...shared} {...{ picking, held, setHeld }} />}
+        </>
+      )}
     </SettingsFrame>
+  );
+}
+
+/** 選べる場所がまだ無い間の表示。読めていないか、所有PC が 1 台も無い */
+function NoPlaces({ feed }: { feed: SessionFeed }) {
+  const { t } = useI18n();
+  if (feed.kind === "uncached") return <EmptyState kind="offlineNotCached" nextTo="/" />;
+  if (feed.kind === "error") return <ErrorNotice code="unavailable" onRetry={feed.reload} />;
+  if (feed.kind === "loading") return <Loading />;
+  return (
+    <div data-part="ndf-no-machine" data-state="empty">
+      <p>
+        <strong>{t("settings.ndf.noMachine.title")}</strong>
+      </p>
+      <p>{t("settings.ndf.noMachine.body")}</p>
+      <Link className="nd-button" data-variant="primary" to={routePath("R20")}>
+        {t("settings.ndf.noMachine.act")}
+      </Link>
+    </div>
+  );
+}
+
+type HeldDrafts = { readonly placeId: string; readonly drafts: Drafts };
+type PlacedProps = Pick<PlaceProps, "client" | "io" | "filter"> & { places: readonly NdfPlace[]; picking: ScopePlace; held: HeldDrafts | null; setHeld: (held: HeldDrafts) => void };
+
+/** 所有PC とリポジトリのスコープの、場所の選択と、選んだ場所の値 */
+function PlacedSettings({ places, client, io, filter, picking, held, setHeld }: PlacedProps) {
+  const { t } = useI18n();
+  const { scope, pick, place, choose } = picking;
+  if (pick === undefined) return <Loading />;
+  if (place === null) return <p data-part="ndf-no-repository">{t("settings.ndf.noRepository")}</p>;
+  const repository = place.kind === "repository" ? place.name : pick.repository;
+  const readers = scope === "repo" ? readersOf(places, place.name) : places.filter((p) => p.kind === "pc");
+  return (
+    <>
+      {/* 選ぶのはスコープに要るものだけで、コンテナは出さない。repo の値はリポジトリのセッションから裏で読む（#1374・#1571） */}
+      <fieldset className="nd-field" data-part="ndf-place">
+        <legend>{t("settings.ndf.place")}</legend>
+        {scope === "repo" ? <Choice label={t("settings.ndf.repository")} value={place.name} options={repositoryNamesOf(places).map((name) => ({ value: name, label: name }))} onChange={(name) => choose({ machineId: pick.machineId, repository: name })} /> : null}
+        <Choice label={t("settings.ndf.machine")} value={place.machineId} options={readers.map((p) => ({ value: p.machineId, label: p.machineName }))} onChange={(machineId) => choose({ machineId, repository })} />
+      </fieldset>
+      {place.kind === "repository" && place.session !== "running" ? (
+        <p role="status" data-part="ndf-no-session" data-session={place.session}>
+          {t(place.session === "none" ? "settings.ndf.noSession.none" : "settings.ndf.noSession.stopped", { repository: place.name })}
+        </p>
+      ) : null}
+      <PlaceSettings key={place.id} {...{ place, scope, client, io, filter }} drafts={held?.placeId === place.id ? held.drafts : {}} setDrafts={(drafts) => setHeld({ placeId: place.id, drafts })} />
+    </>
   );
 }
 

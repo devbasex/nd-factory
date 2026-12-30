@@ -384,6 +384,23 @@ describe("委任", () => {
   });
 });
 
+describe("変える前の確かめ", () => {
+  it("読んだ後に変わっていれば 409 で、行を変えない", async () => {
+    const w = setup();
+    const connection = await w.connected();
+    const before = w.held();
+    expect(await w.update(connection, { version: 9, enabled: false })).toEqual(refusal(409, "version_mismatch"));
+    expect(w.held()).toEqual(before);
+  });
+
+  it("使えない種類の接続は 404 feature_disabled で、版の食い違いより先に断る", async () => {
+    const w = setup();
+    const connection_id = `cnn_${uuid(0x61)}` as const;
+    w.table.seed("connectors", writeRow(connectorConnectionWriterOf({}), { ...base, connection_id, holder_id: OWNER, connector: "gone", app: { kind: "auto", client_id: "client-1" }, access: "read", state: "connected", connected_at: AT, updated_at: AT }));
+    expect(await w.update(connection_id, { version: 9, enabled: false })).toEqual(OFF);
+  });
+});
+
 describe("一覧とトグル", () => {
   it("種類を止めているチームを、本人に返す", async () => {
     const w = setup();
