@@ -1,5 +1,5 @@
 import { isAnswerable } from "@nd-factory/contracts/answerable";
-import { failureStage, isEscalated, isGaveUpStop, isLoginStop, isPlanWaitStop, isStrayStop, itemOwner, type StopHolder, type StopOwner, strayOwner, straySince } from "@nd-factory/contracts/queue-failures";
+import { failureReasonText, failureStage, isEscalated, isGaveUpStop, isLoginStop, isPlanWaitStop, isStrayStop, itemOwner, type StopHolder, type StopOwner, strayOwner, straySince, UNHANDLED_TODO } from "@nd-factory/contracts/queue-failures";
 import { ndfListsQueuedRuns } from "@nd-factory/contracts/ndf-run";
 import { byStart, isOrderable } from "@nd-factory/contracts/queue-order";
 import type { FailureAsk } from "@nd-factory/contracts/rows/local";
@@ -41,8 +41,9 @@ export type StateLabel = { key: MessageKey } | { text: string };
 export type WaitLabel = { key: MessageKey; issues: string } | { text: string };
 
 /** 捌く者が失敗を人へ回したときに添えた、わけ（why）と人がすること（todo） */
-/** 人へ回した失敗の文。unhandled は、段を尽くしても捌かれなかったときの経過（頼んだ時刻と会話の役。#1656）。捌く者が回したものには無い */
-export type EscalatedNote = { why: string; todo: string; unhandled?: readonly FailureAsk[] };
+/** 人へ回した失敗の文。unhandled は、段を尽くしても捌かれなかったときの経過（頼んだ時刻と会話の役。#1656）。捌く者が回したものには無い。
+ * disconnected は、PC の接続が長く切れていて捌けなかったもの（#3606） */
+export type EscalatedNote = { why: string; todo: string; unhandled?: readonly FailureAsk[]; disconnected?: true };
 
 export type QueueEntry = {
   /** 行の鍵と、実行の詳細を開く値。Issue でない行（リリースの判断・認証）は issue が null */
@@ -370,24 +371,27 @@ const isStop = (entry: QueueEntry): boolean => entry.group === "failed" || (entr
  * 失敗の捌きの今の様子（API が行に添える。#1084・#1507・#1656）。asked は会話へ自動で対処を頼んだ失敗と頼みの並び、escalated は人へ回した失敗（どちらも項目と理由で指し、理由が変われば別の失敗）、
  * triager は今捌ける会話の役（無ければ null。前の API は返さないので、オーガナイザーがいるものとする）。nowMs は期限と比べる今の時刻
  */
-export type FailureTriage = Pick<QueueRow, "asked" | "triager" | "escalated"> & { nowMs: number };
+export type FailureTriage = Pick<QueueRow, "asked" | "triager" | "escalated" | "disconnections"> & { nowMs: number };
 
 type Held = Pick<QueueEntry, "holder" | "escalated" | "orphan">;
 
 /**
  * 失敗の今の段（failureStage。API と同じ決め方）から、今受け持っている者と、人へ回した文と、捌く会話が無いかを決める。コンテナが止まっていれば、だれも捌けない。
- * 人に出すのは人へ回した印のあるものだけで、期限を過ぎただけ・段を尽くした直後で印がまだ無いものは出さない
+ * 人に出すのは、人へ回した印のあるものと、PC の接続が長く切れていて捌けないものだけで、期限を過ぎただけ・段を尽くした直後で印がまだ無いものは出さない
  */
 function heldBy(entry: QueueEntry, triage: FailureTriage, live: boolean): Held {
   if (entry.owner === null) return { holder: null, escalated: null, orphan: false };
   const isSame = (f: { repo: string; name: string; reason: string | null }): boolean => f.repo === entry.repo && f.name === entry.name && f.reason === entry.reason;
   const since = entry.planned || entry.run === null ? entry.since : straySince(entry.run);
   const note = (triage.escalated ?? []).find((f) => isSame(f) && isEscalated(since, f.at)) ?? null;
-  const escalated = note === null ? null : { why: note.why, todo: note.todo, ...(note.kind === "unhandled" ? { unhandled: note.asks ?? [] } : {}) };
+  const escalated = note === null ? null : { why: note.why, todo: note.todo, ...(note.kind === "unhandled" || note.kind === "disconnected" ? { unhandled: note.asks ?? [] } : {}), ...(note.kind === "disconnected" ? { disconnected: true as const } : {}) };
   if (escalated !== null) return { holder: null, escalated, orphan: false };
   if (!live) return { holder: null, escalated: null, orphan: true };
   const { triager = "organizer" } = triage;
-  const stage = failureStage({ owner: entry.owner, since, triager, asks: (triage.asked ?? []).find(isSame)?.asks ?? [], escalatedAt: null }, triage.nowMs);
+  const asks = (triage.asked ?? []).find(isSame)?.asks ?? [];
+  const stage = failureStage({ owner: entry.owner, since, triager, asks, escalatedAt: null, disconnections: triage.disconnections ?? [] }, triage.nowMs);
+  // 接続が切れている間は API が印を書けないので、つながるのを待たずにここで人へ出す（#3606）
+  if (stage.kind === "disconnected") return { holder: null, escalated: { why: failureReasonText(entry.reason), todo: UNHANDLED_TODO, unhandled: asks, disconnected: true }, orphan: false };
   return { holder: stage.kind === "held" ? stage.holder : null, escalated: null, orphan: stage.kind === "orphan" };
 }
 

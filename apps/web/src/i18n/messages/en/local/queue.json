@@ -158,6 +158,7 @@
         "why": "Why it was passed to you",
         "unhandled": "Not handled",
         "unhandledNote": "Asked the butler and organizer, but the failure was not handled",
+        "disconnectedNote": "The PC was disconnected for an hour or more, so the AI could not handle this",
         "history": "History",
         "asked": "Asked {{who}}"
       },

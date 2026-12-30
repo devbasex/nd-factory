@@ -1,8 +1,9 @@
 import type { ApprovalTriage, ApprovalTriageResult, TriageRefusal } from "@nd-factory/contracts/machine-endpoint";
 import { mockProblem, mockTargetOf } from "@nd-factory/contracts/relay-rules";
-import { approvalCodec, type ApprovalIssuer, type ApprovalRow, isAcceptanceTest, isHeld, materialPartCodec, openApprovalCodec, openApprovalKey, type OpenApprovalRow, organizerMayAnswer, RELAY_PART_FIRST, relayFits, TRIAGE_WINDOW_MS } from "@nd-factory/contracts/rows/decisions";
+import { approvalCodec, type ApprovalIssuer, type ApprovalRow, isAcceptanceTest, isHeld, isTriaging, materialPartCodec, openApprovalCodec, openApprovalKey, type OpenApprovalRow, organizerMayAnswer, RELAY_PART_FIRST, relayFits, TRIAGE_WINDOW_MS, triageReasonOf } from "@nd-factory/contracts/rows/decisions";
 import { type MachineRow, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { type Triager, triageAskText, type TriageReport, triageReportText } from "@nd-factory/contracts/triage";
+import type { Disconnection } from "@nd-factory/contracts/triage-window";
 import type { Clock } from "@nd-factory/core/clock";
 import { putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -18,12 +19,12 @@ import { conversationLanguageOfUser } from "../users/profile.ts";
 import { answeredWrites } from "./answer.ts";
 import { validAnswer } from "./answer-rules.ts";
 import { cleanRelay, materialParts, readMaterial } from "./material.ts";
-import { isOpenToAnswer, loadApproval } from "./waiting.ts";
+import { disconnectionsOfRow, isOpenToAnswer, loadApproval } from "./waiting.ts";
 
 // 依頼を先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」、#1385・#1445）。
 // ワーカーとレフェリーの依頼は、同じセッションにバトラーの会話があればバトラー待ち（期限 10 分）、無くオーガナイザーの会話があれば
 // オーガナイザー待ち（期限 20 分）で作り、フロントに出さない。どちらも無いか、受け入れテストの行の ID の付いた検証依頼なら、すぐ人へ出す。捌く者はコンテナの中の `nd-approvals` で、
-// 自分で答える・人へ出す・取り下げるを返す。期限を過ぎたものは、読むたびの判定（isHeld）で人へ出る。
+// 自分で答える・人へ出す・取り下げるを返す。期限を過ぎたものは、読むたびの判定（isHeld）で人へ出る。PC の接続が切れている間は期限を進めない（#3606）。
 // バトラーが捌いた結果と期限切れは、オーガナイザーの会話があれば、1 つの文で知らせる
 
 type Triage = Pick<ApprovalRow, "issuer" | "triage" | "triage_until" | "triage_reason">;
@@ -75,13 +76,20 @@ async function writeReport(db: Db, machineId: Id<"mch">, containerId: string, se
   return false;
 }
 
+/** 1 台のマシンの依頼を捌く間に、その PC の接続が切れていた間。捌く者を待つ依頼が無ければ、マシンの行を読まずに空を返す */
+async function disconnectionsOfMachine(db: Db, approvals: readonly ApprovalRow[], nowMs: number): Promise<readonly Disconnection[]> {
+  const row = approvals.find((r) => r.origin !== undefined && isTriaging(r));
+  return row === undefined ? [] : disconnectionsOfRow(db, row, nowMs);
+}
+
 /**
  * 捌く者を待つ依頼のうち、まだ頼んでいないものを、そのセッションの捌く者（バトラーかオーガナイザー）の会話へ頼む。文は依頼 1 つに 1 回だけで、同じ文の行があれば頼まない。
  * 頼める会話が無くなっていれば頼まない（期限で人へ出る）。書けなければ、次のハートビートでまた頼む
  */
 export async function askTriagers(db: Db, machineId: Id<"mch">, approvals: readonly ApprovalRow[], ask: TriageAsk, log: Logger): Promise<void> {
   const nowMs = ask.clock.epochMs();
-  const held = approvals.filter((row) => row.origin !== undefined && row.state === "waiting" && isHeld(row, nowMs));
+  const disconnections = await disconnectionsOfMachine(db, approvals, nowMs);
+  const held = approvals.filter((row) => row.origin !== undefined && row.state === "waiting" && isHeld(row, nowMs, disconnections));
   if (held.length === 0) return;
   const [sessions, inputs] = await Promise.all([readSessions(db, machineId), readInputs(db, machineId, nowMs)]);
   for (const row of held) {
@@ -113,12 +121,20 @@ export async function askTriagers(db: Db, machineId: Id<"mch">, approvals: reado
 
 /**
  * バトラー待ちのまま期限を過ぎた依頼を、人へ出した行（timed_out）に書き換え、オーガナイザーの会話があれば、コンテナごとに 1 つの文で知らせる。
- * 書き換えた行は次から拾わないので、知らせは 1 回だけになる。人への見え方は書き換えの前から変わらない（読むたびの判定で timed_out）。
+ * PC の接続が長く切れていて捌けなかった依頼（disconnected。#3606）は、切断の記録が消えた後も理由が分かるよう、オーガナイザー待ちのものも書き換える（知らせるのはバトラー待ちだけ）。
+ * 書き換えた行は次から拾わないので、知らせは 1 回だけになる。人への見え方は書き換えの前から変わらない（読むたびの判定で同じ理由になる）。
  * 書けなければ、次のハートビートでまた試す
  */
 export async function reportTimedOut(db: Db, machineId: Id<"mch">, approvals: readonly ApprovalRow[], ask: TriageAsk, log: Logger): Promise<void> {
   const nowMs = ask.clock.epochMs();
-  const expired = approvals.filter((row) => row.origin !== undefined && row.state === "waiting" && row.triage === "butler" && !isHeld(row, nowMs));
+  const disconnections = await disconnectionsOfMachine(db, approvals, nowMs);
+  // 捌く者を待ったまま人へ出た理由。書き換えないものは null
+  const expiredBy = (row: ApprovalRow): "timed_out" | "disconnected" | null => {
+    if (row.state !== "waiting" || !isTriaging(row)) return null;
+    const reason = triageReasonOf(row, nowMs, disconnections);
+    return reason === "disconnected" || (reason === "timed_out" && row.triage === "butler") ? reason : null;
+  };
+  const expired = approvals.filter((row) => row.origin !== undefined && expiredBy(row) !== null);
   if (expired.length === 0) return;
   const sessions = await readSessions(db, machineId);
   for (const containerId of new Set(expired.map((row) => row.origin?.container_id ?? ""))) {
@@ -127,14 +143,15 @@ export async function reportTimedOut(db: Db, machineId: Id<"mch">, approvals: re
     for (const row of expired.filter((r) => r.origin?.container_id === containerId)) {
       // 同じハートビートで答えられるようになった知らせが先に書いていることがあるので、読み直してから書き換える
       const fresh = await loadApproval(db, row.project_id, row.approval_id);
-      if (fresh === null || fresh.row.state !== "waiting" || fresh.row.triage !== "butler" || isHeld(fresh.row, nowMs)) continue;
+      const reason = fresh === null ? null : expiredBy(fresh.row);
+      if (fresh === null || reason === null) continue;
       const { triage_until: _until, ...rest } = fresh.row;
-      writes.push(replaceRead({ table: "decisions", codec: approvalCodec, read: fresh, next: { ...rest, triage: "human", triage_reason: "timed_out" }, onConflict: "rebuild" }));
-      reports.push({ outcome: "timed_out", title: row.title, repository: row.origin?.repository ?? "", issue: row.issue ?? null, reason: null });
+      writes.push(replaceRead({ table: "decisions", codec: approvalCodec, read: fresh, next: { ...rest, triage: "human", triage_reason: reason }, onConflict: "rebuild" }));
+      if (fresh.row.triage === "butler") reports.push({ outcome: reason, title: row.title, repository: row.origin?.repository ?? "", issue: row.issue ?? null, reason: null });
     }
     if (writes.length === 0) continue;
-    const written = await writeAtomically(db, [...writes, ...(await reportWrites(db, machineId, await containerOf(db, machineId, containerId), sessions, reports, ask))], log);
-    if (!written.ok) log.warn("期限を過ぎたバトラー待ちの依頼を人へ出せない", { machine_id: machineId, count: writes.length });
+    const written = await writeAtomically(db, [...writes, ...(reports.length === 0 ? [] : await reportWrites(db, machineId, await containerOf(db, machineId, containerId), sessions, reports, ask))], log);
+    if (!written.ok) log.warn("期限を過ぎた依頼を人へ出せない", { machine_id: machineId, count: writes.length });
   }
 }
 
@@ -266,7 +283,8 @@ async function applyOne(db: Db, machine: Pick<MachineRow, "machine_id" | "user_i
   if (row.state !== "waiting") return plain(refused(409, "state_mismatch"));
   // 受け入れテストの検証依頼は、はじめから人へ出ている。AI の答えには、捌く期限でなく、人に限ることを理由に返す
   if (item.action === "answer" && row.gate === "verify" && isAcceptanceTest(await readMaterial(db, row.approval_id))) return plain(refused(403, "human_only"));
-  if (!isHeld(row, clock.epochMs())) return plain(refused(409, "triage_closed"));
+  const nowMs = clock.epochMs();
+  if (!isHeld(row, nowMs, await disconnectionsOfRow(db, row, nowMs))) return plain(refused(409, "triage_closed"));
   const by: Triager = row.triage === "butler" ? "butler" : "organizer";
   const held: Held = {
     db,

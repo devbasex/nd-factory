@@ -63,8 +63,8 @@ export function triageAskText(ask: TriageAsk): string {
   ].join("\n");
 }
 
-/** バトラーが捌いた結果。answered は自分で答えた・escalated は人へ出した・withdrawn は取り下げた・timed_out は期限までに捌かず人へ出た */
-export type TriageOutcome = "answered" | "escalated" | "withdrawn" | "timed_out";
+/** バトラーが捌いた結果。answered は自分で答えた・escalated は人へ出した・withdrawn は取り下げた・timed_out は期限までに捌かず人へ出た・disconnected は PC の接続が長く切れていて捌けず人へ出た */
+export type TriageOutcome = "answered" | "escalated" | "withdrawn" | "timed_out" | "disconnected";
 
 /** オーガナイザーへ知らせる、捌いた依頼 1 件 */
 export type TriageReport = {
@@ -76,7 +76,7 @@ export type TriageReport = {
   readonly reason: string | null;
 };
 
-const OUTCOME_NAMES: Readonly<Record<TriageOutcome, string>> = { answered: "自分で回答した", escalated: "人へ出した", withdrawn: "取り下げた", timed_out: "期限までに捌かず人へ出た" };
+const OUTCOME_NAMES: Readonly<Record<TriageOutcome, string>> = { answered: "自分で回答した", escalated: "人へ出した", withdrawn: "取り下げた", timed_out: "期限までに捌かず人へ出た", disconnected: "PC の接続が切れていて捌けず人へ出た" };
 // 1 行に書く題と理由の長さの上限（字）。返し 10 件の行が会話への文 1 つ（INPUT_ANSWER_MAX）に収まる長さにする
 export const TRIAGE_REPORT_PART_MAX = 150;
 

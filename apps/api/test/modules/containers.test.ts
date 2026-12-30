@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { HeartbeatQueue, SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { settledDisconnections } from "@nd-factory/contracts/triage-window";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectionCodec, localSessionCodec, type MachineRow, type MachineStopMark, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
 import type { Id } from "@nd-factory/core/ids";
@@ -1759,10 +1760,13 @@ describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507�
     if (options.butler === true) {
       w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "butler-1", name: "", role: "butler", started_at: new Date(T0).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 86_400 }));
     }
+    // つながったままにするときは、最後のハートビートを先の時刻にする（切断は無い）
+    w.machine(MCH, OWNER, { last_heartbeat_at: new Date(T0 + 86_400_000).toISOString() });
+    const disconnections = () => settledDisconnections(w.table.rows("local").find((r) => r["sk"] === `MACHINE#${MCH}`) as never, w.now.ms);
     const audit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(w, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
-    const send = (queue: HeartbeatQueue["queue"]) => queuesHeartbeat(w.db, MCH, [{ session_id: SES, queue }], w.now.ms, { clock: w.clock, audit });
+    const send = (queue: HeartbeatQueue["queue"]) => queuesHeartbeat(w.db, MCH, [{ session_id: SES, queue }], w.now.ms, { clock: w.clock, audit, disconnections: disconnections() });
     // キューの変わらないハートビート。段の期限を過ぎていれば、キューを読んで次の段へ頼む
-    const beat = () => queuesHeartbeat(w.db, MCH, [], w.now.ms, { clock: w.clock, audit });
+    const beat = () => queuesHeartbeat(w.db, MCH, [], w.now.ms, { clock: w.clock, audit, disconnections: disconnections() });
     const asks = async () => (await readInputs(w.db, MCH, w.now.ms)).map(({ container_id, session_id, question_id, answers, origin, state }) => ({ container_id, session_id, question_id, answers, origin, state }));
     const audits = () => w.table.rows("audit").filter((row) => row["operation"] === "local_inputs.create");
     const listed = async () => (await w.read(human(OWNER), "session_queues.list", { machine_id: MCH, session_id: SES })).items[0]!["asked"];
@@ -1921,6 +1925,22 @@ describe("キューの失敗を会話へ自動で頼む（#1084・#1330・#1507�
     expect((await at.asks())[1]!.answers[0]).toBe(`20 分前に頼みましたが、まだ直っていません。\n${text(REASON)}`);
     expect(await row(at)).toMatchObject({ escalated: [] });
     expect(at.table.rows("notices")).toEqual([]);
+  });
+
+  it("PC の接続が切れている間は、頼んだ失敗の期限も進めず、1 時間切れていたら、捌けなかった印を付けて人に出す（#3606）", async () => {
+    const at = await asking({ butler: true });
+    at.machine(MCH, OWNER, { last_heartbeat_at: new Date(T0).toISOString() });
+    await at.send(release("衝突した"));
+    at.now.ms += 19 * MINUTE;
+    expect(await row(at)).toMatchObject({ disconnections: [{ from: new Date(T0 + 1.5 * MINUTE).toISOString(), to: null }] });
+    await at.beat();
+    expect(await at.asks()).toHaveLength(1);
+    expect(await row(at)).toMatchObject({ escalated: [] });
+    at.now.ms = T0 + 61.5 * MINUTE;
+    await at.beat();
+    expect(await at.asks()).toHaveLength(1);
+    const escalated = (await row(at))["escalated"];
+    expect(escalated).toEqual([expect.objectContaining({ name: "patch", why: "衝突した", kind: "disconnected", asks: [{ at: new Date(T0).toISOString(), by: "butler" }] })]);
   });
 
   it("バトラーへ頼んだ失敗は、頼み直し・オーガナイザーへ上げる（バトラーへ手を止める知らせ）の後、それでも捌かれなければ、捌けなかった印と経過を添えて人に出す（#1656）", async () => {

@@ -29,29 +29,56 @@ describe("オーガナイザーが答えてよいか", () => {
 });
 
 describe("オーガナイザー待ちと期限", () => {
+  const MINUTE = 60_000;
+  const at = (minutes: number): string => new Date(T0 + minutes * MINUTE).toISOString();
+
+  it("PC の接続が切れていた間は期限を進めず、つながった後に残りの時間から数える（#3606）", () => {
+    const row = { triage: "butler" as const, triage_until: at(10) };
+    // 4 分たってから 19 分切れた。残りは 6 分
+    const lost = [{ from: at(4), to: at(23) }];
+    expect(isHeld(row, T0 + 15 * MINUTE, [{ from: at(4), to: null }])).toBe(true);
+    expect(triageReasonOf(row, T0 + 15 * MINUTE, [{ from: at(4), to: null }])).toBeNull();
+    expect(isHeld(row, T0 + 29 * MINUTE - 1, lost)).toBe(true);
+    expect(isHeld(row, T0 + 29 * MINUTE, lost)).toBe(false);
+    expect(triageReasonOf(row, T0 + 29 * MINUTE, lost)).toBe("timed_out");
+  });
+
+  it("切れていた時間の合計が 1 時間に達したら disconnected で人へ出し、つながっても捌く者へ戻さない（#3606）", () => {
+    const row = { triage: "organizer" as const, triage_until: at(20) };
+    const lost = [{ from: at(1), to: at(31) }, { from: at(35), to: null }];
+    expect(isHeld(row, T0 + 65 * MINUTE - 1, lost)).toBe(true);
+    expect(triageReasonOf(row, T0 + 65 * MINUTE, lost)).toBe("disconnected");
+    expect(triageReasonOf(row, T0 + 66 * MINUTE, [lost[0]!, { from: at(35), to: at(65) }])).toBe("disconnected");
+  });
+
+  it("期限を過ぎて人へ出したものは、その後に接続が切れても捌く者へ戻さず、理由も変えない（#3606）", () => {
+    const row = { triage: "butler" as const, triage_until: at(10) };
+    expect(triageReasonOf(row, T0 + 200 * MINUTE, [{ from: at(11), to: null }])).toBe("timed_out");
+  });
+
   it("期限の前だけオーガナイザー待ちで、過ぎたら timed_out として人へ出る", () => {
     const row = { triage: "organizer" as const, triage_until: until };
-    expect(isHeld(row, T0)).toBe(true);
-    expect(triageReasonOf(row, T0)).toBeNull();
-    expect(isHeld(row, T0 + WINDOW)).toBe(false);
-    expect(triageReasonOf(row, T0 + WINDOW)).toBe("timed_out");
+    expect(isHeld(row, T0, [])).toBe(true);
+    expect(triageReasonOf(row, T0, [])).toBeNull();
+    expect(isHeld(row, T0 + WINDOW, [])).toBe(false);
+    expect(triageReasonOf(row, T0 + WINDOW, [])).toBe("timed_out");
   });
 
   it("バトラー待ちの期限は 10 分、オーガナイザー待ちは 20 分で、バトラー待ちも期限の前だけ人に出ない", () => {
     expect(TRIAGE_WINDOW_MS).toEqual({ butler: 10 * 60_000, organizer: 20 * 60_000 });
     const row = { triage: "butler" as const, triage_until: new Date(T0 + TRIAGE_WINDOW_MS.butler).toISOString() };
-    expect(isHeld(row, T0 + TRIAGE_WINDOW_MS.butler - 1)).toBe(true);
-    expect(triageReasonOf(row, T0)).toBeNull();
-    expect(isHeld(row, T0 + TRIAGE_WINDOW_MS.butler)).toBe(false);
-    expect(triageReasonOf(row, T0 + TRIAGE_WINDOW_MS.butler)).toBe("timed_out");
+    expect(isHeld(row, T0 + TRIAGE_WINDOW_MS.butler - 1, [])).toBe(true);
+    expect(triageReasonOf(row, T0, [])).toBeNull();
+    expect(isHeld(row, T0 + TRIAGE_WINDOW_MS.butler, [])).toBe(false);
+    expect(triageReasonOf(row, T0 + TRIAGE_WINDOW_MS.butler, [])).toBe("timed_out");
   });
 
   it("人へ出した行と、欄の無い前の行は待たない", () => {
     const escalated = { triage: "human", triage_reason: "escalated" } as const;
-    expect(isHeld(escalated, T0)).toBe(false);
-    expect(triageReasonOf(escalated, T0)).toBe("escalated");
-    expect(isHeld({}, T0)).toBe(false);
-    expect(triageReasonOf({}, T0)).toBeNull();
+    expect(isHeld(escalated, T0, [])).toBe(false);
+    expect(triageReasonOf(escalated, T0, [])).toBe("escalated");
+    expect(isHeld({}, T0, [])).toBe(false);
+    expect(triageReasonOf({}, T0, [])).toBeNull();
   });
 });
 
