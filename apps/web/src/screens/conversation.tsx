@@ -127,9 +127,11 @@ function useFollowTail(
   items: ConversationFlowProps["items"],
   run: RunFrames,
   hold: Hold,
-): { atEnd: boolean; atEndRef: RefObject<boolean>; unseen: number; jumpToEnd(): void } {
+  atEndRef: RefObject<boolean>,
+): { atEnd: boolean; unseen: number; jumpToEnd(): void } {
   const [atEnd, setAtEnd] = useState(true);
-  const atEndRef = useRef(true);
+  // 渡された ref は、前に描いた流れの値を持っていることがある
+  useEffect(() => void (atEndRef.current = true), [atEndRef]);
   const seen = useRef<Seen | null>(null);
   // 下に固定した領域の、送り直しを済ませた高さ。ResizeObserver が無ければ null のまま
   const dockHeight = useRef<number | null>(null);
@@ -159,7 +161,7 @@ function useFollowTail(
       element.removeEventListener("scroll", update);
       window.removeEventListener("scroll", update, { capture: true });
     };
-  }, [flow, dock]);
+  }, [flow, dock, atEndRef]);
 
   // 末尾へ一度に送る
   const toEnd = useCallback(
@@ -169,7 +171,7 @@ function useFollowTail(
       atEndRef.current = true;
       setAtEnd(true);
     },
-    [],
+    [atEndRef],
   );
 
   const jumpToEnd = useCallback(() => {
@@ -211,7 +213,7 @@ function useFollowTail(
     if (followKey === null) return;
     if (atEndRef.current) (opened.current ? glideToEnd : jumpToEnd)();
     opened.current = true;
-  }, [followKey, jumpToEnd, glideToEnd]);
+  }, [followKey, jumpToEnd, glideToEnd, atEndRef]);
 
   // 入力欄が伸びると流れの末尾が隠れるので、付いていれば送り直す
   useEffect(() => {
@@ -224,22 +226,22 @@ function useFollowTail(
     });
     observer.observe(element, { box: "border-box" });
     return () => observer.disconnect();
-  }, [dock, jumpToEnd]);
+  }, [dock, jumpToEnd, atEndRef]);
 
   useEffect(() => {
     if (atEnd) seen.current = { keys: new Set(items.map((item) => item.key)), last: items.findLast((item) => item.uncounted !== true)?.key ?? null };
   }, [atEnd, items]);
 
   const unseen = atEnd ? 0 : unseenCount(items, seen.current);
-  return { atEnd, atEndRef, unseen, jumpToEnd };
+  return { atEnd, unseen, jumpToEnd };
 }
 
 export type ConversationFlowProps = {
   label: string;
   // mark は、読み直しても変わらない中身の指紋。uncounted は、届いた発言でない行（送った文の行など）で、「新しい発言」に数えない
   items: readonly { key: string; node: ReactNode; mark?: () => string; uncounted?: boolean }[];
-  // 古い分を前に足す。無ければ「古い分を読む」を出さない
-  onLoadOlder: (() => void) | null;
+  // 古い分を前に足す。無ければ「古い分を読む」を出さない。ahead は、押したのでなく、上端に近づいたための読み足しか
+  onLoadOlder: ((ahead?: boolean) => void) | null;
   followKey: string | null;
   olderLabel?: string;
   dataState?: string | undefined;
@@ -247,6 +249,10 @@ export type ConversationFlowProps = {
   unseenLabel?: (count: number) => string;
   // 末尾へ戻るボタンの読み上げの名前
   toEndLabel: string;
+  // 末尾に付いているか。流れの外の読み出しが見るときに渡す
+  atEndRef?: RefObject<boolean>;
+  // 流れの末尾より新しい分を読んでいない間に、流れの下端に出すボタン。押すと末尾へ送り、onLatest を呼ぶ
+  behind?: { label: string; onLatest: () => void } | null;
   // 変わると流れの幅が変わる値（会話から開くパネルの開閉）。変わっても、読んでいた位置を保つ
   layoutKey?: string | null;
   // 流れのすぐ下に出すもの
@@ -383,24 +389,26 @@ function useKeptPlace(flow: RefObject<HTMLElement | null>, atEndRef: RefObject<b
 }
 
 /** 会話の流れの入れ物。末尾に付いているかを見て送り、「新しい発言 N 件」と「古い分を読む」を出し、前に足したとき位置を保つ */
-export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLabel, dataState, unseenLabel, toEndLabel, layoutKey = null, children, dock }: ConversationFlowProps) {
+export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLabel, dataState, unseenLabel, toEndLabel, atEndRef: sharedAtEnd, behind = null, layoutKey = null, children, dock }: ConversationFlowProps) {
   const flowRef = useRef<HTMLOListElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   useEffect(() => (dockRef.current === null ? undefined : keepClearOfToasts(dockRef.current)), []);
   const run = useFrames();
   const hold = useMemo(() => holdWith(run), [run]);
   const keys = useMemo(() => items.map((item) => item.key), [items]);
-  const { atEnd, atEndRef, unseen, jumpToEnd } = useFollowTail(flowRef, dockRef, followKey, items, run, hold);
+  const ownAtEnd = useRef(true);
+  const atEndRef = sharedAtEnd ?? ownAtEnd;
+  const { atEnd, unseen, jumpToEnd } = useFollowTail(flowRef, dockRef, followKey, items, run, hold, atEndRef);
   const firstKey = keys[0] ?? null;
   // 古い分を前に足すと決めたか。足した分を描き直す直前に、見えていた最初の単位（末尾から数えた位置）と、その単位の画面の上端からの距離を測り、
   // 描き直した直後に、その単位が同じ距離に戻るようにスクロールを直す（overflow-anchor と、画面の外の単位の高さの見積もりに頼らない）。
   // 頼んだときでなく描き直す直前に測るのは、上へ送って読み足す間も、利用者が送り続けるため
   const olderAsked = useRef(false);
-  const loadOlder = () => {
+  const loadOlder = (ahead: boolean) => {
     olderAsked.current = true;
-    onLoadOlder?.();
+    onLoadOlder?.(ahead);
   };
-  useLoadAhead(flowRef, firstKey, keys.length, onLoadOlder === null ? null : loadOlder);
+  useLoadAhead(flowRef, firstKey, keys.length, onLoadOlder === null ? null : () => loadOlder(true));
 
   // 足した後に、覚えた単位を同じ距離に保つ
   const settle = useCallback((saved: Anchor) => {
@@ -439,6 +447,10 @@ export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLa
     const offset = part.getBoundingClientRect().top - scrollerOf(flowRef.current!).edge();
     return () => settle({ find: () => part, offset });
   };
+  const toLatest = () => {
+    jumpToEnd();
+    behind?.onLatest();
+  };
 
   return (
     <>
@@ -446,7 +458,7 @@ export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLa
       <KeepPlace watch={firstKey} take={takeOlder} />
       {onLoadOlder === null ? null : (
         <p className="nd-chat-older">
-          <Button onClick={loadOlder}>{olderLabel ?? label}</Button>
+          <Button onClick={() => loadOlder(false)}>{olderLabel ?? label}</Button>
         </p>
       )}
       {/* 自分でスクロールする幅では、押せる項目が無くてもキーボードで送れるようにする */}
@@ -458,8 +470,10 @@ export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLa
       {children}
       <div ref={dockRef} className="nd-chat-dock">
         <div className="nd-chat-jump">
-          <div role="status">{unseen > 0 && unseenLabel !== undefined ? <Button onClick={jumpToEnd}>{unseenLabel(unseen)}</Button> : null}</div>
-          {atEnd || unseen > 0 ? null : (
+          <div role="status">
+            {behind !== null ? <Button onClick={toLatest}>{behind.label}</Button> : unseen > 0 && unseenLabel !== undefined ? <Button onClick={jumpToEnd}>{unseenLabel(unseen)}</Button> : null}
+          </div>
+          {atEnd || unseen > 0 || behind !== null ? null : (
             <Button aria-label={toEndLabel} onClick={jumpToEnd}>
               ↓
             </Button>

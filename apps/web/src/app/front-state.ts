@@ -1,6 +1,6 @@
 import { matchPath } from "react-router";
 import type { Translator } from "../i18n/translate.ts";
-import { frontFailures, type ShownError } from "../offline/front-failures.ts";
+import { type ApiFailure, frontFailures, type ShownError } from "../offline/front-failures.ts";
 import { ROUTES } from "../routes/route-table.ts";
 import type { SystemMessage } from "../ui/system-messages.ts";
 import { serviceVersion } from "./service-version.ts";
@@ -21,7 +21,7 @@ export type FrontState = {
   at: string;
   page: { route: string; name: string } | null;
   errors: readonly { code: string; text?: string }[];
-  api_failures: readonly { operation: string; status: number; reason: string; count: number; first: string; last: string }[];
+  api_failures: readonly { operation: string; status: number; reason: string; count: number; first: string; last: string; body?: ApiFailure["body"] }[];
   versions: { web: string | null; runtime: string | null };
 };
 

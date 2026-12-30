@@ -185,6 +185,13 @@ describe("覚えないもの", () => {
     expect(JSON.stringify(state)).not.toContain("MARK");
   });
 
+  it("本文が増えない記録の値は、決めた 2 つだけを渡し、決めた形でなければ持たない", () => {
+    apiFailureRecorder("local_messages.body")({ status: 0, reason: "not_growing", body: { newer_trimmed: true, read: 3, text: MARK } as never });
+    expect(stateOf().api_failures[0]?.body).toEqual({ newer_trimmed: true, read: 3 });
+    apiFailureRecorder("local_messages.body")({ status: 0, reason: "not_growing", body: MARK as never });
+    expect(stateOf().api_failures[0]?.body).toBeUndefined();
+  });
+
   it("操作の表の名前は、どれもそのまま覚える", () => {
     for (const { name } of OPERATIONS) {
       forgetFrontFailures();
