@@ -59,7 +59,8 @@ const noticeOf = (input: LocalInput): SecretsNotice | null => {
  * 送った文を、会話に載った発言と、会話に載っていない行（tail）に分ける。tail は、終わっていない文・渡せなかった文と、最後に送った文で読んだが会話にまだ見えないもの。
  * 渡せなかった文は送った時刻の位置に並べるので、読み込んだ会話より前に送ったものは、その前の会話を読み込むまで入れない（#3592）。
  * Claude がいつ読むかの注記は、最後の行に 1 回だけ添える。シークレットを渡した知らせの行には添えず、渡し直しただけの知らせは並べない。
- * AI に渡せなかった知らせは、人にできることが無いので、入れられなかった CLI があるときだけ並べる（#2043）
+ * AI に渡せなかった知らせは、人にできることが無いので、入れられなかった CLI があるときだけ並べる（#2043）。
+ * 返事の要らない知らせも人にできることが無いので、渡るまで並べない。待っている間も、渡せなかったときも出さない（#3601）
  */
 export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalInput[], hasOlder: boolean, sending: Sending | null, context: SentContext): SentPlacement {
   const { byUnit, landed } = matchDelivered(units, inputs, hasOlder);
@@ -74,6 +75,7 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
   const rows = listed.flatMap((input) => {
     const notice = noticeOf(input);
     if (isUndeliveredNotice(input) && notice === null) return [];
+    if (input.state !== "delivered" && isNoReplyNotice(input)) return [];
     if (notice !== null && !hasNews(notice)) return [];
     return [{ key: keyOf(input.input_id), text: input.answers.join("\n"), images: input.images?.length ?? 0, at: input.created_at, input, notice }];
   });
@@ -113,25 +115,10 @@ export function placeSent(units: readonly DisplayUnit[], inputs: readonly LocalI
 
 const atOf = (unit: DisplayUnit): number | null => ("at" in unit && unit.at !== null ? Date.parse(unit.at) : null);
 
-/** 会話の流れの 1 項目。会話の単位か、送った文の行か、1 行にまとめた、渡せなかった知らせ（送った順に 1 つ以上） */
-export type FlowItem = { unit: DisplayUnit } | { row: SentRow } | { notices: readonly [SentRow, ...SentRow[]] };
+/** 会話の流れの 1 項目。会話の単位か、送った文の行 */
+export type FlowItem = { unit: DisplayUnit } | { row: SentRow };
 
 const isFailed = (row: SentRow): boolean => row.mark.badge.tone === "failed";
-
-// 仕組みが組んだ、返事の要らない知らせが渡せなかった行。人の文と、別のセッションから届いた文は、同じ語があっても当てない
-const isFailedNotice = (row: SentRow): boolean => isFailed(row) && row.origin !== undefined && row.origin !== "session_message" && isNoReplyNotice(row.text);
-
-/** 続けて並んだ、渡せなかった知らせを 1 項目にまとめる */
-function foldNotices(items: readonly FlowItem[]): FlowItem[] {
-  const folded: FlowItem[] = [];
-  for (const item of items) {
-    const last = folded.at(-1);
-    if (!("row" in item) || !isFailedNotice(item.row)) folded.push(item);
-    else if (last !== undefined && "notices" in last) folded[folded.length - 1] = { notices: [...last.notices, item.row] };
-    else folded.push({ notices: [item.row] });
-  }
-  return folded;
-}
 
 /**
  * 会話の単位と送った文の行を、会話の流れの順に並べる。送った文の行は末尾に並べる。
@@ -149,5 +136,5 @@ export function arrangeFlow(units: readonly DisplayUnit[], rows: readonly SentRo
     else before.set(at, [...(before.get(at) ?? []), row]);
   }
   const items = units.flatMap((unit, i): FlowItem[] => [...(before.get(i) ?? []).map((row) => ({ row })), { unit }]);
-  return { items: foldNotices([...items, ...tail.map((row) => ({ row }))]), misplaced: [...before.values()].flat().filter((row) => row.read) };
+  return { items: [...items, ...tail.map((row) => ({ row }))], misplaced: [...before.values()].flat().filter((row) => row.read) };
 }

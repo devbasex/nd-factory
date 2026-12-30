@@ -1,5 +1,5 @@
 import type { ApprovalGate, ApprovalIssuer } from "./rows/decisions.ts";
-import { INPUT_ANSWER_MAX } from "./rows/local.ts";
+import { INPUT_ANSWER_MAX, type InputOrigin } from "./rows/local.ts";
 import { RELAY_WRITING_RULES } from "./relay-rules.ts";
 
 // オーガナイザーが先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」、#1385・#1445）。
@@ -79,11 +79,12 @@ const OUTCOME_NAMES: Readonly<Record<TriageOutcome, string>> = { answered: "自�
 // 1 行に書く題と理由の長さの上限（字）。返し 10 件の行が会話への文 1 つ（INPUT_ANSWER_MAX）に収まる長さにする
 export const TRIAGE_REPORT_PART_MAX = 150;
 
-// 仕組みが組んだ、返事の要らない知らせの 1 行目に書く語。フロントは、この語で知らせを見分ける
+// 仕組みが組んだ、返事の要らない知らせの 1 行目に書く語。API・nd ランタイム・フロントは、この語で知らせを見分ける
 const NO_REPLY = "知らせだけで、返事は要りません";
 
-/** 返事の要らない知らせの文か。1 行目だけを見る。仕組みが組んだ文かは、呼ぶ側が出所で確かめる */
-export const isNoReplyNotice = (text: string): boolean => text.split("\n", 1)[0]!.includes(NO_REPLY);
+/** 仕組みが組んだ、返事の要らない知らせか。文は 1 行目だけを見る。人の文と、別のセッションから届いた文は、同じ語があっても当てない */
+export const isNoReplyNotice = ({ origin, answers }: { readonly origin?: InputOrigin | undefined; readonly answers: readonly string[] }): boolean =>
+  origin !== undefined && origin !== "session_message" && (answers[0] ?? "").split("\n", 1)[0]!.includes(NO_REPLY);
 
 const shortened = (text: string): string => {
   const line = text.replace(/\s+/g, " ").trim();
@@ -91,28 +92,36 @@ const shortened = (text: string): string => {
   return chars.length <= TRIAGE_REPORT_PART_MAX ? line : `${chars.slice(0, TRIAGE_REPORT_PART_MAX - 1).join("")}…`;
 };
 
+// 収まらない行の代わりに書く件数の行
+const restLine = (n: number): string => `- ほか ${String(n)} 件`;
+const REST_LINE = /^- ほか (\d+) 件$/;
+
 /**
  * バトラーが捌いた結果を、オーガナイザーの会話へ知らせる 1 つの文。依頼 1 件に 1 行を書く。知らせるものが無ければ null。
+ * waiting は、まだ渡っていない前の知らせの文（古い順）で、その行を先に並べて 1 つにまとめる。
  * 会話への文 1 つの長さ（INPUT_ANSWER_MAX）に収まらない行は、件数だけを書く
  */
-export function triageReportText(reports: readonly TriageReport[]): string | null {
+export function triageReportText(reports: readonly TriageReport[], waiting: readonly string[] = []): string | null {
   if (reports.length === 0) return null;
   const head = `バトラーが、人への問いを次のとおり捌きました（${NO_REPLY}）。`;
-  const lines = reports.map((r) => {
+  const waitingLines = waiting.flatMap((text) => text.split("\n").slice(1));
+  // 前の知らせで件数だけになった分
+  const omitted = waitingLines.reduce((sum, line) => sum + Number(REST_LINE.exec(line)?.[1] ?? 0), 0);
+  const reportLines = reports.map((r) => {
     const reason = r.reason === null || r.reason.trim() === "" ? "" : `・${shortened(r.reason)}`;
     return `- ${r.issue ?? r.repository}・${OUTCOME_NAMES[r.outcome]}・${shortened(r.title)}${reason}`;
   });
-  const rest = (n: number): string => `- ほか ${String(n)} 件`;
+  const lines = [...waitingLines.filter((line) => !REST_LINE.test(line)), ...reportLines];
   const kept: string[] = [];
   let length = [...head].length;
   for (const [i, line] of lines.entries()) {
-    const left = lines.length - i - 1;
-    const tail = left === 0 ? 0 : [...rest(left)].length + 1;
-    if (length + 1 + [...line].length + tail > INPUT_ANSWER_MAX) return [head, ...kept, rest(lines.length - i)].join("\n");
+    const left = lines.length - i - 1 + omitted;
+    const tail = left === 0 ? 0 : [...restLine(left)].length + 1;
+    if (length + 1 + [...line].length + tail > INPUT_ANSWER_MAX) return [head, ...kept, restLine(left + 1)].join("\n");
     kept.push(line);
     length += 1 + [...line].length;
   }
-  return [head, ...kept].join("\n");
+  return [head, ...kept, ...(omitted === 0 ? [] : [restLine(omitted)])].join("\n");
 }
 
 /** 頼む文（triageAskText）から、依頼の digest を取る。頼む文でなければ null。どの頼む文も、人へ出すコマンドの行を持つ */

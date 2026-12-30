@@ -9,7 +9,7 @@ import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { redact } from "@nd-factory/core/redact";
-import { readInputs } from "../local/inputs.ts";
+import { isWaitingNotice, moveTo, readInputs } from "../local/inputs.ts";
 import { escalateFailure } from "../local/containers.ts";
 import { type AskAudit, askConversationWrites, conversationOf, isAskFor, triagerOf } from "../local/queue-asks.ts";
 import { type ListedSessionRow, readSessions } from "../local/rows.ts";
@@ -47,11 +47,31 @@ export type TriageAsk = { readonly clock: Clock; readonly audit: AskAudit };
 const containerOf = async (db: Db, machineId: Id<"mch">, containerId: string) =>
   (await load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: containerId }), "local"))?.row ?? null;
 
-/** オーガナイザーの会話へ、バトラーが捌いた結果を 1 つの文で知らせる書き込み。オーガナイザーがいないか、知らせるものが無ければ空 */
-function reportWrites(machineId: Id<"mch">, container: SessionContainerRow | null, sessions: readonly ListedSessionRow[], reports: readonly TriageReport[], ask: TriageAsk): TransactItem[] {
-  const text = triageReportText(reports);
-  const organizer = container === null ? null : conversationOf(container, sessions, ask.clock.epochMs());
-  return text === null || organizer === null ? [] : askConversationWrites({ machineId, conversation: organizer, text, clock: ask.clock, audit: ask.audit });
+/**
+ * オーガナイザーの会話へ、バトラーが捌いた結果を 1 つの文で知らせる書き込み。オーガナイザーがいないか、知らせるものが無ければ空。
+ * 同じコンテナに、まだ渡っていない前の知らせがあれば、取り下げて新しい文にまとめる（#3601）。その間に前の知らせを渡し始めていたら、書かずに失敗する
+ */
+async function reportWrites(db: Db, machineId: Id<"mch">, container: SessionContainerRow | null, sessions: readonly ListedSessionRow[], reports: readonly TriageReport[], ask: TriageAsk): Promise<TransactItem[]> {
+  const nowMs = ask.clock.epochMs();
+  const organizer = container === null ? null : conversationOf(container, sessions, nowMs);
+  if (organizer === null) return [];
+  const waiting = (await readInputs(db, machineId, nowMs)).filter((row) => row.container_id === organizer.container_id && isWaitingNotice(row));
+  const text = triageReportText(reports, waiting.map((row) => row.answers[0] ?? ""));
+  if (text === null) return [];
+  return [...waiting.map((row) => moveTo(row, { state: "withdrawn", failure: undefined }, "rebuild")), ...askConversationWrites({ machineId, conversation: organizer, text, clock: ask.clock, audit: ask.audit })];
+}
+
+/** 知らせを書く回数の上限。前の知らせを渡し始めるのと重なったら、読み直して書く */
+const REPORT_ATTEMPTS = 3;
+
+/** 捌いた結果の知らせを書く。書けたか、知らせる相手がいなければ true */
+async function writeReport(db: Db, machineId: Id<"mch">, containerId: string, sessions: readonly ListedSessionRow[], reports: readonly TriageReport[], ask: TriageAsk, log: Logger): Promise<boolean> {
+  const container = await containerOf(db, machineId, containerId);
+  for (let attempt = 0; attempt < REPORT_ATTEMPTS; attempt += 1) {
+    const writes = await reportWrites(db, machineId, container, sessions, reports, ask);
+    if (writes.length === 0 || (await writeAtomically(db, writes, log)).ok) return true;
+  }
+  return false;
 }
 
 /**
@@ -112,7 +132,7 @@ export async function reportTimedOut(db: Db, machineId: Id<"mch">, approvals: re
       reports.push({ outcome: "timed_out", title: row.title, repository: row.origin?.repository ?? "", issue: row.issue ?? null, reason: null });
     }
     if (writes.length === 0) continue;
-    const written = await writeAtomically(db, [...writes, ...reportWrites(machineId, await containerOf(db, machineId, containerId), sessions, reports, ask)], log);
+    const written = await writeAtomically(db, [...writes, ...(await reportWrites(db, machineId, await containerOf(db, machineId, containerId), sessions, reports, ask))], log);
     if (!written.ok) log.warn("期限を過ぎたバトラー待ちの依頼を人へ出せない", { machine_id: machineId, count: writes.length });
   }
 }
@@ -278,8 +298,7 @@ export async function applyTriages(db: Db, machine: Pick<MachineRow, "machine_id
     const sessions = await readSessions(db, machineId);
     for (const containerId of new Set(reported.map((r) => r.containerId))) {
       const reports = reported.filter((r) => r.containerId === containerId).map((r) => r.report);
-      const writes = reportWrites(machineId, await containerOf(db, machineId, containerId), sessions, reports, context.ask);
-      if (writes.length > 0 && !(await writeAtomically(db, writes, context.log)).ok) context.log.warn("バトラーが捌いた結果をオーガナイザーへ知らせられない", { machine_id: machineId, count: reports.length });
+      if (!(await writeReport(db, machineId, containerId, sessions, reports, context.ask, context.log))) context.log.warn("バトラーが捌いた結果をオーガナイザーへ知らせられない", { machine_id: machineId, count: reports.length });
     }
   }
   return applied.map((a) => a.result);

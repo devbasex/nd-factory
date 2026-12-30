@@ -22,7 +22,6 @@
       "unconfirmed": "Claude に届いたか確認できないので、会話に出ていなければもう一度送ってください",
       "failedShort": "送れませんでした",
       "unconfirmedShort": "届いたか不明です",
-      "noReplyNotices": "返事が不要な知らせ {{count}} 件",
       "resend": "もう一度送る",
       "remove": "消す",
       "returned": "メッセージを入力欄へ戻しました。確認してから送ってください",

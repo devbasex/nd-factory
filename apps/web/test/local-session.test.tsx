@@ -1898,16 +1898,16 @@ describe("会話の文", () => {
       expect(buttonNamed(host, "新しい発言 2 件")).toBeDefined();
     });
 
-    it("返事の要らない知らせは 1 行にまとめ、開くと 1 つずつの文と状態を出す", async () => {
+    it("返事の要らない知らせは、待っていても渡せなくても、会話の中と入力欄の上に出ない。人の文は出る（#3601）", async () => {
       const notice = (n: number, over: Row = {}) => failedAt(n, n, { origin: "ask_conversation", answers: [`見本の知らせ ${n}（知らせだけで、返事は要りません）。`], ...over });
-      const world = worldOf({ main: chunks([human(1), answerLine(2, 30)], 1), inputs: [notice(1), notice(2, { failure: "unconfirmed" }), notice(3)] });
+      const world = worldOf({ main: chunks([human(1), answerLine(2, 30)], 1), inputs: [notice(1), notice(2, { failure: "unconfirmed" }), notice(3, { state: "pending" }), notice(4, { state: "pending" })] });
       const { host } = await openWith(world);
-      const lines = [...host.querySelectorAll<HTMLElement>('[data-part="failed-notices"]')];
-      expect(lines.map((line) => line.textContent)).toEqual([expect.stringMatching(/返事が不要な知らせ 3 件.*届いたか不明です/)]);
-      expect(lines[0]!.textContent).not.toContain("見本の知らせ");
-      click(lines[0]!.querySelector("button")!);
-      expect([...lines[0]!.querySelectorAll('[data-part="sent-state"]')].map((state) => state.textContent?.slice(1))).toEqual(["送れませんでした", "届いたか不明です", "送れませんでした"]);
-      expect(lines[0]!.textContent).toContain("見本の知らせ 3");
+      expect(host.textContent).not.toContain("見本の知らせ");
+      expect(buttonNamed(host, "もう一度送る")).toBeUndefined();
+      expect(buttonNamed(host, "送信を取り消す")).toBeUndefined();
+      world.inputs = [...world.inputs, failedAt(5, 5)];
+      await advance(2000);
+      expect(shown(host)).toEqual([["文 5", "failed"]]);
     });
   });
 
