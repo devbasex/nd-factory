@@ -1,8 +1,8 @@
 import type { SessionMessageRefusal, SessionMessageRequest, SessionMessageResponse, SessionMessageStatus, SessionMessageStatusRequest } from "@nd-factory/contracts/machine-endpoint";
-import { localInputCodec, type LocalInputRow, type MachineRow, type SessionContainerRow, shortSessionId } from "@nd-factory/contracts/rows/local";
+import { isPausedContainer, localInputCodec, type LocalInputRow, type MachineRow, type SessionContainerRow, shortSessionId } from "@nd-factory/contracts/rows/local";
 import { isSelf } from "@nd-factory/core/auth";
 import type { Clock } from "@nd-factory/core/clock";
-import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
@@ -10,9 +10,9 @@ import { readOwnerMachines } from "../machines/rows.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { readContainers } from "./consultations.ts";
 import { isMissionRow, readContainer } from "./containers.ts";
-import { heldOf, INPUT_TTL_SECONDS } from "./held-inputs.ts";
-import { ownerMachine, patchInput, readInputs } from "./inputs.ts";
-import { type AskAudit, askConversationWrites, conversationOf, talkOf } from "./queue-asks.ts";
+import { expiryOf, heldOf, INPUT_TTL_SECONDS, PAUSED_INPUT_TTL_SECONDS } from "./held-inputs.ts";
+import { moveTo, ownerMachine, patchInput, readExpiredSessionMessages, readInputs } from "./inputs.ts";
+import { type AskAudit, askConversationWrites, talkOf } from "./queue-asks.ts";
 import { isMovedAway, readInput, readSessions } from "./rows.ts";
 import { EMPTY_LIST } from "./visibility.ts";
 
@@ -37,7 +37,10 @@ async function targetOf(db: Db, userId: Id<"usr">, shortId: number): Promise<Ses
   return target === null || (await seatOf(db, target.team_id as Id<"team">, userId)) === null ? null : target;
 }
 
-/** 照らしてから、手元の入力の行として残す書き込みを返す。命令の印も問いの ID も付けない */
+/**
+ * 照らしてから、手元の入力の行として残す書き込みを返す。命令の印も問いの ID も付けない。
+ * 送り先が止まっていても断らず、始めもしない。文は渡す前のまま待ち、再開した会話へ渡る（machine-messages.md の「切り替えと停止の間の文」）
+ */
 export async function sessionMessageCreate(db: Db, machine: MachineRow, request: SessionMessageRequest, clock: Clock): Promise<SessionMessageOutcome> {
   const userId = machine.user_id as Id<"usr">;
   const nowMs = clock.epochMs();
@@ -52,10 +55,12 @@ export async function sessionMessageCreate(db: Db, machine: MachineRow, request:
   if (container.session_id === source.session_id) return refused("same_session");
   if (!isMissionRow(source) && !isMissionRow(container)) return refused("not_mission");
   if ((container.name ?? null) !== request.to_name) return refused("name_mismatch");
-  if (container.state !== "running") return refused("not_running");
-  const conversation = conversationOf(container, await readSessions(db, container.machine_id as Id<"mch">), nowMs);
+  // 削除の途中のセッションは、もう戻らない
+  if (container.state === "deleting") return refused("not_running");
+  const conversation = talkOf(container, await readSessions(db, container.machine_id as Id<"mch">), nowMs);
   if (conversation === null) return refused("no_organizer");
   const input_id = newId("inp", clock);
+  const from_session = { session_id: source.session_id, short_id: source.short_id, request_id: request.request_id };
   const row = rowToCreate(localInputCodec, {
     version: 1,
     machine_id: container.machine_id,
@@ -65,10 +70,10 @@ export async function sessionMessageCreate(db: Db, machine: MachineRow, request:
     question_id: null,
     answers: [request.text],
     origin: "session_message",
-    from_session: { session_id: source.session_id, short_id: source.short_id, request_id: request.request_id },
+    from_session,
     state: "pending",
     created_at: clock.iso(),
-    expire_at: Math.floor(nowMs / 1000) + INPUT_TTL_SECONDS,
+    ...expiryOf({ question_id: null, from_session }, nowMs, isPausedContainer(container) ? PAUSED_INPUT_TTL_SECONDS : INPUT_TTL_SECONDS),
   });
   return { result: { result: "accepted", input_id }, to, writes: [putIfAbsent({ table: "local", item: row, onConflict: "fail" })] };
 }
@@ -83,10 +88,10 @@ async function shownTarget(db: Db, userId: Id<"usr">, container: SessionContaine
 const SETTLED_STATES: ReadonlySet<LocalInputRow["state"]> = new Set(["delivered", "withdrawn"]);
 
 /** 知らせの文。送り直してよいかは、届いていないと確かかで分ける。理由の無い結果（前の版の nd ランタイム）は、確かめられないとみなす */
-const failureText = ({ failure, from_session, created_at }: LocalInputRow, to: number | null): string => {
+const failureText = ({ failure, cause, from_session, created_at }: LocalInputRow, to: number | null): string => {
   const sent = `${to === null ? "見られなくなったセッション" : shortSessionId(to)} へ送った指示（ID: ${from_session?.request_id}、${created_at} に送信）`;
   return failure === "not_delivered"
-    ? `${sent}は渡せませんでした。送り先に届いていないので、送り直してよいです。`
+    ? `${sent}は${cause === "wait_expired" ? "、渡す期限を過ぎても" : ""}渡せませんでした。送り先に届いていないので、送り直してよいです。`
     : `${sent}が渡ったか分かりません。送り直すと二度渡るおそれがあるので、送り先に届いていないと確かめてから送り直してください。`;
 };
 
@@ -107,6 +112,26 @@ export async function sessionMessageFailedWrites(db: Db, userId: Id<"usr">, fail
     }),
   );
   return { writes: notices.flat().flatMap(({ writes }) => writes), machineIds: [...new Set(notices.flat().map(({ machineId }) => machineId))] };
+}
+
+// 渡す期限を過ぎた文を探す間隔。持ち主のすべてのマシンの入力を読むので、ハートビートのたびには探さない
+const EXPIRY_CHECK_MS = 10 * 60_000;
+
+/**
+ * 渡す期限を過ぎた文を「渡せなかった」に移し、送り元の会話へ知らせて、そのマシンを起こす。
+ * 送り先の PC がつながっていなくても届くよう、持ち主のどのマシンのハートビートでも、持ち主のすべてのマシンの文を見る。
+ * 前のハートビートから間隔の区切りをまたいだときだけ探す。行の版を条件に 1 文ずつ書くので、並んでも知らせは 1 回になる。外れた文は、次の区切りで見直す
+ */
+export async function expireSessionMessages(db: Db, userId: Id<"usr">, previousBeatAt: string | null | undefined, clock: Clock, audit: AskAudit, wake: (machineId: string) => Promise<unknown>): Promise<void> {
+  const nowMs = clock.epochMs();
+  const slotOf = (ms: number): number => Math.floor(ms / EXPIRY_CHECK_MS);
+  if (previousBeatAt != null && slotOf(Date.parse(previousBeatAt)) === slotOf(nowMs)) return;
+  const machines = await readOwnerMachines(db, userId, false);
+  const expired = (await Promise.all(machines.map(({ machine_id }) => readExpiredSessionMessages(db, machine_id, nowMs)))).flat();
+  for (const row of expired) {
+    const { writes, machineIds } = await sessionMessageFailedWrites(db, userId, [row], clock, audit);
+    if ((await writeAtomically(db, [moveTo(row, row, "fail"), ...writes])).ok) await Promise.all(machineIds.map(wake));
+  }
 }
 
 /** 渡せなかった文は、送り先で消すと取り下げた状態に移るが、理由は残る。渡ったかもしれない文を取り下げたと返さないよう、理由を先に見る */
