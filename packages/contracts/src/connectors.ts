@@ -1,7 +1,7 @@
 import { z } from "zod";
 import data from "../data/connectors.json" with { type: "json" };
 import { FEATURE_FLAG_NAMES } from "./feature-flags.ts";
-import { connectorAccess, connectorId } from "./rows/connectors.ts";
+import { connectorAccess, type ConnectorConnectionRow, connectorId } from "./rows/connectors.ts";
 
 // コネクタの種類の宣言（docs/nd-factory/connectors.md の「種類の宣言」）。正本は data/connectors.json で、読み込むときに形を照合する。
 // フロント・API・コネクタの中継が同じ宣言を読む。出す道具と送る先は、ここにあるものだけである
@@ -58,6 +58,28 @@ export const CONNECTORS: readonly Connector[] = connectors.parse(data);
 
 /** 使える種類。flags は本人に効く値で、全体のトグルか種類のトグルが On と分からなければ出さない */
 export const connectorsOn = (flags: ReadonlyMap<string, boolean>): readonly Connector[] => (flags.get("connectors") === true ? CONNECTORS.filter(({ flag }) => flags.get(flag) === true) : []);
+
+const CUSTOM_FLAG = "connectors.custom";
+/** 自分で足したコネクタを使えるか。用意した種類と同じく、全体のトグルとの両方が On のとき */
+export const customConnectorsOn = (flags: ReadonlyMap<string, boolean>): boolean => flags.get("connectors") === true && flags.get(CUSTOM_FLAG) === true;
+export const isCustomConnector = ({ flag }: Pick<Connector, "flag">): boolean => flag === CUSTOM_FLAG;
+
+/** 自分で足したコネクタの接続を、用意した種類と同じ宣言の形にする。用意した種類の接続なら null。送る先は本人が入れた URL だけで、名前には、そのホストを出す */
+export function customConnectorOf({ connector: id, custom }: Pick<ConnectorConnectionRow, "connector" | "custom">): Connector | null {
+  if (custom === undefined) return null;
+  const same = (value: string) => ({ ja: value, en: value });
+  return {
+    id,
+    name: same(new URL(custom.url).hostname),
+    use: { ja: "自分で追加・未審査", en: "Added by the user, not reviewed by nd-factory" },
+    type: "oauth",
+    app: "auto",
+    endpoints: [{ use: "mcp", url: custom.url }],
+    scopes: { read: [], write: [] },
+    tools: custom.tools.map(({ name, access }) => ({ name, access, label: same(name) })),
+    flag: CUSTOM_FLAG,
+  };
+}
 
 /** 宣言にある道具。無ければ null で、中継は一覧に出さず、送りもしない */
 export const connectorToolOf = ({ tools }: Pick<Connector, "tools">, name: string): ConnectorTool | null => tools.find((tool) => tool.name === name) ?? null;

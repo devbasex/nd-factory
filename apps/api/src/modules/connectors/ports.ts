@@ -62,6 +62,8 @@ export type ConnectorRelayDeps = {
   readonly log: Logger;
   // 相手への送信。既定は横断の部品の fetchStream
   readonly fetch?: (url: string | URL, init?: RequestInit) => Promise<Response>;
+  // 自分で足したコネクタの相手への送信。既定は、内側のネットワークへ送らない守りつきの fetch（横断の部品の public-fetch）
+  readonly customFetch?: (url: string | URL, init?: RequestInit) => Promise<Response>;
   // ほかの呼び出しの更新を待つ間。既定は setTimeout
   readonly wait?: (ms: number) => Promise<unknown>;
 };

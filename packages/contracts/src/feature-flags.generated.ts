@@ -29,4 +29,5 @@ export const FLAG_DEFINITIONS = {
   "mfa": { descriptionKey: "feature_flag.mfa", defaultValue: false, kind: "release", removeBy: "2027-03-30", issue: "#3499" },
   "change_marks": { descriptionKey: "feature_flag.change_marks", defaultValue: false, kind: "release", removeBy: "2027-03-30", issue: "#3521" },
   "connectors.figma": { descriptionKey: "feature_flag.connectors_figma", defaultValue: true, kind: "ops", removeBy: null, issue: "#2430" },
+  "connectors.custom": { descriptionKey: "feature_flag.connectors_custom", defaultValue: false, kind: "ops", removeBy: null, issue: "#2965" },
 } as const;

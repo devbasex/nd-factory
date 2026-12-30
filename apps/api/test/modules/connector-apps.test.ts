@@ -53,7 +53,7 @@ function setup({ on = ["connectors", "connectors.notion"] }: { on?: readonly str
   const usable = () =>
     Promise.all(
       [TEAM, OTHER_TEAM].map(async (teamId) => {
-        const caller: ConnectorCaller = { userId: OWNER, sessionId: SES, teamId, projectId: PRJ, accountGroup: undefined };
+        const caller: ConnectorCaller = { userId: OWNER, sessionId: SES, teamId, projectId: PRJ, accountGroup: undefined, isMission: false };
         const found = await readUsableConnector(w.db, flags, caller, "notion", async () => false);
         return found.ok ? "ok" : found.refusal;
       }),
