@@ -20,7 +20,7 @@ export const localInputState = z.enum(["pending", "claimed", "delivered", "faile
 export const inputFailure = z.enum(["not_delivered", "unconfirmed"]);
 // 渡せなかった理由（failure）が not_delivered のとき、何で止まったか（#3599）。wake_no_response は起こしても会話が動き出さない、terminal_unreadable は端末の入力欄を見分けられない、
 // no_terminal は起こす端末が無い、conversation_replaced は別の会話に替わって渡す先が無い、wait_expired は待たせたまま渡す期限が来た。
-// wait_expired は API が読むときに決め、行には書かない。nd ランタイムが知らせるのは、残りの 4 つ（reportedInputCause）
+// wait_expired は API が読むときに決める。行に書くのは、送り元へ知らせた別のセッションの文だけである。nd ランタイムが知らせるのは、残りの 4 つ（reportedInputCause）
 export const inputCause = z.enum(["wake_no_response", "terminal_unreadable", "no_terminal", "conversation_replaced", "wait_expired"]);
 export const reportedInputCause = inputCause.exclude(["wait_expired"]);
 
@@ -108,7 +108,7 @@ const localInputColumns = {
   // 渡せなかった別のセッションへの文を、本人が「閉じる」で送り元の会話の末尾から外した（#2721）。送り先の会話の表示には使わない
   dismissed: z.literal(true).optional(),
   created_at: utcDateTime,
-  // 人が送った会話の文にだけ付く、渡す期限（#3599）。過ぎた文は、行が消える（expire_at）まで「渡せなかった」として返す。この欄より前に作った行と、ほかの入力には無く、expire_at が渡す期限を兼ねる
+  // 人が送った会話の文と、別のセッションから届いた文にだけ付く、渡す期限（#3599・#3563）。過ぎた文は、行が消える（expire_at）まで「渡せなかった」として返す。この欄より前に作った行と、ほかの入力には無く、expire_at が渡す期限を兼ねる
   deliver_by: expireAt.optional(),
   expire_at: expireAt,
 };

@@ -17,7 +17,7 @@ import { ownerNameColumn, readMachine } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import type { Conversation } from "./conversation-form.ts";
-import { expiryOf, heldOf, INPUT_TTL_SECONDS, isHumanMessage, isMessage, settledInput } from "./held-inputs.ts";
+import { expiryOf, heldOf, INPUT_TTL_SECONDS, isHumanMessage, isMessage, PAUSED_INPUT_TTL_SECONDS, settledInput } from "./held-inputs.ts";
 import { holdImages, type ImageStore, imagesForInput, imagesForMachine, removeImages } from "./input-images.ts";
 import { missionSender } from "./missions.ts";
 import { activeAge, pausedSessions } from "./session-pauses.ts";
@@ -28,9 +28,6 @@ import { wakeMachines } from "./wake.ts";
 
 // 手元の入力（フロントからの、問いへの答え #400・会話の文 #401・応答の停止 #765）。持ち主の 4 つの操作と、エンドポイント machine の 2 つの経路の部品。
 // 作る・取り下げるのはマシンの持ち主本人のログインと、そのミッションの証明だけ（I31。委任は操作の印 human_only で認可が断つ）。ミッションの証明の文には、送り元のセッションの印を必ず付ける。答えと文はログに出さない
-
-// 一時停止中のセッションへの入力を渡す期限（秒）。長く一時停止しても、再開したときに渡せるようにする（docs/nd-factory/session-pause.md の「文と答え」）
-const PAUSED_INPUT_TTL_SECONDS = 30 * 86_400;
 
 // 入力・指示を残してからこの間だけ、フロントが読むたびにマシンを起こす（ミリ秒）。後はハートビートの応答が知らせる。
 // 会話の文は長く待つことがあり、起こし続けると会話ログの送信が後回しになる。コンテナ・開発コンテナ・NDF の認証の指示も同じ長さを使う
@@ -89,20 +86,30 @@ export async function ownSession(ctx: HandlerContext, item: { readonly machine_i
   return { machine, sessionId };
 }
 
-// マシンの入力を、作った順（入力の ID の順）に読む。TTL を過ぎてまだ消えていない行は除き、渡す期限を過ぎた人の文は「渡せなかった」に替える。強整合で読み、consistent を偽にするのは、短い間隔で読み直す表示だけ
-export async function readInputs(db: Db, machineId: string, nowMs: number, consistent = true): Promise<LocalInputRow[]> {
+// マシンの入力を、残したままの形で、作った順（入力の ID の順）に読む。TTL を過ぎてまだ消えていない行は除く
+async function readStoredInputs(db: Db, machineId: string, nowMs: number, consistent: boolean): Promise<LocalInputRow[]> {
   const rows: LocalInputRow[] = [];
   let startKey: StoredRow | null = null;
   do {
     const page: { items: StoredRow[]; lastKey: StoredRow | null } = await db.query("local", { partition: { column: "pk", value: `MACHINE#${machineId}` }, sort: { column: "sk", op: "begins_with", value: "INPUT#" } }, { consistent, startKey });
     for (const raw of page.items) {
       const read = readRow(localInputCodec, raw);
-      if (read.ok && !isExpired(read.row.expire_at, nowMs) && !isPcConversation(read.row)) rows.push(settledInput(read.row, nowMs));
+      if (read.ok && !isExpired(read.row.expire_at, nowMs) && !isPcConversation(read.row)) rows.push(read.row);
     }
     startKey = page.lastKey;
   } while (startKey !== null);
   return rows;
 }
+
+// マシンの入力を読み、渡す期限を過ぎた会話の文を「渡せなかった」に替える。強整合で読み、consistent を偽にするのは、短い間隔で読み直す表示だけ
+export const readInputs = async (db: Db, machineId: string, nowMs: number, consistent = true): Promise<LocalInputRow[]> => (await readStoredInputs(db, machineId, nowMs, consistent)).map((row) => settledInput(row, nowMs));
+
+/** 別のセッションから届いた文のうち、渡す期限を過ぎ、その結果をまだ行に書いていないもの。結果に替えて返す */
+export const readExpiredSessionMessages = async (db: Db, machineId: string, nowMs: number): Promise<LocalInputRow[]> =>
+  (await readStoredInputs(db, machineId, nowMs, false)).flatMap((row) => {
+    const settled = settledInput(row, nowMs);
+    return row.from_session === undefined || settled === row ? [] : [settled];
+  });
 
 // 渡す長さを過ぎた、渡していない応答の停止か。一時停止の間は応答も進まないので、数えない
 const isMissedInterrupt = (row: LocalInputRow, session: SessionContainerRow | undefined, nowMs: number): boolean => row.interrupt === true && row.state === "pending" && !(session !== undefined && isPausedContainer(session)) && activeAge(row, session, nowMs) > INTERRUPT_WINDOW_MS;
