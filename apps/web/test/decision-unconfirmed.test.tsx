@@ -23,6 +23,7 @@ function Probe() {
     projectId: "p-1",
     returnTo: "/",
     reload,
+    onConfirmed: () => {},
   });
   return (
     <>

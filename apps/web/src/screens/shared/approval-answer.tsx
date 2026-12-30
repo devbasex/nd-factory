@@ -14,18 +14,20 @@ import { Loading } from "../../ui/loading.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
-import { keptDrafts } from "../local/kept-draft.ts";
-import { SessionFeedContext, useIsHeld } from "../local/session-feed.ts";
+import { approvalKey, twinsOf } from "../frame/bell-items.ts";
 import { sameApprovalKey } from "../frame/same-approval.ts";
-import { twinsOf } from "../frame/bell-items.ts";
+import { type KeptDrafts, keptDrafts } from "../local/kept-draft.ts";
+import { SessionFeedContext, useIsHeld } from "../local/session-feed.ts";
 import { UnconfirmedReasons } from "./approval-unconfirmed.tsx";
 import { questionIdOf } from "./approval-ask.tsx";
 import { HoldBadge, HoldNext, holdReasonKey } from "./approval-hold.tsx";
 import { type Approval, CATEGORY_KEYS, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
 import { type Decision, DecisionStatus, forgetAnswerDraft, KeptAnswerContext, projectNameOf, ReasonField, useAnswerDraft, useDecision, Waiting } from "./decision.tsx";
 import { DesignImageContext, type DesignImageLoader, designImageLoader } from "./design-material.tsx";
+import { DetailMarksContext } from "./detail-marks.ts";
 import { DeveloperMark } from "./developer-mark.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
+import { KeptText } from "./kept-text.tsx";
 import { type ScreenReadView, useScreenRead } from "./read.ts";
 import { ReloadFailedNotice } from "./reload-failed.tsx";
 import { RelayAnswers, RelayMaterial } from "./relay-material.tsx";
@@ -121,11 +123,13 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
   const known = useRef(projectId ?? "");
   if (projectId === undefined && approval !== null) known.current = approval.project_id;
   const ids = useMemo(() => ({ approval_id: approvalId }), [approvalId]);
+  const marks = useContext(DetailMarksContext);
+  const onConfirmed = () => marks.answered(approvalKey(approvalId), approvalId);
   // 開いている間に待ちが解けたら、一覧・入口の件数・会話からも消えるように、枠の一覧を読み直す
   const { reload: reloadFeed, bell } = useContext(SessionFeedContext);
   // 鍵は、今見せている資料の要約値を含む。資料の違う依頼へは届かない
   const twins = twinsOf(bell, approval === null ? null : sameApprovalKey(approval), approvalId).map((twin) => ({ ids: { approval_id: twin.approvalId }, targetId: twin.approvalId, version: twin.version }));
-  const decision = useDecision({ client, io, op: ANSWER, ids, targetId: approvalId, projectId: known.current, returnTo, reload: read.reload, twins });
+  const decision = useDecision({ client, io, op: ANSWER, ids, targetId: approvalId, projectId: known.current, returnTo, reload: read.reload, twins, onConfirmed });
   const settled = useRef({ waited: false, run: () => {} });
   settled.current.run = () => {
     reloadFeed();
@@ -354,6 +358,8 @@ const CANNOT_ANSWER_KEYS = {
   not_owner: "screens.approvalDetail.items.ownerOnly",
 } as const satisfies Record<NonNullable<Approval["cannot_answer_reason"]>, MessageKey>;
 
+const reasonTexts = (reason: unknown): readonly string[] => (typeof reason === "string" ? [reason] : []);
+
 /** 答えの欄と、答えた後の答え・答えた人・時刻・渡した結果。acceptance は、受け入れテストの詳細で答えるときだけ渡す */
 export function AnswerPart({ open, io, extra, restart, acceptance }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode; restart?: RestartAsk | undefined; acceptance?: AcceptanceAsk }) {
   const { t } = useI18n();
@@ -364,15 +370,33 @@ export function AnswerPart({ open, io, extra, restart, acceptance }: { open: Ope
   const place = approval === null ? null : `${approval.approval_id}/${approval.material_digest}`;
   const kept = useMemo(() => keptDrafts(window.sessionStorage, place === null ? null : owner, place ?? ""), [owner, place]);
   const settled = approval !== null && approval.state !== "waiting";
+  const approvalId = approval?.approval_id ?? null;
+  const marks = useContext(DetailMarksContext);
+  // 理由の文を、欄が外れた後も読めるように印にも書く
+  const marked = useMemo(
+    (): KeptDrafts => ({
+      read: kept.read,
+      write(name, value) {
+        kept.write(name, value);
+        if (name === "reason" && approvalId !== null) marks.wrote(approvalKey(approvalId), approvalId, reasonTexts(value));
+      },
+    }),
+    [kept, marks, approvalId],
+  );
   useEffect(() => {
+    if (approvalId === null) return;
+    const key = approvalKey(approvalId);
+    // 済んだ後は、開いている間に書いた印を残す。印が無ければ（ページの読み直しなど）、消す前の置き場から写す
+    if (!settled || !marks.of(key).answers.has(approvalId)) marks.wrote(key, approvalId, reasonTexts(kept.read("reason")));
     if (settled) forgetAnswerDraft(kept);
-  }, [settled, kept]);
+  }, [settled, kept, marks, approvalId]);
   if (approval === null) return null;
   return (
-    <KeptAnswerContext value={kept}>
+    <KeptAnswerContext value={marked}>
       <Answered approval={approval} acceptance={acceptance} />
       <DeliveryFailed approval={approval} />
       <DecisionStatus decision={decision} state={approval.state} delivery={approval.delivery} held={held} online={io.online()} />
+      {settled ? <KeptText detailKey={approvalKey(approval.approval_id)} hides={(_id, text) => text.trim() === approval.answer?.reason?.trim()} /> : null}
       {/* 資料が変わったら、開いていた理由の欄を持ち越さない */}
       {approval.state !== "waiting" || decision.pending !== null ? null : approval.hold != null ? (
         <div role="status" data-hold={approval.hold.reason}>

@@ -5,7 +5,7 @@ import { ANSWER, answeringWorld, CONTAINER, DETAILS, FIRST, IDS, type Id, MERGE,
 import { all, button, field, link, named, on, one, textOf } from "./support/app-dom.ts";
 import { at, back, choose, closeTab, doublePress, homes, homeText, icon, isActive, KEPT, keys, kindTab, openSettings, panes, panesAre, press, talks, url, widen } from "./support/panels-dom.ts";
 import { until } from "./support/render.tsx";
-import { closeApp, isKept, openApp, openWorld, settle } from "./support/whole-app.tsx";
+import { closeApp, isKept, openApp, openWorld, received, settle } from "./support/whole-app.tsx";
 
 // 承認待ちの詳細・進捗・実行の詳細のタブが、会話・URL・覚えた配置とどうつながるか（docs/nd-factory/panel-layout-waiting.md）を、フロントの全体を描いて確かめる。
 // はみ出しと重なりは e2e/dock-panels.spec.ts、開く場所の決まりは dock-places.test.ts が見る
@@ -48,6 +48,13 @@ async function openList(world: LocalWorld = twoSessions()): Promise<LocalWorld> 
   await press(bell, ["click"]);
   await rowsAre(OPEN.length);
   return world;
+}
+
+/** ほかの端末が承認の依頼に答え、一覧からも消えた世界に替える */
+function answeredElsewhere(world: LocalWorld): void {
+  const answered = answeringWorld();
+  answered.calls.push({ name: "approvals.answer", item: {} });
+  for (const name of ["approvals.list", "approvals.get"] as const) world.replies[name] = answered.replies[name]!;
 }
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -304,6 +311,54 @@ describe("会話の資料の URL", () => {
       await settle(() => expect(reason().value).toBe("書きかけの理由"));
     }
     expect(world.calls.some((c) => c.name === "local_inputs.create")).toBe(false);
+  });
+
+  it("承認の理由を書きかけたまま、ほかの端末で回答が済んでも閉じず、答えと、書きかけの文の全文を写せる形で出す（#3564）", async () => {
+    const world = await openList();
+    await press(row("approval"));
+    await reads("approval");
+    await on(() => button("却下", detail())).click();
+    const text = `書きかけの理由\n${"長い説明".repeat(100)}`;
+    await on(reason).fill(text);
+    answeredElsewhere(world);
+    await received(() => expect(textOf(one("[data-answered]", detail()))).toContain("acme"));
+    expect(all("textarea", detail())).toEqual([]);
+    const kept = one('[data-part="kept-text"]', detail());
+    expect(one(".nd-plain", kept).textContent).toBe(text);
+    expect(named("button", "書きかけの文をコピー", kept)).toBeTruthy();
+    // 一覧からも消え、依頼を読み直した後も残る
+    await received(() => expect(rows()).toHaveLength(OPEN.length - 1));
+    expect(one('[data-part="kept-text"] .nd-plain', detail()).textContent).toBe(text);
+  });
+
+  it("書きかけの理由を残したままページを読み直し、その間にほかの端末で回答が済んでいても、書きかけの文を出す（#3564）", async () => {
+    const world = twoSessions();
+    await openWorld(itemUrl("approval"), world);
+    await reads("approval");
+    await on(() => button("却下", detail())).click();
+    await on(reason).fill("書きかけの理由");
+    answeredElsewhere(world);
+    await openWorld(itemUrl("approval"), world);
+    await settle(() => expect(textOf(one('[data-part="kept-text"] .nd-plain', detail()))).toBe("書きかけの理由"));
+  });
+
+  it("書きかけの理由が無い承認は、ほかの端末で回答が済んでも閉じず、答えだけを出す（#3564）", async () => {
+    const world = twoSessions();
+    await openWorld(itemUrl("approval"), world);
+    await reads("approval");
+    answeredElsewhere(world);
+    await received(() => expect(textOf(one("[data-answered]", detail()))).toContain("acme"));
+    expect(all('[data-part="kept-text"]', detail())).toEqual([]);
+  });
+
+  it("この端末から送った承認の理由は、書きかけとして出さない（#3564）", async () => {
+    await openWorld(itemUrl("approval"), answeringWorld());
+    await reads("approval");
+    await on(() => button("却下", detail())).click();
+    await on(reason).fill("送った理由");
+    await on(() => button("却下を確定する", detail())).click();
+    await settle(() => expect(textOf(one("[data-answered]", detail()))).toContain("acme"));
+    expect(all('[data-part="kept-text"]', detail())).toEqual([]);
   });
 
   it("質問の「質問する」は、ID・区分・対象の入った問い合わせの文を会話の入力欄に入れる（#3489）", async () => {

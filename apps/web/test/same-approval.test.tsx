@@ -4,12 +4,13 @@ import approvalsListDoc from "@nd-factory/contracts/generated/dummy/approvals.li
 import { act, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
-import { type BellItem, bellItems, countedItems } from "../src/screens/frame/bell-items.ts";
+import { approvalKey, type BellItem, bellItems, countedItems } from "../src/screens/frame/bell-items.ts";
 import { WaitingLink } from "../src/screens/frame/waiting-link.tsx";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import type { Approval } from "../src/screens/shared/approval-material.tsx";
 import { useDecision } from "../src/screens/shared/decision.tsx";
 import { ApprovalWaiting } from "../src/screens/waiting-detail.tsx";
+import { createDetailMarks, DetailMarksContext } from "../src/screens/shared/detail-marks.ts";
 import { type ProjectsSource, WaitingSide } from "../src/screens/waiting-list.tsx";
 import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
@@ -30,7 +31,11 @@ const FIRST: ApprovalRow = { ...LISTED, approval_id: "apr_01935b4e-7c2a-7d10-8f3
 const SECOND: ApprovalRow = { ...FIRST, approval_id: "apr_01935b4e-7c2a-7d10-8f3e-00000000f002" as never, version: 5, waiting_since: "2026-01-02T02:00:00.000Z", place: { ...PLACE, container_id: "dev-9-b1c2d3" } };
 const UNCONFIRMED: ApprovalRow = { ...FIRST, answerable: false, unconfirmed: [{ reason: "origin_unreadable", count: 2 }] };
 
+// 書きかけの文の印。枠の代わりに持つ
+let marks = createDetailMarks();
+
 beforeEach(() => {
+  marks = createDetailMarks();
   // jsdom には無いロック。いつも取れるものにする
   const locks = { request: (_name: string, ...rest: unknown[]) => (rest.at(-1) as (lock: object) => Promise<unknown>)({}), query: async () => ({ held: [] }) };
   Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
@@ -44,7 +49,7 @@ const bellOf = (rows: readonly ApprovalRow[]): readonly BellItem[] =>
   })!;
 
 const draw = (node: ReactNode, rows: readonly ApprovalRow[], path?: string) =>
-  render(<SessionFeedContext value={{ ...NO_FEED, kind: "ready", bell: bellOf(rows) }}>{node}</SessionFeedContext>, undefined, path).host;
+  render(<SessionFeedContext value={{ ...NO_FEED, kind: "ready", bell: bellOf(rows) }}><DetailMarksContext value={marks}>{node}</DetailMarksContext></SessionFeedContext>, undefined, path).host;
 
 async function drawList(rows: readonly ApprovalRow[], path?: string) {
   const { client } = clientOf({ "approvals.list": () => ({ ok: true, items: rows, next_cursor: null }), "notices.list": () => ({ ok: true, items: [], next_cursor: null }) });
@@ -134,6 +139,13 @@ describe("同じ承認を待つ依頼", () => {
     expect(host.textContent).toContain("一覧に残っていたら、開いてもう一度回答してください");
   });
 
+  it("もう一方の返事を待つ間も、開いた依頼はこの端末から答えたと覚える", async () => {
+    const { host, sent } = await drawDetail(FIRST, [FIRST, SECOND], {}, (item) => (item["approval_id"] === FIRST.approval_id ? { ok: true, item: { approval_id: FIRST.approval_id, state: "answered", version: 4 } } : new Promise(() => {})));
+    await approve(host);
+    expect(sent()).toHaveLength(2);
+    expect(marks.of(approvalKey(FIRST.approval_id)).answers.get(FIRST.approval_id)?.answeredHere).toBe(true);
+  });
+
   it("開いた依頼が回答を受けなければ、もう一方へも届けない", async () => {
     const { host, sent } = await drawDetail(FIRST, [FIRST, SECOND], {}, () => ({ ok: false, status: 409, reason: "version_mismatch" }));
     await approve(host);
@@ -191,7 +203,7 @@ it("つながらない間の回答は両方を確定待ちに置き、取り下�
   const twins = [{ ids: { approval_id: SECOND.approval_id }, targetId: SECOND.approval_id, version: 5 }];
   const reload = () => {};
   function Probe() {
-    const decision = useDecision({ client: client as unknown as RouteClient<"R6">, io: offline, op: "approvals.answer", ids: { approval_id: FIRST.approval_id }, targetId: FIRST.approval_id, projectId: FIRST.project_id, returnTo: "/", reload, twins });
+    const decision = useDecision({ client: client as unknown as RouteClient<"R6">, io: offline, op: "approvals.answer", ids: { approval_id: FIRST.approval_id }, targetId: FIRST.approval_id, projectId: FIRST.project_id, returnTo: "/", reload, twins, onConfirmed: () => {} });
     return (
       <>
         <button type="button" onClick={() => decision.submit({ answer: "approved" }, { version: 3, material_digest: DIGEST }, [])}>答える</button>

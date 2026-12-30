@@ -1,11 +1,13 @@
 import { lazy, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
 import { ContextExtensionMessages } from "../screens/local/context-extension.tsx";
 import { type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
+import { useTerminalKeeper } from "../screens/local/terminal-keeper.ts";
 import { SessionCleanupContext, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
 import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
 import { routeClientOf } from "./operations.ts";
 import type { AppDeps, ReadyState } from "./app-deps.ts";
 import type { FrameSource } from "./frame-data.ts";
+import { selfIdOf } from "./route-screen.tsx";
 import { useScreenIo } from "./screen-io.ts";
 
 // ログインの間に 1 つだけ置き、ページを移っても続く部品
@@ -19,6 +21,13 @@ export function SessionFeedReader({ deps, state, source, online, followsMoves, h
   const io = useScreenIo(deps, state);
   const feed = useSessionFeed({ client, io, online, teams: source.teams, projects: source.projects, failed: source.failed === true, followsMoves, hasConnectors });
   useEffect(() => onFeed(feed), [feed, onFeed]);
+  return null;
+}
+
+// 開いているターミナル。見えていないタブも、読み込み直した後に続きから使えるようにつないでおく。会話のルート（R17）の操作で開く
+export function TerminalKeeper({ deps, state, online }: { deps: AppDeps; state: ReadyState; online: boolean }) {
+  const [client] = useState(() => routeClientOf("R17", deps.sender(state.api)));
+  useTerminalKeeper({ client, owner: selfIdOf(state), online });
   return null;
 }
 

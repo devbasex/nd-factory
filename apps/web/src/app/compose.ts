@@ -33,6 +33,7 @@ import { forgetKeptDrafts } from "../screens/local/kept-draft.ts";
 import { forgetLayout } from "../screens/frame/kept-layout.ts";
 import { forgetToldSession } from "../screens/report/told-session.ts";
 import { forgetSessionFiles } from "../screens/local/editor-connection.ts";
+import { forgetTerminals } from "../screens/local/terminal-panels.ts";
 import { forgetConnectorFlow } from "./connector-flow.ts";
 import { forgetGithubFlow } from "./github-flow.ts";
 import { createLinkLogin, forgetLinkCache } from "./link-flow.ts";
@@ -228,7 +229,7 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       await subscription?.unsubscribe();
     },
     broadcast: () => d.channel?.postMessage(SIGNOUT_MESSAGE),
-    // このタブのログインをつなぐ流れと GitHub App を結ぶ流れとコネクタをつなぐ流れのキャッシュと、書きかけの文と、開いているファイルと、覚えた失敗と、問題を前に伝えた先も消す
+    // このタブのログインをつなぐ流れと GitHub App を結ぶ流れとコネクタをつなぐ流れのキャッシュと、書きかけの文と、開いているファイルとターミナルと、覚えた失敗と、問題を前に伝えた先も消す
     forgetMemory() {
       DEVICE_PARTS.forgetDeviceMemory();
       forgetLinkCache(win.sessionStorage);
@@ -239,6 +240,7 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       forgetLayout(win.localStorage);
       forgetToldSession(win.localStorage);
       forgetSessionFiles();
+      forgetTerminals();
       forgetFrontFailures();
     },
     connectivity: d.connectivity,
@@ -448,6 +450,7 @@ function realDeps(win: BrowserEnv["window"]): RealDeps {
       watch: (onSignedOut) =>
         watchSignedOut(win, channel, () => {
           forgetSessionFiles();
+          forgetTerminals();
           onSignedOut();
         }),
     },

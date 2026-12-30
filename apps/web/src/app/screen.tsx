@@ -3,6 +3,7 @@ import { type Location, Navigate, useLocation, useParams } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { attentionOf, type HeaderTeam, SettingsPlaceContext } from "../screens/settings/attention.ts";
 import { movedProjectsPath, type RouteDef, type RouteId } from "../routes/route-table.ts";
+import { createDetailMarks, DetailMarksContext } from "../screens/shared/detail-marks.ts";
 import { AnsweredContext } from "../screens/waiting-list.tsx";
 import { NewSessionWriterContext } from "../screens/local/new-session-dialog.tsx";
 import { BandNewSession } from "../screens/frame/band-new-session.tsx";
@@ -141,10 +142,11 @@ function useFrameClients({ deps, state, io }: Pick<PageProps, "deps" | "state" |
 // 枠を描かない URL を通っても失わない、枠の選び
 function useFrameMemory() {
   const answered = useState<ReadonlyMap<string, string>>(new Map());
+  const [detailMarks] = useState(createDetailMarks);
   const talkRequest = useState<TalkRequest | null>(null);
   const picked = useState<HeaderTeam["picked"]>(null);
   const documentChoice = useDocumentChoice();
-  return { answered, talkRequest, picked, documentChoice };
+  return { answered, detailMarks, talkRequest, picked, documentChoice };
 }
 
 export function Screen({ route, deps, state }: { route: RouteDef; deps: AppDeps; state: ReadyState }) {
@@ -283,7 +285,7 @@ type FramedProps = {
 function FramedScreen({ page, shown, clients, memory, paneled, panels }: FramedProps) {
   const { deps, state, online, io } = page;
   const { route, params, location: here } = shown;
-  const { answered, talkRequest, documentChoice } = memory;
+  const { answered, detailMarks, talkRequest, documentChoice } = memory;
   const source = useContext(FrameSourceContext);
   const feed = useContext(SessionFeedContext);
   const choice = useContext(FrameChoiceContext);
@@ -305,6 +307,7 @@ function FramedScreen({ page, shown, clients, memory, paneled, panels }: FramedP
     <SettingsPlaceContext value={place}>
     <NewSessionWriterContext value={clients.writer}>
     <AnsweredContext value={answered}>
+    <DetailMarksContext value={detailMarks}>
     <TalkRequestContext value={paneled ? talkRequest : null}>
     <AppFrame
       view={route.id === "R2" && phonePage === null ? "list" : "main"}
@@ -344,6 +347,7 @@ function FramedScreen({ page, shown, clients, memory, paneled, panels }: FramedP
     <MachineMessages machines={feed.machines} current={feed.facts !== null} watched={watched} client={clients.storage} io={io} reload={feed.reload} />
     <MovedTalk route={route.id} params={params} here={here} />
     </TalkRequestContext>
+    </DetailMarksContext>
     </AnsweredContext>
     </NewSessionWriterContext>
     </SettingsPlaceContext>

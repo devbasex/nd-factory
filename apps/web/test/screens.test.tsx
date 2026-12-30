@@ -13,6 +13,7 @@ import { frameClientOf, type RouteClient, type RouteParams, type ScreenIo } from
 import type { ScreenDevice } from "../src/app/device-view.ts";
 import { RELOAD_INTERVAL_MS } from "../src/offline/sync.ts";
 import { ApprovalsScreen } from "../src/screens/approvals.tsx";
+import { createDetailMarks, DetailMarksContext } from "../src/screens/shared/detail-marks.ts";
 import { AnsweredContext, WaitingSide } from "../src/screens/waiting-list.tsx";
 import type { BellItem } from "../src/screens/frame/bell-items.ts";
 import { BY_FOCUS } from "../src/screens/frame/dock-places.ts";
@@ -574,8 +575,11 @@ function approvalsScreen(options: R16Options = {}) {
     },
   } as unknown as RouteClient<"R16">;
   const feed = { ...NO_FEED, kind: "ready" as const, bell: options.bell ?? [], machines: (options.machines ?? []) as typeof NO_FEED.machines, containers: (options.containers ?? []) as typeof NO_FEED.containers, projects: (options.projects ?? []) as typeof NO_FEED.projects, reload: vi.fn(), ...options.feed };
+  // 枠が 1 つ持つ印の置き場
+  const marks = createDetailMarks();
   const tree = (over: Partial<typeof NO_FEED>) => (
     <SessionFeedContext value={{ ...feed, ...over }}>
+      <DetailMarksContext value={marks}>
       <DetailTabContext value={options.tab ?? null}>
         <ApprovalsScreen
           client={client}
@@ -587,6 +591,7 @@ function approvalsScreen(options: R16Options = {}) {
           projects={async () => ({ kind: "ok", items: PROJECT_ROWS, date: null })}
         />
       </DetailTabContext>
+      </DetailMarksContext>
       {options.extra}
     </SessionFeedContext>
   );
@@ -905,7 +910,7 @@ describe("承認待ちの一覧（R16）", () => {
   });
 
   /** 標準の質問の行を開いたフロントと、案を選んで送る操作 */
-  const questionScreen = (options: R16Options = {}) => {
+  const questionScreen = (options: R16Options = {}, replies: NonNullable<R16Options["answers"]> = {}) => {
     const input = { questions: [{ question: "どちらにしますか", header: "案", multiSelect: false, options: [{ label: "案 A" }, { label: "案 B" }] }] };
     const openId = `${localQuestionDigest(localQuestionsOf(input))}-1767000000000`;
     const line = Buffer.from(`${JSON.stringify({ type: "assistant", uuid: "a-1", timestamp: "2026-01-02T00:00:00.000Z", message: { id: "msg-1", role: "assistant", content: [{ type: "tool_use", id: "toolu_q", name: "AskUserQuestion", input }] } })}\n`);
@@ -919,20 +924,80 @@ describe("承認待ちの一覧（R16）", () => {
         "local_messages.list": () => ({ ok: true, items: [chunk], next_cursor: null }),
         "local_inputs.list": () => ({ ok: true, items: [], next_cursor: null }),
         "local_inputs.create": () => ({ ok: true, item: {} }),
+        ...replies,
       },
       ...options,
     });
     const { host } = screen;
-    const answer = async () => {
-      click(host.querySelector(".nd-question-card input"));
+    const opened = () => until(() => expect(host.querySelector(".nd-question-card input")).not.toBeNull());
+    const write = (text: string) =>
+      act(() => {
+        const input = host.querySelector<HTMLInputElement>('.nd-question-card input:not([type="radio"])')!;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    const pick = () => click(host.querySelector(".nd-question-card input"));
+    const answer = async (fill = pick) => {
+      fill();
       click(buttonNamed(host, "回答を送信"));
       // 端末のデータを使えない作り物なので、送るかを聞く
       await until(() => expect(host.querySelector("dialog")).not.toBeNull());
       click(buttonNamed(host.querySelector("dialog")!, "送る"));
       await until(() => expect(host.querySelector('[data-part="answered-notice"]')?.textContent ?? "").toBe("「どちらにしますか」への回答を送信しました閉じる"));
     };
-    return { ...screen, question, answer };
+    return { ...screen, question, openId, opened, write, answer };
   };
+  const keptIn = (host: HTMLElement) => [...host.querySelectorAll('[data-part="kept-text"] .nd-plain')].map((e) => e.textContent);
+
+  it("書きかけの文がある質問は、ほかの端末で回答が済んで一覧から消えても閉じず、済んだことと文の全文を写せる形で出す（#3564）", async () => {
+    const tab = { named: vi.fn(), gone: vi.fn(), close: vi.fn() };
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+    const { host, feedChanged, opened, write } = questionScreen({ tab });
+    await opened();
+    const text = `書きかけの文 ${"長い説明".repeat(100)}`;
+    write(text);
+    expect(keptIn(host)).toEqual([]);
+    feedChanged({ bell: [] });
+    expect(host.querySelector('[data-part="detail"]')?.textContent).toContain("待っていません");
+    expect(host.querySelector(".nd-question-card input")).toBeNull();
+    expect(keptIn(host)).toEqual([text]);
+    click(host.querySelector('[data-part="kept-text"] button'));
+    await until(() => expect(writeText).toHaveBeenCalledWith(text));
+    expect(tab.gone).not.toHaveBeenCalled();
+    expect(tab.close).not.toHaveBeenCalled();
+  });
+
+  it("一覧に残っている間にほかの端末の回答が届いた質問も、書きかけの文を出す（#3564）", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const inputs: Record<string, unknown>[] = [];
+    const { host, openId, opened, write } = questionScreen({}, { "local_inputs.list": () => ({ ok: true, items: [...inputs], next_cursor: null }) });
+    await opened();
+    write("書きかけの文");
+    inputs.push({ input_id: "inp_other", question_id: openId, state: "claimed", answers: ["案 B"] });
+    act(() => void vi.advanceTimersByTime(2_000));
+    await until(() => expect(keptIn(host)).toEqual(["書きかけの文"]));
+    expect(host.querySelector(".nd-question-card input")).toBeNull();
+  });
+
+  it("この端末から送った質問への文は、一覧から消えた後も書きかけとして出さない（#3564）", async () => {
+    const { host, feedChanged, opened, write, answer } = questionScreen();
+    await opened();
+    await answer(() => write("送った文"));
+    feedChanged({ bell: [] });
+    expect(host.querySelector(".nd-question-card input")).toBeNull();
+    expect(keptIn(host)).toEqual([]);
+  });
+
+  it("書きかけの文が無い質問は、ほかの端末で回答が済んでも閉じず、書きかけの表示を出さない（#3564）", async () => {
+    const tab = { named: vi.fn(), gone: vi.fn(), close: vi.fn() };
+    const { host, feedChanged, opened } = questionScreen({ tab });
+    await opened();
+    feedChanged({ bell: [] });
+    expect(host.querySelector('[data-part="detail"]')?.textContent).toContain("待っていません");
+    expect(host.querySelector('[data-part="kept-text"]')).toBeNull();
+    expect(tab.close).not.toHaveBeenCalled();
+  });
 
   it("標準の質問に答えると、行に送ったことを添えて残し、知らせを出す（現状固定。#1101）", async () => {
     const { host, question, answer } = questionScreen();

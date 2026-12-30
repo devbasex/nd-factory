@@ -70,6 +70,8 @@ type DecisionOptions = {
   reload: () => void;
   // 同じ答えを届ける、同じ承認を待つほかの依頼（same-approval.ts）
   twins?: readonly Twin[];
+  // この端末の答えが確定したときに呼ぶ
+  onConfirmed: () => void;
 };
 type Twin = { ids: Record<string, string>; targetId: string; version: number };
 
@@ -114,7 +116,7 @@ export type Decision = {
 };
 
 export function useDecision(o: DecisionOptions): Decision {
-  const { client, io, op, ids, targetId, projectId, returnTo, reload, twins = [] } = o;
+  const { client, io, op, ids, targetId, projectId, returnTo, reload, twins = [], onConfirmed } = o;
   const writer = useWriter(client, io, { returnTo, routeProjectId: projectId });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<MessageKey | null>(null);
@@ -140,6 +142,7 @@ export function useDecision(o: DecisionOptions): Decision {
       case "confirmed":
         setNote(null);
         setClosed(true);
+        onConfirmed();
         await deliverToTwins(sent);
         reload();
         return;
