@@ -25,6 +25,10 @@
       "repository": "devbasex/ai-plugins",
       "paths": [
         "docs/ndf/manual/*.md"
+      ],
+      "exclude": [
+        "docs/ndf/manual/guardian-approval.md",
+        "docs/ndf/manual/guardian-new-version.md"
       ]
     }
   ],
@@ -93,6 +97,52 @@
         "plugins/ndf/contracts/workflow/run/requirement_*",
         "plugins/ndf/src/ndf/core/requirements_*.py",
         "plugins/ndf/src/ndf/domains/run/requirement_*.py"
+      ]
+    },
+    {
+      "title": "AI との会話で質問に答える",
+      "summary": "コマンドを打たずに承認の質問に答え、答えが届いたかを確かめる",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/answer-in-chat.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/ask/cli.py",
+        "plugins/ndf/src/ndf/domains/ask/window*.py"
+      ]
+    },
+    {
+      "title": "ほかの人が書いた依頼を使ってよいかを答える",
+      "summary": "ほかの人が書いた依頼の文と、大事なファイルの変更を読み、使ってよいかを決める",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/others-request.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/ask/issue_ask.py",
+        "plugins/ndf/src/ndf/domains/run/issue_admission.py",
+        "plugins/ndf/src/ndf/domains/run/issue_approval.py",
+        "plugins/ndf/src/ndf/domains/run/issue_guard.py"
+      ]
+    },
+    {
+      "title": "ほかの人のコメントを使うかを答える",
+      "summary": "Issue にほかの人が書いたコメントを読み、AI に渡すものを選ぶ",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/comment-question.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/issue_comment_admission.py",
+        "plugins/ndf/src/ndf/domains/run/issue_comments.py"
+      ]
+    },
+    {
+      "title": "お金がかかる操作の質問・ログインの頼みに答える",
+      "summary": "お金がかかる操作や取り消せない操作をしてよいかを答え、頼まれたログインを済ませる",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/money-and-login.md",
+      "covers": [
+        "plugins/ndf/skills/decision-request/**",
+        "plugins/ndf/skills/url-login/**"
       ]
     },
     {
@@ -502,6 +552,39 @@
       ]
     },
     {
+      "title": "GitHub で承認に答える",
+      "summary": "変更の取り込みや新しいバージョンの承認に、GitHub のページで答える",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/github-approval.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/gate.py",
+        "plugins/ndf/src/ndf/core/approval_route.py"
+      ]
+    },
+    {
+      "title": "1 件だけ、取り込む前に確かめる",
+      "summary": "Issue にラベルを付け、その 1 件だけ、取り込む前に承認の質問を出してもらう",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/one-issue-check.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/approval_text.py",
+        "plugins/ndf/src/ndf/domains/run/gate.py"
+      ]
+    },
+    {
+      "title": "承認しなかった後に、やり直しを頼む",
+      "summary": "承認しなかった仕事が作り直されているか止まっているかを見分け、やり直しを頼む",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/not-approved.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/gate.py",
+        "plugins/ndf/src/ndf/domains/run/redesign.py"
+      ]
+    },
+    {
       "title": "新しいバージョンを出す・一部だけ直してから出す",
       "summary": "取り込みが済んだ変更を利用者に届けるように頼み、出す前に一部だけ直してもらう",
       "section": "開発の手順",
@@ -546,6 +629,18 @@
         "plugins/ndf/src/ndf/domains/queue/holds.py",
         "plugins/ndf/src/ndf/domains/queue/instructions.py",
         "plugins/ndf/src/ndf/domains/queue/queue_order.py"
+      ]
+    },
+    {
+      "title": "進めている仕事を、別のパソコンに渡す",
+      "summary": "選んだ Issue だけを別のパソコンに渡して続きを進め、必要なら元に戻す",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/session-transfer.md",
+      "covers": [
+        "plugins/ndf/skills/session-transfer/**",
+        "plugins/ndf/src/ndf/domains/queue/transfer_*.py",
+        "plugins/ndf/src/ndf/domains/run/transfers.py"
       ]
     },
     {
@@ -595,6 +690,20 @@
       ]
     },
     {
+      "title": "設定の値を選ぶ質問に答える",
+      "summary": "段階や承認の取り方など、大事な設定の値を自分で選んで決める",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-choice.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/ask/setting_choice.py",
+        "plugins/ndf/src/ndf/domains/ask/conversation.py",
+        "plugins/ndf/skills/approval-settings/**",
+        "plugins/ndf/skills/merge-settings/**",
+        "plugins/ndf/skills/release-settings/**"
+      ]
+    },
+    {
       "title": "サブリポジトリの自動の点検を選ぶ",
       "summary": "中心のプロジェクトを支える別のリポジトリで、自動の点検の種類と間隔を決める",
       "section": "開発の手順",
@@ -603,6 +712,26 @@
       "covers": [
         "plugins/ndf/src/ndf/domains/queue/sub_patrols.py",
         "plugins/ndf/src/ndf/domains/queue/patrol_rules.py"
+      ]
+    },
+    {
+      "title": "部品の更新をだれが受け持っているかを見る",
+      "summary": "プロジェクトが使う部品の種類ごとに受け持ちを調べ、人が確かめる必要があるものを見分ける",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/dependency-updates.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/dependency_*.py"
+      ]
+    },
+    {
+      "title": "計画を決める AI の、頼み方を比べる",
+      "summary": "次に進める仕事を決める AI への頼み方を 4 とおり試し、どれがよいかを比べる",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/judge-compare.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/judge_compare*.py"
       ]
     },
     {
@@ -676,6 +805,17 @@
         "plugins/ndf/src/ndf/domains/run/stops.py",
         "plugins/ndf/src/ndf/domains/run/stop.py",
         "plugins/ndf/src/ndf/domains/queue/pause.py"
+      ]
+    },
+    {
+      "title": "設定のコマンドで、エラーの文が出たとき",
+      "summary": "「知らないキー」か「守りのキーなので…」と出たときに、自分で直す",
+      "section": "うまくいかないとき",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-errors.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/settings/scopes.py",
+        "plugins/ndf/src/ndf/domains/settings/write.py"
       ]
     },
     {
