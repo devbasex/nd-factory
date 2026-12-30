@@ -31,7 +31,7 @@ export const machineMarkRow = overwriteRow(1, {
   last_heartbeat_at: utcDateTime.optional(),
   // 動いているセッションのチーム。ハートビートの短い道が席を確かめる。利用者には返さない
   running_team_ids: z.array(idOf("team")).optional(),
-  // オーガナイザーが捌く期限のうち、最も早いもの。過ぎると依頼が人へ出る
+  // オーガナイザーかバトラーが捌く期限のうち、最も早いもの。過ぎると依頼が人へ出る。捌く者を待つ依頼が無ければ null
   next_triage_due_at: utcDateTime.nullable().optional(),
 });
 export type MachineMarkRow = z.infer<typeof machineMarkRow>;

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Client } from "@modelcontextprotocol/client";
-import { CONNECTORS, type ConnectorRestCall } from "@nd-factory/contracts/connectors";
+import { CONNECTORS, type ConnectorRestCall, type OauthConnector } from "@nd-factory/contracts/connectors";
 import type { Principal } from "@nd-factory/core/auth";
 import { describe, expect, it } from "vitest";
 import { UndeclaredEndpointError } from "../../src/modules/connectors/endpoints.ts";
@@ -271,7 +271,7 @@ describe("宣言のほかへ送らない", () => {
   });
 
   it("引数の形が緩い宣言でも、path から外れる値を送らない", () => {
-    const { rest } = CONNECTORS.find(({ id }) => id === "figma")!.tools[0]!;
+    const { rest } = CONNECTORS.find((one): one is OauthConnector => one.id === "figma")!.tools[0]!;
     const loose: ConnectorRestCall = { ...rest!, input_schema: { ...rest!.input_schema, properties: { file_key: { type: "string", description: "key" } } } };
     expect(() => restUrlOf(loose, { file_key: ".." })).toThrow(UndeclaredEndpointError);
     expect(restUrlOf(loose, { file_key: "a/b?c" }).href).toBe("https://api.figma.com/v1/files/a%2Fb%3Fc");

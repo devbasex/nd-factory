@@ -28,6 +28,7 @@ import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/pro
 import { type FeatureFlags, featureFlagsOf } from "../modules/saas/flags.ts";
 import { createPrivateRepositoriesCheck, isOpenProject, type PrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { tableNamesOf } from "./api-fn.ts";
+import { createConnectorBrowser } from "./connector-browser.ts";
 
 // コネクタの中継の関数（Lambda）の起点（docs/nd-factory/connectors.md の「コネクタの中継」）。関数の URL で受け、証明の確かめ・表・鍵・操作の記録を
 // 中継の本体につなぎ、応答を少しずつ流す。相手の token を復号できるのはこの関数だけなので、残せない接続の取り消しと削除（「消し方」）も、
@@ -47,7 +48,7 @@ export type OpenArgumentsEvent = { readonly open_arguments: ConfirmationRef };
 /** api-fn が、チームのアプリで受けた認可コードの交換を頼むときに渡す入力。始めた本人と席は、api-fn が先に確かめる */
 export type ExchangeEvent = { readonly exchange_code: TeamCode };
 
-export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "customFetch" | "wait"> & {
+export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "customFetch" | "wait" | "browser"> & {
   readonly db: Db;
   readonly flags: FeatureFlags;
   readonly cipher: ConnectorCipher;
@@ -155,6 +156,7 @@ export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: Lam
       log,
       ...(ready.fetch === undefined ? {} : { fetch: ready.fetch }),
       ...(ready.customFetch === undefined ? {} : { customFetch: ready.customFetch }),
+      browser: ready.browser,
       ...(ready.wait === undefined ? {} : { wait: ready.wait }),
     });
     const response = await relay(requestOf(event));
@@ -187,7 +189,7 @@ export async function openConfirmationArguments({ db, cipher }: Pick<ConnectorFn
 export async function exchangeTeamCode({ db, cipher, clock, logFor, fetch, webOrigin }: ConnectorFnDeps, { exchange_code: { connector: id, app, ...returned } }: ExchangeEvent, requestId: string): Promise<Exchange> {
   const connector = CONNECTORS.find((one) => one.id === id);
   const client = await clientOf({ store: createConnectorStore(db), cipher }, { app, connector: id });
-  if (connector === undefined || client?.client_secret === undefined) return { kind: "rejected" };
+  if (connector?.type !== "oauth" || client?.client_secret === undefined) return { kind: "rejected" };
   return exchangeCode({ clock, log: logFor(requestId), ...(fetch === undefined ? {} : { fetch }) }, connector, client, returned, webOrigin);
 }
 
@@ -201,7 +203,7 @@ function defaultConnectorFnDeps(env: Readonly<Record<string, string | undefined>
   const log = logFor("-");
   const githubConfig = githubAppConfigOf(env);
   const github = githubConfig === null ? null : createGithubApp(githubConfig, secretReader(awsClient(SecretsManagerClient, "aws-control"), clock), { log, clock });
-  return { db, flags: featureFlagsOf(db, clock, log), privateRepositories: createPrivateRepositoriesCheck(github, log), cipher: createConnectorCipher(keyId, awsClient(KMSClient, "aws-control")), webOrigin, clock, logFor };
+  return { db, flags: featureFlagsOf(db, clock, log), privateRepositories: createPrivateRepositoriesCheck(github, log), cipher: createConnectorCipher(keyId, awsClient(KMSClient, "aws-control")), webOrigin, clock, logFor, browser: createConnectorBrowser(env[API_ENV_NAMES.connectorBrowserFunctionName]) };
 }
 
 // 実行環境ごとに 1 回だけ組む。フラグの読んだ値を使い回す

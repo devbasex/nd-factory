@@ -20,6 +20,7 @@ import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/i
 import { createLocalBrowserHandlers } from "../../src/modules/local-browsers/index.ts";
 import type { CatalogCopies } from "../../src/modules/plugins/catalog.ts";
 import { type ConnectorAppModuleDeps, createConnectorAppHandlers } from "../../src/modules/connectors/apps.ts";
+import { createConnectorLimitHandlers } from "../../src/modules/connectors/limits.ts";
 import { type ConfirmationModuleDeps, createConfirmationHandlers } from "../../src/modules/connectors/confirmations.ts";
 import { type ConnectionModuleDeps, createConnectionHandlers } from "../../src/modules/connectors/connections.ts";
 import { createMfaHandlers, createStepUpPorts } from "../../src/modules/mfa/index.ts";
@@ -164,6 +165,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; pl
     ...createPluginHandlers({ flags, github, log, ...(options.copies === undefined ? {} : { copies: options.copies }) }),
     ...(options.connectors === undefined ? {} : createConnectionHandlers({ ...options.connectors, flags, webOrigin: "https://app.example.com", log, clock })),
     ...createConfirmationHandlers({ flags, openArguments: options.connectors?.openArguments ?? (async () => null) }),
+    ...createConnectorLimitHandlers({ flags }),
     ...(options.sealAppSecret === undefined ? {} : createConnectorAppHandlers({ flags, sealAppSecret: options.sealAppSecret })),
     ...createUnderstandingHandlers(flags),
     ...createMfaHandlers(flags),
@@ -209,7 +211,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; pl
     machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approval_triages.create", status: 200, reasons: [], outcome: "ok", targetIds, conversationRole: by, itemIndex: index });
   const triages = (items: readonly ApprovalTriage[], machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) =>
     approvalMachineRoutes.triages(machineDb, { machine_id: machineId, user_id }, items, { clock, log, audit: triageAudit, ask: { clock, audit: askAudit } });
-  const answers = (withAnsweredAt = false) => approvalMachineRoutes.answers(machineDb, MCH, withAnsweredAt, log);
+  const answers = (withAnsweredAt = false) => approvalMachineRoutes.answers(machineDb, MCH, withAnsweredAt, now.ms, log);
   const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(machineDb, MCH, result, new Date(now.ms).toISOString(), log);
   // 承認資料を送る 1 回
   // 同じ問いへ前の答えを送り直したことを、主体 system で残す操作の記録の行

@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/client";
-import type { Connector, ConnectorRestCall } from "@nd-factory/contracts/connectors";
+import type { ConnectorRestCall, OauthConnector } from "@nd-factory/contracts/connectors";
 import type { ConnectorConnectionRow } from "@nd-factory/contracts/rows/connectors";
 import { fetchStream } from "@nd-factory/core/outbound";
 import { z } from "zod";
@@ -68,7 +68,7 @@ function resultOf({ status, body }: Answered): CallToolResult {
 }
 
 export function createRestCall(deps: Pick<ConnectorRelayDeps, "fetch">, tokens: ConnectorTokenSource) {
-  return async (connector: Connector, connection: ConnectorConnectionRow, rest: ConnectorRestCall, args: ToolArguments): Promise<CallToolResult> => {
+  return async (connector: OauthConnector, connection: ConnectorConnectionRow, rest: ConnectorRestCall, args: ToolArguments): Promise<CallToolResult> => {
     const url = restUrlOf(rest, args);
     const signal = AbortSignal.timeout(CALL_TIMEOUT_MS);
     const send = directFetch(connector, deps.fetch ?? fetchStream);

@@ -298,6 +298,12 @@ function waitOf({ triage, triage_until }: TriageFacts, nowMs: number, disconnect
 /** バトラー待ちかオーガナイザー待ちで、期限の前か。真なら人は答えられない（isAnswerable の held）。disconnections は、捌く会話のある PC の接続が切れていた間 */
 export const isHeld = (row: TriageFacts, nowMs: number, disconnections: readonly Disconnection[]): boolean => waitOf(row, nowMs, disconnections)?.kind === "held";
 
+/** 捌く期限（ISO 8601）。接続が切れていた間だけ延ばす。捌く者を待っていないか、期限を過ぎていれば null */
+export function triageDueAtOf(row: TriageFacts, nowMs: number, disconnections: readonly Disconnection[]): string | null {
+  const wait = waitOf(row, nowMs, disconnections);
+  return wait?.kind === "held" ? new Date(wait.untilMs).toISOString() : null;
+}
+
 /** 期限の前で、今捌いている者。人へ出したか期限を過ぎていれば null */
 export const triagedBy = (row: TriageFacts, nowMs: number, disconnections: readonly Disconnection[]): Exclude<TriageState, "human"> | null => (isHeld(row, nowMs, disconnections) && row.triage !== undefined && row.triage !== "human" ? row.triage : null);
 

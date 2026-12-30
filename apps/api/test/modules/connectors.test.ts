@@ -1,6 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { type Tool } from "@modelcontextprotocol/server";
-import { CONNECTORS } from "@nd-factory/contracts/connectors";
+import { CONNECTORS, type OauthConnector } from "@nd-factory/contracts/connectors";
 import type { ConnectorConnectionRow, ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
 import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
@@ -15,7 +15,7 @@ import { id, uuid } from "./world.ts";
 // コネクタの中継の結合テスト（docs/nd-factory/connectors.md の「コネクタの中継」「保管と更新」）。偽の相手の MCP サーバーは同じ SDK の本物の
 // サーバーで、セッションの側も本物のクライアントでつなぐ。偽にするのは、通信・表・KMS・時計だけである
 
-const notion = CONNECTORS.find((one) => one.id === "notion")!;
+const notion = CONNECTORS.find((one) => one.id === "notion") as OauthConnector;
 const RELAY_URL = "https://relay.example.com/mcp";
 const SETTINGS_URL = "https://app.example.com/me?item=plugins";
 const START = Date.parse("2026-12-25T00:00:00.000Z");
@@ -53,6 +53,11 @@ async function world({ expiresInMs = 60 * MINUTE, connection = {}, value = {}, s
     // チームのアプリで結んだ接続は、本物の表の部品で connector-fn.test.ts が見る
     app: async () => null,
     appSecret: async () => null,
+    // ログインの型は、本物の表の部品で connector-login.test.ts が見る
+    login: async () => null,
+    takeTurn: async () => null,
+    releaseTurn: async () => undefined,
+    replaceLogin: async () => null,
     // 書き込みの確認は、本物の表の部品で connector-confirmations.test.ts が見る
     confirmation: async () => null,
     addConfirmation: async () => undefined,

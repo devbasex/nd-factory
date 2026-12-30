@@ -51,6 +51,8 @@ export type MarkChange = {
   readonly session?: readonly SessionNumber[];
   // stop は、止まったセッションの会話の番号の列を外す
   readonly conversation?: "advance" | "stop";
+  // PC の印に書く、最も早い捌く期限。残りが無ければ null。省けば変えない
+  readonly next_triage_due_at?: string | null;
 };
 
 export type TransactItem = {
