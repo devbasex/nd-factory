@@ -5,7 +5,10 @@ import { heldInput, type InputHeld, type LocalInputRow, type SessionContainerRow
 // 渡す前の入力を捨てるまで（秒）。手元の hook が答えを待つ長さと同じ
 export const INPUT_TTL_SECONDS = 86_400;
 
-// 人が送った会話の文と答えを、渡す期限の後も残す長さ（秒）。この間は「渡せなかった」として返す
+// 一時停止中のセッションへの入力を渡す期限（秒）。長く一時停止しても、再開したときに渡せるようにする（docs/nd-factory/session-pause.md の「文と答え」）
+export const PAUSED_INPUT_TTL_SECONDS = 30 * 86_400;
+
+// 人が送った会話の文と、別のセッションから届いた文と、問いへの答えを、渡す期限の後も残す長さ（秒）。この間は「渡せなかった」として返す
 const EXPIRED_KEEP_SECONDS = 7 * 86_400;
 
 type Sent = Pick<LocalInputRow, "question_id" | "interrupt" | "origin" | "from_session">;
@@ -16,14 +19,15 @@ const isMessage = ({ question_id, interrupt }: Pick<Sent, "question_id" | "inter
 /** 人が送った会話の文か。仕組みが組んだ文と、別のセッションから届いた文は当たらない。止まっているセッションを再開してよいのは、この文だけである */
 export const isHumanMessage = (row: Sent): boolean => isMessage(row) && row.origin === undefined && row.from_session === undefined;
 
-/** 入力の行の期限の列。人が送った会話の文と、問いへの答えは、渡す期限（deliver_by）を過ぎても行を残す */
+/** 入力の行の期限の列。人が送った会話の文と、別のセッションから届いた文と、問いへの答えは、渡す期限（deliver_by）を過ぎても行を残す */
 export function expiryOf(row: Sent, nowMs: number, seconds: number = INPUT_TTL_SECONDS): Pick<LocalInputRow, "deliver_by" | "expire_at"> {
   const until = Math.floor(nowMs / 1000) + seconds;
-  return isHumanMessage(row) || row.question_id !== null ? { deliver_by: until, expire_at: until + EXPIRED_KEEP_SECONDS } : { expire_at: until };
+  const isKept = isHumanMessage(row) || row.question_id !== null || (isMessage(row) && row.from_session !== undefined);
+  return isKept ? { deliver_by: until, expire_at: until + EXPIRED_KEEP_SECONDS } : { expire_at: until };
 }
 
 /**
- * 渡す期限を今の時刻と照らした行。過ぎていれば「渡せなかった」に替える。書き込まないので、PC がつながっていなくても働く。
+ * 渡す期限を今の時刻と照らした行。過ぎていれば「渡せなかった」に替え、過ぎていなければ同じ object を返す。書き込まないので、PC がつながっていなくても働く。
  * 渡し始めた後に過ぎた文は、届いたか確かめられない
  */
 export function settledInput(row: LocalInputRow, nowMs: number): LocalInputRow {

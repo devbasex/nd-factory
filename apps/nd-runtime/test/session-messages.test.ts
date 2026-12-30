@@ -55,6 +55,8 @@ describe("コンテナの中の nd-session-message", () => {
     const sent = await command(["S12", "--name", "ログインの改善"], { outcome: { result: "accepted" } });
     expect([sent.code, sent.err]).toEqual([0, ""]);
     expect(sent.out).toContain("S12 への指示を受け付けました");
+    // 止まっている相手には、待たせることと、いつまで待つかを伝える（#3563）
+    expect(sent.out).toContain("再開したら渡します。待たせるのは 24 時間");
     expect(sent.out).toContain(`--status ${(sent.seen[0] as { request_id: string }).request_id}`);
     expect(sent.seen).toEqual([{ request_id: expect.any(String), to_short_id: 12, to_name: "ログインの改善", text: TEXT }]);
     expect(await readdir(requestsDir())).toEqual([]);
@@ -70,10 +72,10 @@ describe("コンテナの中の nd-session-message", () => {
     expect(sent.err).toContain("どちらもミッションのセッションではない");
   });
 
-  it("止まっているセッションへ送ると、始めずに止めた理由を返す", async () => {
+  it("削除の途中のセッションへ送ると、送れない理由を返す", async () => {
     const sent = await command(["S12", "--name", "開発"], { outcome: { result: "refused", reason: "not_running" } });
     expect([sent.code, sent.out]).toEqual([1, ""]);
-    expect(sent.err).toContain("送り先のセッションは動いていません。始めずに止めました");
+    expect(sent.err).toContain("削除の途中");
   });
 
   it("結果が届かなければ、届いたか分からないと返し、依頼を残さない", async () => {
