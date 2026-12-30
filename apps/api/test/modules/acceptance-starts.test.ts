@@ -89,6 +89,16 @@ describe("「テスト開始」が送る文と始めた記録", () => {
     expect(at.inputs()).toHaveLength(1);
   });
 
+  it("始める書き込みで、PC の変化の印の番号 approvals が進む。もう始めたテストでは進まない", async () => {
+    const at = await setup();
+    const approvals = () => Number(at.table.row("local", { pk: `MACHINE#${MCH}`, sk: "MARK" })?.["approvals"] ?? 0);
+    const before = approvals();
+    expect(await at.start()).toMatchObject({ ok: true });
+    expect(approvals()).toBe(before + 1);
+    expect(await at.start()).toMatchObject({ ok: true });
+    expect(approvals()).toBe(before + 1);
+  });
+
   it("設計書の形の文を 1 つと、始めた記録を 1 つ書き、一覧に出る", async () => {
     const at = await setup();
     const result = await at.start();

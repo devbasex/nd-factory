@@ -12,7 +12,7 @@ import { load, loadAll, type Loaded, parsed, projectPk } from "../projects/rows.
 export const loadApproval = (db: Db, projectId: string, approvalId: string) => load(db, approvalCodec, approvalKey({ project_id: projectId, approval_id: approvalId }), "decisions");
 
 /** 依頼の今の状態。廃止したスプリントの依頼（origin が無い）は、待っている実行がもう無いので、答える前のものも取り消しとして見せる（#632） */
-export const stateOf = (row: ApprovalRow): ApprovalRow["state"] => (row.origin === undefined && row.state === "waiting" ? "canceled" : row.state);
+export const stateOf = (row: Pick<ApprovalRow, "origin" | "state">): ApprovalRow["state"] => (row.origin === undefined && row.state === "waiting" ? "canceled" : row.state);
 
 /** 答えを受けてよい状態か。待っていて、確かめられない依頼でない */
 export const isOpenToAnswer = (row: ApprovalRow): boolean => stateOf(row) === "waiting" && row.unconfirmed === undefined;
@@ -61,7 +61,7 @@ export const isWaitOf = (open: OpenApprovalRow, { origin, material_digest, appro
   open.approval_id === approval_id && open.machine_id === origin?.machine_id && open.container_id === origin.container_id && open.digest === material_digest;
 
 /** 依頼を捌く会話のある PC の、接続が切れていた間（#3606）。捌く者を待っていない依頼には要らないので、マシンの行を読まずに空を返す */
-export async function disconnectionsOfRow(db: Db, row: ApprovalRow, nowMs: number, read: (db: Db, ownerId: Id<"usr">, machineId: Id<"mch">) => Promise<MachineRow | null> = readMachine): Promise<readonly Disconnection[]> {
+export async function disconnectionsOfRow(db: Db, row: Pick<ApprovalRow, "origin" | "triage" | "triage_until">, nowMs: number, read: (db: Db, ownerId: Id<"usr">, machineId: Id<"mch">) => Promise<MachineRow | null> = readMachine): Promise<readonly Disconnection[]> {
   if (!isTriaging(row) || row.origin === undefined) return [];
   const machine = await read(db, row.origin.owner_id as Id<"usr">, row.origin.machine_id as Id<"mch">);
   return machine === null ? [] : disconnectionsOf(machine, nowMs);

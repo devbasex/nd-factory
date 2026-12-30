@@ -35,7 +35,7 @@ export function defaultScheduledDeps(env: Readonly<Record<string, string | undef
     clock,
     log,
     buildRetire,
-    closeApprovals: (machineId) => closeMachineApprovals(db, machineId, log),
+    closeApprovals: (machineId) => closeMachineApprovals(db, machineId, clock.epochMs(), log),
     closeEditors: async (machineId) => {
       await closeLinks({ access: editorAccessOf(env, client).editors, db, nowMs: clock.epochMs(), log }, machineId, () => true, "machine");
     },

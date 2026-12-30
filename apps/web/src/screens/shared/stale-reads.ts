@@ -38,6 +38,7 @@ export const STALE_READS = {
   "connector_apps.create": ["connector_apps.list"],
   "connector_apps.delete": ["connector_apps.list"],
   "connector_apps.update": ["connector_apps.list"],
+  "connector_limits.update": ["connector_limits.list"],
   "connector_confirmations.answer": ["connector_confirmations.list"],
   "delegations.create": ["delegations.list"],
   "delegations.revoke": ["delegations.list"],
