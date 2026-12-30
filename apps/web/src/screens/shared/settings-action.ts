@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import type { RouteId } from "../../routes/route-table.ts";
+import { type RefusalNext, refusalNextOf, refusalTargetOf } from "./refusal-next.ts";
 import { useWriter } from "./use-writer.ts";
 import type { PressAsk, SubmitContext, UnconfirmedWrite, WriteOutcome } from "./write.ts";
 
@@ -9,7 +10,7 @@ import type { PressAsk, SubmitContext, UnconfirmedWrite, WriteOutcome } from "./
 // reload は、表で決まらないフロントの値（読み出しの外で持つ値）を読み直すときだけ渡す。
 // 確定待ちに置いた件はフロントの確定待ちのバッジ（usePendingEntry）が出す
 
-type ActionNote = { key: MessageKey; alert: boolean; params?: Readonly<Record<string, string | number>> };
+type ActionNote = { key: MessageKey; alert: boolean; params?: Readonly<Record<string, string | number>>; refused?: Refused };
 // 確定したときの文言。差し込む値（名前など）があれば params に渡す
 export type DoneNote = MessageKey | { key: MessageKey; params: Readonly<Record<string, string | number>> };
 const doneNote = (done: DoneNote): ActionNote => (typeof done === "string" ? { key: done, alert: false } : { ...done, alert: false });
@@ -20,6 +21,17 @@ type OnRejected = (reason: string) => boolean;
 // 照合できない間に、フロントが確かめても送ってよいと決められなかった押下。聞いた中身と、聞いた後に新しいキーで送る値
 type Pressed = { op: string; values: unknown; ctx: SubmitContext; done: DoneNote; onConfirmed?: (item: Record<string, unknown>) => void; onRejected?: OnRejected };
 type Asked = { ask: PressAsk; pressed: Pressed };
+// できるようになれば通る理由で断られた押下と、次の一手。送った中身をそのまま持ち、人がもう一度押すまで送らない
+type Refused = { next: RefusalNext; pressed: Pressed };
+
+const pressedOf = (op: string, values: unknown, ctx: SubmitContext, done: DoneNote, onConfirmed: Pressed["onConfirmed"], onRejected?: OnRejected): Pressed => ({
+  op,
+  values,
+  ctx,
+  done,
+  ...(onConfirmed === undefined ? {} : { onConfirmed }),
+  ...(onRejected === undefined ? {} : { onRejected }),
+});
 
 export type SettingsAction = {
   run(op: string, values: unknown, ctx: Omit<SubmitContext, "onChecking">, done: DoneNote, onConfirmed?: (item: Record<string, unknown>) => void, onRejected?: OnRejected): void;
@@ -38,6 +50,8 @@ export type SettingsAction = {
   // 聞いた押下を新しいキーで送る
   sendAsked(): void;
   dropAsked(): void;
+  // 断られた押下を、断られたときの内容のまま、もう一度送る。文言（note）に refused が無ければ何もしない
+  again(): void;
   setNote(note: ActionNote | null): void;
 };
 
@@ -67,6 +81,11 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
   const [asked, setAsked] = useState<Asked | null>(null);
   const onChecking = useCallback(() => setNote({ key: "screens.decision.states.checking", alert: false }), []);
 
+  const refusedOf = (reason: string, pressed: Pressed | null): { refused?: Refused } => {
+    const next = pressed === null ? null : refusalNextOf(reason, refusalTargetOf(pressed.ctx.ids, pressed.values, { project_id: routeProjectId }));
+    return pressed === null || next === null ? {} : { refused: { next, pressed } };
+  };
+
   const settle = (outcome: WriteOutcome, done: DoneNote, onConfirmed: Pressed["onConfirmed"], pressed: Pressed | null) => {
     setLeft(null);
     setRejected(null);
@@ -84,7 +103,7 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
       case "rejected":
         if (pressed?.onRejected?.(outcome.reason) === true) return;
         setRejected(outcome.reason);
-        setNote({ key: rejectedKey(outcome.status, outcome.reason), alert: true });
+        setNote({ key: rejectedKey(outcome.status, outcome.reason), alert: true, ...refusedOf(outcome.reason, pressed) });
         reload();
         return;
       case "unconfirmed":
@@ -132,12 +151,13 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
     }
   };
 
+  const press = (pressed: Pressed) => void send(() => writer.submit(pressed.op as never, pressed.values, pressed.ctx), pressed.done, pressed.onConfirmed, pressed);
+  // 確認のダイアログの後に新しいキーで送る。代わりの操作（onRejected）には進めない
+  const pressAnew = ({ op, values, ctx, done, onConfirmed }: Pressed) =>
+    void send(() => writer.startAnew({ op, values, ctx }), done, onConfirmed, pressedOf(op, values, ctx, done, onConfirmed));
+
   return {
-    run: (op, values, base, done, onConfirmed, onRejected) => {
-      const ctx: SubmitContext = { ...base, onChecking };
-      const pressed: Pressed = { op, values, ctx, done, ...(onConfirmed === undefined ? {} : { onConfirmed }), ...(onRejected === undefined ? {} : { onRejected }) };
-      void send(() => writer.submit(op as never, values, ctx), done, onConfirmed, pressed);
-    },
+    run: (op, values, base, done, onConfirmed, onRejected) => press(pressedOf(op, values, { ...base, onChecking }, done, onConfirmed, onRejected)),
     busy,
     note,
     rejected,
@@ -148,17 +168,21 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
     recheckAs: (done, onConfirmed) => {
       if (left !== null) void send(() => writer.recheck(left), done, onConfirmed, null);
     },
-    runAnew: (op, values, base, done, onConfirmed) => {
-      void send(() => writer.startAnew({ op, values, ctx: { ...base, onChecking } }), done, onConfirmed, null);
-    },
+    runAnew: (op, values, base, done, onConfirmed) => pressAnew(pressedOf(op, values, { ...base, onChecking }, done, onConfirmed)),
     asked,
     sendAsked: () => {
       if (asked === null) return;
-      const { pressed } = asked;
       setAsked(null);
-      void send(() => writer.startAnew({ op: pressed.op, values: pressed.values, ctx: pressed.ctx }), pressed.done, pressed.onConfirmed, null);
+      pressAnew(asked.pressed);
     },
     dropAsked: () => setAsked(null),
+    again: () => {
+      const refused = note?.refused;
+      if (refused === undefined) return;
+      // つながっていなければ、断られた内容を持ったまま、つながってから押すよう出す
+      if (!io.online()) return setNote({ key: "common.needsConnection", alert: false, refused });
+      press(refused.pressed);
+    },
     setNote,
   };
 }

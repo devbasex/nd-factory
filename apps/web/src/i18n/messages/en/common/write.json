@@ -104,6 +104,18 @@
       "anew": "Send as new",
       "title": "The earlier operation may have arrived",
       "body": "If the earlier operation reached the server, sending it as new will apply it twice. Send it as new?"
+    },
+    "refused": {
+      "open": {
+        "update": "Update the nd runtime",
+        "connect": "Check the PC connection",
+        "link": "Link GitHub",
+        "register": "Open project settings",
+        "visibility": "Check the visibility on GitHub"
+      },
+      "first": "Finish the step below, then press \"Try again with the same input\".",
+      "kept": "What you entered is kept. Press the button when you are done. Nothing is sent until you press it",
+      "again": "Try again with the same input"
     }
   }
 }
