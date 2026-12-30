@@ -1,6 +1,6 @@
 import { createContext } from "react";
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
-import type { SessionIds, SideKindId } from "../../ui/panels.ts";
+import type { DetailPanelId, SessionIds, SideKindId } from "../../ui/panels.ts";
 import { type DockState, initialDockState } from "./dock-state.ts";
 import { pinTab, tabOfTalk } from "./session-tabs.ts";
 import type { SidePane } from "./side-pane.ts";
@@ -22,6 +22,9 @@ export type PanelDock = {
   retargetDocument: (id: string, to: string) => void;
   // システムメッセージの履歴を開く。もう開いていれば、そのタブへ移る。配置を描き終える前なら、描き終えてから開く
   openMessages: () => void;
+  // 承認待ちの詳細を閉じ、依頼でないタブへ移る。固定したタブも、どのペインにあるタブも閉じる。同じペインにほかの依頼の詳細しか残らなければ、
+  // 代わりに見えるその詳細の id を返す（URL とフォーカスは移さない）。ほかと、パネルの配置を描いていない幅では null
+  closeDetail: (id: DetailPanelId) => DetailPanelId | null;
   // パネルの配置を描いているか
   readonly bound: () => boolean;
 };
@@ -60,6 +63,7 @@ export function createPanelDock(): PanelDock & { state: DockState } {
       if (state.api === null) state.opensMessages = true;
       else state.openMessages(state.api);
     },
+    closeDetail: (id) => (state.api === null ? null : state.closeDetail(state.api, id)),
     bound: () => state.api !== null,
   };
 }

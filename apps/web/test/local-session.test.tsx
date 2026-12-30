@@ -2536,7 +2536,7 @@ describe("LocalSession の現状固定（#2848）", () => {
 
   type Show = { world?: Partial<World>; feed?: Row; flags?: readonly string[]; at?: string; docks?: Partial<DockPlaces> | null; queue?: readonly Row[]; talk?: TalkRequest | null; online?: boolean };
   type Dock = NonNullable<ContextType<typeof DockPanelsContext>>;
-  const calls = { offer: vi.fn(), close: vi.fn(), leave: vi.fn(), reopen: vi.fn(), togglePin: vi.fn(), restore: vi.fn() };
+  const calls = { offer: vi.fn(), close: vi.fn(), leave: vi.fn(), reopen: vi.fn(), drop: vi.fn(), togglePin: vi.fn(), restore: vi.fn() };
   function Docked({ docks, children }: { docks: Partial<DockPlaces> | null; children: ReactNode }) {
     const hosts = usePanelHosts();
     const value: Dock | null = docks === null ? null : { places: { ...NO_PLACES, ...docks }, hosts, ...calls };

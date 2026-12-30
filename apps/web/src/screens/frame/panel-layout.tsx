@@ -32,6 +32,7 @@ import { sessionPath } from "../local/session-nav.tsx";
 import { PollingShownContext } from "../shared/foreground-polling.ts";
 import { type Place, PlaceContext } from "../shared/place.tsx";
 import { idsOfPath, isSessionPath } from "./dock-places.ts";
+import { focusMain } from "./focus-main.ts";
 import { bindLayout, dropResolverOf, useDockBinding } from "./layout-bind.ts";
 import { closePanel, useCloseKeys } from "./layout-close.ts";
 import { type FOCUS_MOVED, focusTab } from "./layout-moves.ts";
@@ -133,7 +134,7 @@ function useFocusOnOpen(owner: boolean, shown: boolean, box: { readonly current:
   useEffect(() => {
     const from = document.activeElement?.closest(".dv-groupview");
     if (!owner || !shown || from == null || document.activeElement!.closest("[data-panel-host]") === null || from.contains(box.current)) return;
-    box.current?.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
+    focusMain(box.current);
   }, [owner, shown, key]);
 }
 
@@ -203,7 +204,7 @@ function DocumentSlot({ api, containerApi, params }: IDockviewPanelProps<{ to: s
   useEffect(() => {
     if (!follows || !shown || !bodies.focusLost.current) return;
     bodies.focusLost.current = false;
-    if (document.activeElement === document.body) box.current?.querySelector<HTMLElement>("main")?.focus({ preventScroll: true });
+    if (document.activeElement === document.body) focusMain(box.current);
   }, [follows, shown, routed.key]);
   const keptAt = (): DocumentTab["location"] => {
     const { pathname, search, hash } = new URL(params.to, window.location.origin);

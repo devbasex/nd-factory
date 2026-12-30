@@ -7,6 +7,7 @@ import { addCarried, carriedFrom, focusedDock } from "./carried-panels.ts";
 import { idsOfPath, isSessionPath } from "./dock-places.ts";
 import { keepHomes, keepLayout, keepSizes, keptLayout } from "./kept-layout.ts";
 import { focusTab, followFocus, nextTalk } from "./layout-moves.ts";
+import { closeDetail } from "./layout-close.ts";
 import { labelSashes } from "./layout-sashes.ts";
 import { fit, homeIn, homeNow, type LayoutState, paneIn, quietly, rearrange, reportShown, storage, wantedSizes } from "./layout-state.ts";
 import { pinOf, retitle, syncSide } from "./layout-sync.ts";
@@ -250,6 +251,7 @@ export function useDockBinding(layout: LayoutState, ready: boolean): void {
   dock.state.currentOf = bodies.currentOf;
   dock.state.layout = (api) => resetLayout(layout, api);
   dock.state.openMessages = (api) => openMessages(layout, api);
+  dock.state.closeDetail = (api, id) => closeDetail(layout, api, id);
   // トグルを読み終えて Off なら、覚えた配置に残る履歴を外す
   const flags = useContext(FeatureFlagsContext);
   const hidesMessages = flags.size > 0 && flags.get("message_history") !== true;

@@ -114,6 +114,8 @@ export type LayoutState = {
   raisedTerminals: number;
   // URL の中身を開いたときに、フォーカスのあった中身が隠れて、フォーカスが外れたか
   readonly focusLost: { current: boolean };
+  // 次に URL の中身を開いたら、そのタブの中へフォーカスを移すか。移り先のタブがまだ無いとき（承認待ちの詳細を閉じて一覧へ移るとき）に立てる
+  focusNext: boolean;
   // 人が境目を動かした後か。ドラッグとキー（dragSash がポインターの事象に置き換える）のどちらも境目の pointerdown で立て、窓の大きさが変わったら戻す
   sashMoved: boolean;
 };
@@ -135,6 +137,7 @@ const newState = (now: LayoutState["now"]): LayoutState => ({
   raisedCount: now.openFiles.raised?.count ?? 0,
   raisedTerminals: now.openTerminals.raised?.count ?? 0,
   focusLost: { current: false },
+  focusNext: false,
   sashMoved: false,
 });
 
