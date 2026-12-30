@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -162,6 +162,15 @@ describe("listSubagents", () => {
       ["a1", "toolu_01", a],
       ["b2", undefined, b],
     ]);
+  });
+
+  it.skipIf(process.getuid?.() === 0)("置き場があるのに読めなければ、空とせず、理由を渡す", async () => {
+    await writeFile(transcript(), "");
+    const dir = join(await addSubagent(transcript(), "a1", jsonlLine(1)), "..");
+    await chmod(dir, 0o000);
+    const reasons: string[] = [];
+    const logs = await listSubagents(transcript(), [fake.projects], (reason) => reasons.push(reason)).finally(() => chmod(dir, 0o755));
+    expect([logs, reasons]).toEqual([[], ["read_error"]]);
   });
 
   it("リンク・置き場の外を指すディレクトリのリンク・.jsonl でないファイル・ID の形の違う名前を返さない", async () => {

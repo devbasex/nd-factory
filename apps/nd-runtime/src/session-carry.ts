@@ -13,6 +13,7 @@ import { isSecretFile } from "@nd-factory/core/editor-files";
 import { z } from "zod";
 import { createCommandRunner } from "./command.ts";
 import { carryGitEnv, CarryRefused, findRepositories, type PackedRepository, packRepository, type RepositoryPlace, sizeOf, type UntrackedFile } from "./session-carry-git.ts";
+import { orMissing, readTextOrNull } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
 
 // 停止したセッションの作業場所を、再開用のコピーの中身にまとめる処理（docs/nd-factory/session-move.md の「運ぶもの」「上限」「コピーの中身の形」）。
@@ -124,7 +125,8 @@ async function entryOf(kind: CarryKind, path: string, source: string): Promise<E
   return { kind, path, source, bytes: info.size, sha256: await sha256Of(source, info.size), executable: (info.mode & 0o100) !== 0, modified: info.mtimeMs };
 }
 
-const exists = async (path: string): Promise<boolean> => await access(path).then(() => true, () => false);
+/** あるか。無いと確かめられず、読めないときは投げる */
+const exists = async (path: string): Promise<boolean> => await orMissing(access(path).then(() => true), false);
 const isUnreadable = (error: unknown): boolean => ["EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "");
 
 /** 運ぶファイルを集める入れ物。運べない名前・リンク・特別なファイルと、1 ファイルの上限を超えたものを外す */
@@ -148,13 +150,18 @@ class Collection {
     this.entries.push(await entryOf(kind, path, source));
   }
 
-  /** `source` のファイルかフォルダーを、`path` として集める。無ければ何もしない。`skip` に当たる所は、たどらない */
+  /**
+   * `source` のファイルかフォルダーを、`path` として集める。無ければ何もしない。`skip` に当たる所は、たどらない。
+   * 読めないものは、リポジトリの外のファイルなら外して名前を出し、会話・`.ndf/`・状態の記録なら投げる（欠けたまま再開させない）
+   */
   async add(kind: CarryKind, path: string, source: string, skip: (source: string) => boolean = () => false): Promise<void> {
     if (skip(source)) return;
     const part = CARRY_KINDS[kind];
-    const info = await lstat(source).catch(() => null);
-    if (info === null) return;
+    let bytes = 0;
     try {
+      const info = await orMissing(lstat(source), null);
+      if (info === null) return;
+      bytes = info.size;
       if (info.isDirectory()) {
         for (const name of (await readdir(source)).sort()) await this.add(kind, `${path}/${name}`, join(source, name), skip);
         return;
@@ -170,8 +177,8 @@ class Collection {
       else if (await this.#exceeds(source)) this.omit(part, path, info.size, "file_limit");
       else this.entries.push(await entryOf(kind, path, source));
     } catch (error) {
-      if (!isUnreadable(error)) throw error;
-      this.omit(part, path, info.size, "unsupported");
+      if (kind !== "outside" || !isUnreadable(error)) throw error;
+      this.omit(part, path, bytes, "unsupported");
     }
   }
 
@@ -185,7 +192,7 @@ async function talksOf(work: string): Promise<{ readonly role: "organizer" | "bu
   const talks = [];
   for (const { role, wrapper } of TALKS) {
     // `ndf relay ls` は錠のファイルに書くので、読むだけのマウントでは打てない
-    const record = await readFile(join(work, CARRY_HOME, ".local/state/ndf/relay/wrappers", wrapper, "wrapper.json"), "utf8").catch(() => "{}");
+    const record = (await readTextOrNull(join(work, CARRY_HOME, ".local/state/ndf/relay/wrappers", wrapper, "wrapper.json"))) ?? "{}";
     const recorded = (() => {
       try {
         return (JSON.parse(record) as { session_id?: unknown }).session_id;
@@ -193,7 +200,7 @@ async function talksOf(work: string): Promise<{ readonly role: "organizer" | "bu
         return undefined;
       }
     })();
-    const id = typeof recorded === "string" && recorded !== "" ? recorded : role === "organizer" ? (await readFile(join(work, ".nd/conversation"), "utf8").catch(() => "")).trim() : "";
+    const id = typeof recorded === "string" && recorded !== "" ? recorded : role === "organizer" ? ((await readTextOrNull(join(work, ".nd/conversation"))) ?? "").trim() : "";
     if (id !== "") talks.push({ role, conversation_id: id });
   }
   return talks;
@@ -205,7 +212,7 @@ async function collectTalks(found: Collection, work: string, relay: string): Pro
   const projects = join(relay, "projects");
   const at = CARRY_RELAY.projects;
   const continued = new Map<string, (typeof talks)[number]>();
-  for (const folder of await readdir(projects, { withFileTypes: true }).catch(() => [])) {
+  for (const folder of await orMissing(readdir(projects, { withFileTypes: true }), [])) {
     if (!folder.isDirectory()) continue;
     for (const talk of talks) {
       const log = join(projects, folder.name, `${talk.conversation_id}.jsonl`);
@@ -258,7 +265,7 @@ async function collectNdf(found: Collection, work: string, places: readonly Repo
 }
 
 async function collectState(found: Collection, work: string): Promise<void> {
-  const marks = (await readdir(join(work, ".nd")).catch(() => [])).filter((name) => ND_MARKS.some((head) => name.startsWith(head)));
+  const marks = (await orMissing(readdir(join(work, ".nd")), [])).filter((name) => ND_MARKS.some((head) => name.startsWith(head)));
   for (const name of [...ND_STATE, ...marks]) await found.add("state", `.nd/${name}`, join(work, ".nd", name));
   for (const name of NDF_STATE) await found.add("state", `${CARRY_HOME}/.local/state/ndf/${name}`, join(work, CARRY_HOME, ".local/state/ndf", name));
 }
@@ -269,7 +276,7 @@ async function collectOutside(found: Collection, work: string, places: readonly 
   for (const directory of unsupported) found.omit("rest", directory.slice(work.length + 1), await sizeOf(directory), "unsupported");
   const apart = new Set([...unsupported, ...places.flatMap(({ directory, worktrees }) => [directory, ...worktrees.map(({ path }) => path)])]);
   for (const folder of ["", CARRY_HOME]) {
-    for (const name of (await readdir(join(work, folder)).catch(() => [])).sort()) {
+    for (const name of (await orMissing(readdir(join(work, folder)), [])).sort()) {
       if (name.startsWith(".")) continue;
       await found.add("outside", folder === "" ? name : `${folder}/${name}`, join(work, folder, name), (source) => apart.has(source) || source.endsWith("/node_modules"));
     }

@@ -30,8 +30,9 @@ import { finishedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 const REMOVED_KEEP_MS = 30 * 86_400_000;
 
 // 報告された置き場を前の値に重ねる。報告に有れば状態・名前・最後に見た時刻を書き、報告に無い前の置き場は removed にする（removed_at を残す）。
+// partial（報告が全部ではない）なら、報告に無い前の置き場は、消えたか分からないので前の状態のまま残す。
 // removed から 30 日を過ぎた置き場と、33 個目からの古い removed を落とす。reported が無い（一時停止の間・収集コンテナを使えなかった回）ときは前の値をそのまま返す。ホストは持たない
-export function mergePlaces(prev: readonly PlaceEntry[], reported: readonly HeartbeatPlace[] | undefined, nowMs: number): readonly PlaceEntry[] {
+export function mergePlaces(prev: readonly PlaceEntry[], reported: readonly HeartbeatPlace[] | undefined, nowMs: number, partial = false): readonly PlaceEntry[] {
   if (reported === undefined) return prev;
   const nowIso = new Date(nowMs).toISOString();
   const reportedIds = new Set(reported.map((place) => place.container_id));
@@ -40,7 +41,8 @@ export function mergePlaces(prev: readonly PlaceEntry[], reported: readonly Hear
     const base = { container_id: place.container_id, container_name: place.container_name, state: place.state, last_seen_at: place.last_seen_at };
     return place.state === "removed" ? { ...base, removed_at: before?.removed_at ?? nowIso } : base;
   });
-  const vanished = prev.filter((entry) => !reportedIds.has(entry.container_id)).map((entry): PlaceEntry => ({ ...entry, state: "removed", removed_at: entry.removed_at ?? nowIso }));
+  const unlisted = prev.filter((entry) => !reportedIds.has(entry.container_id));
+  const vanished = partial ? unlisted : unlisted.map((entry): PlaceEntry => ({ ...entry, state: "removed", removed_at: entry.removed_at ?? nowIso }));
   const kept = [...fromReport, ...vanished].filter((entry) => entry.removed_at === undefined || nowMs - Date.parse(entry.removed_at) <= REMOVED_KEEP_MS);
   // 上限を超えるときは、removed の古いものから落とす
   const overflow = kept.length - PLACES_MAX;
@@ -172,7 +174,11 @@ async function listSessions({ auth, request, deps, local, settle }: Beat): Promi
 // 一時停止でない回の、置き場・収集コンテナの列と、手元の会話の行とセッションの状態の行の書き込み。set に列を重ね、書き込みを返す
 async function activeWrites({ auth, request, deps, local, nowMs }: Beat, set: Record<string, unknown>): Promise<TransactItem[]> {
   const { row } = auth;
-  if (request.places !== undefined) set["places"] = mergePlaces(row.places ?? [], request.places, nowMs);
+  if (request.places !== undefined) {
+    const partial = request.places_partial === true;
+    set["places"] = mergePlaces(row.places ?? [], request.places, nowMs, partial);
+    if (partial !== (row.places_partial ?? false)) set["places_partial"] = partial;
+  }
   if (request.containers !== undefined) set["containers"] = request.containers.state;
   if (request.containers?.free_memory_bytes !== undefined) set["free_memory_bytes"] = request.containers.free_memory_bytes;
   const retention = await local.retentionOf(deps.db, auth.machineId);
