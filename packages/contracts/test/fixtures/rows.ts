@@ -66,7 +66,9 @@ import {
   sessionHandoffKey,
   sessionEditorKey, sessionEditorRow, sessionHandoffRow, consultationDiffKey, githubRequestKey, githubRequestRow, consultationDiffRow,
   localSessionKey,
-  localSessionRow,
+  localSessionRowV2,
+  sessionPositionKey,
+  sessionPositionRow,
   machineCountKey,
   sessionNumberKey,
   sessionNumberRow,
@@ -520,11 +522,11 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     },
   },
   local_session: {
-    schema: localSessionRow,
+    schema: localSessionRowV2,
     keyOf: localSessionKey,
     overwrite: true,
     sample: {
-      schema_version: 1,
+      schema_version: 2,
       version: 1,
       incarnation: INC,
       machine_id: id("mch", 9),
@@ -537,6 +539,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       next_seq: 1_767_000_000_000,
       expire_at: 1_900_000_000,
     },
+  },
+  session_position: {
+    schema: sessionPositionRow,
+    keyOf: sessionPositionKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), container_id: "dev-0", session_id: "wrapper-1", files: { "0123456789abcdef-0": { next_offset: 3, last_at: AT } }, next_seq: 1_767_000_000_000, expire_at: 1_900_000_000 },
   },
   local_input: {
     schema: localInputRow,

@@ -1,13 +1,15 @@
 import { chunkRequest, TAIL_BYTES, type ChunkItem, type ChunkResponse } from "@nd-factory/contracts/machine-endpoint";
-import type { LocalSessionRow, MachineRow } from "@nd-factory/contracts/rows/local";
+import type { LocalSessionRow } from "@nd-factory/contracts/rows/local";
 import { TRANSACT_MAX_ITEMS, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { createHash } from "node:crypto";
+import type { Machine } from "../machines/machine-form.ts";
 import { addStoredBytes, judgeStorage, storedBytesIn30Days } from "./quota.ts";
 import { retentionOf, type Retention } from "./consultations.ts";
-import { buildAccept, buildStatusWrites, liveFile, readSession, readTail } from "./rows.ts";
+import { readPosition } from "./conversation-form.ts";
+import { buildAccept, machineStatusWrites, liveFile, readSession, readTail } from "./rows.ts";
 
 // チャンクの受け取り（エンドポイント machine の machine.local_messages.create）。本文の中身は読まない。読むのはメタデータと、本文の長さと SHA-256 だけ（決定 4）。
 // チャンクごとに位置と直前の 4 KB の要約値で照合し、受けるチャンクの書き込みを返す。自分では書かない（手元のマシンのモジュールがマシンの行の照合の書き込みと 1 回で書く）
@@ -16,8 +18,8 @@ import { buildAccept, buildStatusWrites, liveFile, readSession, readTail } from 
 const TRANSACT_MAX_BYTES = 4 * 1024 * 1024;
 // 本文と末尾のほかに 1 項目が持つ列（鍵・メタデータ・files の写像）の見積もり
 const ITEM_OVERHEAD_BYTES = 8 * 1024;
-// 手元のマシンのモジュールが同じトランザクションに入れる項目（マシンの行の照合の書き込みと操作の記録）
-const RESERVED_ITEMS = 2;
+// 手元のマシンのモジュールが同じトランザクションに入れる項目（新しい形のマシンの、照合の行・proof の行・保存した量の行・マシンの行と、操作の記録）
+const RESERVED_ITEMS = 5;
 
 type FileCursor = LocalSessionRow["files"][string];
 
@@ -50,7 +52,7 @@ type ChunkResultItem = ChunkResponse["results"][number];
 export type MessagesCreateInput = {
   readonly machineId: Id<"mch">;
   // 照合の元にしたマシンの行（保存した量と状態の行のキーを読む）
-  readonly machine: MachineRow;
+  readonly machine: Machine;
   readonly body: unknown;
   readonly nowMs: number;
   readonly maxStoredBytes: number;
@@ -124,10 +126,11 @@ async function acceptChunk(ctx: ChunkContext, batch: Batch, item: ChunkItem, bod
   if (batch.deferring) return { result: "deferred" };
   const { db, machineId, nowMs, retention } = ctx;
   const session = await readSession(db, machineId, item.container_id, item.session_id, item.agent_id ?? null);
+  const accepting = session === null ? null : { session, held: await readPosition(db, session) };
   const tail = await readTail(db, machineId, item.container_id, item.session_id, item.file_id, nowMs);
-  const verdict = judgeOffset(liveFile(session, item.file_id, nowMs, retention(item.container_id)), tail?.tail ?? new Uint8Array(), item, body === null);
+  const verdict = judgeOffset(liveFile(accepting?.held ?? null, item.file_id, nowMs, retention(item.container_id)), tail?.tail ?? new Uint8Array(), item, body === null);
   if (verdict.kind !== "accept") return refusedResult(verdict);
-  const accepted = buildAccept(machineId, session, tail, item, body, nowMs, retention(item.container_id));
+  const accepted = buildAccept(machineId, accepting, tail, item, body, nowMs, retention(item.container_id));
   return addToBatch(batch, accepted, body) ? { result: "stored", next_offset: item.offset + item.length } : { result: "deferred" };
 }
 
@@ -149,14 +152,10 @@ export async function messagesCreate(db: Db, input: MessagesCreateInput): Promis
   if (!bodiesMatch(chunks, bodies)) return { kind: "invalid" };
 
   const retention = await retentionOf(db, machineId);
-  const writes: TransactItem[] = [];
-  const machineSet: Record<string, unknown> = {};
   const statuses = parsed.data.statuses ?? [];
-  if (statuses.length > 0) {
-    const built = buildStatusWrites(machineId, statuses, new Map(Object.entries(machine.status_keys ?? {})), nowMs, retention);
-    writes.push(...built.writes);
-    machineSet["status_keys"] = Object.fromEntries(built.statusKeys);
-  }
+  const built = await machineStatusWrites(db, machine, statuses, nowMs, retention);
+  const writes = [...built.writes];
+  const machineSet: Record<string, unknown> = { ...built.machineSet };
 
   const ctx: ChunkContext = { db, machineId, nowMs, retention };
   const batch = newBatch(writes);
