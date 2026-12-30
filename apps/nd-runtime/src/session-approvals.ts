@@ -150,6 +150,8 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
     // `ndf run` が待つ Issue は、スーパーバイザーも同じ承認を問うので、`ndf run` の依頼 1 つにする
     const { waits: runWaits, unknown: runUnknown } = runs === OUTPUT_BROKEN ? NO_WAITS : runs;
     const waiting = new Set(runWaits.map(({ issue }) => issue));
+    // `ndf run` のリリースの承認は計画の行として出す。計画が受け持たなければ、一覧に出せない待ちとして数える（計画の出力が壊れていれば output_broken が知らせる）
+    const releaseUnknown = runs === OUTPUT_BROKEN || askings === OUTPUT_BROKEN || askings.takesRelease ? 0 : runs.releases;
     // 計画の行が `ndf ask` の質問を指すときは、質問が人に問うただ 1 つの元なので、計画の行を出さない。回答の後も、質問が残る間は出さない
     // `ndf run` か質問の出力が壊れていて、同じものを問うか分からない計画の行も、二重に問わないよう出さない（壊れたことは unread で知らせる）
     const { waits: planWaits, unknown: planUnknown } = askings === OUTPUT_BROKEN ? NO_WAITS : askings;
@@ -175,7 +177,7 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
       unread: unreadOf({
         ...subs.unread,
         output_broken: [runs, askings, asks].filter((read) => read === OUTPUT_BROKEN).length,
-        item_unknown: runUnknown + planUnknown + (asks === OUTPUT_BROKEN ? 0 : asks.unknown),
+        item_unknown: runUnknown + releaseUnknown + planUnknown + (asks === OUTPUT_BROKEN ? 0 : asks.unknown),
       }),
       ...(asks === OUTPUT_BROKEN || asks.malformed.length === 0 ? {} : { malformed: asks.malformed }),
     });
