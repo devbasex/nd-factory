@@ -7,6 +7,7 @@ import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { handoverFindings } from "@nd-factory/core/handover-check";
 import type { Id } from "@nd-factory/core/ids";
+import { mayExist, readingOf } from "@nd-factory/core/reading";
 import { supportsFeature } from "../machines/features.ts";
 import { load, loadAll, workRepositoryNameOf } from "../projects/rows.ts";
 import { isMissionRow, readContainer } from "./containers.ts";
@@ -175,14 +176,10 @@ const isUndelivered = (row: GithubRequestRow): boolean => !row.delivered && (row
 /** 渡した文の結果が届かず、GitHub で探させるか */
 const isLost = (row: GithubRequestRow, nowMs: number): boolean => row.state === "sending" && nowMs - Date.parse(row.updated_at) >= SEND_CHECK_MS;
 
-/** まだマシンへ渡していない答えか、GitHub で探させる文があるか。読めなければ無いものとする（次のハートビートで知らせる） */
+/** まだマシンへ渡していない答えか、GitHub で探させる文があるか。読めなければ、あるものとして読みに行かせる */
 export async function hasGithubRequests(db: Db, machine: Asking, nowMs: number): Promise<boolean> {
-  try {
-    const canCheck = supportsFeature(machine, "github_check");
-    return (await readRequests(db, machine.machine_id, nowMs)).some((row) => isUndelivered(row) || (canCheck && isLost(row, nowMs)));
-  } catch {
-    return false;
-  }
+  const canCheck = supportsFeature(machine, "github_check");
+  return mayExist(await readingOf(async () => (await readRequests(db, machine.machine_id, nowMs)).find((row) => isUndelivered(row) || (canCheck && isLost(row, nowMs)))));
 }
 
 /** 会話へ結果を知らせるのに要るもの */

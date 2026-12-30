@@ -10,6 +10,7 @@ import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } fr
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
+import { mayExist, readingOf } from "@nd-factory/core/reading";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { humanContextOf } from "../operate.ts";
 import { load, loadAll } from "../projects/rows.ts";
@@ -105,13 +106,9 @@ export const secretScanHandlers = (deps: LocalDeps): Readonly<Record<string, Han
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
 
-// まだ候補を返していない依頼があるか。読めなければ無いものとする（次のハートビートで知らせる）
+// まだ候補を返していない依頼があるか。読めなければ、あるものとして読みに行かせる
 export async function hasSecretScans(db: Db, machineId: Id<"mch">, nowMs: number): Promise<boolean> {
-  try {
-    return (await readScans(db, machineId)).some((row) => isDue(row, nowMs));
-  } catch {
-    return false;
-  }
+  return mayExist(await readingOf(async () => (await readScans(db, machineId)).find((row) => isDue(row, nowMs))));
 }
 
 // マシンへ渡す依頼。古い順に、1 回に渡す上限まで
