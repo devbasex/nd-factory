@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
+import { refusal } from "../refusal.ts";
 import { utcDateTime } from "../values.ts";
 import { approvalGate } from "./decisions.ts";
 import { storageItem, storageNoticeKind, storedStorageNoticeKind } from "./local.ts";
@@ -69,6 +70,8 @@ export const noticeRow = overwriteRow(1, {
     .optional(),
   // 持ち主だけが読める依頼（依頼の行の owner_only）の通知。題と番号を通知先へ送らず、本人の委任にも見せない
   owner_only: z.literal(true).optional(),
+  // 待たせている依頼（リポジトリの登録などが済むまで回答できない）の通知の、理由のコード。ほかの通知と前の版の行には無い
+  hold: refusal.shape.reason.optional(),
   occurred_at: utcDateTime,
   read_at: utcDateTime.optional(),
   // 通知先の ID から送達の状態への地図

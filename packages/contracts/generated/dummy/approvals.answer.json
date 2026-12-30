@@ -124,6 +124,11 @@
 "ok": false,
 "status": 403,
 "reason": "not_machine_owner"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "repository_unregistered"
 }
 ],
 "byRole": null,

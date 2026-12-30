@@ -17,6 +17,7 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { keptDrafts } from "../local/kept-draft.ts";
 import { SessionFeedContext, useIsHeld } from "../local/session-feed.ts";
 import { questionIdOf } from "./approval-ask.tsx";
+import { HoldBadge, HoldNext, holdReasonKey } from "./approval-hold.tsx";
 import { type Approval, CATEGORY_KEYS, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
 import { type Decision, DecisionStatus, forgetAnswerDraft, KeptAnswerContext, projectNameOf, ReasonField, useAnswerDraft, useDecision, Waiting } from "./decision.tsx";
 import { DesignImageContext, type DesignImageLoader, designImageLoader } from "./design-material.tsx";
@@ -368,7 +369,14 @@ export function AnswerPart({ open, io, extra, restart, acceptance }: { open: Ope
       <DeliveryFailed approval={approval} />
       <DecisionStatus decision={decision} state={approval.state} delivery={approval.delivery} held={held} online={io.online()} />
       {/* 資料が変わったら、開いていた理由の欄を持ち越さない */}
-      {approval.state !== "waiting" || decision.pending !== null ? null : approval.can_answer ? (
+      {approval.state !== "waiting" || decision.pending !== null ? null : approval.hold != null ? (
+        <div role="status" data-hold={approval.hold.reason}>
+          <p>
+            <HoldBadge hold={approval.hold} /> {t(holdReasonKey(approval.hold))}
+          </p>
+          <HoldNext hold={approval.hold} projectId={approval.project_id} />
+        </div>
+      ) : approval.can_answer ? (
         <Answers key={approval.material_digest} approval={approval} decision={decision} extra={extra} restart={restart} io={io} acceptance={acceptance} />
       ) : (
         <p className="nd-note" role="status" data-cannot-answer={approval.cannot_answer_reason ?? "not_owner"}>
