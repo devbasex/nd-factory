@@ -27,7 +27,7 @@
 - 形を変えるときは `packages/contracts/` を直し、`npm run generate` で生成物を作り直してコミットする。CI の `check` が生成物の古さを落とす
 - `docs/` に足す画像は可逆の WebP にし、同じ画像を 2 か所に置かない（[文書の画像](docs/nd-factory/detail/repository.md#文書の画像)。CI の `check` が落とす）
 - CI と開発の道具・イメージ・GitHub Actions・Node.js・NDF の版は、常に最新を使う。固定の値は Renovate（`.github/renovate.json`）が Pull Request で上げ、手で書き換えない。版の固定を足すときは Renovate が読む形にするか、理由を添えて例外に足す（[道具とイメージの版](docs/nd-factory/detail/ci.md#道具とイメージの版)。`tools/test/version-pins.test.ts` が落とす）
-- 手元の確かめは `npm run check`（lint・型検査・生成物の差・単体テスト）と `npm run e2e`
+- 手元の確かめは `npm run check`（lint・型検査・生成物の差・`docs/` に足した画像・単体テスト）と `npm run e2e`
 
 ## 反映の経路
 

@@ -1593,12 +1593,16 @@ describe("CI の定義", () => {
     expect([upload?.if, upload?.with?.["path"]]).toEqual(["${{ failure() }}", "apps/web/test-results/screens/"]);
   });
 
-  it("手元の npm run check が打つ検査を、check-static と check-test がどれも条件なしで打つ（#1953）", () => {
+  it("手元の npm run check が打つ検査を、check-static と check-test がどれも条件なしで打つ。画像の検査だけは Pull Request で打つ（#1953・#3636）", () => {
     const { scripts } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: { check: string } };
+    const DOCS_IMAGES = "node tools/checks/src/docs-images.ts";
     const steps = ["check-static", "check-test"].flatMap((id) => ci?.doc.jobs?.[id]?.steps ?? []);
     const unconditional = steps.filter((step) => step.if === undefined).map((step) => step.run);
     const sharded = (command: string) => (command === "npm run test" ? 'npm run test -- --shard="$SHARD_INDEX/$SHARD_TOTAL"' : command);
-    expect(unconditional).toEqual(expect.arrayContaining([...scripts.check.split(" && ").map(sharded), "npm run deps-check", "npm run knip"]));
+    // 基点の要る画像の検査は、CI では Pull Request だけで打つ（打ち方は docs-images.test.ts が見る）
+    const local = scripts.check.split(" && ");
+    expect(local).toContain(DOCS_IMAGES);
+    expect(unconditional).toEqual(expect.arrayContaining([...local.filter((command) => command !== DOCS_IMAGES).map(sharded), "npm run deps-check", "npm run knip"]));
     expect(steps.find((step) => String(step.run).startsWith("npm run test -- "))?.env).toEqual({ SHARD_INDEX: "${{ matrix.shard }}", SHARD_TOTAL: "${{ strategy.job-total }}" });
   });
 
