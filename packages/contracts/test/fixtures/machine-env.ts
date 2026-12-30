@@ -35,6 +35,8 @@ const required: readonly string[] = [
 
 /** 設定か反映の経路によって渡す。無いことが正しい設置がある */
 const optional: readonly string[] = [
+  // 今の stable が読めるデータの形の番号の上限（#3663）。反映のパイプラインのある設置でだけ渡す
+  API_ENV_NAMES.stableDataReadsTo,
   "ND_RUNTIME_RELEASE", "RESPONSE_KEY_ARN", "RESPONSE_KEY_CHAIN", API_ENV_NAMES.responseChainBucket, "CLOUD_ACTIVE_SIGNING_KEY", "CLOUD_OIDC_ISSUER", "CLOUD_SIGNING_KEYS", API_ENV_NAMES.serviceVersion,
   // GitHub App（#3158）。設定した設置でだけ渡す
   API_ENV_NAMES.githubAppId,

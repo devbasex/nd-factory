@@ -207,7 +207,7 @@ async function activeReads({ auth, request, deps, local, context, settle }: Beat
   // 読めなければ載せない。nd ランタイムは、前に置いたものを残す
   const hasPlugins = (await deps.featureFlags?.isOn("plugins", auth.userId)) === true;
   const sessionPlugins = hasPlugins ? await settle("セッションに渡すプラグインの一覧を読めない", null, () => local.sessionPlugins(deps.db, auth)) : null;
-  // 求めない前の版の nd ランタイムには、読まず載せない。版は、要求の照合で読んだマシンの行のものを使う（読んだ後に変われば、次のハートビートで版が違う）
+  // 求めない前の版の nd ランタイムには、読まず載せない。版は、要求の照合を通った後に読んだマシンの行のものを使う（読んだ後に変われば、次のハートビートで版が違う）
   const membersAsk = request.session_members;
   const members = membersAsk === undefined ? [] : await settle("チームのメンバーの一覧を読めない", [], () => local.sessionMembers(deps.db, auth.row, membersAsk));
   // 読めなければ載せない。次のハートビートで届ける
@@ -365,7 +365,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     deps.db,
     row,
     auth.accept,
-    { nowMs, expectState: first ? "pending" : "online", set: planned.set, remove: planned.remove, rotation: "replace", newSha256: sha256Hex(secret), advanceNonce: true },
+    { nowMs, expectState: first ? "pending" : "online", moves: auth.moves, set: planned.set, remove: planned.remove, rotation: "replace", newSha256: sha256Hex(secret), advanceNonce: true },
     planned.also,
     context.log,
   );

@@ -17,7 +17,7 @@ import { disconnectedSet, heartbeatsCreate } from "./heartbeats.ts";
 import { detachReport } from "./machine-detaches.ts";
 import { cutMachine } from "./registry.ts";
 import { judgeRequestRate } from "./limits.ts";
-import { authenticateMachine, keptMachineAudit, machineAuditItem, recordRefusal, type MachineAuthOk, type MachineEndpointDeps } from "./machine-auth.ts";
+import { authenticateMachine, commitUnchanged, keptMachineAudit, machineAuditItem, recordRefusal, type MachineAuthChecked, type MachineAuthOk, type MachineEndpointDeps, withMachine } from "./machine-auth.ts";
 import { commitMachineRequest, readMachine, retireAlso, retiredColumns } from "./rows.ts";
 import type { RatePatch } from "./limits.ts";
 import { flushAudits } from "@nd-factory/core/audit-folds";
@@ -170,7 +170,7 @@ function requestBody(event: HttpEvent): Uint8Array {
 }
 
 // token か proof の照合で拒んだ要求
-function unauthorized(refused: Exclude<Awaited<ReturnType<typeof authenticateMachine>>, MachineAuthOk>, log: Logger): HttpResponse {
+function unauthorized(refused: Exclude<Awaited<ReturnType<typeof authenticateMachine>>, MachineAuthChecked>, log: Logger): HttpResponse {
   log.warn("手元のマシンの要求を拒んだ", { row: refused.row, reason: refused.reason, ...(refused.principal === null ? {} : { machine_id: refused.principal.machineId }) });
   return problem(401, refused.reason, refused.nonce === undefined ? {} : { [DPOP_NONCE_HEADER]: refused.nonce }, refused.detail === undefined ? {} : { detail: refused.detail });
 }
@@ -221,11 +221,11 @@ async function authenticatedRequest(event: HttpEvent, request: AuthenticatedInpu
 }
 
 // 照合を通った要求。要求の数 → 本文の形 → 操作ごとの処理
-async function acceptedRequest(requestId: string, request: AuthenticatedInput, auth: MachineAuthOk): Promise<HttpResponse> {
+async function acceptedRequest(requestId: string, request: AuthenticatedInput, auth: MachineAuthChecked): Promise<HttpResponse> {
   const { operation, body, deps, log } = request;
-  // 要求の数は、マシンの行を読んだ照合の後に見る。上限に達した要求はマシンの行を書かない（jti も記さない）
+  // 要求の数は、照合の後、マシンの行を読む前に見る。上限に達した要求は何も書かない（jti も記さない）
   const nowMs = deps.clock.epochMs();
-  const rate = judgeRequestRate(auth.row, nowMs, deps.limits.maxRequestsPerMinute);
+  const rate = judgeRequestRate(auth.check, nowMs, deps.limits.maxRequestsPerMinute);
   if (!rate.ok) {
     log.warn("要求の数が上限に達した", { machine_id: auth.machineId, reason: "request_limit" });
     return problem(429, "request_limit", { "retry-after": String(rate.retryAfterSeconds) });
@@ -242,8 +242,13 @@ async function acceptedRequest(requestId: string, request: AuthenticatedInput, a
   const audited = (more: Partial<AuditMore>) => ({ userId: auth.userId, machineId: auth.machineId, requestId, operation, status: 200, reasons: [], outcome: "ok" as const, ...more });
   const auditOf = (more: Partial<AuditMore> = {}): TransactItem => machineAuditItem(deps, audited(more));
   const ownAudit = (more: Partial<AuditMore> = {}): readonly TransactItem[] => keptMachineAudit(deps, audited(more));
+  const given = { operation, auth, json, deps, local: request.local, approvals: request.approvals, runtime: request.runtime, rate: rate.patch, ownAudit, auditOf, log, nowMs };
+  // 最も多い、マシンの値を使わない要求では、マシンの行を読まない
+  if (operation === INPUTS_OPERATION) return inputsList(given);
+  const loaded = await withMachine(auth, deps, log);
+  if (loaded === null) return problem(401, "machine_deleted");
   const exchange = EXCHANGES.get(operation) ?? heartbeatExchange;
-  return exchange({ operation, auth, json, deps, local: request.local, approvals: request.approvals, runtime: request.runtime, rate: rate.patch, ownAudit, auditOf, log, nowMs });
+  return exchange({ ...given, auth: loaded });
 }
 
 // 照合を終えた 1 つの要求と、その処理に要るもの
@@ -263,18 +268,25 @@ type Exchange = {
   readonly log: Logger;
   readonly nowMs: number;
 };
+// マシンの行をまだ読んでいない要求
+type CheckedExchange = Omit<Exchange, "auth"> & { readonly auth: MachineAuthChecked };
 // operation は、要求の操作と別の操作を記録するとき（ハートビートを受けて会話へ自動で対処を頼んだ文など）
 // conversationRole と itemIndex は、バトラーかオーガナイザーが捌いた返しの要素ごとの行。system は、サーバーが自分で行ったこと（前の答えの送り直し）の行
 type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: { readonly projectId: Id<"prj"> }; readonly github: AuditGithub; readonly browser: AuditBrowser; readonly placedPlugins: AuditPlacedPlugins };
 
 // 要求の照合と記録を writes と 1 回のトランザクションで確定させてから、bodyOf の値に要求の間隔を足して返す。set は、要求の数に重ねてマシンの行に書く列
 async function commitAndReply(
-  { auth, deps, local, rate, log, nowMs }: Exchange,
+  exchange: Exchange,
   writes: readonly TransactItem[],
   bodyOf: () => Promise<Record<string, unknown>>,
   set: Readonly<Record<string, unknown>> = {},
 ): Promise<HttpResponse> {
-  const outcome = await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", set: { ...rate, ...set }, rotation: "promote", advanceNonce: true }, writes, log);
+  const { auth, deps, rate, log, nowMs } = exchange;
+  return replyAfter(exchange, await commitMachineRequest(deps.db, auth.row, auth.accept, { nowMs, expectState: "online", moves: auth.moves, set: { ...rate, ...set }, rotation: "promote", advanceNonce: true }, writes, log), bodyOf);
+}
+
+// 確定の結果を応答にする。bodyOf は確定した後にだけ呼ぶ
+async function replyAfter({ auth, deps, local, nowMs }: CheckedExchange, outcome: Awaited<ReturnType<typeof commitMachineRequest>>, bodyOf: () => Promise<Record<string, unknown>>): Promise<HttpResponse> {
   if (outcome === "invalid") return problem(400, "body_invalid");
   if (outcome === "conflict") return conflictResponse(deps, auth);
   const body = await bodyOf();
@@ -314,10 +326,11 @@ async function runTalkChunkCreate(exchange: Exchange): Promise<HttpResponse> {
 }
 
 // 手元の入力の受け渡し。一覧は渡す入力を返し、結果は入力の状態の書き込みをマシンの行の照合の書き込みと 1 回のトランザクションで確定させる
-async function inputsList(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, runtime, ownAudit, nowMs } = exchange;
+async function inputsList(exchange: CheckedExchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, runtime, rate, ownAudit, log, nowMs } = exchange;
   const listed = await local.inputsList(deps.db, auth.machineId, json, nowMs, supportsFeature(runtime, "images"), supportsFeature(runtime, "message_cancel"));
-  return listed === null ? problem(400, "body_invalid") : commitAndReply(exchange, [...ownAudit()], async () => listed);
+  if (listed === null) return problem(400, "body_invalid");
+  return replyAfter(exchange, await commitUnchanged(deps, auth, { nowMs, set: rate, rotation: "promote", advanceNonce: true }, ownAudit(), log), async () => listed);
 }
 
 // 人の文が再開を求めたセッションに、始める指示を出す（#3599）。知らせは確定しているので、失敗しても投げず、次のハートビートで続ける
@@ -921,7 +934,7 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
 ]);
 
 // 書き込みの条件に外れた。行を読み直し、登録解除か止めた状態なら判定表の 2 の行の 401、そうでなければ 409 token_conflict
-async function conflictResponse(deps: MachineEndpointDeps, auth: MachineAuthOk): Promise<HttpResponse> {
+async function conflictResponse(deps: MachineEndpointDeps, auth: MachineAuthChecked): Promise<HttpResponse> {
   const now = await readMachine(deps.db, auth.userId, auth.machineId);
   if (now === null || now.state === "deleted") return problem(401, "machine_deleted");
   if (now.state === "suspended") return problem(401, "machine_suspended");

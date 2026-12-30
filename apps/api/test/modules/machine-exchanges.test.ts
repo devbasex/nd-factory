@@ -1,6 +1,6 @@
 import { operationByName } from "@nd-factory/contracts/operations";
 import { describe, expect, it } from "vitest";
-import { machineKeyOf, machineRowNow, newEnv, register, send, serverNonceOf, type Env } from "./machine-harness.ts";
+import { changeMachine, machineRowNow, newEnv, register, send, serverNonceOf, type Env } from "./machine-harness.ts";
 
 // 現状固定: 照合を終えた後の操作ごとの処理（endpoint.ts）が、確定・記録・応答する形を、今の実装の出力で固定する（#1077）。
 // 操作ごとの中身は、それぞれのモジュールのテストが見る。ハートビートは machine-endpoint.test.ts にある
@@ -83,7 +83,7 @@ describe("照合を終えた後の操作ごとの処理", () => {
   it.each(REPRESENTATIVE_CASES)("$route: 照合の後に行が変わっていれば 409 token_conflict で、断ったことだけを記録に残す", async ({ route, body }) => {
     const e = await newEnv();
     const { response } = await post(e, route, body, () => {
-      e.afterMachineRead = () => e.table.seed("local", { ...(e.table.row("local", machineKeyOf()) as Record<string, unknown>), version: 99 });
+      e.afterMachineRead = () => changeMachine(e);
     });
     expect([response.statusCode, response.body]).toEqual([409, '{"type":"about:blank","status":409,"reason":"token_conflict"}']);
     expect(auditsOf(e, route)).toMatchObject([{ result: { outcome: "rejected", status: 409, reasons: ["token_conflict"] } }]);

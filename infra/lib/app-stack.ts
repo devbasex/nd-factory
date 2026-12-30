@@ -573,7 +573,7 @@ export class AppStack extends Stack {
     // エンドポイント machine は認可を持たない。トークンと証明は関数が照合する。PC から転送の値の受け取りだけは、暗号化だけができる関数へつなぐ
     new ApiRoutes(this, "MachineRoutes", { api, fn: apiFunction, endpoints: ["machine"], except: SECRET_INTAKE_OPERATIONS });
     const intake = this.addSecretIntake({ names, api, environment: { ...environment, API_URL: api.apiEndpoint, [API_ENV_NAMES.webOrigin]: props.webOrigin }, local, key, audit, secrets: props.secrets, shared: { ...props.shared, users: props.users } });
-    const socket = this.addMachineSocket({ names, table: local, apiFunction, environment, key, audit });
+    const socket = this.addMachineSocket({ names, table: local, users: props.users, apiFunction, environment, key, audit });
     apiFunction.addEnvironment("MACHINE_SOCKET_URL", socket.url);
     apiFunction.addEnvironment("MACHINE_SOCKET_ENDPOINT", socket.managementEndpoint);
     // api-fn へは、登録のコマンドに配布キーを入れるために証明だけを渡し、鍵を使う権限を与えない。切り替えの宣言は配信の置き場に置く
@@ -621,6 +621,8 @@ export class AppStack extends Stack {
     // 始める指示に、持ち主の対話の言語を載せる。利用者の行を 1 つ読むだけ（apps/api/src/modules/local の sessionInstructions。#1265）。
     // ハートビートの応答に、持ち主が入れたプラグインの選択を載せる。利用者の区切りの選択の行を引くだけ（同じ所の sessionPlugins。#2961）
     apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [props.users.table.tableArn] }));
+    // PC の行を分けた形へ移す前に、利用者の行を読み、データの形の番号を上げる（packages/core の ownRowCodec。#3663）。行の置き換えなので PutItem
+    apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [props.users.table.tableArn] }));
     // 割り当てを移す途中のプロジェクトを索引で引き、取り下げた移しの印を消す（apps/api/src/modules/projects の settleTransfers）
     const projects = props.shared.projects.table;
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));
@@ -806,6 +808,7 @@ export class AppStack extends Stack {
   private addMachineSocket(props: {
     names: AppResourceNames;
     table: ServiceTable;
+    users: ServiceTable;
     apiFunction: IFunction;
     environment: Record<string, string>;
     key: IKey;
@@ -819,6 +822,8 @@ export class AppStack extends Stack {
       key: props.key,
       audit: props.audit,
     });
+    // マシンの API の関数と同じく、PC の行を分けた形へ移す前に、利用者の行のデータの形の番号を上げる（#3663）
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:PutItem"], resources: [props.users.table.tableArn] }));
     const integration = new WebSocketLambdaIntegration("MachineSocketIntegration", fn);
     const socket = new WebSocketApi(this, "MachineSocketApi", {
       apiName: props.names.machineSocketApi,

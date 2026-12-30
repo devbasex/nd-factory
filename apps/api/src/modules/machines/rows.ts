@@ -20,7 +20,7 @@ import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import { DPOP_JTI_LIMIT, type DpopVerdict } from "@nd-factory/core/dpop";
 import type { Id } from "@nd-factory/core/ids";
 import { displayNameOf } from "../teams/seats.ts";
-import { ANY, assembleMachine, assembleMachines, isSplit, type Machine, proofWrite, recentProofs, setsOf, sha256Hex, splitWrites, stateWrites } from "./machine-form.ts";
+import { ANY, assembleMachine, assembleMachines, authWrites, checkOf, checkOfAuth, encodeJti, isSplit, type Machine, type MachineCheck, moveWrites, proofWrite, recentProofs, setsOf, sha256Hex, type SplitCheck, splitWrites, stateWrites, wholeCondition } from "./machine-form.ts";
 
 // 手元のマシンの行の読み書き。マシンの行は持ち主のパーティション（USER#<持ち主>）に置き、チームの席も役割も見ない（machines.md の決定 218）
 
@@ -33,6 +33,29 @@ type NewMachine = Omit<MachineRow, "incarnation" | "schema_version">;
 // 照合の行を先に読むので、読む間に移ったマシンは照合の行が無く見える。もう一度だけ読めば、移した後の形で読める
 const READ_ATTEMPTS = 2;
 
+type MachineIds = { readonly user_id: Id<"usr">; readonly machine_id: Id<"mch"> };
+
+// 読んだ照合の行に、マシンの行と、分けた形ならほかの行を合わせる
+async function readRest(db: Db, ids: MachineIds, auth: StoredRow | null, consistent: boolean): Promise<Machine | "auth_missing" | null> {
+  const partOf = (key: RowKey) => (auth === null ? null : db.get("local", key, consistent));
+  const [raw, pulse, bytes] = await Promise.all([db.get("local", machineKey(ids), consistent), partOf(machinePulseKey(ids)), partOf(machineBytesKey(ids))]);
+  return raw === null ? null : assembleMachine(raw, { auth, pulse, bytes });
+}
+
+/** 要求の照合に要る値を強整合で読む。照合の行だけで足りればマシンの行を読まず、要る処理が machine で読む */
+export async function readMachineCheck(db: Db, userId: Id<"usr">, machineId: Id<"mch">): Promise<{ readonly check: MachineCheck; readonly machine: () => Promise<Machine | null> } | null> {
+  const ids = { user_id: userId, machine_id: machineId };
+  const auth = await db.get("local", machineAuthKey(ids), true);
+  const load = async (): Promise<Machine | null> => {
+    const machine = await readRest(db, ids, auth, true);
+    return machine === "auth_missing" ? readMachine(db, userId, machineId) : machine;
+  };
+  const check = checkOfAuth(auth);
+  if (check !== null) return { check, machine: load };
+  const machine = await load();
+  return machine === null ? null : { check: checkOf(machine), machine: async () => machine };
+}
+
 // マシンを読む。無い行と、読めない行（形が合わない版）は null（無いものとして扱う）。
 // 照合の行はマシンの行より先に読む。後に読むと、間に止めたマシンの古い state と新しい版がそろい、止めたマシンの要求が確定する
 export async function readMachine(db: Db, userId: Id<"usr">, machineId: Id<"mch">, consistent = true): Promise<Machine | null> {
@@ -41,9 +64,7 @@ export async function readMachine(db: Db, userId: Id<"usr">, machineId: Id<"mch"
     // 結果整合で照合の行が見えなければ、2 回目は強整合で読む
     const isStrong = consistent || attempt > 0;
     const auth = await db.get("local", machineAuthKey(ids), isStrong);
-    const partOf = (key: RowKey) => (auth === null ? null : db.get("local", key, isStrong));
-    const [raw, pulse, bytes] = await Promise.all([db.get("local", machineKey(ids), isStrong), partOf(machinePulseKey(ids)), partOf(machineBytesKey(ids))]);
-    const machine = raw === null ? null : assembleMachine(raw, { auth, pulse, bytes });
+    const machine = await readRest(db, ids, auth, isStrong);
     if (machine !== "auth_missing") return machine;
   }
   return null;
@@ -163,11 +184,6 @@ export { sha256Hex };
 
 // ---- エンドポイント machine の要求の照合の書き込み ----
 
-// 受けた proof の jti は「<受けた時刻のミリ秒>:<jti>」の形でマシンの行に控える（行の列は文字列の並びで、時刻を別に持たないため）
-function encodeJti(jti: string, atMs: number): string {
-  return `${atMs}:${jti}`;
-}
-
 // 控える jti の長さの上限（行の形の recent_jtis の要素の上限から、時刻と区切りの分を引いた長さ）。行の形を正本にし、値を別に持たない
 const STORED_JTI_MAX = machineRow.shape.recent_jtis.element.maxLength ?? 0;
 // 受けた時刻 atMs で控えたとき、行の形の上限に収まる jti か
@@ -188,6 +204,8 @@ export type MachineRowPatch = {
   readonly nowMs: number;
   // 要求を受けたときの状態（書き込みの状態の条件）。最初のハートビートは pending、ほかは online
   readonly expectState: "pending" | "online";
+  // 前の形のマシンを、この書き込みで分けた形へ移すか（照合が書く形を選んだ結果）
+  readonly moves: boolean;
   // 経路ごとに書く列（状態・最後のハートビートの時刻・要求の数の窓など）
   readonly set?: Readonly<Record<string, unknown>>;
   // 経路ごとに消す列
@@ -216,17 +234,27 @@ function rotateTokens(current: MachineRow["token_sha256"], use: "current" | "unu
   return { current: promoted, ...fresh, retired: [current.current, ...current.retired].slice(0, RETIRED_MAX) };
 }
 
-// 版と token の組と状態を条件に、jti・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine-security.md の「要求の検証の判定」）。読んだ行の形のまま書く。
+type AuthPatch = Pick<MachineRowPatch, "advanceNonce" | "rotation" | "newSha256">;
+
+// どの要求でも照合の側が書く列（サーバーの nonce と token の組）
+const authSets = (check: Pick<MachineCheck, "token_sha256">, accept: MachineAccept, patch: AuthPatch): Record<string, unknown> => ({
+  ...(patch.advanceNonce ? { server_nonce: accept.nextServerNonce } : {}),
+  ...(patch.rotation === "keep" ? {} : { token_sha256: rotateTokens(check.token_sha256, accept.tokenUse, patch.rotation, patch.newSha256) }),
+});
+
+/** マシンの値を変えない要求を、マシンの行を読まずに確定する。条件は commitMachineRequest と同じで、読んだ後に止めたか解除したマシンは照合の行の版で外れる */
+export async function commitCheckedRequest(db: Db, check: SplitCheck, accept: MachineAccept, patch: AuthPatch & { readonly nowMs: number }, also: readonly TransactItem[], log?: Logger): Promise<"ok" | "conflict"> {
+  const writes = authWrites(check, { nowMs: patch.nowMs, jti: accept.jti, set: authSets(check, accept, patch), next: check });
+  return (await writeAtomically(db, [...writes, ...also], log)).ok ? "ok" : "conflict";
+}
+
+// 版と token の組と状態を条件に、jti・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine-security.md の「要求の検証の判定」）。読んだ行の形のまま書くか、moves なら分けた形へ移す。
 // also は同じトランザクションに足す（手元の会話の行・状態の行・接続の行・操作の記録）。条件に外れたら "conflict"（呼び手が行を読み直して扱いを決める）。
 // 書いた後の行が行の形（machineRow）に合わなければ書かずに "invalid" を返す（受けた値で行を壊し、以後そのマシンを読めなくしないため）
 export async function commitMachineRequest(db: Db, row: Machine, accept: MachineAccept, patch: MachineRowPatch, also: readonly TransactItem[] = [], log?: Logger): Promise<"ok" | "conflict" | "invalid"> {
   // 版 1 は、マシンの行を書く条件で同じことを照らす
   if (isSplit(row) && row.state !== patch.expectState) return "conflict";
-  const sets: Record<string, unknown> = {
-    ...(patch.advanceNonce ? { server_nonce: accept.nextServerNonce } : {}),
-    ...(patch.rotation === "keep" ? {} : { token_sha256: rotateTokens(row.token_sha256, accept.tokenUse, patch.rotation, patch.newSha256) }),
-    ...patch.set,
-  };
+  const sets: Record<string, unknown> = { ...authSets(row, accept, patch), ...patch.set };
   if (!isSplit(row)) sets["recent_jtis"] = [...recentProofs(row.recent_jtis, patch.nowMs).map((entry) => encodeJti(entry.jti, entry.atMs)), encodeJti(accept.jti, patch.nowMs)].slice(-DPOP_JTI_LIMIT);
   const removed = patch.remove ?? [];
   const next = machineRow.safeParse(Object.fromEntries(Object.entries({ ...row, ...sets, version: row.version + 1 }).filter(([path]) => !removed.includes(path))));
@@ -234,7 +262,9 @@ export async function commitMachineRequest(db: Db, row: Machine, accept: Machine
     log?.warn("マシンの行の形に合わない値を書かない", { machine_id: row.machine_id });
     return "invalid";
   }
-  const writes = isSplit(row) ? splitWrites(row, { nowMs: patch.nowMs, jti: accept.jti, expectState: patch.expectState, set: sets, remove: removed, next: next.data }) : [wholeWrite(row, patch.expectState, sets, removed), proofWrite(row.machine_id, accept.jti, patch.nowMs)];
+  const commit = { nowMs: patch.nowMs, jti: accept.jti, expectState: patch.expectState, set: sets, remove: removed, next: next.data };
+  const inPlace = () => (isSplit(row) ? splitWrites(row, commit) : [wholeWrite(row, patch.expectState, sets, removed), proofWrite(row.machine_id, accept.jti, patch.nowMs)]);
+  const writes = patch.moves && !isSplit(row) ? moveWrites(row, commit) : inPlace();
   const outcome = await writeAtomically(db, [...writes, ...also], log);
   return outcome.ok ? "ok" : "conflict";
 }
@@ -246,7 +276,7 @@ function wholeWrite(row: MachineRow, expectState: MachineRow["state"], sets: Rea
     op: "update",
     key: machineKey(row),
     update: [...setsOf(sets), ...removed.map((path): UpdateAction => ({ kind: "remove", path })), { kind: "increment", path: "version", by: 1 }],
-    condition: cond.and(cond.exists("pk"), cond.eq("version", row.version), cond.eq("state", expectState), cond.eq("token_sha256.current", row.token_sha256.current)),
+    condition: wholeCondition(row, expectState),
     onConflict: "fail",
   };
 }
