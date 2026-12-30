@@ -4,7 +4,7 @@ import { messagesCreate } from "../accept.ts";
 import { retentionOf } from "../consultations.ts";
 import type { LocalDeps } from "../deps.ts";
 import { localMessagesListHandler, localSessionsListHandler } from "../reads.ts";
-import { buildSessionWrites, buildStatusWrites, listSessionRows, requestIntervalOf } from "../rows.ts";
+import { buildSessionWrites, machineStatusWrites, listSessionRows, requestIntervalOf } from "../rows.ts";
 
 type MachineRoutes = {
   // チャンクの受け取り。受けるチャンクの書き込みとマシンの行に重ねる列を返す
@@ -12,7 +12,7 @@ type MachineRoutes = {
   // 会話を残す長さ。下の 2 つに渡す
   readonly retentionOf: typeof retentionOf;
   readonly buildSessionWrites: typeof buildSessionWrites;
-  readonly buildStatusWrites: typeof buildStatusWrites;
+  readonly machineStatusWrites: typeof machineStatusWrites;
   // 前からある会話の行を、一覧の索引に載せる
   readonly listSessionRows: typeof listSessionRows;
   // 応答の request_interval_seconds。フロントを見ている間は 2、そうでなければ 60
@@ -23,7 +23,7 @@ export const machineRoutes = (_deps: LocalDeps): MachineRoutes => ({
   messagesCreate,
   retentionOf,
   buildSessionWrites,
-  buildStatusWrites,
+  machineStatusWrites,
   listSessionRows,
   intervalFor: requestIntervalOf,
 });

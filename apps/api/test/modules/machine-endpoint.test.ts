@@ -107,7 +107,7 @@ describe("続きの会話（#811）", () => {
     const next = { ...DEV_SESSION, session_id: "organizer-2" };
     const first = await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION, { ...next, continues: "organizer-1" }] }, e.key) });
     expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).not.toHaveProperty("continues");
-    expect((await send(e, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody({ sessions: [next] }) })).statusCode).toBe(200);
+    expect((await send(e, { token: String(bodyOf(first)["token"]), nonce: serverNonceOf(first), body: heartbeatBody({ sessions: [{ ...next, name: "renamed" }] }) })).statusCode).toBe(200);
     expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-2"))).toMatchObject({ continues: "organizer-1", version: 2 });
   });
 });
