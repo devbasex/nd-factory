@@ -254,8 +254,10 @@ describe("自動の切り替え", () => {
     app.update.apiUnreadable();
     expect(onStale).toHaveBeenCalled();
   });
+});
 
-  // ここから下は現状固定（根拠は今の実装の出力）
+// 根拠は今の実装の出力
+describe("自動の切り替え（現状固定）", () => {
   it("見張りの間に新しい版を入れ終えると、API の応答を読めない版であることを知らせる", async () => {
     const app = fakeApp();
     const onStale = vi.fn();

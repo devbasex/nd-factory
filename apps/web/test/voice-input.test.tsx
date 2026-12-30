@@ -133,6 +133,8 @@ const props = (over: Partial<MessageComposerProps> = {}): MessageComposerProps =
   ...over,
 });
 
+const said = (host: HTMLElement) => host.querySelector("[data-part=voice-said]")?.textContent;
+
 describe("入力欄", () => {
   it("話した文字は欄に入るだけで送らず、送るときは手で書いた文と同じ形で渡す。ログに中身を出さない", () => {
     const fake = fakeRecognizer();
@@ -165,7 +167,6 @@ describe("入力欄", () => {
     act(() => {
       document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
     });
-  const said = (host: HTMLElement) => host.querySelector("[data-part=voice-said]")?.textContent;
 
   it("録音中は 1 行で送り先まで示して「入力する」へ移り、入れると文字の数を、取り消すと取り消したことを読み上げる", () => {
     const fake = fakeRecognizer();
@@ -220,8 +221,10 @@ describe("入力欄", () => {
     const box = denied.querySelector("textarea")!;
     expect([box.value, box.readOnly, buttonNamed(denied, "音声入力を始める")?.disabled]).toEqual(["書きかけ", false, false]);
   });
+});
 
-  // ここから下は現状固定（根拠は今の実装の出力）
+// 根拠は今の実装の出力
+describe("入力欄の録音（現状固定）", () => {
   it("欄に触れていれば、選んだ範囲を話した文字に替え、カーソルをその後に置く。取り消すと選んだ範囲の終わりに戻す", () => {
     const fake = fakeRecognizer();
     const { host } = render(<MessageComposer {...props({ recognizer: fake.make })} />);
