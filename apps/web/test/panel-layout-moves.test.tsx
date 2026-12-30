@@ -55,7 +55,7 @@ function open(start: string, { form = "desktop", waiting = false }: { form?: Lay
     const talk = isSessionPath(location.pathname);
     const onEditor = location.search.includes("panel=editor");
     const places: DockPlaces = { ...NO_PLACES, url: onEditor ? "files:dev-0" : location.search.includes("panel=progress") ? "progress" : null, talk: talk ? location.pathname : null, progress: talk ? placeOf(location.pathname, "?panel=progress") : null, details: waiting ? { [DETAIL]: placeOf("/approvals") } : {} };
-    const panels: DockPanels = { places, offer: () => {}, reopen: () => {}, close: (id) => void calls.closed.push(id), togglePin: () => {}, leave: (path, next) => void calls.left.push([path, next]), restore: () => {} };
+    const panels: DockPanels = { places, offer: () => {}, reopen: () => {}, close: (id) => void calls.closed.push(id), drop: () => {}, togglePin: () => {}, leave: (path, next) => void calls.left.push([path, next]), restore: () => {} };
     return (
       <PanelLayout
         form={form}

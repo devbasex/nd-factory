@@ -56,7 +56,7 @@ function open(first: LayoutForm, start = TALK) {
     const talk = isSessionPath(location.pathname);
     const onWaiting = location.pathname === "/approvals";
     const places: DockPlaces = { ...NO_PLACES, pinned, url: onWaiting ? DETAIL : null, talk: talk ? location.pathname : onWaiting ? start : null, progress: talk && progress ? at(location.pathname) : null, details: waiting ? { [DETAIL]: at("/approvals") } : {} };
-    const panels: DockPanels = { places, offer: () => {}, reopen: () => {}, close: () => {}, togglePin: () => {}, leave: () => {}, restore: (kept, carried) => void (pinned = restored(places, kept, carried).pinned) };
+    const panels: DockPanels = { places, offer: () => {}, reopen: () => {}, close: () => {}, drop: () => {}, togglePin: () => {}, leave: () => {}, restore: (kept, carried) => void (pinned = restored(places, kept, carried).pinned) };
     return (
       <FeatureFlagsContext value={flags}>
       <PanelLayout
@@ -282,7 +282,7 @@ describe("つながる会話のタブ", () => {
       go = useNavigate();
       path = location.pathname;
       const id = path.split("/").at(-1)!;
-      const panels: DockPanels = { places: { ...NO_PLACES, talk: path }, offer: () => {}, reopen: () => {}, close: () => {}, togglePin: () => {}, leave: () => {}, restore: () => {} };
+      const panels: DockPanels = { places: { ...NO_PLACES, talk: path }, offer: () => {}, reopen: () => {}, close: () => {}, drop: () => {}, togglePin: () => {}, leave: () => {}, restore: () => {} };
       return (
         <PanelLayout
           key={form}

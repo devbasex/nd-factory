@@ -1,11 +1,11 @@
 import { readRow, sameValue } from "@nd-factory/contracts/row-codec";
-import { type LocalSessionRow, type LocalSessionRowV2, localSessionFormsCodec, sessionPositionCodec, sessionPositionKey, type SessionPositionRow } from "@nd-factory/contracts/rows/local";
-import { rowToCreate, type TransactItem, type UpdateAction } from "@nd-factory/core/conditional-write";
+import { localSessionFormsCodec, localSessionKey, type LocalSessionRow, type LocalSessionRowV2, sessionPositionCodec, sessionPositionKey, type SessionPositionRow } from "@nd-factory/contracts/rows/local";
+import { cond, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import { overwrite, setsOf } from "../machines/machine-form.ts";
 
 // 手元の会話の行の 2 つの形（issues/3522/design.md の決定 3・4・8）。版 1 は送り済みの位置と連番を同じ行に、版 2 は送り済みの位置の行に置く。
-// ここの読み手が、どちらの形も同じ値にそろえる。書き手は、読んだ行の形のまま書く
+// ここの読み手が、どちらの形も同じ値にそろえる。書き手は版 2 だけを書き、版 1 の行は次の書き込みで版 2 へ移す
 
 type Position = Pick<LocalSessionRow, "files" | "next_seq">;
 
@@ -36,13 +36,35 @@ export async function readPosition(db: Db, conversation: Conversation): Promise<
   return read.row;
 }
 
-/** 本文を受けた会話の位置を進める書き込み。sets は会話の行の更新に重ね、writes は同じトランザクションに足す */
-export function positionWrites(conversation: Conversation, held: HeldPosition, next: Position & Pick<SessionPositionRow, "expire_at">): { readonly sets: UpdateAction[]; readonly writes: TransactItem[] } {
-  const { files, next_seq, expire_at } = next;
-  if (conversation.whole !== null) return { sets: setsOf({ files, next_seq }), writes: [] };
-  const { machine_id, container_id, session_id, agent_id } = conversation;
-  const row = { version: held.version + 1, machine_id, container_id, session_id, ...(agent_id === undefined ? {} : { agent_id }), files, next_seq, expire_at };
-  return { sets: [], writes: [overwrite(rowToCreate(sessionPositionCodec, row))] };
+type Talk = Pick<SessionPositionRow, "machine_id" | "container_id" | "session_id" | "agent_id">;
+
+/** 送り済みの位置の行の書き込み。会話の行の書き込みと同じトランザクションに足す */
+export function positionWrite({ machine_id, container_id, session_id, agent_id }: Talk, position: HeldPosition): TransactItem {
+  return overwrite(rowToCreate(sessionPositionCodec, { machine_id, container_id, session_id, ...(agent_id === undefined ? {} : { agent_id }), ...position }));
+}
+
+/** 会話の行が版 2 であることの条件。版 1 の行の一部だけを、版 2 の形で書かない */
+export const IS_MOVED = cond.eq("schema_version", 2);
+
+/**
+ * 版 1 の会話を、値を変えずに 1 回の確定で版 2 へ移す。会話の行を書く直前に呼ぶ。版 2 はそのまま返す。
+ * 移す書き込みが外れれば、行は読んだ形のまま残る。続く書き込みは IS_MOVED を条件に持つので、移っていない行には確定しない
+ */
+export async function moveConversation(db: Db, conversation: Conversation): Promise<Conversation> {
+  const { whole, ...row } = conversation;
+  if (whole === null) return conversation;
+  await writeAtomically(db, [
+    {
+      table: "local",
+      op: "update",
+      key: localSessionKey(row),
+      update: [...setsOf({ schema_version: 2 }), { kind: "remove", path: "files" }, { kind: "remove", path: "next_seq" }, { kind: "increment", path: "version", by: 1 }],
+      condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
+      onConflict: "fail",
+    },
+    positionWrite(row, { ...whole, expire_at: row.expire_at, version: 1 }),
+  ]);
+  return { ...row, whole: null, version: row.version + 1 };
 }
 
 // 確かめた時刻（state.at）だけが進んだときに、会話の行を書く間隔。フロントが今の状態とみなす 180 秒に、ハートビートの間隔（最長 70 秒）を足しても収まる

@@ -83,6 +83,7 @@ async function migrateRow(purpose: TablePurpose, spec: TableSpec, first: StoredR
   const codec = kind.codec;
   // 1 段目か、書き手を戻した状態の行の種類は書かない
   if (codec.writeVersion !== codec.latest.version) return { kind: "unchanged" };
+  if (kind.isMovedByWriter === true && first["schema_version"] === codec.previous?.version) return { kind: "unchanged" };
   return rewriteRow(purpose, kind, first, deps, (raw, row) => {
     const item = rowToStore(codec, raw, row);
     return sameValue(item, raw) ? null : item;

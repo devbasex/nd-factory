@@ -19,7 +19,7 @@ import { buildStatusWrites } from "../../src/modules/local/rows.ts";
 import { mergePlaces } from "../../src/modules/machines/heartbeats.ts";
 import { judgeRequestRate, localLimitsOf, machineView } from "../../src/modules/machines/limits.ts";
 import { checkRuntimeVersion } from "../../src/modules/machines/version.ts";
-import { API_URL, changeMachine, HEARTBEAT_PATH, heartbeatBody, INCARNATION, MCH, NOW, OWNER, bodyOf, machineKeyOf, machineRowNow, machineRowOf, makeKey, newEnv, register, send, serverNonceOf, sha256Hex, tokenOf, type Env } from "./machine-harness.ts";
+import { API_URL, changeMachine, conversationOf, HEARTBEAT_PATH, heartbeatBody, INCARNATION, MCH, NOW, OWNER, bodyOf, machineKeyOf, machineRowNow, machineRowOf, makeKey, newEnv, register, send, serverNonceOf, sha256Hex, tokenOf, type Env } from "./machine-harness.ts";
 
 // エンドポイント machine のハートビートの照合と書き込み。表は偽の表、端末キーは WebCrypto の P-256 で作り、本物の proof で確かめる
 
@@ -47,7 +47,7 @@ describe("最初のハートビート（登録待ちから online へ）", () =>
     // 送った未使用の値だけが増え、使用中の値は変わらない
     expect(row?.["token_sha256"]).toEqual({ current: sha256Hex(e.secret), sent: sha256Hex(String(body["token"]).split(".")[2] ?? ""), retired: [] });
     // 3 つのコンテナの会話が、それぞれのコンテナの ID の手元の会話の行になる
-    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ container_id: "dev-0", role: "organizer", name: "acme-organizer", ndf_version: "11.4.7", files: {}, expire_at: Math.floor(NOW / 1000) + 30 * 86_400 });
+    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ container_id: "dev-0", role: "organizer", name: "acme-organizer", ndf_version: "11.4.7", expire_at: Math.floor(NOW / 1000) + 30 * 86_400 });
     expect(e.table.row("local", sessionKeyOf("dev-a", "conductor-1"))).toMatchObject({ container_id: "dev-a", container_name: "acme-dev-a", role: "conductor" });
     expect(e.table.row("local", sessionKeyOf("dev-b", "organizer-2"))).toMatchObject({ container_id: "dev-b", container_name: "acme-dev-b" });
   });
@@ -348,9 +348,9 @@ describe("手元の会話の行の TTL", () => {
     const e = await newEnv();
     seedSession(e, {});
     await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
-    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({
+    expect(conversationOf(e.table, "SESSION#dev-0#organizer-1")).toMatchObject({
       name: "acme-organizer",
-      version: 4,
+      version: 5,
       expire_at: Math.floor(NOW / 1000) + 1000,
       next_seq: 5,
       files: { "0123456789abcdef-0": { next_offset: 10, last_at: "2026-12-10T00:00:00.000Z" } },
@@ -361,13 +361,16 @@ describe("手元の会話の行の TTL", () => {
     const e = await newEnv();
     seedSession(e, { expire_at: Math.floor(NOW / 1000) - 1 });
     await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
-    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ name: "acme-organizer", files: {}, next_seq: 5, expire_at: Math.floor(NOW / 1000) + 30 * 86_400, version: 4 });
+    expect(conversationOf(e.table, "SESSION#dev-0#organizer-1")).toMatchObject({ name: "acme-organizer", next_seq: 5, expire_at: Math.floor(NOW / 1000) + 30 * 86_400, version: 5 });
+    // 位置の行の期限は延ばさないので、位置は空とみなす
+    expect(e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "FILES#dev-0#organizer-1" })).toMatchObject({ expire_at: Math.floor(NOW / 1000) - 1 });
   });
 
-  it("行が無ければ、連番を今のミリ秒から始めて作る", async () => {
+  it("行が無ければ、送り済みの位置の行を持たない会話を作る", async () => {
     const e = await newEnv();
     await send(e, { body: heartbeatBody({ sessions: [DEV_SESSION] }, e.key) });
-    expect(e.table.row("local", sessionKeyOf("dev-0", "organizer-1"))).toMatchObject({ next_seq: NOW, files: {} });
+    expect(conversationOf(e.table, "SESSION#dev-0#organizer-1")).toMatchObject({ schema_version: 2, expire_at: Math.floor(NOW / 1000) + 30 * 86_400 });
+    expect(e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "FILES#dev-0#organizer-1" })).toBeUndefined();
   });
 });
 
@@ -750,19 +753,16 @@ describe("セッションの状態（statuses）", () => {
     const DAY = 86_400_000;
     const known = new Map<string, number>(Array.from({ length: 256 }, (_, i) => [`dev-${i}#w${i}`, NOW - 1000 - i]));
     const built = buildStatusWrites(MCH, [item("new", "w-new")], known, NOW, () => 30 * 86_400);
-    expect(built.statusKeys.size).toBe(256);
-    expect(built.statusKeys.has("dev-255#w255")).toBe(false);
-    expect(built.statusKeys.get("new#w-new")).toBe(NOW);
-    expect(built.writes.map((w) => `${w.op}:${w.key.sk}`)).toEqual(["delete:STATUS#dev-255#w255", "put:STATUS#new#w-new"]);
-    const stale = buildStatusWrites(MCH, [item("new", "w-new")], new Map([["old#w", NOW - 30 * DAY - 1]]), NOW, () => 30 * 86_400);
-    expect([...stale.statusKeys.keys()]).toEqual(["new#w-new"]);
+    expect(built.map((w) => `${w.op}:${w.key.sk}`)).toEqual(["delete:STATUS#dev-255#w255", "put:STATUS#new#w-new"]);
+    // 期限を過ぎたキーは数えないので、消して空けない
+    const withStale = new Map([...known, ["dev-255#w255", NOW - 30 * DAY - 1] as const]);
+    expect(buildStatusWrites(MCH, [item("new", "w-new")], withStale, NOW, () => 30 * 86_400).map((w) => w.op)).toEqual(["put"]);
   });
 
   it("buildStatusWrites: 満ちていても、この要求で書くキーは落とさず、既にあるキーの更新は入れ替えない", () => {
     const known = new Map<string, number>(Array.from({ length: 256 }, (_, i) => [`dev-${i}#w${i}`, NOW - 1000 - i]));
     const built = buildStatusWrites(MCH, [item("dev-255", "w255")], known, NOW, () => 30 * 86_400);
-    expect(built.writes.map((w) => `${w.op}:${w.key.sk}`)).toEqual(["put:STATUS#dev-255#w255"]);
-    expect(built.statusKeys.size).toBe(256);
+    expect(built.map((w) => `${w.op}:${w.key.sk}`)).toEqual(["put:STATUS#dev-255#w255"]);
   });
 });
 

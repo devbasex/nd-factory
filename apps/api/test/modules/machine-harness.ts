@@ -173,6 +173,14 @@ export function changeMachine(e: Env, over: Record<string, unknown> = {}): void 
   }
 }
 
+/** 会話の行に、送り済みの位置の行の値を合わせたもの */
+export function conversationOf(table: FakeTable, sk: string): Record<string, unknown> | undefined {
+  const pk = `MACHINE#${MCH}`;
+  const row = table.row("local", { pk, sk });
+  const position = table.row("local", { pk, sk: sk.replace("SESSION#", "FILES#") });
+  return row === undefined ? undefined : { ...row, ...(position === undefined ? {} : { files: position["files"], next_seq: position["next_seq"] }) };
+}
+
 export type SendOptions = {
   readonly path?: string;
   readonly method?: string;

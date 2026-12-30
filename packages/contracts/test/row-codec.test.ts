@@ -744,12 +744,14 @@ describe("表の行の種類の RowCodec", () => {
     if (codec === undefined) throw new Error(`RowCodec が無い: ${name}`);
     const row = codec.latest.schema.parse(c.sample);
     const written = writeRow(codec, row);
-    expect(written["schema_version"]).toBe(1);
+    // マシンと会話は、よく変わる値を別の行へ分けた版 2 で書く（#3573）
+    const version = name === "machine" || name === "local_session" ? 2 : 1;
+    expect(written["schema_version"]).toBe(version);
     expect(typeof written["pk"]).toBe("string");
     const spec = Object.values(TABLES).find((t) => t.rows.some((r) => r.name === name));
     if (spec?.sortKey === null) expect(written).not.toHaveProperty("sk");
     else expect(typeof written["sk"]).toBe("string");
-    expect(readRow(codec, written)).toEqual({ ok: true, row, from: 1, stored: storedOfWritten(written) });
+    expect(readRow(codec, written)).toEqual({ ok: true, row, from: version, stored: storedOfWritten(written) });
   });
 
   // U3b で version を新しく足した行の種類（行の書き手の設計の決定 2。委任の使った時刻の行は U3b で足した種類）

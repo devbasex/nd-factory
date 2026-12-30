@@ -1,4 +1,5 @@
 import type { DockviewApi } from "dockview-react";
+import type { DetailPanelId } from "../../ui/panels.ts";
 import type { CarriedPanels } from "./carried-panels.ts";
 import type { CurrentOf } from "./session-tabs.ts";
 
@@ -22,6 +23,8 @@ export type DockState = {
   layout: (api: DockviewApi) => void;
   // システムメッセージの履歴を開く。配置が結ぶ
   openMessages: (api: DockviewApi) => void;
+  // 承認待ちの詳細を閉じる。配置が結ぶ
+  closeDetail: (api: DockviewApi, id: DetailPanelId) => DetailPanelId | null;
 };
 
 /** 配置をまだ描いていないときの状態 */
@@ -35,5 +38,6 @@ export function initialDockState(): DockState {
     opensMessages: false,
     layout: () => {},
     openMessages: () => {},
+    closeDetail: () => null,
   };
 }
