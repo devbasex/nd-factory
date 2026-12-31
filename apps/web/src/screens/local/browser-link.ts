@@ -490,6 +490,72 @@ function createResuming({ relink, isBusy, canResume, giveUp }: ResumeUse): Resum
   };
 }
 
+/** 操作が続いている間だけ持つ、新しい版への切り替えを待たせる印。読み直すと接続が切れる */
+function createUseMark(): { operated(): void; rest(): void } {
+  let inUse: { readonly release: () => void; timer: number } | null = null;
+  const rest = () => {
+    if (inUse === null) return;
+    window.clearTimeout(inUse.timer);
+    inUse.release();
+    inUse = null;
+  };
+  return {
+    operated() {
+      inUse ??= { release: holdSwitch(READING_LOCK), timer: 0 };
+      window.clearTimeout(inUse.timer);
+      inUse.timer = window.setTimeout(rest, BROWSER_IN_USE_MS);
+    },
+    rest,
+  };
+}
+
+/** 接続の期限を延ばす。もう延ばせなければ、つなぎ直すか終わらせる */
+async function extendLink(client: Client, place: ConnectionPlace, of: Live, resuming: Pick<Resuming, "lost">): Promise<void> {
+  try {
+    const { item } = await call<{ item: OneItem<"browser_connections.extend"> }>(client, "browser_connections.extend", place);
+    if (item.developer_mode !== of.link.isDeveloper) update(of, { isDeveloper: item.developer_mode });
+  } catch (error) {
+    // 通信の失敗なら、次の回にもう一度延ばす
+    if (!(error instanceof ConnectError) || error.reason === null || live !== of) return;
+    // もう切れている。途切れただけかは、つなぎ直すときに API が決める。ほかは、フィーチャートグルが Off になったなど
+    if (error.reason === "browser_connection_closed") resuming.lost();
+    else of.end("lost");
+  }
+}
+
+/** 続きを運べる相手に終わらせたと知らせ、相手が中継を切るのを待ってから `leave` を呼ぶ。中継を切るだけだと、nd ランタイムは途切れたと見て、つなぎ直しを待つ */
+function endRelay(worker: Worker, leave: () => void): void {
+  const timer = window.setTimeout(leave, LEAVE_MS);
+  worker.onmessage = ({ data }: MessageEvent<RelayWorkerOutput>) => {
+    if (data.type !== "closed") return;
+    window.clearTimeout(timer);
+    leave();
+  };
+  worker.postMessage({ type: "end" } satisfies RelayWorkerInput);
+}
+
+type Ended = ConnectionPlace & { readonly local_browser_id: string; readonly reason: EndReason };
+
+/** 終わらせた理由を API に書く */
+async function closeInApi(client: Client, { local_browser_id, reason, ...place }: Ended): Promise<void> {
+  // 中継が切れただけなら、API が自分で lost と記録する。ここで理由を書くと、途切れただけと分からず、つなぎ直せなくなる
+  if (reason === "lost") return;
+  if (STOPPED_REASONS.has(reason)) return await sendStop(client, { ...place, local_browser_id, reason }, false);
+  // 本人の「切断」でなければ、届かなくても、中継が切れたことを API が次のハートビートで片付ける
+  await call(client, "browser_connections.close", { ...place, reason }).catch(() => undefined);
+}
+
+/** 中継を切り、API に終わりを書いてから、接続のロックを放す */
+function leaveLink(client: Client, worker: Worker, ended: Ended, releaseLink: () => void): void {
+  worker.terminate();
+  void closeInApi(client, ended).then(() => {
+    // API に終わりが載るまで持つ。先に放すと、ほかのページが途切れただけと見てつなぎ直す。届かなかった「切断」は、控えが止める
+    releaseLink();
+    announceWritten("browser_connections.close");
+    resendLater(client);
+  });
+}
+
 function start(client: Client, { local_browser_id, ...place }: ConnectionPlace & { readonly local_browser_id: string }, opened: Opened, reopen: () => Promise<Opened>, isAutomatic: boolean): void {
   const { session_id, connection_id } = place;
   const worker = new Worker(new URL("./browser-relay.worker.ts", import.meta.url), { type: "module" });
@@ -498,39 +564,14 @@ function start(client: Client, { local_browser_id, ...place }: ConnectionPlace &
   const early: { channel: number; request: BrowserRequest }[] = [];
   /** 拡張機能へ渡し、答えを待っている命令の番号 */
   const waiting = new Set<number>();
-  /** 操作が続いている間だけ持つ、新しい版への切り替えを待たせる印。読み直すと接続が切れる */
-  let inUse: { readonly release: () => void; timer: number } | null = null;
-  const rest = () => {
-    if (inUse === null) return;
-    window.clearTimeout(inUse.timer);
-    inUse.release();
-    inUse = null;
-  };
-  const operated = () => {
-    inUse ??= { release: holdSwitch(READING_LOCK), timer: 0 };
-    window.clearTimeout(inUse.timer);
-    inUse.timer = window.setTimeout(rest, BROWSER_IN_USE_MS);
-  };
-
+  const use = createUseMark();
   const releaseLink = holdLock(LINK_LOCK, "exclusive");
   /** 拡張機能へ知らせたオリジン */
   const told = new Set<string>();
   let wasLinked = false;
   /** 終わらせた理由。つなぎ直しを頼んでいる間に終わらせたら、開いた接続も同じ理由で切る */
   let closingReason: Disconnected | null = null;
-  const extend = async () => {
-    try {
-      const { item } = await call<{ item: OneItem<"browser_connections.extend"> }>(client, "browser_connections.extend", place);
-      if (item.developer_mode !== mine.link.isDeveloper) update(mine, { isDeveloper: item.developer_mode });
-    } catch (error) {
-      // 通信の失敗なら、次の回にもう一度延ばす
-      if (!(error instanceof ConnectError) || error.reason === null || live !== mine) return;
-      // もう切れている。途切れただけかは、つなぎ直すときに API が決める。ほかは、フィーチャートグルが Off になったなど
-      if (error.reason === "browser_connection_closed") resuming.lost();
-      else mine.end("lost");
-    }
-  };
-  const stopExtending = startEvery(() => void extend(), EXTEND_EVERY_MS);
+  const stopExtending = startEvery(() => void extendLink(client, place, mine, resuming), EXTEND_EVERY_MS);
   const relay = ({ relay_url, ticket }: Opened) => toRelay({ type: "relay", relayUrl: relay_url, ticket });
   const resuming = createResuming({
     relink: async () => {
@@ -547,7 +588,7 @@ function start(client: Client, { local_browser_id, ...place }: ConnectionPlace &
   const pass = ({ channel, request }: { channel: number; request: BrowserRequest }) => {
     waiting.add(channel);
     extension.send({ type: "nd-extension:command", channel, request });
-    if (isBrowserOperation(request)) operated();
+    if (isBrowserOperation(request)) use.operated();
   };
   const extension = talkToExtension(connection_id, (answer) => {
     switch (answer.type) {
@@ -580,39 +621,17 @@ function start(client: Client, { local_browser_id, ...place }: ConnectionPlace &
       closingReason = reason === "lost" ? null : reason;
       extension.send({ type: "nd-extension:disconnect" });
       extension.stop();
-      rest();
+      use.rest();
       lastEnd = { ...place, reason, wasLinked, wasDeveloper: mine.link.isDeveloper && mine.link.scope !== null };
       // 送る前に控える。送り終える前に読み直しても、本人が切ったことを失わない
       if (reason !== "lost" && STOPPED_REASONS.has(reason)) keepStop(connection_id, { ...place, local_browser_id, reason });
       // 続きを運べる相手と一度もつながらずに切れた。自動で繰り返すと、つながっては切れ続ける
       if (reason === "lost" && !wasLinked) notBefore.set(connection_id, Infinity);
       show(null);
-      if (!isLinked) return leave(reason);
-      // 中継を切るだけだと、nd ランタイムは途切れたと見て、つなぎ直しを待つ。終わらせたと知らせ、相手が切るのを待ってから切る
-      const timer = window.setTimeout(() => leave(reason), LEAVE_MS);
-      worker.onmessage = ({ data }: MessageEvent<RelayWorkerOutput>) => {
-        if (data.type !== "closed") return;
-        window.clearTimeout(timer);
-        leave(reason);
-      };
-      toRelay({ type: "end" });
+      const leave = () => leaveLink(client, worker, { ...place, local_browser_id, reason }, releaseLink);
+      if (isLinked) endRelay(worker, leave);
+      else leave();
     },
-  };
-  const leave = (reason: EndReason): void => {
-    worker.terminate();
-    const close = async (): Promise<void> => {
-      // 中継が切れただけなら、API が自分で lost と記録する。ここで理由を書くと、途切れただけと分からず、つなぎ直せなくなる
-      if (reason === "lost") return;
-      if (STOPPED_REASONS.has(reason)) return await sendStop(client, { ...place, local_browser_id, reason }, false);
-      // 本人の「切断」でなければ、届かなくても、中継が切れたことを API が次のハートビートで片付ける
-      await call(client, "browser_connections.close", { ...place, reason }).catch(() => undefined);
-    };
-    void close().then(() => {
-      // API に終わりが載るまで持つ。先に放すと、ほかのページが途切れただけと見てつなぎ直す。届かなかった「切断」は、控えが止める
-      releaseLink();
-      announceWritten("browser_connections.close");
-      resendLater(client);
-    });
   };
   worker.onmessage = ({ data }: MessageEvent<RelayWorkerOutput>) => {
     if (data.type === "linked") {

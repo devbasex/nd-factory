@@ -106,6 +106,20 @@ describe("createNdfSettingsWriter", () => {
     expect(await read("user")).toMatchObject({ sample: { limit: 6 } });
   });
 
+  // NOTE: 現状固定（#3712 のリファクタリングの前）。根拠は仕様でなく今の出力
+  it("PC のファイルが壊れていれば書かずに失敗を返し、送る間に替わった結果は残す（現状固定）", async () => {
+    await put("pc", "壊れた JSON");
+    const w = writer();
+    await w.accept({ user: { version: 1, values: [] }, changes: [change()] });
+    const first = w.results()!;
+    expect(first.results).toMatchObject([{ state: "failed", text: "pc.json" }]);
+    expect(await readFile(path("pc"), "utf8")).toBe("壊れた JSON");
+    await put("pc", '{"version":1}');
+    await w.accept({ user: { version: 2, values: [] }, changes: [change()] });
+    w.sent(first);
+    expect(w.results()).toMatchObject({ user: { version: 2, problem: null }, results: [{ state: "applied" }] });
+  });
+
   describe("管理で決めた NDF のフラグ（#1701）", () => {
     const flag = (name: string, on: boolean) => ({ name: `features.${name}`, on });
 
@@ -140,6 +154,42 @@ describe("createNdfSettingsWriter", () => {
       await w.acceptFlags([flag("digest", true)]);
       expect(checks).toBe(2);
       await expect(read("user")).rejects.toThrow();
+    });
+
+    // NOTE: 現状固定（#3712 のリファクタリングの前）。根拠は仕様でなく今の出力
+    it("確かめている間に PC で書き換わったら書かず、次に試し直す（現状固定）", async () => {
+      let first = true;
+      const w = writer(async () => {
+        if (first) await put("user", '{"version":1,"sample":{"limit":2}}');
+        first = false;
+        return ok();
+      });
+      await w.acceptFlags([flag("digest", true)]);
+      expect(await read("user")).toEqual({ version: 1, sample: { limit: 2 } });
+      await w.acceptFlags([flag("digest", true)]);
+      expect(await read("user")).toEqual({ version: 1, sample: { limit: 2 }, features: { digest: true } });
+    });
+
+    it("断られたときと、変更を試せずに投げたときに知らせ、投げてもフラグは書く（現状固定）", async () => {
+      let problems = 0;
+      let results = 0;
+      const made = (answer: CommandResult, broken: boolean) =>
+        createNdfSettingsWriter({
+          flagNamesPath: join(home, "ndf-flag-names.json"),
+          pathOf: path,
+          runnerOf: async (files) => {
+            if (broken && Object.keys(files).length === 0) throw new Error("作り物の失敗");
+            return async (command) => (command === "schema" ? SCHEMA : answer);
+          },
+          onResult: () => void (results += 1),
+          onProblem: () => void (problems += 1),
+        });
+      await made(refused("features.digest の形が違う"), false).acceptFlags([flag("digest", true)]);
+      expect([problems, results]).toEqual([1, 0]);
+      const w = made(ok(), true);
+      await Promise.all([w.accept({ user: null, changes: [change()] }), w.acceptFlags([flag("digest", true)])]);
+      expect([problems, results]).toEqual([2, 1]);
+      expect(await read("user")).toEqual({ version: 1, features: { digest: true } });
     });
 
     it("ユーザーの設定の変更と続けて届いても、どちらも書く", async () => {

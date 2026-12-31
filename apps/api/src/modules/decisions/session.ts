@@ -166,33 +166,38 @@ async function noticeWhenAwaited(deps: AwaitDeps, approval: Loaded<ApprovalRow>,
   await writeAtomically(db, [...(await replaceApprovals(db, [{ read: approval, next }], Date.parse(now))), ...(await noticeOf(db, next, material, origin.owner_id, now))], log);
 }
 
-/** ハートビートに載った、今待っている承認の一覧を当てる。待ちが解けた依頼を閉じ、全部ではない一覧に無い依頼を確かめられない依頼にし、依頼の無い承認の資料を求め、人を待つようになった依頼を知らせる。一覧が無い一時停止の間は、何も変えない */
-async function approvalsHeartbeat(
-  deps: AwaitDeps,
-  input: { readonly machineId: Id<"mch">; readonly waiting: readonly WaitingPlace[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly now: string; readonly log: Logger; readonly ask?: TriageAsk },
-): Promise<ApprovalsHeartbeat> {
-  const { db } = deps;
-  const { machineId, waiting, containers, now, log } = input;
-  if (waiting === undefined) return {};
+type HeartbeatInput = { readonly machineId: Id<"mch">; readonly waiting: readonly WaitingPlace[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly now: string; readonly log: Logger; readonly ask?: TriageAsk };
+
+/** 待ちが解けたか。place は、依頼のコンテナの、今待っている承認の一覧 */
+function isReleased({ open }: Open, place: WaitingPlace | undefined, containers: HeartbeatInput["containers"]): boolean {
+  const { container_id, digest } = open.row;
+  // 一覧に無いコンテナは、読めなかったか止まっている。Docker に聞けて、もう無いと分かったときだけ閉じる
+  if (place === undefined) return containers !== undefined && !containers.some((c) => c.session_id === container_id);
+  return !place.digests.includes(digest) && place.complete !== false;
+}
+
+/** 待ちが解けた依頼を閉じ、全部ではない一覧に無い依頼を確かめられない依頼にする。閉じなかった依頼を返す */
+async function settleOpens(db: Db, waiting: readonly WaitingPlace[], { machineId, containers, now, log }: HeartbeatInput): Promise<Open[]> {
   const nowMs = Date.parse(now);
-  const opens = await openApprovals(db, machineId);
   const kept: Open[] = [];
-  for (const found of opens) {
+  for (const found of await openApprovals(db, machineId)) {
     const { container_id, digest } = found.open.row;
     const place = waiting.find((p) => p.container_id === container_id);
-    // 一覧に無いコンテナは、読めなかったか止まっている。Docker に聞けて、もう無いと分かったときだけ閉じる
-    const gone = place === undefined ? containers !== undefined && !containers.some((c) => c.session_id === container_id) : !place.digests.includes(digest) && place.complete !== false;
     // 並んだ書き込みに外れたら、次のハートビートが同じ一覧から続ける
-    if (gone) await writeAtomically(db, await closeWrites(db, found, place !== undefined, nowMs), log);
+    if (isReleased(found, place, containers)) await writeAtomically(db, await closeWrites(db, found, place !== undefined, nowMs), log);
     else if (place === undefined) kept.push(found);
     else kept.push(await markUnconfirmed(db, found, place.digests.includes(digest) ? null : (place.unread ?? []), nowMs, log));
   }
-  // 知らせられない依頼があっても、ほかの依頼と資料の求めを止めない（次のハートビートがまた確かめる）
+  return kept;
+}
+
+/** 人を待つようになった依頼を知らせる。知らせられない依頼があっても、ほかの依頼と資料の求めを止めない（次のハートビートがまた確かめる） */
+async function noticeAwaited(deps: AwaitDeps, kept: readonly Open[], { machineId, now, log }: HeartbeatInput): Promise<void> {
   const failures: { approval_id: string; error: string }[] = [];
   // 待っている依頼は、1 回のハートビートでプロジェクトごとに 1 回だけ読む
   const waitingRows = new Map<string, Promise<ApprovalRow[]>>();
   const waitingOf = (projectId: string): Promise<ApprovalRow[]> => {
-    const rows = waitingRows.get(projectId) ?? waitingApprovals(db, projectId);
+    const rows = waitingRows.get(projectId) ?? waitingApprovals(deps.db, projectId);
     waitingRows.set(projectId, rows);
     return rows;
   };
@@ -205,21 +210,38 @@ async function approvalsHeartbeat(
     }
   }
   if (failures.length > 0) log.error("人を待つ承認を知らせられない", { machine_id: machineId, failed_count: failures.length, samples: failures.slice(0, 10) });
-  // 捌く者を待つ依頼を、バトラーかオーガナイザーの会話へ捌くよう頼み、バトラー待ちの期限切れをオーガナイザーへ知らせる（#1385・#1445）。
-  // 頼めなくても、資料の求めは止めない（期限で人へ出る）
-  if (input.ask !== undefined) {
-    const rows = kept.flatMap(({ approval }) => (approval === null || approval.row.unconfirmed !== undefined ? [] : [approval.row]));
-    try {
-      await askTriagers(db, machineId, rows, input.ask, log);
-      await reportTimedOut(db, machineId, rows, input.ask, log);
-    } catch (error) {
-      log.error("依頼を捌くよう頼めない", { machine_id: machineId, error: error instanceof Error ? error.name : "unknown" });
-    }
+}
+
+/** 捌く者を待つ依頼を、バトラーかオーガナイザーの会話へ捌くよう頼み、バトラー待ちの期限切れをオーガナイザーへ知らせる（#1385・#1445）。
+ * 頼めなくても、資料の求めは止めない（期限で人へ出る） */
+async function askForTriage(db: Db, kept: readonly Open[], ask: TriageAsk, { machineId, log }: HeartbeatInput): Promise<void> {
+  const rows = kept.flatMap(({ approval }) => (approval === null || approval.row.unconfirmed !== undefined ? [] : [approval.row]));
+  try {
+    await askTriagers(db, machineId, rows, ask, log);
+    await reportTimedOut(db, machineId, rows, ask, log);
+  } catch (error) {
+    log.error("依頼を捌くよう頼めない", { machine_id: machineId, error: error instanceof Error ? error.name : "unknown" });
   }
-  const wanted = waiting.flatMap(({ container_id, digests }) => digests.filter((digest) => !kept.some(({ open }) => open.row.container_id === container_id && open.row.digest === digest)).map((digest) => ({ container_id, digest })));
+}
+
+/** 渡せる答えがあるか。一時停止したセッションの答えは、再開するまで待たせる */
+async function hasAnswers(db: Db, machineId: Id<"mch">, kept: readonly Open[]): Promise<boolean> {
   const answers = kept.filter(({ approval }) => approval !== null && undelivered(approval.row));
-  const paused = answers.length === 0 ? null : await pausedSessions(db, machineId);
-  const answered = answers.some(({ open }) => paused?.has(open.row.container_id) !== true);
+  if (answers.length === 0) return false;
+  const paused = await pausedSessions(db, machineId);
+  return answers.some(({ open }) => !paused.has(open.row.container_id));
+}
+
+/** ハートビートに載った、今待っている承認の一覧を当てる。待ちが解けた依頼を閉じ、全部ではない一覧に無い依頼を確かめられない依頼にし、依頼の無い承認の資料を求め、人を待つようになった依頼を知らせる。一覧が無い一時停止の間は、何も変えない */
+async function approvalsHeartbeat(deps: AwaitDeps, input: HeartbeatInput): Promise<ApprovalsHeartbeat> {
+  const { db } = deps;
+  const { machineId, waiting, ask } = input;
+  if (waiting === undefined) return {};
+  const kept = await settleOpens(db, waiting, input);
+  await noticeAwaited(deps, kept, input);
+  if (ask !== undefined) await askForTriage(db, kept, ask, input);
+  const wanted = waiting.flatMap(({ container_id, digests }) => digests.filter((digest) => !kept.some(({ open }) => open.row.container_id === container_id && open.row.digest === digest)).map((digest) => ({ container_id, digest })));
+  const answered = await hasAnswers(db, machineId, kept);
   return { ...(wanted.length === 0 ? {} : { approvals_wanted: wanted.slice(0, WAITING_APPROVALS_MAX) }), ...(answered ? { has_approval_answers: true as const } : {}) };
 }
 

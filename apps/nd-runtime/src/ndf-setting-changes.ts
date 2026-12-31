@@ -80,7 +80,9 @@ export type NdfSettingsWriter = {
   sent(request: NdfSettingResultsRequest): void;
 };
 
-export function createNdfSettingsWriter(deps: {
+type Given = Pick<NdfSettingsResponse, "user" | "changes">;
+type DefinitionOf = (key: string) => NdfSettingDefinition | undefined;
+type WriterDeps = {
   readonly pathOf: (scope: NdfPcFileScope) => string;
   /** 一時のコンテナの NDF。イメージがまだ無ければ null */
   readonly runnerOf: (files: PcSettings) => Promise<SettingsRunner | null>;
@@ -89,47 +91,41 @@ export function createNdfSettingsWriter(deps: {
   readonly flagNamesPath: string;
   readonly onResult: () => void;
   readonly onProblem: () => void;
-}): NdfSettingsWriter {
-  type Given = Pick<NdfSettingsResponse, "user" | "changes">;
-  type Waiting = Given & { readonly flags?: readonly EvaluatedFlag[] };
-  let waiting: Waiting | null = null;
-  let working: Promise<void> | null = null;
-  const changed = new Map<string, NdfChangeResult>();
-  let received: NonNullable<NdfSettingResultsRequest["user"]> | null = null;
+};
 
-  /** 変えた後の全体を、NDF が受け取れるか。今だけ確かめられなければ null */
-  const check = async (files: PcSettings): Promise<ReturnType<typeof writeOutcomeOf>> => {
-    const run = await deps.runnerOf(files);
-    return run === null ? null : writeOutcomeOf(await run("list"));
-  };
-  const save = async (scope: NdfPcFileScope, text: string): Promise<void> => {
-    const path = deps.pathOf(scope);
-    await mkdir(dirname(path), { recursive: true });
-    await writeFileAtomic(path, text, 0o600);
-  };
+/** 変えた後の全体を、NDF が受け取れるか。今だけ確かめられなければ null */
+async function check(deps: WriterDeps, files: PcSettings): Promise<ReturnType<typeof writeOutcomeOf>> {
+  const run = await deps.runnerOf(files);
+  return run === null ? null : writeOutcomeOf(await run("list"));
+}
 
-  const applyUser = async (user: NonNullable<Given["user"]>, definitionOf: (key: string) => NdfSettingDefinition | undefined): Promise<void> => {
-    const done = (problem: string | null): void => {
-      received = { version: user.version, problem };
-      deps.onResult();
-    };
-    // この NDF が知らないキーは、NDF が使わないだけなので残す
-    const refused = user.values.find(({ key, value }) => definitionOf(key) !== undefined && ndfSettingRefusal(definitionOf(key), "user", value) !== null);
-    if (refused !== undefined) return done(refused.key);
-    const text = textOf(user.values.reduce<Data>((data, { key, value }) => withValue(data, key.split("."), JSON.parse(value)), { version: 1 }));
-    if ((await readTextOrNull(deps.pathOf("user"))) !== text) {
-      const outcome = await check({ user: text });
-      if (outcome === null) return;
-      if (outcome.refused !== null) return done(outcome.refused);
-      await save("user", text);
-    }
-    done(null);
-  };
+async function save(deps: WriterDeps, scope: NdfPcFileScope, text: string): Promise<void> {
+  const path = deps.pathOf(scope);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFileAtomic(path, text, 0o600);
+}
 
+/** ユーザーの設定の全体を書く。problem は、断られた理由か、書けたら null。今だけ確かめられなければ、結果の代わりに null */
+async function applyUser(deps: WriterDeps, user: NonNullable<Given["user"]>, definitionOf: DefinitionOf): Promise<{ readonly problem: string | null } | null> {
+  // この NDF が知らないキーは、NDF が使わないだけなので残す
+  const refused = user.values.find(({ key, value }) => definitionOf(key) !== undefined && ndfSettingRefusal(definitionOf(key), "user", value) !== null);
+  if (refused !== undefined) return { problem: refused.key };
+  const text = textOf(user.values.reduce<Data>((data, { key, value }) => withValue(data, key.split("."), JSON.parse(value)), { version: 1 }));
+  if ((await readTextOrNull(deps.pathOf("user"))) !== text) {
+    const outcome = await check(deps, { user: text });
+    if (outcome === null) return null;
+    if (outcome.refused !== null) return { problem: outcome.refused };
+    await save(deps, "user", text);
+  }
+  return { problem: null };
+}
+
+/** `user.json` に NDF のフラグを書く関数を作る */
+function createFlagsApplier(deps: WriterDeps): (flags: readonly EvaluatedFlag[]) => Promise<void> {
   /** NDF が断った中身。変わるまで確かめ直さない */
   let refusedFlags: string | null = null;
   /** 受けたフラグだけを書き換え、`user.json` のほかの値は残す。フラグを決めておらず、ファイルも無ければ作らない */
-  const applyFlags = async (flags: readonly EvaluatedFlag[]): Promise<void> => {
+  return async (flags) => {
     const path = deps.pathOf("user");
     const before = await readTextOrNull(path);
     const data = parse(before ?? EMPTY);
@@ -141,7 +137,7 @@ export function createNdfSettingsWriter(deps: {
     const text = textOf(next);
     if (JSON.stringify(next) !== JSON.stringify(data)) {
       if (text === refusedFlags) return;
-      const outcome = await check({ user: text });
+      const outcome = await check(deps, { user: text });
       if (outcome === null) return;
       if (outcome.refused !== null) {
         refusedFlags = text;
@@ -149,50 +145,62 @@ export function createNdfSettingsWriter(deps: {
       }
       // 確かめている間に PC で変わっていたら、次のハートビートでやり直す
       if ((await readTextOrNull(path)) !== before) return;
-      await save("user", text);
+      await save(deps, "user", text);
       deps.onResult();
     }
     if (JSON.stringify(known) !== JSON.stringify(names)) await writeFileAtomic(deps.flagNamesPath, JSON.stringify(names), 0o600);
   };
+}
 
-  /** 変更 1 つを試し、結果が出れば送る。今だけ書けなければ、結果を出さない */
-  const settle = async (change: MachineNdfChange, attempt: () => Promise<Judged | null>): Promise<void> => {
-    const result = await attempt();
-    if (result === null) return;
-    changed.set(change.change_id, { change_id: change.change_id, current: null, text: "", ...result });
-    deps.onResult();
-  };
+/** PC の設定の変更 1 つを書く。今だけ書けなければ null */
+async function applyToPc(deps: WriterDeps, change: MachineNdfChange, definition: NdfSettingDefinition | undefined): Promise<Judged | null> {
+  const { key, value } = change;
+  if (ndfSettingRefusal(definition, "pc", value) !== null) return { state: "failed" };
+  const at = key.split(".");
+  for (let tries = 0; tries < WRITE_TRIES; tries += 1) {
+    const before = await readTextOrNull(deps.pathOf("pc"));
+    const data = parse(before ?? EMPTY);
+    if (data === null) return { state: "failed", text: "pc.json" };
+    const judged = judge(valueAt(data, at), change);
+    if (judged !== null) return judged;
+    const text = textOf(withValue(data, at, value === null ? undefined : JSON.parse(value)));
+    const outcome = await check(deps, { pc: text });
+    if (outcome === null) return null;
+    if (outcome.refused !== null) return { state: "failed", text: outcome.refused };
+    // 確かめている間に PC で変わっていたら、読み直して判定からやり直す
+    if ((await readTextOrNull(deps.pathOf("pc"))) !== before) continue;
+    await save(deps, "pc", text);
+    return { state: "applied" };
+  }
+  return null;
+}
 
-  const applyToPc = async (change: MachineNdfChange, definition: NdfSettingDefinition | undefined): Promise<Judged | null> => {
-    const { key, value } = change;
-    if (ndfSettingRefusal(definition, "pc", value) !== null) return { state: "failed" };
-    const at = key.split(".");
-    for (let tries = 0; tries < WRITE_TRIES; tries += 1) {
-      const before = await readTextOrNull(deps.pathOf("pc"));
-      const data = parse(before ?? EMPTY);
-      if (data === null) return { state: "failed", text: "pc.json" };
-      const judged = judge(valueAt(data, at), change);
-      if (judged !== null) return judged;
-      const text = textOf(withValue(data, at, value === null ? undefined : JSON.parse(value)));
-      const outcome = await check({ pc: text });
-      if (outcome === null) return null;
-      if (outcome.refused !== null) return { state: "failed", text: outcome.refused };
-      // 確かめている間に PC で変わっていたら、読み直して判定からやり直す
-      if ((await readTextOrNull(deps.pathOf("pc"))) !== before) continue;
-      await save("pc", text);
-      return { state: "applied" };
-    }
-    return null;
-  };
+export function createNdfSettingsWriter(deps: WriterDeps): NdfSettingsWriter {
+  type Waiting = Given & { readonly flags?: readonly EvaluatedFlag[] };
+  let waiting: Waiting | null = null;
+  let working: Promise<void> | null = null;
+  const changed = new Map<string, NdfChangeResult>();
+  let received: NonNullable<NdfSettingResultsRequest["user"]> | null = null;
+  const applyFlags = createFlagsApplier(deps);
 
   const apply = async ({ user, changes }: Given): Promise<void> => {
     if (user === null && changes.length === 0) return;
     const run = await deps.runnerOf({});
     const read = run === null ? null : await readNdfSettings(run, null);
     if (read === null) return;
-    const definitionOf = (key: string): NdfSettingDefinition | undefined => read.definitions?.items.find((d) => d.key === key);
-    if (user !== null) await applyUser(user, definitionOf);
-    for (const change of changes) await settle(change, () => applyToPc(change, definitionOf(change.key)));
+    const definitionOf: DefinitionOf = (key) => read.definitions?.items.find((d) => d.key === key);
+    const written = user === null ? null : await applyUser(deps, user, definitionOf);
+    if (user !== null && written !== null) {
+      received = { version: user.version, problem: written.problem };
+      deps.onResult();
+    }
+    for (const change of changes) {
+      // 今だけ書けなければ、結果を出さない
+      const result = await applyToPc(deps, change, definitionOf(change.key));
+      if (result === null) continue;
+      changed.set(change.change_id, { change_id: change.change_id, current: null, text: "", ...result });
+      deps.onResult();
+    }
   };
 
   const start = (given: Waiting): Promise<void> => {
