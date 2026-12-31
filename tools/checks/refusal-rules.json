@@ -25,7 +25,6 @@
       "apps/nd-runtime/src/runtime-update.ts": 1,
       "apps/nd-runtime/src/session-carry-git.ts": 1,
       "apps/nd-runtime/src/session-carry-sender.ts": 1,
-      "apps/nd-runtime/src/session-handoffs.ts": 1,
       "apps/nd-runtime/src/session-queues.ts": 1,
       "apps/nd-runtime/src/state.ts": 1,
       "apps/nd-runtime/src/status.ts": 1,

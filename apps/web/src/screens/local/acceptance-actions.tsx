@@ -18,7 +18,8 @@ import { TruncatedNote } from "../shared/truncated-note.tsx";
 import { isDoneAsk, VerifyMaterial } from "../shared/verify-material.tsx";
 import { type AcceptanceList, type AcceptanceTest, isAskedElsewhere, listedTests } from "./acceptance-view.ts";
 import { registeredBrowser } from "./browser-link.ts";
-import { controlBlock } from "./session-control.tsx";
+import { MachineFix } from "./machine-fix.tsx";
+import { controlBlock, controlMachineBlock } from "./session-control.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
 import { isStarting } from "./session-list.ts";
 import { containerPath, useSessionName } from "./session-nav.tsx";
@@ -161,7 +162,8 @@ function Organizer({ client, io, machineId, containerId, container, search, test
 
   const target = (
     <p className="nd-note" data-part="acceptance-to">
-      {[container === null ? null : t("local.queue.acceptance.action.to", { name: nameOf(container) }), stopped ? t("local.queue.acceptance.action.stopped") : null, block === null ? null : t(block)].filter((one) => one !== null).join(" ・ ")}
+      {[container === null ? null : t("local.queue.acceptance.action.to", { name: nameOf(container) }), stopped ? t("local.queue.acceptance.action.stopped") : null, block === null ? null : t(block)].filter((one) => one !== null).join(" ・ ")}{" "}
+      {block === null ? null : <MachineFix block={controlMachineBlock("resume", { online, machine, teamId })} machine={machine} />}
     </p>
   );
   const openTalk = (

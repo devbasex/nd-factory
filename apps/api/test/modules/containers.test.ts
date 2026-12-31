@@ -740,6 +740,7 @@ describe("断る指示", () => {
     const at = setup();
     expect(await at.create({ project_id: OTHER_PRJ })).toEqual(NOT_FOUND);
     expect(await at.create({ repository: "acme/elsewhere" })).toEqual(refusal(409, "repo_not_in_project"));
+    expect(await at.list()).toEqual([]);
     expect(await at.create({ project_id: OTHER_PRJ, machine_id: MCH }, human(OUTSIDER))).toEqual(NOT_FOUND);
   });
 

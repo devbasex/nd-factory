@@ -65672,6 +65672,11 @@
 "const": true
 },
 
+"pause_outdated": {
+"type": "boolean",
+"const": true
+},
+
 "force": {
 "type": "boolean",
 "const": true
@@ -65731,6 +65736,12 @@
 "docker_problem": {
 "type": "string",
 "maxLength": 1000
+},
+
+"handoffs_unregistered": {
+"type": "integer",
+"minimum": 1,
+"maximum": 16
 },
 
 "continue_from": {

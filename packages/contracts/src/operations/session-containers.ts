@@ -5,7 +5,7 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { accountGroupRef, sessionAccountGroupRef } from "../rows/account-groups.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, dockerProblem, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesAuthored, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, SESSION_HANDOFFS_MAX, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, dockerProblem, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesAuthored, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
 import { localEnvName } from "../rows/local/local-envs.ts";
 import { disconnection } from "../rows/local/machines.ts";
@@ -81,6 +81,8 @@ const sessionContainer = z.strictObject({
   paused_at: at.optional(),
   // 今 session_containers.pause を受けるか。持ち主本人が読んだ、動いていて指示の途中でないセッションのうち、nd ランタイムが一時停止を扱え、フィーチャートグル session_pause が On のものだけにある
   pausable: z.literal(true).optional(),
+  // pausable の条件のうち、nd ランタイムが一時停止を扱えないことだけが外れているか。フロントは、押せない一時停止と、更新へ進む一手を出す
+  pause_outdated: z.literal(true).optional(),
   // 強制（支度をせずに止める・消す）で止めているか消している途中。強制でなければ無い。フロントは、無ければ支度の進みから強制に切り替えさせる
   force: z.literal(true).optional(),
   // このセッションに渡すと決めたシークレットの ID（始めるときに選んだものと、後から渡したもの）。渡すものが無ければ無い。フロントの「シークレットを渡す」が、まだ渡していないものを選ばせ、再開のダイアログが初めの選択に使う
@@ -93,6 +95,8 @@ const sessionContainer = z.strictObject({
   // フロントは「プロジェクトのイメージを組み立てられず、共通のイメージで始めました」と理由を出す（project-images.md の「組み立ての失敗」）。用意できたか Dockerfile が無ければ無い
   project_image: projectImageProblem.optional(),
   docker_problem: dockerProblem.optional(),
+  // プロジェクトに登録していないリポジトリの引継ぎ文書で、写しを残さなかった数。フロントは理由と登録の案内を出す。無ければ無い
+  handoffs_unregistered: z.int().min(1).max(SESSION_HANDOFFS_MAX).optional(),
   // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い
   continue_from: continueFrom.optional(),
   // 今進めている段階か、失敗した段階

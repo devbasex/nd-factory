@@ -119,6 +119,12 @@ describe("一時停止と再開の操作", () => {
     for (const options of [{ isOn: false }, { features: ["editor"] }, { session: { state: "stopped" } }, { session: { state: "paused" } }, { session: { instruction: "run" } }] as const) expect(await setup(options as Parameters<typeof setup>[0]).listed()).not.toHaveProperty("pausable");
   });
 
+  it("一覧の pause_outdated は、一時停止できない理由が nd ランタイムの版だけのときに付く（#3656）", async () => {
+    const old = { features: ["editor"] };
+    expect(await setup(old).listed()).toMatchObject({ pause_outdated: true });
+    for (const options of [{}, { ...old, isOn: false }, { ...old, session: { state: "stopped" } }, { ...old, session: { instruction: "run" } }] as const) expect(await setup(options as Parameters<typeof setup>[0]).listed()).not.toHaveProperty("pause_outdated");
+  });
+
   it("失敗したら前の形へ戻り、理由を残す。次の指示で消える", async () => {
     const at = setup();
     await at.operate("pause");

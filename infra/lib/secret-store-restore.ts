@@ -32,6 +32,13 @@ export function restoredTableName(names: { prefix: string; environment: string }
   return resourceName(names, `${TABLES.secrets.suffix}-restored-${at.replaceAll(/[-:]/g, "").toLowerCase()}`);
 }
 
+// 別のプロジェクトへの渡し（#3674）の行を除く。渡し先の名前の行は、渡しの行と同じシークレットと置き場を持つ。渡しは戻さず、戻した後に人が渡し直す
+function withoutShares(rows: readonly SecretsRow[]): SecretsRow[] {
+  const refOf = ({ holder_id, secret_id }: SecretsRow) => `${holder_id}#${secret_id}`;
+  const shares = new Set(rows.filter(({ sk }) => sk.startsWith("SHARED#")).map(refOf));
+  return rows.filter((row) => !row.sk.startsWith("SHARED_TO#") && !shares.has(refOf(row)));
+}
+
 const idOf = (key: RowKey): string => JSON.stringify([key.pk, key.sk]);
 
 export function planRestore(input: {
@@ -40,9 +47,10 @@ export function planRestore(input: {
   except: ReadonlySet<string>;
   nowSeconds: number;
 }): RestorePlan {
-  const backup = new Map(input.backup.map((row) => [idOf(row), row]));
+  const registered = withoutShares(input.backup);
+  const backup = new Map(registered.map((row) => [idOf(row), row]));
   const current = new Map(input.current.map((row) => [idOf(row), row]));
-  const refs = new Map(input.backup.map((row) => [row.secret_id, { secret_id: row.secret_id, holder_id: row.holder_id }]));
+  const refs = new Map(registered.map((row) => [row.secret_id, { secret_id: row.secret_id, holder_id: row.holder_id }]));
   const restores: Restore[] = [];
   const skipped: Skipped[] = [];
 

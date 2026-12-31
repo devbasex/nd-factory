@@ -117,6 +117,28 @@ export const secretDeletedRow = versionlessRow(1, {
 export type SecretDeletedRow = z.infer<typeof secretDeletedRow>;
 export const secretDeletedKey = (row: SecretRef): RowKey => ({ pk: holderPk(row), sk: `DELETED#${row.secret_id}` });
 
+// 渡しの行（HOLDER#<渡し先> / SHARED#<シークレット>。#3674）。元のプロジェクトのシークレットを、値を写さずに渡し先でも使えるようにする。作ると消すだけ。
+// 渡し先の名前の行と、下の渡し先を探す行の 3 つを、同じトランザクションで足して消す。使える条件は apps/api の secrets/delivery.ts の sharedSecretRow だけが決める
+export const secretShareRow = versionlessRow(1, {
+  secret_id: idOf("sec"),
+  // 渡し先のプロジェクトと、渡したときのそのチーム
+  holder_id: idOf("prj"),
+  team_id: idOf("team"),
+  name: secretName,
+  // 元のプロジェクトと、渡したときのそのチーム。渡し先の人へは返さない
+  from_project_id: idOf("prj"),
+  from_team_id: idOf("team"),
+  shared_by: idOf("usr"),
+  shared_at: utcDateTime,
+});
+export type SecretShareRow = z.infer<typeof secretShareRow>;
+export const secretShareKey = (row: SecretRef): RowKey => ({ pk: holderPk(row), sk: `SHARED#${row.secret_id}` });
+
+// 渡し先を探す行（HOLDER#<元> / SHARED_TO#<シークレット>#<渡し先>）。元の側から渡し先を引くための、渡しの行の写し。渡してよいかは決めない
+export const secretShareTargetRow = versionlessRow(1, { secret_id: idOf("sec"), holder_id: idOf("prj"), to_project_id: idOf("prj"), to_team_id: idOf("team") });
+export type SecretShareTargetRow = z.infer<typeof secretShareTargetRow>;
+export const secretShareTargetKey = (row: Pick<SecretShareTargetRow, "holder_id" | "secret_id" | "to_project_id">): RowKey => ({ pk: holderPk(row), sk: `SHARED_TO#${row.secret_id}#${row.to_project_id}` });
+
 // #754 で足した行で、前の版の行が無いため旧形式の補いを持たない
 export const { codec: secretCodec, writerOf: secretWriterOf } = groupedRowCodecs({ v1: secretRowV1, v2: secretRow, keyOf: secretKey });
 export const secretValueCodec = rowCodec({
@@ -140,3 +162,5 @@ export const secretValueCodec = rowCodec({
 export const secretEnvelopeValueCodec = rowCodec({ latest: { version: 2, schema: secretValueRow }, writeVersion: 2, keyOf: secretValueKey });
 export const secretNameCodec = rowCodec({ latest: { version: 1, schema: secretNameRow }, writeVersion: 1, keyOf: secretNameKey });
 export const secretDeletedCodec = rowCodec({ latest: { version: 1, schema: secretDeletedRow }, writeVersion: 1, keyOf: secretDeletedKey });
+export const secretShareCodec = rowCodec({ latest: { version: 1, schema: secretShareRow }, writeVersion: 1, keyOf: secretShareKey });
+export const secretShareTargetCodec = rowCodec({ latest: { version: 1, schema: secretShareTargetRow }, writeVersion: 1, keyOf: secretShareTargetKey });

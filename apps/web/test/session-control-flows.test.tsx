@@ -260,6 +260,17 @@ describe("Docker の無いまま始めたセッション（#2837）", () => {
   });
 });
 
+describe("登録の無いリポジトリの引継ぎ文書（#3655）", () => {
+  it("写しを残さなかった数と理由と登録の案内を 1 回だけ出し、無くなれば消す", () => {
+    const head = show({ handoffs_unregistered: 2 });
+    expect(document.querySelectorAll('[data-part="control-unregistered-handoffs"]')).toHaveLength(1);
+    const text = head.textOf("control-unregistered-handoffs");
+    for (const words of ["登録していないリポジトリ", "2 件", "オーナーに登録を頼んでください", "書き直させる"]) expect(text).toContain(words);
+    head.become({});
+    expect(head.part("control-unregistered-handoffs")).toBeNull();
+  });
+});
+
 describe("動いているセッションへシークレットを渡す（#1440）", () => {
   const openGive = async (head: Shown) => {
     await head.choose("シークレットを渡す");

@@ -4,19 +4,21 @@ import { createContext, type ReactNode, useContext, useEffect, useMemo, useState
 import { generatePath, Link, useNavigate } from "react-router";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { machineSettingsPath, myWorkPath, projectSettingsPath, projectsPath, routePath } from "../../routes/route-table.ts";
+import { myWorkPath, projectSettingsPath, projectsPath, routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { FormDialog } from "../../ui/form-dialog.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { TextField } from "../../ui/text-field.tsx";
 import { readNdfAuths } from "../setup/setup-feed.ts";
 import { authsReady } from "../setup/setup-steps.ts";
+import { NEW_TAB } from "../shared/refusal-next-step.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { NdfHomeCreate } from "../work/ndf-home-create.tsx";
 import { type ChosenGroup, type GroupChoice, MISSION_PLACE, projectPlace, useGroupChoice } from "./group-choice.tsx";
+import { MachineFix } from "./machine-fix.tsx";
 import { BLOCK_KEYS, existingSession, freeGb, knownRepository, type MachineAuth, type MachineChoice, machineChoices } from "./new-session.ts";
 import type { SessionFeed } from "./session-feed.ts";
 import { containerPath, useSessionName } from "./session-nav.tsx";
@@ -70,19 +72,28 @@ export const NewSessionDraftContext = createContext<readonly [NewSessionDraft | 
 /** 準備の段階を出す会話の場所。会話がまだ無いので、置き場と会話の ID の両方にセッションのコンテナの ID を入れる */
 export const preparingPath = (machineId: string, sessionId: string): string => generatePath(routePath("R17"), { machineId, containerId: sessionId, sessionId });
 
-/** 自分のマシンの NDF の認証を、選ばせている間に 1 回読む。machineIds が空なら読まない */
+/** 自分のマシンの NDF の認証を、選ばせている間に読む。別のタブで認証して戻ったら読み直す。machineIds が空なら読まない */
 export function useMachineAuths(client: RouteClient<"R2"> | null, machineIds: readonly string[], online: boolean): (machineId: string) => MachineAuth {
   const [read, setRead] = useState<{ key: string; auths: ReadonlyMap<string, MachineAuth> } | null>(null);
   // 一覧は 5 秒ごとに新しい配列で届くので、ID が変わったときだけ読み直す
   const key = machineIds.join(",");
+  const [returns, setReturns] = useState(0);
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") setReturns((count) => count + 1);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
   useEffect(() => {
     if (client === null || !online || key === "") return;
     return untilCleanup(
       readNdfAuths(client, key.split(",")),
       (found) => setRead({ key, auths: new Map([...found].map(([id, value]) => [id, authsReady(value) ? "ready" : "missing"])) }),
-      () => setRead({ key, auths: new Map() }),
+      // 読み直しに失敗したら、前に読んだ値を残す
+      () => setRead((before) => (before?.key === key ? before : { key, auths: new Map() })),
     );
-  }, [client, key, online]);
+  }, [client, key, online, returns]);
   if (client === null || !online) return () => "unknown";
   return (machineId) => (read?.key === key ? (read.auths.get(machineId) ?? "unknown") : "reading");
 }
@@ -113,10 +124,10 @@ function filled<K extends string>(key: K, value: string): Partial<Record<K, stri
   return trimmed === "" ? {} : ({ [key]: trimmed } as Record<K, string>);
 }
 
-type MachineFieldProps = { choices: readonly MachineChoice[]; machine: MachineChoice | undefined; onChange: (machineId: string) => void; onClose: () => void };
+type MachineFieldProps = { choices: readonly MachineChoice[]; machine: MachineChoice | undefined; onChange: (machineId: string) => void };
 
-/** マシンを選ぶ欄。選べないマシンの理由と直すページ、選べるマシンが無いときのマシンの設定への案内を添える */
-function MachineField({ choices, machine, onChange, onClose }: MachineFieldProps) {
+/** マシンを選ぶ欄。選べないマシンの理由と直すページ、選べるマシンが無いときのマシンの設定への案内を添える。直すページは新しいタブで開き、書いた内容を残す */
+function MachineField({ choices, machine, onChange }: MachineFieldProps) {
   const { t } = useI18n();
   return (
     <>
@@ -135,14 +146,8 @@ function MachineField({ choices, machine, onChange, onClose }: MachineFieldProps
           block === null ? [] : [
                 <li key={m.machine_id} data-machine-block={block}>
                   {`${m.name}: ${t(BLOCK_KEYS[block])}`}
-                  {block === "authMissing" ? (
-                    <>
-                      {" "}
-                      <Link to={machineSettingsPath(m.machine_id, "auth")} onClick={onClose}>
-                        {t("local.start.fixAuth")}
-                      </Link>
-                    </>
-                  ) : null}
+                  {" "}
+                  <MachineFix block={block} machine={m} />
                 </li>,
               ],
         )}
@@ -150,7 +155,7 @@ function MachineField({ choices, machine, onChange, onClose }: MachineFieldProps
       {machine === undefined && !choices.some((c) => c.block === "authReading") ? (
         <p className="nd-note" data-part="no-machines">
           {t("local.start.noMachines")}{" "}
-          <Link to={routePath("R19")} onClick={onClose}>
+          <Link to={routePath("R19")} {...NEW_TAB}>
             {t("local.start.machines")}
           </Link>
         </p>
@@ -282,9 +287,8 @@ function useMachineChoice(client: RouteClient<"R2">, feed: SessionFeed, online: 
   const choices = machineChoices(feed.machines, teamId, authOf);
   const [machineId, setMachineId] = useState(initial);
   const machine = choices.find((c) => c.machine.machine_id === machineId && c.block === null) ?? choices.find((c) => c.block === null);
-  // 選べるマシンがまだ無く、NDF の認証を読んでいる途中のマシンがあれば、読み終えるまで「開始」を押せなくする（押しても何も起きないため）
-  const authsReading = machine === undefined && choices.some((c) => c.block === "authReading");
-  return { choices, machine, machineId, setMachineId, authsReading };
+  // 選べるマシンが無ければ（NDF の認証を読んでいる途中も）、選べるようになるまで「開始」を押せなくする（押しても何も起きないため）
+  return { choices, machine, machineId, setMachineId };
 }
 
 type ProjectFieldsProps = { choice: ReturnType<typeof useRepositoryChoice>; read: SessionFeed["projectsRead"]; isPublic: boolean; hasNdf: boolean | null; handoffs: ReactNode; onSettings: (projectId: string) => void };
@@ -506,7 +510,7 @@ function OpenNewSession(props: OpenProps) {
 
   const notReady = mission ? typeof workProjectId !== "string" : project === undefined || secrets.reading;
   return (
-    <FormDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={machines.authsReading || notReady || !group.ready} onConfirm={start} onClose={onClose}>
+    <FormDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={machines.machine === undefined || notReady || !group.ready} onConfirm={start} onClose={onClose}>
       <div data-part="new-session" data-mission={mission}>
         <KindSwitch kind={place.kind} onChange={place.setKind} />
         {mission ? <MissionNote workProjectId={workProjectId} onClose={onClose} /> : null}
@@ -517,7 +521,7 @@ function OpenNewSession(props: OpenProps) {
         <TextField label={t("local.start.name")} value={name} onChange={setName} maxLength={SESSION_NAME_MAX} />
         <p className="nd-note">{t("local.start.nameNote")}</p>
         {mission || project === undefined ? null : <BranchField client={client} online={online} containers={feed.containers} repository={repo} branch={branch} onChange={setBranch} />}
-        <MachineField choices={machines.choices} machine={machines.machine} onChange={machines.setMachineId} onClose={onClose} />
+        <MachineField choices={machines.choices} machine={machines.machine} onChange={machines.setMachineId} />
         <SecretFields {...{ mission, group, secrets }} />
         <ActionNotes action={action} online={online} />
         <AskDialog action={action} />
