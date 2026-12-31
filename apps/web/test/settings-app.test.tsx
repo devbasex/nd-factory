@@ -560,6 +560,7 @@ describe("ローカル検証環境（#2905）", () => {
       "動かす PC: 所有PC",
       "コードを反映した時刻: 2026/01/02 03:10 UTC",
       "所有PC がオンラインになると操作できます。最後に状態が届いた時刻: 2026/01/02 03:20 UTC",
+      "PC の接続を確認する",
       "メモリ 540 MB を使っています（うち DB 60 MB）",
       "1 時間使わないか、最後のセッションが止まると、止まります。データは残ります。",
     ]);
@@ -572,6 +573,10 @@ describe("ローカル検証環境（#2905）", () => {
     await tapEnv("止める");
     await settle(() => expect(textOf(one('[role="alert"]', card()))).toContain("PC に接続できません"));
     await partIs("env-state", "動作中");
+    expect(one('[data-part="refusal-next"]', card()).getAttribute("data-next")).toBe("connect");
+    expect(sent(world, "local_envs.stop")).toHaveLength(1);
+    await tapEnv("同じ内容でもう一度");
+    await settle(() => expect(sent(world, "local_envs.stop")).toHaveLength(2));
   });
 
   it("消すときだけ確認を出し、やめると何も送らない", async () => {
@@ -594,6 +599,27 @@ describe("ローカル検証環境（#2905）", () => {
     await openEnv(PLACES.所有PC, { machine: { state: "offline" } });
     await shows(part("env-offline"), "がオンラインになると操作できます");
     expect(enabledButtons()).toEqual([]);
+    expect(part("reason-next")().getAttribute("data-next")).toBe("connect");
+  });
+
+  it("頼みを受け取れない版の PC に断られたら、理由と更新へ進む一手を出す", async () => {
+    const world = await openEnv(PLACES.プロジェクト);
+    world.replies["local_envs.stop"] = { ok: false, status: 409, reason: "runtime_outdated" };
+    await tapEnv("止める");
+    await settle(() => expect(textOf(one('[role="alert"]', card()))).toContain("nd ランタイムが古い"));
+    expect(one('[data-part="refusal-next"]', card()).getAttribute("data-next")).toBe("update");
+  });
+
+  it("「アプリを開く」を断られたら、理由と次の一手を出し、もう一度押せる", async () => {
+    vi.spyOn(window, "open").mockReturnValue({ close: () => undefined } as unknown as Window);
+    const world = await openEnv(PLACES.プロジェクト);
+    world.replies["local_envs.open"] = { ok: false, status: 409, reason: "machine_offline" };
+    await tapEnv("アプリを開く");
+    await tapEnv("このPC で動いている");
+    await settle(() => expect(textOf(one('[role="alert"]', card()))).toContain("PC に接続できません"));
+    expect(part("reason-next")().getAttribute("data-next")).toBe("connect");
+    expect(enabledButtons()).toContain("アプリを開く");
+    expect(sent(world, "local_envs.open")).toHaveLength(1);
   });
 
   it("スマートフォンの幅では、同じ PC かを聞かず、所有PC で開くことを伝える", async () => {

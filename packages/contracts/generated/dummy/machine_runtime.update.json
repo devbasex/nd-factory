@@ -41,6 +41,11 @@
 "ok": false,
 "status": 409,
 "reason": "runtime_update_unavailable"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "runtime_outdated"
 }
 ],
 "byRole": null,

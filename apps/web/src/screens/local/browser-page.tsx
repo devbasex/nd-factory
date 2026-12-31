@@ -9,7 +9,7 @@ import { Button } from "../../ui/button.tsx";
 import { BrowserInstallGuide, BrowserUpdateGuide } from "../shared/browser-install-guide.tsx";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { Unread } from "../work/work-notes.tsx";
-import { type ConnectionTarget, DEVELOPER_ENDED, DeveloperTag, ElsewhereBar, useSessionConnection } from "./browser-connection.tsx";
+import { ConnectFailed, type ConnectionTarget, DEVELOPER_ENDED, DeveloperTag, ElsewhereBar, useSessionConnection } from "./browser-connection.tsx";
 import { disconnectBrowser } from "./browser-link.ts";
 import { BrowserPresence } from "./browser-presence.tsx";
 
@@ -127,11 +127,7 @@ function Connection(target: ConnectionTarget<"R29">) {
         <BrowserInstallGuide titleKey="local.browser.page.guideTitle" lastKey="local.browser.guideLast" />
       )}
       <BrowserUpdateGuide io={io} />
-      {failure === null ? null : (
-        <p className="nd-error" role="alert">
-          {t(failure)}
-        </p>
-      )}
+      <ConnectFailed failure={failure} machineId={target.machineId} />
     </>
   );
 }

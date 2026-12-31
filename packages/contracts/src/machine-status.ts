@@ -20,6 +20,9 @@ const swap = z.strictObject({ used_bytes: bytes, total_bytes: bytes });
 /** 役。other は、どの役にも当たらない AI */
 export const STATUS_ROLES = ["organizer", "butler", "referee", "worker", "other"] as const;
 const roleCount = z.strictObject({ ai: count, processes: count });
+const roleCounts = z.strictObject({ organizer: roleCount, butler: roleCount, referee: roleCount, worker: roleCount, other: roleCount } satisfies Record<(typeof STATUS_ROLES)[number], typeof roleCount>);
+/** セッション 1 つの A/B テストの数 */
+const COMPARISONS_MAX = 16;
 
 // 動いている A/B テスト 1 つ。target は比べる対象（judge はレフェリーの判断、run はワーカー）、goal は比べる数（目標が無ければ null）、done は比べた数。
 // arm は形の名前で、NDF の語のまま運び、フロントが人の言葉に直す。stopped は途中でやめた形
@@ -41,9 +44,9 @@ const sessionStatus = z.strictObject({
   // Docker のサイドカーなど、このセッションに付くコンテナの数。セッションのコンテナ自身は数えない
   attached_containers: count,
   // 止まっているセッションでは数えないので省く
-  roles: z.strictObject({ organizer: roleCount, butler: roleCount, referee: roleCount, worker: roleCount, other: roleCount } satisfies Record<(typeof STATUS_ROLES)[number], typeof roleCount>).nullable().optional(),
+  roles: roleCounts.nullable().optional(),
   // 空なら A/B テストの期間の外。省くのは、NDF が状況を知らせない版のとき
-  comparisons: z.array(comparison).max(16).optional(),
+  comparisons: z.array(comparison).max(COMPARISONS_MAX).optional(),
   // 重い数値。最後に測った値と、その時刻
   container_sizes: containerSizes.nullable().optional(),
   workspace_sizes: workspaceSizes.nullable().optional(),
@@ -63,13 +66,30 @@ export const machineStatus = z.strictObject({
   // 5 分ごとの見張りの最後の値。ここでは測り直さない
   storage: machineStorage.pick({ stage: true, free_bytes: true, total_bytes: true, measured_at: true }).nullable(),
   // どのセッションにも付かないコンテナの数。nd_factory は、そのうち nd-factory のもの
-  other_containers: z.strictObject({ nd_factory: count, others: count }).nullable(),
+  // foreign_sessions は nd_factory の内数で、このマシンのものと見分けられないセッションに付くコンテナ（前の登録や、同じ Docker を使うほかの登録のもの）。0 なら省く
+  other_containers: z.strictObject({ nd_factory: count, others: count, foreign_sessions: z.int().min(1).optional() }).nullable(),
   // セッションのコンテナ。Docker の一覧を読めなければ null
   sessions: z.array(sessionStatus).max(SESSION_CONTAINERS_MAX).nullable(),
   // 上限を超えて sessions に載せなかったセッションの数。全部を載せたら省く
   sessions_remaining: z.int().min(1).optional(),
 });
 export type MachineStatus = z.infer<typeof machineStatus>;
+
+// API と MCP へ返す 1 回分（machine_status.read）。測った値から、呼んだ主体に見せないセッションの分を API が除き、残りを足したもの。
+// 除いたことと、除いた数は載せない。「無い」と「測れない（null）」の見分けは、測った値と同じ
+export const machineStatusReading = machineStatus.omit({ next_after_seconds: true, other_containers: true, sessions: true }).extend({
+  // コンテナの数。nd_factory は、セッションのコンテナのほかの nd-factory のもの（セッションに付くコンテナを含む）
+  containers: z.strictObject({ sessions: z.strictObject({ running: count, stopped: count }), nd_factory: count, others: count }).nullable(),
+  // 役ごとの合計と、その和。complete が偽なら、数えられなかったセッションがある。1 つも数えられなければ null
+  roles: z.strictObject({ counts: roleCounts, total: roleCount, complete: z.boolean() }).nullable(),
+  // 動いている A/B テスト。空なら期間の外
+  comparisons: z.array(comparison.extend({ session_id: idOf("ses") })).max(SESSION_CONTAINERS_MAX * COMPARISONS_MAX).nullable(),
+  sessions: z.array(sessionStatus.omit({ comparisons: true })).max(SESSION_CONTAINERS_MAX).nullable(),
+});
+export type MachineStatusReading = z.infer<typeof machineStatusReading>;
+
+/** 1 回のハートビートで渡す、測る頼み（machine_status.read の受付）の数 */
+export const MACHINE_STATUS_READS_MAX = 64;
 
 /** パネルから nd ランタイムへの頼み。測ることだけを頼み、場所やコマンドは受けない */
 export const machineStatusRequest = z.strictObject({ op: z.literal("measure") });

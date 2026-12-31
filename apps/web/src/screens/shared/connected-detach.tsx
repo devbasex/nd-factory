@@ -9,6 +9,7 @@ import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { restOf } from "../local/machine-rest.ts";
 import { Order, OrderNotes, POLL_MS, useOrder, useSessionLabel } from "./machine-stop.tsx";
 import { usePollWhile } from "./poll.ts";
+import { ReasonStep } from "./refusal-next-step.tsx";
 import type { SettingsAction } from "./settings-action.ts";
 
 // つながっている PC の切り離し（docs/nd-factory/detail/pc-stops.md の「つながっている PC の切り離しのフロント」）。
@@ -121,10 +122,10 @@ function ChangeField({ change, session, picked, onPick }: { change: Change; sess
 }
 
 type Answer = Pick<Change, "change_id" | "changes" | "commits" | "stashes" | "digest"> & { readonly choice: Choice };
-type ChangesProps = { machine: Machine; changes: readonly Change[]; busy: boolean; online: boolean; onAnswer: (answers: readonly Answer[]) => void };
+type ChangesProps = { machine: Machine; changes: readonly Change[]; busy: boolean; online: boolean; isConnected: boolean; onAnswer: (answers: readonly Answer[]) => void };
 
-/** 変更の一覧と、消す直前の確認。すべて選ぶまで進めない。新しい一覧が届いたら、key を変えて選び直させる */
-function DetachChanges({ machine, changes, busy, online, onAnswer }: ChangesProps) {
+/** 変更の一覧と、消す直前の確認。すべて選び、PC がつながっているまで進めない。PC がつながらない間も、選んだ答えは残す。新しい一覧が届いたら、key を変えて選び直させる */
+function DetachChanges({ machine, changes, busy, online, isConnected, onAnswer }: ChangesProps) {
   const { t } = useI18n();
   const labelOf = useSessionLabel(machine);
   const [picks, setPicks] = useState<ReadonlyMap<string, Choice>>(new Map());
@@ -144,7 +145,7 @@ function DetachChanges({ machine, changes, busy, online, onAnswer }: ChangesProp
       ))}
       {changes.length === 0 ? null : <p className="nd-note">{t("local.detach.connected.recommend")}</p>}
       {left === 0 ? null : <p role="status">{t("local.detach.connected.left", { count: left })}</p>}
-      <Button needsConnection={!online} disabled={left > 0} busy={busy} onClick={() => setConfirming(true)}>
+      <Button needsConnection={!online} disabled={left > 0 || !isConnected} busy={busy} onClick={() => setConfirming(true)}>
         {t("local.detach.connected.next")}
       </Button>
       <ConfirmDialog
@@ -184,8 +185,8 @@ function DetachStep({ machine, progress, action, online, send, onStart }: StepPr
     <>
       {phase === "stopping" ? <p className="nd-note">{t("local.detach.connected.stoppingHelp")}</p> : null}
       {LEAVING.has(phase) ? <p className="nd-note">{t("local.detach.connected.savingHelp")}</p> : null}
-      {isChoosing && changes !== null && isConnected ? (
-        <DetachChanges key={`${detach_id} ${progress.at}`} machine={machine} changes={changes} busy={action.busy} online={online} onAnswer={(answers) => send({ step: "answer", detach_id, answers })} />
+      {isChoosing && changes !== null ? (
+        <DetachChanges key={`${detach_id} ${progress.at}`} machine={machine} changes={changes} busy={action.busy} online={online} isConnected={isConnected} onAnswer={(answers) => send({ step: "answer", detach_id, answers })} />
       ) : null}
       {isUnread ? <p>{t("local.detach.connected.listUnread")}</p> : null}
       {isConnected && (isFailed || isUnread) ? <Order action={action} online={online} labelKey="local.detach.connected.again" onPress={onStart} /> : null}
@@ -207,7 +208,7 @@ function DetachState({ progress: { phase, problem } }: { progress: Progress }) {
   );
 }
 
-/** 所有PC の動作環境の、つながっている PC の「この PC を切り離す」・変更の一覧・進み。機能を知らせていない PC には出さない */
+/** 所有PC の動作環境の、つながっている PC の「この PC を切り離す」・変更の一覧・進み。機能を知らせていない版の PC には、始めるボタンの代わりに、理由と更新へ進む一手を出す */
 export function ConnectedDetach({ machine, client, io, reload }: { machine: Machine; client: RouteClient<"R19">; io: ScreenIo; reload: () => void }) {
   const { t } = useI18n();
   const action = useOrder({ client, io, returnTo: routePath("R19"), reload });
@@ -215,7 +216,16 @@ export function ConnectedDetach({ machine, client, io, reload }: { machine: Mach
   const progress = progressOf(machine);
   const isConnected = machine.state === "online";
   // 切り離していないオフラインの PC は、無くした・壊れた PC として切り離す（machine-detach.tsx）
-  if (!isOn || machine.detach?.supported !== true || (!isConnected && progress === null)) return null;
+  // detach の無い写しは、機能を知らせているかが分からない
+  if (!isOn || machine.detach === undefined || (!isConnected && progress === null)) return null;
+  if (!machine.detach.supported) {
+    return (
+      <div data-part="machine-detach-connected" data-phase="unsupported">
+        <p className="nd-note">{t("local.detach.connected.unsupported")}</p>
+        <ReasonStep reason="runtime_outdated" machineId={machine.machine_id} />
+      </div>
+    );
+  }
   const online = io.online();
   const send: Send = (connected) => action.run(OPERATION, { removal_kind: REMOVAL_KIND, connected }, { ids: { machine_id: machine.machine_id } }, "local.rest.sent");
   const start = () => send({ step: "start" });
@@ -223,7 +233,12 @@ export function ConnectedDetach({ machine, client, io, reload }: { machine: Mach
     <div data-part="machine-detach-connected" data-phase={progress?.phase ?? "none"}>
       {progress === null ? null : <DetachState progress={progress} />}
       <OrderNotes action={action} online={online} />
-      {isConnected ? null : <p className="nd-note">{t("local.detach.connected.waitsConnection")}</p>}
+      {isConnected ? null : (
+        <>
+          <p className="nd-note">{t("local.detach.connected.waitsConnection")}</p>
+          <ReasonStep reason="machine_offline" machineId={machine.machine_id} />
+        </>
+      )}
       {progress === null ? (
         <>
           <p className="nd-note">{t("local.detach.connected.lead")}</p>

@@ -153,8 +153,24 @@ describe("テスト開始", () => {
 
   it("PC につながらない間と、nd ランタイムが古い間は、いつ届くかを添える", async () => {
     const tests = [testOf({ started: startedBy(), ...PENDING })];
-    expect((await open({ tests, machine: { state: "offline" } })).host.textContent).toContain("PC がオンラインになると届きます");
-    expect((await open({ tests, machine: { runtime_outdated: true } })).host.textContent).toContain("nd ランタイムを更新すると届きます");
+    const next = (host: HTMLElement) => host.querySelector('[data-part="reason-next"]')?.getAttribute("data-next");
+    const offline = (await open({ tests, machine: { state: "offline" } })).host;
+    expect([offline.textContent, next(offline)]).toEqual([expect.stringContaining("PC がオンラインになると届きます"), "connect"]);
+    const outdated = (await open({ tests, machine: { runtime_outdated: true } })).host;
+    expect([outdated.textContent, next(outdated)]).toEqual([expect.stringContaining("nd ランタイムを更新すると届きます"), "update"]);
+  });
+
+  it("始めるのを断られたら、理由と次の一手を出し、代えると答えた内容のまま、もう一度押すまで送らない", async () => {
+    const at = await open({ tests: [testOf({ environment: { place: "phone", os: null, note: null } })], replies: { "acceptance_tests.start": () => ({ ok: false, status: 409, reason: "session_not_running" }) } });
+    await at.press("テスト開始");
+    await at.press("この環境で代えて始める");
+    expect(at.host.querySelector('[role="alert"]')?.textContent).toContain("セッションが動いていません");
+    expect(at.host.querySelector('[data-part="refusal-next"]')?.getAttribute("data-next")).toBe("session");
+    expect(at.sent("acceptance_tests.start")).toHaveLength(1);
+    await at.press("同じ内容でもう一度");
+    const [first, again] = at.sent("acceptance_tests.start");
+    expect(again).toEqual(first);
+    expect(again).toMatchObject({ substituted: true });
   });
 
   it("「このテストは不要」は環境を聞かずに送り、一覧から外れたら外したことを出す", async () => {

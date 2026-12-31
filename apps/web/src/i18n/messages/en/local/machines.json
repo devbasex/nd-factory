@@ -172,6 +172,7 @@
         },
         "stoppingHelp": "When everything has stopped, the changes left on this PC are listed here",
         "savingHelp": "After the changes are kept, the PC is unregistered and its nd-factory data is deleted",
+        "unsupported": "Update the nd runtime on this PC to detach it while it is connected and keep your changes",
         "waitsConnection": "This continues when the PC connects",
         "cancelHelp": "To stop detaching, press \"Bring back\"",
         "problem": {

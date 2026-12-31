@@ -113,7 +113,8 @@
         "register": "Open project settings",
         "visibility": "Check the visibility on GitHub",
         "app": "Check the app access on GitHub",
-        "session": "Open the session list"
+        "session": "Open the session list",
+        "browser": "Open the registration of Chrome on your PC"
       },
       "first": "Finish the step below, then press \"Try again with the same input\".",
       "kept": "What you entered is kept. Press the button when you are done. Nothing is sent until you press it",

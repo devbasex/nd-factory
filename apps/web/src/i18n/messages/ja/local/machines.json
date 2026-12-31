@@ -172,6 +172,7 @@
         },
         "stoppingHelp": "止め終えると、このPC に残っている変更の一覧が出ます",
         "savingHelp": "変更を残し終えると、登録を解除し、PC から nd-factory のデータを消します",
+        "unsupported": "PC の nd ランタイムを更新すると、オンラインのこのPC を、変更を残してから切り離せます",
         "waitsConnection": "PC に接続すると続けます",
         "cancelHelp": "切り離しをキャンセルするときは、「戻す」を押します",
         "problem": {

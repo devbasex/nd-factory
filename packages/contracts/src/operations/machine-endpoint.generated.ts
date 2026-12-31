@@ -131,6 +131,7 @@ export const RUNTIME_FEATURES = [
   "machine_detach",
   "machine_quit",
   "machine_status",
+  "machine_status_read",
   "machine_stop",
   "message_cancel",
   "message_wake",

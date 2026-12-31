@@ -10,6 +10,7 @@ import { SessionFeedContext } from "../local/session-feed.ts";
 import { useSessionName } from "../local/session-nav.tsx";
 import { usePollWhile } from "./poll.ts";
 import { CommandBlock } from "./run-on-machine.tsx";
+import { ReasonStep } from "./refusal-next-step.tsx";
 import { type SettingsAction, useSettingsAction } from "./settings-action.ts";
 import { ActionNotes, AskDialog } from "./settings-parts.tsx";
 
@@ -213,7 +214,15 @@ function Quit({ machine, rest, action, online }: PartProps<"quit">) {
 function StopButtons({ machine, action, online }: Omit<PartProps<"asked">, "rest">) {
   const { t } = useI18n();
   // stop は、この項目ができる前に端末へ置いた写しには無い
-  if (machine.stop?.supported !== true) return <p className="nd-note">{t("local.rest.unsupported")}</p>;
+  const update = <ReasonStep reason="runtime_outdated" machineId={machine.machine_id} />;
+  if (machine.stop?.supported !== true) {
+    return (
+      <>
+        <p className="nd-note">{t("local.rest.unsupported")}</p>
+        {update}
+      </>
+    );
+  }
   return (
     <>
       <Order action={action} online={online} labelKey="local.rest.rest" onPress={() => sendStop(action, machine, "rest", false)} />
@@ -224,7 +233,10 @@ function StopButtons({ machine, action, online }: Omit<PartProps<"asked">, "rest
           <p className="nd-note">{t("local.rest.quitBefore", { command: START_COMMAND })}</p>
         </div>
       ) : (
-        <p className="nd-note">{t("local.rest.quitUnsupported")}</p>
+        <>
+          <p className="nd-note">{t("local.rest.quitUnsupported")}</p>
+          {update}
+        </>
       )}
     </>
   );
@@ -264,7 +276,12 @@ export function MachineStop({ machine, client, io, reload }: Omit<Props<"R19">, 
           <strong>{text}</strong>
         </p>
       )}
-      {isWaiting && machine.state === "offline" ? <p className="nd-note">{t("local.rest.waitsConnection")}</p> : null}
+      {isWaiting && machine.state === "offline" ? (
+        <>
+          <p className="nd-note">{t("local.rest.waitsConnection")}</p>
+          <ReasonStep reason="machine_offline" machineId={machine.machine_id} />
+        </>
+      ) : null}
       <OrderNotes action={action} online={online} />
       {body}
     </div>

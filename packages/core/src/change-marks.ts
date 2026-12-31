@@ -57,6 +57,7 @@ export const MARK_RULES: Readonly<Record<string, MarkRule>> = {
   session_editor: { machine: ["asks"] },
   session_terminal: { machine: ["asks"] },
   machine_status_link: { machine: ["asks"] },
+  machine_status_read: { machine: ["asks"] },
   session_carry: { machine: ["containers", "asks"] },
   session_handoff: { none: NOT_LISTED },
   session_number: { none: "数えるだけで、PC に渡さない" },
