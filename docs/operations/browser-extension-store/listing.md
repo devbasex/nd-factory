@@ -34,7 +34,8 @@ nd-factory のセッションの AI が、この PC の Chrome を操作でき�
 
 許可する前に知っておくこと
 ・AI は、ログイン中のあなたとして、開いているどのタブも操作できます。ページの内容、URL、Cookie を読み、この PC のファイルをサイトに渡すこともできます。
-・読み取った内容は、暗号化して、あなたのセッションだけに送ります。広告には使わず、販売もしません。
+・nd-factory のページでサービスの「接続する」か「再ログイン」を押すと、そのサービスの Cookie だけを、追加した nd-factory のサーバーに預けます。
+・AI が読み取った内容は、暗号化して、あなたのセッションだけに送ります。広告には使わず、販売もしません。
 ・追加した nd-factory のページは、AI が新しく開いたタブでだけ操作できます。承認など、あなただけができる操作は、サーバーが断ります。
 ・接続中は、操作できるタブのアイコンに「AI」と表示し、Chrome も警告の帯を表示します。
 ・アイコンの「切断」か、帯の「キャンセル」で、いつでも切断できます。
@@ -58,7 +59,8 @@ How to use
 
 Before you allow it
 - The AI can operate every open tab, signed in as you. It can read page content, URLs, and cookies, and can give files on this PC to sites.
-- What it reads is encrypted and sent only to your own session. It is not used for advertising and is not sold.
+- When you click "Connect" or "Sign in again" for a service on your nd-factory page, only the cookies of that service are stored on the server of the nd-factory you added.
+- What the AI reads is encrypted and sent only to your own session. It is not used for advertising and is not sold.
 - The AI can operate pages of the nd-factory you added only in tabs opened for it. The server refuses actions reserved for you, such as approvals.
 - While connected, the icon shows "AI" on tabs the AI can operate, and Chrome shows its own warning bar.
 - You can disconnect at any time with "Disconnect" in the icon window or "Cancel" on the bar.
@@ -75,10 +77,10 @@ Google Chrome is a trademark of Google LLC.
 ### Single purpose description
 
 ```text
-Lets the AI in the user's own nd-factory session operate the user's Chrome, after the user adds their nd-factory site and allows it in the extension window.
+Lets the AI in the user's own nd-factory session operate the user's Chrome, after the user adds their nd-factory site and allows it in the extension window. It also lets the user hand their sign-in for a chosen service to that same nd-factory, so the AI can use the service for them.
 ```
 
-利用者が自分の nd-factory のサイトを足し、拡張機能の窓で許した後に、その人の nd-factory のセッションの AI が、その人の Chrome を操作できるようにする。
+利用者が自分の nd-factory のサイトを足し、拡張機能の窓で許した後に、その人の nd-factory のセッションの AI が、その人の Chrome を操作できるようにする。あわせて、AI がその人のためにサービスを使えるよう、選んだサービスのログインを同じ nd-factory に渡せるようにする。
 
 ### 権限の理由
 
@@ -101,10 +103,10 @@ We inject one bundled script (page.js) into the nd-factory sites the user has ad
 #### `debugger`
 
 ```text
-This is the core of the extension. After the user allows it in the extension window, the AI in the user's session sends Chrome DevTools Protocol commands (open a page, click, type, take a screenshot, read the page, evaluate an expression in the page), and we run them through chrome.debugger. We attach to tabs only while a connection the user has allowed is open, and detach when it ends. Chrome shows its warning bar while attached. Commands arrive as data and run only through the Debugger API; the extension does not load or evaluate remote code in its own context. No other API offers this set of operations.
+This is the core of the extension. After the user allows it in the extension window, the AI in the user's session sends Chrome DevTools Protocol commands (open a page, click, type, take a screenshot, read the page, evaluate an expression in the page), and we run them through chrome.debugger. We attach to tabs while a connection the user has allowed is open, and detach when it ends. Separately, when the user clicks Connect or Sign in again for a service on their nd-factory page, we attach to that page only for a moment to read cookies, and pass on only those of that service (from a list bundled in the extension). Chrome shows its warning bar while attached. Commands arrive as data and run only through the Debugger API; the extension does not load or evaluate remote code in its own context. No other API offers this set of operations.
 ```
 
-拡張機能の中心の働きである。利用者が窓で許した後に、AI の送る CDP の命令（ページを開く・クリック・入力・スクリーンショット・ページの読み取り・ページの中での式の評価）を `chrome.debugger` で動かす。タブにつなぐのは、利用者が許した接続が開いている間だけで、終われば外す。つないでいる間は Chrome が警告の帯を出す。命令はデータとして届き、Debugger API だけを通る。拡張機能自身の中では、外から来たコードを読み込まず、評価もしない。同じ操作をできる API はほかに無い。
+拡張機能の中心の働きである。利用者が窓で許した後に、AI の送る CDP の命令（ページを開く・クリック・入力・スクリーンショット・ページの読み取り・ページの中での式の評価）を `chrome.debugger` で動かす。タブにつなぐのは、利用者が許した接続が開いている間で、終われば外す。これとは別に、利用者が nd-factory のページでサービスの「接続する」か「再ログイン」を押したときは、そのページに一瞬だけつないで Cookie を読み、同梱の一覧にあるそのサービスの分だけを渡す。つないでいる間は Chrome が警告の帯を出す。命令はデータとして届き、Debugger API だけを通る。拡張機能自身の中では、外から来たコードを読み込まず、評価もしない。同じ操作をできる API はほかに無い。
 
 #### `declarativeNetRequest`
 

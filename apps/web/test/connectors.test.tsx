@@ -181,6 +181,14 @@ describe("断られた理由と結果", () => {
   });
 });
 
+it.each([undefined, "/me?item=plugins&add=1"])("今の宣言の種類では、ログインの型の種類も「再ログイン」も出さない（%s）", async (at) => {
+  expect(CONNECTORS.filter(({ type }) => type === "login")).toEqual([]);
+  const page = open({ at, rows: [connection(1, { state: "reauth_required" }), connection(2, { connector: "figma" }), connection(3, { connector: "kaonavi" })] });
+  await until(() => expect(page.host.textContent).toContain("Notion"));
+  expect(page.host.querySelector('[data-part="login"], [data-connector="kaonavi"], [data-offer="kaonavi"]')).toBeNull();
+  expect(page.host.textContent).not.toContain("再ログイン");
+});
+
 describe("チームのアプリでつなぐ種類", () => {
   const TEAMS = [{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme" }, { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a002", name: "取引先 B" }];
   const ADD = "/me?item=plugins&add=1";

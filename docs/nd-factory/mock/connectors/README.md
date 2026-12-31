@@ -78,6 +78,18 @@ HubSpot の行と、書き込みの確認は次のとおりである。種類の
 | --- | --- | --- |
 | 「承認待ち・問い合わせ」で確認を開いた。「サービス」と「宛先」の代わりに「送信先のホスト」が出て、渡す値はすべて「中身」に出る。ホストも値も作り物である | [画像](../../manual/images/connectors-custom-confirm.webp) | [画像](issue-3776-confirm-phone.webp) |
 
+[ログインの型](../../connectors.md#ログインの型カオナビバクラク) の行は次のとおりである。この型の種類はまだ宣言に無く、利用者のページには出ない。作り物の種類「作り物の勤怠」を足し、拡張機能の答えも作り物にして撮った。
+
+| 場面 | 1280 px | 390 px |
+| --- | --- | --- |
+| 接続する前。先にこの Chrome でログインすることと、受け取るのがどのホストのログインかが出る | [画像](issue-3742-add-pc.webp) | [画像](issue-3742-add-phone.webp) |
+| 拡張機能が無いまま「接続する」を押した | [画像](issue-3742-missing-pc.webp) | [画像](issue-3742-missing-phone.webp) |
+| 前の版の拡張機能のまま「接続する」を押した。更新のしかたが出る | [画像](issue-3742-outdated-pc.webp) | [画像](issue-3742-outdated-phone.webp) |
+| サービスにログインしないまま「接続する」を押した | [画像](issue-3742-empty-pc.webp) | [画像](issue-3742-empty-phone.webp) |
+| AI がタブを操作しているなどで、Chrome から読めなかった | [画像](issue-3742-failed-pc.webp) | [画像](issue-3742-failed-phone.webp) |
+| ログインが切れた。切り替えの代わりに「再ログイン」が出る | [画像](issue-3742-reauth-pc.webp) | [画像](issue-3742-reauth-phone.webp) |
+| 「再ログイン」を押して、つなぎ直した | [画像](issue-3742-connected-pc.webp) | [画像](issue-3742-connected-phone.webp) |
+
 ### 自分で足したコネクタのページ
 
 `connectors` と `connectors.custom` を On にして撮った。接続先・ツール・文は作り物である。
