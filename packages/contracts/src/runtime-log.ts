@@ -201,6 +201,7 @@ export const RUNTIME_LOG_LINES = {
   session_project_dockerfile: { kind: "session", scope: "none", hidden: ["repository", "commit", "digest"] },
   session_ndf_not_read: { kind: "session", scope: "none", hidden: ["reason"] },
   queue_concurrency_not_set: { kind: "session", scope: "none", hidden: ["reason"] },
+  sub_problems_not_told: { kind: "session", scope: "none", hidden: [] },
   approval_triages_not_read: { kind: "session", scope: "none", hidden: ["reason"] },
   approval_triages_not_written: { kind: "session", scope: "none", hidden: ["reason"] },
   approval_answer_not_done: { kind: "session", scope: "none", hidden: ["reason"] },

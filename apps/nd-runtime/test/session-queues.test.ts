@@ -585,6 +585,23 @@ describe("readSessionQueue", () => {
     });
   });
 
+  it("サブリポジトリを取得か計画へ加えられない理由を、リポジトリごとに送る。記録が無くなれば載せない（#3684）", async () => {
+    let marks = ['{"repository":"acme/api","code":"clone_failed","at":"2026-12-14T09:30:00Z"}', '{"repository":"acme/docs","code":"join_failed","at":"2026-12-14T09:31:00Z"}'];
+    const { docker } = fakeDocker((_c, command) => {
+      if (command.some((part) => part.includes("sub-problem-"))) return { code: 0, stdout: `${marks.join("\n")}\n`, stderr: "" };
+      return isQueue(command) ? ok({ ...OLD_QUEUE, items: [] }) : ok({ items: [] });
+    });
+    const read = async () => (await readQueueIn(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore))!;
+    expect((await read()).sub_problems).toEqual([
+      { repository: "acme/api", code: "clone_failed", at: "2026-12-14T09:30:00.000Z" },
+      { repository: "acme/docs", code: "join_failed", at: "2026-12-14T09:31:00.000Z" },
+    ]);
+    marks = marks.slice(1);
+    expect((await read()).sub_problems).toMatchObject([{ repository: "acme/docs" }]);
+    marks = [];
+    expect(await read()).not.toHaveProperty("sub_problems");
+  });
+
   it("セッションの停止で止めた実行と、Issue が閉じたか PR がマージされた実行に印を付ける。状態は 5 分の間は読み直さない（#865）", async () => {
     const at = "2026-12-14T09:30:00.123456+00:00";
     const run = (issue: number, over: object) => ({ kind: "issue", name: `#${issue}`, result: "lost", step: "merge", reason: null, pr: null, usd: 1, started_at: null, updated_at: at, ...over });

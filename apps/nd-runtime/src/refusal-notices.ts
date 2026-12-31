@@ -11,7 +11,7 @@ import { sha256Hex } from "./tail.ts";
 // 断られた・待たされた・減らされたことを、出した側の会話へ 1 回だけ知らせる（docs/nd-factory/refusal-rules.md の「理由を出す相手」）。
 // 知らせた印（中身の要約値と理由）を状態ディレクトリに残すので、起き直した後に同じものを送り直しても、もう知らせない。
 // 断られたことは、ハートビートで API にも知らせ、持ち主のフロントのセッションの欄に出す（#3830）。知らせるまでは印に残すので、起き直しても失わない。
-// 承認を送る操作（run/approvals.ts）と、引継ぎ文書を送る操作（run/areas/session-handoffs.ts）と、API が断った要求（run/refused-requests.ts）が使う
+// 承認を送る操作（run/approvals.ts）と、サブリポジトリの理由（sub-problems.ts）と、引継ぎ文書を送る操作（run/areas/session-handoffs.ts）と、API が断った要求（run/refused-requests.ts）が使う
 
 type Refusal = z.infer<typeof refusal>;
 
@@ -60,7 +60,7 @@ export type RefusalNotice = {
   readonly content: string;
   /** API の返し */
   readonly answer: unknown;
-  /** 何が起きたかと次にすることの文を、操作に合わせて替える。コードの中の決めた文だけを渡し、受け取った値を混ぜない */
+  /** 何が起きたかと次にすることの文を、操作に合わせて替える。コードの中の決めた文だけを渡し、受け取った値は、形を確かめたリポジトリの名前のほかは混ぜない */
   readonly wording?: { readonly fact: string; readonly next: string };
 };
 

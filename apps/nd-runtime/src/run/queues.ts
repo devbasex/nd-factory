@@ -4,6 +4,8 @@ import { type ConcurrencySettings, loadOf, readDockerMemory } from "../concurren
 import { createQueueOrderRunner } from "../queue-orders.ts";
 import { createStandby } from "../session-standby.ts";
 import type { Storage } from "./storage.ts";
+import { tellSubProblems } from "../sub-problems.ts";
+import type { RefusalNotices } from "../refusal-notices.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
 import type { Notices } from "./notices.ts";
@@ -21,9 +23,11 @@ export type QueuesDeps = {
   readonly storage: Storage;
   /** 次の間隔を待たずに、コンテナの中の `ndf` の様子を読む */
   readonly readSoon: () => void;
+  /** 会話へ、理由と次にすることを 1 回だけ知らせる */
+  readonly tellRefusal: RefusalNotices["tell"];
 };
 
-export function createQueues(base: RunBase, { docker, sessions, notices, storage, readSoon }: QueuesDeps) {
+export function createQueues(base: RunBase, { docker, sessions, notices, storage, readSoon, tellRefusal }: QueuesDeps) {
   const { log, now, signal, status } = base;
   const { jobs, manager: sessionContainers } = sessions;
   /** フロントで決めた順番待ちの並び順の受け渡し（#1580）。結果は次のハートビートで送る。打ち終えたら、NDF が返す並びを次の間隔を待たずに読む */
@@ -77,6 +81,8 @@ export function createQueues(base: RunBase, { docker, sessions, notices, storage
     read: async (at: number): Promise<boolean> => {
       const round = await readings.read(at);
       await balanceQueues(round);
+      // 会話へ置くのを待たず、キューの送信を遅らせない。置けなければ、次に読んだときに試し直す
+      void tellSubProblems(round.read, tellRefusal).catch(() => log("sub_problems_not_told"));
       return round.changed;
     },
     observeStandby,

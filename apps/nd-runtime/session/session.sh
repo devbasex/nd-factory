@@ -292,7 +292,11 @@ join_plan() {
   supervisor=$(supervisor_name)
   for _ in $(seq 30); do
     status=$(ndf "$supervisor" --status 2> /dev/null) || return 0
-    jq -e '.metrics | .state == "running" and (.repos | length) > 0' <<< "$status" > /dev/null || return 0
+    jq -e '.metrics | .state == "running" and (.repos | length) > 0' <<< "$status" > /dev/null || {
+      # 加える先の計画がもう無ければ、前に加えられなかった理由も終わっている。中断なら残す
+      ! jq -e '.metrics.repos | length == 0' <<< "$status" > /dev/null || while IFS= read -r repo; do clear_sub "$repo" issue_authors_open join_failed; done < <(project_repos sub)
+      return 0
+    }
     jq -e '.metrics.runner != null' <<< "$status" > /dev/null && break
     sleep 1
   done
@@ -313,20 +317,25 @@ join_plan() {
       [ -z "$marking" ] || mark_sub "$dir"
     fi
     # 計画のリポジトリは {repo, priority, scope, ...} の形で、repo が場所
-    [ ! -e "$awaiting" ] && jq -e --arg d "$dir" '.metrics.repos | map(.repo) | index($d) != null' <<< "$status" > /dev/null && { touch "$seen"; continue; }
+    [ ! -e "$awaiting" ] && jq -e --arg d "$dir" '.metrics.repos | map(.repo) | index($d) != null' <<< "$status" > /dev/null && { touch "$seen"; clear_sub "$repo"; continue; }
     if [ "${#scope[@]}" -gt 0 ] && [ -e "$seen" ] && [ ! -e "$awaiting" ]; then
       echo "$repo は人が計画から外したので、加え直しません。戻すには $dir で ndf $supervisor --detach を打ちます" >&2
+      # 人が選んだことなので、直す問題としては出さない
+      clear_sub "$repo"
       continue
     fi
     if open_to_all "$repo"; then
       echo "$repo は .ndf/release.json の queue.authors が all の公開リポジトリなので、計画へ加えません" >&2
+      [ "${#scope[@]}" = 0 ] || note_sub "$repo" issue_authors_open
       continue
     fi
     if (cd "$dir" && with_secrets ndf "$supervisor" --detach "${scope[@]}") >> "$work/.nd/join.log" 2>&1 < /dev/null; then
       touch "$seen"
       rm -f "$awaiting"
+      clear_sub "$repo"
     else
       echo "$repo を計画へ加えられませんでした" >&2
+      [ "${#scope[@]}" = 0 ] || note_sub "$repo" join_failed
     fi
   done < <(project_repos)
 }
@@ -394,12 +403,18 @@ fetch_repo() {
 open_to_all() {
   [ "$(gh api "repos/$1" --jq .private 2> /dev/null)" != true ] && jq -e '.queue.authors == "all"' "$(clone_dir "$1")/.ndf/release.json" > /dev/null 2>&1
 }
-# 写しにあるサブリポジトリを取得する。取得できなければ、理由を標準エラーに出して次へ進む
+# 写しにあるサブリポジトリを取得する。取得できなければ、理由を残して次へ進む
 clone_subs() {
   local repo
+  forget_subs
   while IFS= read -r repo; do
     [ -n "$repo" ] || continue
-    fetch_repo "$repo" '' > /dev/null || echo "サブリポジトリ $repo を取得できませんでした" >&2
+    if fetch_repo "$repo" '' > /dev/null; then
+      clear_sub "$repo" clone_failed
+    else
+      echo "サブリポジトリ $repo を取得できませんでした" >&2
+      note_sub "$repo" clone_failed
+    fi
   done < <(project_repos sub)
 }
 # 止める手順の支度を打ち切る印。取りやめか強制への切り替えで、nd ランタイムが interrupt で置く（session-restarts.md の「支度の進みと切り替え」）
@@ -659,10 +674,16 @@ held='' unleft=''
 hold_subs() {
   local main values repo pulls=()
   held=$(project_repos sub) unleft=''
-  if [ -z "$held" ] || ! takes_sub_patrols; then held=''; return 0; fi
+  if [ -z "$held" ] || ! takes_sub_patrols; then held=''; settle_subs; return 0; fi
   main=$(project_repos main)
-  values=$(read_sub_patrols "$(clone_dir "$main")") || { echo "$main の queue.sub_patrols を読めないので、サブリポジトリを計画へ加えません" >&2; return 0; }
+  values=$(read_sub_patrols "$(clone_dir "$main")") || {
+    echo "$main の queue.sub_patrols を読めないので、サブリポジトリを計画へ加えません" >&2
+    settle_subs
+    while IFS= read -r repo; do note_unplanned "$repo" patrols_unread; done <<< "$held"
+    return 0
+  }
   held=$(without_patrol "$values" <<< "$held")
+  settle_subs
   [ -n "$held" ] || return 0
   leave_held
   while IFS= read -r repo; do
@@ -670,18 +691,60 @@ hold_subs() {
   done <<< "$held"
   [ "${#pulls[@]}" = 0 ] || setsid -f bash "$0" sub-patrols-request "$main" "${pulls[@]}" > /dev/null 2>&1 < /dev/null
 }
-# held のうち、計画にあるものを外し、値を待つ印を置く。人が外したもの（外している途中を含む）には置かない
+# held のうち、計画にあるものを外し、値を待つ印と理由を置く。人が外したものには置かない
 leave_held() {
   local supervisor status repo dir mark
   unleft='' supervisor=$(supervisor_name)
-  status=$(ndf "$supervisor" --status 2> /dev/null) || { unleft=yes; return 0; }
+  status=$(ndf "$supervisor" --status 2> /dev/null) || {
+    unleft=yes
+    while IFS= read -r repo; do note_unplanned "$repo" patrol_unset; done <<< "$held"
+    return 0
+  }
   while IFS= read -r repo; do
     dir=$(clone_dir "$repo") mark=$(awaiting_mark "$repo")
     case "$(jq -r --arg d "$dir" '[.metrics.repos[]? | select(.repo == $d)][0] | if . == null then "out" elif .leaving == true then "leaving" else "in" end' <<< "$status")" in
-    in) if (cd "$dir" && ndf "$supervisor" --leave) >> "$work/.nd/join.log" 2>&1 < /dev/null; then touch "$mark"; else unleft=yes; fi ;;
+    in) if (cd "$dir" && ndf "$supervisor" --leave) >> "$work/.nd/join.log" 2>&1 < /dev/null; then touch "$mark"; else unleft=yes; note_unplanned "$repo" leave_failed; continue; fi ;;
     out) [ -e "$work/.nd/planned-${dir##*/}" ] || touch "$mark" ;;
     esac
+    if [ -e "$mark" ]; then note_unplanned "$repo" patrol_unset; else clear_sub "$repo" patrols_unread patrol_unset leave_failed; fi
   done <<< "$held"
+}
+# サブリポジトリ $1 を取得か計画へ加えられない理由の記録（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。サブリポジトリごとに今の理由を 1 つだけ持つ。
+# nd ランタイムがキューと一緒に読み（session-queues.ts）、会話とフロントに出す。種類（code）は contracts の subProblemCode
+sub_problem() { echo "$work/.nd/sub-problem-${1##*/}"; }
+# 理由 $2 を残す。同じ理由なら、初めて起きた時刻を保つために書き直さない。残せなくても、次のサブリポジトリへ進む
+note_sub() {
+  local file
+  file=$(sub_problem "$1")
+  ! jq -e --arg repo "$1" --arg code "$2" '.repository == $repo and .code == $code' "$file" > /dev/null 2>&1 || return 0
+  mkdir -p "$work/.nd"
+  { jq -nc --arg repo "$1" --arg code "$2" '{repository: $repo, code: $code, at: (now | floor | todate)}' > "$work/.nd/noting-sub.$$" && mv "$work/.nd/noting-sub.$$" "$file"; } || echo "$1 の理由を残せませんでした" >&2
+}
+# 計画へ加えない理由 $2 を残す。取得できていないサブリポジトリでは、先に直す取得の理由を残したままにする
+note_unplanned() { [ ! -d "$(clone_dir "$1")/.git" ] || note_sub "$1" "$2"; }
+# 理由が $2 から後のどれかなら消す。挙げなければ、どの理由でも消す
+clear_sub() {
+  local file
+  file=$(sub_problem "$1")
+  [ -e "$file" ] || return 0
+  [ "$#" -gt 1 ] && ! jq -e '.code | IN($ARGS.positional[])' "$file" --args "${@:2}" > /dev/null 2>&1 || rm -f "$file"
+}
+# プロジェクトから外したサブリポジトリの理由を消す
+forget_subs() {
+  local subs file
+  subs=$(project_repos sub)
+  for file in "$work"/.nd/sub-problem-*; do
+    [ ! -e "$file" ] || grep -Fqx -- "$(jq -r .repository "$file" 2> /dev/null)" <<< "$subs" || rm -f "$file"
+  done
+}
+# 取得できたサブリポジトリの取得の理由と、held に無いサブリポジトリの巡回の値の理由を消す
+settle_subs() {
+  local repo
+  while IFS= read -r repo; do
+    [ -n "$repo" ] || continue
+    [ ! -d "$(clone_dir "$repo")/.git" ] || clear_sub "$repo" clone_failed
+    grep -Fqx -- "$repo" <<< "$held" || clear_sub "$repo" patrols_unread patrol_unset leave_failed
+  done < <(project_repos sub)
 }
 # Redmine の対象のチケットの抽出条件を決める走査（docs/nd-factory/redmine-target.md）を 1 回行った印
 ticket_scanned=$work/.nd/ticket-scanned
@@ -1034,8 +1097,8 @@ butler)
   [ -e "$consultation" ] || exit 0
   read -r theme _ < "$consultation" || true
   [ -z "$theme" ] || exit 0
-  # 値を待っているサブリポジトリがあれば、5 分ごとに見直す
-  [ -z "$(find "$work/.nd" -maxdepth 1 -name 'awaiting-patrol-*' -mmin +4 -print -quit 2> /dev/null)" ] || setsid -f bash "$0" sub-patrols > /dev/null 2>&1 < /dev/null
+  # 値を待っているか、取得か計画へ加えられない理由の残るサブリポジトリがあれば、5 分ごとに見直す
+  [ -z "$(find "$work/.nd" -maxdepth 1 \( -name 'awaiting-patrol-*' -o -name 'sub-problem-*' \) -mmin +4 -print -quit 2> /dev/null)" ] || setsid -f bash "$0" sub-patrols > /dev/null 2>&1 < /dev/null
   rows=$(ndf relay ls) || fail 14 "ndf relay ls を読めません"
   [ "$(jq -r --arg n "$butler" '.items[] | select(.name == $n) | .running' <<< "$rows")" != true ] || exit 0
   dir=$(jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .cwd // empty' <<< "$rows")
@@ -2409,9 +2472,9 @@ sub-patrols-request)
   done
   ;;
 
-# 値を待っているサブリポジトリを見直す。butler が裏で打つ。メインのリポジトリに値が入っていれば計画へ加え、会話が先に加えていれば外す
+# 値を待っているか、取得か計画へ加えられない理由の残るサブリポジトリを見直す。butler が裏で打つ。メインのリポジトリに値が入っていれば計画へ加え、会話が先に加えていれば外す
 sub-patrols)
-  find "$work/.nd" -maxdepth 1 -name 'awaiting-patrol-*' -exec touch {} +
+  find "$work/.nd" -maxdepth 1 \( -name 'awaiting-patrol-*' -o -name 'sub-problem-*' \) -exec touch {} +
   hold_subs
   join_plan
   ;;

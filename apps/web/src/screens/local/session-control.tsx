@@ -24,6 +24,8 @@ import { leftBehind, MOVE_BLOCK_KEYS } from "./session-move.ts";
 import { HandoffOffer, MoveNotice, MovePicker, type SessionMove, useSessionMove } from "./session-move-view.tsx";
 import { useGive, useResume } from "./session-secrets.tsx";
 import { UnsavedCounts } from "./unsaved-counts.tsx";
+import type { SessionQueue } from "./queue-view.ts";
+import { SubProblemsNote } from "./sub-problems-note.tsx";
 import { SessionRefusalsNote } from "./session-refusals-note.tsx";
 import { UnregisteredHandoffsNote } from "./unregistered-handoffs-note.tsx";
 
@@ -553,8 +555,8 @@ function PausedNotes({ container, isRunning }: { container: ContainerRow; isRunn
   );
 }
 
-/** ProgressNotices と、残っている変更の数・支度で済まなかったもの・操作の結果と、確かめのダイアログ。docked は、ProgressNotices を別の場所に出しているか */
-export function ControlNotices({ control, docked = false }: { control: SessionControl; docked?: boolean }) {
+/** ProgressNotices と、残っている変更の数・支度で済まなかったもの・操作の結果と、確かめのダイアログ。docked は、ProgressNotices を別の場所に出しているか。queue は、読んでいるページだけが渡す */
+export function ControlNotices({ control, docked = false, queue = null }: { control: SessionControl; docked?: boolean; queue?: SessionQueue | null }) {
   const { t } = useI18n();
   const { container, asking, action } = control;
   const held = useContext(SessionFeedContext);
@@ -579,6 +581,8 @@ export function ControlNotices({ control, docked = false }: { control: SessionCo
       {container.docker_problem === undefined ? null : <DockerProblemNote text={container.docker_problem} />}
       {container.handoffs_unregistered === undefined ? null : <UnregisteredHandoffsNote count={container.handoffs_unregistered} projectId={container.project_id} />}
       {container.refusals === undefined ? null : <SessionRefusalsNote refusals={container.refusals} />}
+      {/* 止まったセッションのキューは止まる前の値なので、動いているか一時停止中だけ出す */}
+      {queue?.sub_problems === undefined || (container.state !== "running" && !isFrozen(container)) ? null : <SubProblemsNote problems={queue.sub_problems} />}
       <ActionNotes action={control.moved && action.note?.alert === false ? { ...action, note: null } : action} online={control.online} />
       {container.state === "deleting" ? <LeftKept feed={held} left={leftBehind(held, container)} /> : null}
       {title === null ? null : (

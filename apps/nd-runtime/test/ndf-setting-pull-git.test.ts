@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "node:process";
@@ -533,6 +533,47 @@ describe("値の無いサブリポジトリに「巡回しない」を書く（#
     await step("sub-patrols");
     expect(await prs()).toHaveLength(1);
     expect(await mark("plugins")).toBe("41\n");
+  });
+
+  /** 残っている理由。リポジトリの名前と種類 */
+  const problems = async () => {
+    const files = (await readdir(join(root, "work/.nd"))).filter((name) => name.startsWith("sub-problem-")).sort();
+    const rows = await Promise.all(files.map(async (name) => JSON.parse(await readFile(join(root, "work/.nd", name), "utf8")) as { repository: string; code: string; at: string }));
+    return rows.map(({ repository, code }) => `${repository} ${code}`);
+  };
+
+  it("計画に加えない理由をサブリポジトリごとに残し、値が入って見直しで加わったものだけを消す（#3684）", async () => {
+    await project("acme/plugins", "acme/docs");
+    await synced();
+    expect(await problems()).toEqual(["acme/docs patrol_unset", "acme/plugins patrol_unset"]);
+    await upstream({ [KEY]: { "acme/plugins": {} } });
+    await forward();
+    expect((await step("sub-patrols")).code).toBe(0);
+    expect(await planOf()).toEqual(["web", "plugins"]);
+    expect(await problems()).toEqual(["acme/docs patrol_unset"]);
+  });
+
+  it("見直しで初めて起きた理由も残し、同じ理由が続く間は起きた時刻を保つ（#3684）", async () => {
+    await writeFile(join(place("web"), ".ndf/settings.json"), "x");
+    expect((await step("sub-patrols")).code).toBe(0);
+    expect(await problems()).toEqual(["acme/plugins patrols_unread"]);
+    const file = join(root, "work/.nd/sub-problem-plugins");
+    const first = { repository: "acme/plugins", code: "patrols_unread", at: "2026-01-02T03:04:05Z" };
+    await writeFile(file, JSON.stringify(first));
+    await step("sub-patrols");
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual(first);
+  });
+
+  it("プロジェクトから外したサブリポジトリと、人が計画から外したサブリポジトリの理由は残さない（#3684）", async () => {
+    await project("acme/plugins", "acme/docs");
+    await synced();
+    await rm(join(root, "work/.nd/awaiting-patrol-plugins"));
+    await writeFile(join(root, "work/.nd/planned-plugins"), "");
+    await synced();
+    expect(await problems()).toEqual(["acme/docs patrol_unset"]);
+    await project("acme/plugins");
+    await synced();
+    expect(await problems()).toEqual([]);
   });
 
   it("メインのリポジトリの設定を読めなければ、計画に加えず、Pull Request も作らない", async () => {
