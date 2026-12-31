@@ -63,7 +63,7 @@ const marksOf = async (api: Api, digest: string) => (await pagesOf("渡してよ
 const isEmpty = ({ destination }: { readonly destination: ConfirmedDestination | null }): boolean => destination === null;
 
 /** この中身と渡す先に今も使える印の ID（新しい順） */
-export async function confirmationsOf(api: Api, digest: string, destination: ConfirmedDestination): Promise<string[]> {
+async function confirmationsOf(api: Api, digest: string, destination: ConfirmedDestination): Promise<string[]> {
   return (await marksOf(api, digest)).filter((row) => isSameDestination(row.destination, destination)).map(({ confirmation_id }) => confirmation_id);
 }
 
@@ -74,7 +74,7 @@ type OnboardingContent = Pick<Handed, "files" | "digest">;
  * リポジトリを見て付けたものは、要約値がそのリポジトリと公開の範囲を縛る。「あとで作る」で付けたものは、その後にこの移行が作った private のリポジトリにだけ使える。
  * プロジェクトは、どちらも、そのリポジトリをメインにして本人がカードで確定したものである
  */
-export async function onboardingConfirmationsOf(api: Api, { files, digest }: OnboardingContent, destination: ConfirmedDestination, repository: FoundRepository, isMade: boolean): Promise<string[]> {
+async function onboardingConfirmationsOf(api: Api, { files, digest }: OnboardingContent, destination: ConfirmedDestination, repository: FoundRepository, isMade: boolean): Promise<string[]> {
   const marks = await marksOf(api, digest);
   // GitHub の作成の時刻は秒までなので、秒でそろえて比べる
   const isMadeAfter = (at: string): boolean => isMade && repository.visibility === "private" && Date.parse(repository.created_at) >= Math.floor(Date.parse(at) / 1000) * 1000;
@@ -82,6 +82,12 @@ export async function onboardingConfirmationsOf(api: Api, { files, digest }: Onb
     ...marks.filter((row) => (isEmpty(row) ? isMadeAfter(row.created_at) : isSameDestination(row.destination, destination))),
     ...(await marksOf(api, repositoryBoundDigest(files, repository))).filter(isEmpty),
   ].map(({ confirmation_id }) => confirmation_id);
+}
+
+/** この移行の、今の中身と渡す先に今も使える印の ID（新しい順） */
+export async function usableConfirmationsOf(api: Api, record: DevelopmentRecord, handed: Handed, { project, team }: Destination, repository: FoundRepository): Promise<string[]> {
+  const to: ConfirmedDestination = { repository_id: repository.id, visibility: repository.visibility, project_id: project.project_id, team_id: team.team_id };
+  return record.from === "onboarding" ? await onboardingConfirmationsOf(api, handed, to, repository, record.repository?.made === true) : await confirmationsOf(api, handed.digest, to);
 }
 
 /** この中身で「作り始める」が押されたか。リポジトリがまだ無ければ、渡す先が空の印だけを数える。渡す先に使えるかは、外へ書く前に onboardingConfirmationsOf が見る */

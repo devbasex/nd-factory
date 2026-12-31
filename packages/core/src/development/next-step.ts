@@ -40,6 +40,9 @@ export type DevelopmentStep = {
 /** プロジェクトのセッションまで始め終えたか */
 export const isHandedOver = (record: DevelopmentRecord): boolean => record.session?.session_id !== undefined;
 
+/** `.ndf/` の Pull Request を人がマージする中身か。コードがあれば、チームの進め方が変わるので人が決める */
+export const isNdfForPerson = (repository: DevelopmentNow["repository"]): boolean => repository === "code";
+
 /** 次にすること。記録に ID のあるものが見つからないときは、作り直さずに人へ戻す */
 export function nextDevelopmentStep(record: DevelopmentRecord, now: DevelopmentNow): DevelopmentStep {
   if (isHandedOver(record)) return { step: now.session_failed ? "session" : "done", by: "ai" };
@@ -50,8 +53,7 @@ export function nextDevelopmentStep(record: DevelopmentRecord, now: DevelopmentN
   if (!now.confirmed) return { step: "confirm", by: "person" };
   if (!now.machine_ready) return { step: "machine", by: "ai" };
   if (now.documents !== "settled") return { step: "documents", by: now.documents === "open" ? "person" : "ai" };
-  // コードのあるリポジトリでは、開いた Pull Request を人がマージする
-  if (now.ndf !== "settled") return { step: "ndf", by: now.ndf === "open" && now.repository === "code" ? "person" : "ai" };
+  if (now.ndf !== "settled") return { step: "ndf", by: now.ndf === "open" && isNdfForPerson(now.repository) ? "person" : "ai" };
   const made = new Set(record.issues.flatMap(({ file, url }) => (url === undefined ? [] : [file])));
   if (now.issue_files.some((file) => !made.has(file))) return { step: "issues", by: "ai" };
   return { step: "session", by: "ai" };

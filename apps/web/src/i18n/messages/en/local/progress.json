@@ -1,0 +1,38 @@
+{
+  "local": {
+    "progress": {
+      "title": "Progress toward starting development",
+      "lead": "As of {{at}}. Ask in the conversation to show the latest progress.",
+      "kind": {
+        "repository": "Repository",
+        "project": "Project",
+        "documents": "Documents handed over",
+        "ndf": ".ndf/",
+        "issues": "Issues",
+        "session": "Session",
+        "plan": "Plan"
+      },
+      "state": {
+        "missing": "Not found. Check whether it was deleted or you lost access",
+        "create_project": "Waiting for the project to be created. Choose a team in the proposed settings and confirm",
+        "choose_project": "Several projects use this repository. Say which one to use in the conversation",
+        "confirm": "Waiting for your review. Press \"Hand over this content\" on the review card",
+        "begin": "Waiting for your review. Press \"Start building\" on the draft requirements",
+        "merge": "Waiting for a merge. Merge the pull request on GitHub",
+        "reopen": "The pull request was closed without merging. Reopen and merge it, or say what to change in the conversation",
+        "not_started": "Not started yet",
+        "working": "The AI will take care of this",
+        "failed": "Failed. Ask in the conversation to continue",
+        "done": "Done",
+        "not_needed": "None",
+        "starting": "Starting",
+        "running": "Running",
+        "stopped": "Stopped",
+        "deleted": "Deleted",
+        "planned": "In the plan, waiting to start",
+        "started": "Development has started",
+        "unread": "Not received yet"
+      }
+    }
+  }
+}

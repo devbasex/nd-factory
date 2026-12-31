@@ -73,13 +73,24 @@ async function changesOnlyNdf(gh: CommandRunner, repository: string, number: num
   return files.length > 0 && files.length === count && files.flat().every((path) => path.startsWith(".ndf/"));
 }
 
-/** AI がマージする。してはいけないか、GitHub が断ったら、人に任せる理由を返す。GitHub がまだマージできるかを調べている間は waiting */
-export async function mergeNdfPull(gh: CommandRunner, repository: string, { number, pull, prepared }: Extract<NdfPull, { state: "open" }>): Promise<"merged" | "waiting" | { readonly refused: string }> {
+type OpenPull = Extract<NdfPull, { state: "open" }>;
+type Refused = { readonly refused: string };
+
+/** AI がマージしてよいか。してはいけなければ、人に任せる理由を返す。GitHub がまだマージできるかを調べている間は waiting */
+export async function mergeableByAi(gh: CommandRunner, repository: string, { number, pull, prepared }: OpenPull): Promise<"ready" | "waiting" | Refused> {
   if (!prepared || !pull.branch.startsWith(PREPARE_BRANCH)) return { refused: "nd-factory の用意が作ったものと確かめられない" };
   if (!isSameRepository(repository, pull.from)) return { refused: "フォークから出ている" };
   if (!(await changesOnlyNdf(gh, repository, number, pull.changed_files))) return { refused: ".ndf/ の外のファイルを変える" };
   if (pull.mergeable_state === null || pull.mergeable_state === "unknown") return "waiting";
   if (!PASSES.has(pull.mergeable_state)) return { refused: `ブランチの保護を通らないか、衝突している（${pull.mergeable_state}）` };
+  return "ready";
+}
+
+/** AI がマージする。してはいけないか、GitHub が断ったら、人に任せる理由を返す */
+export async function mergeNdfPull(gh: CommandRunner, repository: string, open: OpenPull): Promise<"merged" | "waiting" | Refused> {
+  const mergeable = await mergeableByAi(gh, repository, open);
+  if (mergeable !== "ready") return mergeable;
+  const { number, pull } = open;
   // sha を渡すと、調べた後に先頭のコミットが変わっていれば GitHub が断る
   const merged = await callGh(gh, `repos/${repository}/pulls/${number}/merge`, ".merged", { method: "PUT", body: { sha: pull.sha } });
   return merged.ok ? "merged" : { refused: `GitHub がマージを断った: ${merged.reason}` };
