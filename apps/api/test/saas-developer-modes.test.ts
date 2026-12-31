@@ -10,7 +10,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { releaseSaasOwnerOf } from "../src/modules/saas/index.ts";
 import { AT, issued, setupSessions, signedIn } from "./modules/mission-world.ts";
-import { delegation, human, id, INC, MEMBER, mission, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, TEAM } from "./modules/world.ts";
+import { delegation, human, id, INC, MEMBER, mission, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, refusalAtLimit, TEAM } from "./modules/world.ts";
 
 // 開発者モードの切り替え（docs/nd-factory/local-browser.md の「開発者モード」）の守り。dispatch と HTTP の入口から、本物のハンドラーを偽の表の上で呼ぶ
 
@@ -76,7 +76,7 @@ describe("開発者モードを入れる・切る", () => {
     const projects = Array.from({ length: 21 }, (_, n) => id("prj", 0x100 + n));
     for (const project of projects) w.project(project, TEAM);
     for (const project of projects.slice(0, 20)) expect(await w.update(ME, true, project)).toMatchObject({ ok: true });
-    expect(await w.update(ME, true, projects[20])).toEqual(refusal(409, "developer_mode_limit"));
+    expect(await w.update(ME, true, projects[20])).toEqual(refusalAtLimit("developer_mode_limit", { now: 20, limit: 20, unit: "items", reduce: "stop" }));
     // 上限まで入れていても、SaaS オーナーを外せる
     expect(await w.read(human(OUTSIDER), "saas_owners.remove", { user_id: OWNER })).toMatchObject({ ok: true });
     expect(w.rows()).toEqual([]);

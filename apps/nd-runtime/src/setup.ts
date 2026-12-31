@@ -1,5 +1,6 @@
 import { access, readFile, rm, rmdir } from "node:fs/promises";
 import { dirname, join, relative, isAbsolute } from "node:path";
+import { capacity } from "@nd-factory/contracts/capacity";
 import {
   machineProblem,
   type RegistrationClaimRequest,
@@ -354,7 +355,10 @@ function messageOf(status: number, reason: string, json: unknown): string {
   if (reason === "registration_closed") return "この登録コードは使えません（期限切れか使用済み）。フロントで「再発行」を押し、新しいコマンドを実行してください";
   if (reason === "registration_invalid" && typeof json === "object" && json !== null && (json as Record<string, unknown>)["detail"] === "clock_skew") return "PC の時計がずれています。時計を合わせてもう一度実行してください";
   if (reason === "registration_invalid") return "この登録コードは使えません。フロントに出たコマンドをそのままコピーしてください";
-  if (reason === "machine_limit_reached") return "登録できる PC の数の上限です。使っていない PC の登録をフロントで解除してください";
+  if (reason === "machine_limit_reached") {
+    const over = capacity.safeParse(typeof json === "object" && json !== null ? (json as Record<string, unknown>)["capacity"] : undefined);
+    return `登録できる PC の数の上限です${over.success ? `（今 ${over.data.now} 台、上限 ${over.data.limit} 台）` : ""}。使っていない PC の登録をフロントで解除してください`;
+  }
   if (reason === "machine_key_retired") return "このPCの端末キーは停止されています。uninstall --purge を実行してから登録し直してください";
   return `登録を受け付けられませんでした（${status} ${reason}）。フロントで登録をやり直してください`;
 }

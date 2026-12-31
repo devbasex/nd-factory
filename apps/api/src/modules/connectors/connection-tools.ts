@@ -6,7 +6,7 @@ import { errorNameOf } from "@nd-factory/core/log";
 import { z } from "zod";
 import { type Loaded, personOf } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/index.ts";
-import { failed, pageOf } from "../teams/rules.ts";
+import { failedAtLimit, pageOf } from "../teams/rules.ts";
 import { connectionsOf } from "./connections.ts";
 import { hasEndpoint } from "./endpoints.ts";
 import { isOffered, NOT_FOUND, OFF, type Offer, type OfferHandle, refused, whenOffered } from "./gate.ts";
@@ -126,7 +126,7 @@ const accept = (deps: ConnectionToolModuleDeps): OfferHandle => async (raw, ctx,
   const usable = custom === undefined ? latest : latest.filter(({ name }) => declared.has(name));
   const tools = mergeTools((row.tools ?? []).filter(isKept), usable);
   const bytes = Buffer.byteLength(JSON.stringify(tools));
-  if (bytes > TOOLS_BYTES_MAX) return { result: failed(409, "connector_tools_too_large", { now: bytes, limit: TOOLS_BYTES_MAX, unit: "bytes", reduce: "remove" }), writes: [] };
+  if (bytes > TOOLS_BYTES_MAX) return { result: failedAtLimit(409, "connector_tools_too_large", bytes, TOOLS_BYTES_MAX), writes: [] };
   const now = ctx.clock.iso();
   const next: ConnectorConnectionRow = { ...row, ...(custom === undefined ? {} : { custom }), tools, tools_read_at: now, updated_at: now };
   return {

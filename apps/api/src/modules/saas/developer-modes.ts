@@ -3,7 +3,7 @@ import { putIfAbsent, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { loadProject } from "../projects/rows.ts";
-import { failed, pageOf } from "../teams/rules.ts";
+import { failed, failedAtLimit, pageOf } from "../teams/rules.ts";
 import { deleteDeveloperMode, developerModesOf } from "./developer-mode-rows.ts";
 import { countBy, readMark, withOwnerCheck, type SaasOwnerCheck } from "./owners.ts";
 
@@ -32,7 +32,7 @@ export async function updateDeveloperMode(ctx: HandlerContext, me: Owner, visibl
   const current = modes.find(({ row }) => row.project_id === project_id);
   const result = { ok: true, item: { project_id, on } } as const;
   if (on === (current !== undefined)) return { result, writes: [] };
-  if (on && modes.length >= DEVELOPER_MODES_MAX) return { result: failed(409, "developer_mode_limit"), writes: [] };
+  if (on && modes.length >= DEVELOPER_MODES_MAX) return { result: failedAtLimit(409, "developer_mode_limit", modes.length, DEVELOPER_MODES_MAX), writes: [] };
   const writes =
     current !== undefined
       ? [deleteDeveloperMode(current, "rebuild")]

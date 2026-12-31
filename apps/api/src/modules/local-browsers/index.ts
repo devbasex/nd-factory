@@ -5,7 +5,7 @@ import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { personOf } from "../projects/rows.ts";
 import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
-import { failed, pageOf } from "../teams/rules.ts";
+import { failed, failedAtLimit, pageOf } from "../teams/rules.ts";
 import { browsersOf, findOwnBrowser, pendingChoice, presencesOf, presenceState } from "./rows.ts";
 
 // 手元の Chrome の登録（docs/nd-factory/local-browser.md の「接続の保存」）の操作のハンドラー。どれも自分の行だけを読み書きする
@@ -40,7 +40,7 @@ const createHandler: Handler = async (raw, ctx) => {
   const rows = await browsersOf(ctx.db, user_id);
   const known = rows.find((b) => b.row.public_key === public_key);
   if (known !== undefined) return done(view(known.row));
-  if (rows.length >= MAX_BROWSERS) return refused(409, "local_browser_limit");
+  if (rows.length >= MAX_BROWSERS) return { result: failedAtLimit(409, "local_browser_limit", rows.length, MAX_BROWSERS), writes: [] };
   const row = { version: 1, local_browser_id: newId("lbr", ctx.clock), user_id, name, os, public_key, origins: [], created_at: ctx.clock.iso() };
   return done(view(row), [putIfAbsent({ table: "users", item: rowToCreate(localBrowserCodec, row), onConflict: "rebuild" })]);
 };

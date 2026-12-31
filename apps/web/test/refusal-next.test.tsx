@@ -175,6 +175,7 @@ describe("操作の共通の送り方で断られたとき", () => {
     [{ now: 64, limit: 64, unit: "items", reduce: "remove" }, "64 件", "64 件"],
     [{ now: 32_769, limit: 32_768, unit: "bytes", reduce: "shrink" }, "32,769 バイト", "32,768 バイト"],
     [{ now: 18, limit: 16, unit: "GB", reduce: "stop" }, "18 GB", "16 GB"],
+    [{ now: 120, limit: 100, unit: "percent", reduce: "raise" }, "120%", "100%"],
   ] as const)("待っても通らない上限で断られ、値が届いたら、今の値・上限・減らし方を出す: %o", async (capacity, now, limit) => {
     const page = show();
     page.world.capacity = capacity;

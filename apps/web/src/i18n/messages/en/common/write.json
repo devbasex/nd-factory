@@ -127,7 +127,8 @@
           "split": "Send fewer at a time, in several batches",
           "remove": "Delete ones you do not use, then try again",
           "stop": "Stop or close ones you are not using, then try again",
-          "shrink": "Make the content smaller, then try again"
+          "shrink": "Make the content smaller, then try again",
+          "raise": "Raise the limit, then try again"
         }
       },
       "again": "Try again with the same input"

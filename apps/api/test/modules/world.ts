@@ -1,3 +1,4 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import type { ApprovalAnswerResult, ApprovalRequest, ApprovalTriage, UnreadRepositories, WaitingPlace } from "@nd-factory/contracts/machine-endpoint";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
@@ -260,3 +261,6 @@ export const linkGithub = (table: ReturnType<typeof fakeTable>, subject = "1001"
   table.seed("users", writeRow(loginCodec, { schema_version: 1, version: 1, incarnation: INC, user_id, idp: "github", subject, cognito_sub: `sub-github-${subject}`, bound_auth_time: AT, linked_at: AT, email_verified: true }));
 
 export const refusal = (status: number, reason: string) => ({ ok: false, status, reason });
+
+/** 待っても通らない上限で断った結果（409）。今の値・上限・減らし方を持つ */
+export const refusalAtLimit = (reason: string, capacity: Capacity) => ({ ...refusal(409, reason), capacity });

@@ -9,13 +9,13 @@ import type { Logger } from "@nd-factory/core/log";
 import { type GithubApp, GithubContentsError } from "../projects/github-app.ts";
 import { load, loadAll, type Loaded, personOf } from "../projects/rows.ts";
 import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
-import { failed, pageOf } from "../teams/rules.ts";
+import { failed, failedAtLimit, pageOf } from "../teams/rules.ts";
 import { type Caller, callerOf, isListed, isOwnerOnly, oneByOne, usedIn } from "./caller.ts";
 import { type CatalogCopies, type CatalogEntry, type CopiedEntry, copiedManifests, matches, readThroughCopy } from "./catalog.ts";
 import { connectorEntries } from "./catalog-connectors.ts";
 import { registryEntries } from "./catalog-mcp-registry.ts";
 import { OFFICIAL_REPOSITORY, officialEntries } from "./catalog-official.ts";
-import { type FoundPlugin, type ListedManifests, readFolders, readPlugin } from "./contents.ts";
+import { type FoundPlugin, type ListedManifests, readFolders, readPlugin, UnreadablePlugin } from "./contents.ts";
 import { latestShas } from "./latest.ts";
 import { repositoryOpener, type RepositoryReader } from "./repository.ts";
 import { withFuture, withoutUnseen, withProjects } from "./scope.ts";
@@ -30,6 +30,7 @@ type PluginModuleDeps = { readonly flags: Pick<FeatureFlags, "isOn" | "valuesFor
 type ProjectIds = readonly Id<"prj">[];
 
 const refused = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
+const unreadable = ({ problem, capacity }: UnreadablePlugin): HandlerOutput => ({ result: failed(409, problem, capacity), writes: [] });
 const NOT_FOUND = refused(404, "not_found");
 const SCOPE_INSUFFICIENT = refused(403, "scope_insufficient");
 
@@ -94,7 +95,7 @@ const listedOf = ({ copies, log }: PluginModuleDeps, repository: string): Listed
 const find = (deps: PluginModuleDeps, ctx: HandlerContext, caller: Caller, { repository, path, commit_sha }: Place, others: readonly Loaded<PluginRow>[], listed = listedOf(deps, repository)): Promise<FoundPlugin | HandlerOutput> =>
   reading(deps, ctx, caller, repository, async (reader) => {
     const found = await readPlugin(reader, repository, path, commit_sha, listed);
-    if (typeof found === "string") return refused(409, found);
+    if (found instanceof UnreadablePlugin) return unreadable(found);
     return others.some(({ row }) => row.name === found.name) ? refused(409, "name_taken") : found;
   });
 
@@ -103,7 +104,7 @@ const catalogHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => 
   const { repository, path, commit_sha } = raw as Omit<Place, "commit_sha"> & Partial<Place>;
   return await reading(deps, ctx, await callerOf(ctx), repository, async (reader): Promise<HandlerOutput> => {
     const found = await readFolders(reader, repository, path, commit_sha ?? null, listedOf(deps, repository));
-    return typeof found === "string" ? refused(409, found) : { result: { ok: true, item: { repository, ...found } }, writes: [] };
+    return found instanceof UnreadablePlugin ? unreadable(found) : { result: { ok: true, item: { repository, ...found } }, writes: [] };
   });
 };
 
@@ -149,7 +150,7 @@ const createHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => {
   if (caller.isDelegated && caller.shown.size === 0) return SCOPE_INSUFFICIENT;
   const serial = await oneByOne(ctx.db, caller.userId);
   const plugins = await pluginsOf(ctx.db, caller.userId);
-  if (plugins.length >= PLUGINS_MAX) return refused(409, "plugin_limit");
+  if (plugins.length >= PLUGINS_MAX) return { result: failedAtLimit(409, "plugin_limit", plugins.length, PLUGINS_MAX), writes: [] };
   const found = await find(deps, ctx, caller, { repository, path, commit_sha }, plugins);
   if ("result" in found) return found;
   const row = {

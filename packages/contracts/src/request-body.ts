@@ -1,4 +1,4 @@
-import type { Capacity } from "./capacity.ts";
+import { type Capacity, capacityFor } from "./capacity.ts";
 import { MAX_ITEMS, type OperationDef } from "./operation.ts";
 
 // 要求の本文（アイテムの配列）の検査と、キーの順によらない JSON（docs/nd-factory/detail/contracts.md の「呼び出しの規約」）。
@@ -96,7 +96,7 @@ export function bodyFaultOf(items: unknown, op: OperationDef | null): BodyFault 
   if (!Array.isArray(items)) return { reason: "body_not_array" };
   if (items.length === 0) return { reason: "body_empty" };
   const max = op?.allOrNothing?.maxItems ?? MAX_ITEMS;
-  if (items.length > max) return { reason: "too_many_items", capacity: { now: items.length, limit: max, unit: "items", reduce: "split" } };
+  if (items.length > max) return { reason: "too_many_items", capacity: capacityFor("too_many_items", items.length, max) };
   const seen = new Set<string>();
   for (const item of items) {
     const key = canonicalJson(targetOf(item, op));

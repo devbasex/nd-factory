@@ -20,7 +20,7 @@ import type { Id } from "@nd-factory/core/ids";
 import type { ProjectModuleDeps } from "../projects/index.ts";
 import { load, loadAll, type Loaded, loadProject, ownedProject, personOf, projectUnchanged } from "../projects/rows.ts";
 import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
-import { failed } from "../teams/rules.ts";
+import { failed, failedAtLimit } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { secretRowsOf, sharedSecretRow } from "./delivery.ts";
 import { type Share, shareRemoval } from "./share-rows.ts";
@@ -107,7 +107,7 @@ const createShare: Handler = async (raw, ctx) => {
   if (held !== null) return (await sharedSecretRow(ctx.db, held.row, to.teamId)) === null ? refuse(409, "state_mismatch") : { result, writes: [] };
   if (await isNameUsed(ctx.db, share)) return refuse(409, "name_taken");
   const shared = await targetsOf(ctx.db, project_id, secret_id);
-  if (shared.length >= SECRET_SHARES_MAX) return { result: failed(409, "too_many_projects", { now: shared.length, limit: SECRET_SHARES_MAX, unit: "items", reduce: "remove" }), writes: [] };
+  if (shared.length >= SECRET_SHARES_MAX) return { result: failedAtLimit(409, "too_many_projects", shared.length, SECRET_SHARES_MAX), writes: [] };
 
   const received = { secret_id, holder_id: to_project_id, name, team_id: to.teamId };
   // 並んだ登録か渡しに先を越されたら、読み直して理由を選び直す

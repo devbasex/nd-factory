@@ -7,9 +7,9 @@ import { failed } from "../teams/rules.ts";
 /** 処理をまだ作っていない操作の答え。トグルを On にされても、通さずに断る（#3499） */
 export const UNBUILT: HandlerOutput = { result: failed(FEATURE_DISABLED.status, FEATURE_DISABLED.code), writes: [] };
 
-type Reason = StepUpReject | "code_invalid" | "mfa_method_limit" | "not_found";
+type Reason = StepUpReject | "code_invalid" | "not_found";
 
-const statusOf = (reason: Reason): number => (reason === "mfa_method_limit" ? 409 : reason === "not_found" ? 404 : 403);
+const statusOf = (reason: Reason): number => (reason === "not_found" ? 404 : 403);
 
 /** 書き込みの条件が外れたときの答え（HandlerOutput の conflicts） */
 export const refusal = (reason: Reason) => ({ result: failed(statusOf(reason), reason) });

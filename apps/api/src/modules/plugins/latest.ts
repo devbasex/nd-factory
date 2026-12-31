@@ -84,7 +84,7 @@ export async function latestShas({ log, official, readers }: CheckDeps, ctx: Han
         const listed = entries.find(({ place }) => place?.repository === row.repository && place.path === row.path);
         const found = await orProblem(async () => ({ sha: await newerThan(row, once.get(row.repository)!, listed) }));
         // 比べるコミットが無いか、ファイルが多すぎる。替える先が無いのと同じに扱い、明日まで調べ直さない
-        const latest = { commit_sha: typeof found === "string" ? null : found.sha, checked_at: ctx.clock.iso() };
+        const latest = { commit_sha: "sha" in found ? found.sha : null, checked_at: ctx.clock.iso() };
         checked.set(row.plugin_id, latest);
         await writeAtomically(ctx.db, [latestWrite(row, latest)]);
       }),

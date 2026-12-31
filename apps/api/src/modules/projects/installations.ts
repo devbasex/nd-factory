@@ -7,7 +7,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { type Id, newIdempotencyKey } from "@nd-factory/core/ids";
 import { READERS_MAX } from "@nd-factory/contracts/operations";
 import { areRepositoriesDeferred, isPlanning } from "../operate.ts";
-import { failed, pageOf } from "../teams/rules.ts";
+import { failed, failedAtLimit, pageOf } from "../teams/rules.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { type GithubApp, GithubContentsError, type Installation } from "./github-app.ts";
 import type { ProjectModuleDeps } from "./index.ts";
@@ -83,7 +83,7 @@ export const installationsVerifyHandler =
     const userToken = await deps.github.exchangeCode(item.code);
     if (userToken === null) return refuse("github_code_rejected");
     const installations = await deps.github.installationsOfUser(userToken, item.installation_id, CANDIDATES_MAX);
-    if (installations === "too_many") return refuse("github_repositories_too_many");
+    if ("atLeast" in installations) return { result: failedAtLimit(409, "github_repositories_too_many", installations.atLeast, CANDIDATES_MAX), writes: [] };
     if (installations.length === 0) return refuse("github_installation_not_visible");
     const candidates = installations.map((i) => ({ installation_id: i.installation_id, repository_ids: i.repositories.map((r) => r.repository_id) }));
     const person = personOf(ctx);

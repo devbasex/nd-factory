@@ -1,3 +1,4 @@
+import { type Capacity, capacityFor, type CapacityUnit } from "@nd-factory/contracts/capacity";
 import { PLUGIN_BYTES_MAX, PLUGIN_CONTENTS_MAX, PLUGIN_FOLDERS_MAX, type PluginProblem, pluginName, pluginPath, RESERVED_PLUGIN_NAMES } from "@nd-factory/contracts/plugins";
 import { secretName } from "@nd-factory/contracts/rows/secrets";
 import type { PluginRow } from "@nd-factory/contracts/rows/users";
@@ -29,13 +30,18 @@ const SKILL_FILE = "SKILL.md";
 // Claude Code が中身を読む、決まった置き場。ここがシンボリックリンクだと、一覧に出ない中身が動きうるので受けない
 const COMPONENT_ROOTS: ReadonlySet<string> = new Set([".claude-plugin", "skills", "commands", "agents", "hooks", "monitors", "bin", ".mcp.json", ".lsp.json", SKILL_FILE]);
 
-class UnreadablePlugin extends Error {
+/** 足せないもの。大きすぎるときは、今の値・上限・減らし方を持つ */
+export class UnreadablePlugin extends Error {
   readonly problem: PluginProblem;
-  constructor(problem: PluginProblem) {
+  readonly capacity: Capacity | undefined;
+  constructor(problem: PluginProblem, capacity?: Capacity) {
     super(problem);
     this.problem = problem;
+    this.capacity = capacity;
   }
 }
+
+const tooLarge = (now: number, limit: number, unit: CapacityUnit<"plugin_too_large">) => new UnreadablePlugin("plugin_too_large", capacityFor("plugin_too_large", now, limit, unit));
 
 export const recordOf = (value: unknown): Readonly<Record<string, unknown>> => (value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
 const listOf = (value: unknown): readonly unknown[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
@@ -81,8 +87,8 @@ async function entriesAt(reader: RepositoryReader, commitSha: string): Promise<r
   const commit = await reader.get(`/git/commits/${commitSha}`);
   const tree = await reader.get(`/git/trees/${String(recordOf(commit["tree"])["sha"])}?recursive=1`);
   if (!Array.isArray(tree["tree"])) throw new Error("GitHub のファイルの一覧の形が違う");
-  // 一覧が途中で切れると、中身の一覧に出ないものが残る
-  if (tree["truncated"] === true) throw new UnreadablePlugin("plugin_too_large");
+  // 一覧が途中で切れると、中身の一覧に出ないものが残る。全部の数は分からないので、返った件数を上限とし、今の値はそれより 1 多い下限にする
+  if (tree["truncated"] === true) throw tooLarge(tree["tree"].length + 1, tree["tree"].length, "items");
   return tree["tree"].map(recordOf).flatMap((entry) => (entry["type"] === "blob" ? [{ path: String(entry["path"]), sha: String(entry["sha"]), size: Number(entry["size"] ?? 0), mode: String(entry["mode"]) }] : []));
 }
 
@@ -96,7 +102,7 @@ function filesIn(entries: readonly Entry[], path: string): ReadonlyMap<string, F
     bytes += size;
     files.set(inside, { sha, size });
   }
-  if (bytes > PLUGIN_BYTES_MAX) throw new UnreadablePlugin("plugin_too_large");
+  if (bytes > PLUGIN_BYTES_MAX) throw tooLarge(bytes, PLUGIN_BYTES_MAX, "bytes");
   return files;
 }
 
@@ -112,7 +118,8 @@ function jsonReader(reader: RepositoryReader, files: ReadonlyMap<string, File>):
   return async (place) => {
     const file = files.get(place);
     if (file === undefined) return null;
-    if (file.size > CONFIG_BYTES_MAX || (opened += 1) > CONFIG_FILES_MAX) throw new UnreadablePlugin("plugin_too_large");
+    if (file.size > CONFIG_BYTES_MAX) throw tooLarge(file.size, CONFIG_BYTES_MAX, "bytes");
+    if ((opened += 1) > CONFIG_FILES_MAX) throw tooLarge(opened, CONFIG_FILES_MAX, "items");
     const { content } = await reader.get(`/git/blobs/${file.sha}`);
     if (typeof content !== "string") throw new Error("GitHub のファイルの形が違う");
     try {
@@ -252,29 +259,29 @@ async function pluginAt(reader: RepositoryReader, repository: string, path: stri
   await addMonitors(source);
   source.add("executable", [...files.keys()].filter((file) => under("bin", file)).map((file) => file.slice("bin/".length)));
 
-  if (source.found.size > PLUGIN_CONTENTS_MAX) throw new UnreadablePlugin("plugin_too_large");
+  if (source.found.size > PLUGIN_CONTENTS_MAX) throw tooLarge(source.found.size, PLUGIN_CONTENTS_MAX, "items");
   return { name: source.name, kind: "plugin", contents: [...source.found.values()], secret_names: secretNamesOf(servers), mcp_hosts: hostsOf(servers), problem: await problemOf(source, servers) };
 }
 
-/** 読めなければ理由のコードを返す。GitHub の呼び出しの上限に当たったら GithubContentsError を投げる */
-export async function orProblem<T>(read: () => Promise<T>): Promise<T | PluginProblem> {
+/** 読めなければ UnreadablePlugin を返す。GitHub の呼び出しの上限に当たったら GithubContentsError を投げる */
+export async function orProblem<T>(read: () => Promise<T>): Promise<T | UnreadablePlugin> {
   try {
     return await read();
   } catch (error) {
-    if (error instanceof UnreadablePlugin) return error.problem;
+    if (error instanceof UnreadablePlugin) return error;
     // リポジトリは読めているので、その SHA か、今の先頭のコミットが無い
-    if (error instanceof GithubContentsError && error.cause === "access") return "plugin_invalid";
+    if (error instanceof GithubContentsError && error.cause === "access") return new UnreadablePlugin("plugin_invalid");
     throw error;
   }
 }
 
-/** 足せないものは、理由のコードを返す */
-export const readPlugin = (reader: RepositoryReader, repository: string, path: string, commitSha: string, listed: ListedManifests): Promise<FoundPlugin | PluginProblem> =>
+/** 足せないものは、UnreadablePlugin を返す */
+export const readPlugin = (reader: RepositoryReader, repository: string, path: string, commitSha: string, listed: ListedManifests): Promise<FoundPlugin | UnreadablePlugin> =>
   orProblem(async () => {
     const entries = await entriesAt(reader, commitSha);
     const manifest = (await listedFor(entries, path, commitSha, listed)).get(path);
     const { name, kind, contents, problem } = await pluginAt(reader, repository, path, entries, manifest);
-    return problem ?? { name, kind, contents, ...(manifest === undefined ? {} : { manifest }) };
+    return problem === null ? { name, kind, contents, ...(manifest === undefined ? {} : { manifest }) } : new UnreadablePlugin(problem);
   });
 
 // path の下で、plugin.json か SKILL.md のあるフォルダと、一覧の側だけに中身のあるフォルダ（listed）。プラグインの中の Skill は、そのプラグインの中身なので除く
@@ -287,7 +294,7 @@ function foldersIn(entries: readonly Entry[], path: string, listed: readonly str
 }
 
 /** path の下のプラグインと Skill を、追加の前に見せる形で返す。commitSha が null なら、今の先頭のコミットに決める */
-export const readFolders = (reader: RepositoryReader, repository: string, path: string, commitSha: string | null, listed: ListedManifests): Promise<{ readonly commit_sha: string; readonly plugins: readonly Folder[]; readonly omitted: number } | PluginProblem> =>
+export const readFolders = (reader: RepositoryReader, repository: string, path: string, commitSha: string | null, listed: ListedManifests): Promise<{ readonly commit_sha: string; readonly plugins: readonly Folder[]; readonly omitted: number } | UnreadablePlugin> =>
   orProblem(async () => {
     const sha = commitSha ?? (await headOf(reader));
     const entries = await entriesAt(reader, sha);
@@ -297,7 +304,7 @@ export const readFolders = (reader: RepositoryReader, repository: string, path: 
     const shown = found.filter((dir) => pluginPath.safeParse(dir).success).slice(0, PLUGIN_FOLDERS_MAX);
     const plugins = await Promise.all(shown.map(async (dir): Promise<Folder> => {
       const read = await orProblem(() => pluginAt(reader, repository, dir, entries, manifests.get(dir)));
-      return { path: dir, ...(typeof read === "string" ? { name: null, kind: null, contents: [], secret_names: [], mcp_hosts: [], problem: read } : read) };
+      return { path: dir, ...(read instanceof UnreadablePlugin ? { name: null, kind: null, contents: [], secret_names: [], mcp_hosts: [], problem: read.problem } : read) };
     }));
     return { commit_sha: sha, plugins, omitted: found.length - shown.length };
   });
