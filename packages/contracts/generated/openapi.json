@@ -32273,6 +32273,17 @@
 "minLength": 1,
 "maxLength": 128
 },
+"host": {
+"anyOf": [
+{
+"type": "string",
+"minLength": 1
+},
+{
+"type": "null"
+}
+]
+},
 "created_at": {
 "type": "string",
 "format": "date-time",
@@ -32291,6 +32302,7 @@
 "account_group",
 "session_id",
 "tool",
+"host",
 "created_at",
 "expires_at"
 ],
@@ -32483,6 +32495,17 @@
 "minLength": 1,
 "maxLength": 128
 },
+"host": {
+"anyOf": [
+{
+"type": "string",
+"minLength": 1
+},
+{
+"type": "null"
+}
+]
+},
 "created_at": {
 "type": "string",
 "format": "date-time",
@@ -32514,6 +32537,7 @@
 "account_group",
 "session_id",
 "tool",
+"host",
 "created_at",
 "expires_at",
 "state",
