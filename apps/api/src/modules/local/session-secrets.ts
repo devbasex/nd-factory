@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { awsSsoConfig } from "@nd-factory/contracts/aws-sso";
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
-import { clisOfSecretNames, sessionCli, type SessionCli, type SessionSecrets, type sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type CliFailure, clisOfSecretNames, sessionCli, type SessionCli, type SessionSecrets, type sessionSecretsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { givenSecretCodec, type MachineRow, type SealedSecrets, type SessionContainerRow, SESSION_SECRETS_MAX } from "@nd-factory/contracts/rows/local";
 import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
@@ -207,7 +207,7 @@ export async function addedSecrets(db: Db, userId: string, row: SessionContainer
 /**
  * 動いているセッションへ後から渡したシークレットを、オーガナイザーとバトラーの会話へ知らせる文（secrets.md の「会話への知らせ」）。
  * 名前・ツールと何の値か・種類・用途の説明と使い方だけを書き、値は書かない。足したものが今の行に無ければ（置いた後に消した）書かない。
- * noticed は前に知らせた ID、missing は要るのに入れられなかったクラウドの CLI（secrets.md の「クラウドの CLI」）
+ * noticed は前に知らせた ID、missing は要るのに入れられなかったクラウドの CLI、failures はその失敗した段（secrets.md の「クラウドの CLI」）
  */
-export const secretsGivenText = (added: readonly SecretRow[], noticed: readonly string[], missing: readonly SessionCli[] = []): string | null =>
-  added.length === 0 ? null : secretsNoticeText(added.map((row) => ({ name: row.name, kind: row.kind, label: toolLabelOf(row) ?? undefined, description: row.description, again: noticed.includes(row.secret_id) })), missing);
+export const secretsGivenText = (added: readonly SecretRow[], noticed: readonly string[], missing: readonly SessionCli[] = [], failures: readonly CliFailure[] = []): string | null =>
+  added.length === 0 ? null : secretsNoticeText(added.map((row) => ({ name: row.name, kind: row.kind, label: toolLabelOf(row) ?? undefined, description: row.description, again: noticed.includes(row.secret_id) })), missing, failures);

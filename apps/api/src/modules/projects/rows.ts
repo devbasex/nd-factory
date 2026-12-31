@@ -1,7 +1,7 @@
 import { readRow, type AnyRowCodec, type RowCodec } from "@nd-factory/contracts/row-codec";
 import { projectCodec, type ProjectRow, repositoryCodec, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { userCodec } from "@nd-factory/contracts/rows/users";
-import { personIdOf } from "@nd-factory/core/auth";
+import { personIdOf, type Principal } from "@nd-factory/core/auth";
 import type { ScopeReader, Target, TeamId, TeamProject } from "@nd-factory/core/authorize";
 import { checkIfVersion, type ReadForReplace, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow, TableName } from "@nd-factory/core/db";
@@ -144,4 +144,14 @@ export function claims(ctx: HandlerContext, key: string): boolean {
   ctx.requestScope.set(CLAIMS, taken);
   if (!taken.has(key)) taken.set(key, ctx.attemptId);
   return taken.get(key) === ctx.attemptId;
+}
+
+type VisibleProjects = (principal: Principal) => Promise<readonly Id<"prj">[]>;
+const VISIBLE_PROJECTS = Symbol("projects.visible-projects");
+
+// 見えるプロジェクト。承認の一覧と通知の既読は 1 回の要求に要素が並ぶので、要素どうしで 1 回だけ読む（席とプロジェクトの行を、要素の数だけ読み直さない）
+export function sharedVisibleProjects(visibleProjects: VisibleProjects, ctx: HandlerContext): ReturnType<VisibleProjects> {
+  const shared = (ctx.requestScope.get(VISIBLE_PROJECTS) as ReturnType<VisibleProjects> | undefined) ?? visibleProjects(ctx.principal);
+  ctx.requestScope.set(VISIBLE_PROJECTS, shared);
+  return shared;
 }

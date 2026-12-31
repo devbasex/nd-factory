@@ -15,6 +15,11 @@ type CommandOptions = {
   idleMs?: number;
   /** 標準出力と標準エラーのかたまりを、出るたびに受ける（イメージの組み立ての進み具合） */
   onOutput?: (text: string) => void;
+  /**
+   * 標準出力のかたまりを、溜めずに出るたびに受ける。結果の `stdout` は空になる。
+   * もう要らなければ false を返す。子プロセスを止め、続きを読まずに終了コード 0 の結果で終わる
+   */
+  takeStdout?: (chunk: Buffer) => boolean;
 };
 
 /**
@@ -40,13 +45,16 @@ export function createCommandRunner(command: string, env?: NodeJS.ProcessEnv): C
         opts.signal?.removeEventListener("abort", onAbort);
         done();
       };
+      const stopChild = (): void => {
+        killChild();
+        // 孫のプロセスが残っても、出力のパイプでこのプロセスの終わりを待たせない
+        child.stdout.destroy();
+        child.stderr.destroy();
+        child.unref();
+      };
       const giveUp = (message: string, code: string): void =>
         settle(() => {
-          killChild();
-          // 孫のプロセスが残っても、出力のパイプでこのプロセスの終わりを待たせない
-          child.stdout.destroy();
-          child.stderr.destroy();
-          child.unref();
+          stopChild();
           reject(Object.assign(new Error(message), { code }));
         });
       const killChild = (): void => {
@@ -72,8 +80,14 @@ export function createCommandRunner(command: string, env?: NodeJS.ProcessEnv): C
       };
       watch();
       child.stdout.on("data", (chunk: Buffer) => {
-        out.push(chunk);
         opts.onOutput?.(chunk.toString("utf8"));
+        if (opts.takeStdout === undefined) out.push(chunk);
+        else if (!opts.takeStdout(chunk)) {
+          settle(() => {
+            stopChild();
+            resolve({ code: 0, stdout: "", stderr: Buffer.concat(err).toString("utf8") });
+          });
+        }
         watch();
       });
       child.stderr.on("data", (chunk: Buffer) => {

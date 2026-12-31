@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { consultationMaterial, handoverInstruction, sessionCli, sessionPlugin, sharedDocumentPlace } from "../operations/machine-endpoint.ts";
+import { cliFailure, consultationMaterial, handoverInstruction, sessionCli, sessionPlugin, sharedDocumentPlace } from "../operations/machine-endpoint.ts";
 import { PLUGIN_PACK_BYTES_MAX, PLUGINS_MAX } from "../plugins.ts";
 import { branchName, handoffName, SESSION_DOCKERFILE_MAX_BYTES } from "../rows/local.ts";
 import { consultation } from "../rows/local/consultations.ts";
@@ -8,7 +8,7 @@ import { githubRepo } from "../values.ts";
 import { commandOutcome } from "./command.ts";
 import { buildSteps, INSTRUCTION_OPERATIONS } from "./session-instructions.ts";
 
-// 通り道の形のうち、セッションのコンテナの範囲（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」。#2918）。
+// 通り道の形のうち、セッションのコンテナの範囲（docs/nd-factory/detail/session-container-operations.md の「セッションのコンテナの決めた操作」。#2918）。
 // イメージ・マウント・権限・ラベル・置き場のパスは引数に無く、本体のひな形が決める。シークレットと証明の値は、引数にも結果にも載せない
 
 export const JOBS = {} as const;
@@ -239,6 +239,6 @@ export type ProjectImageFound = z.infer<typeof projectImageFound>;
 // problem は、受け取れなかったか、置けなかったか。text は手順の出力の末尾で、渡した値は伏せてある
 export const sessionValuesPlaced = z.strictObject({ problem: z.enum(["not_received", "not_placed"]).nullable(), text: z.string(), ...exitCode });
 export type SessionValuesPlaced = z.infer<typeof sessionValuesPlaced>;
-// revision は置いた組の版、missing_clis は入れられなかったクラウドの CLI、cli_exit_code はそのうち最後に失敗した手順の終了コード
-export const sessionSecretsGiven = sessionValuesPlaced.extend({ revision: z.int().min(0), missing_clis: z.array(sessionCli), cli_exit_code: z.int().optional() });
+// revision は置いた組の版、missing_clis は入れられなかったクラウドの CLI、cli_exit_code はそのうち最後に失敗した手順の終了コード、cli_failures は失敗した段の分かるもの
+export const sessionSecretsGiven = sessionValuesPlaced.extend({ revision: z.int().min(0), missing_clis: z.array(sessionCli), cli_exit_code: z.int().optional(), cli_failures: z.array(cliFailure).optional() });
 export type SessionSecretsGiven = z.infer<typeof sessionSecretsGiven>;

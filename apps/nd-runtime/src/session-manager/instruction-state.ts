@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { ContainerState } from "../container-state.ts";
 import type { SessionManagerDeps } from "../session-containers.ts";
 
-// 起き直した後に続きから始めるための、指示の状態（docs/nd-factory/detail/session-containers.md の「指示の状態の引き継ぎ」）。
+// 起き直した後に続きから始めるための、指示の状態（docs/nd-factory/detail/session-container-operations.md の「指示の状態の引き継ぎ」）。
 // まだどこからも渡さず、本体は状態を残さずに動く
 
 const generation = z.int().min(1);

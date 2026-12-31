@@ -21,7 +21,7 @@ nd-factory が回す開発（B）のための機能で、手元のマシンの n
 今の nd ランタイムは、PC の Node.js で `nd-runtime.mjs` を動かす常駐である。
 
 - 登録の前に Node.js 24 以上を入れてもらう（[コマンド 1 つの登録](detail/machine-setup.md#コマンド-1-つの登録)。フロントにも OS ごとの案内が出る）
-- 常駐サービスの設定に PC の `node` のパスを書く（[サービスと hook に書くパス](detail/machine-conversations.md#サービスと-hook-に書くパス)）。#536 で版数の入らないパスを選ぶようにしたが、Homebrew などで Node.js を入れ替える・消す・版を下げると、常駐が起きないか、別の版で動く
+- 常駐サービスの設定に PC の `node` のパスを書く（[サービスと hook に書くパス](detail/machine-setup.md#サービスと-hook-に書くパス)）。#536 で版数の入らないパスを選ぶようにしたが、Homebrew などで Node.js を入れ替える・消す・版を下げると、常駐が起きないか、別の版で動く
 - 更新の前の試しの起動も PC の `node` で行うので、PC の Node.js が古いと更新できない（[フロントからの更新](detail/runtime-update.md)）
 
 PC の Node.js は利用者のほかの開発の道具で、利用者がいつでも替える。nd ランタイムが動き続けることを、それに頼らない。

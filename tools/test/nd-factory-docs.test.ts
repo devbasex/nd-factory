@@ -53,10 +53,23 @@ const SIZE_LIMIT = 64 * 1024;
 /** 目安を超えたまま、分けるのを続きの Issue に回した文書。分けたら外す */
 const OVERSIZED = ["detail/decisions.md", "detail/local-conversation.md", "detail/secrets.md"];
 
+/** 目安までの余りがこのバイト数を切った文書は、超えて落ちる前に知らせる（#3826） */
+const NEAR_MARGIN = 4096;
+
+const sizeOf = (name: string): number => Buffer.byteLength(textOf(join(DOCS, name)));
+
 /** 文書の一式の、目安を超えた文書の名前（DOCS からの相対） */
 function oversized(limit: number): string[] {
   const names = [...tops, ...details.map((name) => `detail/${name}`)];
-  return names.filter((name) => Buffer.byteLength(textOf(join(DOCS, name))) > limit);
+  return names.filter((name) => sizeOf(name) > limit);
+}
+
+/** 目安は超えていないが、余りが `margin` バイトを切った文書の知らせ。GitHub Actions では、実行のページに注意として出る */
+function nearLimitNotices(limit: number, margin: number): string[] {
+  const over = new Set(oversized(limit));
+  return oversized(limit - margin)
+    .filter((name) => !over.has(name))
+    .map((name) => `::warning::docs/nd-factory/${name} は目安の ${limit} バイトまで残り ${limit - sizeOf(name)} バイト。書き足す前に、要らない記述を削るか主題で分ける`);
 }
 
 type Glossary = { terms: { deprecated?: string[] }[] };
@@ -239,6 +252,18 @@ describe("文書の一式 docs/nd-factory/", () => {
   it("目安を超えた文書を見つける", () => {
     expect(oversized(1)).toContain("detail/machines.md");
     expect(oversized(Number.MAX_SAFE_INTEGER)).toEqual([]);
+  });
+
+  it("目安の直前まで来た文書を、落とさずに知らせる（#3826）", () => {
+    const notices = nearLimitNotices(SIZE_LIMIT, NEAR_MARGIN);
+    // console は、AI が打ったときの vitest が通ったテストの分を隠すので使わない
+    if (notices.length > 0) process.stderr.write(`${notices.join("\n")}\n`);
+    // 余りがちょうど margin なら知らせず、1 バイトでも切ると知らせる。目安を超えた文書は、上の検査に任せる
+    const size = sizeOf("detail/machines.md");
+    const about = (limit: number, margin: number) => nearLimitNotices(limit, margin).filter((notice) => notice.includes("detail/machines.md"));
+    expect(about(size + 10, 10)).toEqual([]);
+    expect(about(size + 9, 10)).toEqual([expect.stringContaining("残り 9 バイト")]);
+    expect(about(size - 1, 10)).toEqual([]);
   });
 
   it("一式と運用の文書の中の相対リンクが、あるファイルと見出しを指す", () => {

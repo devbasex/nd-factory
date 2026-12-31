@@ -17,7 +17,7 @@ import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { bodyOf, heartbeatBody, newEnv, NOW, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, mission, OTHER_PRJ, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
-// シークレットの接続の確認の依頼と結果（#2186。docs/nd-factory/mission-scenarios.md の「接続の確認」と「守り」）。値は作り物で、フロントと同じ secrets.create を通す
+// シークレットの接続の確認の依頼と結果（#2186。docs/nd-factory/mission-scenario-checks.md の「接続の確認」と「守り」）。値は作り物で、フロントと同じ secrets.create を通す
 
 const ME = human(OWNER);
 const VALUE = "example-secret-value-2186";

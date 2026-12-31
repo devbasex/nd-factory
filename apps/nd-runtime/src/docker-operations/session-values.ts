@@ -1,7 +1,7 @@
-import { clisOfSecretNames, type SessionCli } from "@nd-factory/contracts/machine-endpoint";
+import { type CliFailure, clisOfSecretNames, type SessionCli } from "@nd-factory/contracts/machine-endpoint";
 import type { SessionSecretsGiven, SessionValuesPlaced } from "@nd-factory/contracts/runtime-channel/session-containers";
 import type { CommandResult } from "../command.ts";
-import { exitCodeOf, SCRIPT, textOf } from "../session-containers.ts";
+import { cliFailuresOf, exitCodeOf, SCRIPT, textOf } from "../session-containers.ts";
 import { maskedResult } from "../session-secrets.ts";
 import { type AreaOperations, type DockerOperationDeps, SESSION_USER } from "./area.ts";
 import { execIn, placeBundle, updateClis } from "./session-files.ts";
@@ -26,20 +26,22 @@ async function placeSecrets(deps: DockerOperationDeps, sessionId: string, secret
   return placedOf(DONE);
 }
 
-/** 組を使うのに要るクラウドの CLI を入れ、入れられなかったものと、最後に失敗した手順の終了コードを返す。入っていれば手順が何もしない */
-async function missingClis(deps: DockerOperationDeps, sessionId: string, wanted: readonly SessionCli[]): Promise<Pick<SessionSecretsGiven, "missing_clis" | "cli_exit_code">> {
+/** 組を使うのに要るクラウドの CLI を入れ、入れられなかったものと、失敗した段と、最後に失敗した手順の終了コードを返す。入っていれば手順が何もしない */
+async function missingClis(deps: DockerOperationDeps, sessionId: string, wanted: readonly SessionCli[]): Promise<Pick<SessionSecretsGiven, "missing_clis" | "cli_exit_code" | "cli_failures">> {
   if (wanted.length === 0) return { missing_clis: [] };
   const ready = await placeBundle(deps, sessionId, "clis_script");
   if (ready.code !== 0) return { missing_clis: [...wanted], cli_exit_code: ready.code };
   let failed: CommandResult | undefined;
+  const failures: CliFailure[] = [];
   const missing: SessionCli[] = [];
   for (const cli of wanted) {
     const updated = await updateClis(deps, sessionId, [cli]);
     if (updated.code === 0) continue;
     missing.push(cli);
     failed = updated;
+    failures.push(...(cliFailuresOf(updated).cli_failures ?? []));
   }
-  return { missing_clis: missing, ...(failed === undefined ? {} : { cli_exit_code: failed.code }) };
+  return { missing_clis: missing, ...(failed === undefined ? {} : { cli_exit_code: failed.code }), ...(failures.length === 0 ? {} : { cli_failures: failures }) };
 }
 
 export const VALUE_OPERATIONS = {

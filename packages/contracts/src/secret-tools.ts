@@ -16,7 +16,7 @@ const common = {
   aliases: z.array(z.string().min(1)).optional(),
 };
 
-// ---- 接続の確認の操作（docs/nd-factory/mission-scenarios.md の「種類ごとの案内と接続の確認」） ----
+// ---- 接続の確認の操作（docs/nd-factory/mission-scenario-checks.md の「種類ごとの案内と接続の確認」） ----
 
 // 相手のサービスのデータを変えないと確かめた操作。HTTP は GET と、ここに載せた POST だけを、コマンドはここに載せたものだけを書ける。
 // 足すときは、読むだけの根拠を設計書の表に書く

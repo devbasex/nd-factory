@@ -8,7 +8,8 @@ export const DEPLOY_GATE_REASON = "Closed by the deploy batching function";
 
 /**
  * 反映の要る置き場。変えたファイルが 1 つでも当たるマージだけで、反映のパイプラインの実行が始まる。迷う置き場はここに足す。
- * 形は CodePipeline の始まりの条件の glob で、8 つまでしか書けない
+ * 形は CodePipeline の始まりの条件の glob で、8 つまでしか書けない。
+ * 変えるときは、.ndf/settings.json の verify.arrival.deploy_paths も同じ値にする
  */
 export const DEPLOY_PATHS = [
   "{apps,packages}/*/*",

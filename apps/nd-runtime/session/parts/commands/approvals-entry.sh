@@ -3,7 +3,7 @@
 approvals-entry)
   approvals=${ND_APPROVALS_ENTRY:-/usr/local/bin/nd-approvals}
   # `nd-secret-transfer`（docs/nd-factory/secret-transfer.md の「相談しながら送る」）と `nd-settings`（docs/nd-factory/detail/api.md の「設定の案」）と
-  # `nd-secret-check`（docs/nd-factory/mission-scenarios.md の「接続の確認」）と `nd-storage`（docs/nd-factory/disk-space.md の「判断する AI」）と `nd-session-message`（docs/nd-factory/detail/session-messages.md）と
+  # `nd-secret-check`（docs/nd-factory/mission-scenario-checks.md の「接続の確認」）と `nd-storage`（docs/nd-factory/disk-space.md の「判断する AI」）と `nd-session-message`（docs/nd-factory/detail/session-messages.md）と
   # `nd-browser`（docs/nd-factory/local-browser.md）と `nd-feature-usage`（docs/nd-factory/feature-usage.md の「セッションの中で読む」）と
   # `nd-report-issue`（docs/nd-factory/problem-report.md の「公開のリポジトリへの起票」）と `nd-diagnose`（docs/nd-factory/runtime-log-reading.md）も、同じ場所に同じ形で置く
   for name in nd-approvals nd-secret-transfer nd-settings nd-secret-check nd-storage nd-session-message nd-browser nd-feature-usage nd-report-issue nd-diagnose nd-aws-profile nd-ticket-scan; do

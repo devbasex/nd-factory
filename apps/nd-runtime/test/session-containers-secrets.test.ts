@@ -187,6 +187,21 @@ describe("シークレット", () => {
       expect(problems).toEqual(["session_cli_not_updated"]);
     });
 
+    it("CLI の失敗した段と終了コードを、知らせと記録の両方に出す。手順のほかの出力（値・URL）は出さない（#3537）", async () => {
+      const cloudy: SessionSecrets = [{ name: "AWS_CONFIG_FILE", kind: "file", value: "[profile acme]" }];
+      const docker = fakeDocker();
+      const problems: unknown[] = [];
+      const noise = "curl: https://keys.example.com/lookup?op=get&search=acme [profile acme]";
+      const runner: CommandRunner = async (args, opts) => (args.at(-1) === "aws" && args.includes("/opt/nd-session/clis.sh") ? bad(1, `${noise}\n用意できなかった CLI: aws:signature_verify:2\n${noise}`) : await docker.runner(args, opts));
+      const m = manager(docker, { docker: runner, receiveSecrets: async () => GIVEN, receiveGivenSecrets: async () => ({ secrets: cloudy, revision: 2 }), onProblem: (reason: string, facts?: unknown) => problems.push({ reason, facts }) });
+      await process(m, given());
+      const cli_failures = [{ cli: "aws", step: "signature_verify", exit_code: 2 }];
+      const reports = await give(m, 2);
+      expect(reports).toEqual([{ ...DONE, kind: "secrets_placed", revision: 2, missing_clis: ["aws"], cli_failures }]);
+      expect(problems).toEqual([{ reason: "session_cli_not_updated", facts: { session_id: SES, exit_code: 1, cli_failures } }]);
+      expect(JSON.stringify([reports, problems])).not.toMatch(/op=get|profile acme/);
+    });
+
     it("同じ版は打ち直さず、動いていないセッションには打たない", async () => {
       const { m, asked } = await giving();
       await give(m, 2);

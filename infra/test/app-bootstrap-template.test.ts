@@ -578,10 +578,12 @@ describe("appPermissionsBoundary", () => {
   );
 
   // シークレットの値の鍵は、関数が直に呼ぶ（#754）。4 KB を超える値はデータキーに包む（#1505）。設置の外の鍵と、用途の文脈の無い呼び出しは許さない
-  it.each(["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"])("直の %s は、この設置のタグの鍵を、用途がシークレットかコネクタの文脈で使うときだけ許す", (action) => {
+  it.each(["kms:Encrypt", "kms:Decrypt", "kms:GenerateDataKey"])("直の %s は、この設置のタグの鍵を、用途がシークレット・コネクタ・多要素認証の文脈で使うときだけ許す", (action) => {
     const secret = { "kms:EncryptionContext:purpose": "secret" };
     expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), ...secret })).toBe(true);
     expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), "kms:EncryptionContext:purpose": "connector" })).toBe(true);
+    expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), "kms:EncryptionContext:purpose": "mfa" })).toBe(true);
+    expect(allows(doc, action, KEY, tagsOf("ResourceTag", "acme", "test"))).toBe(false);
     expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "test"), "kms:EncryptionContext:purpose": "other" })).toBe(false);
     expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "other", "test"), ...secret })).toBe(false);
     expect(allows(doc, action, KEY, { ...tagsOf("ResourceTag", "acme", "prod"), ...secret })).toBe(false);

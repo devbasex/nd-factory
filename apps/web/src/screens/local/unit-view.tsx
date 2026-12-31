@@ -159,6 +159,10 @@ function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice"
 // シークレットを渡した知らせ。名前を畳んだ 1 行にし、入れられなかった CLI は畳まずに出す
 function SecretsNoticeLine({ unit }: { unit: Extract<DisplayUnit, { kind: "secrets_notice" }> }) {
   const { t } = useI18n();
+  const missingName = (cli: string): string => {
+    const failed = unit.failures?.find((failure) => failure.cli === cli);
+    return failed === undefined ? cli : t("local.render.secretsNotice.failedAt", { cli, step: failed.step, code: failed.exit_code });
+  };
   return (
     <>
       {unit.names.length === 0 ? null : (
@@ -176,7 +180,7 @@ function SecretsNoticeLine({ unit }: { unit: Extract<DisplayUnit, { kind: "secre
       )}
       {unit.missing.length === 0 ? null : (
         <p className="nd-plain">
-          <StatusBadge tone="stopped" labelKey="local.render.systemWarning" /> {t("local.render.secretsNotice.missing", { clis: unit.missing.join(t("local.render.toolGroupSeparator")) })}
+          <StatusBadge tone="stopped" labelKey="local.render.systemWarning" /> {t("local.render.secretsNotice.missing", { clis: unit.missing.map(missingName).join(t("local.render.toolGroupSeparator")) })}
         </p>
       )}
     </>

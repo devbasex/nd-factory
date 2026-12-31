@@ -61,7 +61,16 @@
     "arrival": {
       "by": "commit_header",
       "url_env": "VERIFY_VERSION_URL",
-      "header": "nd-service-version"
+      "header": "nd-service-version",
+      "deploy_paths": [
+        "{apps,packages}/*/*",
+        "{apps,packages}/*/{src,scripts,public,data,generated,schema,session,helpers,setup}/**",
+        "infra/*",
+        "infra/{bin,lib,setup}/**",
+        "{package.json,package-lock.json,.node-version,ndf-pin.json,tsconfig.base.json,docs/nd-factory/help.json,docs/nd-factory/help-page.json}",
+        "tools/checks/src/ndf-contract-*.ts",
+        "docs/{nd-factory/manual,operations}/**"
+      ]
     },
     "environments": {
       "staging-screen": {
