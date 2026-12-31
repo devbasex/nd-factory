@@ -1,6 +1,6 @@
 import type { ResultOf } from "@nd-factory/contracts/operation";
 import { ND_RUNTIME_MIN_VERSION, type Operation } from "@nd-factory/contracts/operations";
-import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import { isMachineOnline, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { LOCAL_LIMIT_DEFAULTS } from "@nd-factory/contracts/settings";
 import { storedBytesIn30Days } from "../local/quota.ts";
 import { supportsFeature } from "./features.ts";
@@ -48,9 +48,6 @@ export function localLimitsOf(env: Readonly<Record<string, string | undefined>>)
   };
 }
 
-// 最後の要求の検証を通ったハートビートから、オンラインと数える長さ（machines.md の「設定の値」）
-const ONLINE_WINDOW_MS = 600_000;
-
 // 検証できない応答を受けたという報告を、フロントに出し続ける長さ
 const REPORT_WINDOW_MS = 7 * 86_400_000;
 
@@ -66,7 +63,7 @@ export function stateOf(row: MachineRow, nowMs: number): MachineListRow["state"]
     case "suspended":
       return "suspended";
     case "online":
-      return row.last_heartbeat_at !== undefined && nowMs - Date.parse(row.last_heartbeat_at) <= ONLINE_WINDOW_MS ? "online" : "offline";
+      return isMachineOnline(row.last_heartbeat_at, nowMs) ? "online" : "offline";
     case "deleted":
       throw new RangeError("登録を解除したマシンは一覧の行にしない");
   }

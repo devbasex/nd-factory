@@ -22,6 +22,11 @@ import { machineStorage, storageAlert, storageSilence } from "./storage.ts";
 // 1 台が知らせる、使える機能の名前の数の上限。超えた分は残らず、その機能は無いものとして扱われる
 export const RUNTIME_FEATURES_MAX = 64;
 
+// 最後の要求の検証を通ったハートビートから、オンラインと数える長さ（machines.md の「設定の値」）
+const ONLINE_WINDOW_MS = 600_000;
+/** 最後のハートビートの時刻から、つながっているかを決める。API と、変化の印の時刻で決めるフロントが同じ長さで決める */
+export const isMachineOnline = (lastHeartbeatAt: string | undefined, nowMs: number): boolean => lastHeartbeatAt !== undefined && nowMs - Date.parse(lastHeartbeatAt) <= ONLINE_WINDOW_MS;
+
 // 置き場の一覧の長さの上限と、保存した量の日ごとの地図の長さの上限
 export const PLACES_MAX = 32;
 export const keyStorage = z.enum(["secure_enclave", "tpm", "file"]);

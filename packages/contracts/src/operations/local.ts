@@ -236,11 +236,12 @@ export const LOCAL_OPERATIONS = [
       edge: [list([])],
     },
   }),
-  // container_id と session_id は両方渡すと、その手元の会話の本体とサブエージェントの会話だけを返す。渡さなければ本体だけを返す
+  // container_id と session_id は両方渡すと、その手元の会話の本体とサブエージェントの会話だけを返す。渡さなければ本体だけを返す。
+  // container_id だけを渡すと、その置き場の会話の本体だけを返す（変化の印で、動いているか・質問・名前の変わったセッションだけを読み直す）
   read("local_sessions.list", ["F27"], {
     item: z.union([
       z.strictObject({ ...SESSIONS_FILTER, container_id: containerId, session_id: wrapperId }),
-      z.strictObject(SESSIONS_FILTER),
+      z.strictObject({ ...SESSIONS_FILTER, container_id: containerId.optional() }),
     ]),
     result: okList(localSessionRow),
     rowId: "session_id",

@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { RouterProvider } from "react-router";
 import { type SaasAdmin, SaasAdminContext } from "../screens/admin/saas-admin.ts";
-import { connectorsOn } from "@nd-factory/contracts/connectors";
+import { connectorsOn, customConnectorsOn } from "@nd-factory/contracts/connectors";
 import { createClock } from "@nd-factory/core/clock";
 import type { RouteId } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
@@ -13,6 +13,7 @@ import { useSidePane } from "../screens/frame/side-pane.ts";
 import { useProjectsEntry } from "../screens/frame/projects-entry.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { type WatchedMachines, WatchMachineContext, withWatched } from "../screens/shared/machine-messages.tsx";
+import { ChangeMarksContext, ChangeMarksReader, createChangeMarks } from "../screens/shared/change-marks.ts";
 import { SetupContext, useSetupState } from "../screens/setup/setup-feed.ts";
 import { AllowedDomainsContext } from "../ui/external-link.ts";
 import { createSystemMessageHistory, SystemMessageHistoryContext } from "../ui/system-message-history.ts";
@@ -67,6 +68,7 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [teamId, setTeam] = useSelectedTeam(device?.screen ?? null);
   const marks = useSessionMarks(device?.screen ?? null);
   const flags = useFeatureFlags(linkClient, device?.screen ?? null, frameless, online);
+  const [changeMarks] = useState(() => createChangeMarks({ client: linkClient, clock, online: () => deps.connectivity.online() }));
   // SaaS オーナーかは、起動が読んだ users.get で決める。自分を外したら区分を消す
   const [saas, setSaas] = useState(() => ({ environment: state.self.kind === "ok" ? (state.self.user.saas_admin ?? null) : null, left: false }));
   const saasAdmin = useMemo((): SaasAdmin | null => (saas.environment === null ? null : { environmentKind: saas.environment.environment_kind, leave: () => setSaas({ environment: null, left: true }) }), [saas.environment]);
@@ -125,13 +127,15 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   });
   return (
     <GuideWording on={guideOn}>
+    <ChangeMarksContext value={changeMarks}>
+    <ChangeMarksReader isOn={!frameless && flags.get("change_marks") === true} online={online} />
     <DeviceContext value={device}>
       <DeviceOpeningContext value={deviceOpening}>
         <DeviceProblemContext value={deviceProblem}>
         <FrameSourceContext value={frameSource}>
         <ProjectsEntryContext value={projectsEntry}>
           <LinkContext value={linkLogin}>
-            {frameless ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} followsMoves={flags.get("session_move") === true} hasConnectors={connectorsOn(flags).length > 0} onFeed={setFeed} />}
+            {frameless ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} followsMoves={flags.get("session_move") === true} hasConnectors={connectorsOn(flags).length > 0 || customConnectorsOn(flags)} onFeed={setFeed} />}
             <SessionFeedContext value={feed}>
               <SetupContext value={setup}>
                 <FrameChoiceContext value={choice}>
@@ -174,6 +178,7 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
         </DeviceProblemContext>
       </DeviceOpeningContext>
     </DeviceContext>
+    </ChangeMarksContext>
     </GuideWording>
   );
 }

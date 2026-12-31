@@ -18,10 +18,11 @@ export type HandoverFinding = {
 
 export type HandoverFindings = { readonly blocked: readonly HandoverFinding[]; readonly review: readonly HandoverFinding[] };
 
-const escape = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** 正規表現の中で、文字どおりに当てる形 */
+export const escapeRegExp = (text: string): string => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-// 人が決めるものの形。金額は通貨の記号か単位が付いた数、割合は % と割、敬称は名前の後ろの語（日本語）と前の語（英語）
-const REVIEW: readonly { readonly kind: HandoverFinding["kind"]; readonly pattern: RegExp }[] = [
+// 人が決めるものの形。渡す文書の検査（development/document-check.ts）も使う。金額は通貨の記号か単位が付いた数、割合は % と割、敬称は名前の後ろの語（日本語）と前の語（英語）
+export const REVIEW: readonly { readonly kind: HandoverFinding["kind"]; readonly pattern: RegExp }[] = [
   { kind: "amount", pattern: /(?:[¥￥$€£]\s?\d[\d,.]*(?:\s?[kKmMbB万億千])?|\d[\d,.]*\s?(?:[万億千]?円|ドル|ユーロ|USD|JPY|EUR))/gu },
   { kind: "ratio", pattern: /\d+(?:\.\d+)?\s?(?:%|％|パーセント|割)/gu },
   { kind: "email", pattern: /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gu },
@@ -38,9 +39,9 @@ const textsOf = ({ issues, mvv }: HandoverTexts): { readonly at: number; readonl
 /** 渡す文の中の、仕事のリポジトリとテーマの手掛かり・秘密の形・人が決めるもの */
 export function handoverFindings(texts: HandoverTexts, { workRepository, paths }: HandoverContext): HandoverFindings {
   const [owner = "", name = ""] = workRepository.split("/");
-  const full = new RegExp(`(?<![\\w.-])${escape(owner)}/${escape(name)}(?![\\w.-])`, "giu");
-  const url = new RegExp(`github\\.com[/:]${escape(owner)}/${escape(name)}(?![\\w.-])`, "giu");
-  const bare = new RegExp(`(?<![\\w.-])${escape(name)}(?![\\w.-])`, "giu");
+  const full = new RegExp(`(?<![\\w.-])${escapeRegExp(owner)}/${escapeRegExp(name)}(?![\\w.-])`, "giu");
+  const url = new RegExp(`github\\.com[/:]${escapeRegExp(owner)}/${escapeRegExp(name)}(?![\\w.-])`, "giu");
+  const bare = new RegExp(`(?<![\\w.-])${escapeRegExp(name)}(?![\\w.-])`, "giu");
   const theme = /thm_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
   // 1 段だけのフォルダの名前はふつうの語と重なるので、区切りの付いた形（support/）だけを探す
   const shownPaths = [...new Set(paths.filter((p) => p !== "" && p !== ".").flatMap((p) => (p.includes("/") ? [p] : [`${p}/`])))];

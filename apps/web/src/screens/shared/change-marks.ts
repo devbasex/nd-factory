@@ -1,0 +1,456 @@
+import type { SessionNumber } from "@nd-factory/contracts/rows/local/change-marks";
+import { MAX_ITEMS } from "@nd-factory/contracts/values";
+import type { Clock } from "@nd-factory/core/clock";
+import { createContext, useCallback, useContext, useEffect, useRef } from "react";
+import type { OneItem, RouteClient, ScreenIo } from "../../app/operations.ts";
+import { type ForegroundRead, startForegroundPolling } from "./foreground-polling.ts";
+import { startEvery, usePollWhile } from "./poll.ts";
+import type { ScreenReadView } from "./read.ts";
+
+// 変化の印を読む部品（docs/nd-factory/change-marks.md の「フロントの読み直し」）。枠に 1 つだけ置き、番号の進んだ読み出しだけを起こす。
+// 読み出しの側は、今の間隔のまま「読む要るか」を尋ね（createMarkGate・useMarkedReload）、要らない回は何も送らない。
+// トグル change_marks が Off のとき・印がまだ無い PC・印を読む操作の無い API では、いつも要ると答えるので、今の間隔の読み直しに戻る
+
+/** 会話か実行の会話を開いている間と、ほかの間の、印を読む間隔 */
+const CONVERSATION_MARK_MS = 2_000;
+const PAGE_MARK_MS = 5_000;
+/** 印を読めないまま、見えているものを直接読むまでの長さと、その後の間隔 */
+const UNREADABLE_MS = 20_000;
+/** 番号の進め忘れに備えて、番号によらず読む間隔。操作の無い API に、もう一度尋ねる間隔にも使う */
+const BACKSTOP_MS = 5 * 60_000;
+/** 使った量などの表示を新しくする間隔。開いている会話と、会話の一覧 */
+export const USAGE_GAP_MS = 30_000;
+export const STATUS_GAP_MS = 60_000;
+/** 期限が過ぎたかを確かめる間隔。通信はしない */
+const STEP_MS = 1_000;
+/** change_marks.get の要素 1 つで指せるセッションの数 */
+const SESSIONS_MAX = 8;
+/** 消えた番号の値 */
+const GONE = "";
+/** 最後に受けた時刻がこれだけ進むたびに、枠を描き直す */
+const BEAT_STEP_MS = 60_000;
+
+export type MachineMark = OneItem<"change_marks.get">;
+
+type NumberRule = {
+  /** この長さに多くても 1 回だけ起こす */
+  readonly gapMs?: number;
+  /** 強整合で読むものは偽にする。番号が止まった後の、もう 1 回の読み直しをしない */
+  readonly recheck?: false;
+};
+
+/** 番号を見る読み出し 1 つ */
+type Follow = {
+  readonly machineId: string;
+  /** 見る番号。まだ分からなければ null */
+  readonly numbersOf: (mark: MachineMark) => Readonly<Record<string, string>> | null;
+  readonly rules?: Readonly<Record<string, NumberRule>>;
+  /** セッションの印を読むセッション */
+  readonly containerId?: string;
+  /** 会話か実行の会話か。開いている間は印を 2 秒ごとに読む */
+  readonly isConversation?: boolean;
+  /** 番号によらず読み直す、読んだ中身の期限（サーバーの時刻のミリ秒） */
+  readonly dueAt?: () => number | null;
+  /** 裏に置いたページでも、readHidden で起こすか */
+  readonly isHiddenToo?: boolean;
+  /** 進んだ番号の名前。null は、番号によらずすべてを読む */
+  readonly wake: (names: readonly string[] | null) => void;
+};
+
+type NumberState = { seen: string; isSettling: boolean; owedAt: number | null; readAt: number };
+type Follower = { readonly spec: Follow; readonly numbers: Map<string, NumberState>; hasBase: boolean; firedDue: number | null; readonly startedAt: number };
+
+export type ChangeMarks = {
+  /** トグルを切り替える。Off の間は印を読まない */
+  setOn(isOn: boolean): void;
+  /** 印を読み始める。止める関数を返す */
+  start(): () => void;
+  /** 一覧にある PC。印を読む相手になる */
+  setMachines(ids: readonly string[]): void;
+  /** 番号を見始める。やめる関数を返す */
+  follow(spec: Follow): () => void;
+  /** その PC の分を、今の間隔で読み直すか。PC を挙げなければ、どの PC も */
+  isInterval(machineId?: string): boolean;
+  /** 印を続けて読めていないなら、読めなくなった時刻。読めていれば null */
+  failingSince(): number | null;
+  /** 裏に置いたページが 1 回だけ読む。読めなければ、裏でも起こすものをすべて起こす */
+  readHidden(): Promise<void>;
+  /** 最後に読めた印 */
+  markOf(machineId: string): MachineMark | null;
+  /** サーバーの今の時刻。端末の時計のずれで、動いている PC を止まったと見せない */
+  serverNow(): number;
+  /** 承認待ちの番号と、描き直す時を表す文字。変わったら subscribe の相手へ知らせる */
+  approvals(): string | null;
+  beats(): string;
+  subscribe(notify: () => void): () => void;
+};
+
+type Deps = { readonly client: Pick<RouteClient<"R2">, "call">; readonly clock: Pick<Clock, "epochMs">; readonly online: () => boolean };
+
+const isVisible = (): boolean => document.visibilityState === "visible";
+
+export function createChangeMarks({ client, clock, online }: Deps): ChangeMarks {
+  let isOn = false;
+  let machines: readonly string[] = [];
+  const marks = new Map<string, MachineMark>();
+  const followers = new Set<Follower>();
+  const listeners = new Set<() => void>();
+  let missingUntil: number | null = null;
+  let failedAt: number | null = null;
+  // 印を読めた・見えるようになった・直接読んだ、のうち最も新しい時刻
+  let freshAt = 0;
+  let wokeAllAt = clock.epochMs();
+  let serverAhead = 0;
+  // 過ぎた捌く期限と、その数
+  const passedDues = new Map<string, { due: string; count: number }>();
+  let restart: (() => void) | null = null;
+  let text = "";
+
+  const isMissing = (): boolean => missingUntil !== null;
+  const isInterval = (machineId?: string): boolean => !isOn || isMissing() || (machineId !== undefined && marks.get(machineId)?.state === "unmarked");
+  const approvals = (): string | null => {
+    const parts = [...marks].flatMap(([id, { numbers }]) => (numbers === undefined ? [] : [`${id}:${numbers.approvals}+${passedDues.get(id)?.count ?? 0}`]));
+    return !isOn || parts.length === 0 ? null : parts.sort().join();
+  };
+  const beats = (): string => (isOn ? [...marks].map(([id, { state, last_heartbeat_at }]) => `${id}:${state}:${last_heartbeat_at === null ? "" : Math.floor(Date.parse(last_heartbeat_at) / BEAT_STEP_MS)}`).sort().join() : "");
+  const announce = (): void => {
+    const next = `${approvals()} ${beats()}`;
+    if (next === text) return;
+    text = next;
+    for (const notify of [...listeners]) notify();
+  };
+
+  // 番号によらず起こす
+  const wakeWhole = (follower: Follower, now: number): void => {
+    for (const number of follower.numbers.values()) Object.assign(number, { owedAt: null, readAt: now });
+    follower.spec.wake(null);
+  };
+  const wakeAll = (now: number): void => {
+    wokeAllAt = now;
+    freshAt = now;
+    for (const follower of [...followers]) if (!isInterval(follower.spec.machineId)) wakeWhole(follower, now);
+  };
+  // 間を空けて読む番号のうち、時刻の来たもの
+  const takeOwed = ({ numbers }: Follower, now: number): string[] =>
+    [...numbers].flatMap(([name, number]) => {
+      if (number.owedAt === null || number.owedAt > now) return [];
+      Object.assign(number, { owedAt: null, readAt: now });
+      return [name];
+    });
+
+  // 印の番号を前と比べ、読み直すものを起こす。起こす前に印を 1 度も見ていなければ（hasBase が偽）、
+  // 見始めてから今までの変化を取りこぼさないよう、強整合のものはすぐ、ほかは次の回に 1 回だけ読む
+  const compare = (follower: Follower, mark: MachineMark, now: number): void => {
+    const { spec, numbers, startedAt } = follower;
+    const found = spec.numbersOf(mark);
+    if (found === null) return;
+    const woken: string[] = [];
+    for (const name of new Set([...numbers.keys(), ...Object.keys(found)])) {
+      const value = found[name] ?? GONE;
+      const rule = spec.rules?.[name] ?? {};
+      const canRecheck = rule.recheck !== false;
+      const before = numbers.get(name);
+      const number: NumberState = before ?? { seen: value, isSettling: false, owedAt: null, readAt: startedAt };
+      if (before === undefined) numbers.set(name, number);
+      if (before !== undefined ? before.seen !== value : follower.hasBase || !canRecheck || rule.gapMs !== undefined) {
+        number.seen = value;
+        // 間を空けて読む一覧は、番号が進んだ直後の結果整合の読みが前の中身を返さないよう、1 回分待ってから読む
+        if (rule.gapMs !== undefined) number.owedAt ??= Math.max(now + (canRecheck ? PAGE_MARK_MS : 0), number.readAt + rule.gapMs);
+        else {
+          woken.push(name);
+          number.isSettling = canRecheck;
+        }
+      } else if (before === undefined) number.isSettling = true;
+      else if (number.isSettling) {
+        number.isSettling = false;
+        woken.push(name);
+      }
+      if (value === GONE && !number.isSettling && number.owedAt === null) numbers.delete(name);
+    }
+    follower.hasBase = true;
+    woken.push(...takeOwed(follower, now));
+    if (woken.length > 0) spec.wake(woken);
+  };
+
+  const fail = (now: number): void => {
+    failedAt ??= now;
+  };
+  const asked = () => {
+    const opened = new Map<string, Set<string>>();
+    for (const { spec } of followers) {
+      if (spec.containerId === undefined) continue;
+      opened.set(spec.machineId, (opened.get(spec.machineId) ?? new Set()).add(spec.containerId));
+    }
+    return [...new Set([...machines, ...opened.keys()])].slice(0, MAX_ITEMS).map((id) => ({
+      machine_id: id as MachineMark["machine_id"],
+      ...(opened.size === 0 ? {} : { container_ids: [...(opened.get(id) ?? [])].slice(0, SESSIONS_MAX) }),
+    }));
+  };
+
+  // 印を 1 回読む。読めなければ投げる
+  const read = async (signal: AbortSignal | null, isHidden: boolean): Promise<void> => {
+    const [first, ...rest] = asked();
+    if (first === undefined || !isOn || !online() || (missingUntil !== null && clock.epochMs() < missingUntil)) return;
+    const reply = await client.call("change_marks.get", [first, ...rest]).catch(() => null);
+    if (signal?.aborted === true) return;
+    const now = clock.epochMs();
+    if (reply?.kind !== "response" || !reply.result.ok) {
+      const status = reply?.kind === "response" ? reply.status : null;
+      if (status === 404) {
+        // 前の版の API。今の間隔の読み直しに戻す
+        missingUntil = now + BACKSTOP_MS;
+        marks.clear();
+        announce();
+        return;
+      }
+      fail(now);
+      // サインインのやり直しは、一覧と会話の読み出しが持つ
+      if (status === 401 && !isHidden) wakeAll(now);
+      throw new Error("change_marks");
+    }
+    missingUntil = null;
+    failedAt = null;
+    freshAt = now;
+    if (reply.date !== null && !Number.isNaN(Date.parse(reply.date))) serverAhead = Date.parse(reply.date) - now;
+    reply.result.results.forEach((result, at) => {
+      const { machine_id } = [first, ...rest][at] ?? first;
+      // 登録を解除した PC は、一覧から消えるまで今の間隔で読む
+      marks.set(machine_id, result.ok ? result.item : { machine_id, state: "unmarked", last_heartbeat_at: null, conversations: [], sessions: [] });
+    });
+    announce();
+    for (const follower of [...followers]) {
+      const mark = marks.get(follower.spec.machineId);
+      if (mark === undefined || (isHidden && follower.spec.isHiddenToo !== true)) continue;
+      if (mark.state === "marked") compare(follower, mark, now);
+      else {
+        follower.numbers.clear();
+        follower.hasBase = false;
+      }
+    }
+  };
+
+  // 時刻で決まる読み直し。印を読む回とは別に確かめ、通信はしない
+  const step = (): void => {
+    const now = clock.epochMs();
+    if (!isVisible() || !online() || !isOn || isMissing()) {
+      freshAt = now;
+      return;
+    }
+    const server = now + serverAhead;
+    for (const [id, { next_triage_due_at: due }] of marks) {
+      const passed = passedDues.get(id);
+      if (typeof due === "string" && Date.parse(due) <= server && passed?.due !== due) passedDues.set(id, { due, count: (passed?.count ?? 0) + 1 });
+    }
+    announce();
+    if (now - wokeAllAt >= BACKSTOP_MS - STEP_MS || now - freshAt >= UNREADABLE_MS) return wakeAll(now);
+    for (const follower of [...followers]) {
+      if (isInterval(follower.spec.machineId)) continue;
+      const due = follower.spec.dueAt?.() ?? null;
+      if (due !== null && due <= server && due !== follower.firedDue) {
+        follower.firedDue = due;
+        // 端末の時計が進んでいて早く読んだときのために、次の回にもう 1 回読む
+        for (const number of follower.numbers.values()) number.isSettling = true;
+        wakeWhole(follower, now);
+        continue;
+      }
+      const owed = takeOwed(follower, now);
+      if (owed.length > 0) follower.spec.wake(owed);
+    }
+  };
+
+  const intervalOf = (): number => ([...followers].some(({ spec }) => spec.isConversation === true) ? CONVERSATION_MARK_MS : PAGE_MARK_MS);
+  // 会話を開くか閉じたら、間隔を替えて読み始め直す。会話を移る間に 2 度替えないよう、描き終えてから決める
+  let isPlanned = false;
+  const plan = (): void => {
+    if (isPlanned) return;
+    isPlanned = true;
+    queueMicrotask(() => {
+      isPlanned = false;
+      restart?.();
+    });
+  };
+
+  return {
+    setOn(next) {
+      if (isOn === next) return;
+      isOn = next;
+      marks.clear();
+      missingUntil = null;
+      failedAt = null;
+      freshAt = wokeAllAt = clock.epochMs();
+      for (const follower of followers) {
+        follower.numbers.clear();
+        follower.hasBase = false;
+      }
+      announce();
+    },
+    start() {
+      let running: { intervalMs: number; hasMachines: boolean; stop: () => void } | null = null;
+      freshAt = clock.epochMs();
+      const begin = () => {
+        const next = { intervalMs: intervalOf(), hasMachines: asked().length > 0 };
+        if (running !== null && running.intervalMs === next.intervalMs && running.hasMachines === next.hasMachines) return;
+        running?.stop();
+        const stop = startForegroundPolling(async (resumed, signal) => {
+          if (resumed) freshAt = clock.epochMs();
+          await read(signal, false);
+        }, next.intervalMs);
+        running = { ...next, stop };
+      };
+      begin();
+      restart = begin;
+      const stopSteps = startEvery(step, STEP_MS);
+      return () => {
+        restart = null;
+        running?.stop();
+        stopSteps();
+      };
+    },
+    setMachines(ids) {
+      machines = ids;
+      for (const id of [...marks.keys()]) if (!ids.includes(id) && ![...followers].some(({ spec }) => spec.machineId === id)) marks.delete(id);
+      plan();
+    },
+    follow(spec) {
+      const follower: Follower = { spec, numbers: new Map(), hasBase: false, firedDue: null, startedAt: clock.epochMs() };
+      followers.add(follower);
+      // 前に読めた印があれば、これから読む中身はそれより新しいので、その番号から比べる
+      const found = marks.get(spec.machineId);
+      const numbers = found?.state === "marked" ? spec.numbersOf(found) : null;
+      if (numbers !== null) {
+        for (const [name, seen] of Object.entries(numbers)) follower.numbers.set(name, { seen, isSettling: false, owedAt: null, readAt: follower.startedAt });
+        follower.hasBase = true;
+      }
+      plan();
+      return () => {
+        followers.delete(follower);
+        plan();
+      };
+    },
+    isInterval,
+    failingSince: () => (isOn ? failedAt : null),
+    async readHidden() {
+      await read(null, true).catch(() => {
+        for (const { spec } of [...followers]) if (spec.isHiddenToo === true) spec.wake(null);
+      });
+    },
+    markOf: (machineId) => (isOn ? (marks.get(machineId) ?? null) : null),
+    serverNow: () => clock.epochMs() + serverAhead,
+    approvals,
+    beats,
+    subscribe(notify) {
+      listeners.add(notify);
+      return () => void listeners.delete(notify);
+    },
+  };
+}
+
+/** 印を読まない。枠の外（サインインのページなど）で使う */
+const NO_MARKS = createChangeMarks({ client: { call: () => Promise.reject(new Error("no marks")) }, clock: { epochMs: () => 0 }, online: () => false });
+
+/** 枠に 1 つだけ置いた、印を読む部品 */
+export const ChangeMarksContext = createContext<ChangeMarks>(NO_MARKS);
+
+/** 印を読む。On の間、つながっているときだけ。つながりが戻ったら、すぐ 1 回読む */
+export function ChangeMarksReader({ isOn, online }: { isOn: boolean; online: boolean }): null {
+  const marks = useContext(ChangeMarksContext);
+  useEffect(() => marks.setOn(isOn), [marks, isOn]);
+  useEffect(() => (isOn && online ? marks.start() : undefined), [marks, isOn, online]);
+  return null;
+}
+
+/** セッションの印の番号。まだ読んでいないセッションなら null */
+export function sessionNumbers(mark: MachineMark, containerId: string, names: readonly SessionNumber[]): Record<string, string> | null {
+  const found = mark.sessions.find(({ container_id }) => container_id === containerId);
+  return found === undefined ? null : Object.fromEntries(names.map((name) => [name, String(found.numbers?.[name] ?? "none")]));
+}
+
+/** 番号によらず、すべてを読む印 */
+export const WHOLE = "*";
+
+export type MarkGate = {
+  /** 次の回に読むものを足す。null はすべて */
+  ask(names: readonly string[] | null): void;
+  /** 間隔ごとの読み出しを、読むものがある回だけ通す。失敗したか見切られた回のものは、次の回にもう一度読む */
+  wrap(read: (names: ReadonlySet<string>, resumed: boolean, signal: AbortSignal) => Promise<void>): ForegroundRead;
+};
+
+/** always は、番号によらずその回に読むもの（今の間隔で読む PC の分など）。初めの 1 回は、すべてを読む */
+export function createMarkGate(marks: ChangeMarks, clock: Pick<Clock, "epochMs">, always: () => readonly string[], first: readonly string[] = [WHOLE]): MarkGate {
+  const pending = new Set<string>(first);
+  let readAt = Number.NEGATIVE_INFINITY;
+  return {
+    ask(names) {
+      for (const name of names ?? [WHOLE]) pending.add(name);
+    },
+    wrap: (read) => async (resumed, signal) => {
+      const names = new Set([...pending, ...always()]);
+      if (names.size === 0) {
+        // 印を読めず、変わったかが分からない。読めているとは言わない
+        if ((marks.failingSince() ?? Number.NEGATIVE_INFINITY) > readAt) throw new Error("change_marks");
+        return;
+      }
+      pending.clear();
+      const again = () => names.forEach((name) => pending.add(name));
+      signal.addEventListener("abort", again, { once: true });
+      try {
+        await read(names, resumed, signal);
+        readAt = clock.epochMs();
+      } catch (error) {
+        again();
+        readAt = Number.NEGATIVE_INFINITY;
+        throw error;
+      } finally {
+        signal.removeEventListener("abort", again);
+      }
+    },
+  };
+}
+
+/** 読み直しの途中なら、終わった後にもう 1 回読む。途中で頼むと、進行中の古い応答を受けるか、その結果を捨てることになる */
+function useQueuedReload({ reload, reloading }: Pick<ScreenReadView<unknown>, "reload" | "reloading">): () => void {
+  const isReading = useRef(reloading);
+  const isOwed = useRef(false);
+  useEffect(() => {
+    isReading.current = reloading;
+    if (reloading || !isOwed.current) return;
+    isOwed.current = false;
+    reload();
+  }, [reloading, reload]);
+  return useCallback(() => {
+    if (isReading.current) isOwed.current = true;
+    else reload();
+  }, [reload]);
+}
+
+type SessionSource = {
+  readonly machineId: string;
+  readonly containerId: string;
+  readonly number: SessionNumber;
+  /** 一緒に見る、ほかのセッション */
+  readonly others?: readonly { readonly machine_id: string; readonly container_id: string }[];
+  /** 読んだ一覧の中の、最も早い期限 */
+  readonly dueAt?: number | null;
+  readonly isHiddenToo?: boolean;
+};
+
+/** セッション 1 つのカードなどの一覧を、番号が進んだときに読み直す。印を使えない間・読めなかった間・isWatching が真の間は、今の間隔で読み直す */
+export function useMarkedReload(read: ScreenReadView<unknown>, source: SessionSource, intervalMs: number, io: Pick<ScreenIo, "online">, isWatching: () => boolean = () => false): ChangeMarks {
+  const marks = useContext(ChangeMarksContext);
+  const { machineId, containerId, number, others = [], dueAt = null, isHiddenToo = false } = source;
+  const queued = useQueuedReload(read);
+  const due = useRef(dueAt);
+  useEffect(() => {
+    due.current = dueAt;
+  }, [dueAt]);
+  const places = JSON.stringify([[machineId, containerId], ...others.map(({ machine_id, container_id }) => [machine_id, container_id])].slice(0, SESSIONS_MAX));
+  useEffect(() => {
+    const stops = (JSON.parse(places) as [string, string][]).map(([machine, container], at) =>
+      marks.follow({ machineId: machine, containerId: container, numbersOf: (mark) => sessionNumbers(mark, container, [number]), wake: () => queued(), isHiddenToo, ...(at === 0 ? { dueAt: () => due.current } : {}) }),
+    );
+    return () => stops.forEach((stop) => stop());
+  }, [marks, places, number, isHiddenToo, queued]);
+  const isFailed = read.kind === "error" || (read.kind === "rows" && read.failedAt !== null);
+  usePollWhile(() => void ((isWatching() || isFailed || marks.isInterval(machineId)) && read.reload()), true, intervalMs, io);
+  return marks;
+}

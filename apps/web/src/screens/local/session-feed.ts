@@ -1,11 +1,12 @@
 import { isListedConversation, isPausedContainer } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ScreenDevice } from "../../app/device-view.ts";
 import { STATE_TARGET } from "../../app/device-copies.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type BellItem, bellItems, withAttention } from "../frame/bell-items.ts";
 import { progressOf, type QueueProgress } from "../mission/summary.ts";
+import { type ChangeMarks, ChangeMarksContext, createMarkGate, STATUS_GAP_MS, WHOLE } from "../shared/change-marks.ts";
 import { startForegroundPolling, useForegroundPolling } from "../shared/foreground-polling.ts";
 import { type AccountGroup, type AccountGroupsRead, NO_GROUPS } from "../shared/account-groups.ts";
 import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "../shared/read.ts";
@@ -15,6 +16,8 @@ import { lastBranchOf, lastHumanOf } from "./chunks.ts";
 import { forgetSessionFiles, restSessionFiles } from "./editor-connection.ts";
 import { type PastKind, usePastSessions, withPast } from "./past-feed.ts";
 import { sessionKey, withGivenName } from "./group-sessions.ts";
+import { CONVERSATION, createListParts } from "./list-parts.ts";
+import { withMarkedBeats } from "./marked-machines.ts";
 import { failuresOf, hasMoving, isInterrupted, queueCounts, type QueueFailure, type QueueRow } from "./queue-view.ts";
 import { useForgetRemovedMachines } from "./session-cache.ts";
 import { type BarFacts, barFacts, containerKey, containerOfRow, containersWithoutSession, isBeforeResume, isHalted, type ListedSession, listSessions, teamFinder } from "./session-list.ts";
@@ -279,7 +282,7 @@ function useWaitingConfirmations(client: RouteClient<"R2">, isOn: boolean): { co
 type Queues = { running: ReadonlySet<string>; interrupted: ReadonlySet<string>; failures: readonly QueueFailure[]; progress: readonly QueueProgress[] | null };
 
 // キューに実行中の Issue があるセッションの鍵と、中断したキューか実行のある止まったセッションの鍵と、失敗したか中断した Issue。止まったコンテナのキューは、最後に届いた値が残っている。読めなければ、前に読めた値のままにする
-function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[], online: boolean, clock: ScreenIo["clock"]): Queues {
+function useQueues(client: RouteClient<"R2">, marks: ChangeMarks, containers: readonly ContainerRow[], online: boolean, clock: ScreenIo["clock"]): Queues {
   // 読み直すたびに枠を描き直さないよう、中身の文字で比べる
   const [held, setHeld] = useState("");
   // 直近の読み出しが成功したか。失敗している間は、キューの進みを分からないものにする
@@ -293,15 +296,24 @@ function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[
     const items = JSON.parse(targets) as typeof live;
     if (items.length === 0 || !online) return;
     let alive = true;
-    const read = async (_resumed: boolean, signal: AbortSignal) => {
-      const found: QueueRow[] = [];
-      for (let from = 0; from < items.length; from += MAX_ITEMS) {
-        const [first, ...rest] = items.slice(from, from + MAX_ITEMS).map(({ place }) => place);
+    const machineIds = [...new Set(items.map(({ place }) => place.machine_id))];
+    // 変化の印で番号 queues の進んだ PC と、印を使えない PC の分だけを読む
+    const gate = createMarkGate(marks, clock, () => machineIds.filter((id) => marks.isInterval(id)));
+    let rows: readonly QueueRow[] = [];
+    const read = async (names: ReadonlySet<string>, _resumed: boolean, signal: AbortSignal) => {
+      const isAsked = ({ machine_id }: { readonly machine_id: string }): boolean => names.has(WHOLE) || names.has(machine_id);
+      const asked = items.filter(({ place }) => isAsked(place));
+      const fresh: QueueRow[] = [];
+      for (let from = 0; from < asked.length; from += MAX_ITEMS) {
+        const [first, ...rest] = asked.slice(from, from + MAX_ITEMS).map(({ place }) => place);
         if (first === undefined) break;
         const reply = await client.call("session_queues.list", [first, ...rest]);
         if (reply.kind !== "response" || !reply.result.ok) throw new Error("read");
-        found.push(...reply.result.results.flatMap((result) => (result.ok ? result.items : [])));
+        fresh.push(...reply.result.results.flatMap((result) => (result.ok ? result.items : [])));
       }
+      signal.throwIfAborted();
+      const found = [...rows.filter((row) => !isAsked(row)), ...fresh];
+      rows = found;
       const places = new Map(items.map((item) => [containerKey(item.place), item]));
       const isRowHalted = (row: QueueRow): boolean => {
         const place = places.get(containerKey(row));
@@ -313,12 +325,18 @@ function useQueues(client: RouteClient<"R2">, containers: readonly ContainerRow[
       const progress = found.map((row) => progressOf(row, isRowHalted(row)));
       if (alive && !signal.aborted) setHeld(JSON.stringify({ running, interrupted, failures, progress }));
     };
-    const stop = startForegroundPolling(read, QUEUE_POLL_MS, setReadOk);
+    const stop = startForegroundPolling(gate.wrap(read), QUEUE_POLL_MS, setReadOk);
+    const wake = (id: string) => {
+      gate.ask([id]);
+      stop.now();
+    };
+    const unfollows = machineIds.map((id) => marks.follow({ machineId: id, numbersOf: ({ numbers }) => (numbers === undefined ? null : { queues: String(numbers.queues) }), wake: () => wake(id) }));
     return () => {
       alive = false;
+      unfollows.forEach((unfollow) => unfollow());
       stop();
     };
-  }, [client, targets, online, clock]);
+  }, [client, marks, targets, online, clock]);
   // キューを持ちうるコンテナが無ければ、読まずに 0 件と分かる
   const none = live.length === 0;
   return useMemo(() => {
@@ -342,9 +360,9 @@ const listedOf = (parts: Parts): Listed => ({
   containers: rowsOf<ContainerRow>(parts["session_containers.list"]),
 });
 
-// 承認待ちが変わると変わる値。どのコンテナの行にも無ければ null
-function approvalsMarkOf(containers: readonly ContainerRow[]): string | null {
-  const marks = containers.flatMap(({ session_id, approvals_mark }) => (approvals_mark === undefined ? [] : [`${session_id}:${approvals_mark}`]));
+// 承認待ちが変わると変わる値。どのコンテナの行にも無ければ null。変化の印を読める PC の分は、印の番号（useApprovalsMark）で見る
+function approvalsMarkOf(containers: readonly ContainerRow[], changes: ChangeMarks): string | null {
+  const marks = containers.flatMap(({ machine_id, session_id, approvals_mark }) => (approvals_mark === undefined || !changes.isInterval(machine_id) ? [] : [`${session_id}:${approvals_mark}`]));
   return marks.length === 0 ? null : marks.sort().join();
 }
 
@@ -374,7 +392,7 @@ export function useForgetGoneFiles(containers: readonly ContainerRow[] | null, t
 }
 
 // 一覧の読み出し。見えている間は POLL_MS ごとに、見える状態へ戻ったときとつながりが変わったときはすぐに読み直す
-function useListRead(client: RouteClient<"R2">, io: ScreenIo, online: boolean): ScreenReadView<Parts> {
+function useListRead(client: RouteClient<"R2">, io: ScreenIo, online: boolean, marks: ChangeMarks): ScreenReadView<Parts> {
   // 読み出しの最中は読み直さない（読み直しは前の読み出しの結果を捨てるので、遅い回線で出なくなる）
   const inflight = useRef(0);
   const counted = useMemo(
@@ -390,7 +408,11 @@ function useListRead(client: RouteClient<"R2">, io: ScreenIo, online: boolean): 
     }),
     [client],
   );
-  const read = useScreenRead(SPEC, counted, io);
+  // 変化の印を使う間は、変わった分だけを送って重ねる
+  const { auth } = io;
+  const parts = useMemo(() => createListParts(counted, marks, auth), [counted, marks, auth]);
+  useEffect(() => parts.listen(), [parts]);
+  const read = useScreenRead(SPEC, parts.client, io);
   const { reload, reloading } = read;
   // 読み出しの途中でページが見える状態へ戻ったら、終わった後にもう 1 回読む。捨てると、戻る前の値が次の間隔まで残る
   const isReading = useRef(reloading);
@@ -402,10 +424,32 @@ function useListRead(client: RouteClient<"R2">, io: ScreenIo, online: boolean): 
     reload();
   }, [reloading, reload]);
   useForegroundPolling(async (resumed) => {
-    if (!io.online()) return;
+    if (!io.online() || !parts.isDue()) return;
     if (resumed && isReading.current) resumedWhileReading.current = true;
     else if (resumed || inflight.current === 0) reload();
   }, POLL_MS);
+  const listed = valueOf(read);
+  const ids = listed === null ? "" : rowsOf<MachineRow>(listed["machines.list"]).map(({ machine_id }) => machine_id).sort().join(" ");
+  useEffect(() => {
+    const machineIds = ids === "" ? [] : ids.split(" ");
+    marks.setMachines(machineIds);
+    const unfollows = machineIds.map((machineId) =>
+      marks.follow({
+        machineId,
+        numbersOf: ({ numbers, conversations }) =>
+          numbers === undefined
+            ? null
+            : { machines: String(numbers.machines), containers: String(numbers.containers), status: String(numbers.status), ...Object.fromEntries(conversations.map(({ container_id, number }) => [`${CONVERSATION}${container_id}`, String(number)])) },
+        rules: { status: { gapMs: STATUS_GAP_MS } },
+        wake(names) {
+          parts.touch(machineId, names);
+          if (isReading.current) resumedWhileReading.current = true;
+          else reload();
+        },
+      }),
+    );
+    return () => unfollows.forEach((unfollow) => unfollow());
+  }, [marks, parts, ids, reload]);
   // つながりが変わったら、写しの表示と読み直しを切り替える
   const wasOnline = useRef(online);
   useEffect(() => {
@@ -413,7 +457,11 @@ function useListRead(client: RouteClient<"R2">, io: ScreenIo, online: boolean): 
     wasOnline.current = online;
     reload();
   }, [online, reload]);
-  return read;
+  const reloadAll = useCallback(() => {
+    parts.touchAll();
+    reload();
+  }, [parts, reload]);
+  return { ...read, reload: reloadAll };
 }
 
 type Steady = { isFresh: boolean; live: boolean; failedAt: number | null };
@@ -433,11 +481,12 @@ function useSteady(read: ScreenReadView<Parts>, online: boolean): Steady {
 }
 
 // 今の承認待ちの値
-function useApprovalsMark(read: ScreenReadView<Parts>, containers: readonly ContainerRow[]): string | null {
+function useApprovalsMark(read: ScreenReadView<Parts>, containers: readonly ContainerRow[], marks: ChangeMarks): string | null {
   // 読み直すたびに写しを先に出すので、今の値を読めた回だけ替える
   const mark = useRef<string | null>(null);
-  if (read.kind === "rows" && !read.stale) mark.current = approvalsMarkOf(containers);
-  return mark.current;
+  if (read.kind === "rows" && !read.stale) mark.current = approvalsMarkOf(containers, marks);
+  const marked = useSyncExternalStore(marks.subscribe, marks.approvals);
+  return marked === null || mark.current === null ? (marked ?? mark.current) : `${marked} ${mark.current}`;
 }
 
 // 止まったセッションのコンテナのキューが人を待つ（中断・失敗）とき、その会話は動いている置き場の会話に無い。
@@ -464,29 +513,35 @@ function projectsReadOf({ teams, projects, online, failed }: Pick<FeedSource, "t
 }
 
 export function useSessionFeed({ client, io, online, teams, projects, failed = false, followsMoves = false, hasConnectors = false }: FeedSource): SessionFeed {
-  const read = useListRead(client, io, online);
+  const marks = useContext(ChangeMarksContext);
+  const read = useListRead(client, io, online, marks);
   const { reload } = read;
   const { isFresh, live, failedAt } = useSteady(read, online);
   const parts = valueOf(read);
   const activeOnly = useMemo(() => (parts === null ? null : listedOf(parts)), [parts]);
   const past = usePastSessions(client, io.device, online, isFresh ? (activeOnly?.sessions ?? null) : null);
-  const approvalsMark = useApprovalsMark(read, activeOnly?.containers ?? NOTHING.containers);
+  const approvalsMark = useApprovalsMark(read, activeOnly?.containers ?? NOTHING.containers, marks);
   // 止まった置き場の会話は、読めていれば足す
   const value = useMemo(() => (activeOnly === null ? null : { ...activeOnly, sessions: withPast(activeOnly.sessions, past.rows) }), [activeOnly, past.rows]);
   useForgetRemovedMachines(io.device, value);
   useForgetGoneFiles(isFresh ? (activeOnly?.containers ?? null) : null, teams, projects);
-  const { machines, sessions, containers } = value ?? NOTHING;
+  const { machines: listed, sessions, containers } = value ?? NOTHING;
   // 移動済みの行を除いたもの。元の PC に残る行は、一覧にも「承認待ち・問い合わせ」にも出さない
   const held = useMemo(() => (followsMoves ? containers.filter((c) => !isMovedRow(c)) : containers), [followsMoves, containers]);
   const { names, branches } = useLastSeen(io.device, sessions);
   const tick = useStatusTick();
+  const beats = useSyncExternalStore(marks.subscribe, marks.beats);
+  const machines = useMemo(() => {
+    void [beats, tick];
+    return withMarkedBeats(listed, marks);
+  }, [listed, marks, beats, tick]);
   const places = useTeamPlaces({ client, io, online, teams, projects }, tick);
   const projectsRead = projectsReadOf({ teams, projects, online, failed });
   const teamOf = useMemo(() => (places === null ? () => null : teamFinder(places.teams, places.projects, places.repositories)), [places]);
   // つながらず枠の一覧が読めない間は、端末に残したプロジェクトで写しを読む
   const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null), approvalsMark);
   const { confirmations, reload: reloadConfirmations } = useWaitingConfirmations(client, hasConnectors && online);
-  const { running: queueRunning, interrupted, failures, progress } = useQueues(client, held, online, io.clock);
+  const { running: queueRunning, interrupted, failures, progress } = useQueues(client, marks, held, online, io.clock);
   useWatchPastForQueues(activeOnly?.sessions ?? null, failures, past.watch);
   // 答えた後に、一覧・入口の件数・会話から一度に消えるよう、待っている承認も読み直す
   const reloadAll = useCallback(() => {

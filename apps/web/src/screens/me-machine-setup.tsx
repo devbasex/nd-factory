@@ -16,6 +16,8 @@ import { WorkingNote } from "../ui/working-note.tsx";
 import { Command, LegacyRegister, type LegacyStep } from "./me-machine-legacy.tsx";
 import { SetupContext } from "./setup/setup-feed.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
+import { SessionFeedContext } from "./local/session-feed.ts";
+import { ChangeMarksContext } from "./shared/change-marks.ts";
 import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { OS_LABEL } from "./shared/run-on-machine.tsx";
@@ -446,6 +448,12 @@ function SetupProgress({ client, io, machineId, codes, os, onOs, reissue, onRene
   const closed = step === null ? undefined : CLOSED_STEPS[step];
   const finished = value !== null && isFinished(value);
   usePollWhile(read.reload, !finished && closed === undefined, pollMs, io);
+  // 変化の印は一覧にある PC の分だけを読むので、登録した PC は枠の一覧を読み直して加える
+  const { reload: reloadFeed } = useContext(SessionFeedContext);
+  const marks = useContext(ChangeMarksContext);
+  useEffect(() => {
+    if (finished && !marks.isInterval()) reloadFeed();
+  }, [finished, marks, reloadFeed]);
   const machineOs: Os = value?.os ?? os;
 
   if (step === null) return unreadStep(read.kind, read.reload);

@@ -15587,6 +15587,10 @@
 "cursor": {
 "type": "string",
 "minLength": 1
+},
+"container_id": {
+"type": "string",
+"pattern": "^(?!host$)[a-z0-9][a-z0-9_.-]{0,63}$"
 }
 },
 "additionalProperties": false
@@ -32315,6 +32319,17 @@
 "minLength": 1,
 "maxLength": 128
 },
+"host": {
+"anyOf": [
+{
+"type": "string",
+"minLength": 1
+},
+{
+"type": "null"
+}
+]
+},
 "created_at": {
 "type": "string",
 "format": "date-time",
@@ -32333,6 +32348,7 @@
 "account_group",
 "session_id",
 "tool",
+"host",
 "created_at",
 "expires_at"
 ],
@@ -32525,6 +32541,17 @@
 "minLength": 1,
 "maxLength": 128
 },
+"host": {
+"anyOf": [
+{
+"type": "string",
+"minLength": 1
+},
+{
+"type": "null"
+}
+]
+},
 "created_at": {
 "type": "string",
 "format": "date-time",
@@ -32556,6 +32583,7 @@
 "account_group",
 "session_id",
 "tool",
+"host",
 "created_at",
 "expires_at",
 "state",

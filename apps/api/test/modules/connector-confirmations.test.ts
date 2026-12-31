@@ -1,10 +1,12 @@
 import type { Client } from "@modelcontextprotocol/client";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { connectorConfirmationKey, connectorConnectionWriterOf, connectorLimitCodec } from "@nd-factory/contracts/rows/connectors";
+import { connectorConfirmationKey, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorLimitCodec } from "@nd-factory/contracts/rows/connectors";
+import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { Principal } from "@nd-factory/core/auth";
 import { describe, expect, it } from "vitest";
+import { FLAG_CACHE_MS } from "../../src/modules/saas/flags.ts";
 import { AGENT, AI, AT, base, HIM, ME, NOT_FOUND, OFF, OPEN_PRJ, PRJ_B, SCOPE, SES_B, setup as connections } from "./connection-harness.ts";
-import { textsOf } from "./connector-harness.ts";
+import { STORED, textsOf } from "./connector-harness.ts";
 import { delegation, OWNER, PRJ, refusal, SES, TEAM, uuid } from "./world.ts";
 
 // 書き込みの確認（docs/nd-factory/connectors.md の「書き込みの確認」）。セッションの AI は中継を通して呼び、本人は操作で読んで答える。
@@ -251,11 +253,68 @@ describe("書く範囲を選ぶ", () => {
   });
 });
 
+describe("自分で足したコネクタの確認", () => {
+  const CUSTOM = "custom_a1";
+  const CNN = `cnn_${uuid(0xc1)}` as const;
+  const ALL = ["connectors", "connectors.notion", "connectors.custom"];
+
+  /** つなぐ操作がまだ無いので、接続の行を直に置く。用意した種類と、自分で足したコネクタの確認を 1 つずつ待たせる */
+  async function customSetup() {
+    const w = await setup({ on: ALL });
+    const row: ConnectorConnectionRow = { ...base, connection_id: CNN, holder_id: OWNER, connector: CUSTOM, app: { kind: "auto", client_id: "client-1" }, access: "write", state: "connected", connected_at: AT, updated_at: AT, custom: { url: "https://mcp.example.com/mcp", tools: STORED.map(({ name }) => ({ name, access: "write" as const })) }, tools: STORED, tools_read_at: new Date(w.now.ms).toISOString() };
+    w.table.seed("connectors", writeRow(connectorConnectionWriterOf(row), row));
+    const asked = await w.call({ connector: CUSTOM, tool: "notion-update-page", arguments: ARGS });
+    const custom = /cnf_[0-9a-f-]+/.exec(asked.text)![0];
+    const notion = await w.ask();
+    /** トグルを替える。値の控えが切れるまで時計を進める */
+    const turnOn = (...on: string[]) => {
+      for (const name of ALL) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: on.includes(name), updated_at: AT }));
+      w.now.ms += FLAG_CACHE_MS;
+    };
+    const waitingIds = async () => ((await w.waiting()) ?? []).map((one) => one["confirmation_id"]);
+    return { ...w, custom, notion, turnOn, waitingIds };
+  }
+
+  it("用意した種類のトグルがすべて Off でも、送る先のホストと送る値を読めて、答えられる", async () => {
+    for (const [value, state] of [["approve", "approved"], ["decline", "declined"]] as const) {
+      const w = await customSetup();
+      w.turnOn("connectors", "connectors.custom");
+      const shown = { confirmation_id: w.custom, connector: CUSTOM, connection_id: CNN, tool: "notion-update-page", host: "mcp.example.com" };
+      expect(await w.waiting()).toMatchObject([shown]);
+      expect(await w.get(w.custom)).toMatchObject({ ok: true, item: { ...shown, state: "waiting", arguments_json: JSON.stringify(ARGS) } });
+      expect(await w.answer(w.custom, value)).toMatchObject({ ok: true, item: { state } });
+      expect(w.stateOf(w.custom)).toBe(state);
+      expect(await w.waiting()).toEqual([]);
+      // 種類のトグルが Off の確認は、無いものとする
+      expect(await w.get(w.notion)).toEqual(NOT_FOUND);
+      expect(w.upstream.calls).toEqual([]);
+    }
+  });
+
+  it("connectors.custom が Off なら、一覧に出さず、読ませず、答えさせない。用意した種類の確認は変わらない", async () => {
+    const w = await customSetup();
+    expect((await w.waitingIds()).sort()).toEqual([w.custom, w.notion].sort());
+    w.turnOn("connectors", "connectors.notion");
+    expect(await w.waitingIds()).toEqual([w.notion]);
+    expect([await w.get(w.custom), await w.answer(w.custom)]).toEqual([NOT_FOUND, NOT_FOUND]);
+    expect(w.stateOf(w.custom)).toBe("waiting");
+    expect(await w.get(w.notion)).toMatchObject({ ok: true, item: { host: null } });
+    expect(await w.answer(w.notion)).toMatchObject({ ok: true });
+  });
+
+  it("connectors が Off なら、connectors.custom が On でも、どの操作も断る", async () => {
+    const w = await customSetup();
+    w.turnOn("connectors.custom", "connectors.notion");
+    expect([await w.read(ME, "connector_confirmations.list", {}), await w.get(w.custom), await w.answer(w.custom)]).toEqual([OFF, OFF, OFF]);
+    expect(w.stateOf(w.custom)).toBe("waiting");
+  });
+});
+
 describe("本人が読んで答える", () => {
   it("待っている確認を一覧で、相手へ送る値を中身で読める", async () => {
     const w = await setup();
     const id = await w.ask();
-    const row = { confirmation_id: id, connector: "notion", connection_id: w.connection, account_group: "default", session_id: SES, tool: "notion-update-page" };
+    const row = { confirmation_id: id, connector: "notion", connection_id: w.connection, account_group: "default", session_id: SES, tool: "notion-update-page", host: null };
     expect(await w.waiting()).toEqual([{ ...row, created_at: expect.any(String), expires_at: new Date(w.now.ms + 10 * MINUTE).toISOString() }]);
     expect(await w.get(id)).toMatchObject({ ok: true, item: { ...row, state: "waiting", arguments_json: JSON.stringify(ARGS) } });
   });
