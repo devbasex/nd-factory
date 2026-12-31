@@ -4452,6 +4452,11 @@
 "type": "string",
 "pattern": "^[a-z][a-z0-9_]*$"
 },
+"url": {
+"type": "string",
+"maxLength": 2048,
+"format": "uri"
+},
 "account_group": {
 "anyOf": [
 {
@@ -4476,13 +4481,21 @@
 "type": "string",
 "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
+"project_ids": {
+"minItems": 1,
+"maxItems": 100,
+"type": "array",
+"items": {
+"type": "string",
+"pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
 "idempotency_key": {
 "type": "string",
 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 }
 },
 "required": [
-"connector",
 "idempotency_key"
 ],
 "additionalProperties": false
@@ -4870,6 +4883,35 @@
 "reason": {
 "type": "string",
 "const": "connector_app_missing"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "connector_url_unsupported"
 },
 "fields": {
 "type": "array",

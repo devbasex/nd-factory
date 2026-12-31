@@ -1,10 +1,9 @@
 import { type CallToolResult, Client, ProtocolError, type RequestOptions, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { connectorToolOf, isCustomConnector, type OauthConnector } from "@nd-factory/contracts/connectors";
+import { connectorToolOf, type OauthConnector } from "@nd-factory/contracts/connectors";
 import { type ConnectorConnectionRow, connectorStoredTool, type ConnectorStoredTool } from "@nd-factory/contracts/rows/connectors";
 import { fetchStream } from "@nd-factory/core/outbound";
-import { createPublicFetch } from "@nd-factory/core/public-fetch";
 import type { ConnectorTokens } from "./cipher.ts";
-import { declaredFetch, endpointOf } from "./endpoints.ts";
+import { declaredFetch, endpointOf, fetchTo } from "./endpoints.ts";
 import type { ConnectorRelayDeps } from "./ports.ts";
 import { redactedJson } from "./relay-answers.ts";
 import type { ConnectorTokenSource } from "./tokens.ts";
@@ -33,9 +32,6 @@ export type Upstream = {
   listTools(connector: OauthConnector, connection: ConnectorConnectionRow): Promise<ConnectorStoredTool[]>;
 };
 
-// 接続を使い回すため、実行環境ごとに 1 つだけ作る
-const publicFetch = createPublicFetch();
-
 export function createUpstream(deps: Pick<ConnectorRelayDeps, "fetch" | "customFetch">, tokens: ConnectorTokenSource): Upstream {
   async function exchange<T>(connector: OauthConnector, connection: ConnectorConnectionRow, timeout: number, run: (client: Client, options: RequestOptions) => Promise<T>): Promise<T> {
     const seen: ConnectorTokens[] = [];
@@ -45,7 +41,7 @@ export function createUpstream(deps: Pick<ConnectorRelayDeps, "fetch" | "customF
     const read = () => (current ??= tokens.current(connector, connection, seen));
     // つなぐ時から数える。SDK の期限（timeout）は要求ごとに数え直し、応答を待たない知らせの送信には掛からない
     const options = { timeout, signal: AbortSignal.timeout(timeout) };
-    const send = declaredFetch(connector, isCustomConnector(connector) ? (deps.customFetch ?? publicFetch) : (deps.fetch ?? fetchStream));
+    const send = declaredFetch(connector, fetchTo(connector, deps) ?? fetchStream);
     const transport = new StreamableHTTPClientTransport(new URL(endpointOf(connector, "mcp")), {
       fetch: (url, init) => send(url, { ...init, signal: AbortSignal.any([options.signal, ...(init?.signal ? [init.signal] : [])]) }),
       authProvider: {

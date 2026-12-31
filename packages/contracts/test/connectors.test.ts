@@ -152,7 +152,17 @@ describe("表 connectors の行", () => {
       expect([url, "https://mcp.example.com/other"].map((one) => isConnectorEndpoint(connector, one))).toEqual([true, false]);
     });
 
+    it("相手から見つけた許可の先へも送れる。道具を認めていない宣言は、道具を 1 つも持たない", () => {
+      const authorization = { issuer: "https://auth.example.com", token_url: "https://auth.example.com/token", revoke_url: "https://auth.example.com/revoke" };
+      const row = rowOf({ custom: { url, tools: [], authorization } });
+      expect(readRow(codec, writeRow(codec, row))).toMatchObject({ ok: true, row });
+      const connector = customConnectorOf(row as Parameters<typeof customConnectorOf>[0])!;
+      expect(connector).toMatchObject({ tools: [], issuer: authorization.issuer });
+      expect([authorization.token_url, authorization.revoke_url, "https://auth.example.com/other"].map((one) => isConnectorEndpoint(connector, one))).toEqual([true, true, false]);
+    });
+
     it.each<[string, object]>([
+      ["https でない token の URL", { custom: { url, tools, authorization: { issuer: "https://auth.example.com", token_url: "http://auth.example.com/token" } } }],
       ["https でない URL", { custom: { url: "http://mcp.example.com/mcp", tools } }],
       ["443 番でない URL", { custom: { url: "https://mcp.example.com:8443/mcp", tools } }],
       ["認証の欄を持つ URL", { custom: { url: "https://user:pass@mcp.example.com/mcp", tools } }],

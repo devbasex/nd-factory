@@ -1,4 +1,4 @@
-import { CONNECTORS, type OauthConnector } from "@nd-factory/contracts/connectors";
+import { CONNECTORS, customConnectorOf, type OauthConnector } from "@nd-factory/contracts/connectors";
 import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorLoginCodec, connectorLoginKey, connectorValueCodec, connectorValueKey, type ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
 import { deleteIfVersion, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
@@ -20,7 +20,7 @@ const TABLE = "connectors";
 export const rowKeyOf = (raw: StoredRow): RowKey => ({ pk: String(raw["pk"]), sk: String(raw["sk"]) });
 
 /** 相手へ取り消しを求める（RFC 7009）。更新用の token と access token の両方を送り、どちらも受けられたときだけ true */
-export async function revokeTokens(deps: PeerDeps & Pick<RemovalDeps, "policy">, connector: Pick<OauthConnector, "endpoints" | "client_auth">, client: PeerClient, { access_token, refresh_token }: ConnectorTokens): Promise<boolean> {
+export async function revokeTokens(deps: PeerDeps & Pick<RemovalDeps, "policy">, connector: Pick<OauthConnector, "endpoints" | "client_auth" | "flag">, client: PeerClient, { access_token, refresh_token }: ConnectorTokens): Promise<boolean> {
   const url = connector.endpoints.find(({ use }) => use === "revoke")?.url;
   if (url === undefined) return false;
   const forms = [...(refresh_token === undefined ? [] : [{ token: refresh_token, token_type_hint: "refresh_token" }]), { token: access_token, token_type_hint: "access_token" }];
@@ -29,7 +29,7 @@ export async function revokeTokens(deps: PeerDeps & Pick<RemovalDeps, "policy">,
 }
 
 async function revoke(deps: RemovalDeps, connection: ConnectorConnectionRow, value: ConnectorValueRow): Promise<boolean> {
-  const connector = CONNECTORS.find(({ id }) => id === connection.connector);
+  const connector = customConnectorOf(connection) ?? CONNECTORS.find(({ id }) => id === connection.connector);
   const client = connector === undefined ? null : await clientOf({ store: createConnectorStore(deps.db), cipher: deps.cipher }, connection);
   if (connector?.type !== "oauth" || client === null) return false;
   return revokeTokens(deps, connector, client, await deps.cipher.open(value.ciphertext, { ...value, connector: connection.connector }));
