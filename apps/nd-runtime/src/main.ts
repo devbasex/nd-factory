@@ -14,6 +14,7 @@ import { ndSessionMessageCommand } from "./session-messages.ts";
 import { ndSettingsCommand } from "./setting-plans.ts";
 import { ndStorageCommand } from "./storage-asks.ts";
 import { sessionDockerfileCommand } from "./session-dockerfile-check.ts";
+import { developmentCommand } from "./development-command.ts";
 import { onboardingCommand } from "./onboarding-command.ts";
 import { collectCommand, collectDevCommand, collectUserCommand, createCollectorContext, createDockerRunner, DEV_RELAY_DIR, RELAY_ROOT, type RunAsUser } from "./collect.ts";
 import { createIsolatedDockerRunner } from "./docker-config.ts";
@@ -396,6 +397,7 @@ const COMMANDS = new Map<string, Command>([
     },
   ],
   ["onboarding", async (rest, io) => await onboardingCommand(rest, io)],
+  ["development", async (rest, io) => await developmentCommand(rest, io)],
   [
     "editor-files",
     async (rest, io, deps) => {

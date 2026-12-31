@@ -46,7 +46,8 @@
     "./dispatch": "./src/dispatch/dispatch.ts",
     "./requirements-body": "./src/requirements-body.ts",
     "./requirements-file": "./src/requirements-file.ts",
-    "./onboarding-answers": "./src/onboarding-answers.ts"
+    "./onboarding-answers": "./src/onboarding-answers.ts",
+    "./development/*": "./src/development/*.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

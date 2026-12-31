@@ -8,10 +8,11 @@ import { readRequirementsBody, RequirementsFileError } from "@nd-factory/core/re
 import { readRequirementsFile, writeRequirementsFile, type RequirementsFile } from "@nd-factory/core/requirements-file";
 import { z } from "zod";
 import { type CommandRunner, createCommandRunner } from "./command.ts";
+import { DevelopmentError } from "./development-github.ts";
+import { createIssue, withHandedIssue } from "./development-issue.ts";
+import { createRepository, LATER, repositoryStatus } from "./development-repository.ts";
+import { startSession } from "./development-session.ts";
 import type { Io } from "./io.ts";
-import { createIssue, withHandedIssue } from "./onboarding-issue.ts";
-import { createRepository, LATER, repositoryStatus } from "./onboarding-repository.ts";
-import { startSession } from "./onboarding-session.ts";
 
 // オンボーディングの聞き取りと掘り下げを、ミッションのセッションの AI が requirements.md へ書く口（docs/nd-factory/onboarding.md の「NDF との分担」）。
 // 問いの順・上限・終わり方・Issue とセッションを二重に作らないことを、AI の判断に任せず、ここの規則で守る。定義は nd ランタイムに束ねたシナリオを使う
@@ -267,7 +268,7 @@ function usage(io: CommandIo): number {
 
 /** `onboarding` のコマンド。規則に外れた答えは書かず、理由を出して 1 で終わる */
 export async function onboardingCommand(rest: readonly string[], io: CommandIo, gh: CommandRunner = createCommandRunner("gh"), given?: typeof fetch): Promise<number> {
-  // eslint-disable-next-line no-restricted-globals -- 1 回だけ送り、再送しない。同じ冪等キーで頼み直すかは onboarding-session.ts が決める
+  // eslint-disable-next-line no-restricted-globals -- 1 回だけ送り、再送しない。同じ冪等キーで頼み直すかは development-session.ts が決める
   const doFetch = given ?? fetch;
   const parsed = optionsOf(rest.slice(1));
   const command = rest[0];
@@ -275,7 +276,7 @@ export async function onboardingCommand(rest: readonly string[], io: CommandIo, 
   try {
     return await run(command, parsed.args, { options: parsed.options, io, outside: { gh, doFetch } });
   } catch (error) {
-    if (error instanceof OnboardingAnswerError || error instanceof RequirementsFileError) {
+    if (error instanceof OnboardingAnswerError || error instanceof DevelopmentError || error instanceof RequirementsFileError) {
       io.err(error.message);
       return EXIT_FAILURE;
     }

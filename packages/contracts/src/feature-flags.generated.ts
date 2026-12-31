@@ -30,4 +30,5 @@ export const FLAG_DEFINITIONS = {
   "change_marks": { descriptionKey: "feature_flag.change_marks", defaultValue: false, kind: "release", removeBy: "2027-03-30", issue: "#3521" },
   "connectors.figma": { descriptionKey: "feature_flag.connectors_figma", defaultValue: true, kind: "ops", removeBy: null, issue: "#2430" },
   "connectors.custom": { descriptionKey: "feature_flag.connectors_custom", defaultValue: false, kind: "ops", removeBy: null, issue: "#2965" },
+  "development_start": { descriptionKey: "feature_flag.development_start", defaultValue: false, kind: "release", removeBy: "2027-03-31", issue: "#3476" },
 } as const;

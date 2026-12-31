@@ -6,7 +6,7 @@ import { readRequirementsFile } from "@nd-factory/core/requirements-file";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
 import { onboardingCommand } from "../src/onboarding-command.ts";
-import { issueTextOf, withHandedIssue } from "../src/onboarding-issue.ts";
+import { issueTextOf, withHandedIssue } from "../src/development-issue.ts";
 
 // 要件の案から、最初の Issue と開発のセッションを 1 つずつ作る所（docs/nd-factory/onboarding.md の「作り始める」）
 

@@ -56,6 +56,8 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   pc_diagnosis_guide: "unmeasured",
   account_groups: ["account_groups.create"],
   mfa: ["mfa_methods.create"],
+  // 移行を進めるコマンドはコンテナの中で動き、専用の API の操作がまだ無い
+  development_start: "unmeasured",
 };
 
 // 使われ方が少なくて当たり前なので判定しない操作。後始末の動詞と、初めの設定・メンバーと権限・運営の対象の操作。新しく足した操作は、ここに当たらなければ判定される
