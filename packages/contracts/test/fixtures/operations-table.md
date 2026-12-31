@@ -271,7 +271,7 @@
 | `mfa_recovery_codes.create` | 閉じる | `/me?item=mfa` |
 | `mfa_confirmations.create` | 閉じる | `/me?item=mfa` |
 | `mfa_recoveries.create` | 閉じる | `/me?item=mfa` |
-| `projects.create` | 閉じる | `/projects?team={team_id}&new=1` |
+| `projects.create` | 要素ごと | `/projects?team={team_id}&new=1` |
 | `project_transfers.create` | 閉じる | `/p/{project_id}/settings?item=assignment` |
 | `project_transfers.accept` | 閉じる | `/projects?team={team_id}` |
 | `projects.archive` | 閉じる | `/p/{project_id}/settings?item=danger` |

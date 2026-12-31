@@ -30,6 +30,7 @@
       "decide": "What to decide",
       "blocked": "Why this is asked",
       "findings": "What was found",
+      "splitTargets": "If you approve, the AI can create projects in the same team for these repositories without a confirmation card",
       "options": "Options and what each changes",
       "recommended": "Recommended",
       "recommendation": "Recommended: {{option}}",
