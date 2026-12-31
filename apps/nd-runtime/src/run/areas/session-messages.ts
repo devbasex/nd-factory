@@ -1,5 +1,6 @@
 import { type SessionMessageRequest, sessionMessageResponse, sessionMessageStatusResponse } from "@nd-factory/contracts/machine-endpoint";
 import { createWithdrawableQueue, outcomeOf, type SessionMessageCheck, type SessionMessageCheckOutcome, sessionMessagesOf, type SessionMessageOutcome, writeSessionMessageOutcome } from "../../session-messages.ts";
+import { failedOf } from "../../rejected-requests.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import type { Step } from "../link.ts";
@@ -18,7 +19,7 @@ export function createArea({ base: { log }, link: { exchange, finish }, sessions
   const send = async (item: SessionMessageRequest): Promise<Step> => {
     const { data, failed } = await exchange("session_messages", "session_messages/create", item, sessionMessageResponse, [item.session_id]);
     // 応答が届かなければ、同じ依頼の ID で送り直す。API は二重に残さない
-    const outcome: SessionMessageOutcome | null = data !== null ? outcomeOf(data.result) : failed.kind === "rejected" ? { result: "failed", status: failed.status } : null;
+    const outcome: SessionMessageOutcome | null = data !== null ? outcomeOf(data.result) : failed.kind === "rejected" ? failedOf(failed) : null;
     if (outcome !== null) {
       await settle(item, outcome);
       // 送り先と文は書かない
@@ -31,7 +32,7 @@ export function createArea({ base: { log }, link: { exchange, finish }, sessions
   const check = async (item: SessionMessageCheck): Promise<Step> => {
     const { data, failed } = await exchange("session_messages", "session_messages/get", { request_id: item.sent_request_id, session_id: item.session_id }, sessionMessageStatusResponse, [item.session_id]);
     if (data !== null) await settle(item, { result: "read", status: data.status });
-    else if (failed.kind === "rejected") await settle(item, { result: "failed", status: failed.status });
+    else if (failed.kind === "rejected") await settle(item, failedOf(failed));
     return await finish(failed);
   };
 

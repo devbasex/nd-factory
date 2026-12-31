@@ -12,6 +12,7 @@ import { BROWSER_STATE_FILE, type BrowserState, readBrowserState } from "./brows
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
+import { failedFile, nextText, rejectedText } from "./rejected-requests.ts";
 import { sleep as sleepFor } from "./state.ts";
 
 // 手元の Chrome へつなぐコマンド `nd-browser`（docs/nd-factory/detail/nd-browser.md）。connect は、nd-approvals の返しと同じく
@@ -34,7 +35,6 @@ const askFile = z.union([requestFile, statusFile]);
 export type BrowserConnectionAsk = z.infer<typeof askFile> & { readonly session_id: string };
 
 // 結果のファイル。unavailable は API がこの操作を持たないか出していない、restart はセッションの世代が分からない、failed は API が受けなかった
-const failedFile = z.strictObject({ result: z.literal("failed"), status: z.int() });
 const connectResult = z.discriminatedUnion("result", [z.strictObject({ result: z.literal("asked"), connection_id: idOf("bcn") }), z.strictObject({ result: z.enum(["unavailable", "restart"]) }), failedFile]);
 const statusResult = z.discriminatedUnion("result", [z.strictObject({ result: z.literal("status"), ...browserConnectionStatus.shape }), z.strictObject({ result: z.literal("unavailable") }), failedFile]);
 export type BrowserConnectionOutcome = z.infer<typeof connectResult> | z.infer<typeof statusResult>;
@@ -52,7 +52,7 @@ const USAGE = `使い方:
 
 const USE = "Playwright の chromium.connectOverCDP(URL) に渡して使ってください";
 const REFUSALS: Readonly<Record<"unavailable" | "restart", string>> = {
-  unavailable: "PC の Chrome への接続は、この nd-factory ではまだ使えません",
+  unavailable: `PC の Chrome への接続は、この nd-factory ではまだ使えません。${nextText("none")}`,
   restart: "このセッションでは、PC の Chrome への接続をまだ使えません。セッションを再起動すると使えます",
 };
 
@@ -122,7 +122,7 @@ async function connect(args: readonly string[], io: Io, deps: NdBrowserDeps, sta
   }
   const outcome = await relayAndWait(join(place.dir, REQUESTS_DIR), item.data, connectResult, deps);
   if (outcome?.result !== "asked") {
-    io.err(outcome === null ? NOT_DELIVERED : outcome.result === "failed" ? `頼めませんでした: サーバーが受けませんでした（${outcome.status}）` : REFUSALS[outcome.result]);
+    io.err(outcome === null ? NOT_DELIVERED : outcome.result === "failed" ? `頼めませんでした: ${rejectedText(outcome)}` : REFUSALS[outcome.result]);
     return 1;
   }
   const before = await connected(statePath);
@@ -149,7 +149,10 @@ async function lastEnd(io: Io, deps: NdBrowserDeps): Promise<readonly string[]> 
   if (place === null) return [];
   const item = { request_id: newIdempotencyKey(createClock()), op: "status" } satisfies z.infer<typeof statusFile>;
   const outcome = await relayAndWait(join(place.dir, REQUESTS_DIR), item, statusResult, { ...deps, waitMs: deps.waitMs ?? STATUS_WAIT_MS });
-  if (outcome?.result !== "status") return ["直前の接続が切れた理由は読めませんでした"];
+  if (outcome?.result !== "status") {
+    const why = outcome === null ? "" : `: ${outcome.result === "failed" ? rejectedText(outcome) : REFUSALS[outcome.result]}`;
+    return [`直前の接続が切れた理由は読めませんでした${why}`];
+  }
   const { ended, waiting } = outcome;
   if (ended === null) return waiting ? [WAITING] : [];
   const [happened, next] = END_REASONS[ended.reason];
