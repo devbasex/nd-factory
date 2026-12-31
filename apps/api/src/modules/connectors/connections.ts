@@ -114,6 +114,7 @@ const list = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on) =
     const { connection_id, connector, state, access, enabled = true, connected_at, version } = row;
     return {
       connection_id, connector, state, access, enabled, connected_at, version,
+      host: row.custom === undefined ? null : new URL(row.custom.url).hostname,
       account_group: shownGroup(row, caller.isDelegated),
       stopped_teams: stopped(connector),
       project_ids: usedIn(scopeOf(row), caller).filter((id) => isChosenProject(row, id) || !open.has(id)),

@@ -10209,6 +10209,17 @@
 "type": "string",
 "pattern": "^[a-z][a-z0-9_]*$"
 },
+"host": {
+"anyOf": [
+{
+"type": "string",
+"minLength": 1
+},
+{
+"type": "null"
+}
+]
+},
 "account_group": {
 "anyOf": [
 {
@@ -10301,6 +10312,7 @@
 "required": [
 "connection_id",
 "connector",
+"host",
 "account_group",
 "state",
 "access",
@@ -12115,6 +12127,661 @@
 "items": {
 "type": "string"
 }
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+}
+]
+}
+]
+},
+
+"connection_tools.list.item": {
+"type": "object",
+"properties": {
+"connection_id": {
+"type": "string",
+"pattern": "^cnn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"limit": {
+"type": "integer",
+"minimum": 1,
+"maximum": 100
+},
+"cursor": {
+"type": "string",
+"minLength": 1
+}
+},
+"required": [
+"connection_id"
+],
+"additionalProperties": false
+},
+
+"connection_tools.list.result": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": true
+},
+"items": {
+"type": "array",
+"items": {
+"type": "object",
+"properties": {
+"name": {
+"type": "string",
+"minLength": 1,
+"maxLength": 128
+},
+"description": {
+"type": "string",
+"maxLength": 16384
+},
+"input_schema_json": {
+"type": "string",
+"minLength": 2
+},
+"digest": {
+"type": "string",
+"pattern": "^[0-9a-f]{64}$"
+},
+"status": {
+"type": "string",
+"enum": [
+"new",
+"accepted",
+"changed"
+]
+},
+"skip_confirmation": {
+"type": "boolean"
+}
+},
+"required": [
+"name",
+"description",
+"input_schema_json",
+"digest",
+"status",
+"skip_confirmation"
+],
+"additionalProperties": false
+}
+},
+"next_cursor": {
+"type": [
+"string",
+"null"
+]
+}
+},
+"required": [
+"ok",
+"items",
+"next_cursor"
+],
+"additionalProperties": false
+},
+{
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "item_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "not_found"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "role_insufficient"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 503
+},
+"reason": {
+"type": "string",
+"const": "connector_unreachable"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "connection_reauth_required"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+}
+]
+}
+]
+},
+
+"connection_tools.accept.item": {
+"type": "object",
+"properties": {
+"connection_id": {
+"type": "string",
+"pattern": "^cnn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"tools": {
+"minItems": 1,
+"maxItems": 100,
+"type": "array",
+"items": {
+"type": "object",
+"properties": {
+"name": {
+"type": "string",
+"minLength": 1,
+"maxLength": 128
+},
+"digest": {
+"type": "string",
+"pattern": "^[0-9a-f]{64}$"
+},
+"skip_confirmation": {
+"type": "boolean"
+}
+},
+"required": [
+"name",
+"digest"
+],
+"additionalProperties": false
+}
+}
+},
+"required": [
+"connection_id",
+"tools"
+],
+"additionalProperties": false
+},
+
+"connection_tools.accept.result": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": true
+},
+"item": {
+"type": "object",
+"properties": {
+"connection_id": {
+"type": "string",
+"pattern": "^cnn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"version": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+}
+},
+"required": [
+"connection_id",
+"version"
+],
+"additionalProperties": false
+}
+},
+"required": [
+"ok",
+"item"
+],
+"additionalProperties": false
+},
+{
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "item_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "not_found"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "role_insufficient"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "version_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "state_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 503
+},
+"reason": {
+"type": "string",
+"const": "connector_unreachable"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "connection_reauth_required"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "connector_tools_too_large"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [

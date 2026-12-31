@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { noticeMessage } from "../../src/modules/notices/deliver.ts";
 import { delegation, human, MCH, MEMBER, MEMBER_MCH, mission, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
-// プロジェクトに登録していないリポジトリで出した質問と検証依頼（#3487）。セッションのプロジェクトの依頼として受け、マシンの持ち主本人のほかには無いものとして扱う
+// プロジェクトに登録していないリポジトリで出した質問と検証依頼（#3487）。セッションのプロジェクトの依頼として受け、マシンの持ち主本人のほかには無いものとして扱う。
+// ほかの承認は held-approvals.test.ts で確かめる
 
 const DIGEST = "a".repeat(64);
 const QUESTION = "0123456789abcdef0123456789abcdef";
@@ -96,12 +97,6 @@ describe("登録していないリポジトリの質問を受ける", () => {
     expect(await s.requestApproval(requestOf({ step: "ask_verification", material: { ...BASE, verify } }))).toBe("recorded");
     expect(await s.approvals()).toEqual([expect.objectContaining({ gate: "verify" })]);
     expect(await s.approvals(human(MEMBER))).toEqual([]);
-  });
-
-  it.each(["approve_requirement", "approve_design", "approve_merge", "release", "release_pull", "approve_rollout"])("質問でない依頼（%s）は受けない", async (step) => {
-    const s = setup();
-    expect(await s.requestApproval(requestOf({ step, material: BASE }))).toBe("closed");
-    expect(s.table.rows("decisions")).toEqual([]);
   });
 });
 

@@ -235,7 +235,7 @@ describe("実際に近い量のデータでの、1 回の要求の読み取り�
   });
 
   // ハートビートの全体。実測は 2026-12-29T17:30Z から 1 時間の 328 単位、直す前のコードをこのデータで数えると 270.5 単位（#2950）。
-  // 応答に載せる値を読む段では、セッションのコンテナの行（30 本）を 1 度だけ読む
+  // セッションのコンテナの行（30 本）は、1 回の中で初めの 1 度だけ読む。段ごとに読んでいたときは 191.5 単位（#3578）
   const beatMeter = async (endedTalks: number) => {
     const e = await harness.newEnv({ machine: { ...busyMachine(harness.NOW), sessions_listed: true } });
     seedSessions(e.table, { machine_id: MCH, now: harness.NOW, incarnation: harness.INCARNATION }, 22, endedTalks);
@@ -254,8 +254,8 @@ describe("実際に近い量のデータでの、1 回の要求の読み取り�
     const [measured, before] = [328, 270.5];
     expect(before).toBeGreaterThanOrEqual(measured * 0.8);
     const meter = await beatMeter(0);
-    expect({ units: meter.units, containers: meter.kinds["local CONTAINER"]?.units }).toEqual({ units: 191.5, containers: 95 });
-    expect(meter.units).toBeLessThanOrEqual(210);
+    expect({ units: meter.units, containers: meter.kinds["local CONTAINER"]?.units }).toEqual({ units: 115.5, containers: 19 });
+    expect(meter.units).toBeLessThanOrEqual(125);
     expect((await beatMeter(ENDED_TALKS)).units).toBe(meter.units);
   });
 

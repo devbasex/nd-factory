@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type ApprovalTriage, type ApprovalTriageResult, type HeartbeatContainers, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
+import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type ApprovalTriage, type ApprovalTriageResult, type HeartbeatContainers, type HeartbeatResponse, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import { NDF_VERIFY_OPTIONS } from "@nd-factory/contracts/ndf-run";
 import {
   answerCodec,
@@ -32,7 +32,8 @@ import { noticeWrites, numberOf } from "../notices/create.ts";
 import type { GithubApp } from "../projects/github-app.ts";
 import { load, type Loaded } from "../projects/rows.ts";
 import { answerHeldSessions, isAnswerHeld } from "../local/session-pauses.ts";
-import { type AwaitDeps, awaitsPerson, notWaitedOf, registeredOf } from "./answerable.ts";
+import { type CheckedRequest, checkRequest, type Refusal } from "../machines/refusals.ts";
+import { type AwaitDeps, awaitsPerson, HOLD, type Hold, HOLD_CAUSE, holdOf, notWaitedOf, registeredOf, sharedRepositoryReads } from "./answerable.ts";
 import { approvalItems, returnedRow } from "./items.ts";
 import { malformedAsksHeartbeat } from "./malformed-asks.ts";
 import { approvalMarks, replaceApprovals, settleMachineMark } from "./marks.ts";
@@ -40,7 +41,7 @@ import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
 import { withApprovedCriteria } from "./requirement.ts";
 import { applyTriages, askTriagers, reportTimedOut, type TriageAsk, type TriageContext, triageOnCreate } from "./triage.ts";
-import { loadApproval, type Open, openApprovals, openRows, waitingApprovals } from "./waiting.ts";
+import { isQuestion, loadApproval, type Open, openApprovals, openRows, waitingApprovals } from "./waiting.ts";
 
 // セッションのコンテナの中の実行が待つ承認（docs/nd-factory/detail/decisions.md の「セッションの承認」）。
 // 「今どの承認を待っているか」の正は、待っている印の行（OPEN#）1 つにする。印はマシンの知らせで消える
@@ -109,7 +110,7 @@ async function cancelUnwaited(db: Db, projectId: string, nowMs: number, log: Log
   }
 }
 
-export type ApprovalsHeartbeat = { readonly approvals_wanted?: WantedApproval[]; readonly has_approval_answers?: true };
+export type ApprovalsHeartbeat = { readonly approvals_wanted?: WantedApproval[]; readonly has_approval_answers?: true } & Pick<HeartbeatResponse, "approvals_held" | "approvals_held_remaining">;
 
 type Github = GithubApp | null;
 
@@ -130,11 +131,8 @@ function noticeApproval(row: Pick<ApprovalRow, "gate" | "pr">, material: Pick<Ap
 /** 依頼の区分の通知の種類。`ndf ask` の質問は質問の、検証依頼は検証依頼の通知で、どちらも承認の 1 行（何を承認するかと CI）を持たない */
 const NOTICE_KINDS: Partial<Record<ApprovalGate, NoticeRow["kind"]>> = { ask: "question", verify: "verification" };
 
-/** 承認でない依頼（`ndf ask` の質問と検証依頼）の区分か */
-const isQuestion = (gate: ApprovalGate): boolean => NOTICE_KINDS[gate] !== undefined;
-
-/** 依頼の通知の行。`ndf ask` の質問は質問の通知、検証依頼は検証依頼の通知、ほかは承認の通知 */
-const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | "gate" | "issue" | "pr" | "owner_only">, material: ApprovalMaterial, ownerId: string, now: string): Promise<TransactItem[]> => {
+/** 依頼の通知の行。`ndf ask` の質問は質問の通知、検証依頼は検証依頼の通知、ほかは承認の通知。hold があれば、リポジトリの登録を頼む通知にする */
+const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | "gate" | "issue" | "pr" | "owner_only">, material: ApprovalMaterial, ownerId: string, now: string, hold: Hold | null = null): Promise<TransactItem[]> => {
   const kind = NOTICE_KINDS[row.gate];
   return noticeWrites(
     db,
@@ -146,6 +144,7 @@ const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | 
       issues: row.issue === undefined ? [] : [{ issue: row.issue }],
       ...(kind === undefined ? { approval: noticeApproval(row, material) } : {}),
       ...(row.owner_only === undefined ? {} : { owner_only: row.owner_only }),
+      ...(hold === null ? {} : { hold: hold.reason }),
     },
     now,
   );
@@ -154,19 +153,19 @@ const noticeOf = (db: Db, row: Pick<ApprovalRow, "project_id" | "approval_id" | 
 /**
  * 知らせる印の付いた依頼（作ったばかりの依頼と、答えを渡せずに待ちへ戻った依頼）が人を待っているなら、1 回だけ通知の行を作る。印を消す書き込みと同じトランザクションで作る。
  * マシンの API の関数は GitHub App の秘密鍵を持たないので、PR の先頭と CI はここで読まず、送る関数（notices/deliver.ts）が一覧と同じ判定で確かめ、答えられるまで待たせる。
- * waitingOf は、印のある依頼があるときだけ呼ぶ
+ * waitingOf は、印のある依頼があるときだけ呼ぶ。知らせたら真を返す
  */
-async function noticeWhenAwaited(deps: AwaitDeps, approval: Loaded<ApprovalRow>, waitingOf: (projectId: string) => Promise<readonly ApprovalRow[]>, now: string, log: Logger): Promise<void> {
+async function noticeWhenAwaited(deps: AwaitDeps, approval: Loaded<ApprovalRow>, waitingOf: (projectId: string) => Promise<readonly ApprovalRow[]>, now: string, log: Logger): Promise<boolean> {
   const { db } = deps;
   const { origin, notice_pending: pending, ...rest } = approval.row;
-  if (pending !== true || origin === undefined || !(await awaitsPerson(deps, approval.row, await waitingOf(approval.row.project_id), Date.parse(now)))) return;
+  if (pending !== true || origin === undefined || !(await awaitsPerson(deps, approval.row, await waitingOf(approval.row.project_id), Date.parse(now)))) return false;
   const next: ApprovalRow = { ...rest, origin };
   // 並んだ書き込みに外れたら、次のハートビートが同じ印から続ける
   const material = await readMaterial(db, next.approval_id);
-  await writeAtomically(db, [...(await replaceApprovals(db, [{ read: approval, next }], Date.parse(now))), ...(await noticeOf(db, next, material, origin.owner_id, now))], log);
+  return (await writeAtomically(db, [...(await replaceApprovals(db, [{ read: approval, next }], Date.parse(now))), ...(await noticeOf(db, next, material, origin.owner_id, now))], log)).ok;
 }
 
-type HeartbeatInput = { readonly machineId: Id<"mch">; readonly waiting: readonly WaitingPlace[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly now: string; readonly log: Logger; readonly ask?: TriageAsk };
+type HeartbeatInput = { readonly machineId: Id<"mch">; readonly waiting: readonly WaitingPlace[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly now: string; readonly log: Logger; readonly ask?: TriageAsk; /** 待たせている承認の一覧を読める版か */ readonly tellsHeld?: boolean };
 
 /** 待ちが解けたか。place は、依頼のコンテナの、今待っている承認の一覧 */
 function isReleased({ open }: Open, place: WaitingPlace | undefined, containers: HeartbeatInput["containers"]): boolean {
@@ -191,9 +190,11 @@ async function settleOpens(db: Db, waiting: readonly WaitingPlace[], { machineId
   return kept;
 }
 
-/** 人を待つようになった依頼を知らせる。知らせられない依頼があっても、ほかの依頼と資料の求めを止めない（次のハートビートがまた確かめる） */
-async function noticeAwaited(deps: AwaitDeps, kept: readonly Open[], { machineId, now, log }: HeartbeatInput): Promise<void> {
+/** 人を待つようになった依頼を知らせる。知らせられない依頼があっても、ほかの依頼と資料の求めを止めない（次のハートビートがまた確かめる）。
+ * 登録を待たせていた承認は、登録するまで PR のチェックを付けられないので、答えられるようになって知らせたときに付ける */
+async function noticeAwaited(deps: AwaitDeps & { readonly github: Github }, kept: readonly Open[], { machineId, now, log }: HeartbeatInput): Promise<void> {
   const failures: { approval_id: string; error: string }[] = [];
+  const registered: ApprovalRow[] = [];
   // 待っている依頼は、1 回のハートビートでプロジェクトごとに 1 回だけ読む
   const waitingRows = new Map<string, Promise<ApprovalRow[]>>();
   const waitingOf = (projectId: string): Promise<ApprovalRow[]> => {
@@ -204,11 +205,14 @@ async function noticeAwaited(deps: AwaitDeps, kept: readonly Open[], { machineId
   for (const { approval } of kept) {
     if (approval === null) continue;
     try {
-      await noticeWhenAwaited(deps, approval, waitingOf, now, log);
+      const noticed = await noticeWhenAwaited(deps, approval, waitingOf, now, log);
+      if (noticed && approval.row.owner_only === true) registered.push(approval.row);
     } catch (error) {
       failures.push({ approval_id: approval.row.approval_id, error: error instanceof Error ? error.name : "unknown" });
     }
   }
+  // 並べて付ける。GitHub を待つ時間を、件数だけ積み上げない
+  await Promise.all(registered.map((row) => syncMergeCheckOf(deps.github, deps.db, row, log)));
   if (failures.length > 0) log.error("人を待つ承認を知らせられない", { machine_id: machineId, failed_count: failures.length, samples: failures.slice(0, 10) });
 }
 
@@ -232,17 +236,31 @@ async function hasAnswers(db: Db, machineId: Id<"mch">, kept: readonly Open[]): 
   return answers.some(({ open }) => !held.has(open.row.container_id));
 }
 
+/** 今待たせている承認の全部。1 件も無くても空の一覧を返し、nd ランタイムが前の一覧を消せるようにする */
+async function heldApprovals({ db, reads }: AwaitDeps, kept: readonly Open[]): Promise<Pick<ApprovalsHeartbeat, "approvals_held" | "approvals_held_remaining">> {
+  const found = await Promise.all(
+    kept.map(async ({ open, approval }) => {
+      const hold = approval === null ? null : await holdOf(db, approval.row, reads?.repositoriesOf);
+      return hold === null ? [] : [{ container_id: open.row.container_id as Id<"ses">, digest: open.row.digest, reason: hold.reason, next: hold.next }];
+    }),
+  );
+  const held = found.flat();
+  const remaining = held.length - WAITING_APPROVALS_MAX;
+  return { approvals_held: held.slice(0, WAITING_APPROVALS_MAX), ...(remaining > 0 ? { approvals_held_remaining: remaining } : {}) };
+}
+
 /** ハートビートに載った、今待っている承認の一覧を当てる。待ちが解けた依頼を閉じ、全部ではない一覧に無い依頼を確かめられない依頼にし、依頼の無い承認の資料を求め、人を待つようになった依頼を知らせる。一覧が無い一時停止の間は、何も変えない */
-async function approvalsHeartbeat(deps: AwaitDeps, input: HeartbeatInput): Promise<ApprovalsHeartbeat> {
+async function approvalsHeartbeat(given: AwaitDeps & { readonly github: Github }, input: HeartbeatInput): Promise<ApprovalsHeartbeat> {
+  const deps = { ...given, reads: sharedRepositoryReads() };
   const { db } = deps;
-  const { machineId, waiting, ask } = input;
+  const { machineId, waiting, ask, tellsHeld = false } = input;
   if (waiting === undefined) return {};
   const kept = await settleOpens(db, waiting, input);
   await noticeAwaited(deps, kept, input);
   if (ask !== undefined) await askForTriage(db, kept, ask, input);
   const wanted = waiting.flatMap(({ container_id, digests }) => digests.filter((digest) => !kept.some(({ open }) => open.row.container_id === container_id && open.row.digest === digest)).map((digest) => ({ container_id, digest })));
   const answered = await hasAnswers(db, machineId, kept);
-  return { ...(wanted.length === 0 ? {} : { approvals_wanted: wanted.slice(0, WAITING_APPROVALS_MAX) }), ...(answered ? { has_approval_answers: true as const } : {}) };
+  return { ...(wanted.length === 0 ? {} : { approvals_wanted: wanted.slice(0, WAITING_APPROVALS_MAX) }), ...(answered ? { has_approval_answers: true as const } : {}), ...(tellsHeld ? await heldApprovals(deps, kept) : {}) };
 }
 
 /** セッションのリポジトリか、セッションのプロジェクトに登録したリポジトリか。大文字と小文字は見分けない */
@@ -295,16 +313,13 @@ type Draft = { readonly request: ApprovalRequest; readonly material: ApprovalMat
 
 /**
  * 依頼の出所と宛て先。依頼のリポジトリは、セッションのリポジトリか、プロジェクトに登録したサブリポジトリ（同じコンテナの別のクローン。#1229）。
- * 登録していないリポジトリは、質問と検証依頼だけを、持ち主だけが読める依頼として受け（#3487）、ほかは null にする
+ * 登録していないリポジトリ（registered が偽）の依頼は、持ち主だけが読める（#3487）
  */
-async function askedOf(db: Db, container: SessionContainerRow, { machine_id, user_id: owner_id }: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest): Promise<Asked | null> {
+function askedOf(container: SessionContainerRow, { machine_id, user_id: owner_id }: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, registered: boolean): Asked {
   const { container_id, repository } = request;
-  const gate = gateOf(request.step);
-  const registered = await isProjectRepository(db, container, repository);
-  if (!registered && !isQuestion(gate)) return null;
   return {
     project_id: container.project_id,
-    gate,
+    gate: gateOf(request.step),
     origin: { owner_id, machine_id, container_id, repository },
     ...(request.issue === null ? {} : { issue: `${repository}#${request.issue}` }),
     ...(request.pr === null ? {} : { pr: request.pr }),
@@ -314,9 +329,9 @@ async function askedOf(db: Db, container: SessionContainerRow, { machine_id, use
 }
 
 /** 要求の承認を取り直す依頼には、前に人が承認した受け入れ条件を入れる（#2560） */
-async function withEarlierCriteria(db: Db, { project_id, gate, issue }: Asked, request: ApprovalRequest): Promise<ApprovalRequest> {
+async function withEarlierCriteria(db: Db, { project_id, gate, issue, origin }: Asked, request: ApprovalRequest): Promise<ApprovalRequest> {
   if (gate !== "requirement" || issue === undefined) return request;
-  return { ...request, material: await withApprovedCriteria(db, project_id, issue, request.material) };
+  return { ...request, material: await withApprovedCriteria(db, { projectId: project_id, issue, ownerId: origin.owner_id }, request.material) };
 }
 
 /** 前の答えを主体 system で送り直す依頼の書き込み */
@@ -330,41 +345,66 @@ function resentWrites(asked: AskedApproval, { request, clock, now }: Draft, prev
   ];
 }
 
-/** 人か捌く者を待つ依頼の書き込み */
-async function waitingWrites(db: Db, container: SessionContainerRow, asked: AskedApproval, { request, material, clock, now }: Draft, previous: AnswerRow | null): Promise<TransactItem[]> {
+/** 人か捌く者を待つ依頼の書き込み。登録を待たせる依頼（hold）は、だれにも捌かせず、登録を頼む通知を持ち主へ 1 つ、依頼と一緒に作る */
+async function waitingWrites(db: Db, container: SessionContainerRow, asked: AskedApproval, { request, material, clock, now }: Draft, previous: AnswerRow | null, hold: Hold | null): Promise<TransactItem[]> {
   // ワーカーとレフェリーの依頼は、バトラーかオーガナイザーがいれば捌く者を待たせ、人へは知らせない（人へ出たときに知らせる。#1385・#1445）
-  const triage = await triageOnCreate(db, asked.origin.machine_id as Id<"mch">, container, request.issuer, isAcceptanceTest(material), clock.epochMs());
+  const triage = await triageOnCreate(db, asked.origin.machine_id as Id<"mch">, container, request.issuer, isAcceptanceTest(material) || hold !== null, clock.epochMs());
   // 前の答えを送り直した後にまた来た問いは、捌く者へ経緯を添える
   const repeated = previous?.answered_by.kind === "system" ? { repeated: true as const } : {};
   const marks = await approvalMarks(db, [{ before: null, next: { ...asked, ...triage, state: "waiting" } }], clock.epochMs());
-  return approvalItems({ ...asked, notice_pending: true, ...triage, ...repeated }, request, now, marks);
+  // 知らせる印は残し、登録した後に、答えられるようになったことを 1 回知らせる
+  const notices = hold === null ? [] : await noticeOf(db, asked, material, asked.origin.owner_id, now, hold);
+  return [...approvalItems({ ...asked, notice_pending: true, ...triage, ...repeated }, request, now, marks), ...notices];
 }
 
+/** 依頼を作るのに要るもの。resent は、前の答えを送り直したことを残す記録の行 */
+type CreateContext = { readonly clock: Clock; readonly log: Logger; readonly resent: ResentAudit };
+
+/** 承認を出したセッションと、依頼のリポジトリが登録されているか */
+type AskedFrom = { readonly container: SessionContainerRow; readonly registered: boolean };
+
+/** 承認を受けられるかを確かめる。そのマシンのセッションでなければ断り、登録していないリポジトリの承認（質問と検証依頼のほか）は待たせる（#3493）。何も書かない */
+const checkApproval = (db: Db, { machine_id }: Pick<MachineRow, "machine_id">, { container_id, repository, step }: ApprovalRequest): Promise<CheckedRequest<AskedFrom>> =>
+  checkRequest({
+    read: async () => {
+      const container = (await load(db, sessionContainerCodec, sessionContainerKey({ machine_id, session_id: container_id }), "local"))?.row;
+      return container === undefined ? null : { container, registered: await isProjectRepository(db, container, repository) };
+    },
+    canSee: ({ container }) => container.machine_id === machine_id,
+    judge: async ({ registered }) => (registered || isQuestion(gateOf(step)) ? null : HOLD_CAUSE),
+  });
+
 /**
- * 承認資料を受けて依頼を作る。プロジェクトは、セッションを始めたときに決まっている。応答を失った送り直しには、依頼を書かず、PR のチェックだけを付け直して recorded を返す。
+ * 承認資料を受けて依頼を作る。checked は checkApproval の結果で、断る要求では依頼を作らない。プロジェクトは、セッションを始めたときに決まっている。応答を失った送り直しには、依頼を書かず、PR のチェックだけを付け直して、今の状態の結果を返す。
+ * 登録していないリポジトリの承認は、待たせている依頼（holdOf）として残し、理由と次にすることを返す。
  * どの依頼も知らせる印を付けて作り、人を待つ依頼はすぐ通知の行を作って印を消す。捌く者を待つ依頼は、捌く者が人へ出したときに知らせる（triagesNoticed）。ほかは、人を待つようになったときにハートビートが知らせる。
  * 同じ出所と要約値の問いに 24 時間以内の答え（人・バトラー・オーガナイザー）があれば、人に限るものを除き、その答えを主体 system で 1 回だけ送り直す。
  * 送り直した後にまた来たら、経緯の印（repeated）を付けて、ふつうの依頼と同じく捌く者へ回す
  */
-async function createApproval(deps: AwaitDeps & { readonly github: Github }, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger, resent: ResentAudit): Promise<"recorded" | "closed"> {
+async function createApproval(deps: AwaitDeps & { readonly github: Github }, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, checked: CheckedRequest<AskedFrom>, { clock, log, resent }: CreateContext): Promise<"recorded" | Refusal> {
   const { db, github } = deps;
   const { container_id, repository, digest } = request;
   const { machine_id } = machine;
-  const container = await load(db, sessionContainerCodec, sessionContainerKey({ machine_id, session_id: container_id }), "local");
-  if (container === null) return "closed";
+  if (checked.found === null) return checked.answer;
+  const { container, registered } = checked.found;
+  const hold = checked.answer === null ? null : HOLD;
   const openKey = { machine_id, container_id, digest };
-  const received = await askedOf(db, container.row, machine, request);
-  if (received === null) return "closed";
+  const received = askedOf(container, machine, request, registered);
   const { project_id, gate } = received;
   // 本番へ出す承認を待ち始めた PR は、人が承認するまでチェックを成功にしない。
-  // 依頼を書いた要求がチェックを付ける前に途切れることがあるので、行が既にある送り直しでも付ける
+  // 依頼を書いた要求がチェックを付ける前に途切れることがあるので、行が既にある送り直しでも付ける。登録を待たせている間は付けられない
   const syncCheck = (approval_id: string) => syncMergeCheckOf(github, db, { ...received, approval_id }, log);
-  const recorded = async (): Promise<boolean> => {
+  const existing = async (): Promise<"recorded" | Hold | null> => {
     const open = await load(db, openApprovalCodec, openApprovalKey(openKey), "decisions");
-    if (open !== null) await syncCheck(open.row.approval_id);
-    return open !== null;
+    if (open === null) return null;
+    const approval = await loadApproval(db, open.row.project_id, open.row.approval_id);
+    const held = approval === null ? null : await holdOf(db, approval.row);
+    if (held !== null) return held;
+    await syncCheck(open.row.approval_id);
+    return "recorded";
   };
-  if (await recorded()) return "recorded";
+  const before = await existing();
+  if (before !== null) return before;
   const now = clock.iso();
   const approval_id = newId("apr", clock);
   const asked = { ...received, approval_id };
@@ -372,19 +412,20 @@ async function createApproval(deps: AwaitDeps & { readonly github: Github }, mac
   const draft: Draft = { request: filled, material: cleanMaterial(filled.material), clock, now };
   const openItem = putIfAbsent({ table: "decisions", item: rowToCreate(openApprovalCodec, { ...openKey, version: 1, approval_id, project_id }), onConflict: "rebuild" });
   const previous = await previousAnswerOf(db, openKey, repository, clock.epochMs());
-  // 前の答えの使い回しで、人に限る承認（要求・リリース・取り返しのつかない操作など）を代えない
-  const resend = previous !== null && previous.answered_by.kind !== "system" && organizerMayAnswer(gate, draft.material);
-  const writes = resend ? resentWrites(asked, draft, previous, resent) : await waitingWrites(db, container.row, asked, draft, previous);
+  // 前の答えの使い回しで、人に限る承認（要求・リリース・取り返しのつかない操作など）と、登録を待たせている承認を代えない
+  const resend = hold === null && previous !== null && previous.answered_by.kind !== "system" && organizerMayAnswer(gate, draft.material);
+  const writes = resend ? resentWrites(asked, draft, previous, resent) : await waitingWrites(db, container, asked, draft, previous, hold);
   const written = await writeAtomically(db, [openItem, ...writes], log);
   if (written.ok) {
-    await syncCheck(approval_id);
+    if (hold === null) await syncCheck(approval_id);
     // 出し直した依頼の前の依頼と、待つ実行の無い依頼を閉じる
     await cancelUnwaited(db, project_id, clock.epochMs(), log);
     await noticeNow(deps, openKey, now, log);
-    return "recorded";
+    return hold ?? "recorded";
   }
   // 並んだ同じ要求が先に書いていれば、印がある。どちらでもなければ、マシンに送り直させる
-  if (await recorded()) return "recorded";
+  const concurrent = await existing();
+  if (concurrent !== null) return concurrent;
   throw new Error("セッションの承認の依頼を書けない");
 }
 
@@ -515,10 +556,11 @@ export async function closeMachineApprovals(db: Db, machineId: string, nowMs: nu
 
 /** エンドポイント machine が、照合と記録の確定の後に呼ぶ部品の組（malformedAsks だけは、確定と一緒に書くものを返す）。github は、承認のチェックを付けるときだけ使う */
 export const createApprovalMachineRoutes = ({ github, ...flags }: { readonly github: Github } & Pick<AwaitDeps, "flags">) => ({
-  heartbeat: (db: Db, input: Parameters<typeof approvalsHeartbeat>[1]) => approvalsHeartbeat({ db, ...flags }, input),
+  heartbeat: (db: Db, input: Parameters<typeof approvalsHeartbeat>[1]) => approvalsHeartbeat({ db, github, ...flags }, input),
   settleMark: settleMachineMark,
   malformedAsks: malformedAsksHeartbeat,
-  create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger, resent: ResentAudit) => createApproval({ db, github, ...flags }, machine, request, clock, log, resent),
+  check: checkApproval,
+  create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, checked: CheckedRequest<AskedFrom>, context: CreateContext) => createApproval({ db, github, ...flags }, machine, request, checked, context),
   answers: (db: Db, machineId: string, readable: ReadableFields, nowMs: number, log: Logger) => approvalAnswers(github, db, machineId, readable, nowMs, log),
   answerFailed,
   // バトラーかオーガナイザーの返し（#1385・#1445）

@@ -246,6 +246,20 @@
 
 {
 "method": "POST",
+"path": "/v1/connection_tools/list",
+"operation": "connection_tools.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/connection_tools/accept",
+"operation": "connection_tools.accept",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/connector_confirmations/list",
 "operation": "connector_confirmations.list",
 "endpoint": "user"

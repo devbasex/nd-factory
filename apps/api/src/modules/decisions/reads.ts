@@ -9,7 +9,7 @@ import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 import { WAKE_WINDOW_MS } from "../local/inputs.ts";
 import { wakeMachines } from "../local/wake.ts";
-import { answerableNow, type AwaitReads, isHandledElsewhere, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable, sharedAwaitReads } from "./answerable.ts";
+import { actionableHoldOf, answerableNow, type AwaitReads, type Hold, isHandledElsewhere, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable, sharedAwaitReads } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
 import { readMaterial, readRelay } from "./material.ts";
 import { canRead, isOpenToAnswer, isOwnerLogin, loadApproval, stateOf, waitingApprovals } from "./waiting.ts";
@@ -33,7 +33,7 @@ function placeOf(ctx: HandlerContext, row: ApprovalRow) {
   return { machine_id: origin.machine_id, container_id: origin.container_id, repository: origin.repository };
 }
 
-const listView = (ctx: HandlerContext, row: ApprovalRow, answerable: boolean) => ({
+const listView = (ctx: HandlerContext, row: ApprovalRow, answerable: boolean, hold: Hold | null) => ({
   approval_id: row.approval_id,
   gate: row.gate,
   project_id: row.project_id,
@@ -49,6 +49,7 @@ const listView = (ctx: HandlerContext, row: ApprovalRow, answerable: boolean) =>
   version: row.version,
   place: placeOf(ctx, row),
   answerable,
+  hold,
   issuer: row.issuer ?? null,
   unconfirmed: row.unconfirmed ?? null,
   pr: row.pr ?? null,
@@ -71,20 +72,23 @@ const listViews = (deps: DecisionModuleDeps, ctx: HandlerContext, rows: readonly
       const nowMs = ctx.clock.epochMs();
       const reads = awaitReadsOf(ctx);
       const triaged_by = stateOf(row) === "waiting" ? triagedBy(row, nowMs, await reads.disconnectionsOfRow(ctx.db, row, nowMs)) : null;
-      return { ...listView(ctx, row, await answerableNow({ ...deps, db: ctx.db, reads }, row, waiting, nowMs)), triaged_by };
+      const asking = { ...deps, db: ctx.db, reads };
+      const [answerable, hold] = await Promise.all([answerableNow(asking, row, waiting, nowMs), actionableHoldOf(asking, row, waiting)]);
+      return { ...listView(ctx, row, answerable, hold), triaged_by };
     }),
   );
 
 // 待っている依頼のうち、読む人が読めるもの
 const waitingOf = async ({ db, principal }: HandlerContext, projects: readonly string[]): Promise<ApprovalRow[]> => (await Promise.all(projects.map((id) => waitingApprovals(db, id)))).flat().filter((row) => canRead(principal, row));
 
-// 枠のバッジの数。一覧と同じく、見えるプロジェクトの待っている依頼のうち、人が今答えられるものを数える。止まったオーガナイザーは #10 が足すまで 0 件
+// 枠のバッジの数。一覧と同じく、見えるプロジェクトの待っている依頼のうち、人が今手を打てば進むもの（答えられるものと、リポジトリの登録を待たせているもの）を数える。止まったオーガナイザーは #10 が足すまで 0 件
 export const waitingCountsGetHandler =
   (deps: DecisionModuleDeps): Handler =>
   async (_raw, ctx) => {
     const waiting = await waitingOf(ctx, await deps.visibleProjects(ctx.principal));
-    const answerable = await Promise.all(waiting.map((row) => answerableNow({ ...deps, db: ctx.db, reads: awaitReadsOf(ctx) }, row, waiting, ctx.clock.epochMs())));
-    return { result: { ok: true, item: { waiting: answerable.filter(Boolean).length, stopped: 0 } }, writes: [] };
+    const asking = { ...deps, db: ctx.db, reads: awaitReadsOf(ctx) };
+    const actionable = await Promise.all(waiting.map(async (row) => (await answerableNow(asking, row, waiting, ctx.clock.epochMs())) || (await actionableHoldOf(asking, row, waiting)) !== null));
+    return { result: { ok: true, item: { waiting: actionable.filter(Boolean).length, stopped: 0 } }, writes: [] };
   };
 
 // 1 つのプロジェクトの依頼を、cursor より前から新しい順に count 件まで。同じ区切りにある答えの行は飛ばす
@@ -139,23 +143,23 @@ async function answerOf(db: Db, row: ApprovalRow, reader: Id<"usr">) {
   return { word, reason: reason ?? null, option: option ?? null, step: step ?? null, answered_by_name: (await displayNameOf(db, by.user_id as Id<"usr">)) || by.user_id, answered_at, developer_mode: by.user_id === reader ? (mark?.kind ?? null) : null };
 }
 
-/** 1 件の応答に要る値を、まとめて読む。待っていない依頼では、答えられるかの材料（notWaited・elsewhere）を読まない */
+/** 1 件の応答に要る値を、まとめて読む。待っていない依頼では、答えられるかの材料（notWaited・elsewhere・hold）を読まない */
 async function readDetail(deps: DecisionModuleDeps, ctx: HandlerContext, row: ApprovalRow, nowMs: number) {
   const { approval_id } = row;
   const repository = repositoryOf(row);
   const waiting = stateOf(row) === "waiting";
   const reads = awaitReadsOf(ctx);
-  const [material, relay, answer, pullRequest, notWaited, elsewhere, disconnections] = await Promise.all([
+  const [material, relay, answer, pullRequest, [notWaited, hold], elsewhere, disconnections] = await Promise.all([
     readMaterial(ctx.db, approval_id),
     row.relay === true ? readRelay(ctx.db, approval_id) : null,
     answerOf(ctx.db, row, personOf(ctx)),
     repository === undefined || row.pr === undefined ? null : pullRequestOf(deps.github, ctx.db, row.project_id, repository, row.pr),
-    waiting ? waitingApprovals(ctx.db, row.project_id).then((rows) => notWaitedOf(ctx.db, row, rows)) : null,
+    waiting ? waitingApprovals(ctx.db, row.project_id).then((rows) => Promise.all([notWaitedOf(ctx.db, row, rows, reads.sessionWaits), actionableHoldOf({ db: ctx.db, reads }, row, rows)] as const)) : ([null, null] as const),
     waiting && isHandledElsewhere({ ...deps, db: ctx.db, reads }, row, nowMs),
     reads.disconnectionsOfRow(ctx.db, row, nowMs),
   ]);
   const pullTitles = repository === undefined ? [] : await pullTitlesOf(deps.github, ctx.db, row.project_id, repository, row.pr, material);
-  return { waiting, material, relay, answer, pullRequest, notWaited, elsewhere, disconnections, pullTitles };
+  return { waiting, material, relay, answer, pullRequest, notWaited, hold, elsewhere, disconnections, pullTitles };
 }
 type ApprovalDetail = Awaited<ReturnType<typeof readDetail>>;
 type ApprovalPlace = ReturnType<typeof placeOf>;
@@ -169,8 +173,8 @@ function cannotAnswerOf(row: ApprovalRow, { waiting, notWaited }: ApprovalDetail
 }
 
 /** 待っている依頼を、今答えられるか。一覧と同じ判定を、ここで読んだ資料と PR の今の値で行う */
-const isDetailAnswerable = (row: ApprovalRow, { notWaited, material, pullRequest, elsewhere }: ApprovalDetail): boolean =>
-  isOpenToAnswer(row) && requestAnswerable(notWaited === null, row.pr, material.merge?.head ?? null, pullRequest?.github ?? null, elsewhere);
+const isDetailAnswerable = (row: ApprovalRow, { notWaited, hold, material, pullRequest, elsewhere }: ApprovalDetail): boolean =>
+  isOpenToAnswer(row) && hold === null && requestAnswerable(notWaited === null, row.pr, material.merge?.head ?? null, pullRequest?.github ?? null, elsewhere);
 
 /**
  * 答えたばかりでまだ PC へ渡していなければ、その PC を起こし、次のハートビートを待たずに答えを取りに来させる（#1343）。
@@ -204,10 +208,10 @@ export const approvalsGetHandler =
       result: {
         ok: true,
         item: {
-          ...listView(ctx, row, isDetailAnswerable(row, detail)),
+          ...listView(ctx, row, isDetailAnswerable(row, detail), detail.hold),
           ...(row.tracker === undefined ? {} : { tracker: row.tracker }),
           ...deliveryView(row, place),
-          can_answer: detail.waiting && cannotAnswer === null,
+          can_answer: detail.waiting && cannotAnswer === null && detail.hold === null,
           cannot_answer_reason: cannotAnswer,
           material: detail.material,
           pull_request: detail.pullRequest,

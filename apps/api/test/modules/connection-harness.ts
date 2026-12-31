@@ -15,7 +15,7 @@ import type { LambdaFunctionURLEvent } from "aws-lambda";
 import { expect } from "vitest";
 import { API_FN_CONNECTOR_GRANTS, CONNECTOR_FN_GRANTS, MACHINE_API_GRANTS } from "../../../../packages/contracts/test/fixtures/machine-tables.ts";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
-import { createArgumentsOpener, createCodeExchanger, createDisconnector, createTokenRevoker } from "../../src/entries/connector-disconnect.ts";
+import { createArgumentsOpener, createCodeExchanger, createDisconnector, createTokenRevoker, createToolsReader } from "../../src/entries/connector-disconnect.ts";
 import { createConnectorCipher } from "../../src/modules/connectors/cipher.ts";
 import type { ConnectorBrowser } from "../../src/modules/connectors/ports.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
@@ -27,7 +27,7 @@ import { delegation, human, id, INC, MCH, MEMBER, mission, OWNER, type PRJ, refu
 
 // Lambda の実行環境だけが持つ口。起点を読み込む前に置く
 Object.assign(globalThis, { awslambda: { streamifyResponse: (handler: unknown) => handler } });
-const { createConnectorHandler, disconnectConnection, exchangeTeamCode, openConfirmationArguments, revokeTeamTokens } = await import("../../src/entries/connector-fn.ts");
+const { createConnectorHandler, disconnectConnection, exchangeTeamCode, openConfirmationArguments, readConnectionTools, revokeTeamTokens } = await import("../../src/entries/connector-fn.ts");
 
 export const AT = "2026-12-01T00:00:00.000Z";
 export const base = { schema_version: 1, version: 1, incarnation: INC } as const;
@@ -55,7 +55,7 @@ export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { 
   const lambda = {
     send: async ({ input }: InvokeWithResponseStreamCommand) => {
       const event = JSON.parse(new TextDecoder().decode(input.Payload as Uint8Array));
-      const answer = "open_arguments" in event ? await openConfirmationArguments(relayDeps(), event) : "exchange_code" in event ? await exchangeTeamCode(relayDeps(), event, "req-2") : "revoke_tokens" in event ? await revokeTeamTokens(relayDeps(), event, "req-2") : await disconnectConnection(relayDeps(), event, "req-2");
+      const answer = "read_tools" in event ? await readConnectionTools(relayDeps(), event, "req-2") : "open_arguments" in event ? await openConfirmationArguments(relayDeps(), event) : "exchange_code" in event ? await exchangeTeamCode(relayDeps(), event, "req-2") : "revoke_tokens" in event ? await revokeTeamTokens(relayDeps(), event, "req-2") : await disconnectConnection(relayDeps(), event, "req-2");
       return { EventStream: (async function* () { yield { PayloadChunk: { Payload: new TextEncoder().encode(JSON.stringify(answer)) } }; yield { InvokeComplete: {} }; })() };
     },
   };
@@ -64,7 +64,7 @@ export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { 
     // アカウントグループの操作は、シークレットのモジュールが持つ
     encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }),
     sealAppSecret: cipher.sealAppSecret,
-    connectors: { fetch, ...customFetch, seal: cipher.seal, exchangeTeamCode: createCodeExchanger("acme-test-connector-fn", lambda as never), revokeTeamTokens: createTokenRevoker("acme-test-connector-fn", lambda as never), disconnect: createDisconnector("acme-test-connector-fn", lambda as never), openArguments: createArgumentsOpener("acme-test-connector-fn", lambda as never), privateRepositories },
+    connectors: { fetch, ...customFetch, seal: cipher.seal, exchangeTeamCode: createCodeExchanger("acme-test-connector-fn", lambda as never), revokeTeamTokens: createTokenRevoker("acme-test-connector-fn", lambda as never), disconnect: createDisconnector("acme-test-connector-fn", lambda as never), readTools: createToolsReader("acme-test-connector-fn", lambda as never), openArguments: createArgumentsOpener("acme-test-connector-fn", lambda as never), privateRepositories },
   });
   for (const flag of flagRows(on)) w.table.seed("saas", flag);
   const project = (project_id: typeof PRJ, repo: string, n: number) => {

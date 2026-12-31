@@ -2699,7 +2699,7 @@ describe("変化の印で読む会話（トグル change_marks が On。#3577）
   // 印を返す API。番号は、テストが中身と一緒に進める
   function markedWorld(over: Partial<World> = {}) {
     const numbers: Numbers = { talk: 1, usage: 1, inputs: 1, row: 1 };
-    const state = { isBroken: false };
+    const state = { isBroken: false, isSpilled: false };
     const mark = (item: Row) => {
       const container_ids = (item["container_ids"] ?? []) as string[];
       if (state.isBroken) return { ok: false, status: 503 };
@@ -2708,7 +2708,7 @@ describe("変化の印で読む会話（トグル change_marks が On。#3577）
         ok: true,
         item: {
           machine_id: MACHINE, state: "marked", last_heartbeat_at: new Date().toISOString(), numbers: { machines: 1, containers: 1, status: 1, queues: 1, approvals: 1 }, next_triage_due_at: null,
-          conversations: [{ container_id: "dev-0", number: row }], sessions: container_ids.map((container_id) => ({ container_id, numbers: { talk, usage, inputs, cards: 1 } })),
+          conversations: [{ container_id: "dev-0", number: row }], sessions: state.isSpilled ? [] : container_ids.map((container_id) => ({ container_id, numbers: { talk, usage, inputs, cards: 1 } })),
         },
       };
     };
@@ -2794,6 +2794,25 @@ describe("変化の印で読む会話（トグル change_marks が On。#3577）
     numbers.inputs += 1;
     await seconds(20);
     expect(talkReads(world)).toEqual(["local_inputs.list", "local_inputs.list"]);
+  });
+
+  it("印の上限からこぼれて番号が載らない会話も、本文を 2 秒ごとに読み直す。番号が載れば、また印だけを読む（#3792）", async () => {
+    const { world, state } = markedWorld();
+    const { host } = await openMarked(world);
+    const talks = () => talkReads(world).filter((name) => name === "local_messages.list").length;
+    state.isSpilled = true;
+    await seconds(4);
+    world.calls.length = 0;
+    world.main.push(...chunks([human(2)], 2, world.main[0]!.length));
+    await seconds(2);
+    expect(text(host)).toContain("発言 2");
+    await seconds(18);
+    expect(talks()).toBe(10);
+    state.isSpilled = false;
+    await seconds(4);
+    world.calls.length = 0;
+    await seconds(20);
+    expect(talks()).toBe(0);
   });
 
   it("印を読めない状態が続いても、新しい文は 30 秒以内に出る", async () => {

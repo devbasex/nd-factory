@@ -12,7 +12,7 @@ const OTHER = "prj_01935b4e-7c2a-7d10-8f3e-00000000a099";
 const ON = new Map([["plugins", true], ["connectors", true], ["connectors.notion", true]]);
 const TOOLS = pluginRow(1, { name: "tools", kind: "plugin", project_ids: [PROJECT_ID, OTHER], commit_sha: KIT_SHA });
 const NOTES = pluginRow(2, { name: "notes", enabled: false, project_ids: [PROJECT_ID] });
-const NOTION: Row = { connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", connector: "notion", account_group: "default", state: "connected", access: "read", enabled: true, stopped_teams: [], project_ids: [OTHER], future_projects: true, owner_only: false, connected_at: "2026-01-01T00:00:00.000Z", version: 1 };
+const NOTION: Row = { connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", connector: "notion", host: null, account_group: "default", state: "connected", access: "read", enabled: true, stopped_teams: [], project_ids: [OTHER], future_projects: true, owner_only: false, connected_at: "2026-01-01T00:00:00.000Z", version: 1 };
 
 type Options = { plugins?: Row[]; connections?: Row[]; flags?: ReadonlyMap<string, boolean>; role?: "owner" | "member"; over?: Partial<Record<string, (item: Row) => unknown>> };
 

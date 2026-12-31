@@ -13,11 +13,12 @@ import {
   machineProofsBeforeCodec,
   machineProofsBeforeKey,
   machinePulseCodec,
+  machinePulseKey,
   type MachinePulseRow,
   type MachineRowV2,
 } from "@nd-factory/contracts/rows/local/machine-parts";
 import { marksOf } from "@nd-factory/core/change-marks";
-import { type Condition, cond, type ConflictRule, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction } from "@nd-factory/core/conditional-write";
+import { type Condition, cond, type ConflictRule, type MarkChange, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction } from "@nd-factory/core/conditional-write";
 import type { Db, Row, StoredRow } from "@nd-factory/core/db";
 import { DPOP_JTI_WINDOW_MS } from "@nd-factory/core/dpop";
 import { createHash } from "node:crypto";
@@ -221,7 +222,7 @@ const PULSE_COLUMNS = ["last_heartbeat_at", "clock_skew_seconds", "free_memory_b
 const MOVED_COLUMNS: ReadonlySet<string> = new Set([...PULSE_COLUMNS, "token_sha256", "server_nonce", "recent_jtis", "rate_window_start", "rate_window_count", "stored_bytes_by_day", "status_keys"]);
 
 // 動いている置き場の時刻を外した置き場の一覧と、外した時刻。1 回の調べの時刻はどれも同じなので 1 つだけ持ち、違う時刻の置き場には残す
-function withoutSeenAt(places: readonly PlaceEntry[]): { readonly places: NonNullable<MachineRowV2["places"]>; readonly seenAt: string | undefined } {
+export function withoutSeenAt(places: readonly PlaceEntry[]): { readonly places: NonNullable<MachineRowV2["places"]>; readonly seenAt: string | undefined } {
   const seenAt = places.filter(({ state }) => state === "running").map((place) => place.last_seen_at).sort((a, b) => Date.parse(b) - Date.parse(a))[0];
   return {
     seenAt,
@@ -314,7 +315,7 @@ function checkedOf(at_version: number, machine: { readonly state: MachineRow["st
 }
 
 /** 照合を通った要求がいつも書く 2 行（照合の行と proof の行）。next は、書いた後のマシンの値 */
-export function authWrites({ auth, user_id, machine_id }: Pick<SplitCheck, "auth" | "user_id" | "machine_id">, { nowMs, jti, set, next }: Pick<SplitCommit, "nowMs" | "jti" | "set"> & { readonly next: Parameters<typeof checkedOf>[1] }): TransactItem[] {
+export function authWrites({ auth, user_id, machine_id }: Pick<SplitCheck, "auth" | "user_id" | "machine_id">, { nowMs, jti, set, next, marks }: Pick<SplitCommit, "nowMs" | "jti" | "set" | "marks"> & { readonly next: Parameters<typeof checkedOf>[1] }): TransactItem[] {
   const authSet = { ...pick(set, ["token_sha256", "server_nonce"]), request_counts: countedRequests(auth.request_counts, nowMs), ...checkedOf(auth.version + 1, next, proofsBeforeUntil(auth, nowMs), nowMs) };
   return [
     {
@@ -324,6 +325,7 @@ export function authWrites({ auth, user_id, machine_id }: Pick<SplitCheck, "auth
       update: [...setsOf(authSet), raise],
       condition: cond.and(cond.exists("pk"), cond.eq("version", auth.version), cond.eq("token_sha256.current", auth.token_sha256.current)),
       onConflict: "fail",
+      ...(marks === undefined ? {} : { marks }),
     },
     proofWrite(machine_id, jti, nowMs),
   ];
@@ -338,6 +340,8 @@ export type SplitCommit = {
   readonly set: Readonly<Record<string, unknown>>;
   readonly remove: readonly string[];
   readonly next: MachineRow;
+  /** 行の種類の決まりのほかに変える、変化の印 */
+  readonly marks?: readonly MarkChange[];
 };
 
 /** 照合を通った要求 1 つの書き込みに重ねて、版 1 のマシンを版 2 へ移す */
@@ -377,6 +381,20 @@ export function isMachineChanged(machine: MachineRow, commit: Changing): boolean
   const { changed, removed } = changedColumns(machine, commit);
   return changed.length + removed.length > 0 || !sameValue(shownOf(machine), shownOf(commit.next));
 }
+
+/** 報告が前と同じハートビートで、様子の行に書く時刻。ほかの列は変えず、一覧の番号も進めない */
+export const seenWrite = (ids: Parameters<typeof machinePulseKey>[0], places: MachineRow["places"], nowMs: number): TransactItem => {
+  const { seenAt } = withoutSeenAt(places ?? []);
+  return {
+    table: "local",
+    op: "update",
+    key: machinePulseKey(ids),
+    update: [...setsOf({ last_heartbeat_at: new Date(nowMs).toISOString(), ...(seenAt === undefined ? {} : { places_seen_at: seenAt }) }), raise],
+    condition: cond.exists("pk"),
+    onConflict: "fail",
+    marks: [],
+  };
+};
 
 /** 照合の行と proof の行をいつも書き、様子の行・保存した量の行・マシンの行は、値が変わったときだけ書く */
 export function splitWrites(machine: SplitMachine, commit: SplitCommit): TransactItem[] {
