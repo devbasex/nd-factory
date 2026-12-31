@@ -93,8 +93,11 @@ export function EvidenceLink({ index, children }: { index: number; children: Rea
  * 概要のタブ。決めること・推奨・選択肢は先に出す 5 つの並び（decision-outline.tsx、#1488）が持つので出さない。
  * 取り次ぎの資料があるときだけ、元の質問の要点（なぜ聞いているか・分かったこと）を出す。値の無い欄は出さない。出すものが無ければ null
  */
-function overviewItems(ask: Ask, relayed: boolean, hrefOf: EvidenceHref, t: (key: "local.ask.blocked" | "local.ask.changesIf" | "local.ask.reversible") => string) {
+function overviewItems(ask: Ask, relayed: boolean, hrefOf: EvidenceHref, t: (key: "local.ask.blocked" | "local.ask.changesIf" | "local.ask.reversible" | "local.ask.splitTargets") => string) {
+  const targets = ask.design?.targets ?? [];
   return [
+    // 承認が、確定のカードを出さずにプロジェクトを作る根拠になる（#3675）ことを、答える前に読めるようにする
+    ...(targets.length === 0 ? [] : [{ name: t("local.ask.splitTargets"), value: targets.join(", ") }]),
     ...(relayed ? [{ name: t("local.ask.blocked"), value: <Linked text={ask.blocked} ask={ask} hrefOf={hrefOf} /> }] : []),
     ...(ask.changes_if === null ? [] : [{ name: t("local.ask.changesIf"), value: <Linked text={ask.changes_if} ask={ask} hrefOf={hrefOf} /> }]),
     ...(ask.reversible === null ? [] : [{ name: t("local.ask.reversible"), value: <Linked text={ask.reversible} ask={ask} hrefOf={hrefOf} /> }]),

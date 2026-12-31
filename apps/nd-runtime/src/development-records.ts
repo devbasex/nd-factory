@@ -30,7 +30,8 @@ export type Records = {
   /** record.json のほかのファイルの中身 */
   readonly files: (folder: string) => Promise<FolderFile[]>;
 };
-export type FiledRecord = { readonly folder: string; readonly record: DevelopmentRecord };
+/** texts は、記録と同じコミットで替える、フォルダの中のほかの文（パスはフォルダからの相対） */
+export type FiledRecord = { readonly folder: string; readonly record: DevelopmentRecord; readonly texts?: Readonly<Record<string, string>> };
 /** write は push する記録。null なら何も書かない */
 type Decision<T> = { readonly write: FiledRecord | null; readonly result: T };
 
@@ -118,14 +119,17 @@ export function createRecordStore(dir: string, env: NodeJS.ProcessEnv): RecordSt
     };
   };
 
-  /** 記録の 1 つのファイルだけを替えたコミット。index は一時のものを使う */
-  const commitOn = async (tip: string, { folder, record }: FiledRecord): Promise<string> => {
-    const blob = (await must(["hash-object", "-w", "--stdin"], `${JSON.stringify(developmentRecord.parse(record), null, 2)}\n`)).trim();
+  /** 記録と、渡された文だけを替えたコミット。index は一時のものを使う */
+  const commitOn = async (tip: string, { folder, record, texts = {} }: FiledRecord): Promise<string> => {
+    const files = Object.entries({ "record.json": `${JSON.stringify(developmentRecord.parse(record), null, 2)}\n`, ...texts });
     const temporary = await mkdtemp(join(tmpdir(), "nd-development-"));
     try {
       const staged = gitWith({ GIT_INDEX_FILE: join(temporary, "index") });
       await staged.must(["read-tree", tip]);
-      await staged.must(["update-index", "--add", "--cacheinfo", `100644,${blob},${pathOf(folder)}`]);
+      for (const [name, text] of files) {
+        const blob = (await must(["hash-object", "-w", "--stdin"], text)).trim();
+        await staged.must(["update-index", "--add", "--cacheinfo", `100644,${blob},${DEVELOPMENTS_FOLDER}/${folder}/${name}`]);
+      }
       const tree = (await staged.must(["write-tree"])).trim();
       return (await must(["commit-tree", tree, "-p", tip, "-m", `移行の記録を書く: ${folder}`])).trim();
     } finally {
@@ -152,10 +156,10 @@ export function createRecordStore(dir: string, env: NodeJS.ProcessEnv): RecordSt
 }
 
 /** 読んだときの記録のままなら、next に替えて push する。ほかのセッションが先に変えていたら投げる */
-export async function replaceRecord(store: RecordStore, before: FiledRecord, next: DevelopmentRecord): Promise<void> {
+export async function replaceRecord(store: RecordStore, before: FiledRecord, next: DevelopmentRecord, texts: FiledRecord["texts"] = {}): Promise<void> {
   const { folder } = before;
   await store.update(async (records) => {
     if (!isDeepStrictEqual(await records.read(folder), before.record)) throw new DevelopmentError(`${folder} の移行の記録を、ほかのセッションが先に進めた。同じコマンドをもう一度実行して、新しい記録から続ける`);
-    return { write: { folder, record: next }, result: undefined };
+    return { write: { folder, record: next, texts }, result: undefined };
   });
 }

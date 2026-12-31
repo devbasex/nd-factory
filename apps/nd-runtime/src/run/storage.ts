@@ -237,6 +237,7 @@ export function createStorage(base: RunBase, storageDeps: StorageDeps) {
     area: {
       due: () => ({ resumesDue: resumes.due() }),
       unreported: () => offline.isWaiting(),
+      isHurried: () => offline.isWaiting(),
       heard: (response) => resumes.settled(response.resumes_settled ?? []),
       // ストレージの片付けの依頼への返し（`nd-storage`）は、ここで受けて結果を書き戻す
       readRequests: async (reading, place) => {

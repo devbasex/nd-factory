@@ -25,7 +25,8 @@ export function RegisterStep({ projectId, newTab = false }: { projectId: string;
   );
 }
 
-function OpenStep({ next }: { next: RefusalNext }) {
+/** 次の一手として開く所か、待てばよいことの文 */
+export function OpenStep({ next }: { next: RefusalNext }) {
   const { t } = useI18n();
   if (next.kind === "wait") return t("write.refused.wait");
   if ("projectId" in next) return <RegisterStep projectId={next.projectId} newTab />;

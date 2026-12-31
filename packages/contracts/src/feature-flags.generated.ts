@@ -32,4 +32,5 @@ export const FLAG_DEFINITIONS = {
   "connectors.custom": { descriptionKey: "feature_flag.connectors_custom", defaultValue: true, kind: "ops", removeBy: null, issue: "#2965" },
   "connectors.hubspot": { descriptionKey: "feature_flag.connectors_hubspot", defaultValue: false, kind: "ops", removeBy: null, issue: "#3738" },
   "development_start": { descriptionKey: "feature_flag.development_start", defaultValue: false, kind: "release", removeBy: "2027-03-31", issue: "#3476" },
+  "status_panel": { descriptionKey: "feature_flag.status_panel", defaultValue: false, kind: "release", removeBy: "2027-03-31", issue: "#3553" },
 } as const;

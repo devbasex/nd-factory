@@ -37,9 +37,10 @@ afterEach(() => {
 const settle = () => act(async () => void (await new Promise((resolve) => setImmediate(resolve))));
 function composer({ takesImages = true, inputs = [] as LocalInput[] } = {}) {
   const send = vi.fn<(text: string, images: readonly File[], onFailed: () => void) => void>();
-  const { host } = render(
-    <MessageComposer inputs={inputs} landed={new Set()} history={() => []} online busy={false} takesImages={takesImages} working={false} stopped={false} now={0} delayReason="local.message.delay.unknown" send={send} withdraw={(_id, _done, onWithdrawn) => onWithdrawn?.()} stop={null} stopState={null} resumable approvalPath={null} />,
+  const view = (takes: boolean) => (
+    <MessageComposer inputs={inputs} landed={new Set()} history={() => []} online busy={false} takesImages={takes} working={false} stopped={false} now={0} delayReason="local.message.delay.unknown" send={send} withdraw={(_id, _done, onWithdrawn) => onWithdrawn?.()} stop={null} stopState={null} resumable approvalPath={null} />
   );
+  const { host, rerender } = render(view(takesImages));
   const box = host.querySelector("textarea")!;
   const give = async (type: "paste" | "drop", files: readonly File[], text = "") => {
     const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { [type === "paste" ? "clipboardData" : "dataTransfer"]: { files, types: ["Files"], getData: () => text } });
@@ -55,6 +56,7 @@ function composer({ takesImages = true, inputs = [] as LocalInput[] } = {}) {
   };
   return {
     host,
+    update: () => rerender(view(true)),
     box,
     send,
     give,
@@ -121,14 +123,23 @@ describe("画像を添える", () => {
     expect([heavy.attached(), heavy.problems()]).toEqual([names.slice(0, 4), ["5.png: 画像の合計は 20 MB までです"]]);
   });
 
-  it("画像を受け取れない nd ランタイムのマシンでは、添えるボタンを出さず、貼り付けに理由を出す", async () => {
+  it("画像を受け取れない nd ランタイムでは、文と画像を残して理由と次の一手を出し、更新されると送れる", async () => {
     const view = composer({ takesImages: false });
-    expect(buttonNamed(view.host, "画像を添える")).toBeUndefined();
-    await view.give("paste", [imageOf("a.png")]);
-    expect(view.attached()).toEqual([]);
-    expect(view.problems()).toEqual([
-      "a.png: PC の nd ランタイムが古いため、画像を受け取れません。nd ランタイムを更新すると、画像を送れるようになります",
-    ]);
+    typeInto(view.box, "この表を直して");
+    await view.pick([imageOf("a.png")]);
+    const notice = () => view.host.querySelector('[data-part="images-unsupported"]');
+    expect(notice()?.textContent).toContain("PC の nd ランタイムが古いため、画像を受け取れません");
+    expect([notice()?.querySelector("a")?.textContent, notice()?.querySelector("a")?.getAttribute("target")]).toEqual(["nd ランタイムを更新する", "_blank"]);
+    const submit = () => act(() => void view.host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    submit();
+    expect(view.send).not.toHaveBeenCalled();
+    expect([view.attached(), view.box.value]).toEqual([["a.png"], "この表を直して"]);
+
+    view.update();
+    expect(notice()).toBeNull();
+    expect(view.send).not.toHaveBeenCalled();
+    submit();
+    expect(view.send.mock.calls[0]?.slice(0, 2)).toEqual(["この表を直して", [expect.objectContaining({ name: "a.png" })]]);
   });
 });
 

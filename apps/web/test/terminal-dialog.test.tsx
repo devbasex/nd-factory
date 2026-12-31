@@ -106,6 +106,7 @@ describe("「ターミナルパネル」のタブ", () => {
   ])("開けないとき（%o）は、ボタンと閉じることの文の代わりに理由を出し、コマンドと戻り方は残す", (at, says) => {
     const { dialog } = open(at);
     expect(dialog.querySelector('[data-part="terminal-panel"] [role="note"]')?.textContent).toContain(says);
+    expect(dialog.querySelector('[data-part="terminal-panel"] a')?.textContent).toBe("connected" in at ? "PC の設定" : undefined);
     expect(buttonNamed(dialog, "ターミナルパネルで開く")).toBeUndefined();
     expect(dialog.textContent).not.toContain("このダイアログは閉じます");
     expect(commandsOf(dialog)).toEqual([ATTACH]);

@@ -33,8 +33,9 @@ export type MessageComposerProps = {
   history(): readonly string[];
   online: boolean;
   busy: boolean;
-  /** この会話の nd ランタイムが画像を受け取れるか。受け取れなければ、添えるボタンを出さない */
+  /** この会話の nd ランタイムが画像を受け取れるか。受け取れない間は、添えた画像を残して送らせず、理由と次の一手を出す */
   takesImages: boolean;
+  machineId?: string | undefined;
   // 会話が処理の途中。今送った文は、その処理が終わるまで渡らない
   working: boolean;
   // 渡す先が動いていない。送ると再開できる会話（stoppedNote のある会話）でだけ欄を出し、ほかでは送った文の結果だけを並べる
@@ -195,7 +196,7 @@ export function MessageComposer(props: MessageComposerProps) {
       {halt === null ? null : <HaltButton id={id} halt={halt} hint={takesEsc && !touch} online={online} focusField={focusField} />}
       {stopped ? <StoppedNote movedAway={movedAway} runningPath={runningPath} stoppedNote={stoppedNote} resume={props.resume} /> : null}
       {writable ? (
-        <ComposerField id={id} writing={writing} awaitsApproval={approvalPath !== null} working={props.working && !stopped} online={online} touch={touch} takesImages={props.takesImages} statusLine={statusLine} />
+        <ComposerField id={id} writing={writing} awaitsApproval={approvalPath !== null} working={props.working && !stopped} online={online} touch={touch} takesImages={props.takesImages} machineId={props.machineId} statusLine={statusLine} />
       ) : (
         statusLine
       )}

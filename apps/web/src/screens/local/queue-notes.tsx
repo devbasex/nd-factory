@@ -1,6 +1,8 @@
 import { ndfListsQueuedRuns, supervisorStatusUnreadable } from "@nd-factory/contracts/ndf-run";
 import { useI18n } from "../../i18n/context.ts";
+import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { RefusalNextStep } from "../shared/refusal-next-step.tsx";
 import { OrderAskDialog, type QueueOrdering } from "./queue-order.tsx";
 import { idleReasons, movingEntries, type QueueEntry, type QueueView, type SessionQueue, type StateLabel } from "./queue-view.ts";
 
@@ -83,6 +85,29 @@ export function QueueNotes({ view, asked, ...state }: QueueState & { view: Queue
   );
 }
 
+/** 断られて残してある並びの、理由と次の一手 */
+function HeldOrderNote({ held: { reason, next, again, restore }, busy }: { held: NonNullable<QueueOrdering["held"]>; busy: boolean }) {
+  const { t } = useI18n();
+  return (
+    <div data-part="order-held">
+      <p className="nd-error" role="alert">
+        {t("local.queue.order.held", { reason })}
+      </p>
+      {next === null ? (
+        <>
+          <p>{t("local.queue.order.updateNdf")}</p>
+          <Button busy={busy} onClick={again}>
+            {t("write.refused.again")}
+          </Button>
+        </>
+      ) : (
+        <RefusalNextStep next={next} busy={busy} onAgain={again} />
+      )}
+      <Button onClick={restore}>{t("local.queue.order.restore")}</Button>
+    </div>
+  );
+}
+
 /** 着手前のカードの、並び順についての知らせと、照合できない間の押下で人に聞くダイアログ */
 export function OrderNotes({ ordering, queued }: { ordering: QueueOrdering; queued: readonly QueueEntry[] }) {
   const { t } = useI18n();
@@ -93,6 +118,7 @@ export function OrderNotes({ ordering, queued }: { ordering: QueueOrdering; queu
           {ordering.problem}
         </p>
       )}
+      {ordering.held === null ? null : <HeldOrderNote held={ordering.held} busy={ordering.action.busy} />}
       {new Set(queued.map((entry) => entry.repo)).size < 2 ? null : (
         <p className="nd-note" data-part="order-scope">
           {t("local.queue.order.scope")}

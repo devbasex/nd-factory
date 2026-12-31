@@ -3,7 +3,7 @@ import { readRow } from "@nd-factory/contracts/row-codec";
 import { isPausedContainer, type MachineRow, SESSION_EDITOR_PREFIX, sessionContainerKey, sessionEditorCodec, sessionEditorKey, type SessionContainerRow, type SessionEditorRow } from "@nd-factory/contracts/rows/local";
 import { isSelf, type SelfPrincipal } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
-import type { Db, StoredRow } from "@nd-factory/core/db";
+import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { EDITOR_LINK_TTL_MS, EDITOR_TICKET_TTL_MS, type EditorStore } from "@nd-factory/core/editor-tickets";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
@@ -66,17 +66,24 @@ export async function cutLink(access: EditorAccess, editorId: Id<"edt">): Promis
  * マシンの、条件に合うエディターを閉じる。チケットの表の行を閉じ、中継の両方の接続を切り（DeleteConnection）、表 local の行を消す。
  * 確定の後か、確定と関わらずに呼ぶ。障害は投げずにログへ残す（切れなかった接続も、結んだ接続の 15 分の期限で中継が止める）
  */
-export async function closeEditors(access: EditorAccess | undefined, db: Db, machineId: string, match: (row: SessionEditorRow) => boolean, log?: Logger): Promise<number> {
+export const closeEditors = (access: EditorAccess | undefined, db: Db, machineId: string, match: (row: SessionEditorRow) => boolean, log?: Logger): Promise<number> =>
+  closeRelayRows(access, db, async () => (await readEditors(db, machineId)).filter(match), sessionEditorKey, "エディターを閉じられない", log);
+
+/** 中継の 1 本ごとに持つ、表 local の行（エディターと「ステータス」パネル）の、共通の列 */
+type RelayRow = Pick<SessionEditorRow, "machine_id" | "editor_id" | "version" | "runtime_ticket" | "created_at">;
+
+/** 読んだ行の中継をどれも切り、表 local の行を消す。閉じた数を返し、障害は投げずに failure の文でログへ残す */
+export async function closeRelayRows<Row extends RelayRow>(access: EditorAccess | undefined, db: Db, read: () => Promise<readonly Row[]>, keyOf: (row: Row) => RowKey, failure: string, log?: Logger): Promise<number> {
   if (access === undefined) return 0;
   let closed = 0;
   try {
-    for (const row of (await readEditors(db, machineId)).filter(match)) {
+    for (const row of await read()) {
       await cutLink(access, row.editor_id as Id<"edt">);
-      await writeAtomically(db, [{ table: "local", op: "delete", key: sessionEditorKey(row), condition: cond.exists("pk"), onConflict: "fail" }]);
+      await writeAtomically(db, [{ table: "local", op: "delete", key: keyOf(row), condition: cond.exists("pk"), onConflict: "fail" }]);
       closed += 1;
     }
   } catch (error) {
-    log?.warn("エディターを閉じられない", { error: error instanceof Error ? error.name : "unknown" });
+    log?.warn(failure, { error: error instanceof Error ? error.name : "unknown" });
   }
   return closed;
 }
@@ -113,26 +120,32 @@ export async function openableSession(deps: LocalDeps, ctx: HandlerContext, item
 /** セッションの状態が、読んだときから変わっていないことの照らし */
 export const sessionCheck = (row: SessionContainerRow): TransactItem => ({ table: "local", op: "check", key: sessionContainerKey(row), condition: cond.and(cond.eq("version", row.version), cond.eq("state", row.state)), onConflict: "state_mismatch" });
 
-/** 中継の 1 本を開く。ブラウザー用のチケットを作り、チケットの表へ要約値を先に置く。表 local の行は、返した writes で確定する */
-export async function createLink({ principal, machine, container, access }: Extract<Openable, { ok: true }>, ctx: HandlerContext): Promise<{ readonly item: { readonly editor_id: string; readonly relay_url: string; readonly ticket: string; readonly ticket_expires_at: string }; readonly writes: readonly TransactItem[] }> {
-  const nowMs = ctx.clock.epochMs();
-  const editorId = newId("edt", ctx.clock);
+/** 中継の 1 本の、ブラウザー用のチケットを作り、チケットの表へ要約値を置く。返す値は、開く操作の応答に 1 回だけ載せる */
+export async function issueBrowserTicket(access: EditorAccess, clock: HandlerContext["clock"]): Promise<{ readonly editor_id: Id<"edt">; readonly relay_url: string; readonly ticket: string; readonly ticket_expires_at: string }> {
+  const nowMs = clock.epochMs();
+  const editorId = newId("edt", clock);
   const browser = newEditorTicket(nowMs);
   // チケットの表へ先に置く。確定が外れても、表の行は 60 秒で使えなくなり、15 分で止まる
   await access.store.create({ editorId, hashes: { browser: browser.hash }, ticketExpiresAtMs: browser.expiresAtMs, linkExpiresAtMs: nowMs + EDITOR_LINK_TTL_MS });
+  return { editor_id: editorId, relay_url: access.relayUrl, ticket: browser.ticket, ticket_expires_at: new Date(browser.expiresAtMs).toISOString() };
+}
+
+/** セッションの中継の 1 本を開く。表 local の行は、返した writes で確定する */
+export async function createLink({ principal, machine, container, access }: Extract<Openable, { ok: true }>, ctx: HandlerContext): Promise<{ readonly item: { readonly editor_id: string; readonly relay_url: string; readonly ticket: string; readonly ticket_expires_at: string }; readonly writes: readonly TransactItem[] }> {
+  const item = await issueBrowserTicket(access, ctx.clock);
   const editor: Omit<SessionEditorRow, "incarnation" | "schema_version"> = {
     version: 1,
     machine_id: machine.machine_id,
-    editor_id: editorId,
+    editor_id: item.editor_id,
     session_id: container.session_id,
     team_id: container.team_id,
     ...signInOf(principal),
     runtime_ticket: "pending",
     created_at: ctx.clock.iso(),
-    expire_at: linkRowExpiry(nowMs),
+    expire_at: linkRowExpiry(ctx.clock.epochMs()),
   };
   return {
-    item: { editor_id: editorId, relay_url: access.relayUrl, ticket: browser.ticket, ticket_expires_at: new Date(browser.expiresAtMs).toISOString() },
+    item,
     writes: [putIfAbsent({ table: "local", item: rowToCreate(sessionEditorCodec, editor), onConflict: "fail" })],
   };
 }
@@ -222,14 +235,27 @@ export const sessionEditorsHandlers = (deps: LocalDeps): Readonly<Record<string,
 
 /** まだ nd ランタイムへチケットを渡していないエディターがあるか（ハートビートの応答で、指示を読ませる） */
 export async function hasPendingEditors(db: Db, machineId: string, nowMs: number): Promise<boolean> {
-  return (await readEditors(db, machineId)).some((row) => row.runtime_ticket === "pending" && fresh(row, nowMs));
+  return (await readEditors(db, machineId)).some((row) => isAwaitingRuntime(row, nowMs));
 }
 
 /** 指示を受け取るマシンと、その nd ランタイムが使える機能 */
 export type EditorMachine = Pick<MachineRow, "machine_id" | "runtime_version" | "runtime_features">;
 
 // ブラウザーのチケットが切れた後は、nd ランタイムだけがつないでも結べない
-const fresh = (row: SessionEditorRow, nowMs: number): boolean => nowMs - Date.parse(row.created_at) < EDITOR_TICKET_TTL_MS;
+const fresh = (row: RelayRow, nowMs: number): boolean => nowMs - Date.parse(row.created_at) < EDITOR_TICKET_TTL_MS;
+
+/** まだ nd ランタイムへ渡していず、渡せば結べる中継か */
+export const isAwaitingRuntime = (row: RelayRow, nowMs: number): boolean => row.runtime_ticket === "pending" && fresh(row, nowMs);
+
+/** 行を渡した印へ書き換え、nd ランタイム用のチケットを作る。並んだ受け取りに負けたか、もう閉じた中継なら null */
+export async function claimRuntimeTicket(access: EditorAccess, db: Db, row: RelayRow, key: RowKey, nowMs: number): Promise<string | null> {
+  const claimed = await writeAtomically(db, [
+    { table: "local", op: "update", key, update: [{ kind: "set", path: "runtime_ticket", value: "issued" }, { kind: "increment", path: "version", by: 1 }], condition: cond.and(cond.eq("version", row.version), cond.eq("runtime_ticket", "pending")), onConflict: "fail" },
+  ]);
+  if (!claimed.ok) return null;
+  const runtime = newEditorTicket(nowMs);
+  return (await access.store.issue({ editorId: row.editor_id as Id<"edt">, side: "runtime", hash: runtime.hash, expiresAtMs: runtime.expiresAtMs, nowMs })) ? runtime.ticket : null;
+}
 
 /**
  * まだ渡していないエディターへ、nd ランタイム用のチケットを作って 1 回だけ渡す。行を渡した印へ書き換えてから（並んだ受け取りの片方だけが通る）、
@@ -247,15 +273,10 @@ export async function editorInstructions(access: EditorAccess | undefined, db: D
   if (stale.size > 0) await closeEditors(access, db, machine.machine_id, (row) => stale.has(row.editor_id), log);
   const out: SessionEditorInstruction[] = [];
   for (const row of pending.filter(usable).slice(0, SESSION_EDITORS_MAX)) {
-    const claimed = await writeAtomically(db, [
-      { table: "local", op: "update", key: sessionEditorKey(row), update: [{ kind: "set", path: "runtime_ticket", value: "issued" }, { kind: "increment", path: "version", by: 1 }], condition: cond.and(cond.eq("version", row.version), cond.eq("runtime_ticket", "pending")), onConflict: "fail" },
-    ]);
-    if (!claimed.ok) continue;
-    const runtime = newEditorTicket(nowMs);
-    if (!(await access.store.issue({ editorId: row.editor_id as Id<"edt">, side: "runtime", hash: runtime.hash, expiresAtMs: runtime.expiresAtMs, nowMs }))) continue;
+    const ticket = await claimRuntimeTicket(access, db, row, sessionEditorKey(row), nowMs);
     const session = sessions.get(row.session_id);
-    if (session === undefined) continue;
-    out.push({ session_id: row.session_id as Id<"ses">, editor_id: row.editor_id as Id<"edt">, repository: session.repository, relay_url: access.relayUrl, ticket: runtime.ticket, ...(session.state === "moved" ? { carry_only: true as const } : {}) });
+    if (ticket === null || session === undefined) continue;
+    out.push({ session_id: row.session_id as Id<"ses">, editor_id: row.editor_id as Id<"edt">, repository: session.repository, relay_url: access.relayUrl, ticket, ...(session.state === "moved" ? { carry_only: true as const } : {}) });
   }
   return out;
 }

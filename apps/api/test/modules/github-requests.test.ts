@@ -1,12 +1,12 @@
-import type { GithubAsk } from "@nd-factory/contracts/machine-endpoint";
+import { type GithubAsk, githubRequestsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { localSessionCodec } from "@nd-factory/contracts/rows/local";
+import { githubRequestCodec, type GithubRequestRow, localSessionCodec, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
 import { describe, expect, it } from "vitest";
 import { purgeConversation } from "../../src/modules/local/consultations.ts";
 import { GITHUB_OPEN_ASKS_MAX, githubRequestsUpdate, hasGithubRequests } from "../../src/modules/local/github-requests.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
-import { bodyOf, heartbeatBody, newEnv, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MEMBER, OWNER, PRJ, refusal, SES, T0, uuid, world } from "./world.ts";
+import { bodyOf, heartbeatBody, newEnv, NOW, send, serverNonceOf } from "./machine-harness.ts";
+import { delegation, human, INC, MCH, MEMBER, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // ミッションのセッションが GitHub へ書く前の、本人への依頼と答え（docs/nd-factory/detail/work-repository.md の「GitHub の仲立ち」）
 
@@ -18,6 +18,11 @@ const READ = { visibility: "public", publication: ISSUE } as const;
 
 const MACHINE = { machine_id: MCH, runtime_version: "2026.1223.0", runtime_features: ["github_check"] };
 const OLD_MACHINE = { ...MACHINE, runtime_features: [] };
+const OTHER_MCH = `mch_${uuid(0x99)}` as GithubRequestRow["machine_id"];
+const NOW_AT = new Date(NOW).toISOString();
+const REFUSAL_MACHINE = { ...MACHINE, runtime_features: ["refusal_result"] };
+/** 宛先の違う、書き込み先の許可の依頼。id の順に並ぶ */
+const asksOf = (count: number, from = 100): GithubAsk[] => Array.from({ length: count }, (_, n) => ({ ...PRIVATE_ASK, request_id: rid(from + n), repository_id: 1000 + from + n }));
 
 const setup = (over: { mission?: boolean } = {}) => {
   const logs: string[] = [];
@@ -94,6 +99,90 @@ describe("書き込み先の許可", () => {
     const at = setup();
     await at.update({ asks: [{ ...PUBLIC_ASK, visibility: "private" }, { ...PRIVATE_ASK, visibility: "public" }, { ...PRIVATE_ASK, request_id: rid(3), visibility: "internal" }] });
     expect(await at.list()).toEqual([]);
+  });
+});
+
+describe("受けなかった依頼と待たせている依頼の返し（#3828）", () => {
+  const refused = (n: number, reason: string, next: string) => ({ session_id: SES, request_id: rid(n), result: "refused", reason, next });
+  const held = (n: number, now: number) => ({ session_id: SES, request_id: rid(n), result: "held", reason: "github_asks_full", next: "unblock", detail: { now, limit: 20, unit: "items" } });
+
+  it("断った依頼ごとに、理由と次にすることを返す。受けた依頼は載せない", async () => {
+    const at = setup();
+    const reply = await at.update({ asks: [PRIVATE_ASK, { ...PRIVATE_ASK, request_id: rid(5) }, { ...PUBLIC_ASK, visibility: "private" }, { ...PRIVATE_ASK, request_id: rid(3), repository_id: 8, visibility: "public" }] }, REFUSAL_MACHINE);
+    expect(reply.ask_results).toEqual([refused(5, "github_already_asked", "none"), refused(2, "github_visibility_mismatch", "fix"), refused(3, "github_visibility_mismatch", "fix")]);
+    expect(githubRequestsResponse.safeParse({ ...reply, request_interval_seconds: 60 }).success).toBe(true);
+    const other = setup({ mission: false });
+    expect((await other.update({ asks: [PRIVATE_ASK] }, REFUSAL_MACHINE)).ask_results).toEqual([refused(1, "github_session_closed", "none")]);
+  });
+
+  it("応答が届かずに同じ依頼を送り直しても、断ったことにしない", async () => {
+    const at = setup();
+    await at.update({ asks: [PRIVATE_ASK] }, REFUSAL_MACHINE);
+    expect(await at.update({ asks: [PRIVATE_ASK] }, REFUSAL_MACHINE)).toEqual({ grants: [], publications: [] });
+    expect(await at.list()).toHaveLength(1);
+  });
+
+  it.each(["allow", "deny"] as const)("21 件目は待たせ、本人が 1 件に答えると（%s）、送り直さなくても答えられる", async (decision) => {
+    const at = setup();
+    const asks = asksOf(21);
+    for (const ask of asks.slice(0, 20)) expect(await at.update({ asks: [ask] }, REFUSAL_MACHINE)).not.toHaveProperty("ask_results");
+    at.now.ms += 1000;
+    expect((await at.update({ asks: asks.slice(20) }, REFUSAL_MACHINE)).ask_results).toEqual([held(120, 21)]);
+    // 送り直しても、待たせているまま
+    expect((await at.update({ asks: asks.slice(20) }, REFUSAL_MACHINE)).ask_results).toEqual([held(120, 21)]);
+    expect((await at.list()).map((row) => row["request_id"])).not.toContain(rid(120));
+    expect(await at.answer(120, "allow")).toMatchObject(refusal(409, "state_mismatch"));
+
+    expect(await at.answer(107, decision)).toMatchObject({ ok: true });
+    expect((await at.list()).filter((row) => row["state"] === "asked").map((row) => row["request_id"])).toContain(rid(120));
+    expect(await at.answer(120, "allow")).toMatchObject({ ok: true, item: { state: "allowed" } });
+  });
+
+  it("1 回の要求の途中で上限に達すると、超えた分だけを待たせる", async () => {
+    const at = setup();
+    for (const ask of asksOf(18)) await at.update({ asks: [ask] }, REFUSAL_MACHINE);
+    expect((await at.update({ asks: asksOf(4, 200) }, REFUSAL_MACHINE)).ask_results).toEqual([held(202, 22), held(203, 22)]);
+    expect(await at.list()).toHaveLength(20);
+  });
+
+  it("新しい形を読める印を知らせない版には、断っても待たせても、今と同じ項目だけを返す", async () => {
+    const at = setup();
+    for (const ask of asksOf(20)) await at.update({ asks: [ask] }, OLD_MACHINE);
+    at.now.ms += 1000;
+    const reply = await at.update({ asks: [...asksOf(1, 120), { ...asksOf(1)[0]!, request_id: rid(300) }, { ...PUBLIC_ASK, visibility: "private" }] }, OLD_MACHINE);
+    expect(reply).toEqual({ grants: [], publications: [] });
+    // 待たせている依頼は、前の版のものも空けば答えられる
+    await at.answer(100, "deny");
+    expect((await at.list()).map((row) => row["request_id"])).toContain(rid(120));
+  });
+
+  it("HTTP: ほかの人のマシンのセッションを宛てると、同じ依頼・上限・公開の範囲の食い違いのどれがあっても、無いセッションと同じ応答になる", async () => {
+    const container = { schema_version: 1 as const, version: 1, incarnation: INC, session_id: SES, project_id: PRJ, team_id: TEAM, repository: "acme/ndf-home", branch: null, state: "running" as const, step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, consultation: { theme_id: `thm_${uuid(0x71)}`, web: true, mission: true as const }, created_at: NOW_AT, updated_at: NOW_AT };
+    /** machineId のマシンに、上限まで依頼を積んだセッションを置いてから、自分のマシンの経路で頼む。null なら何も置かない */
+    const reply = async (machineId: GithubRequestRow["machine_id"] | null, ask: GithubAsk) => {
+      const e = await newEnv();
+      const features = "refusal_result";
+      const first = await send(e, { body: heartbeatBody({}, e.key), features });
+      // ハートビートは、知らせに無いコンテナを止まったことにするので、その後に置く
+      if (machineId !== null) {
+        e.table.seed("local", writeRow(sessionContainerCodec, { ...container, machine_id: machineId }));
+        for (const asked of asksOf(20)) e.table.seed("local", writeRow(githubRequestCodec, { ...asked, schema_version: 1, version: 1, incarnation: INC, machine_id: machineId, state: "asked", delivered: false, url: null, problem: null, created_at: NOW_AT, updated_at: NOW_AT, expire_at: Math.floor(NOW / 1000) + 86_400 }));
+      }
+      const response = await send(e, { path: "/v1/machine/github_requests/update", body: { asks: [ask], results: [], writes: [] }, token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first), features });
+      return { status: response.statusCode, body: response.body };
+    };
+    const cases = [
+      ["github_already_asked", { ...asksOf(1)[0]!, request_id: rid(300) }],
+      ["github_asks_full", { ...PRIVATE_ASK, request_id: rid(300) }],
+      ["github_visibility_mismatch", { ...PRIVATE_ASK, request_id: rid(300), visibility: "public" }],
+    ] as const;
+    for (const [reason, ask] of cases) {
+      // 自分のセッションなら理由が返る（置いた行が効いている）
+      expect((await reply(MCH, ask)).body).toContain(reason);
+      const missing = await reply(null, ask);
+      expect(JSON.parse(missing.body)).toMatchObject({ grants: [], publications: [], ask_results: [refused(300, "not_found", "none")] });
+      expect(await reply(OTHER_MCH, ask)).toEqual(missing);
+    }
   });
 });
 

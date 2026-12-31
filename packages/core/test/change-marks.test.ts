@@ -45,7 +45,7 @@ describe("行の種類と番号の対応の表", () => {
   // PC の区切りとマシンの行のうち、ハートビートの応答と、nd ランタイムが指示・入力・頼みを受け取る要求が読む種類。
   // 種類を足したら、PC が受け取るかを決めてどちらかの一覧に足す
   const RECEIVED = [
-    "machine", "detach_changes", "session_container", "session_editor", "session_terminal", "session_carry", "local_input", "github_request", "browser_connection",
+    "machine", "detach_changes", "session_container", "session_editor", "session_terminal", "machine_status_link", "session_carry", "local_input", "github_request", "browser_connection",
     "queue_view", "talk_view", "own_issues", "acceptance_tests", "local_env", "ndf_view", "ndf_change", "ndf_pull", "auth_login", "secret_scan", "secret_transfer", "open_approval", "answered_digest",
   ];
   // 利用者とプロジェクトの区切りにあり、行から PC が決まらない種類。書き手が、渡る PC の asks を進める

@@ -250,6 +250,8 @@ async function settleSessions({ auth, request, deps, local, nowMs, settle }: Bea
     return supportsFeature(auth.row, "editor") && (await local.hasPendingEditors(deps.db, auth.machineId, nowMs));
   });
   const hasBrowsers = await settle("手元の Chrome への接続を片付けられない", false, () => local.settleBrowserConnections(deps.db, auth.machineId, nowMs));
+  // まだチケットを渡していない「ステータス」パネルの中継。受けられない版では、行を読まない
+  const hasStatusLinks = supportsFeature(auth.row, "machine_status") && (await settle("「ステータス」パネルの中継を読めない", false, () => local.hasPendingMachineStatuses(deps.db, auth.machineId, nowMs)));
   // 一時停止の間は載らない（要求の形が断る）。止まったことを行に合わせた後に頼む
   const resumes = await settle("セッションの再開を指示できない", { settled: [], started: false }, () => local.sessionsResume({ db: deps.db, clock: deps.clock }, auth, request.resume_sessions ?? []));
   // 休ませた PC を戻したら、止めた印のセッションだけを再開する（pc-stop.md の「戻す」）。コンテナを起こせる（予備タンクを確かめてある）回に限り、止まったことを行に当ててから照らす。
@@ -257,7 +259,7 @@ async function settleSessions({ auth, request, deps, local, nowMs, settle }: Bea
   const stop = request.stop;
   const resumed = stop?.phase === "starting" && request.containers?.state === "ready" && request.containers.sessions !== undefined ? await settle("休ませた PC のセッションを再開できない", null, () => local.restedResumes(deps.db, row, stop, nowMs)) : null;
   return {
-    hasSessionInstructions: hasContainerInstructions || hasBrowsers || resumes.started || resumed === true,
+    hasSessionInstructions: hasContainerInstructions || hasBrowsers || hasStatusLinks || resumes.started || resumed === true,
     resumesSettled: resumes.settled,
     stopSeen: stop === undefined || resumed === null ? null : stop.generation,
   };
@@ -439,7 +441,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, request: HeartbeatRe
   const wanted = await wantedReads(beat, planned.isUndone);
   const concurrency = { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null };
   const body = {
-    request_interval_seconds: await local.intervalFor(deps.db, auth.userId, nowMs),
+    request_interval_seconds: await local.intervalFor(deps.db, auth.userId, nowMs, context.log),
     token,
     ...given("socket_url", deps.socketUrl),
     ...(first && row.owner_name !== undefined ? { owner_name: row.owner_name } : {}),

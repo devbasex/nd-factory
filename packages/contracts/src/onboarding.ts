@@ -4,6 +4,8 @@ import browserGame from "../data/scenarios/browser-game.json" with { type: "json
 import free from "../data/scenarios/free.json" with { type: "json" };
 import phoneGame from "../data/scenarios/phone-game.json" with { type: "json" };
 import { askedIssue, startedSession } from "./development/record.ts";
+import { idOf } from "./ids.ts";
+import { githubRepositoryId, githubVisibility } from "./rows/local/github-requests.ts";
 import { githubRepo } from "./values.ts";
 
 // オンボーディングのシナリオの定義と、途中の状態（requirements.md の先頭の YAML）の形（docs/nd-factory/onboarding.md の
@@ -122,10 +124,7 @@ const answer = z.strictObject({ text: z.string().min(1), option: slug.optional()
 /** 掘り下げの問いと答え。問いは AI が作るので、文も残す */
 const probeAnswer = z.strictObject({ viewpoint: z.enum(PROBE_VIEWPOINTS), question: z.string().min(1), text: z.string().min(1), ai: z.boolean() });
 
-/**
- * 作るリポジトリ。later は「あとで作る」。created が偽の間は、作り始めたが、できたことをまだ確かめていない。
- * 途中で止まっても、次に GitHub でその名前を見て、できていれば使い、二重に作らない
- */
+/** later は「あとで作る」。object は、作ったものを移行の記録（development/record.ts）でなくここに残していた前の形で、続きを始めたときに写して消す */
 const repository = z.union([z.literal("later"), z.strictObject({ name: githubRepo, created: z.boolean() })]);
 
 /**
@@ -139,6 +138,7 @@ export const requirementsMeta = z.strictObject({
   answers: z.record(slug, answer),
   probes: z.array(probeAnswer),
   repository: repository.optional(),
+  // 前の形の Issue とセッション。repository の object と同じく、写して消す
   issue: askedIssue.optional(),
   session: startedSession.optional(),
 });
@@ -149,7 +149,8 @@ export type RequirementsBody = { what: string; usage: string; first: readonly st
 
 /**
  * 要件の案。nd ランタイムの onboarding draft が 1 行の JSON で出し、会話のページがツールの結果から読んで、直せるカードにする。
- * ai_decided は、本人が選んだものと分けて出す「AI が決めたこと」。repository は、まだ作っていなければ null
+ * ai_decided は、本人が選んだものと分けて出す「AI が決めたこと」。repository は、まだ作っていなければ null。
+ * destination は、「作り始める」の印を付ける渡す先で、リポジトリがまだ無ければ null、プロジェクトがまだ無ければ project だけが null。前の nd ランタイムが出した案には無い
  */
 export const requirementsDraft = z.object({
   card: z.literal("onboarding_requirements"),
@@ -157,6 +158,7 @@ export const requirementsDraft = z.object({
   body: z.object({ what: z.string(), usage: z.string(), first: z.array(z.string()), later: z.array(z.string()) }),
   ai_decided: z.array(z.string()),
   repository: githubRepo.nullable(),
+  destination: z.object({ repository_id: githubRepositoryId, visibility: githubVisibility, project: z.object({ project_id: idOf("prj"), team_id: idOf("team") }).nullable() }).nullable().optional(),
 });
 export type RequirementsDraft = z.infer<typeof requirementsDraft>;
 

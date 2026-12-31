@@ -259,7 +259,7 @@ export function EditorPanel({ client, machine, container, id, name, resume, onFi
         {menuHost === undefined ? menu : menuHost === null ? null : createPortal(menu, menuHost)}
         {/* 切り取りと貼り付けの知らせは、本文が変わったら（Ctrl V で貼り付けたら）消す */}
         <EditorNotes working={working} note={file.note} notice={notice !== null && notice.doc === read?.state.doc ? notice : null} />
-        {block === null ? null : <EditorBlockNotice block={block} machine={machine} resume={resume} onRetry={files.retry} />}
+        {block === null ? null : <EditorBlockNotice block={block} machine={machine} projectId={container.project_id} resume={resume} onRetry={files.retry} />}
         {isWaiting && !connection.linked ? (
           <p className="nd-editor-empty" data-part="editor-connecting">
             {t("local.editor.connecting")}

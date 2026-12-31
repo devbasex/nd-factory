@@ -2,7 +2,10 @@ import type { ConfirmedDestination, DevelopmentConfirmationCard } from "@nd-fact
 import type { DevelopmentRecord } from "@nd-factory/contracts/development/record";
 import { isSameRepository } from "@nd-factory/contracts/ndf-home";
 import type { DevelopmentNeeds } from "@nd-factory/core/development/needs";
+import { repositoryBoundDigest } from "@nd-factory/core/development/onboarding-content";
 import { type Api, callOne, pagesOf, unknown } from "./development-api.ts";
+import type { Handed } from "./development-content.ts";
+import type { FoundRepository } from "./development-repository.ts";
 
 // 渡す先（プロジェクト・チーム・PC）の今の状態を、nd-factory の API で読む（docs/nd-factory/detail/development-start.md）。
 // 断られたものを「無い」とは読まない
@@ -55,10 +58,36 @@ export async function destinationOf(api: Api, projectId: ConfirmedDestination["p
 const isSameDestination = (a: ConfirmedDestination | null, b: ConfirmedDestination): boolean =>
   a !== null && a.repository_id === b.repository_id && a.visibility === b.visibility && a.project_id === b.project_id && a.team_id === b.team_id;
 
+/** この中身に付いていて、渡す先が付けたときから変わっていない印（新しい順） */
+const marksOf = async (api: Api, digest: string) => (await pagesOf("渡してよい印を読めない", async () => await api.call("development_confirmations.list", [{ digest }]))).filter(({ valid }) => valid);
+const isEmpty = ({ destination }: { readonly destination: ConfirmedDestination | null }): boolean => destination === null;
+
 /** この中身と渡す先に今も使える印の ID（新しい順） */
 export async function confirmationsOf(api: Api, digest: string, destination: ConfirmedDestination): Promise<string[]> {
-  const rows = await pagesOf("渡してよい印を読めない", async () => await api.call("development_confirmations.list", [{ digest }]));
-  return rows.filter((row) => row.valid && isSameDestination(row.destination, destination)).map(({ confirmation_id }) => confirmation_id);
+  return (await marksOf(api, digest)).filter((row) => isSameDestination(row.destination, destination)).map(({ confirmation_id }) => confirmation_id);
+}
+
+type OnboardingContent = Pick<Handed, "files" | "digest">;
+
+/**
+ * オンボーディングの「作り始める」の印のうち、この渡す先に今も使えるものの ID。渡す先の決まった印のほかに、空の印を 2 つの場合だけ受ける。
+ * リポジトリを見て付けたものは、要約値がそのリポジトリと公開の範囲を縛る。「あとで作る」で付けたものは、その後にこの移行が作った private のリポジトリにだけ使える。
+ * プロジェクトは、どちらも、そのリポジトリをメインにして本人がカードで確定したものである
+ */
+export async function onboardingConfirmationsOf(api: Api, { files, digest }: OnboardingContent, destination: ConfirmedDestination, repository: FoundRepository, isMade: boolean): Promise<string[]> {
+  const marks = await marksOf(api, digest);
+  // GitHub の作成の時刻は秒までなので、秒でそろえて比べる
+  const isMadeAfter = (at: string): boolean => isMade && repository.visibility === "private" && Date.parse(repository.created_at) >= Math.floor(Date.parse(at) / 1000) * 1000;
+  return [
+    ...marks.filter((row) => (isEmpty(row) ? isMadeAfter(row.created_at) : isSameDestination(row.destination, destination))),
+    ...(await marksOf(api, repositoryBoundDigest(files, repository))).filter(isEmpty),
+  ].map(({ confirmation_id }) => confirmation_id);
+}
+
+/** この中身で「作り始める」が押されたか。リポジトリがまだ無ければ、渡す先が空の印だけを数える。渡す先に使えるかは、外へ書く前に onboardingConfirmationsOf が見る */
+export async function isPressed(api: Api, { files, digest }: OnboardingContent, repository: FoundRepository | null): Promise<boolean> {
+  const marks = await marksOf(api, digest);
+  return repository === null ? marks.some(isEmpty) : marks.length > 0 || (await marksOf(api, repositoryBoundDigest(files, repository))).some(isEmpty);
 }
 
 export const machinesOf = async (api: Api) => await pagesOf("PC の一覧を読めない", async () => await api.call("machines.list", [{}]));

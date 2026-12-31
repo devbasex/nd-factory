@@ -30,6 +30,7 @@
       "decide": "決めること",
       "blocked": "なぜ聞いているか",
       "findings": "分かったこと",
+      "splitTargets": "承認すると、AI が今と同じチームに、確定のカードを出さずにプロジェクトを作成できるリポジトリ",
       "options": "選択肢と、選ぶと変わること",
       "recommended": "推奨",
       "recommendation": "推奨: {{option}}",

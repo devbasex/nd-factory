@@ -328,8 +328,8 @@ describe("authorize: ミッションの証明", () => {
   const CLOSED = new Map([...table.matchAll(/^\| `([a-z_.]+)` \| (閉じる|要素ごと) \|/gm)].map((m) => [m[1]!, m[2]!]));
   const HUMAN_ONLY = OPERATIONS.filter((op) => op.humanOnly !== "never");
 
-  it("期待の表は、設計のいつも閉じる 22 個と後から足した 27 個と、要素ごとに決める 5 個を持つ", () => {
-    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(49);
+  it("期待の表は、設計のいつも閉じる 21 個と後から足した 29 個と、要素ごとに決める 6 個を持つ", () => {
+    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(50);
     // 後から足した閉じる操作。本人のログインを預けるもので、本人だけがつなぐため（docs/nd-factory/mission-freedom.md と docs/nd-factory/connectors.md の「ログインの型」）
     expect(CLOSED.get("connections.login")).toBe("閉じる");
     // 後から足した閉じる操作。渡してよいかは、本人が中身と読める人を見て決めるものだから（docs/nd-factory/detail/development-start.md の「渡してよい印」）
@@ -353,11 +353,14 @@ describe("authorize: ミッションの証明", () => {
     expect([CLOSED.get("session_terminals.open"), CLOSED.get("session_terminals.close")]).toEqual(["閉じる", "閉じる"]);
     // 後から足した閉じる操作。合言葉は本人だけが受け取り、消したデータは戻せないから（docs/nd-factory/local-environment.md の「見せる相手の範囲」「持ち主と寿命」）
     expect([CLOSED.get("local_envs.open"), CLOSED.get("local_envs.remove")]).toEqual(["閉じる", "閉じる"]);
+    // 後から足した閉じる操作。中継は持ち主本人のログインだけが開き、AI は 1 回分を読む操作を使うから（issues/3553/design.md の決定 5）
+    expect([CLOSED.get("machine_status.open"), CLOSED.get("machine_status.close")]).toEqual(["閉じる", "閉じる"]);
     // 後から足した閉じる操作。本人の確かめを AI が済ませたり、手段を替えたりできると、確かめの意味が無くなるため（docs/nd-factory/mfa.md の「AI からは通せない」）
     expect([...CLOSED].filter(([name, how]) => name.startsWith("mfa_") && how === "閉じる")).toHaveLength(8);
     // 後から足した閉じる操作。道具の説明は相手が書いた文で、AI に読ませず、AI に認めさせないため（docs/nd-factory/connector-connections.md の「道具を認める操作」）
     expect([CLOSED.get("connection_tools.list"), CLOSED.get("connection_tools.accept")]).toEqual(["閉じる", "閉じる"]);
-    expect([...CLOSED].flatMap(([name, how]) => (how === "要素ごと" ? [name] : [])).toSorted()).toEqual(["local_inputs.create", "session_containers.delete", "session_editors.close", "session_editors.extend", "session_editors.open"]);
+    // projects.create は、設計ではいつも閉じる操作だったが、分離の範囲の承認があり、見られる人が変わらない要素だけを通すようにした（docs/nd-factory/mission-setting-plans.md の「確定のカードを出さずに作るプロジェクト」）
+    expect([...CLOSED].flatMap(([name, how]) => (how === "要素ごと" ? [name] : [])).toSorted()).toEqual(["local_inputs.create", "projects.create", "session_containers.delete", "session_editors.close", "session_editors.extend", "session_editors.open"]);
     expect(HUMAN_ONLY.map((op) => op.name)).toEqual(expect.arrayContaining([...CLOSED.keys()]));
   });
 

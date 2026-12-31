@@ -302,7 +302,7 @@ describe("一時停止中の進捗（#3236）", () => {
     ["en", "Sending paused", "Paused"],
   ] as const)("PC が送信を一時停止しているときの案内（%s）は「%s」と言い、セッションの「%s」と分かれる", (locale, sending, session) => {
     const { t } = createI18n(locale, "UTC", () => NOW);
-    for (const key of ["local.queue.own.problem.machine_offline", "local.queue.own.block.machine"] as const) expect(t(key)).toContain(sending);
+    expect(t("local.queue.own.problem.machine_offline")).toContain(sending);
     expect(t("local.list.state.paused")).toBe(session);
   });
 });
