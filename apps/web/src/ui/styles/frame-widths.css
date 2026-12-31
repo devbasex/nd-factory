@@ -131,6 +131,10 @@
   }
   .nd-activity-bar .nd-account {
     flex: none;
+  }
+  /* 「ステータス」と人のマークを下端に寄せる。「ステータス」を出さなければ、人のマークだけを寄せる */
+  .nd-activity-bar [data-activity-item="status"],
+  .nd-activity-bar [data-activity-item="new"] + .nd-account {
     margin-block-start: auto;
   }
   /* 縦の列なので、人のマークの下でなく横から上へ開く。空きが無いときの向きは、ほかのメニューと同じ決まりに従う */

@@ -201,14 +201,14 @@
   color: var(--color-text);
 }
 /* 640 px 未満では、トーストが上に出るので、ページの上に余白を取る */
-.nd-history-page {
+.nd-entry-page {
   padding-block-start: var(--nd-toasts-space, 0px);
 }
-.nd-history-page > .nd-history {
+.nd-entry-page > .nd-history {
   margin-inline: calc(-1 * var(--space-3));
   padding-block-end: var(--space-6);
 }
-.nd-history-head {
+.nd-entry-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);

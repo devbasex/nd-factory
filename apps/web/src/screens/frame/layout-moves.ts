@@ -1,6 +1,6 @@
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { routePath } from "../../routes/route-table.ts";
-import { containerOfFiles, type DockPanelId, type EditorPanelId, isDockPanelId, isEditorPanelId, isRoutedKind, isSessionFilesId, sessionFilesId, sessionOfPanel } from "../../ui/panels.ts";
+import { containerOfFiles, type DockPanelId, type EditorPanelId, isDockPanelId, isEditorPanelId, isEntryKind, isRoutedKind, isSessionFilesId, sessionFilesId, sessionOfPanel } from "../../ui/panels.ts";
 import { lastSeenFile, openFileAt } from "../local/editor-open-files.ts";
 import { sessionPath } from "../local/session-nav.tsx";
 import { withPanel } from "../local/side-panel.tsx";
@@ -127,7 +127,7 @@ function followContent(layout: LayoutState, panel: IDockviewPanel): void {
 }
 
 /** どの URL も指さない種類か */
-export const isUnaddressed = (kind: string): boolean => kind === "messages" || kind === "terminal";
+export const isUnaddressed = (kind: string): boolean => isEntryKind(kind) || kind === "terminal";
 
 /** URL が指していたファイルを閉じた後に、隣のタブへ移る。何も残っていなければ R2 の一覧へ移る */
 export function leaveFile(layout: LayoutState, api: DockviewApi): void {

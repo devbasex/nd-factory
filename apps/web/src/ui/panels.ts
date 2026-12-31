@@ -1,3 +1,4 @@
+import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { MessageKey } from "../i18n/translate.ts";
 import type { RouteId } from "../routes/route-table.ts";
 import { PANEL_WIDTH, SIDE_WIDTH } from "./side-width.ts";
@@ -19,7 +20,7 @@ type PanelKind = {
   name?: MessageKey;
   // 今どの部品を描くか（docs/nd-factory/panel-layout.md の「パネルの種類」の「今どこにあるか」）。page は URL のルートの中身（会話のほか）。
   // files はリポジトリのツリーと検索
-  draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "scenarios" | "run" | "test" | "waiting" | "editor" | "terminal" | "settings" | "help" | "messages";
+  draws: "side-pane" | "sessions" | "approvals" | "files" | "conversation" | "page" | "documents" | "progress" | "scenarios" | "run" | "test" | "waiting" | "editor" | "terminal" | "settings" | "help" | "messages" | "status";
   // 開ける幅
   widths: readonly DeviceWidth[];
   // 出現場所の初期値（docs/nd-factory/panel-layout.md の「出現場所の記憶」）。人が別のペインへ動かした種類は、動かした先を覚えて代わりに使う（kept-layout.ts の homes）
@@ -79,6 +80,8 @@ export const PANEL_KINDS = {
   help: { title: "routes.help.title", draws: "help", home: "main", widths: ALL_WIDTHS, movable: true, closable: true, one: "panel", content: false },
   // システムメッセージの履歴（docs/nd-factory/detail/system-messages.md の「システムメッセージの履歴」）。URL は持たない。640 px 未満では、同じ中身を 1 つのページで開く
   messages: { title: "systemMessages.history.title", draws: "messages", home: "sub", widths: ["tablet", "desktop"], movable: true, closable: true, one: "panel", content: false },
+  // 本人の所有PC の重さと、動いているコンテナ・AI の数（issues/3553/design.md の「パネルの出し方」）。URL と 640 px 未満の開き方は、システムメッセージの履歴と同じ
+  status: { title: "frame.panels.status", draws: "status", home: "sub", widths: ["tablet", "desktop"], movable: true, closable: true, one: "panel", content: false },
 } as const satisfies Record<string, PanelKind>;
 
 /**
@@ -137,9 +140,18 @@ export const isBandSearch = (state: unknown): boolean => (state as { search?: un
 export const DOCUMENTS_PAGE_STATE = { showList: true, side: "workspace", documents: true } as const;
 export const isBandDocuments = (state: unknown): boolean => (state as { documents?: unknown } | null)?.documents === true;
 
-/** スマートフォンの幅で、システムメッセージの履歴を 1 つのページで開く履歴の値 */
-export const MESSAGES_PAGE_STATE = { showList: true, messages: true } as const;
-export const isMessagesPage = (state: unknown): boolean => (state as { messages?: unknown } | null)?.messages === true;
+/** URL を持たず、自分の入口から開く種類と、入口と中身を出すフィーチャートグル。Off なら、開いていたパネルも閉じる */
+export const ENTRY_PANELS = { messages: "message_history", status: "status_panel" } as const satisfies Partial<Record<PanelKindId, FeatureFlagName>>;
+export type EntryKind = keyof typeof ENTRY_PANELS;
+export const isEntryKind = (kind: string): kind is EntryKind => Object.hasOwn(ENTRY_PANELS, kind);
+
+/** トグルが On の種類。人のマークのメニューに並べる順 */
+export const entryKindsOn = (flags: ReadonlyMap<string, boolean>): readonly EntryKind[] => (Object.keys(ENTRY_PANELS) as EntryKind[]).filter((kind) => flags.get(ENTRY_PANELS[kind]) === true);
+
+/** スマートフォンの幅で、その種類を 1 つのページで開く履歴の値 */
+export const entryPageState = (kind: EntryKind) => ({ showList: true, [kind]: true });
+/** 履歴の値が 1 つのページで開く種類。無ければ null */
+export const entryPageOf = (state: unknown): EntryKind | null => (Object.keys(ENTRY_PANELS) as EntryKind[]).find((kind) => (state as Partial<Record<EntryKind, unknown>> | null)?.[kind] === true) ?? null;
 
 /** 会話とは別の場所を覚えて開くパネル（screens/frame/dock-places.ts） */
 export const DOCK_KINDS = ["progress", "scenarios", "run", "test", "waiting"] as const satisfies readonly PanelKindId[];

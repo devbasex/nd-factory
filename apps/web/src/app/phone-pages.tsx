@@ -9,15 +9,16 @@ import { currentPlaceIn } from "../screens/local/session-move-chain.ts";
 import { sessionNameOf, sessionPath } from "../screens/local/session-nav.tsx";
 import { documentUrlOf, urlTextOf } from "../screens/documents/document-url.ts";
 import type { ListPageProps } from "../screens/documents/side-documents.tsx";
-import { bandKindOf, DOCUMENTS_PAGE_STATE, isBandDocuments, isBandSearch, isMessagesPage, PANEL_KINDS } from "../ui/panels.ts";
+import { bandKindOf, DOCUMENTS_PAGE_STATE, isBandDocuments, isBandSearch, type EntryKind, entryPageOf, PANEL_KINDS } from "../ui/panels.ts";
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { DeviceOpeningContext } from "./device-context.ts";
+import { StatusPage } from "../screens/frame/status-panel.tsx";
 import { SideDocumentsScreen } from "./document-screens.tsx";
 import type { ScreenProps } from "./route-screen.tsx";
 import { SideFilesScreen } from "./side-files-screen.tsx";
 
-// 狭い幅で、下端の帯から 1 つで開くページ（リポジトリ・文書の一覧・システムメッセージの履歴）
+// 狭い幅で、下端の帯と人のマークのメニューから 1 つで開くページ（リポジトリ・文書の一覧・システムメッセージの履歴・ステータス）
 
 const MessageHistoryPage = lazy(async () => ({ default: (await import("../screens/frame/message-history.tsx")).MessageHistoryPage }));
 
@@ -94,13 +95,14 @@ function PhoneDocuments({ url, choice, ...screen }: Pick<ScreenProps, "deps" | "
   );
 }
 
-export type PhonePageAt = { kind: "messages" } | { kind: "documents"; url: ListPageProps["url"] } | { kind: "workspace"; searching: boolean };
+export type PhonePageAt = { kind: EntryKind } | { kind: "documents"; url: ListPageProps["url"] } | { kind: "workspace"; searching: boolean };
 
 /** 今の URL と履歴の状態が指すページ。横に並べる幅ではパネルとサイドバーに出すので null */
-export function phonePageOf({ paned, hasMessages, route, here }: { paned: boolean; hasMessages: boolean; route: RouteId; here: Location }): PhonePageAt | null {
+export function phonePageOf({ paned, entries, route, here }: { paned: boolean; entries: readonly EntryKind[]; route: RouteId; here: Location }): PhonePageAt | null {
   if (paned) return null;
   const { state: visit } = here;
-  if (hasMessages && route === "R2" && isMessagesPage(visit)) return { kind: "messages" };
+  const entry = route === "R2" ? entryPageOf(visit) : null;
+  if (entry !== null && entries.includes(entry)) return { kind: entry };
   // 下端の帯の「リポジトリ」を、一覧の代わりに 1 つで開く
   const workspace = route === "R2" && bandKindOf(visit) === "workspace";
   // 文書の一覧も 1 つのページで開く。リポジトリの上の「文書」から来て、まだプロジェクトの決まっていない間は、url が null
@@ -117,6 +119,8 @@ export function PhonePage({ at, choice, ...screen }: Pick<ScreenProps, "deps" | 
           <MessageHistoryPage />
         </Suspense>
       );
+    case "status":
+      return <StatusPage />;
     case "documents":
       return <PhoneDocuments {...screen} url={at.url} choice={choice} />;
     case "workspace":

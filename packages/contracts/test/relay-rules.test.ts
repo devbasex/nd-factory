@@ -131,6 +131,7 @@ describe("書き直しに抜けている項目（#3880）", () => {
   it.each<[string, Cited, Cited]>([
     ["リポジトリの名前を省いた Issue", cited("issue", "#35"), cited("issue", "acme/web#35:受け入れ条件")],
     ["大文字と小文字だけが違うリポジトリ", cited("issue", "Acme/Web#35"), cited("issue", "acme/web#35")],
+    ["節の見出しの付いたファイル", cited("file", "docs/design.md#承認"), cited("file", "acme/web:docs/design.md")],
     ["行の範囲だけが違うファイル", cited("file", "src/env.ts:10-12"), cited("file", "acme/web:src/env.ts:1-20")],
     ["リポジトリを省いた書き直しは、確かめたリンクのリポジトリで比べる", cited("file", "acme/api:src/env.ts"), cited("file", "src/env.ts", "https://github.com/acme/api/blob/0a1b2c3/src/env.ts")],
   ])("同じ資料が残っていると読む: %s", (_name, original, kept) => {

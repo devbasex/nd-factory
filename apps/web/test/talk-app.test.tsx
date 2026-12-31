@@ -1,3 +1,4 @@
+import { FEATURE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { humanLine, listOf, type LocalWorld, machineRow, newWorld, pushLines, sessionRow, urlOf } from "../e2e/support/local-server.ts";
@@ -125,9 +126,54 @@ describe("システムメッセージの履歴を開く場所", () => {
     await open(done());
     await press(() => one(".nd-account > button"), ["click"]);
     await press(() => one('[data-account="messages"]'), ["click"]);
-    await settle(() => expect(textOf(one(".nd-history-page"))).toContain("0.5.0"));
-    await press(() => one('[data-part="history-back"]'), ["click"]);
+    await settle(() => expect(textOf(one('[data-page="messages"]'))).toContain("0.5.0"));
+    await press(() => one('[data-part="page-back"]'), ["click"]);
     await at(urlOf());
+  });
+});
+
+describe("「ステータス」パネルを開く場所", () => {
+  const FLAG = "status_panel";
+  const entry = () => one('[data-activity-item="status"]');
+  async function open(flags: readonly { name: string; on: boolean }[]) {
+    const world = newWorld({ replies: { "feature_flags.get": () => ({ ok: true, item: { flags } }) } });
+    await openWorld(urlOf(), world);
+    await settle(() => void one("main .nd-chat-flow"));
+  }
+
+  it("640 px 以上では、人のマークの上のアイコンからサブペインに開く。Off になると、入口もパネルも消える", async () => {
+    const flag = { name: FLAG, on: true };
+    await open([flag]);
+    await press(entry, ["click"]);
+    await panesAre(["side"], ["chat"], ["status"]);
+    expect(all(".nd-activity-bar [data-activity-item]").map((item) => item.dataset["activityItem"]).slice(-3)).toEqual(["new", "status", "account"]);
+    await at(urlOf());
+    flag.on = false;
+    // フォーカスが戻ると、トグルを読み直す
+    act(() => void window.dispatchEvent(new Event("focus")));
+    await panesAre(["side"], ["chat"]);
+    expect(all('[data-activity-item="status"]')).toEqual([]);
+  });
+
+  it("640 px 未満では、人のマークのメニューから 1 つのページで開き、「戻る」で会話へ戻る", async () => {
+    vi.restoreAllMocks();
+    widen(390);
+    await open([{ name: FLAG, on: true }]);
+    await press(() => one(".nd-account > button"), ["click"]);
+    await press(() => one('[data-account="status"]'), ["click"]);
+    await settle(() => expect(textOf(one('[data-page="status"] h1'))).toBe("ステータス"));
+    await press(() => one('[data-part="page-back"]'), ["click"]);
+    await at(urlOf());
+  });
+
+  it.each([1280, 390])("トグルを変えていない環境（既定の値）では、入口を出さない（%i px）", async (width) => {
+    vi.restoreAllMocks();
+    widen(width);
+    await open([{ name: FLAG, on: FEATURE_FLAGS[FLAG].defaultValue }, { name: "message_history", on: true }]);
+    await press(() => one(".nd-account > button"), ["click"]);
+    // トグルを読み終えたことは、履歴の入口で確かめる
+    await settle(() => void one(width === 390 ? '[data-account="messages"]' : '[data-part="open-messages"]'));
+    expect(all('[data-activity-item="status"], [data-account="status"]')).toEqual([]);
   });
 });
 

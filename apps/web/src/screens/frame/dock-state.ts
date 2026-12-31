@@ -1,5 +1,5 @@
 import type { DockviewApi } from "dockview-react";
-import type { DetailPanelId } from "../../ui/panels.ts";
+import type { DetailPanelId, EntryKind } from "../../ui/panels.ts";
 import type { CarriedPanels } from "./carried-panels.ts";
 import type { CurrentOf } from "./session-tabs.ts";
 
@@ -17,12 +17,12 @@ export type DockState = {
   currentOf: CurrentOf;
   // 開いたら固定する詳細（承認待ちの詳細・実行の詳細）か文書のタブの id
   pinning: string | null;
-  // 配置を描き終えたらシステムメッセージの履歴を開くか
-  opensMessages: boolean;
+  // 配置を描き終えたら開く、自分の入口から開く種類。無ければ null
+  opening: EntryKind | null;
   // 出現場所と大きさを初期値に戻す。配置が結ぶ
   layout: (api: DockviewApi) => void;
-  // システムメッセージの履歴を開く。配置が結ぶ
-  openMessages: (api: DockviewApi) => void;
+  // 自分の入口から開く種類のパネルを開く。配置が結ぶ
+  openEntry: (api: DockviewApi, kind: EntryKind) => void;
   // 承認待ちの詳細を閉じる。配置が結ぶ
   closeDetail: (api: DockviewApi, id: DetailPanelId) => DetailPanelId | null;
 };
@@ -35,9 +35,9 @@ export function initialDockState(): DockState {
     focused: null,
     currentOf: (ids) => ids,
     pinning: null,
-    opensMessages: false,
+    opening: null,
     layout: () => {},
-    openMessages: () => {},
+    openEntry: () => {},
     closeDetail: () => null,
   };
 }
