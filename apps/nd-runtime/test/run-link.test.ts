@@ -24,7 +24,7 @@ function setUp(sendTimes: readonly number[] | null = []) {
   const errors: string[] = [];
   const states: unknown[] = [];
   const base = { dir, now: () => clock.ms, log: (name: string, fields?: unknown) => logs.push([name, fields]), io: { err: (text: string) => errors.push(text) }, ctx: {} } as unknown as RunBase;
-  return { link: createLink(base, sendTimes, (state) => states.push(state)), clock, logs, errors, states };
+  return { link: createLink(base, sendTimes, (state) => states.push(state), () => undefined), clock, logs, errors, states };
 }
 
 describe("要求の列（現状固定）", () => {

@@ -1,6 +1,7 @@
 import { secretTransferPlanResponse } from "@nd-factory/contracts/machine-endpoint";
 import { scanSecretCandidates } from "../../secret-scan.ts";
 import { createSecretPlanQueue, secretPlanRequestsOf, writeSecretPlanOutcome } from "../../secret-transfer-plans.ts";
+import { failedOf, rejectedText } from "../../rejected-requests.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import type { Step } from "../link.ts";
@@ -25,7 +26,7 @@ export function createArea({ base: { io, log }, link: { exchange, finish }, sess
       return {};
     }
     const { data, failed } = await exchange("secret_plans", "secret_transfer_plans/create", prepared.send, secretTransferPlanResponse, [item.container_id]);
-    const outcome = data !== null ? secretPlans.outcomeOf(item, prepared.candidates, data.result) : failed.kind === "rejected" ? { result: "failed" as const, text: `サーバーが受けませんでした（${failed.status}）` } : null;
+    const outcome = data !== null ? secretPlans.outcomeOf(item, prepared.candidates, data.result) : failed.kind === "rejected" ? { result: "failed" as const, text: rejectedText(failedOf(failed)) } : null;
     if (outcome !== null) {
       if (place !== undefined) await writeSecretPlanOutcome(sessions.jobs, place.container_id, item.request_id, outcome);
       secretPlans.settle(item);

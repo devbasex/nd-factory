@@ -494,13 +494,13 @@ describe("コンテナの中の nd-browser", () => {
     expect(seen).toMatchObject([{ origins: origins.slice(1) }]);
   });
 
-  it.each<[string, BrowserConnectionOutcome | undefined]>([
-    ["答えない前の版の nd ランタイム", undefined],
-    ["操作を持たない前の版の API", { result: "unavailable" }],
-  ])("%s でも、status は理由を読めなかったことを添えて終わる", async (_name, outcome) => {
+  it.each<[string, BrowserConnectionOutcome | undefined, string]>([
+    ["答えない前の版の nd ランタイム", undefined, ""],
+    ["操作を持たない前の版の API", { result: "unavailable" }, ": PC の Chrome への接続は、この nd-factory ではまだ使えません。次にすること: できることはありません"],
+  ])("%s でも、status は理由を読めなかったことを添えて終わる", async (_name, outcome, why) => {
     const { code, err } = await command(["status"], outcome);
     expect(code).toBe(1);
-    expect(err).toBe("接続していません\n直前の接続が切れた理由は読めませんでした");
+    expect(err).toBe(`接続していません\n直前の接続が切れた理由は読めませんでした${why}`);
   });
 
   it.each<[BrowserConnectionOutcome, string]>([
@@ -586,6 +586,15 @@ describe("runCommand: nd-browser の頼みと接続の指示", () => {
     const heartbeats = h.server.heartbeats.length;
     await h.runUntil(() => h!.server.heartbeats.length > heartbeats);
     expect(h.io.err.join("\n")).not.toContain("send_failed");
+  }, RUN_TIMEOUT_MS);
+
+  it("セッションが見つからないと断られたら、使えないとは伝えず、理由を返す", async () => {
+    h = await createHarness(known);
+    h.server.fixed.set("browser_connections/create", { status: 404, body: { type: "about:blank", status: 404, reason: "not_found" } });
+    const read = await ask();
+    h.start({ sessionDocker: docker });
+    await h.runUntil(answered());
+    expect(await read()).toEqual({ result: "failed", status: 404, reason: "not_found" });
   }, RUN_TIMEOUT_MS);
 
   it("切れた理由の頼みを API へ送り、理由と時刻を書き戻す", async () => {
