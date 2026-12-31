@@ -104,13 +104,12 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   const doApproval = async (): Promise<Step> => {
     const request = nextApproval();
     if (request === null) return {};
-    const { data, failed } = await exchange("approval", "approvals/create", request, approvalResponse, [request.container_id]);
-    if (data !== null) intakes.answered(request, data);
-    if (failed?.kind === "rejected") {
-      intakes.rejected(request, failed);
+    const { data, failed } = await exchange("approval", "approvals/create", request, approvalResponse, [request.container_id], (rejected) => {
+      intakes.rejected(request, rejected);
       rejectedApprovals.add(approvalKey(request));
-      log("approval_rejected", { step: request.step, status: failed.status, reason: failed.reason });
-    }
+      log("approval_rejected", { step: request.step, status: rejected.status, reason: rejected.reason });
+    });
+    if (data !== null) intakes.answered(request, data);
     if (isSettled(failed)) wantedApprovals = wantedApprovals.filter((w) => w.container_id !== request.container_id || w.digest !== request.digest);
     return await finish(failed);
   };
@@ -118,7 +117,8 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   /** 承認への答えを受け取り、裏で渡し始める */
   const doAnswers = async (): Promise<Step> => {
     answersDue = false;
-    const { data, failed } = await exchange("answers", "approval_answers/list", {}, approvalAnswersResponse);
+    // 断られても、ここでは何もしない: 受け取りの要求で失うものは無く、繰り返さないことは下で answersDue に残す
+    const { data, failed } = await exchange("answers", "approval_answers/list", {}, approvalAnswersResponse, [], () => undefined);
     if (failed !== null) {
       // 読めない応答と拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
       answersDue = isUnanswered(failed);
@@ -132,7 +132,8 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   /** 渡せなかった答えの結果を送る。閉じたと返った結果（もう答えを待っていない依頼）も、片付ける */
   const doAnswerResults = async (): Promise<Step> => {
     const results = answerRunner.results().slice(0, APPROVAL_ANSWERS_MAX);
-    const { failed } = await exchange("answer_results", "approval_answer_results/create", { results }, approvalAnswerResultsResponse, results.map((r) => r.container_id));
+    // 断られても、ここでは何もしない: 受けられたときと同じく、下で結果を片付けて送り直さない。会話への知らせは要求の列が出す
+    const { failed } = await exchange("answer_results", "approval_answer_results/create", { results }, approvalAnswerResultsResponse, results.map((r) => r.container_id), () => undefined);
     if (isSettled(failed)) answerRunner.sent(results);
     return await finish(failed);
   };
@@ -141,10 +142,14 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   const doTriages = async (): Promise<Step> => {
     const items = triages.next();
     if (items.length === 0) return {};
-    const { data, failed } = await exchange("triages", "approval_triages/create", { triages: items }, approvalTriagesResponse, items.map((t) => t.container_id));
-    if (data !== null) finishTriages(items, data.results);
-    else if (failed.kind === "rejected") finishTriages(items, items.map(() => ({ result: "refused" as const, status: failed.status, reason: "item_invalid" as const })), failedOf(failed));
-    if (data !== null || failed.kind === "rejected") triages.settle(items);
+    const { data, failed } = await exchange("triages", "approval_triages/create", { triages: items }, approvalTriagesResponse, items.map((t) => t.container_id), (rejected) => {
+      finishTriages(items, items.map(() => ({ result: "refused" as const, status: rejected.status, reason: "item_invalid" as const })), failedOf(rejected));
+      triages.settle(items);
+    });
+    if (data !== null) {
+      finishTriages(items, data.results);
+      triages.settle(items);
+    }
     return await finish(failed);
   };
 

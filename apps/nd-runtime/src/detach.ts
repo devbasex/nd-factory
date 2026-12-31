@@ -261,7 +261,8 @@ export async function deleteRegistration(ctx: ClientContext, wait: (ms: number) 
   for (let i = 0; i < DELETE_TRIES; i += 1) {
     if (i > 0) await wait(DELETE_RETRY_MS);
     // 端末キーで署名できない PC も、削除は進める
-    const result = await sendSigned("registrations/delete", {}, ctx).catch(() => null);
+    // 断られても、ここでは何もしない: 決めた回数まで送り直し、解除できなければ偽を返して、呼び手がフロントでの切り離しを案内する
+    const result = await sendSigned("registrations/delete", {}, ctx, () => undefined).catch(() => null);
     if (result === null) return false;
     if (result.kind === "ok" || (result.kind === "stopped" && result.reason === "machine_deleted")) return true;
   }

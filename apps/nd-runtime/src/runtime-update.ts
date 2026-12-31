@@ -294,7 +294,8 @@ function createExchange({ dir, io, ctx, sleep, log }: RuntimeUpdaterDeps, node: 
     log("runtime_updated", { version: ctx.version, ...(marker.node === undefined ? {} : { node: marker.node.version }) });
   };
   const exchange = async (body: RuntimeUpdateRequest): Promise<SendResult> => {
-    const result = await sendSigned("runtime_updates/create", body, ctx);
+    // 断られても、ここでは何もしない: 版の受け取りは、呼び手が結果を見て次のハートビートの知らせまで待ち、段階の知らせは、届かなくても入れ替えを進める
+    const result = await sendSigned("runtime_updates/create", body, ctx, () => undefined);
     await responded(result);
     return result;
   };

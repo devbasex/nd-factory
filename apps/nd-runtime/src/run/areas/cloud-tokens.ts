@@ -12,7 +12,8 @@ export function createArea({ base: { persist }, link, sessions: { cloudTokenKeep
     let sent = false;
     await cloudTokenKeeper.exchange(async (request) => {
       sent = true;
-      const answer = await link.request("cloud_tokens/list", request, cloudTokensResponse, [request.session_id]);
+      // 断られても、ここでは何もしない: 会話への知らせは要求の列が出し、いつ頼み直すかは、答えが無かったことを受けた部品（session-cloud-tokens.ts）が決める
+      const answer = await link.request("cloud_tokens/list", request, cloudTokensResponse, [request.session_id], () => undefined);
       failed = answer.failed ?? failed;
       return answer.data;
     });

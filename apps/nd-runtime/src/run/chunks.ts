@@ -132,7 +132,8 @@ export function createChunks(base: RunBase, deps: ChunksDeps) {
     }
     link.mark("chunk", chunks.map(({ conv }) => conv.containerId));
     link.wakePending = false;
-    const { data, failed } = await link.request("local_messages/create", parsed.data, z.unknown());
+    // 断られても、ここでは何もしない: 送った位置を進めないので、間を空けて同じ所から送り直す。会話への知らせは要求の列が出す
+    const { data, failed } = await link.request("local_messages/create", parsed.data, z.unknown(), undefined, () => undefined);
     if (failed !== null) {
       roundRemaining = false;
       return handleFailure(failed);

@@ -4,8 +4,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
+import type { RunDeps } from "../src/run/deps.ts";
 import { readRuntimeStatus } from "../src/status.ts";
-import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+import { A, fakeDocker, WEB } from "./fixtures/detach-docker.ts";
+import { CONTAINER_ID, createHarness, type Harness } from "./fixtures/run-harness.ts";
+import { jsonlLine, writeSessionFile } from "./fixtures/sessions.ts";
 
 // 種類ごとの 1 回のやり取りで、応答を読めないときと拒まれたときに、いつ送り直すか。
 // 現状固定。期待値は、送る手順をまとめる前の実装の出力から取った（#1067）
@@ -47,6 +50,11 @@ const knownLogins = (server: Server) => {
   server.fixed.set("auth_logins/list", { status: 200, body: { logins: [LOGIN], request_interval_seconds: 60 } });
 };
 const giveInput = (server: Server) => void server.inputs.push(INPUT);
+const giveTalk = async (_server: Server, fake: Harness["fake"]) => {
+  const path = join(fake.projects, "-work-app", "talk.jsonl");
+  await writeFile(path, jsonlLine(1));
+  await writeSessionFile(fake.relay, { id: "w-talk", containerId: CONTAINER_ID, role: "organizer", transcriptPath: path });
+};
 const giveAnswer = (server: Server) => void server.answers.push(ANSWER);
 
 /**
@@ -67,15 +75,15 @@ const ROUTES: readonly [string, string, (server: Server) => void, number, number
 ];
 
 /** `route` が `response` を返し続ける間に、最初の 1 回から 200 秒で送った数と、ログに残した理由 */
-async function sentWhile(route: string, kind: string, arrange: (server: Server) => void, response: { status: number; body: unknown }): Promise<{ sent: number; reasons: string[] }> {
+async function sentWhile(route: string, kind: string, arrange: (server: Server, fake: Harness["fake"]) => void | Promise<void>, response: { status: number; body: unknown }, deps?: Partial<RunDeps>): Promise<{ sent: number; reasons: string[] }> {
   h = await createHarness({ server: { interval: 60 } });
   const { server, io, dir } = h;
-  arrange(server);
+  await arrange(server, h.fake);
   server.fixed.set(route, response);
   // 開発コンテナの会話への入力を、持ち主が許していない。置かずに断った結果を返す
   await writeFile(join(dir, "dev-containers.json"), JSON.stringify({ added: [], rechecked_at: 0, input: false }));
   const count = () => server.paths.filter((path) => path.endsWith(route)).length;
-  h.start({ collector: createCollectorContext(docker, {}, join(dir, "nd-runtime.mjs")), sessionDocker: docker });
+  h.start(deps ?? { collector: createCollectorContext(docker, {}, join(dir, "nd-runtime.mjs")), sessionDocker: docker });
   if (route === "approvals/create") {
     // 求める資料は、待っている承認の要約値で指す
     const waiting = () => server.heartbeats.at(-1)?.approvals_waiting?.[0];
@@ -96,6 +104,15 @@ describe("runCommand: 読めない応答と拒まれた要求（現状固定）"
   });
   it.each(ROUTES)("%s を拒まれた", async (route, kind, arrange, _unread, refused) => {
     expect(await sentWhile(route, kind, arrange, { status: 400, body: { type: "about:blank", status: 400, reason: "invalid" } })).toEqual({ sent: refused, reasons: ["400"] });
+  });
+  // 送るものか docker を、上の表と別に用意する種類。期待値は、断られたときの処理を渡す前の実装の出力から取った（#3700）
+  it.each<[string, string, Parameters<typeof sentWhile>[2], Partial<RunDeps>, number]>([
+    ["heartbeats/create", "heartbeat", () => undefined, {}, 7],
+    ["local_messages/create", "chunk", giveTalk, {}, 7],
+    ["runtime_updates/create", "runtime_update", (server) => void server.fixed.set("heartbeats/create", { status: 200, body: { request_interval_seconds: 60, has_runtime_update: true } }), {}, 4],
+    ["detach_changes/update", "detach_changes", (server) => void (server.detachWanted = { detach_id: "0193a1b2-0000-7000-8000-000000000001", answers: null }), { sessionDocker: fakeDocker({ [A]: [WEB] }).runner }, 6],
+  ])("%s を拒まれても、止まらずに待ってから送り直す", async (route, kind, arrange, deps, refused) => {
+    expect(await sentWhile(route, kind, arrange, { status: 400, body: { type: "about:blank", status: 400, reason: "invalid" } }, deps)).toEqual({ sent: refused, reasons: ["400"] });
   });
   it("拒まれた承認の依頼は、工程と理由をログに残す", async () => {
     await sentWhile("approvals/create", "approval", () => undefined, { status: 400, body: { type: "about:blank", status: 400, reason: "invalid" } });

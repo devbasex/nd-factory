@@ -12,7 +12,8 @@ export function createArea({ base: { persist }, link, sessions: { missionTokenKe
     let sent = false;
     await missionTokenKeeper.exchange(async (request) => {
       sent = true;
-      const answer = await link.request("mission_tokens/create", request, missionTokensResponse, [request.session_id]);
+      // 断られても、ここでは何もしない: 会話への知らせは要求の列が出し、いつ頼み直すかは、答えが無かったことを受けた部品（session-proofs.ts）が決める
+      const answer = await link.request("mission_tokens/create", request, missionTokensResponse, [request.session_id], () => undefined);
       failed = answer.failed;
       return answer.data;
     });

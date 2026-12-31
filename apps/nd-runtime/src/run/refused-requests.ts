@@ -2,7 +2,7 @@ import type { HeartbeatRequest, InputResult } from "@nd-factory/contracts/machin
 import type { refusal } from "@nd-factory/contracts/refusal";
 import { isSessionContainer } from "@nd-factory/contracts/rows/local";
 import type { z } from "zod";
-import type { MachineRoute, SendResult } from "../client.ts";
+import type { MachineRoute, Rejected } from "../client.ts";
 import type { RefusalNotice, RefusalNotices } from "../refusal-notices.ts";
 import { nextOfRejected, reasonCodeOf } from "../rejected-requests.ts";
 import type { RunArea } from "./area.ts";
@@ -97,7 +97,7 @@ export type RefusedRequest = {
   readonly body: unknown;
   readonly sessions: readonly string[];
   /** 要求ごと断られた返しか、束の中の 1 件が断られた結果 */
-  readonly failed: Extract<SendResult, { kind: "rejected" }> | RefusedItem;
+  readonly failed: Rejected | RefusedItem;
 };
 
 type RefusedItem = z.infer<typeof refusal>;
