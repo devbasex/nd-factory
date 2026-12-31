@@ -179,6 +179,8 @@
 | `local_envs.start` | `/v1/local_envs/start` | F49 | 依頼と材料の読み出しだけ（`local_envs.list`） | `human_only` | 書く |
 | `local_envs.stop` | `/v1/local_envs/stop` | F49 | 依頼と材料の読み出しだけ（`local_envs.list`） | `human_only` | 書く |
 | `local_envs.remove` | `/v1/local_envs/remove` | F49 | 依頼と材料の読み出しだけ（`local_envs.list`） | `human_only` | 書く |
+| `machine_status.open` | `/v1/machine_status/open` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
+| `machine_status.close` | `/v1/machine_status/close` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `browser_connections.list` | `/v1/browser_connections/list` | F30 | ツール | — | 読む（read） |
 | `browser_connections.get_session` | `/v1/browser_connections/get_session` | F30 | ツール | — | 読む（read） |
 | `browser_connections.open` | `/v1/browser_connections/open` | F30 | 依頼と材料の読み出しだけ（`browser_connections.list`） | `human_only` | 書く |
@@ -301,6 +303,8 @@
 | `acceptance_tests.start` | 閉じる | `/m/{machine_id}/c/{session_id}/sessions/{session_id}` |
 | `local_envs.open` | 閉じる | `/me/machines?machine={machine_id}` |
 | `local_envs.remove` | 閉じる | `/me/machines?machine={machine_id}` |
+| `machine_status.open` | 閉じる | `/me/machines?machine={machine_id}` |
+| `machine_status.close` | 閉じる | `/me/machines?machine={machine_id}` |
 | `connections.login` | 閉じる | `/me?item=plugins` |
 | `connection_tools.list` | 閉じる | `/me?item=plugins` |
 | `connection_tools.accept` | 閉じる | `/me?item=plugins` |
@@ -422,6 +426,7 @@
 | F31 の計画に無い自分の Issue / チケット（`session_own_issues.*`・`session_queue_issues.*`） | #2275 |
 | F31 の受け入れテスト（`acceptance_tests.*`）と、一覧を受けるルート `/v1/machine/acceptance_tests/create` | #2520 |
 | F49 のローカル検証環境（`local_envs.*`） | #2792 |
+| F18 の「ステータス」パネルの中継（`machine_status.*`） | #3553 |
 | F30 の会話の量の上限の延長（`session_context_extensions.*`） | #2333 |
 | F31 の実行の会話の履歴（`run_talk_messages.*`）と、会話ログを受けるルート `/v1/machine/run_talk_messages/create` | #1458 |
 | F30 のセッションのエディター（`session_editors.*`） | #681 |
@@ -476,6 +481,8 @@
 | 操作 | 送るもの |
 | --- | --- |
 | `local_browsers.report` | フロントの、手元の Chrome の状態の報告 |
+| `machine_status.open` | フロントの、「ステータス」パネルの中継を開くこと |
+| `machine_status.close` | フロントの、「ステータス」パネルの中継を切ること |
 | `machine.heartbeats.create` | ハートビート |
 | `machine.local_inputs.list` | 送る文の受け取り |
 | `machine.local_input_results.create` | 送る文の結果 |

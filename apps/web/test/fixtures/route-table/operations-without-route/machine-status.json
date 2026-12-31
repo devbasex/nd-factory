@@ -1,0 +1,4 @@
+{
+  "reason": "「ステータス」パネル（#3553）の中継。パネルがまだ無く、フロントから呼ばない。パネルを足す Pull Request でページの表に載せ、ここから外す",
+  "operations": ["machine_status.open", "machine_status.close"]
+}

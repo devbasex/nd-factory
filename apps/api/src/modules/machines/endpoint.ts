@@ -432,13 +432,13 @@ async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse
   const { auth, json, deps, local, runtime, ownAudit, nowMs } = exchange;
   const asked = sessionInstructionsRequest.safeParse(json);
   if (!asked.success) return problem(400, "body_invalid");
-  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, terminals, browsers, handovers, materials, forces } = asked.data;
+  const { teams, secrets, consultations, runs, clis, cloud_tokens: cloudTokens, handoffs, languages, editors, terminals, browsers, handovers, materials, forces, machine_statuses: machineStatuses } = asked.data;
   return commitAndReply(exchange, [...ownAudit()], async () => {
     const withExtension = supportsFeature(runtime, "context_extension") && (await deps.featureFlags?.isOn("context_extension", auth.userId)) === true;
     const withPauses = supportsFeature(runtime, "pause") && (await deps.featureFlags?.isOn("session_pause", auth.userId)) === true;
     const instructions = await local.sessionInstructions(deps.db, auth.row, { withRestarts: supportsFeature(runtime, "local_environment"), withTeams: teams === true, withSecrets: secrets === true, withConsultations: consultations === true, withRuns: runs === true, withClis: clis === true, withCloudTokens: cloudTokens === true, withHandoffs: handoffs === true, withLanguages: languages === true, withHandovers: handovers === true, withMaterials: materials === true, withForces: forces === true, withExtension, withPauses, withMoves: supportsFeature(runtime, "session_move"), nowMs });
     // nd ランタイム用の接続チケットは応答にだけ載せる（操作の記録とログには出さない）
-    return { ...instructions, ...(editors === true ? { editors: await local.editorInstructions(deps.db, { machine_id: auth.machineId, ...runtime }, nowMs) } : {}), ...(terminals === true ? { terminals: await local.terminalInstructions(deps.db, auth.machineId) } : {}), ...(browsers === true ? { browsers: await local.browserInstructions(deps.db, auth.machineId, nowMs) } : {}) };
+    return { ...instructions, ...(editors === true ? { editors: await local.editorInstructions(deps.db, { machine_id: auth.machineId, ...runtime }, nowMs) } : {}), ...(terminals === true ? { terminals: await local.terminalInstructions(deps.db, auth.machineId) } : {}), ...(browsers === true ? { browsers: await local.browserInstructions(deps.db, auth.machineId, nowMs) } : {}), ...(machineStatuses === true ? { machine_statuses: await local.machineStatusInstructions(deps.db, auth.machineId, nowMs) } : {}) };
   });
 }
 

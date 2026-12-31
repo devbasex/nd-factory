@@ -156,6 +156,8 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "local_envs.start": ONLINE,
   "local_envs.stop": ONLINE,
   "local_envs.remove": ONLINE,
+  "machine_status.open": ONLINE,
+  "machine_status.close": ONLINE,
   "browser_connections.open": ONLINE,
   "browser_connections.choose": ONLINE,
   "browser_connections.extend": ONLINE,

@@ -16,7 +16,7 @@ import type { Machine } from "./machine-form.ts";
 import { buildRegister, buildRetire, ownerNameColumn, readMachine, readMachineCount, readOwnerMachines, sha256Hex, type RemovalKind } from "./rows.ts";
 import { wakeStops, withoutHidden } from "./machine-stops.ts";
 import { wakeRequested } from "./runtime-updates.ts";
-import { closeLinks } from "../local/relay-links.ts";
+import { closeMachineLinks } from "../local/relay-links.ts";
 
 // マシンを持ち主（利用者）に登録し、一覧を読み、登録を解除し、配布物を受け取る 4 つの操作のハンドラー。
 // マシンは持ち主のパーティションに置き、チームの席も役割も見ない（machines.md の決定 218）。ほかの人のマシンは無いものと同じ 404 にする
@@ -132,7 +132,7 @@ export async function retireMachine(deps: Pick<MachineDeps, "connections" | "edi
 /** 登録を解除するマシンの接続を切る。そのマシンのエディターと手元の Chrome への接続もすべて切り、つながっているフロントも切る（session-editor.md の「切るとき」） */
 export async function cutMachine(deps: Pick<MachineDeps, "connections" | "editors" | "log">, db: Db, row: MachineRow, nowMs: number): Promise<void> {
   await cutConnection(deps, db, row.user_id as Id<"usr">, row.machine_id as Id<"mch">);
-  await closeLinks({ access: deps.editors, db, nowMs, log: deps.log }, row.machine_id, () => true, "machine");
+  await closeMachineLinks({ access: deps.editors, db, nowMs, log: deps.log }, row.machine_id);
 }
 
 async function cutConnection(deps: Pick<MachineDeps, "connections" | "log">, db: Db, owner: Id<"usr">, machineId: Id<"mch">): Promise<void> {

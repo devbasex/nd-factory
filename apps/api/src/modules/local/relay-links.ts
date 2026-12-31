@@ -10,6 +10,7 @@ import { personOf } from "../projects/rows.ts";
 import { readOwners } from "../saas/index.ts";
 import { endBrowserConnections, endStaleDeveloperConnections } from "./browser-connections.ts";
 import { closeEditors, type EditorAccess } from "./editors.ts";
+import { closeMachineStatusLinks } from "./machine-status.ts";
 import { closeTerminals } from "./terminal-rows.ts";
 
 // 中継で結んだ接続（セッションのエディターと、手元の Chrome への接続）を、同じ条件で切る（docs/nd-factory/detail/session-editor.md の「切るとき」）。
@@ -30,6 +31,12 @@ export async function closeLinks(closing: LinkClosing, machineId: string, match:
   return editors + (await endBrowserConnections(closing, machineId, match, reason));
 }
 
+/** 登録を解除したマシンの接続をすべて切る。セッションに付かない「ステータス」パネルの中継も含む */
+export async function closeMachineLinks(closing: LinkClosing, machineId: string): Promise<number> {
+  const statuses = await closeMachineStatusLinks(closing.access, closing.db, machineId, () => true, closing.log);
+  return statuses + (await closeLinks(closing, machineId, () => true, "machine"));
+}
+
 async function acrossMachines({ access, db, log }: LinkClosing, ownerId: Id<"usr">, close: (machineId: string) => Promise<number>): Promise<number> {
   if (access === undefined) return 0;
   let closed = 0;
@@ -44,9 +51,11 @@ async function acrossMachines({ access, db, log }: LinkClosing, ownerId: Id<"usr
 /** つないだサインイン。sessionId を省くと、その Cognito の主体のすべてのセッション（ログインの連携の解除） */
 type LoginOpener = { readonly cognitoSub: string; readonly sessionId?: string };
 
-/** 持ち主のマシンの、そのサインインでつないだ接続を切る（サインアウト・ログインの連携の解除） */
-export const closeLoginLinks = (closing: LinkClosing, ownerId: Id<"usr">, opener: LoginOpener): Promise<number> =>
-  acrossMachines(closing, ownerId, (machineId) => closeLinks(closing, machineId, (row) => row.cognito_sub === opener.cognitoSub && (opener.sessionId === undefined || row.login_session_id === opener.sessionId), "sign_out"));
+/** 持ち主のマシンの、そのサインインでつないだ接続を切る（サインアウト・ログインの連携の解除）。「ステータス」パネルの中継も切る */
+export function closeLoginLinks(closing: LinkClosing, ownerId: Id<"usr">, opener: LoginOpener): Promise<number> {
+  const isOpener = (row: Pick<LinkOpener, "cognito_sub" | "login_session_id">): boolean => row.cognito_sub === opener.cognitoSub && (opener.sessionId === undefined || row.login_session_id === opener.sessionId);
+  return acrossMachines(closing, ownerId, async (machineId) => (await closeMachineStatusLinks(closing.access, closing.db, machineId, isOpener, closing.log)) + (await closeLinks(closing, machineId, isOpener, "sign_out")));
+}
 
 /** 持ち主のマシンの、その Chrome への接続を切る（Chrome の登録の削除） */
 export const closeChromeLinks = (closing: LinkClosing, ownerId: Id<"usr">, localBrowserId: string): Promise<number> =>

@@ -284,6 +284,8 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["github_requests.dismiss", on(DEV, { request_id: REQUEST })],
   ["local_envs.open", localEnvIn("running")],
   ["local_envs.remove", localEnvIn("running")],
+  ["machine_status.open", { machine_id: MCH }],
+  ["machine_status.close", { machine_id: MCH, editor_id: `edt_${uuid(0x7b)}` }],
   ["mfa_methods.list", {}],
   ["mfa_challenges.create", { purpose: "confirm_passkey" }],
   ["mfa_methods.create", { kind: "totp", challenge_id: `mfc_${uuid(0x78)}`, name: "認証アプリ", code: "123456" }],

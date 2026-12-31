@@ -16,6 +16,7 @@ import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
 import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
 import { localEnvCodec } from "./rows/local/local-envs.ts";
+import { machineStatusLinkCodec } from "./rows/local/machine-status-links.ts";
 import { machineMarkCodec, sessionMarkCodec } from "./rows/local/change-marks.ts";
 import { detachChangesCodec } from "./rows/local/machine-detaches.ts";
 import { machineAuthCodec, machineBytesCodec, machineFormsCodec, machineProofCodec, machineProofsBeforeCodec, machinePulseCodec } from "./rows/local/machine-parts.ts";
@@ -285,6 +286,7 @@ export const TABLES = defineTables([
       { name: "session_mark", skPattern: new RegExp(`^MARK#${ID}$`), codec: sessionMarkCodec, writes: "overwrite" },
       { name: "session_queue", skPattern: new RegExp(`^QUEUE#${ID}$`), codec: sessionQueueCodec, writes: "overwrite" },
       { name: "session_editor", skPattern: new RegExp(`^EDITOR#${ID}$`), codec: sessionEditorCodec, writes: "overwrite" },
+      { name: "machine_status_link", skPattern: new RegExp(`^MACHINE_STATUS#${ID}$`), codec: machineStatusLinkCodec, writes: "overwrite" },
       { name: "local_env", skPattern: new RegExp(`^LOCAL_ENV#${ID}$`), codec: localEnvCodec, writes: "overwrite" },
       { name: "session_terminal", skPattern: new RegExp(`^TERMINAL#${ID}$`), codec: sessionTerminalCodec, writes: "overwrite" },
       { name: "browser_connection", skPattern: new RegExp(`^BROWSER#${ID}$`), codec: browserConnectionCodec, writes: "overwrite" },
