@@ -48,6 +48,9 @@ export const RUNTIME_LOG_LINES = {
   send_failed: { kind: "connection", scope: "request", shown: ["kind", "session_id", "reason", "status", "api_reason", "signed", "since", "failures"] },
   // 失敗が続いた後に通った。lasted_ms は失敗が続いた長さ
   send_recovered: { kind: "connection", scope: "request", shown: ["kind", "session_id", "since", "lasted_ms", "failures"] },
+  // 会話の送っていない分が残ったまま、長く送れなかった。reason は待ちの一番長かった理由（backoff・limited・paused・queued・other）、
+  // since は始まった時刻、lasted_ms はここまでの長さ、ended は送れて終わったか（偽なら続いている）
+  chunks_held: { kind: "connection", scope: "session", shown: ["session_id", "reason", "since", "lasted_ms", "ended"] },
   limited: { kind: "connection", scope: "all", shown: ["reason", "retry_after"] },
   clock_skew_waiting: { kind: "connection", scope: "all" },
   stopped: { kind: "connection", scope: "all", shown: ["reason", "status"] },

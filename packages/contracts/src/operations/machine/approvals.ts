@@ -68,6 +68,8 @@ export const approvalAnswer = z.discriminatedUnion("kind", [
     step: z.int().min(1).max(VERIFY_STEPS_MAX).optional(),
     // 受け入れテストを、要る環境の代わりに別の環境で行ったこと。代えていない回答には無い。行の ID を付けた検証依頼への回答だけが持ち、行の ID を送る nd ランタイムはこれを読めるので、前の版には届かない
     substitution: substitution.optional(),
+    // 人が読んだ中身が、何回目の直しの後か（#3581）。使える機能 ask_revision を知らせない版は知らない項目で応答の全体を読めないので、付けない
+    revision: askMaterial.shape.revision,
   }),
 ]);
 export type ApprovalAnswer = z.infer<typeof approvalAnswer>;

@@ -1,9 +1,12 @@
+import { appendFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createClock } from "@nd-factory/core/clock";
 import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
 import type { CommandRunner } from "../src/command.ts";
-import { readRuntimeStatus } from "../src/status.ts";
-import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+import { pauseCommand, readRuntimeStatus } from "../src/status.ts";
+import { CONTAINER_ID, createHarness, type Harness } from "./fixtures/run-harness.ts";
+import { jsonlLine, writeSessionFile } from "./fixtures/sessions.ts";
 import { startSocketServer, type FakeSocketServer } from "./fixtures/websocket.ts";
 import { waitUntil } from "./fixtures/wait.ts";
 
@@ -113,6 +116,62 @@ describe("要求の失敗の行", { timeout: 30_000 }, () => {
     const all = h.io.err.join("\n");
     expect(all).not.toContain(reason);
     expect(all).not.toContain("本文の詳しい文");
+  });
+});
+
+describe("会話の送信が途切れた行", { timeout: 30_000 }, () => {
+  const CHUNKS = "local_messages/create";
+  /** 会話が 1 つあり、送れている nd ランタイム。返す関数は、会話ログに 1 行足す */
+  const startTalk = async (): Promise<() => Promise<void>> => {
+    h = await createHarness({ server: { interval: 2 } });
+    const path = join(h.fake.projects, "-work-app", "talk.jsonl");
+    await writeFile(path, jsonlLine(1));
+    await writeSessionFile(h.fake.relay, { id: "w-talk", containerId: CONTAINER_ID, role: "organizer", transcriptPath: path });
+    h.start();
+    await h.runUntil(() => sent(CHUNKS) >= 1);
+    return async () => await appendFile(path, jsonlLine(2));
+  };
+
+  it.each([
+    ["503 が続く", "backoff", UNAVAILABLE],
+    ["量の上限に当たる", "limited", { status: 429, body: { type: "about:blank", status: 429, reason: "storage_limit" } }],
+  ])("%sと、始まった時刻・長さ・理由を残し、送れたら終わりを残す", async (_name, reason, answer) => {
+    const say = await startTalk();
+    h.server.fixed.set(CHUNKS, answer);
+    const since = h.clock.now();
+    await say();
+    await h.runFor(100_000);
+    const during = lines("chunks_held");
+    expect(during.length).toBeGreaterThanOrEqual(1);
+    expect(during.length).toBeLessThanOrEqual(2);
+    expect(during[0]).toMatchObject({ session_id: CONTAINER_ID, reason, ended: false });
+    expect(Date.parse(String(during[0]!["since"])) - since).toBeLessThanOrEqual(5_000);
+
+    h.server.fixed.clear();
+    await h.runUntil(() => lines("chunks_held").some((line) => line["ended"] === true));
+    expect(lines("chunks_held").at(-1)).toMatchObject({ reason, since: during[0]!["since"] });
+    expect(lines("chunks_held").at(-1)!["lasted_ms"]).toBeGreaterThanOrEqual(95_000);
+    expect(JSON.stringify(lines("chunks_held"))).not.toContain("jsonl");
+  });
+
+  it("送れなかった分が残ったまま一時停止すると、一時停止を理由に残す", async () => {
+    const say = await startTalk();
+    h.server.fixed.set(CHUNKS, UNAVAILABLE);
+    await say();
+    await h.runUntil(() => lines("send_failed", "chunk").length > 0);
+    await pauseCommand(h.dir, h.io.io, { nowMs: h.clock.now });
+    await h.runFor(60_000);
+    expect(lines("chunks_held")).toMatchObject([{ session_id: CONTAINER_ID, reason: "paused", ended: false }]);
+  });
+
+  it("ふだんの間隔で送れているときと、送るものが無いときは残さない", async () => {
+    const say = await startTalk();
+    for (let i = 0; i < 4; i += 1) {
+      await say();
+      await h.runFor(40_000);
+    }
+    expect(sent(CHUNKS)).toBeGreaterThanOrEqual(5);
+    expect(lines("chunks_held")).toEqual([]);
   });
 });
 

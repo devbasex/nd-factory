@@ -2,6 +2,7 @@
   "local": {
     "outline": {
       "decide": "What to decide",
+      "revision": "This is the text after revision {{number}}",
       "recommendation": "Recommended answer and why",
       "options": "What each choice does",
       "points": {

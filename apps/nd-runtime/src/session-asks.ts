@@ -48,6 +48,8 @@ const askLifecycle = {
   state: z.string(),
   session: z.string().nullish(),
   repo: z.string().nullish(),
+  // 何回目の直し（`ndf ask revise`）の後か。返さない前の版の NDF がある。読めない形でも依頼は出す
+  revision: z.int().min(0).nullish().catch(null),
 };
 const questionSchema = z.looseObject({
   ...askHead,
@@ -97,6 +99,9 @@ const CONTENT = ["id", "source", "question", "blocked", "findings", "evidence", 
  * `about` は質問がどの Issue についてか（`repo` のリポジトリの番号。分からなければ null）。閉じていれば取り下げる。手元だけで使い、サーバーへは送らない
  */
 export type AskApproval = Approval & { asker: string | null; repo: string | null; about: number | null };
+
+/** 要約値に足す直しの番号。直した依頼だけに足し、読んだ番号と違う中身への回答を渡さない。直していない依頼の要約値は、`revision` を返さない版のまま変えない */
+const revisedOf = (revision: number | null | undefined): { revision?: number } => (revision == null || revision === 0 ? {} : { revision });
 
 type Omitted = NonNullable<ApprovalMaterial["omitted"]>[number];
 
@@ -156,7 +161,7 @@ function verificationOf(raw: unknown, onMalformed: OnMalformed): AskApproval | n
   const read = parsed.data;
   if (read === undefined || read.state !== "waiting") return null;
   const { request } = read;
-  const digest = createHash("sha256").update(canonical({ step: VERIFY_STEP, question: { id: read.id, request, asked_at: read.asked_at } })).digest("hex");
+  const digest = createHash("sha256").update(canonical({ step: VERIFY_STEP, question: { id: read.id, request, asked_at: read.asked_at, ...revisedOf(read.revision) } })).digest("hex");
   // 切ってから伏せると、秘密の形が崩れて伏せ字に当たらない
   const r = redact(request) as typeof request;
   const { line, told } = cutter();
@@ -171,6 +176,7 @@ function verificationOf(raw: unknown, onMalformed: OnMalformed): AskApproval | n
     steps: r.steps.map((s) => ({ open: line("steps", s.open), do: line("steps", s.do), expect: line("steps", s.expect) })),
     rollback: line("rollback", r.rollback),
     asked_at: new Date(read.asked_at).toISOString(),
+    ...(read.revision == null ? {} : { revision: read.revision }),
     ...(request.acceptance_test_id == null ? {} : { acceptance_test_id: request.acceptance_test_id }),
     has_condition: request.condition != null,
   });
@@ -200,7 +206,7 @@ export function askOf(raw: unknown, onMalformed: OnMalformed = () => undefined):
   const read = parsed.data;
   if (read === undefined || read.state !== "waiting") return null;
   const links = read.links ?? [];
-  const content = { ...Object.fromEntries(CONTENT.map((name) => [name, (read as Record<string, unknown>)[name] ?? null])), ...(links.length === 0 ? {} : { links }) };
+  const content = { ...Object.fromEntries(CONTENT.map((name) => [name, (read as Record<string, unknown>)[name] ?? null])), ...(links.length === 0 ? {} : { links }), ...revisedOf(read.revision) };
   const digest = createHash("sha256").update(canonical({ step: ASK_STEP, question: content })).digest("hex");
   // 切ってから伏せると、秘密の形が崩れて伏せ字に当たらない
   const q = redact(read) as typeof read;
@@ -255,6 +261,7 @@ export function askOf(raw: unknown, onMalformed: OnMalformed = () => undefined):
     changes_if: orNull("changes_if", q.changes_if),
     reversible: orNull("reversible", q.reversible),
     asked_at: new Date(read.asked_at).toISOString(),
+    ...(read.revision == null ? {} : { revision: read.revision }),
   });
   if (!material.success) {
     tellMalformed(raw, "ask", material.error, onMalformed);

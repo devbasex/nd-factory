@@ -35,17 +35,20 @@ export type ConnectorStoredTool = z.infer<typeof connectorStoredTool>;
 // 自分で足したコネクタ（docs/nd-factory/plugins.md の「URL を自分で足すコネクタの守り」）の ID。用意した種類の ID と重ならず、道具の名前の区切り（__）を含まない
 export const customConnectorId = connectorId.regex(/^custom_[a-z0-9]+$/);
 const isPlainHttps = (url: string): boolean => {
-  const { port, username, password } = new URL(url);
-  return port === "" && username === "" && password === "";
+  const parsed = URL.parse(url);
+  return parsed !== null && parsed.port === "" && parsed.username === "" && parsed.password === "";
 };
-// 自分で足したコネクタの宣言。送る先のホストは url から読む。tools は、本人が名前と説明を見た道具で、read は「確認を省く」と本人が選んだもの。
-// 道具の名前は相手が決めるので、MCP の仕様の文字だけを受ける
+/** 自分で足したコネクタのために送ってよい URL の形。つなぐ先のアドレスは、送るときに public-fetch が確かめる */
+export const customConnectorUrl = z.url({ protocol: /^https$/ }).max(2_048).refine(isPlainHttps, { message: "URL は 443 番だけで、認証の欄を持たない" });
+// 相手から見つけた許可の先。issuer は戻りの発行元（iss）と照らし、resource は token を使う相手として添える（相手が示さなければ無く、url を使う）
+const customAuthorization = z.strictObject({ issuer: z.string().min(1).max(2_048), resource: z.url().max(2_048).optional(), token_url: customConnectorUrl, revoke_url: customConnectorUrl.optional() });
+// 自分で足したコネクタの宣言。送る先のホストは url から読む。tools は、本人が名前と説明を見て認めた道具で、read は「確認を省く」と本人が選んだもの。
+// 空なら、まだ何も認めていない。道具の名前は相手が決めるので、MCP の仕様の文字だけを受ける
 const customConnector = z.strictObject({
-  url: z.url({ protocol: /^https$/ }).max(2_048).refine(isPlainHttps, { message: "URL は 443 番だけで、認証の欄を持たない" }),
-  tools: z
-    .array(z.strictObject({ name: toolName.regex(/^[\w.-]+$/), access: connectorAccess }))
-    .min(1)
-    .refine((tools) => new Set(tools.map(({ name }) => name)).size === tools.length, { message: "道具の名前が重なる" }),
+  url: customConnectorUrl,
+  tools: z.array(z.strictObject({ name: toolName.regex(/^[\w.-]+$/), access: connectorAccess })).refine((tools) => new Set(tools.map(({ name }) => name)).size === tools.length, { message: "道具の名前が重なる" }),
+  // 列を足す前の行には無い。無ければ、token の更新も取り消しも送る先が無い
+  authorization: customAuthorization.optional(),
 });
 
 type HolderRef = { readonly holder_id: string };
@@ -108,6 +111,9 @@ export const connectorFlowRow = overwriteRow(1, {
   // 接続を入れるアカウントグループと、使う範囲。つなぎ直すときは持たず、接続の行のものを変えない
   account_group: heldAccountGroup.optional(),
   scope: pluginScope.optional(),
+  // 自分で足したコネクタだけが持つ、足すときに本人が選んだプロジェクトと、始めたときに相手から見つけた許可の先
+  chosen_project_ids: z.array(idOf("prj")).optional(),
+  custom: customConnector.pick({ url: true }).extend({ authorization: customAuthorization }).optional(),
   // 戻りを受け取る期限。TTL の削除は遅れるので、読み手はこの列で照らす
   expires_at: utcDateTime,
   expire_at: expireAt,

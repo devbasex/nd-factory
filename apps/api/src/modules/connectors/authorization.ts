@@ -17,6 +17,7 @@ const registered = z.object({ client_id: z.string().min(1).max(2_048) });
 export async function registerClient(deps: PeerDeps, connector: OauthConnector, webOrigin: string): Promise<string | null> {
   const { status, body } = await postJson(
     deps,
+    connector,
     endpointOf(connector, "register"),
     { client_name: "nd-factory", redirect_uris: [returnUrlOf(webOrigin)], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" },
     "http-connector-connect",
@@ -26,7 +27,7 @@ export async function registerClient(deps: PeerDeps, connector: OauthConnector, 
 }
 
 /** token を使う相手（RFC 8707）。MCP の仕様が求めるもので、REST API の種類には付けない */
-const resourceOf = (connector: OauthConnector): { resource?: string } => (hasEndpoint(connector, "mcp") ? { resource: endpointOf(connector, "mcp") } : {});
+const resourceOf = (connector: OauthConnector): { resource?: string } => (hasEndpoint(connector, "mcp") ? { resource: connector.resource ?? endpointOf(connector, "mcp") } : {});
 
 type Flow = Pick<ConnectorFlowRow, "state" | "code_verifier" | "access"> & { readonly clientId: string };
 
@@ -34,7 +35,9 @@ type Flow = Pick<ConnectorFlowRow, "state" | "code_verifier" | "access"> & { rea
 export function authorizeUrlOf(connector: OauthConnector, { state, code_verifier, access, clientId }: Flow, webOrigin: string): string {
   const url = new URL(endpointOf(connector, "authorize"));
   const scopes = connector.scopes[access];
+  // 相手が示した許可のページの URL は、問い合わせの文字列を持ちうる
   url.search = new URLSearchParams({
+    ...Object.fromEntries(url.searchParams),
     response_type: "code",
     client_id: clientId,
     redirect_uri: returnUrlOf(webOrigin),
@@ -48,7 +51,7 @@ export function authorizeUrlOf(connector: OauthConnector, { state, code_verifier
 }
 
 /** 戻りに付いた発行元（RFC 9207）が、つなぐ相手か。相手が付けなければ照らさない */
-export const isIssuer = (connector: OauthConnector, iss: string | undefined): boolean => iss === undefined || iss === new URL(endpointOf(connector, "authorize")).origin;
+export const isIssuer = (connector: OauthConnector, iss: string | undefined): boolean => iss === undefined || iss === (connector.issuer ?? new URL(endpointOf(connector, "authorize")).origin);
 
 /** 本人が持ち帰った認可コードと、始めたときの PKCE の値 */
 export type ReturnedCode = Pick<ConnectorFlowRow, "code_verifier"> & { readonly code: string };

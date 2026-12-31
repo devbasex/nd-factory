@@ -5,7 +5,7 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, okItem, okList } from "../operation.ts";
 import { heldAccountGroupRef } from "../rows/account-groups.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { connectorConnectionRow, connectorId } from "../rows/connectors.ts";
+import { connectorConnectionRow, connectorId, customConnectorUrl } from "../rows/connectors.ts";
 import { at, version } from "./fields.ts";
 import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -76,6 +76,9 @@ const APP_MISSING = { code: "connector_app_missing", status: 409, when: "always"
 // 相手のサービスが答えない
 const UNREACHABLE = { code: "connector_unreachable", status: 503, when: "always", ground: "wait" } as const;
 
+// 入れた URL から、つなぎ方を見つけられない。公開のアドレスでない・許可の先を示さない・アプリを自動で登録できない・PKCE（S256）に対応しない、を分けない
+const URL_UNSUPPORTED = { code: "connector_url_unsupported", status: 409, when: "always", ground: "corruption" } as const;
+
 const target = { connection_id: idOf("cnn") };
 const AUDITED = { auditKeys: ["connection_id", "account_group"] } as const;
 // 1 回に入れるか外すプロジェクトの数の上限
@@ -101,11 +104,13 @@ export const CONNECTION_OPERATIONS = [
   // つなぐか、つなぎ直すのを始め、相手の許可のページの URL を返す。接続の行は、connections.complete まで増えも変わりもしない。
   // つなぎ直すときは connection_id を指し、アカウントグループは今のまま（account_group は指さない）。
   // つなぐときに account_group を省けるのは、アカウントグループが 1 つの人だけ。
-  // チームのアプリでつなぐ種類は、つなぐときに team_id（アプリを登録したチーム）を指す。つなぎ直すときは指さず、前と同じチームのアプリを使う
+  // チームのアプリでつなぐ種類は、つなぐときに team_id（アプリを登録したチーム）を指す。つなぎ直すときは指さず、前と同じチームのアプリを使う。
+  // 自分で足したコネクタは、足すときに connector の代わりに url を指す（つなぎ直すときは connector と connection_id）。project_ids は使うプロジェクトで、本人のログインだけが、url と一緒に選べる。
+  // 省けば、ほかの種類と同じく、公開のリポジトリを含まないプロジェクトで使う。フィーチャートグル connectors.custom が Off の間は断る
   write("connections.create", ["F2"], "manage", { ...IDEMPOTENT, ...AUDITED }, {
-    item: z.strictObject({ connector: connectorId, account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), team_id: idOf("team").optional(), idempotency_key: uuidValue }),
+    item: z.strictObject({ connector: connectorId.optional(), url: customConnectorUrl.optional(), account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), team_id: idOf("team").optional(), project_ids: projectIds.optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
-    reasons: [FEATURE_DISABLED, SCOPE, { code: "account_group_required", status: 400, when: "always", ground: "corruption" }, TAKEN, APP_MISSING, UNREACHABLE],
+    reasons: [FEATURE_DISABLED, SCOPE, { code: "account_group_required", status: 400, when: "always", ground: "corruption" }, TAKEN, APP_MISSING, URL_UNSUPPORTED, UNREACHABLE],
     // state は、相手がブラウザーを戻すときに付けて返す値。expires_at を過ぎた戻りは受け取らない
     result: okItem(z.strictObject({ state: uuidValue, authorize_url: z.url({ protocol: /^https$/ }), expires_at: at })),
     examples: {
@@ -137,7 +142,7 @@ export const CONNECTION_OPERATIONS = [
     after: [{ read: "connections.list", target: "result.item.connection_id" }],
     examples: { normal: CREATED.map(changed), edge: [] },
   }),
-  // 送った項目だけを変える。account_group は移す先。access（書く範囲）は本人のログインだけ、future_projects は本人だけが変えられる。同じプロジェクトを入れるのと外すのの両方に書けば、入れる
+  // 送った項目だけを変える。account_group は移す先。access（書く範囲）は本人のログインだけ、future_projects は本人だけが変えられる。自分で足したコネクタを使うプロジェクトは、本人のログインだけが変えられる。同じプロジェクトを入れるのと外すのの両方に書けば、入れる
   write("connections.update", ["F2"], "manage", AUDITED, {
     item: z.strictObject({ ...target, version, enabled: z.boolean().optional(), access: access.optional(), account_group: heldAccountGroupRef.optional(), future_projects: z.boolean().optional(), add_project_ids: projectIds.optional(), remove_project_ids: projectIds.optional() }),
     sameTarget: ["connection_id"],

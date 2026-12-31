@@ -75,6 +75,11 @@
 },
 {
 "ok": false,
+"status": 409,
+"reason": "connector_url_unsupported"
+},
+{
+"ok": false,
 "status": 503,
 "reason": "connector_unreachable"
 }
