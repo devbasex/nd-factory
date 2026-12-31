@@ -1,14 +1,15 @@
-import { connectorConfirmationCodec, connectorConfirmationKey, type ConnectorConfirmationRow } from "@nd-factory/contracts/rows/connectors";
+import { connectorsOn, customConnectorsOn } from "@nd-factory/contracts/connectors";
+import { connectorConfirmationCodec, connectorConfirmationKey, type ConnectorConfirmationRow, type ConnectorConnectionRow, customConnectorId } from "@nd-factory/contracts/rows/connectors";
 import { replaceRead } from "@nd-factory/core/conditional-write";
 import type { Clock } from "@nd-factory/core/clock";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { load, loadAll, type Loaded, personOf } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/index.ts";
 import { refOf } from "../secrets/account-group-choices.ts";
 import { pageOf } from "../teams/rules.ts";
 import type { ToolArguments } from "./cipher.ts";
 import { connectionsOf } from "./connections.ts";
-import { type Handle, NOT_FOUND, refused, whenConnectorsOn } from "./gate.ts";
+import { NOT_FOUND, OFF, refused } from "./gate.ts";
 
 // 書き込みの確認を本人が読み、答える操作（docs/nd-factory/connectors.md の「書き込みの確認」）。確認を作るのも、答えの後に相手へ送るのも中継（relay-confirmations.ts）で、
 // ここでは送らない。渡す値はこの関数では復号できず、中継の関数に頼む
@@ -21,6 +22,9 @@ export type ConfirmationModuleDeps = {
   readonly openArguments: (ref: ConfirmationRef) => Promise<ToolArguments | null>;
 };
 
+/** isOn は、確認を出してよいコネクタか。用意した種類は種類のトグル、自分で足したものは専用のトグルで決まる */
+type Handle = (item: unknown, ctx: HandlerContext, isOn: (connector: string) => boolean) => Promise<HandlerOutput>;
+
 const TABLE = "connectors";
 const STATE_MISMATCH = refused(409, "state_mismatch");
 
@@ -28,44 +32,49 @@ const ANSWERED = { approve: "approved", decline: "declined" } as const;
 
 const isExpired = ({ expires_at }: ConnectorConfirmationRow, clock: Clock): boolean => Date.parse(expires_at) <= clock.epochMs();
 
-const shownOf = ({ confirmation_id, connector, connection_id, session_id, tool, created_at, expires_at }: ConnectorConfirmationRow, groups: Awaited<ReturnType<typeof groupsOf>>) => ({
+const shownOf = ({ confirmation_id, connector, connection_id, session_id, tool, created_at, expires_at }: ConnectorConfirmationRow, { account_group, custom }: ConnectorConnectionRow) => ({
   confirmation_id, connector, connection_id, session_id, tool, created_at, expires_at,
-  account_group: refOf(groups.get(connection_id)),
+  account_group: refOf(account_group),
+  host: custom === undefined ? null : new URL(custom.url).hostname,
 });
 
-/** 書ける接続ごとの、今入っているアカウントグループ。切断した接続と、読むだけに戻した接続は持たない（答えても送れないので、確認も見せない） */
-const groupsOf = async (...given: Parameters<typeof connectionsOf>) => new Map((await connectionsOf(...given)).filter(({ row }) => row.access === "write").map(({ row }) => [row.connection_id, row.account_group]));
+/** 書ける接続。切断した接続と、読むだけに戻した接続は持たない（答えても送れないので、確認も見せない） */
+const writableOf = async (...given: Parameters<typeof connectionsOf>) => new Map((await connectionsOf(...given)).filter(({ row }) => row.access === "write").map(({ row }) => [row.connection_id, row]));
 
 /** 本人だけに通す。委任は認可が先に断るが、ミッションの証明は読む操作を通るので、ここで断る */
 const forPerson =
   (handle: Handle): Handle =>
-  async (item, ctx, on) => (ctx.principal.kind === "human" ? handle(item, ctx, on) : NOT_FOUND);
+  async (item, ctx, isOn) => (ctx.principal.kind === "human" ? handle(item, ctx, isOn) : NOT_FOUND);
 
-const list: Handle = async (raw, ctx, on) => {
+const list: Handle = async (raw, ctx, isOn) => {
   const userId = personOf(ctx);
-  const [rows, groups] = await Promise.all([loadAll(ctx.db, connectorConfirmationCodec, connectorConfirmationKey({ holder_id: userId, confirmation_id: "cnf_" }).pk, "CONFIRMATION#", TABLE), groupsOf(ctx.db, userId)]);
-  const waiting = rows.map(({ row }) => row).filter((row) => row.state === "waiting" && !isExpired(row, ctx.clock) && groups.has(row.connection_id) && on.some(({ id }) => id === row.connector));
-  const page = pageOf(waiting, (row) => row.confirmation_id, raw as { readonly limit?: number; readonly cursor?: string });
-  return { result: { ok: true, items: page.items.map((row) => shownOf(row, groups)), next_cursor: page.next_cursor }, writes: [] };
+  const [rows, writable] = await Promise.all([loadAll(ctx.db, connectorConfirmationCodec, connectorConfirmationKey({ holder_id: userId, confirmation_id: "cnf_" }).pk, "CONFIRMATION#", TABLE), writableOf(ctx.db, userId)]);
+  const waiting = rows.flatMap(({ row }) => {
+    const connection = writable.get(row.connection_id);
+    return connection !== undefined && row.state === "waiting" && !isExpired(row, ctx.clock) && isOn(row.connector) ? [shownOf(row, connection)] : [];
+  });
+  const page = pageOf(waiting, (one) => one.confirmation_id, raw as { readonly limit?: number; readonly cursor?: string });
+  return { result: { ok: true, items: page.items, next_cursor: page.next_cursor }, writes: [] };
 };
 
-/** 本人の確認。種類のトグルが Off のものは、一覧と同じく無いものとする */
-async function readOwn(raw: unknown, ctx: Parameters<Handle>[1], on: Parameters<Handle>[2]): Promise<Loaded<ConnectorConfirmationRow> | null> {
+/** 本人の確認。トグルが Off のものは、一覧と同じく無いものとする */
+async function readOwn(raw: unknown, ctx: Parameters<Handle>[1], isOn: Parameters<Handle>[2]): Promise<Loaded<ConnectorConfirmationRow> | null> {
   const { confirmation_id } = raw as Pick<ConnectorConfirmationRow, "confirmation_id">;
   const read = await load(ctx.db, connectorConfirmationCodec, connectorConfirmationKey({ holder_id: personOf(ctx), confirmation_id }), TABLE);
-  return read !== null && on.some(({ id }) => id === read.row.connector) ? read : null;
+  return read !== null && isOn(read.row.connector) ? read : null;
 }
 
-const get = ({ openArguments }: ConfirmationModuleDeps): Handle => async (raw, ctx, on) => {
-  const [read, groups] = await Promise.all([readOwn(raw, ctx, on), groupsOf(ctx.db, personOf(ctx))]);
-  if (read === null || isExpired(read.row, ctx.clock) || !groups.has(read.row.connection_id)) return NOT_FOUND;
+const get = ({ openArguments }: ConfirmationModuleDeps): Handle => async (raw, ctx, isOn) => {
+  const [read, writable] = await Promise.all([readOwn(raw, ctx, isOn), writableOf(ctx.db, personOf(ctx))]);
+  const connection = read === null ? undefined : writable.get(read.row.connection_id);
+  if (read === null || connection === undefined || isExpired(read.row, ctx.clock)) return NOT_FOUND;
   const { holder_id, confirmation_id, state } = read.row;
   const args = await openArguments({ holder_id, confirmation_id });
-  return args === null ? NOT_FOUND : { result: { ok: true, item: { ...shownOf(read.row, groups), state, arguments_json: JSON.stringify(args) } }, writes: [] };
+  return args === null ? NOT_FOUND : { result: { ok: true, item: { ...shownOf(read.row, connection), state, arguments_json: JSON.stringify(args) } }, writes: [] };
 };
 
-const answer: Handle = async (raw, ctx, on) => {
-  const read = await readOwn(raw, ctx, on);
+const answer: Handle = async (raw, ctx, isOn) => {
+  const read = await readOwn(raw, ctx, isOn);
   if (read === null) return NOT_FOUND;
   const { row } = read;
   const state = ANSWERED[(raw as { readonly answer: keyof typeof ANSWERED }).answer];
@@ -76,8 +85,18 @@ const answer: Handle = async (raw, ctx, on) => {
   return { result: done(state), writes: [replaceRead({ table: TABLE, codec: connectorConfirmationCodec, read, next: { ...row, state }, onConflict: "state_mismatch" })] };
 };
 
+/** 用意した種類も自分で足したコネクタも使えなければ、表に触れずに断る。用意した種類だけを見る whenConnectorsOn は使えない */
+const whenAnyOn =
+  (flags: ConfirmationModuleDeps["flags"], handle: Handle): Handler =>
+  async (item, ctx) => {
+    const values = new Map((await flags.valuesFor(personOf(ctx))).map(({ name, on }) => [name, on]));
+    const [types, isCustomOn] = [connectorsOn(values), customConnectorsOn(values)];
+    if (types.length === 0 && !isCustomOn) return OFF;
+    return handle(item, ctx, (connector) => (customConnectorId.safeParse(connector).success ? isCustomOn : types.some(({ id }) => id === connector)));
+  };
+
 export function createConfirmationHandlers(deps: ConfirmationModuleDeps): Readonly<Record<string, Handler>> {
-  const guarded = (handle: Handle): Handler => whenConnectorsOn(deps.flags, forPerson(handle));
+  const guarded = (handle: Handle): Handler => whenAnyOn(deps.flags, forPerson(handle));
   return {
     "connector_confirmations.list": guarded(list),
     "connector_confirmations.get": guarded(get(deps)),
