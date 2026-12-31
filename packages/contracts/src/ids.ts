@@ -19,7 +19,8 @@ import { z } from "zod";
 // plg は、アカウントに入れたプラグインか Skill 1 つの選択の ID（docs/nd-factory/plugins.md の「保存するもの」）
 // acg は、2 つ目から後のアカウントグループの ID（docs/nd-factory/work-teams.md の「保存する形と操作」）
 // mfa は多要素認証の手段 1 つ、mfc はその登録か確認の問い 1 つの ID（docs/nd-factory/mfa.md の「保存する行」）
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn", "sck", "cnn", "cap", "cnf", "trm", "plg", "acg", "mfa", "mfc"] as const;
+// dcf は、開発への移行の、渡してよい印 1 つの ID（issues/3476/design.md の「渡してよい印」）
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn", "sck", "cnn", "cap", "cnf", "trm", "plg", "acg", "mfa", "mfc", "dcf"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 

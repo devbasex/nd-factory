@@ -1,5 +1,5 @@
 import type { AgentSender } from "@nd-factory/contracts/hook-notice";
-import { lazy, memo, type ReactNode, Suspense } from "react";
+import { lazy, memo, type ReactNode, Suspense, useMemo } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import type { DisplayUnit } from "../../transcript/types.ts";
@@ -17,6 +17,7 @@ import { TalkDock } from "./local-session-dock.tsx";
 import type { TalkState } from "./local-session-state.ts";
 import type { Talk } from "./local-session-talk.ts";
 import { QuestionAnswersContext } from "./question-answer.tsx";
+import { DevelopmentConfirmationContext } from "./development-confirmation-card.tsx";
 import { RequirementsAnswersContext } from "./requirements-card.tsx";
 import { LearnContext, LearnStages } from "./learn-talk.ts";
 import { SafetyChoicesContext } from "./safety-card.tsx";
@@ -199,7 +200,8 @@ function TailCards({ talk, onDeleted }: { talk: Talk; onDeleted: (() => void) | 
 }
 
 /** 会話の中のカードと発言が読む値 */
-function TalkContexts({ talk: { writing, repos }, children }: { talk: Talk; children: ReactNode }) {
+function TalkContexts({ talk: { client, io, returnTo, writing, repos }, children }: { talk: Talk; children: ReactNode }) {
+  const confirming = useMemo(() => ({ client, io, returnTo }), [client, io, returnTo]);
   return (
     <TranscriptDetailContext value={writing.detail}>
       <QuestionAnswersContext value={writing.answers}>
@@ -208,7 +210,9 @@ function TalkContexts({ talk: { writing, repos }, children }: { talk: Talk; chil
             <RefRepoContext value={repos.refs}>
               <SessionRepoContext value={repos.repo}>
                 <ReadImagesContext value={writing.readImages}>
-                  <LearnContext value={writing.learn}>{children}</LearnContext>
+                  <LearnContext value={writing.learn}>
+                    <DevelopmentConfirmationContext value={confirming}>{children}</DevelopmentConfirmationContext>
+                  </LearnContext>
                 </ReadImagesContext>
               </SessionRepoContext>
             </RefRepoContext>

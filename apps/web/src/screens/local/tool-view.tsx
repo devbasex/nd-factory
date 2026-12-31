@@ -1,6 +1,8 @@
 import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { StatusBadge } from "../../ui/status-badge.tsx";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
+import { isDevelopmentConfirmationCall } from "../../transcript/development-confirmation.ts";
 import { isRequirementsCall } from "../../transcript/requirements-draft.ts";
 import { isSafetyCall } from "../../transcript/safety.ts";
 import { shownUnits } from "../../transcript/shown.ts";
@@ -9,6 +11,7 @@ import type { AssistantBlock, AssistantUnit, DisplayUnit, LocalSessionRow, ToolR
 import { ImageView, type ImageLoader } from "./image-view.tsx";
 import { MessageMarkdown } from "./message-text.tsx";
 import { QuestionCard } from "./question-card.tsx";
+import { DevelopmentConfirmationCard } from "./development-confirmation-card.tsx";
 import { RequirementsCard } from "./requirements-card.tsx";
 import { LearnCard } from "./learn-card.tsx";
 import { LearnContext } from "./learn-talk.ts";
@@ -175,11 +178,13 @@ export function ToolCallCard({ block, images, subagents }: { block: ToolUse; ima
   const { t } = useI18n();
   const safetyCards = useSafetyCards();
   const learn = useContext(LearnContext);
+  const developmentStart = useContext(FeatureFlagsContext).get("development_start") === true;
   if (block.name === "Agent" || block.name === "Task") return <SubagentCard block={block} images={images} subagents={subagents} />;
   if (block.name === "AskUserQuestion") return <QuestionCard block={block} />;
   if (safetyCards && isSafetyCall(block)) return <SafetyCard block={block} />;
   if (learn?.cards.has(block.id) === true) return <LearnCard block={block} />;
   if (isRequirementsCall(block)) return <RequirementsCard block={block} />;
+  if (developmentStart && isDevelopmentConfirmationCall(block)) return <DevelopmentConfirmationCard block={block} />;
   return (
     <div className="nd-tool-card" data-tool={block.name} data-error={block.result?.isError === true}>
       <Disclosure label={toolSummary(block.name, block.input)} badge={<ResultBadge result={block.result} />}>

@@ -1,0 +1,33 @@
+{
+  "local": {
+    "handoff": {
+      "title": "Confirm what to hand over",
+      "lead": "Only what is shown here goes to the new project. You cannot take it back afterwards.",
+      "repository": "Destination repository",
+      "visibility": "Who can read it",
+      "project": "Project",
+      "team": "Team",
+      "readers": {
+        "public": "Anyone can read it (public repository)",
+        "internal": "People in the GitHub organization can read it (internal repository)",
+        "private": "The team and people with access to this repository on GitHub can read it (private repository)"
+      },
+      "documents": "Documents to hand over",
+      "issues": "Issue text",
+      "message": "Text added to the first request",
+      "findings": "Found by the check ({{count}})",
+      "findingsNote": "Check whether these may be handed over. To change them, say so in the conversation.",
+      "finding": "{{path}}, line {{line}}",
+      "withheld": "Not handed over",
+      "withheldNote": "This list does not go to the new project.",
+      "loading": "Loading what will be handed over.",
+      "unread": "Some of the content could not be loaded, so you cannot hand it over yet.",
+      "retry": "Load again",
+      "confirm": "Hand over this content",
+      "confirmed": "You confirmed that this content may be handed over.",
+      "readOnly": "You can only view this here. Open the conversation to hand it over.",
+      "failed": "Your confirmation could not be saved. Press the button again.",
+      "changed": "Who can read it, or the team, changed after this card was shown. Ask in the conversation for a new card."
+    }
+  }
+}

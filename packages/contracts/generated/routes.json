@@ -1520,6 +1520,20 @@
 
 {
 "method": "POST",
+"path": "/v1/development_confirmations/list",
+"operation": "development_confirmations.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/development_confirmations/create",
+"operation": "development_confirmations.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/usage/get",
 "operation": "usage.get",
 "endpoint": "user"
