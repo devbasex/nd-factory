@@ -29,7 +29,8 @@
       "notRevoked": "Disconnected {{name}} and deleted the stored sign-in, but {{name}} did not receive the request to revoke access. {{steps}}",
       "revokeSteps": {
         "notion": "In Notion, open Settings, find the list of connected apps, and disconnect nd-factory.",
-        "figma": "In Figma, open Settings, then Security, find the list of connected apps, and disconnect your company's app."
+        "figma": "In Figma, open Settings, then Security, find the list of connected apps, and disconnect your company's app.",
+        "hubspot": "In HubSpot, open Settings, then Integrations > Connected Apps, open your company's app, and uninstall your own connection. If you can't, ask a HubSpot Super Admin to do it."
       },
       "failed": "That didn't work. Press it again",
       "unread": "Couldn't load connectors",

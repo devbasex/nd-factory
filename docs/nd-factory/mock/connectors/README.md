@@ -27,7 +27,7 @@
 
 ## 実装したページ
 
-設定の「チーム」の [「コネクタ」](../../connector-connections.md#チームのページ) を、作り物の値で動かして撮ったものである。登録の様子は、作り物の種類「Acme Drive」「Acme Chat」を足して撮った。今、登録が要るのは Figma だけである。
+設定の「チーム」の [「コネクタ」](../../connector-connections.md#チームのページ) を、作り物の値で動かして撮ったものである。登録の様子は、作り物の種類「Acme Drive」「Acme Chat」を足して撮った。今、登録が要るのは Figma と HubSpot である。
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
@@ -40,6 +40,8 @@
 | メンバーが開いた。登録の有無と今の範囲だけが出る | [画像](issue-2421-pc-acme-member.webp) | [画像](issue-2421-phone-acme-member.webp) |
 | 今のフロント。登録の要らない Notion と、未登録の Figma が並ぶ | [画像](../../manual/images/connectors-team-figma.webp) | [画像](issue-2430-team-phone.webp) |
 | Figma のアプリを登録した後 | [画像](issue-2430-team-registered-pc.webp) | [画像](issue-2430-team-registered-phone.webp) |
+| 種類のトグル `connectors.hubspot` を On にした。Figma と HubSpot がどちらも未登録で並ぶ | [画像](../../manual/images/connectors-team-hubspot.webp) | [画像](issue-3738-team-phone.webp) |
+| HubSpot のアプリを登録した直後 | [画像](issue-3738-registered-pc.webp) | [画像](issue-3738-registered-phone.webp) |
 | Notion で「停止」を選んだ直後 | [画像](../../manual/images/connectors-team-stopped.webp) | [画像](issue-2421-phone-stopped.webp) |
 | Notion で「読み取りだけ」を選んだ直後 | [画像](issue-2421-pc-readonly.webp) | [画像](issue-2421-phone-readonly.webp) |
 | Notion を停止したチームを、メンバーが開いた | [画像](issue-2421-pc-member.webp) | [画像](issue-2421-phone-member.webp) |
@@ -56,3 +58,16 @@
 | どのチームにも入っていない | [画像](issue-2430-noteam-pc.webp) | [画像](issue-2430-noteam-phone.webp) |
 | 接続した後に「⋯」を押した。「AI が行える範囲」は出ない | [画像](issue-2430-more-pc.webp) | [画像](issue-2430-more-phone.webp) |
 | 切断した。取り消しは相手に届かず、Figma の側での解除を案内する | [画像](../../manual/images/connectors-figma-disconnected.webp) | [画像](issue-2430-disconnected-phone.webp) |
+
+HubSpot の行と、書き込みの確認は次のとおりである。種類のトグル `connectors.hubspot` を On にして撮った。
+
+| 場面 | 1280 px | 390 px |
+| --- | --- | --- |
+| 追加のページを開いた。初めに並ぶのは 2 種類で、HubSpot は「すべて表示」を押すと出る | [画像](issue-3738-first-pc.webp) | [画像](issue-3738-first-phone.webp) |
+| 「すべて表示」を押した | [画像](../../manual/images/connectors-hubspot-add.webp) | [画像](issue-3738-add-phone.webp) |
+| チームのアプリが未登録のまま「接続する」を押した。オーナーに登録を頼むよう案内する | [画像](issue-3738-missing-pc.webp) | [画像](issue-3738-missing-phone.webp) |
+| 接続した直後 | [画像](issue-3738-connected-pc.webp) | [画像](issue-3738-connected-phone.webp) |
+| 「⋯」を押した。書く道具があるので、書く範囲を選べる | [画像](issue-3738-more-pc.webp) | [画像](issue-3738-more-phone.webp) |
+| 書き込みの確認。宛先の指定が無いことと、渡す値の全部が出る。渡す値は作り物である | [画像](../../manual/images/connectors-hubspot-confirm.webp) | [画像](issue-3738-confirm-phone.webp) |
+| 切断し、取り消しが届かなかった | [画像](../../manual/images/connectors-hubspot-disconnected.webp) | [画像](issue-3738-disconnected-phone.webp) |
+| 同じ場面の英語の表示 | [画像](issue-3738-disconnected-en-pc.webp) | [画像](issue-3738-disconnected-en-phone.webp) |

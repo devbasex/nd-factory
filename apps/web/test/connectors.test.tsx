@@ -45,12 +45,12 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
-type Options = { rows?: Item[]; answers?: Record<string, () => Answer>; ready?: boolean; selected?: "default" | typeof B; canList?: () => boolean; plugins?: Item[]; online?: boolean; noConnectors?: boolean; at?: string; projects?: ReadonlyMap<string, string> | null; teams?: ConnectorTeams };
+type Options = { rows?: Item[]; answers?: Record<string, () => Answer>; ready?: boolean; selected?: "default" | typeof B; canList?: () => boolean; plugins?: Item[]; online?: boolean; noConnectors?: boolean; off?: readonly string[]; locale?: "ja" | "en"; at?: string; projects?: ReadonlyMap<string, string> | null; teams?: ConnectorTeams };
 
 const [WEB, API] = ["prj_01935b4e-7c2a-7d10-8f3e-00000000a011", "prj_01935b4e-7c2a-7d10-8f3e-00000000a012"];
 const PROJECTS: ReadonlyMap<string, string> = new Map([[WEB, "acme-web"], [API, "acme-api"]]);
 
-function open({ rows = [], answers = {}, ready = true, selected, canList = () => true, plugins = [], online = true, noConnectors = false, at, projects = PROJECTS, teams = [] }: Options = {}) {
+function open({ rows = [], answers = {}, ready = true, selected, canList = () => true, plugins = [], online = true, noConnectors = false, off = [], locale = "ja", at, projects = PROJECTS, teams = [] }: Options = {}) {
   const sent: { name: string; item: Item }[] = [];
   const counts: unknown[] = [];
   const client = {
@@ -68,14 +68,14 @@ function open({ rows = [], answers = {}, ready = true, selected, canList = () =>
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
     clock: { epochMs: () => NOW },
   } as unknown as ScreenIo;
-  const flags = new Map(noConnectors ? [] : [["connectors", true], ["connectors.notion", true], ["connectors.figma", true]]);
+  const flags = new Map(noConnectors ? [] : [["connectors", true], ["connectors.notion", true], ["connectors.figma", true], ["connectors.hubspot", true]].filter(([name]) => !off.includes(name as string)) as [string, boolean][]);
   const groupOf = (one: Options["selected"]) => (one === undefined ? undefined : { selected: one, name: "取引先 B", places: [] });
   const view = (isReady: boolean, group = groupOf(selected)) => (
     <FeatureFlagsContext value={flags}>
       <PluginList {...{ client, io, group, projects, teams }} ready={isReady} onCount={(count) => void counts.push(count)} />
     </FeatureFlagsContext>
   );
-  const { host, rerender } = render(view(ready), createI18n("ja", "UTC", () => NOW), at);
+  const { host, rerender } = render(view(ready), createI18n(locale, "UTC", () => NOW), at);
   return {
     host,
     counts,
@@ -223,6 +223,43 @@ describe("チームのアプリでつなぐ種類", () => {
     expect(page.host.querySelector('[data-part="access"]')).toBeNull();
     click(page.host.querySelector('[aria-label="Figma に接続し直す"]'));
     await until(() => expect(page.calls("connections.create")).toEqual([{ connector: "figma", connection_id: connection(1)["connection_id"], idempotency_key: expect.any(String) }]));
+  });
+});
+
+describe("HubSpot", () => {
+  const TEAMS = [{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme" }];
+  const ADD = "/me?item=plugins&add=1";
+  const row = connection(1, { connector: "hubspot" });
+
+  it("アプリが未登録なら、チームのオーナーによる登録が要ることを出す", async () => {
+    const page = open({ teams: TEAMS, at: ADD, answers: { "connections.create": () => ({ ok: false, status: 409, reason: "connector_app_missing" }) } });
+    // 初めは 2 種類だけが並ぶ
+    await until(() => expect(buttonNamed(page.host, "すべて表示")).toBeDefined());
+    click(buttonNamed(page.host, "すべて表示"));
+    await until(() => expect(page.host.querySelector('[aria-label="HubSpot に接続する"]')).not.toBeNull());
+    click(page.host.querySelector('[aria-label="HubSpot に接続する"]'));
+    await until(() => expect(page.note()).toMatch(/まだアプリを登録していません。チームのオーナーに/));
+  });
+
+  it.each([
+    ["ja", "HubSpot のほかの操作", "切断する", ["届きませんでした", "接続されたアプリ", "アンインストール"]],
+    ["en", "More actions for HubSpot", "Disconnect", ["did not receive the request to revoke access", "Connected Apps", "uninstall"]],
+  ] as const)("取り消しが届かなければ、行を消し、届かなかったことと HubSpot で取り消す手順を出す（%s）", async (locale, more, disconnect, words) => {
+    const rows = [row];
+    const answers = { "connections.delete": (): Answer => (rows.pop(), { ok: true, item: { connection_id: row["connection_id"], connector: "hubspot", revoked: false } }) };
+    const page = open({ rows, answers, locale });
+    await until(() => expect(page.host.querySelector('[data-connector="hubspot"]')).not.toBeNull());
+    click(page.host.querySelector(`[aria-label="${more}"]`));
+    click(buttonNamed(page.host, disconnect));
+    await until(() => expect(page.note()).toContain(words[0]));
+    for (const word of words) expect(page.note()).toContain(word);
+    await until(() => expect(page.host.querySelector('[data-connector="hubspot"]')).toBeNull());
+  });
+
+  it.each([undefined, ADD])("種類のトグルが Off なら、つないだ行があっても出さない（%s）", async (at) => {
+    const page = open({ rows: [row, connection(2, { connector: "figma" })], teams: TEAMS, at, off: ["connectors.notion", "connectors.hubspot"] });
+    await until(() => expect(page.host.textContent).toContain("Figma"));
+    expect(page.host.textContent).not.toContain("HubSpot");
   });
 });
 
