@@ -4,6 +4,7 @@ import { itemFailure } from "../src/item-failure.ts";
 import { itemReasonsOf, resultSchemaOf } from "../src/operation.ts";
 import { operationByName, OPERATIONS } from "../src/operations/index.ts";
 import { approvalResponse, approvalTriageResult, heartbeatResponse } from "../src/operations/machine-endpoint.ts";
+import { GITHUB_ASK_CAUSES } from "../src/operations/machine/github-requests.ts";
 import { ITEM_REASONS, REQUEST_REASONS, type ReasonDef, requestProblem, requestProblemOf } from "../src/reasons.ts";
 import { refusal, type RefusalCause } from "../src/refusal.ts";
 import { INPUT_HELD_REASONS } from "../src/rows/local/inputs.ts";
@@ -36,7 +37,7 @@ describe("断った・待たせた・減らした結果の形", () => {
 describe("理由が、断ってよい理由のどれに当たるか", () => {
   const reasons: readonly ReasonDef[] = [...REQUEST_REASONS, ...ITEM_REASONS, ...OPERATIONS.flatMap((op) => op.reasons)];
 
-  const table: readonly ReasonRow[] = [...reasons, ...Object.entries(INPUT_HELD_REASONS).map(([code, { ground }]) => ({ code, ground }))];
+  const table: readonly ReasonRow[] = [...reasons, ...Object.entries(INPUT_HELD_REASONS).map(([code, { ground }]) => ({ code, ground })), ...Object.values(GITHUB_ASK_CAUSES).map(({ reason }) => reason)];
 
   // ground は型でも必須だが、型を外して足した行（as や、組み立てた行）も見つける
   it("理由の表と、契約の見本と、アプリのコードに書いた結果が、決まりのとおり", () => {
