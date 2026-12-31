@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>「ステータス」パネルのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は ../pc-diagnosis/index.html と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a); --pri: light-dark(#b04f2c, #eb9a7b);
+  --warn: light-dark(#8a5a00, #fbbf24); --warnbg: light-dark(#fff6da, #2f2812); --danger: light-dark(#b91c1c, #f87171);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, dl, dd { margin: 0 }
+h1 { font-size: 16px } h2 { font-size: 16px } h3 { font-size: 13px; color: var(--mute); font-weight: 600 }
+button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 6px 14px; cursor: pointer }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center }
+.tools select { min-height: 30px; padding: 0 6px; color: var(--ink) }
+:root[data-bare] .tools { display: none }
+/* フロントの枠 */
+.frame { display: grid; grid-template-columns: 49px 1fr 440px; min-height: 800px }
+.bar { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; background: var(--side); border-right: 1px solid var(--line) }
+.bar button, .back { width: 44px; padding: 0; border-color: transparent; background: none; display: grid; place-items: center }
+.bar button[aria-pressed=true] { background: var(--bg); border-color: var(--line); color: var(--pri) }
+.bar .grow { flex: 1 }
+.chat { padding: 16px; color: var(--mute); border-right: 1px solid var(--line) }
+.panel { display: grid; gap: 12px; align-content: start; padding: 12px }
+.back { display: none }
+.head { display: flex; align-items: center; gap: 8px; min-height: 44px }
+.head small { margin-left: auto }
+small, .mute { color: var(--mute); font-size: 12px }
+.card { display: grid; gap: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--side) }
+.title { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline }
+.title small { margin-left: auto }
+.group { display: grid; gap: 6px }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.tile { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg) }
+.tile b { display: block; font-size: 18px; line-height: 1.4 }
+.tile.warn { border-color: var(--warn); background: var(--warnbg) }
+.mark { color: var(--warn); font-weight: 700; font-size: 12px }
+.old { padding: 8px 10px; border: 1px dashed var(--mute); border-radius: 10px }
+.unread { color: var(--mute); font-size: 14px !important; font-weight: 600 }
+table { width: 100%; border-collapse: collapse; font-size: 13px }
+th, td { padding: 6px 4px; border-bottom: 1px solid var(--line); text-align: right }
+th:first-child { text-align: left; font-weight: 600 }
+thead th { color: var(--mute); font-size: 12px }
+.ab { padding: 8px 10px; border-left: 3px solid var(--pri); background: var(--bg); font-size: 13px }
+details { border: 1px solid var(--line); border-radius: 10px; background: var(--bg) }
+summary { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center; min-height: 44px; padding: 6px 12px; cursor: pointer }
+summary::before { content: "▸"; color: var(--mute) }
+details[open] > summary::before { content: "▾" }
+summary small { margin-left: auto }
+.sizes { padding: 0 12px 10px; display: grid; gap: 4px }
+.sizes div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding: 4px 0 }
+.sizes .sub { padding-left: 14px; color: var(--mute) }
+.sizes dt, .sizes dd { font-size: 13px }
+@media (max-width: 1023px) { .frame { grid-template-columns: 49px 1fr } .chat { display: none } }
+@media (max-width: 639px) { .frame { display: block } .bar { display: none } .back { display: grid } }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"><option value="normal">1 いつもの表示</option><option value="ab">2 A/B テストの期間中</option><option value="partial">3 一部を測れない・注意</option><option value="offline">4 オフライン</option><option value="first">5 まだ受け取っていない</option><option value="loading">6 取得中</option><option value="outdated">7 前の版の nd ランタイム</option><option value="none">8 所有PC が無い</option></select></label>
+<label>コンテナごと <select id="open"><option value="">閉じる（初め）</option><option value="1">開く</option></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<div class="frame">
+<nav class="bar" aria-label="アクティビティバー"><button aria-label="セッション"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12h5"/></svg></button><button aria-label="承認待ち"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0"/></svg></button><button aria-label="リポジトリ"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 6h6l2 2h10v11H3z"/></svg></button><span class="grow"></span><button aria-label="ステータス" aria-pressed="true" data-entry><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 20h16M7 16v-5M12 16V5M17 16V9"/></svg></button><button aria-label="アカウント"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 20c1-4 4-6 8-6s7 2 8 6"/></svg></button></nav>
+<section class="chat">会話（メインペイン）</section>
+<main class="panel"><div class="head"><button class="back" aria-label="戻る">←</button><h1>ステータス</h1><small id="pace"></small></div><div id="cards" class="panel" style="padding:0"></div></main>
+</div>
+<script>
+const query = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id);
+const root = document.documentElement;
+const UNREAD = null;
+const ROLES = [["オーガナイザー", 2, 2], ["バトラー", 2, 2], ["レフェリー", 2, 3], ["ワーカー", 5, 7]];
+const SESSIONS = [
+  { name: "nd-factory の開発", worktrees: 7, total: "61.2 GB", at: "10:02", rows: [["作業場所（/work）", "38.4 GB"], ["うち worktree 7 個", "6.9 GB", 1], ["うち .ndf/", "2.6 GB", 1], ["SQLite（.ndf/ の中）", "2.5 GB", 1], ["Docker のデータ", "21.7 GB"], ["書き込みの層", "1.1 GB"]] },
+  { name: "ai-plugins の調べもの", worktrees: 3, total: "12.8 GB", at: "10:02", rows: [["作業場所（/work）", "9.6 GB"], ["うち worktree 3 個", "1.0 GB", 1], ["うち .ndf/", "0.7 GB", 1], ["SQLite（.ndf/ の中）", "0.7 GB", 1], ["Docker のデータ", "2.9 GB"], ["書き込みの層", "0.3 GB"]] },
+];
+const AB = '<div class="ab" data-ab>A/B テスト中（レフェリー・nd-factory）: 120 回のうち 20 回<br>毎回新しい会話 20 回・続ける会話 20 回（失敗 1）・常駐の会話 20 回（失敗 20）・新しい会話と共通ルール 20 回</div><div class="ab" data-ab>A/B テスト中（ワーカー・nd-factory）: 件数の目標なし<br>毎回新しい会話 6 件・続ける会話 5 件・常駐の会話 5 件</div>';
+const tile = (name, value, note, warn) => `<div class="tile${warn ? " warn" : ""}"><small>${name}</small>${warn ? ` <span class="mark">⚠ ${warn}</span>` : ""}<b${value === UNREAD ? ' class="unread" data-unread' : ""}>${value ?? "測れませんでした"}</b><small>${note}</small></div>`;
+function card({ name, os, state, when, old, cpu, memory, swap, disk, vm, sessions, roles = ROLES, ab, counts = [["2 個", "ほかに停止中 1 個"], ["9 個", "うち nd-factory の補助 4 個"]] }) {
+  return `<article class="card" data-pc="${name}"><div class="title"><h2>${name}</h2><span class="mute">${os}・${state}</span><small>${when}</small></div>
+${old ? `<p class="old" data-old>古い値です。${old}</p>` : ""}
+<section class="group" data-part="pc"><h3>PC 全体</h3><div class="tiles">${tile("CPU", ...cpu)}${tile("空きメモリ", ...memory)}${tile("Swap", ...swap)}${tile("ストレージの空き", ...disk)}${vm ? tile("Docker の空きメモリ", ...vm) : ""}${tile("セッションのコンテナ", ...counts[0])}${tile("それ以外のコンテナ", ...counts[1])}</div></section>
+<section class="group" data-part="roles"><h3>AI とプロセス</h3>${roles === UNREAD ? '<p class="unread" data-unread>測れませんでした</p>' : `<table><thead><tr><th>役</th><th>AI</th><th>プロセス</th></tr></thead><tbody>${roles.map(([r, a, p]) => `<tr><th>${r}</th><td>${a}</td><td>${p}</td></tr>`).join("")}</tbody></table>`}${ab ? AB : ""}</section>
+<section class="group" data-part="sessions"><h3>セッションのコンテナごと</h3>${sessions.map((s) => `<details${query.get("open") ? " open" : ""}><summary><span>${s.name}</span><small>${s.total}</small></summary><dl class="sizes">${s.rows.map(([k, v, sub]) => `<div${sub ? ' class="sub"' : ""}><dt>${k}</dt><dd${v === UNREAD ? " data-unread" : ""}>${v ?? "測れませんでした"}</dd></div>`).join("")}<small>${s.at} に測りました（1 時間ごと）</small></dl></details>`).join("")}</section></article>`;
+}
+const MAC = { name: "MacBook Pro", os: "macOS", state: "オンライン", when: "10:09:20 の値", cpu: ["42%", "9 コア"], memory: ["15.9 GB", "全体 36 GB"], swap: ["0.6 GB", "全体 2 GB"], disk: ["264 GB", "全体 460 GB・平常"], vm: ["14.1 GB", "全体 23.4 GB・Swap 2.4 / 4 GB"], sessions: SESSIONS };
+const LINUX = { name: "開発用の Linux", os: "Linux", state: "オンライン", when: "10:09:21 の値", cpu: ["8%", "4 コア"], memory: ["9.8 GB", "全体 16 GB"], swap: ["0 GB", "全体 4 GB"], disk: ["118 GB", "全体 200 GB・平常"], counts: [["1 個", "停止中は無し"], ["3 個", "うち nd-factory の補助 2 個"]], sessions: [{ ...SESSIONS[1], name: "社内ツールの直し" }], roles: [["オーガナイザー", 1, 1], ["バトラー", 1, 1], ["レフェリー", 0, 0], ["ワーカー", 0, 0]] };
+const empty = (name, text, part) => `<article class="card" data-pc="${name}"><div class="title"><h2>${name}</h2></div><p class="mute" data-part="${part}">${text}</p></article>`;
+const SCENES = {
+  normal: () => card(MAC) + card(LINUX),
+  ab: () => card({ ...MAC, ab: true }) + card(LINUX),
+  partial: () => card({ ...MAC, cpu: ["93%", "9 コア・1 分続いています", "注意"], swap: [UNREAD, "次の回でもう一度測ります"], disk: ["52 GB", "全体 460 GB", "注意"], sessions: [{ ...SESSIONS[0], rows: SESSIONS[0].rows.map((r) => (r[0] === "うち .ndf/" ? [r[0], UNREAD, 1] : r)) }, SESSIONS[1]] }) + card({ ...LINUX, roles: UNREAD }),
+  offline: () => card({ ...MAC, state: "オフライン", when: "", old: "PC とつながっていません。最後に測ったのは 12/30 21:14 です。" }) + card(LINUX),
+  first: () => empty("MacBook Pro", "まだ受け取っていません。PC がオンラインになると、ここに出ます。", "first") + card(LINUX),
+  loading: () => empty("MacBook Pro", "取得しています…", "loading") + empty("開発用の Linux", "取得しています…", "loading"),
+  outdated: () => empty("MacBook Pro", "この PC の nd ランタイムを更新すると出ます。設定の「所有PC」で更新できます。", "outdated") + card(LINUX),
+  none: () => '<p class="card mute" data-part="none">所有PC がありません。設定の「所有PC」で PC を登録すると、ここに出ます。</p>',
+};
+const scene = Object.hasOwn(SCENES, query.get("scene") ?? "") ? query.get("scene") : "normal";
+root.dataset.color = query.get("color") ?? "light";
+if (query.has("bare")) root.dataset.bare = "";
+$("cards").innerHTML = SCENES[scene]();
+$("pace").textContent = scene === "none" ? "" : "10 秒ごとに更新";
+for (const [id, value] of [["scene", scene], ["open", query.get("open") ?? ""], ["color", root.dataset.color]]) {
+  $(id).value = value;
+  $(id).onchange = () => { query.set(id, $(id).value); location.search = query; };
+}
+</script>
+</body>
+</html>
