@@ -175,7 +175,8 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
       const statuses = await readStatuses(ctx.db, machineId, state === "active" && !isPointed ? withShownStatus(bodies) : bodies, nowMs);
       for (const row of rows) items.push(sessionView(machine, row, statuses));
     }
-    if (isSelf(ctx.principal)) await touchReadMark(deps, ctx.db, owner, nowMs);
+    // 変化の印を使うフロントでは、数秒ごとに読む change_marks.get が書く
+    if (isSelf(ctx.principal) && (await deps.flags?.isOn("change_marks", owner)) !== true) await touchReadMark(deps, ctx.db, owner, nowMs);
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
   };
 }

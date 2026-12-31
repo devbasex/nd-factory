@@ -125,7 +125,7 @@ const sessionReads = (ended: number) => {
 // 行に大きい列を足すか、読む行を増やすと落ちる。今の値を変えたら、cost.md の見込みの表も置き直す
 type Real = { readonly operation: string; readonly measured: number; readonly before: number; readonly after: number; readonly goal: number; readonly seed: () => Promise<readonly Asked[]> };
 const REAL: readonly Real[] = [
-  { operation: "local_sessions.list", measured: 249, before: 226.3, after: 47.1, goal: 82.5, seed: async () => sessionReads(ENDED_REQUESTS_NOW) },
+  { operation: "local_sessions.list", measured: 249, before: 226.3, after: 46.9, goal: 82.5, seed: async () => sessionReads(ENDED_REQUESTS_NOW) },
   {
     operation: "session_messages.list",
     measured: 63,
@@ -171,7 +171,7 @@ const ENDED_TALKS = 27;
 // 検証環境で 2026-12-29T17:30Z から 1 時間に測った 1 回あたりの値・直す前のコード（0a2c99c5a8）をこのデータで数えた値・今の値・上限（#2950）。
 // 今の値を変えたら、cost.md の見込みの表も置き直す
 const REST: readonly Real[] = [
-  { operation: "local_sessions.list", measured: 512.9, before: 501.5, after: 50.5, goal: 60, seed: async () => [{ w: realWorld({ endedTalks: ENDED_TALKS }), operation: "local_sessions.list", items: [{ state: "active" }] }] },
+  { operation: "local_sessions.list", measured: 512.9, before: 501.5, after: 51.5, goal: 60, seed: async () => [{ w: realWorld({ endedTalks: ENDED_TALKS }), operation: "local_sessions.list", items: [{ state: "active" }] }] },
   {
     operation: "session_messages.list",
     measured: 65.3,
@@ -254,7 +254,7 @@ describe("実際に近い量のデータでの、1 回の要求の読み取り�
     const [measured, before] = [328, 270.5];
     expect(before).toBeGreaterThanOrEqual(measured * 0.8);
     const meter = await beatMeter(0);
-    expect({ units: meter.units, containers: meter.kinds["local CONTAINER"]?.units }).toEqual({ units: 115.5, containers: 19 });
+    expect({ units: meter.units, containers: meter.kinds["local CONTAINER"]?.units }).toEqual({ units: 116.5, containers: 19 });
     expect(meter.units).toBeLessThanOrEqual(125);
     expect((await beatMeter(ENDED_TALKS)).units).toBe(meter.units);
   });

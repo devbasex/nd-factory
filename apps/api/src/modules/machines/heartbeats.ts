@@ -292,7 +292,7 @@ async function settleToggled({ auth, request, deps, local, context, nowMs, settl
 }
 
 // PC への頼みの行を読む。どの行の書き込みも印の番号 asks を進めるので、進んでいなければ呼び手が読まない
-async function askReads({ auth, request, deps, local, context, nowMs, settle }: Beat, { isExtendable, hasLocalEnvs }: Awaited<ReturnType<typeof settleToggled>>) {
+async function askReads({ auth, request, deps, local, context, nowMs, settle }: Beat, { isExtendable, hasLocalEnvs }: Awaited<ReturnType<typeof settleToggled>>, hasNoInputs: boolean) {
   const { row } = auth;
   // 読めなければ載せず、次のハートビートで渡す
   const extensionAnswers = isExtendable && !request.paused ? await settle("延長の答えを読めない", [], () => local.contextExtensionAnswers(deps.db, auth.machineId, nowMs)) : [];
@@ -307,7 +307,7 @@ async function askReads({ auth, request, deps, local, context, nowMs, settle }: 
   const ownAsks = request.paused || !supportsFeature(context.runtime, "own_issues") ? { reads: [], adds: [] } : await settle("計画に無い自分の Issue の頼みを読めない", { reads: [], adds: [] }, () => local.ownIssuesAsks(deps.db, auth.machineId, nowMs));
   // どれかを読めなければ、応答を返さない
   const [hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests] = await Promise.all([
-    local.hasInputs(deps.db, auth.machineId, nowMs),
+    hasNoInputs ? false : local.hasInputs(deps.db, auth.machineId, nowMs),
     local.hasAuthLogins(deps.db, auth.machineId, nowMs),
     local.ndfSettingsViewed(deps.db, auth.machineId, nowMs),
     local.queueRunViewed(deps.db, auth.machineId, nowMs),
@@ -428,8 +428,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, request: HeartbeatRe
   // PC の変化の印の、動いているセッションのチームと捌く期限を合わせる。上の段でセッションの状態と依頼を書いた後に行う
   const mark = await settle("変化の印を合わせられない", null, () => approvals.settleMark(deps.db, auth.machineId, settledDisconnections(row, nowMs), nowMs));
   // ここから先は、応答に載せる値を読むだけの段である。上の段が頼みを書いていれば asks が進んでいるので、報告を書く道でも読む
-  const hasNoAsks = path.kind === "report" && mark !== null && (mark.asks ?? 0) === path.base.asks;
-  const asked = hasNoAsks ? NO_ASKS : await askReads(beat, toggled);
+  const isUnasked = mark !== null && (mark.asks ?? 0) === path.base?.asks;
+  const asked = path.kind === "report" && isUnasked ? NO_ASKS : await askReads(beat, toggled, path.kind === "full" && path.hasNoInputs === true && isUnasked);
   // 一時停止の間は読まず、載せない
   const activeReply = request.paused ? {} : await activeReads(beat);
   // 持ち主に効くフィーチャートグル（#1750）。一時停止の間も載せる。値を読めないときは、評価が Off を返す

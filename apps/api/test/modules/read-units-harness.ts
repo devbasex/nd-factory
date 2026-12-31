@@ -142,10 +142,10 @@ function seedEnded(table: Table, { machine_id, now, incarnation }: Where, contai
   }
 }
 
-function seedContainer(table: Table, { machine_id, now, incarnation }: Where, n: number, state: "running" | "stopped"): void {
+function seedContainer(table: Table, { machine_id, now, incarnation }: Where, n: number, state: "running" | "stopped", isSplit: boolean): void {
   const at = isoOf(now - DAY);
-  // リポジトリのブランチの一覧（30 本）が大きさの多くを占める
-  const repository_facts = { ndf: true, branches: Array.from({ length: 30 }, (_, k) => `run/${k}-${"b".repeat(50)}`) };
+  // リポジトリのブランチの一覧（30 本）が大きさの多くを占める。分けた形の行（isSplit）は持たない
+  const repository_facts = { ndf: true, ...(isSplit ? {} : { branches: Array.from({ length: 30 }, (_, k) => `run/${k}-${"b".repeat(50)}`) }) };
   table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation, machine_id, session_id: sesOf(n), project_id: PRJ, team_id: TEAM, repository: "acme/Web", branch: null, name: `acme-${n}`, short_id: n + 1, repository_facts, state, step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, created_at: at, updated_at: at }));
 }
 
@@ -155,8 +155,8 @@ export const busyMachine = (now: number): Pick<MachineRow, "recent_jtis" | "stat
   status_keys: Object.fromEntries(Array.from({ length: 256 }, (_, n) => [`${sesOf(n % (RUNNING + STOPPED))}#talk-${n}`, now - n])),
 });
 
-export function seedSessions(table: Table, where: Where, deleted = DELETED, endedTalks = 0): void {
-  for (let n = 0; n < RUNNING + STOPPED; n += 1) seedContainer(table, where, n, n < RUNNING ? "running" : "stopped");
+export function seedSessions(table: Table, where: Where, deleted = DELETED, endedTalks = 0, isSplit = false): void {
+  for (let n = 0; n < RUNNING + STOPPED; n += 1) seedContainer(table, where, n, n < RUNNING ? "running" : "stopped", isSplit);
   for (let n = 0; n < RUNNING + STOPPED + deleted; n += 1) seedTalks(table, where, n, TALKS, n < RUNNING + STOPPED + DELETED ? SUBAGENTS : 0);
   for (let n = 0; n < RUNNING; n += 1) seedEnded(table, where, n, endedTalks);
 }

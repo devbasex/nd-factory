@@ -9,6 +9,7 @@ import { AskButton } from "../shared/approval-ask.tsx";
 import { GATE_KEYS } from "../shared/approval-material.tsx";
 import { approvalTitle } from "../shared/approval-title.ts";
 import { SessionHaltNote } from "../shared/session-halt.tsx";
+import { ChangeMarksContext } from "../shared/change-marks.ts";
 import { useDropMark } from "../shared/detail-marks.ts";
 import { useNoticeRead } from "../shared/notice-read.ts";
 import { SearchLink, usePlace } from "../shared/place.tsx";
@@ -53,12 +54,16 @@ export function useSessionApprovals({ client, io, frame, session, hiddenToo = fa
   );
   const read = useScreenRead(spec, client, io);
   const { reload } = read;
-  useShownReload(reload, io, hiddenToo);
+  const { bell, approvals: framed } = useContext(SessionFeedContext);
+  const marks = useContext(ChangeMarksContext);
+  // 変化の印を使う間は、枠が 30 秒ごとと番号が進んだときに同じ一覧を読む。ここで重ねて読まず、枠の一覧でこの会話の依頼が変わったときに読む
+  const isRead = read.kind === "empty" || (read.kind === "rows" && !read.stale && read.failedAt === null && !read.unreadProjects);
+  const isFollowing = () => isRead && framed !== null && session !== null && !marks.isInterval(session.machine_id);
+  useShownReload(() => void (isFollowing() || reload()), io, hiddenToo);
   useReloadOnChange(ids, reload);
-  // 枠の一覧で承認が増減したら、次の間隔を待たずに読み直す。ほかの所で答えたものが、回答待ちにだけ残らない
-  const { bell } = useContext(SessionFeedContext);
+  // 枠の一覧で承認が増減するか中身が変わったら、次の間隔を待たずに読み直す。ほかの所で答えたものが、回答待ちにだけ残らない
   const listed = bell === null ? null : bell.flatMap((item) => (item.about.type === "approval" ? [item.key] : [])).join();
-  useReloadOnMark(listed, reload);
+  useReloadOnMark(listed === null ? null : JSON.stringify([listed, sessionAsks(framed ?? [], session)]), reload);
 
   const rows = valueOf(read);
   const asks = sessionAsks(rows ?? [], session);
