@@ -9,15 +9,17 @@ type DockLineProps = {
   children: ReactNode;
   /** 開いたときだけ、文の下に出すもの */
   more?: ReactNode;
+  /** 出したときから開いておくか。more が、文と一緒に読むものであるときに渡す */
+  isOpen?: boolean;
   /** 行の右に置くボタン */
   actions?: ReactNode;
   className?: string;
 };
 
-export function DockLine({ part, role, children, more = null, actions = null, className = "" }: DockLineProps) {
+export function DockLine({ part, role, children, more = null, isOpen = false, actions = null, className = "" }: DockLineProps) {
   return (
     <div className={`nd-dock-line ${className}`.trim()} role={role} data-part={part}>
-      <details>
+      <details open={isOpen}>
         <summary>{children}</summary>
         {more}
       </details>

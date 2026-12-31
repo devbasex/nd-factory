@@ -5,6 +5,7 @@ import type { RouteClient } from "../src/app/operations.ts";
 import { forgetSessionFiles, sessionFilesOf } from "../src/screens/local/editor-connection.ts";
 import { EDITOR_LINGER_MS } from "../src/screens/local/editor-state.ts";
 import { TERMINAL_UNKNOWN_TRIES, TERMINAL_UNKNOWN_WAIT_MS } from "../src/screens/local/terminal-tabs.ts";
+import { refusedAtLimit } from "./support/capacity.ts";
 import { Relay } from "./support/terminal-relay.ts";
 
 // ターミナルのタブの一覧とシェルの状態（docs/nd-factory/terminal-panel.md）。WebSocket と API だけを偽にし、暗号化した通の行き来と中継の持ち方は本物を通す
@@ -19,14 +20,14 @@ let sessions = 0;
 function session() {
   let editors = 0;
   let shells = 0;
-  const refusals: string[] = [];
+  const refusals: (string | ReturnType<typeof refusedAtLimit>)[] = [];
   const ok = (item: unknown) => ({ kind: "response", status: 200, result: { ok: true, results: [{ ok: true, item }] }, date: null, retryAfter: null });
   const link = () => ({ editor_id: `edt_${++editors}`, relay_url: "wss://relay.example.com/x", ticket: "EXAMPLE" });
   const call = vi.fn(async (name: string, [item]: Record<string, unknown>[]) => {
     if (name === "session_editors.open") return ok(link());
     if (name !== "session_terminals.open") return ok({});
-    const reason = refusals.shift();
-    if (reason !== undefined) return { kind: "response", status: 200, result: { ok: true, results: [{ ok: false, status: 409, reason }] }, date: null, retryAfter: null };
+    const refusal = refusals.shift();
+    if (refusal !== undefined) return { kind: "response", status: 200, result: { ok: true, results: [typeof refusal === "string" ? { ok: false, status: 409, reason: refusal } : refusal] }, date: null, retryAfter: null };
     return ok({ terminal_id: item!["terminal_id"] ?? `trm_${++shells}`, link: item!["editor_id"] === undefined ? link() : null });
   });
   const place = { machine_id: "mch_1", session_id: `ses_terminals_${++sessions}` };
@@ -314,6 +315,14 @@ describe("タブの一覧と開けない理由", () => {
     expect(Relay.made).toHaveLength(0);
     at.terminals.reopen(number);
     await until(() => expect(Relay.made).toHaveLength(1));
+  });
+
+  it("数の上限で断られ、API が今の値・上限・減らし方を返したら、タブの状態に持つ", async () => {
+    const at = session();
+    const refusal = refusedAtLimit("terminal_limit", 8, 8);
+    at.refusals.push(refusal);
+    at.start();
+    await until(() => expect(at.status()).toEqual({ kind: "blocked", block: "limit", capacity: refusal.capacity }));
   });
 
   it("PC の Docker の接続先で開けないことを出す", async () => {

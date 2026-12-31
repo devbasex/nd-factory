@@ -6,6 +6,7 @@ import { DocumentsScreen } from "../src/screens/documents/documents.tsx";
 import { DocumentListPage } from "../src/screens/documents/side-documents.tsx";
 import { documentUrlOf } from "../src/screens/documents/document-url.ts";
 import { useDocumentChoice } from "../src/screens/frame/document-choice.ts";
+import { capacityTextOf, capacityWords, refusedAtLimit } from "./support/capacity.ts";
 import { click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 import { settle } from "./support/screen-io.ts";
 
@@ -225,7 +226,16 @@ describe("プロジェクトの文書", () => {
   it("大きすぎる文書は開かず、GitHub で開くリンクを出す", async () => {
     const { host } = await open(undefined, { "documents.get": () => refused(409, "document_too_large") });
     expect(host.querySelector('[data-reason="document_too_large"]')).not.toBeNull();
+    // API が値を返さなければ、理由の文だけを出す
+    expect(capacityTextOf(host)).toBeUndefined();
     expect([...host.querySelectorAll("a")].find((a) => a.textContent === "GitHub で開く")?.href).toBe(`https://github.com/acme/web/blob/${COMMIT}/docs/a.md`);
+  });
+
+  it("大きすぎる文書の今の値・上限・減らし方を API が返したら、理由の文と一緒に出す", async () => {
+    const reply = refusedAtLimit("document_too_large", 1_048_577, 1_048_576);
+    const { host } = await open(undefined, { "documents.get": () => reply });
+    expect(host.querySelector('[data-reason="document_too_large"]')).not.toBeNull();
+    expect(capacityTextOf(host)).toBe(capacityWords(reply.capacity));
   });
 
   it("一覧に無いパスは API に送らず、見つからないと出す", async () => {
