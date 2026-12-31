@@ -14,13 +14,13 @@ type MachineStatusLinks = {
   closeAll(): void;
 };
 
-/** 測る頼みか。知らない頼みと壊れた中身は捨てる */
-function isMeasureRequest({ kind, data }: RelayItem): boolean {
-  if (kind !== RELAY_KINDS.status) return false;
+/** 測る頼みとして読めない理由。読めれば null。中身は秘密を含みうるので、理由に入れない */
+function requestProblemOf(data: Uint8Array): string | null {
   try {
-    return machineStatusRequest.safeParse(JSON.parse(new TextDecoder().decode(data))).success;
-  } catch {
-    return false;
+    machineStatusRequest.parse(JSON.parse(new TextDecoder().decode(data)));
+    return null;
+  } catch (error) {
+    return failureNameOf(error);
   }
 }
 
@@ -28,14 +28,16 @@ export function createMachineStatusLinks({ measure, ...deps }: RelayLinkDeps & {
   const links = new Map<string, RelayLink>();
 
   const start = async (status: MachineStatusInstruction): Promise<void> => {
-    const answer = async ({ channel }: RelayItem): Promise<void> => {
+    const answer = async ({ channel, data: request }: RelayItem): Promise<void> => {
+      const problem = requestProblemOf(request);
+      if (problem !== null) return deps.log("machine_status_unmeasured", { part: "request", reason: problem });
       const data = new TextEncoder().encode(JSON.stringify(await measure()));
       links.get(status.editor_id)?.send({ channel, kind: RELAY_KINDS.status, data });
     };
     const relay = await openRelayLink(status, deps, {
       name: "machine_status",
       onItems: (items) => {
-        for (const item of items.filter(isMeasureRequest)) answer(item).catch((error: unknown) => deps.log("machine_status_unmeasured", { part: "all", reason: failureNameOf(error) }));
+        for (const item of items.filter(({ kind }) => kind === RELAY_KINDS.status)) answer(item).catch((error: unknown) => deps.log("machine_status_unmeasured", { part: "all", reason: failureNameOf(error) }));
       },
       onClosed: () => void links.delete(status.editor_id),
     });

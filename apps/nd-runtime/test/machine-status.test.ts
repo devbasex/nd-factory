@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type MachineStatus, machineStatus } from "@nd-factory/contracts/machine-status";
-import type { MachineStorage } from "@nd-factory/contracts/rows/local";
+import { type MachineStorage, SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { createRelayEndpoint, RELAY_KINDS } from "@nd-factory/core/editor-relay";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
@@ -211,6 +211,13 @@ describe("1 回分の測定", () => {
     expect(await machine({ engine: { containers: broken } }).measure()).toMatchObject({ cpu: { cores: 8 }, storage: { free_bytes: 5 }, other_containers: null, sessions: null });
   });
 
+  it("セッションが上限を超えたら、載せなかった数を返す。上限までなら、その欄を省く", async () => {
+    const stopped = Array.from({ length: SESSION_CONTAINERS_MAX + 2 }, (_, index) => container(`s${index}`, false, LABELS(`ses_01890a5d-ac96-774b-bcce-${String(index).padStart(12, "0")}`, "session")));
+    const over = await machine({ engine: { containers: async () => stopped } }).measure();
+    expect([over.sessions?.length, over.sessions_remaining]).toEqual([SESSION_CONTAINERS_MAX, 2]);
+    expect(await machine({ engine: { containers: async () => stopped.slice(2) } }).measure()).not.toHaveProperty("sessions_remaining");
+  });
+
   it("計画では実行中なのにワーカーを見分けられなければ、0 でなく null にする", async () => {
     const output = async () => JSON.stringify({ ...(JSON.parse(COUNTED) as object), roles: { ...ROLES, worker: { ai: 0, processes: 0 } } });
     expect((await machine({ engine: { output }, runs: 1 }).measure()).sessions?.[0]?.roles).toBeNull();
@@ -305,7 +312,8 @@ describe("中継での受け答え", () => {
     const ask = (channel: number, body: object, kind: number = RELAY_KINDS.status) => browser.send({ channel, kind, data: new TextEncoder().encode(JSON.stringify(body)) });
     await vi.waitFor(() => expect(logs).toContain(JSON.stringify({ name: "machine_status_linked" })));
     // 場所やコマンドの付いた頼みと、ほかの種類の項目では測らない。先に送ったので、答えが来るなら次の頼みより先に来る
-    ask(1, { op: "measure", command: "id" });
+    ask(1, { op: "measure", command: SECRET });
+    browser.send({ channel: 1, kind: RELAY_KINDS.status, data: new TextEncoder().encode(SECRET) });
     ask(2, { op: "measure" }, RELAY_KINDS.files);
     expect(asked).toEqual([]);
     ask(3, { op: "measure" });
@@ -320,6 +328,8 @@ describe("中継での受け答え", () => {
       other_containers: { nd_factory: 3, others: 1 },
       sessions: [{ session_id: SES_A, attached_containers: 1, roles: ROLES }, { session_id: SES_B, running: false }],
     });
+    // 読めない頼みは、黙って捨てずに理由だけを残す
+    expect(logs.map((line) => JSON.parse(line) as object).filter((line) => "part" in line)).toEqual(["ZodError", "SyntaxError"].map((reason) => ({ name: "machine_status_unmeasured", part: "request", reason })));
     // ストレージの空きと内訳は測り直さない。Docker に頼むのは、一覧と数える手順だけである
     expect(asked).toEqual(["GET /containers/json?all=1", "POST /containers/a/exec", "POST /exec/exec-1/start"]);
     expect([await runCount(COUNT_COMMAND, PROCESSES), got[0]!.text, ...logs].join("\n")).not.toContain(SECRET);

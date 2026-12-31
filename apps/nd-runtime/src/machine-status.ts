@@ -75,7 +75,7 @@ async function countRoles({ engine, runsOf }: MachineStatusDeps, session_id: str
 }
 
 /** コンテナの数と、セッションごとの値 */
-async function readContainers(deps: MachineStatusDeps, attempt: Attempt): Promise<Pick<MachineStatus, "docker" | "other_containers" | "sessions">> {
+async function readContainers(deps: MachineStatusDeps, attempt: Attempt): Promise<Pick<MachineStatus, "docker" | "other_containers" | "sessions" | "sessions_remaining">> {
   const containers = await attempt("containers", deps.engine.containers);
   const grouped = containers === null ? null : groupContainers(containers, deps.machineId, deps.collectorName);
   const loads: MemoryLoad[] = [];
@@ -93,11 +93,13 @@ async function readContainers(deps: MachineStatusDeps, attempt: Attempt): Promis
     };
   };
   const sessions = grouped === null ? null : await Promise.all([...grouped.sessions].slice(0, SESSION_CONTAINERS_MAX).map(statusOf));
+  const remaining = (grouped?.sessions.size ?? 0) - (sessions?.length ?? 0);
   return {
     // macOS の Docker は仮想マシンの中で動き、コンテナが使えるのはその分である
     ...(deps.platform === "darwin" ? { docker: { memory: loads[0]?.memory ?? null, swap: loads[0]?.swap ?? null } } : {}),
     other_containers: grouped?.other ?? null,
     sessions,
+    ...(remaining > 0 ? { sessions_remaining: remaining } : {}),
   };
 }
 
