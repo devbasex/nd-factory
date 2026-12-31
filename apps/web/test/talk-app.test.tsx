@@ -166,14 +166,12 @@ describe("「ステータス」パネルを開く場所", () => {
     await at(urlOf());
   });
 
-  it.each([1280, 390])("トグルを変えていない環境（既定の値）では、入口を出さない（%i px）", async (width) => {
+  it.each([1280, 390])("トグルを変えていない環境（既定の値）でも、入口が 1 つ出る（%i px）", async (width) => {
     vi.restoreAllMocks();
     widen(width);
-    await open([{ name: FLAG, on: FEATURE_FLAGS[FLAG].defaultValue }, { name: "message_history", on: true }]);
+    await open([{ name: FLAG, on: FEATURE_FLAGS[FLAG].defaultValue }]);
     await press(() => one(".nd-account > button"), ["click"]);
-    // トグルを読み終えたことは、履歴の入口で確かめる
-    await settle(() => void one(width === 390 ? '[data-account="messages"]' : '[data-part="open-messages"]'));
-    expect(all('[data-activity-item="status"], [data-account="status"]')).toEqual([]);
+    await settle(() => expect(all('[data-activity-item="status"], [data-account="status"]')).toHaveLength(1));
   });
 });
 

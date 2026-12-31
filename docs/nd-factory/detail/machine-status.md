@@ -7,6 +7,7 @@ covers:
   - "apps/nd-runtime/src/machine-status-links.ts"
   - "apps/nd-runtime/src/machine-status-reads.ts"
   - "apps/nd-runtime/src/machine-status.ts"
+  - "apps/nd-runtime/src/workspace-sizes.ts"
   - "apps/web/src/screens/frame/entry-page.tsx"
   - "apps/web/src/screens/frame/open-entry.ts"
   - "apps/web/src/screens/frame/status-panel.tsx"
@@ -28,12 +29,9 @@ covers:
 
 ステータスパネル（[モック](../mock/status-panel/README.md)）は、所有PC の重さと、動いているコンテナ・AI の数を見せる。この文書は、nd ランタイムの測り方と、測った値をパネルへ届ける中継と、API と MCP から 1 回分を読む操作と、値の形と、パネルの入口と、カードの中身と、フロントの頼み方・残し方・注意と古さの決め方を受け持つ。
 
-操作はフィーチャートグル `status_panel` で絞る。既定は Off で、Off の間は 3 つの操作のどれも `feature_disabled` で断り、フロントはパネルも入口も出さない。Off にする前に結んだ中継は、15 分の期限で切れる。
+操作はフィーチャートグル `status_panel` で絞る。既定は On で、Off にすると 3 つの操作のどれも `feature_disabled` で断り、フロントはパネルも入口も出さない。Off にする前に結んだ中継は、15 分の期限で切れる。
 
-まだ無いものは次のとおりである。
-
-- セッションごとの worktree・`.ndf/`・SQLite の大きさの測定。nd ランタイムが値の欄を省いて返すので、カードには「まだ測っていません」と出る
-- A/B テストの状況の測定と、カードでの表示
+まだ無いのは、A/B テストの状況の測定と、カードでの表示である。
 
 ## パネルの入口
 
@@ -42,7 +40,7 @@ covers:
 | 640 px 以上 | アクティビティバーの下側、人のマークの上のアイコン | 出現場所の初期値がサブペインのパネル。1 つだけ開き、開いていればそのタブへ移る。640〜1023 px では、会話と同じペインのタブになる |
 | 640 px 未満 | 人のマークのメニューの「ステータス」 | 1 つのページ。上の「戻る」で元のページへ戻る |
 
-見本は、[640 px 以上のパネル](../mock/issue-3903-pc.webp)・[640 px 未満のメニュー](../mock/issue-3838-phone-menu.webp)・[640 px 未満のページ](../mock/issue-3903-phone.webp) にある。
+見本は、[640 px 以上のパネル](../mock/issue-3840-pc.webp)・[640 px 未満のメニュー](../mock/issue-3838-phone-menu.webp)・[640 px 未満のページ](../mock/issue-3840-phone.webp) にある。
 
 - URL は持たない。どの会話・文書を見ていても開け、見ている場所を失わないためである。パネルを選んでも閉じても、URL は前の中身のままにする
 - 640 px 以上では、パネルが開いている間、アイコンに選択中の印を付ける。ほかのタブの後ろにあっても付け、閉じると消す
@@ -212,12 +210,30 @@ nd ランタイムは、中継かハートビートの応答で頼まれたと�
 | コンテナの数 | Docker の Engine API の一覧を 1 回読み、nd-factory のラベルで分ける。止まっているものも数える |
 | 役ごとの AI とプロセスの数 | 動いているセッションごとに、下の手順を Engine API で起こす |
 | ストレージの空き・段階と、セッションのコンテナの大きさ | [ストレージの見張り](storage-measurement.md) が最後に測った値と時刻を使う。測り直さない |
+| セッションの worktree・`.ndf/`・SQLite の大きさ | [コンテナの中の大きさ](#コンテナの中の大きさ) のとおり、最後に測った値と時刻を返す |
 
 - **重ねない**: 測っている間に来た頼みと、測ってから 5 秒以内の頼みには、同じ測定の結果を返す
 - **間隔**: 1 回の測定に 1 秒より長くかかったら `next_after_seconds` を 30 に、1 秒以内なら 10 にする
 - **測れないとき**: 測れなかった欄だけを null にし、理由のコードを nd ランタイムのログ（`machine_status_unmeasured`）に残す。続いている間は書き足さない
 - **頼みを読めないとき**: 測らず、答えも返さない。理由のコードだけを同じログに残し、頼みの中身は書かない
 - `docker` のコマンドでなく Engine API を使うのは、10 秒ごとにプロセスを起こす重さを省くためである。接続先が UNIX ソケットでない Docker では、コンテナの数とセッションを読めず null になる
+
+### コンテナの中の大きさ
+
+ディスクを広く読む重い測定なので、頼まれたときに、前の測定から 60 分たったセッションだけを裏で測る。答えは測り終わるのを待たず、最後の値を返す。測った値は、次の頼みの答えから載る。
+
+| 値 | 測り方 |
+| --- | --- |
+| worktree の数と合計 | `/work` の直下のリポジトリごとの `git worktree list` から、メインの作業場所を除いて `du` で測る。消えたまま一覧に残るものは数えない |
+| `.ndf/` の下 | リポジトリの `.ndf/` と、NDF の状態の置き場（ホームの `.local/state/ndf`）を `du` で測る |
+| SQLite | 決まった場所の `dbos.sqlite` と `-wal`・`-shm` の大きさを読む。`.ndf/` の下の内数である |
+
+- **頼みが無ければ測らない**。60 分を過ぎても、次の頼みが届くまで測り直さない。始めた回は、途中でパネルを閉じても、残りのセッションまで測り終える
+- **1 つずつ順に測る**。動いているセッションだけを測り、1 つが終わるか 5 分で止まるまで、次を始めない。測っている間の頼みでは、新しい測定を始めない
+- **測れないとき**: 5 分で止めたか失敗したセッションは、そのセッションの値だけを null にし、次に測るのは 60 分後にする。理由のコードは、測れなかった回ごとに同じログ（`part` は `workspace`）に残す。一部だけを読めなければ、その欄だけを null にする
+- **止まっているセッション**は、測るために起こさない。前に測れた値があれば、その時刻と一緒に返し、無ければ欄を省く
+- 最後の値は状態ディレクトリの `workspace-sizes.json` に置き、起き直しただけでは測り直さない。セッションを削除すると、そのセッションの分を消す
+- 手順はコンテナの中で優先度を下げて（`nice`）動かし、数だけを出す。パスは外へ出さない
 
 ### AI とプロセスの数え方
 
@@ -256,5 +272,5 @@ nd ランタイムは、中継かハートビートの応答で頼まれたと�
 
 - フロント（`apps/web/test/`）: カードの中身と印と代わりの文は `status-panel.test.tsx`、入口・配置・640 px 未満のページにつないだ動きは `status-app.test.tsx`・`talk-app.test.tsx`・`side-pane.test.tsx`・`panel-layout.test.tsx`、頼む間隔の場合分けは `status-watch.test.ts`、注意と古さの境は `status-judgement.test.ts`、最後の値の暗号化と消えることは `offline/device-view.test.ts`
 - API: 開く・切る操作と断る条件、チケットの受け渡しは `apps/api/test/modules/machine-status.test.ts`、1 回分の頼みと読み直し・読める主体・委任に見せないセッションの除外と合計・ハートビートでの受け渡しは `machine-status-reads.test.ts`
-- nd ランタイム（`apps/nd-runtime/test/`）: 測り方・数え方と、引数の中の秘密を出さないことは `machine-status.test.ts`、中継の値を API へ送らないことと、ハートビートで頼まれた測定の返しは `run-machine-status.test.ts`
+- nd ランタイム（`apps/nd-runtime/test/`）: 測り方・数え方と、引数の中の秘密を出さないことは `machine-status.test.ts`、コンテナの中の大きさの手順・間隔・順番・削除は `workspace-sizes.test.ts`、中継の値を API へ送らないことと、ハートビートで頼まれた測定の返しは `run-machine-status.test.ts`
 - 契約: 測れない欄・省ける欄と、載せない値は `packages/contracts/test/machine-status.test.ts`
