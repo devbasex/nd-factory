@@ -10,7 +10,7 @@ import { pageItem } from "./paging.ts";
 import { list, one, uuid } from "./samples.ts";
 
 // F2: コネクタの書き込みの確認（docs/nd-factory/connectors.md の「書き込みの確認」）。確認は、セッションの AI が書く道具を呼んだときに中継が作る。
-// 読めるのも答えられるのも本人のログインだけ。どの操作も、フィーチャートグル connectors か種類のトグルが Off の間は 404 feature_disabled で断る
+// 読めるのも答えられるのも本人のログインだけ。トグルが Off の種類の確認は、無いものとする。使える種類も自分で足したコネクタも無ければ、どの操作も 404 feature_disabled で断る
 const { read, human } = ownedBy("#2419");
 
 const { connection_id, connector, session_id, tool, state } = connectorConfirmationRow.shape;
@@ -24,6 +24,8 @@ const listedRow = z.strictObject({
   // 頼んだセッション
   session_id,
   tool,
+  // 自分で足したコネクタの、送る先のホストの名前。用意した種類は、宣言の名前で見分けられるので null
+  host: z.string().min(1).nullable(),
   created_at: at,
   // 過ぎると、答えることも送ることもできない
   expires_at: at,
@@ -39,6 +41,7 @@ const LISTED: z.infer<typeof listedRow> = {
   account_group: "default",
   session_id: `ses_${uuid(0xe401)}`,
   tool: "notion-update-page",
+  host: null,
   created_at: "2026-01-03T00:00:00.000Z",
   expires_at: "2026-01-03T00:10:00.000Z",
 };
@@ -64,7 +67,7 @@ export const CONNECTOR_CONFIRMATION_OPERATIONS = [
     result: okItem(detail),
     targetId: "confirmation_id",
     reasons,
-    examples: { normal: [one(DETAIL)], edge: [one({ ...DETAIL, state: "approved", arguments_json: "{}" })] },
+    examples: { normal: [one(DETAIL)], edge: [one({ ...DETAIL, connector: "custom_a1", tool: "create_issue", host: "mcp.example.com", state: "approved", arguments_json: "{}" })] },
   }),
   // 同じ答えをもう一度送っても変わらない。違う答えと、期限を過ぎた後の答えは 409 state_mismatch。送るのは、この後に AI が確認の ID を渡したとき
   human("connector_confirmations.answer", ["F2"], "connector_confirmations.list", missionClosed("/approvals"), {

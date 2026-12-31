@@ -7,8 +7,8 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TimeNote } from "../../ui/time-text.tsx";
-import { usePollWhile } from "../shared/poll.ts";
-import { type ReadSpec, rowsOf, useScreenRead } from "../shared/read.ts";
+import { useMarkedReload } from "../shared/change-marks.ts";
+import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { sessionLabel } from "./from-session.tsx";
@@ -61,7 +61,9 @@ export function SessionMessages({ client, io, machineId, sessionId, returnTo }: 
   );
   const read = useScreenRead(spec, client, io);
   const feed = useContext(SessionFeedContext);
-  usePollWhile(read.reload, true, POLL_MS, io);
+  // 文の状態は、送り先のセッションの番号が進む
+  const others = (valueOf(read) ?? []).filter((message) => message.state === "pending" || message.state === "claimed");
+  useMarkedReload(read, { machineId, containerId: sessionId, number: "inputs", others }, POLL_MS, io);
   const action = useSettingsAction(client, io, { returnTo, failed: "local.sessionMessage.failed", reload: read.reload });
   const messages = read.kind === "rows" || read.kind === "empty" ? read.value.filter(isShown) : [];
   // 取り下げが間に合わずに渡し終えた文は一覧から消えるので、断られた知らせと確かめ直しは、文が無くても出す

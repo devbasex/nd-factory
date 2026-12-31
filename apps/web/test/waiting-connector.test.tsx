@@ -10,7 +10,7 @@ import { closeApp, openWorld, settle } from "./support/whole-app.tsx";
 
 type Item = Record<string, unknown>;
 const ID = "cnf_01935b4e-7c2a-7d10-8f3e-00000000fc01";
-const ROW = { confirmation_id: ID, connector: "notion", connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", account_group: "default", session_id: CONTAINER, tool: "notion-update-page" };
+const ROW = { confirmation_id: ID, connector: "notion", connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", account_group: "default", session_id: CONTAINER, tool: "notion-update-page", host: null };
 const ARGS: Item = { page_id: "acme-page-1", command: "replace_content", new_str: "1 行目\n2 行目", properties: { タグ: ["設計", "公開"], count: 3, done: false } };
 const PAGE = `/approvals?item=connector%3A${ID}`;
 const KEY = `connector:${ID}`;
@@ -18,12 +18,12 @@ const KEY = `connector:${ID}`;
 // ダミーの mode の時計が指す時刻
 const NOW = Date.parse("2026-01-02T03:04:05.000Z");
 
-type Options = { args?: Item; tool?: string; flags?: Item; get?: Item; answer?: Item; expiresInMs?: number };
+type Options = { row?: Item; args?: Item; tool?: string; flags?: Item; get?: Item; answer?: Item; expiresInMs?: number };
 
 /** 書き込みの確認が 1 つ待つ世界。答えると一覧から消える */
-function confirming({ args = ARGS, tool = ROW.tool, flags = { connectors: true, "connectors.notion": true }, get, answer, expiresInMs = 5 * 60_000 }: Options = {}): LocalWorld {
+function confirming({ row: over = {}, args = ARGS, tool = ROW.tool, flags = { connectors: true, "connectors.notion": true }, get, answer, expiresInMs = 5 * 60_000 }: Options = {}): LocalWorld {
   const world = twoSessions();
-  const row = { ...ROW, tool, created_at: new Date(NOW - 60_000).toISOString(), expires_at: new Date(NOW + expiresInMs).toISOString() };
+  const row = { ...ROW, ...over, tool, created_at: new Date(NOW - 60_000).toISOString(), expires_at: new Date(NOW + expiresInMs).toISOString() };
   const answered = () => answer === undefined && world.calls.some((c) => c.name === "connector_confirmations.answer");
   Object.assign(world.replies, {
     "feature_flags.get": { ok: true, item: { flags: Object.entries(flags).map(([name, on]) => ({ name, on })) } },
@@ -110,6 +110,20 @@ it("宛先の指定が無い値では、そのことを出す", async () => {
   await openWorld(PAGE, confirming({ tool: "notion-create-pages", args: { pages: [{ content: "本文" }] } }));
   await settle(() => expect(part("target")).toContain("宛先の指定がありません"));
   expect(part("contents")).toContain("本文");
+});
+
+it("自分で足したコネクタは、用意した種類のトグルが Off でも、送信先のホストと送る値をすべて出し、答えられる", async () => {
+  const world = confirming({ row: { connector: "custom_a1", host: "mcp.example.com" }, tool: "create_issue", args: { title: "題", body: "本文", "": "名前の無い値" }, flags: { connectors: true, "connectors.custom": true } });
+  await openWorld("/approvals", world);
+  const row = () => one(`[data-row="${KEY}"] a`);
+  await settle(() => expect(textOf(row())).toContain("mcp.example.com への書き込み: create_issue"));
+  await press(row);
+  await settle(() => expect(part("contents")).toContain("本文"));
+  expect(textOf(detail())).toContain("送信先のホスト");
+  for (const text of ["題", "名前の無い値"]) expect(part("contents")).toContain(text);
+  expect(all('[data-part="target"]', detail())).toEqual([]);
+  await press(() => button("行う", detail()), ["click"]);
+  await settle(() => expect(callsOf(world, "connector_confirmations.answer").map((c) => c.item)).toEqual([{ confirmation_id: ID, answer: "approve" }]));
 });
 
 it("コネクタのトグルが Off の人は、確認を読まない", async () => {

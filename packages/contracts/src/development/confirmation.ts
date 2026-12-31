@@ -57,7 +57,7 @@ export const developmentConfirmationCard = z.strictObject({
   }),
   // folder の中のパス。渡すものの全部で、要約値はこの並びから取る
   files: z.array(repoPath.regex(/^(files\/.+|issues\/[^/]+\.md|message\.md)$/)).min(1),
-  // 検査で見つけた、本人が決める所。text は当たった文字
-  findings: z.array(z.strictObject({ path: repoPath, line: z.int().min(1), text: z.string().min(1) })),
+  // 検査で見つけた、本人が決める所。line が null なら、ファイルの名前にある。結果は会話の記録に残るので、見つけた文字は入れず、フロントが読んだ文書の行から出す
+  findings: z.array(z.strictObject({ path: repoPath, line: z.int().min(1).nullable() })),
 });
 export type DevelopmentConfirmationCard = z.infer<typeof developmentConfirmationCard>;

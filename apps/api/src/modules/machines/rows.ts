@@ -13,7 +13,7 @@ import {
   retiredKeyKey,
 } from "@nd-factory/contracts/rows/local";
 import { machineAuthKey, machineBytesKey, machinePulseKey } from "@nd-factory/contracts/rows/local/machine-parts";
-import { cond, type Condition, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction, writeAtomically } from "@nd-factory/core/conditional-write";
+import { cond, type Condition, type MarkChange, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import { DPOP_JTI_LIMIT, type DpopVerdict } from "@nd-factory/core/dpop";
@@ -197,6 +197,8 @@ export type MachineRowPatch = {
   readonly newSha256?: string;
   // サーバーの nonce を進めるか。$connect は応答で返せないので進めない
   readonly advanceNonce: boolean;
+  // 分けた形のマシンで、行の種類の決まりのほかに変える変化の印
+  readonly marks?: readonly MarkChange[];
 };
 
 const RETIRED_MAX = 5;
@@ -224,9 +226,9 @@ const authSets = (check: Pick<MachineCheck, "token_sha256">, accept: MachineAcce
   ...(patch.rotation === "keep" ? {} : { token_sha256: rotateTokens(check.token_sha256, accept.tokenUse, patch.rotation, patch.newSha256) }),
 });
 
-/** マシンの値を変えない要求を、マシンの行を読まずに確定する。条件は commitMachineRequest と同じで、読んだ後に止めたか解除したマシンは照合の行の版で外れる */
-export async function commitCheckedRequest(db: Db, check: SplitCheck, accept: MachineAccept, patch: AuthPatch & { readonly nowMs: number }, also: readonly TransactItem[], log?: Logger): Promise<"ok" | "conflict"> {
-  const writes = authWrites(check, { nowMs: patch.nowMs, jti: accept.jti, set: authSets(check, accept, patch), next: check });
+/** マシンの値を変えない要求を、マシンの行を読まずに確定する。ハートビートは、token の期限の起点を aliveMs へ進める。条件は commitMachineRequest と同じで、読んだ後に止めたか解除したマシンは照合の行の版で外れる */
+export async function commitCheckedRequest(db: Db, check: SplitCheck, accept: MachineAccept, patch: AuthPatch & { readonly nowMs: number; readonly aliveMs?: number }, also: readonly TransactItem[], log?: Logger): Promise<"ok" | "conflict"> {
+  const writes = authWrites(check, { nowMs: patch.nowMs, jti: accept.jti, set: authSets(check, accept, patch), next: { ...check, aliveMs: patch.aliveMs ?? check.aliveMs } });
   return (await writeAtomically(db, [...writes, ...also], log)).ok ? "ok" : "conflict";
 }
 
@@ -244,7 +246,7 @@ export async function commitMachineRequest(db: Db, row: Machine, accept: Machine
     log?.warn("マシンの行の形に合わない値を書かない", { machine_id: row.machine_id });
     return "invalid";
   }
-  const commit = { nowMs: patch.nowMs, jti: accept.jti, expectState: patch.expectState, set: sets, remove: removed, next: next.data };
+  const commit = { nowMs: patch.nowMs, jti: accept.jti, expectState: patch.expectState, set: sets, remove: removed, next: next.data, ...(patch.marks === undefined ? {} : { marks: patch.marks }) };
   const inPlace = () => (isSplit(row) ? splitWrites(row, commit) : [{ ...wholeWrite(row, patch.expectState, sets, row.status_keys === undefined ? removed : [...removed, "status_keys"]), ...(isMachineChanged(row, commit) ? {} : { marks: [] }) }, proofWrite(row.machine_id, accept.jti, patch.nowMs)]);
   const writes = patch.moves && !isSplit(row) ? moveWrites(row, commit) : inPlace();
   const outcome = await writeAtomically(db, [...writes, ...also], log);

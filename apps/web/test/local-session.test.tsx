@@ -19,6 +19,7 @@ import { PROGRESS_CLOSED_KEY } from "../src/screens/local/progress-pane.ts";
 import { type TalkRequest, TalkRequestContext } from "../src/screens/frame/talk-request.ts";
 import { WatchMachineContext } from "../src/screens/shared/machine-messages.tsx";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
+import { ChangeMarksContext, ChangeMarksReader, createChangeMarks } from "../src/screens/shared/change-marks.ts";
 import { RESPONSE_TIMEOUT_MS } from "../src/offline/deadline.ts";
 import { forgetFrontFailures, frontFailures } from "../src/offline/front-failures.ts";
 import { BODY_STALL_MS } from "../src/screens/local/body-watch.ts";
@@ -2690,5 +2691,156 @@ describe("LocalSession の現状固定（#2848）", () => {
     unmountAll();
     const over = await show({ world: { session: talkRow({ status, state: { kind: "ended", at: fresh() } }) } });
     expect(note(over.host)).toBeNull();
+  });
+});
+
+describe("変化の印で読む会話（トグル change_marks が On。#3577）", () => {
+  type Numbers = { talk: number; usage: number; inputs: number; row: number };
+  // 印を返す API。番号は、テストが中身と一緒に進める
+  function markedWorld(over: Partial<World> = {}) {
+    const numbers: Numbers = { talk: 1, usage: 1, inputs: 1, row: 1 };
+    const state = { isBroken: false };
+    const mark = (item: Row) => {
+      const container_ids = (item["container_ids"] ?? []) as string[];
+      if (state.isBroken) return { ok: false, status: 503 };
+      const { talk, usage, inputs, row } = numbers;
+      return {
+        ok: true,
+        item: {
+          machine_id: MACHINE, state: "marked", last_heartbeat_at: new Date().toISOString(), numbers: { machines: 1, containers: 1, status: 1, queues: 1, approvals: 1 }, next_triage_due_at: null,
+          conversations: [{ container_id: "dev-0", number: row }], sessions: container_ids.map((container_id) => ({ container_id, numbers: { talk, usage, inputs, cards: 1 } })),
+        },
+      };
+    };
+    const world = worldOf({ main: chunks([human(1)], 1), ...over, replies: { "change_marks.get": mark, ...over.replies } });
+    return { world, numbers, state };
+  }
+  function Marked({ world }: { world: World }) {
+    const [client] = useState(() => clientOf(world));
+    const broken = (reply: ApiReply): ApiReply => (reply.kind === "response" && reply.result.ok && (reply.result.results[0] as { ok: boolean }).ok === false ? { kind: "network", owner: SESSION } : reply);
+    const [marks] = useState(() => createChangeMarks({ client: { call: async (name: never, items: never) => broken((await client.call(name, items)) as ApiReply) } as never, clock: { epochMs: () => Date.now() }, online: () => true }));
+    const [feed] = useState(() => ({ ...NO_FEED, kind: "ready" as const, machines: [machineRow()] as never }));
+    return (
+      <ChangeMarksContext value={marks}>
+        <ChangeMarksReader isOn online />
+        <SessionFeedContext value={feed}>
+          <LocalSession client={client} io={io()} frame={FRAME} machineId={MACHINE} containerId="dev-0" sessionId="organizer-1" />
+        </SessionFeedContext>
+      </ChangeMarksContext>
+    );
+  }
+  const TALK = ["local_messages.list", "local_sessions.list", "local_inputs.list", "machines.list"];
+  const talkReads = (world: World) => world.calls.filter(({ name }) => TALK.includes(name)).map(({ name }) => name);
+  // 開いた直後の読み直しが落ち着くまで進める
+  async function openMarked(world: World) {
+    const view = render(<Marked world={world} />);
+    await advance(0);
+    for (let at = 0; at < 40; at += 1) await advance(1000);
+    world.calls.length = 0;
+    return view;
+  }
+  const seconds = async (count: number) => {
+    for (let at = 0; at < count; at += 1) await advance(1000);
+  };
+
+  it("番号が進まない間は、2 秒ごとに印だけを読む", async () => {
+    const { world } = markedWorld();
+    await openMarked(world);
+    await seconds(60);
+    expect(talkReads(world)).toEqual([]);
+    expect(world.calls.filter(({ name }) => name === "change_marks.get")).toHaveLength(30);
+  });
+
+  it("新しい文は、届いてから 2 秒以内に、印と本文の 2 往復で出る", async () => {
+    const { world, numbers } = markedWorld();
+    const { host } = await openMarked(world);
+    world.main.push(...chunks([human(2)], 2, world.main[0]!.length));
+    numbers.talk += 1;
+    await seconds(2);
+    expect(text(host)).toContain("発言 2");
+    expect(world.calls.map(({ name }) => name)).toEqual(["change_marks.get", "local_messages.list"]);
+    // 強整合で読むので、番号が止まってももう 1 回は読まない
+    await seconds(10);
+    expect(talkReads(world)).toEqual(["local_messages.list"]);
+  });
+
+  it("会話の状態か質問が変わったら、すぐ会話の行だけを読む", async () => {
+    const { world, numbers } = markedWorld();
+    await openMarked(world);
+    numbers.row += 1;
+    await seconds(2);
+    expect(talkReads(world)).toEqual(["local_sessions.list"]);
+  });
+
+  it("使った量だけが変わり続けても、会話の行は 30 秒に 1 回までで、変わってから 30 秒以内に読む", async () => {
+    const { world, numbers } = markedWorld();
+    await openMarked(world);
+    const reads: number[] = [];
+    const from = Date.now();
+    for (let at = 0; at < 120; at += 1) {
+      numbers.usage += 1;
+      const before = talkReads(world).length;
+      await advance(1000);
+      if (talkReads(world).length > before) reads.push(Date.now() - from);
+    }
+    expect(reads.length).toBeLessThanOrEqual(5);
+    expect(Math.max(...[...reads, 120_000].map((at, index) => at - (reads[index - 1] ?? 0)))).toBeLessThanOrEqual(30_000);
+    expect(new Set(talkReads(world))).toEqual(new Set(["local_sessions.list"]));
+  });
+
+  it("送った文の状態が変わったら、送った文だけを読み、番号が止まったらもう 1 回だけ読む", async () => {
+    const { world, numbers } = markedWorld();
+    await openMarked(world);
+    numbers.inputs += 1;
+    await seconds(20);
+    expect(talkReads(world)).toEqual(["local_inputs.list", "local_inputs.list"]);
+  });
+
+  it("印を読めない状態が続いても、新しい文は 30 秒以内に出る", async () => {
+    const { world, state } = markedWorld();
+    const { host } = await openMarked(world);
+    state.isBroken = true;
+    await seconds(10);
+    world.main.push(...chunks([human(2)], 2, world.main[0]!.length));
+    await seconds(30);
+    expect(text(host)).toContain("発言 2");
+  });
+
+  it("番号の進まなかった文も、5 分以内に出る", async () => {
+    const { world } = markedWorld();
+    const { host } = await openMarked(world);
+    world.main.push(...chunks([human(2)], 2, world.main[0]!.length));
+    await seconds(300);
+    expect(text(host)).toContain("発言 2");
+  });
+
+  it("読み直しに失敗した文は、番号が進まなくても、次の回に読む", async () => {
+    const { world, numbers } = markedWorld();
+    const { host } = await openMarked(world);
+    world.main.push(...chunks([human(2)], 2, world.main[0]!.length));
+    numbers.talk += 1;
+    world.replies!["local_messages.list"] = () => ({ ok: false, status: 500 });
+    await seconds(4);
+    expect(text(host)).not.toContain("発言 2");
+    delete world.replies!["local_messages.list"];
+    await seconds(2);
+    expect(text(host)).toContain("発言 2");
+  });
+
+  it("開いたサブエージェントの会話も、本文が届いたときだけ続きを読む", async () => {
+    const agents = worldWithAgents(1);
+    const { world, numbers } = markedWorld({ main: agents.main, agents: agents.agents, agent: agents.agent });
+    const { host } = await openMarked(world);
+    click(buttonNamed(host, "サブエージェント: 調べる 0"));
+    await advance(0);
+    click(threads(host)[0]);
+    await seconds(10);
+    world.calls.length = 0;
+    await seconds(20);
+    expect(agentCalls(world, "agent0000")).toEqual([]);
+    world.agent["agent0000"]!.push(...chunks([human(200)], 2, world.agent["agent0000"]![0]!.length, "aaaaaaaaaaaaaaa0-0"));
+    numbers.talk += 1;
+    await seconds(2);
+    expect(text(host)).toContain("発言 200");
   });
 });

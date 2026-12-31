@@ -70,6 +70,12 @@ function useContents(card: Card, client: RouteClient<"R17"> | undefined): { read
   return { ...state, retry: () => setAttempt((count) => count + 1) };
 }
 
+/** 見つけた所の行の文。行の数え方は、検査（packages/core/src/development/document-check.ts）とそろえる。まだ読めていないか、行の無い所（ファイルの名前・画像）なら null */
+function lineOf(content: Content | undefined, line: number | null): string | null {
+  if (content === undefined || line === null || !("text" in content.shown)) return null;
+  return content.shown.text.split(/\r\n|\r|\n/u)[line - 1]?.trim() ?? null;
+}
+
 export function DevelopmentConfirmationCard({ block }: { block: Block }) {
   const card = useMemo(() => developmentConfirmationOf(block.result), [block.result]);
   return card === null ? null : <Shown card={card} />;
@@ -101,11 +107,19 @@ function Shown({ card }: { card: Card }) {
           <h4>{t("local.handoff.findings", { count: findings.length })}</h4>
           <p className="nd-note">{t("local.handoff.findingsNote")}</p>
           <ul>
-            {findings.map(({ path, line, text }, i) => (
-              <li key={i}>
-                {t("local.handoff.finding", { path, line })}: <code>{text}</code>
-              </li>
-            ))}
+            {findings.map(({ path, line }, i) => {
+              const text = lineOf(contents?.get(path), line);
+              return (
+                <li key={i}>
+                  {line === null ? path : t("local.handoff.finding", { path, line })}
+                  {text === null ? null : (
+                    <>
+                      : <code>{text}</code>
+                    </>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}

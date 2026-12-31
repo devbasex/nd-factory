@@ -17,7 +17,7 @@ const [HOME, PROJECT, TEAM] = [id("prj", "a109"), id("prj", "a101"), id("team", 
 const FOLDER = "developments/2026-12-30-sample";
 const COMMIT = "c".repeat(40);
 const TEXTS: Record<string, string> = {
-  "files/docs/requirements.md": "# 要求\n<!-- 見えないメモ -->\n作るもの",
+  "files/docs/requirements.md": "# 要求\n<!-- 見えないメモ -->\n問い合わせ先は ops@example.com",
   "issues/1.md": "# 最初の Issue\n受け入れ条件",
   "message.md": "まず一覧から始めてください",
   "withheld.md": "- 会話の記録: 個人の情報を含む",
@@ -27,7 +27,10 @@ const CARD: DevelopmentConfirmationCard = {
   source: { project_id: HOME, repository: "acme/ndf-home", commit: COMMIT, folder: FOLDER },
   destination: { repository: { id: 2001, name: "acme/sample" }, visibility: "private", project: { project_id: PROJECT, name: "見本のプロジェクト" }, team: { team_id: TEAM, name: "見本のチーム" } },
   files: ["files/docs/requirements.md", "issues/1.md", "message.md"],
-  findings: [{ path: "files/docs/requirements.md", line: 3, text: "ops@example.com" }],
+  findings: [
+    { path: "files/docs/requirements.md", line: 3 },
+    { path: "files/docs/requirements.md", line: null },
+  ],
 };
 const digestOf = (texts: Record<string, string>) => contentDigest(CARD.files.map((path) => ({ path, bytes: new TextEncoder().encode(texts[path]) })));
 
@@ -79,7 +82,9 @@ describe("確認のカード", () => {
     expect(part("issues")).toContain(TEXTS["issues/1.md"]);
     expect(part("message")).toContain(TEXTS["message.md"]);
     expect(part("withheld")).toContain(TEXTS["withheld.md"]);
-    expect(part("findings")).toContain("files/docs/requirements.md の 3 行目: ops@example.com");
+    // 見つけた文字はカードの結果に無く、読んだ文書の行から出す。ファイルの名前で見つけた所は、パスだけを出す
+    const found = [...host.querySelectorAll('[data-part="findings"] li')].map(({ textContent }) => textContent);
+    expect(found).toEqual(["files/docs/requirements.md の 3 行目: 問い合わせ先は ops@example.com", "files/docs/requirements.md"]);
     const read = calls.filter(({ name }) => name === "documents.get").map(({ item }) => item);
     expect(read).toHaveLength(4);
     expect(read.every((item) => item["commit"] === COMMIT && item["project_id"] === HOME)).toBe(true);
@@ -96,7 +101,7 @@ describe("確認のカード", () => {
     await settle();
     expect(created()).toEqual([expect.objectContaining({ digest: digestOf(TEXTS), repository_id: 2001, project_id: PROJECT, seen: { visibility: "private", team_id: TEAM } })]);
     // 中身は送らない
-    expect(JSON.stringify(created())).not.toContain("作るもの");
+    expect(JSON.stringify(created())).not.toContain("問い合わせ先");
     expect(host.querySelector('[role="status"]')?.textContent).toBe("この内容を渡してよいことを確認しました。");
     expect(buttonNamed(host, "この内容で渡す")).toBeUndefined();
   });

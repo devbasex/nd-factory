@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
-import { utcDateTime } from "../../values.ts";
-import { expireAt, overwriteRow, type RowKey } from "../common.ts";
+import { guideMode, utcDateTime } from "../../values.ts";
+import { expireAt, overwriteRow, type RowKey, sha256Hex } from "../common.ts";
 
 // 変化の印の行（docs/nd-factory/change-marks.md の「保存する行」）。中身が変わるたびに番号が進む小さい行で、名前や中身は持たない。
 // 書くのは packages/core の change-marks.ts だけで、変化の行と同じトランザクションで進める
@@ -22,6 +22,23 @@ export type SessionNumber = (typeof SESSION_NUMBERS)[number];
 const owned = { user_id: idOf("usr").optional(), machine_id: idOf("mch") };
 
 /**
+ * ハートビートの短い道の控え。受け取るものの残っていない回だけが書き、短い道でない回の確定が消す。
+ * この控えから報告も asks も変わらなければ、PC が受け取るものも書くものも無い
+ */
+export const settledBeat = z.strictObject({
+  // 最後に受けた報告の要約値
+  report_sha256: sha256Hex,
+  // PC への頼みの行を全部読む前の asks。まだ進んでいなければ 0
+  asks: z.int().min(0),
+  // 最後に全部を読んだ時刻
+  read_at: utcDateTime,
+  // どの応答にも載せる値の写し
+  guide_mode: guideMode.optional(),
+  concurrency: z.strictObject({ container: z.int().min(1).nullable(), machine: z.int().min(1).nullable() }),
+});
+export type SettledBeat = z.infer<typeof settledBeat>;
+
+/**
  * PC の印（MACHINE#<PC> / MARK）。上書き。動いているセッションの会話の番号は、セッションごとの列 `s#<コンテナ>`（conversationColumn）に持つ。
  * 列の名前が決まっていないので、この形には無い。DynamoDB は無い写像の中を更新できず、1 つの列にまとめられない
  */
@@ -33,6 +50,8 @@ export const machineMarkRow = overwriteRow(1, {
   running_team_ids: z.array(idOf("team")).optional(),
   // オーガナイザーかバトラーが捌く期限のうち、最も早いもの。過ぎると依頼が人へ出る。捌く者を待つ依頼が無ければ null
   next_triage_due_at: utcDateTime.nullable().optional(),
+  // 利用者には返さない
+  settled_beat: settledBeat.optional(),
 });
 export type MachineMarkRow = z.infer<typeof machineMarkRow>;
 export const machineMarkKey = (row: Pick<MachineMarkRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "MARK" });

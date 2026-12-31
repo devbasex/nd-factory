@@ -1,8 +1,10 @@
-import { useContext, useMemo, useRef } from "react";
+import { createClock } from "@nd-factory/core/clock";
+import { useContext, useMemo, useRef, useState } from "react";
 import type { FrameState, RouteScreenProps, ScreenIo } from "../../app/operations.ts";
 import { OPEN_SUBAGENTS_MAX } from "../../transcript/engine.ts";
 import { findSubagent } from "../../transcript/subagent.ts";
 import type { TranscriptStream } from "../../transcript/use-transcript.ts";
+import { type ChangeMarks, ChangeMarksContext, createMarkGate, sessionNumbers, WHOLE } from "../shared/change-marks.ts";
 import { startForegroundPolling } from "../shared/foreground-polling.ts";
 import { pageOf, type Place as TalkPlace } from "./session-chain.ts";
 import { toChunk } from "./chunks.ts";
@@ -43,7 +45,7 @@ function createOpenThreads(): OpenThreads {
 
 // 開いたサブエージェントの会話。本体と同じく末尾の 1 ページから読み、開いている間は 2 秒ごとに新しい方へ読む
 function openSubagent(
-  client: LocalClient,
+  { client, marks, clock }: { client: LocalClient; marks: ChangeMarks; clock: ReturnType<typeof createClock> },
   row: TalkPlace & { agent_id: string | null },
   transcript: () => { epoch: number; openStream(agentId: string): TranscriptStream },
   opened: OpenThreads,
@@ -57,16 +59,19 @@ function openSubagent(
       let newest: number | null = null;
       let epoch = transcript().epoch;
       let closed = false;
+      // 読み終えていない行が残っていて、本文が届かなくても次の回に読む
+      let isBehind = false;
       const call = async (item: { direction: "older" | "newer"; cursor?: string }) =>
         pageOf<MessageRow>(
           await client.call("local_messages.list", [{ ...requestOf(row), agent_id: agentId, ...item }]),
         );
-      const read = async (_resumed: boolean, signal: AbortSignal) => {
+      const read = async (_names: ReadonlySet<string>, _resumed: boolean, signal: AbortSignal) => {
         // Worker を作り直していたら、この流れの行も消えているので、末尾のページから読み直す
         if (epoch !== transcript().epoch) {
           epoch = transcript().epoch;
           newest = null;
         }
+        isBehind = false;
         for (let guard = 0; guard < 20; guard += 1) {
           const page = await call(newest === null ? { direction: "older" } : { direction: "newer", cursor: String(newest) });
           // 読んでいる間に閉じたら足さない（足すと、閉じた流れを Worker が作り直す）
@@ -82,18 +87,29 @@ function openSubagent(
               // バイト列が続かない。次の読み出しで末尾のページから読み直す
               await stream.reset();
               newest = null;
+              isBehind = true;
               return;
             }
           }
           if (page.next === null || newest === null) return;
         }
+        isBehind = true;
       };
-      const stop = startForegroundPolling(read, POLL_MS);
+      // 変化の印を使う間は、本文が届いたときと、この流れの行が消えたときだけ読む
+      const { machine_id, container_id } = row;
+      const gate = createMarkGate(marks, clock, () => (marks.isInterval(machine_id) || isBehind || epoch !== transcript().epoch ? [WHOLE] : []));
+      const stop = startForegroundPolling(gate.wrap(read), POLL_MS);
+      const wake = () => {
+        gate.ask(null);
+        stop.now();
+      };
+      const unfollow = marks.follow({ machineId: machine_id, containerId: container_id, isConversation: true, numbersOf: (mark) => sessionNumbers(mark, container_id, ["talk"]), rules: { talk: { recheck: false } }, wake });
       const close = () => {
         if (closed) return;
         closed = true;
         opened.remove(thread);
         stop();
+        unfollow();
         off();
         stream.close();
       };
@@ -116,6 +132,8 @@ function useSubagents(client: LocalClient, containerId: string, { agents, transc
   agentsRef.current = agents;
   const transcriptRef = useRef(transcript);
   transcriptRef.current = transcript;
+  const marks = useContext(ChangeMarksContext);
+  const [clock] = useState(createClock);
   return useMemo<SubagentSource>(() => {
     const opened = createOpenThreads();
     return {
@@ -123,10 +141,10 @@ function useSubagents(client: LocalClient, containerId: string, { agents, transc
         const sessionIds = [...new Set(agentsRef.current.map((row) => row.session_id))];
         return sessionIds.map((id) => findSubagent({ id: call.id, resultAgentId: call.resultAgentId, containerId, sessionId: id }, agentsRef.current)).find((row) => row !== null) ?? null;
       },
-      open: (row) => openSubagent(client, row, () => transcriptRef.current, opened),
+      open: (row) => openSubagent({ client, marks, clock }, row, () => transcriptRef.current, opened),
       images: (row) => transcriptRef.current.imagesOf(row.agent_id ?? ""),
     };
-  }, [client, containerId]);
+  }, [client, marks, clock, containerId]);
 }
 
 type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState; machineId: string; containerId: string; sessionId: string; self?: string | null; onDeleted?: (() => void) | undefined };
@@ -134,7 +152,7 @@ type LocalSessionProps = { client: LocalClient; io: ScreenIo; frame: FrameState;
 /** R17。会話を読み、読み終えたら見出し・流れ・入力欄・横のパネル（local-session-page.tsx）を描く @internal */
 export function LocalSession({ client, io, frame, machineId, containerId, sessionId, self = null, onDeleted }: LocalSessionProps) {
   const place = useTalkPlace(machineId, containerId, sessionId);
-  const read = useLocalSession(client, io, { machine_id: machineId, container_id: containerId, session_id: sessionId }, place.feed.kind === "loading" ? null : place.rows, place.ownDocks.length > 0);
+  const read = useLocalSession(client, io, { machine_id: machineId, container_id: containerId, session_id: sessionId }, place.feed.kind === "loading" ? null : place.rows, place.ownDocks.length > 0, place.feed.machines.find((machine) => machine.machine_id === machineId) ?? null);
   const subagents = useSubagents(client, containerId, read);
   const talk = useTalk({ client, io, frame, self, place, read, subagents });
   if (read.status !== "ready" || talk.session === null) return <UnreadTalk io={io} read={read} />;

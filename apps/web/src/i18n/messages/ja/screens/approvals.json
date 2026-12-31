@@ -153,6 +153,7 @@
       },
       "connector": {
         "service": "サービス",
+        "host": "送信先のホスト",
         "operation": "操作",
         "target": "宛先",
         "contents": "中身",

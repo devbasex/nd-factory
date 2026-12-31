@@ -1,0 +1,485 @@
+// @vitest-environment jsdom
+import type { ReactNode } from "react";
+import { act, useContext, useEffect, useState } from "react";
+import { FEATURE_FLAGS } from "@nd-factory/contracts/feature-flags";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
+import type { ApiReply } from "../src/offline/api-transport.ts";
+import { type SessionFeed, SessionFeedContext, useSessionFeed } from "../src/screens/local/session-feed.ts";
+import { RunTalkBody } from "../src/screens/local/run-talks.tsx";
+import { SessionMessages } from "../src/screens/local/session-messages.tsx";
+import { useSessionQueue } from "../src/screens/local/session-queue.ts";
+import { ChangeMarksContext, ChangeMarksReader, createChangeMarks, useMarkedReload } from "../src/screens/shared/change-marks.ts";
+import { type ReadSpec, rowsOf, useScreenRead } from "../src/screens/shared/read.ts";
+import { render, unmountAll } from "./support/render.tsx";
+
+// 変化の印による読み直し（#3577。docs/nd-factory/change-marks.md の「フロントの読み直し」）。
+// 作り物の API の中身と番号を変え、枠の一覧・承認待ち・キュー・カードが、いつ何を読むかを確かめる。会話は local-session.test.tsx で確かめる
+
+type Row = Record<string, unknown>;
+type Call = { readonly name: string; readonly items: readonly Row[] };
+const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
+const [PC1, PC2] = ["mch_01935b4e-7c2a-7d10-8f3e-00000000e201", "mch_01935b4e-7c2a-7d10-8f3e-00000000e202"] as const;
+const [SES1, SES2] = ["ses_01935b4e-7c2a-7d10-8f3e-00000000e401", "ses_01935b4e-7c2a-7d10-8f3e-00000000e402"] as const;
+const PROJECT = "prj_01935b4e-7c2a-7d10-8f3e-00000000a001";
+const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000b001";
+const START = Date.parse("2026-01-03T00:00:00.000Z");
+const iso = (ms: number) => new Date(ms).toISOString();
+const second = 1_000;
+
+type Numbers = { machines: number; containers: number; status: number; queues: number; approvals: number };
+type Pc = { state: "marked" | "unmarked"; beatAt: number; numbers: Numbers; due: string | null; talks: Record<string, number>; cards: Record<string, { talk: number; usage: number; inputs: number; cards: number }> };
+const pcOf = (container: string): Pc => ({ state: "marked", beatAt: START, numbers: { machines: 1, containers: 1, status: 1, queues: 1, approvals: 1 }, due: null, talks: { [container]: 1 }, cards: { [container]: { talk: 1, usage: 1, inputs: 1, cards: 1 } } });
+
+const machineRow = (machine_id: string): Row => ({ machine_id, name: "acme-pc", state: "online", dev_container_input: true, last_heartbeat_at: iso(START), paused: false, places: [] });
+const containerRow = (machine_id: string, session_id: string): Row => ({ machine_id, session_id, project_id: PROJECT, team_id: TEAM, repository: "acme/web", state: "running", step: null, instruction: null, problem: null, name: "開発", approvals_mark: "a" });
+const talkRow = (machine_id: string, container_id: string): Row => ({
+  machine_id, container_id, place: { name: container_id }, place_state: "unknown", session_id: `talk-${container_id}`, agent_id: null, parent_file_id: null, tool_use_id: null, name: "talk", role: "organizer",
+  started_at: iso(START), last_chunk_at: iso(START), status: null, status_received_at: null, open_questions: [], state: null, continues: null,
+});
+
+/** 作り物の API。中身（rows）と番号（pcs）を別に持つので、番号の進まない変化も作れる */
+function serverOf() {
+  const server = {
+    calls: [] as Call[],
+    pcs: { [PC1]: pcOf(SES1), [PC2]: pcOf(SES2) } as Record<string, Pc>,
+    machines: [machineRow(PC1), machineRow(PC2)],
+    containers: [containerRow(PC1, SES1), containerRow(PC2, SES2)],
+    talks: [talkRow(PC1, SES1), talkRow(PC2, SES2)],
+    messages: [] as Row[],
+    marks: "ok" as "ok" | "missing" | "broken",
+  };
+  const markOf = ({ machine_id, container_ids = [] }: { machine_id?: string; container_ids?: string[] }) => {
+    const pc = server.pcs[machine_id ?? ""]!;
+    if (pc.state === "unmarked") return { ok: true, item: { machine_id, state: "unmarked", last_heartbeat_at: null, conversations: [], sessions: container_ids.map((container_id) => ({ container_id, numbers: null })) } };
+    return {
+      ok: true,
+      item: {
+        machine_id, state: "marked", last_heartbeat_at: iso(pc.beatAt), numbers: { ...pc.numbers }, next_triage_due_at: pc.due,
+        conversations: Object.entries(pc.talks).map(([container_id, number]) => ({ container_id, number })),
+        sessions: container_ids.map((container_id) => ({ container_id, numbers: pc.cards[container_id] === undefined ? null : { ...pc.cards[container_id] } })),
+      },
+    };
+  };
+  const matches = (item: Row) => (row: Row) => (item["machine_id"] === undefined || row["machine_id"] === item["machine_id"]) && (item["container_id"] === undefined || row["container_id"] === item["container_id"]);
+  const list = (items: Row[]) => ({ ok: true, items: structuredClone(items), next_cursor: null });
+  const resultOf = (name: string, item: Row): unknown => {
+    switch (name) {
+      case "change_marks.get":
+        return markOf(item);
+      case "machines.list":
+        return list(server.machines);
+      case "session_containers.list":
+        return list(server.containers.filter(matches(item)));
+      case "local_sessions.list":
+        return list(server.talks.filter(matches(item)));
+      case "session_messages.list":
+        return list(server.messages);
+      default:
+        return list([]);
+    }
+  };
+  const client = {
+    call: async (name: string, items: readonly Row[]): Promise<ApiReply> => {
+      server.calls.push({ name, items });
+      const response = { kind: "response", retryAfter: null, date: iso(Date.now()), owner: SESSION } as const;
+      if (name === "change_marks.get" && server.marks === "missing") return { ...response, status: 404, result: { ok: false, status: 0, reason: "response_invalid" } };
+      if (name === "change_marks.get" && server.marks === "broken") return { ...response, status: 503, result: { ok: false, status: 503, reason: "unavailable" } as never };
+      return { ...response, status: 200, result: { ok: true, results: items.map((item) => resultOf(name, item)) as never } };
+    },
+  };
+  return Object.assign(server, { client });
+}
+type Server = ReturnType<typeof serverOf>;
+
+let isOnline = true;
+const io = {
+  online: () => isOnline,
+  readTime: async () => null,
+  device: null,
+  auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+  clock: { epochMs: () => Date.now() },
+} as unknown as ScreenIo;
+
+let feed: SessionFeed;
+const SOURCE = { teams: [{ team_id: TEAM, name: "acme" }], projects: [{ project_id: PROJECT, team_id: TEAM, name: "acme" }] } as never as { teams: []; projects: [] };
+
+function Page({ server, isOn, online, children }: { server: Server; isOn: boolean; online: boolean; children?: ReactNode }) {
+  const client = server.client as unknown as RouteClient<"R2">;
+  const [marks] = useState(() => createChangeMarks({ client, clock: io.clock, online: () => isOnline }));
+  return (
+    <ChangeMarksContext value={marks}>
+      <ChangeMarksReader isOn={isOn} online={online} />
+      <Feed client={client} online={online}>
+        {children}
+      </Feed>
+    </ChangeMarksContext>
+  );
+}
+function Feed({ client, online, children }: { client: RouteClient<"R2">; online: boolean; children: ReactNode }) {
+  feed = useSessionFeed({ client, io, online, ...SOURCE });
+  return <SessionFeedContext value={feed}>{children}</SessionFeedContext>;
+}
+
+/** 期限のあるカードの一覧 */
+function Card({ server, dueAt = null }: { server: Server; dueAt?: number | null }) {
+  const [spec] = useState((): ReadSpec<"R17", Row[]> => ({ reads: [{ op: "setting_plans.list", item: { machine_id: PC1, session_id: SES1 } }], offline: "unreadable", returnTo: "/", select: (parts) => rowsOf<Row>(parts["setting_plans.list"]) }));
+  const read = useScreenRead(spec, server.client as unknown as RouteClient<"R17">, io);
+  useMarkedReload(read, { machineId: PC1, containerId: SES1, number: "cards", dueAt }, 5 * second, io);
+  return null;
+}
+/** 会話を開いている間の代わり。印を 2 秒ごとに読ませる */
+function Opened() {
+  const marks = useContext(ChangeMarksContext);
+  useEffect(() => marks.follow({ machineId: PC1, containerId: SES1, isConversation: true, numbersOf: () => null, wake: () => {} }), [marks]);
+  return null;
+}
+
+/** 1 秒ずつ進める。まとめて進めると、React が読み直しの頼みを 1 つにまとめ、間隔ごとの読み直しの回数が分からない */
+async function advance(ms: number): Promise<void> {
+  const step = (length: number) => act(async () => void (await vi.advanceTimersByTimeAsync(length)));
+  await step(0);
+  for (let left = ms; left > 0; left -= second) await step(Math.min(left, second));
+  await step(0);
+}
+function show(state: "visible" | "hidden"): void {
+  Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+/** 番号の進む一覧の読み出し。承認待ちの 30 秒ごとなど、印に替えないものは別に数える */
+const LISTS = ["machines.list", "session_containers.list", "local_sessions.list", "session_queues.list", "session_messages.list", "setting_plans.list"];
+const readsOf = (server: Server, names: readonly string[] = LISTS) => server.calls.filter(({ name }) => names.includes(name)).map(({ name, items }) => [name, ...items]);
+const timesOf = (server: Server, name: string) => server.calls.filter((call) => call.name === name).length;
+
+/** 開いた直後の読み直しが落ち着くまで進め、数え直す */
+async function open(server: Server, { isOn = true, children }: { isOn?: boolean; children?: ReactNode } = {}) {
+  const page = (online: boolean) => (
+    <Page server={server} isOn={isOn} online={online}>
+      {children}
+    </Page>
+  );
+  const view = render(page(true));
+  await advance(0);
+  await advance(70 * second);
+  server.calls.length = 0;
+  return { ...view, setOnline: (next: boolean) => {
+    isOnline = next;
+    view.rerender(page(next));
+  } };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: START });
+  isOnline = true;
+  show("visible");
+});
+afterEach(() => {
+  unmountAll();
+  show("visible");
+  vi.useRealTimers();
+});
+
+describe("番号が進んだものだけを読む", () => {
+  it("番号が進まない間は、5 秒ごとに印を 1 回ずつ読むだけで、一覧もキューもカードも読まない", async () => {
+    const server = serverOf();
+    await open(server, { children: <Card server={server} /> });
+    await advance(60 * second);
+    expect(readsOf(server)).toEqual([]);
+    expect(timesOf(server, "change_marks.get")).toBe(12);
+    expect(server.calls.filter(({ name }) => name === "change_marks.get").every(({ items }) => items.length === 2)).toBe(true);
+  });
+
+  it("会話を開いている間は、印を 2 秒ごとに読む", async () => {
+    const server = serverOf();
+    await open(server, { children: <Opened /> });
+    await advance(60 * second);
+    expect(timesOf(server, "change_marks.get")).toBe(30);
+  });
+
+  it.each<[string, (server: Server) => void, unknown[]]>([
+    ["machines", (server) => (server.pcs[PC1]!.numbers.machines += 1), ["machines.list", {}]],
+    ["containers", (server) => (server.pcs[PC1]!.numbers.containers += 1), ["session_containers.list", { machine_id: PC1 }]],
+    ["queues", (server) => (server.pcs[PC1]!.numbers.queues += 1), ["session_queues.list", { machine_id: PC1, session_id: SES1 }]],
+    ["会話の番号", (server) => (server.pcs[PC1]!.talks[SES1]! += 1), ["local_sessions.list", { machine_id: PC1, container_id: SES1, state: "active" }]],
+    ["cards", (server) => (server.pcs[PC1]!.cards[SES1]!.cards += 1), ["setting_plans.list", { machine_id: PC1, session_id: SES1 }]],
+  ])("%s が 1 つ進むと、当たるものだけをすぐ読み、番号が止まったらもう 1 回だけ読む", async (_name, change, expected) => {
+    const server = serverOf();
+    await open(server, { children: <Card server={server} /> });
+    change(server);
+    await advance(5 * second);
+    expect(readsOf(server)).toEqual([expected]);
+    await advance(60 * second);
+    expect(readsOf(server)).toEqual([expected, expected]);
+  });
+
+  it("読み直した会話の行は、ほかの PC の行を残したまま一覧に出る", async () => {
+    const server = serverOf();
+    await open(server);
+    server.talks[0] = { ...server.talks[0], open_questions: ["toolu_1"] };
+    server.pcs[PC1]!.talks[SES1]! += 1;
+    await advance(5 * second);
+    expect(feed.rows.map(({ row }) => [row.container_id, row.open_questions]).sort()).toEqual([[SES1, ["toolu_1"]], [SES2, []]]);
+  });
+
+  it("使った量だけが変わり続けても、会話の一覧は 1 分に 1 回までで、変わってから 1 分以内に新しくなる", async () => {
+    const server = serverOf();
+    await open(server);
+    const changes: number[] = [];
+    let slowest = 0;
+    for (let at = 0; at < 180; at += 1) {
+      if (at % 5 === 0) {
+        changes.push(Date.now());
+        server.talks[0] = { ...server.talks[0], status_received_at: iso(Date.now()) };
+        server.pcs[PC1]!.numbers.status += 1;
+      }
+      await advance(second);
+      const shown = Date.parse(feed.rows.find(({ row }) => row.container_id === SES1)?.row.status_received_at ?? iso(START));
+      const unseen = changes.find((changed) => changed > shown);
+      slowest = Math.max(slowest, unseen === undefined ? 0 : Date.now() - unseen);
+    }
+    expect(slowest).toBeLessThanOrEqual(60 * second);
+    expect(timesOf(server, "local_sessions.list")).toBeLessThanOrEqual(3);
+  });
+
+  it("送った文は、送り先のセッションの番号が進んでも読み直す", async () => {
+    const server = serverOf();
+    server.messages = [{ machine_id: PC2, container_id: SES2, session_id: "talk", input_id: "inp_1", to: null, text: "次へ", state: "pending", dismissed: false, created_at: iso(START) }];
+    const { host } = await open(server, { children: <SessionMessages client={server.client as unknown as RouteClient<"R17">} io={io} machineId={PC1} sessionId={SES1} returnTo="/" /> });
+    expect(host.querySelector('[data-state="pending"]')).not.toBeNull();
+    server.messages = [{ ...server.messages[0], state: "claimed" }];
+    server.pcs[PC2]!.cards[SES2]!.inputs += 1;
+    await advance(5 * second);
+    expect(host.querySelector('[data-state="claimed"]')).not.toBeNull();
+  });
+});
+
+describe("承認待ちと時刻で変わるもの", () => {
+  it("承認待ちは、番号 approvals が進んでから 5 秒以内に読む", async () => {
+    const server = serverOf();
+    await open(server);
+    // 30 秒ごとの読み直しの直後にそろえる
+    await advance(30 * second);
+    server.calls.length = 0;
+    server.pcs[PC1]!.numbers.approvals += 1;
+    await advance(5 * second);
+    expect(timesOf(server, "approvals.list")).toBe(1);
+    expect(readsOf(server)).toEqual([]);
+  });
+
+  it("オーガナイザーが捌く期限が過ぎたら、番号が進まなくても、5 秒以内に承認待ちを読む", async () => {
+    const server = serverOf();
+    await open(server);
+    const due = Date.now() + 42 * second;
+    server.pcs[PC1]!.due = iso(due);
+    await advance(due - Date.now() - second);
+    server.calls.length = 0;
+    await advance(5 * second);
+    expect(timesOf(server, "approvals.list")).toBe(1);
+  });
+
+  it("カードの期限が過ぎたら、番号が進まなくても、そのカードの一覧だけを読む", async () => {
+    const server = serverOf();
+    const due = START + 100 * second;
+    await open(server, { children: <Card server={server} dueAt={due} /> });
+    await advance(due - Date.now() - second);
+    expect(readsOf(server)).toEqual([]);
+    await advance(2 * second);
+    expect(readsOf(server)).toEqual([["setting_plans.list", { machine_id: PC1, session_id: SES1 }]]);
+  });
+
+  it("PC がつながっているかは、一覧を読み直さなくても、印のハートビートの時刻から 10 分で決まる", async () => {
+    const server = serverOf();
+    await open(server);
+    const stateOf = () => feed.machines.find(({ machine_id }) => machine_id === PC1)?.state;
+    // 番号によらない読み直しが古い時刻の行を返しても、印の時刻で決める
+    for (let at = 0; at < 12; at += 1) {
+      server.pcs[PC1]!.beatAt = Date.now();
+      await advance(60 * second);
+    }
+    expect(stateOf()).toBe("online");
+    const last = server.pcs[PC1]!.beatAt;
+    await advance(last + 599 * second - Date.now());
+    expect(stateOf()).toBe("online");
+    await advance(35 * second);
+    expect(stateOf()).toBe("offline");
+  });
+
+  it("端末の時計が 20 分進んでいても、動いている PC を止まったと見せない", async () => {
+    const server = serverOf();
+    const { call } = server.client;
+    server.client.call = async (name, items) => ({ ...(await call(name, items)), date: iso(Date.now() - 20 * 60 * second) }) as ApiReply;
+    server.pcs[PC1]!.beatAt = START - 20 * 60 * second;
+    await open(server);
+    expect(feed.machines.find(({ machine_id }) => machine_id === PC1)?.state).toBe("online");
+  });
+});
+
+describe("印が届かないとき", () => {
+  const rename = (server: Server, name: string) => {
+    server.containers[0] = { ...server.containers[0], name };
+  };
+  const nameShown = () => feed.containers.find(({ session_id }) => session_id === SES1)?.name;
+
+  it("印を読めない状態が続いても、一覧もカードも 30 秒以内に新しくなる", async () => {
+    const server = serverOf();
+    await open(server, { children: <Card server={server} /> });
+    server.marks = "broken";
+    for (const name of ["一", "二", "三"]) {
+      rename(server, name);
+      server.calls.length = 0;
+      await advance(30 * second);
+      expect(nameShown()).toBe(name);
+      expect(timesOf(server, "setting_plans.list")).toBeGreaterThanOrEqual(1);
+    }
+    // 印を読めたら、間隔ごとの読み直しをやめる
+    server.marks = "ok";
+    await advance(5 * second);
+    server.calls.length = 0;
+    await advance(60 * second);
+    expect(readsOf(server)).toEqual([]);
+  });
+
+  it("つなぎが切れて戻ったら、戻った後の初めの印の読みで新しくなる", async () => {
+    const server = serverOf();
+    const { setOnline } = await open(server);
+    setOnline(false);
+    await advance(60 * second);
+    rename(server, "切れている間の名前");
+    server.pcs[PC1]!.numbers.containers += 1;
+    server.calls.length = 0;
+    setOnline(true);
+    await advance(0);
+    expect(timesOf(server, "change_marks.get")).toBe(1);
+    expect(nameShown()).toBe("切れている間の名前");
+  });
+
+  it("番号の進まなかった変化も、5 分以内に出る", async () => {
+    const server = serverOf();
+    await open(server);
+    rename(server, "番号を進め忘れた名前");
+    await advance(200 * second);
+    expect(nameShown()).toBe("開発");
+    await advance(100 * second);
+    expect(nameShown()).toBe("番号を進め忘れた名前");
+  });
+
+  it("読み直しに失敗したら、番号が進まなくても、次の回にもう一度読む", async () => {
+    const server = serverOf();
+    await open(server);
+    const { call } = server.client;
+    server.client.call = async (name, items) => (name === "session_containers.list" ? { kind: "network", owner: SESSION } : call(name, items));
+    rename(server, "失敗の後の名前");
+    server.pcs[PC1]!.numbers.containers += 1;
+    await advance(15 * second);
+    expect(nameShown()).toBe("開発");
+    server.client.call = call;
+    await advance(5 * second);
+    expect(nameShown()).toBe("失敗の後の名前");
+  });
+
+  it("印がまだ無い PC の分だけを 5 秒ごとに読み、ほかの PC は番号が進んだときだけ読む", async () => {
+    const server = serverOf();
+    server.pcs[PC1]!.state = "unmarked";
+    await open(server);
+    await advance(20 * second);
+    expect(readsOf(server, ["session_containers.list"])).toEqual(Array(4).fill(["session_containers.list", { machine_id: PC1 }]));
+    expect(readsOf(server, ["local_sessions.list"])).toEqual(Array(4).fill(["local_sessions.list", { state: "active", machine_id: PC1 }]));
+    expect(readsOf(server, ["session_queues.list"])).toEqual(Array(2).fill(["session_queues.list", { machine_id: PC1, session_id: SES1 }]));
+  });
+
+  it("印を読む操作が無い API では、すべてを今の間隔で読む", async () => {
+    const server = serverOf();
+    server.marks = "missing";
+    await open(server, { children: <Card server={server} /> });
+    await advance(20 * second);
+    expect(LISTS.map((name) => timesOf(server, name))).toEqual([4, 4, 4, 2, 0, 4]);
+    expect(timesOf(server, "change_marks.get")).toBe(0);
+  });
+});
+
+describe("見えていないページ", () => {
+  it("隠れている間は何も読まず、見えたらすぐ印を 1 回読み、変わった一覧だけを読む", async () => {
+    const server = serverOf();
+    await open(server, { children: <Card server={server} /> });
+    show("hidden");
+    await advance(120 * second);
+    expect(server.calls).toEqual([]);
+    server.pcs[PC1]!.numbers.containers += 1;
+    show("visible");
+    await advance(0);
+    expect(timesOf(server, "change_marks.get")).toBe(1);
+    expect(readsOf(server)).toEqual([["session_containers.list", { machine_id: PC1 }]]);
+  });
+
+  it("裏で頼みを待つ一覧だけは、readHidden で印を読み、番号が進んだときに起こす", async () => {
+    const server = serverOf();
+    const marks = createChangeMarks({ client: server.client as unknown as RouteClient<"R2">, clock: io.clock, online: () => true });
+    marks.setOn(true);
+    const woken: string[] = [];
+    const follow = (name: string, isHiddenToo: boolean) => marks.follow({ machineId: PC1, containerId: SES1, isHiddenToo, numbersOf: ({ sessions }) => ({ cards: String(sessions[0]?.numbers?.cards) }), rules: { cards: { recheck: false } }, wake: () => void woken.push(name) });
+    follow("頼みを待つ一覧", true);
+    follow("ほかの一覧", false);
+    await marks.readHidden();
+    woken.length = 0;
+    await marks.readHidden();
+    expect(woken).toEqual([]);
+    server.pcs[PC1]!.cards[SES1]!.cards += 1;
+    await marks.readHidden();
+    expect(woken).toEqual(["頼みを待つ一覧"]);
+  });
+});
+
+// サーバーは、読まれてから 60 秒の間だけ、開いている実行の続きを PC に送らせる
+describe("開いている実行", () => {
+  const TALK = "0b6c1f0e-1d2a-4c3b-9e8f-7a6b5c4d3e2f";
+  const queueOf = (endedAt: string | null) =>
+    ({ runs: [], talks: [{ form: "secretary", session: TALK, steps: ["build"], started_at: iso(START), ended_at: endedAt, keep_until: null, transcript: true, fallback: null }] }) as never;
+  const Talk = ({ server, endedAt = null }: { server: Server; endedAt?: string | null }) => (
+    <RunTalkBody client={server.client as never} place={{ machine_id: PC1, session_id: SES1 }} queue={queueOf(endedAt)} talk={TALK} search="" halted={false} nowMs={START} />
+  );
+  function Detail({ server }: { server: Server }) {
+    useSessionQueue(server.client as never, PC1, SES1, "?panel=run&repo=acme/web&issue=7");
+    return null;
+  }
+
+  it("終わっていない実行の会話は、本文が届いたら 2 秒以内に、届かなくても 30 秒ごとに読む", async () => {
+    const server = serverOf();
+    await open(server, { children: <Talk server={server} /> });
+    await advance(120 * second);
+    expect(timesOf(server, "run_talk_messages.list")).toBe(4);
+    server.calls.length = 0;
+    server.pcs[PC1]!.cards[SES1]!.talk += 1;
+    await advance(2 * second);
+    expect(timesOf(server, "run_talk_messages.list")).toBe(1);
+  });
+
+  it("終わった実行の会話は、番号が進まない間は読まない", async () => {
+    const server = serverOf();
+    await open(server, { children: <Talk server={server} endedAt={iso(START)} /> });
+    await advance(120 * second);
+    expect(timesOf(server, "run_talk_messages.list")).toBe(0);
+  });
+
+  it("実行の詳細を開いている間だけ、キューを 30 秒ごとに読む", async () => {
+    const server = serverOf();
+    await open(server, { children: <Detail server={server} /> });
+    await advance(120 * second);
+    expect(timesOf(server, "session_queues.list")).toBe(4);
+  });
+});
+
+describe("トグル change_marks が Off の間", () => {
+  it("既定は Off である", () => {
+    expect(FEATURE_FLAGS.change_marks.defaultValue).toBe(false);
+  });
+
+  it("印を読まず、一覧とカードを 5 秒ごと、キューを 10 秒ごと、承認待ちを 30 秒ごとに読む", async () => {
+    const server = serverOf();
+    await open(server, { isOn: false, children: <Card server={server} /> });
+    await advance(60 * second);
+    expect(LISTS.map((name) => timesOf(server, name))).toEqual([12, 12, 12, 6, 0, 12]);
+    expect(timesOf(server, "approvals.list")).toBe(2);
+    expect(timesOf(server, "change_marks.get")).toBe(0);
+    expect(readsOf(server, ["session_containers.list"])[0]).toEqual(["session_containers.list", {}]);
+  });
+});

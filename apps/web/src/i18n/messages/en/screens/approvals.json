@@ -153,6 +153,7 @@
       },
       "connector": {
         "service": "Service",
+        "host": "Destination host",
         "operation": "Action",
         "target": "Destination",
         "contents": "Contents",

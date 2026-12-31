@@ -33,7 +33,7 @@ covers:
 | ログと伏せ字 | `log.ts`・`redact.ts` | 構造化したログ。秘密の形の値を伏せる。秘密の形の判定と、伏せた値の所に置く印は、[設定の控え](settings-backup.md#控えのファイル) の検査や[フロントの資料の表示](decisions.md#資料の開き方)なども使うので、contracts（`packages/contracts/src/secret-shapes.ts`）に 1 つだけ置く |
 | 状態の変化のログ | `state-changes.ts` | セッションの状態の変化を、書き込みが確定した後に 1 行で出す（[足すログ](../server-diagnosis.md#足すログ)） |
 | テーブルの読み書き | `db.ts`・`conditional-write.ts` | DynamoDB の読み出しと、条件つきの書き込み（1 行の書き込みと、2 行以上のトランザクション。[使い分け](cost.md#書き込みの量)） |
-| 変化の印 | `change-marks.ts` | 行の種類と番号の対応の表と、書く行から[印の行](../change-marks.md#印を進める場所)を作って同じトランザクションに足す処理。`db.ts` の 2 つの口が使う。PC の印に持つ、動いているセッションのチームと最も早い捌く期限を[今の値に合わせる書き込み](../change-marks.md#時刻で変わるもの)も作る。読んだ後に印が進んでいたら書かず、新しい期限を古い値で上書きしない |
+| 変化の印 | `change-marks.ts` | 行の種類と番号の対応の表と、書く行から[印の行](../change-marks.md#印を進める場所)を作って同じトランザクションに足す処理。`db.ts` の 2 つの口が使う。PC の印に持つ、動いているセッションのチームと最も早い捌く期限を[今の値に合わせる書き込み](../change-marks.md#時刻で変わるもの)と、[ハートビートの短い道の控え](../change-marks.md#控え)を置く・消す書き込みも作る。読んだ後に印が進んでいたら書かず、新しい期限を古い値で上書きしない |
 | 冪等 | `idempotency.ts` | 同じ要求の 2 回目に、前の結果を返す |
 | 操作の記録 | `audit.ts`・`audit-folds.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。値を載せる例外は、操作ごとに決める（[操作の記録](api.md#操作の記録)）。[書くかの判定](audit-records.md) と、[同じ要求の続きを件数にまとめる所](audit-records.md#件数にまとめた行) も持つ |
 | 外への通信 | `outbound.ts`・`retry.ts` | 時間の制限とやり直しの決まり。`https:` のほかへは送らず、転送に従わない |
@@ -44,6 +44,7 @@ covers:
 | 要件の 4 つの見出し | `requirements-body.ts` | `requirements.md` の本文と、[要件の案のカード](../onboarding.md#要件の案を見せて決める) が会話へ送る文の、同じ形の読み書き。フロントも使うので、YAML の部品を入れない |
 | オンボーディングの答え | `onboarding-answers.ts` | 聞き取りと掘り下げの答えを `requirements.md` の中身へ足す規則（[NDF との分担](../onboarding.md#ndf-との分担)） |
 | 開発を始める順 | `development/next-step.ts` | ミッションの会話から開発を始めるとき、次にすることと、だれが動くかを決める [規則](development-start.md#次にすることの規則) |
+| 渡す文書 | `development/document-check.ts`・`development/decisions.ts` | 新しいリポジトリに入れる文書の [検査](development-start.md#渡す文書の検査) と、決定の文書の組み立て |
 | 認証コードの暗号化 | `sealed-code.ts` | NDF の認証の認証コードや、セッションへ渡す値を、マシンだけが開ける暗号文にする（[包みの用途](machine-security.md#モジュールの構成)） |
 | セッションのエディター | `editor-relay.ts`・`editor-tickets.ts`・`editor-files.ts`・`terminal-relay.ts` | エディターの中継の運び方と、載せる操作の形。決まりは [セッションのエディター](session-editor.md)・[エディターのファイルの操作](session-editor-files.md)・[ターミナルパネル](../terminal-panel.md) にある |
 | 手元の Chrome の操作 | `browser-relay.ts` | 同じ中継に載せる、Chrome の操作の頼みと答えの読み書き（[中継に載せる形](../local-browser.md#中継に載せる形)）と、[途切れをまたぐ流れ](nd-browser.md#途切れをまたぐ流れ) |
