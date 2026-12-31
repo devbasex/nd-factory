@@ -165,12 +165,12 @@ function unreadOf(notices: readonly NoticeRow[]): Map<string, string[]> {
   return unread;
 }
 
-const isAnsweredIn = (answered: ReadonlyMap<string, string>, entry: Entry) => answered.get(entry.key) === entry.mark;
+export const isAnsweredIn = (answered: ReadonlyMap<string, string>, entry: Entry) => answered.get(entry.key) === entry.mark;
 
 type EntryFeed = Pick<SessionFeed, "machines" | "containers">;
 
-// 一覧が読んだ承認と枠が読んだ一覧を 1 つの並びにし、自分の答えを待つもの・ほかの人の答えを待つもの・確かめられない依頼に分ける
-function entriesOf(approvals: readonly ApprovalRow[], items: readonly BellItem[], feed: EntryFeed, answered: ReadonlyMap<string, string>) {
+/** 一覧が読んだ承認と枠が読んだ一覧を 1 つの並びにし、自分の答えを待つもの・ほかの人の答えを待つもの・確かめられない依頼に分ける。一覧から消えたことを見る settled-details.tsx も使う */
+export function entriesOf(approvals: readonly ApprovalRow[], items: readonly BellItem[], feed: EntryFeed, answered: ReadonlyMap<string, string>) {
   const itemOf = new Map(items.map((item) => [item.key, item]));
   const containerProject = (id: string | undefined) => feed.containers.find((c) => c.session_id === id)?.project_id ?? null;
   // フロントから答えられない開発コンテナのものは、入口の件数と同じく並べない
@@ -370,8 +370,8 @@ export function ApprovalsNotices({ failedAt, unreadProjects }: { failedAt: numbe
   );
 }
 
-// 行の題。題が無ければ最初の質問の文、それも無ければ種類の既定の題
-function entryTitle(entry: Entry, questions: ReadonlyMap<string, readonly AskedQuestion[]>, { t, locale }: Pick<I18n, "t" | "locale">): string {
+/** 行の題。題が無ければ最初の質問の文、それも無ければ種類の既定の題 */
+export function entryTitle(entry: Entry, questions: ReadonlyMap<string, readonly AskedQuestion[]>, { t, locale }: Pick<I18n, "t" | "locale">): string {
   const about = entry.item?.about;
   if (about?.type === "connector") {
     const { service, operation } = confirmationNames(about.confirmation, locale);

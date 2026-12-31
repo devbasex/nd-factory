@@ -26,6 +26,7 @@ import { WaitingLink } from "../screens/frame/waiting-link.tsx";
 import { waitingPath } from "../screens/frame/bell-items.ts";
 import { SearchCommand } from "../screens/frame/search-command.tsx";
 import { MessagesButton } from "../screens/frame/messages-button.tsx";
+import { SettledDetails } from "../screens/frame/settled-details.tsx";
 import { StatusLine } from "../screens/frame/status-line.tsx";
 import { TeamSwitch } from "../screens/frame/team-switch.tsx";
 import { MachineMessages } from "../screens/shared/machine-messages.tsx";
@@ -334,7 +335,12 @@ function FramedScreen({ page, shown, clients, memory, paneled, panels }: FramedP
           <MessagesButton />
         </>
       }
-      toasts={<ToastStack />}
+      toasts={
+        <>
+          <ToastStack />
+          <SettledDetails client={clients.files} io={io} />
+        </>
+      }
       newSession={<BandNewSession feed={feed} teamId={teamId} owned={owned} />}
       sessions={sessions}
       documents={documentBodiesOf(page, panels, documentChoice)}

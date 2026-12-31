@@ -215,22 +215,6 @@ describe("承認待ちの詳細のタブ", () => {
     await settle(() => expect(reason().value).toBe("書きかけの理由"));
   });
 
-  it("答えても、結果を出したままタブに残り、一覧の行だけが消える。答えるだけでは固定せず、次の行と入れ替わる", async () => {
-    await openList(answeringWorld());
-    await press(row("approval"));
-    await on(() => button("承認", detail())).click();
-    await rowsAre(OPEN.length - 1);
-    const answered = () => settle(() => expect(textOf(one("[data-answered]", detail()))).toContain("acme"));
-    await answered();
-    expect(isPreview(detailTab("approval"))).toBe(true);
-    await press(kindTab("chat"));
-    await talks("発言 1");
-    await press(kindTab("waiting"));
-    await answered();
-    await press(row("question"));
-    await titlesAre(TITLES.question);
-  });
-
   it("読み直すと、開いていた詳細のタブと固定が残る。題は端末に覚えず、隠れたタブの依頼は、見るまで読まない", async () => {
     const world = await openList();
     await doublePress(row("approval"));
@@ -340,25 +324,6 @@ describe("会話の資料の URL", () => {
     answeredElsewhere(world);
     await openWorld(itemUrl("approval"), world);
     await settle(() => expect(textOf(one('[data-part="kept-text"] .nd-plain', detail()))).toBe("書きかけの理由"));
-  });
-
-  it("書きかけの理由が無い承認は、ほかの端末で回答が済んでも閉じず、答えだけを出す（#3564）", async () => {
-    const world = twoSessions();
-    await openWorld(itemUrl("approval"), world);
-    await reads("approval");
-    answeredElsewhere(world);
-    await received(() => expect(textOf(one("[data-answered]", detail()))).toContain("acme"));
-    expect(all('[data-part="kept-text"]', detail())).toEqual([]);
-  });
-
-  it("この端末から送った承認の理由は、書きかけとして出さない（#3564）", async () => {
-    await openWorld(itemUrl("approval"), answeringWorld());
-    await reads("approval");
-    await on(() => button("却下", detail())).click();
-    await on(reason).fill("送った理由");
-    await on(() => button("却下を確定する", detail())).click();
-    await settle(() => expect(textOf(one("[data-answered]", detail()))).toContain("acme"));
-    expect(all('[data-part="kept-text"]', detail())).toEqual([]);
   });
 
   it("質問の「質問する」は、ID・区分・対象の入った問い合わせの文を会話の入力欄に入れる（#3489）", async () => {

@@ -8,6 +8,7 @@ import { ApprovalBody, useApproval } from "../shared/approval-answer.tsx";
 import { AskButton } from "../shared/approval-ask.tsx";
 import { GATE_KEYS } from "../shared/approval-material.tsx";
 import { approvalTitle } from "../shared/approval-title.ts";
+import { useDropMark } from "../shared/detail-marks.ts";
 import { useNoticeRead } from "../shared/notice-read.ts";
 import { SearchLink, usePlace } from "../shared/place.tsx";
 import { useRestartAsk } from "../shared/restart-ask.tsx";
@@ -99,6 +100,7 @@ function OneApproval({ client, io, frame, approvalId, onAsk, onSettled }: { clie
   const returnTo = `${pathname}${search}`;
   const open = useApproval({ client, io, approvalId, returnTo, onSettled });
   const restart = useRestartAsk(client, io, returnTo);
+  useDropMark(approvalKey(approvalId));
   return <ApprovalBody open={open} io={io} frame={frame} restart={restart} extra={<AskButton approval={open.approval} onAsk={onAsk} />} />;
 }
 

@@ -16,7 +16,7 @@ import { FieldError } from "../../ui/text-field.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { approvalKey, twinsOf } from "../frame/bell-items.ts";
 import { sameApprovalKey } from "../frame/same-approval.ts";
-import { type KeptDrafts, keptDrafts } from "../local/kept-draft.ts";
+import { type KeptDrafts, keptDrafts, NO_KEPT_DRAFTS } from "../local/kept-draft.ts";
 import { SessionFeedContext, useIsHeld } from "../local/session-feed.ts";
 import { UnconfirmedReasons } from "./approval-unconfirmed.tsx";
 import { questionIdOf } from "./approval-ask.tsx";
@@ -125,6 +125,14 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
   const ids = useMemo(() => ({ approval_id: approvalId }), [approvalId]);
   const marks = useContext(DetailMarksContext);
   const onConfirmed = () => marks.answered(approvalKey(approvalId), approvalId);
+  // 端末の写しを先に出している間は、今の様子がまだ分からない
+  const current = read.kind === "offline" || (read.kind === "rows" && !read.stale) ? approval : null;
+  useEffect(() => {
+    if (current === null) return;
+    const isSettled = current.state !== "waiting";
+    marks.opened(approvalKey(approvalId), isSettled);
+    marks.settled(approvalKey(approvalId), isSettled ? current : null);
+  }, [marks, approvalId, current]);
   // 開いている間に待ちが解けたら、一覧・入口の件数・会話からも消えるように、枠の一覧を読み直す
   const { reload: reloadFeed, bell } = useContext(SessionFeedContext);
   // 鍵は、今見せている資料の要約値を含む。資料の違う依頼へは届かない
@@ -198,11 +206,15 @@ function DeliveryFailed({ approval }: { approval: Approval }) {
   );
 }
 
+/** 確定した答えの語の文言 */
+export const answerWordKey = ({ gate, issue_request, material }: Approval, word: Word, acceptance?: AcceptanceAsk): MessageKey =>
+  (issue_request === null ? undefined : ISSUE_WORD_KEYS[word]) ?? { ...WORD_KEYS, request_changes: wordKeyOf(gate, "request_changes"), ...verifyWordKeys(material?.verify, acceptance) }[word];
+
 function Answered({ approval, acceptance }: { approval: Approval; acceptance: AcceptanceAsk | undefined }) {
   const { t } = useI18n();
   const { answer, issue_request: request } = approval;
   if (answer === null) return null;
-  const wordKey = (request === null ? undefined : ISSUE_WORD_KEYS[answer.word]) ?? { ...WORD_KEYS, request_changes: wordKeyOf(approval.gate, "request_changes"), ...verifyWordKeys(approval.material?.verify, acceptance) }[answer.word];
+  const wordKey = answerWordKey(approval, answer.word, acceptance);
   const outcome = request?.outcome;
   const [word, ...rest] = answerItems(t, answer, wordKey);
   return (
@@ -360,17 +372,19 @@ const CANNOT_ANSWER_KEYS = {
 
 const reasonTexts = (reason: unknown): readonly string[] => (typeof reason === "string" ? [reason] : []);
 
+/** 依頼の書きかけの置き場。資料が変わったら書きかけを引き継がないよう、資料ごとに分ける */
+export const answerDrafts = (owner: string | null, approvalId: string, digest: string): KeptDrafts => keptDrafts(window.sessionStorage, owner, `${approvalId}/${digest}`);
+
 /** 答えの欄と、答えた後の答え・答えた人・時刻・渡した結果。acceptance は、受け入れテストの詳細で答えるときだけ渡す */
 export function AnswerPart({ open, io, extra, restart, acceptance }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode; restart?: RestartAsk | undefined; acceptance?: AcceptanceAsk }) {
   const { t } = useI18n();
   const { approval, decision } = open;
   const held = useIsHeld(approval?.place ?? null);
-  // 資料が変わったら書きかけを引き継がないよう、資料ごとに分けて置く
   const owner = io.auth.current()?.userId ?? null;
-  const place = approval === null ? null : `${approval.approval_id}/${approval.material_digest}`;
-  const kept = useMemo(() => keptDrafts(window.sessionStorage, place === null ? null : owner, place ?? ""), [owner, place]);
+  const digest = approval?.material_digest ?? null;
   const settled = approval !== null && approval.state !== "waiting";
   const approvalId = approval?.approval_id ?? null;
+  const kept = useMemo(() => (approvalId === null || digest === null ? NO_KEPT_DRAFTS : answerDrafts(owner, approvalId, digest)), [owner, approvalId, digest]);
   const marks = useContext(DetailMarksContext);
   // 理由の文を、欄が外れた後も読めるように印にも書く
   const marked = useMemo(

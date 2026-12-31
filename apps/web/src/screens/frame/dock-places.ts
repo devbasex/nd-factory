@@ -70,7 +70,7 @@ function placeOfUrl(to: string): Pick<Place, "pathname" | "search"> {
 }
 
 /** URL が指す、承認待ちの一覧の行。R16 の ?item=・R6・会話の資料（R17 の ?panel=approval など）のどれで開いても、同じ依頼なら同じ値にする。ほかの URL では null */
-function itemOf({ pathname, search }: Pick<Place, "pathname" | "search">): string | null {
+export function itemOf({ pathname, search }: Pick<Place, "pathname" | "search">): string | null {
   if (matchPath(routePath("R16"), pathname) !== null) return new URLSearchParams(search).get("item");
   const approvalId = matchPath(routePath("R6"), pathname)?.params["approvalId"];
   if (approvalId !== undefined) return approvalKey(approvalId);
