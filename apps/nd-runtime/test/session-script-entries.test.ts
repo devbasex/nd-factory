@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { ConversationLanguage } from "@nd-factory/contracts/values";
 import { describe, expect, it, vi } from "vitest";
 import { sessionLanguageText } from "../src/session-language.ts";
+import { scriptPlaces } from "./fixtures/container-files.ts";
 import { fakeDocker, SES } from "./fixtures/fake-docker.ts";
 import { manager, TEAM } from "./fixtures/session-containers.ts";
 import { root, useSessionRoot } from "./fixtures/session-root.ts";
@@ -22,7 +23,7 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
     const oldButler = `${old}\nこの会話はバトラーで、このセッションの承認待ちと問い合わせの依頼を捌く。人とは話さず、画面の会話の一覧にも出ない。`;
     const bash = async (file: string, args: string[]): Promise<string> =>
       await new Promise((resolve, reject) =>
-        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_CLAUDE_BIN: join(root, "native", "claude"), ND_LANGUAGE: join(root, "language.json"), ND_MISSION_SCENARIOS: join(root, "mission-scenarios"), ND_PLUGINS: join(root, "plugins") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
+        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ...scriptPlaces(root), ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_CLAUDE_BIN: join(root, "native", "claude"), ND_LANGUAGE: join(root, "language.json"), ND_MISSION_SCENARIOS: join(root, "mission-scenarios"), ND_PLUGINS: join(root, "plugins") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
       );
     /** 本物の代わりに引数を返す claude を、イメージと同じくリンクで置き、入口を 2 回置き換えてから `args` で起動する */
     const launched = async (args: string[]): Promise<string[]> => {
