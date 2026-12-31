@@ -40,10 +40,12 @@ const conversation = { session_id: sessionId, conversation_id: z.string().min(1)
 const placeApproval = approvalRequest.omit({ container_id: true, issuer: true }).extend({ source: z.enum(["run", "plan", "ask"]), asker: z.string().nullish() });
 export type PlaceApproval = z.infer<typeof placeApproval>;
 // コンテナ 1 つの、今待っている承認。repository は主リポジトリ。malformed は、形に合わず依頼にできない質問と検証依頼（あるときだけ）。
-// unread は、載せられなかったものの理由と件数で、全部を読めていれば空。1 つ前の版のコンテナは送らないので、空とみなす
+// unread は、載せられなかったものの理由と件数で、全部を読めていれば空。1 つ前の版のコンテナは送らないので、空とみなす。
+// unread_repositories は、読めなかったのがほかのクローンだけで、そのリポジトリの名前がどれも分かるときの名前（それ以外は無い）
 const placeApprovals = approvalRequest.pick({ container_id: true, repository: true }).extend({
   approvals: z.array(placeApproval),
   unread: unreadWaitings.default([]),
+  unread_repositories: z.array(approvalRequest.shape.repository).optional(),
   malformed: z.array(malformedAsk.omit({ container_id: true })).optional(),
 });
 export type PlaceApprovals = z.infer<typeof placeApprovals>;

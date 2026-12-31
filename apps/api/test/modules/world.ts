@@ -1,4 +1,4 @@
-import type { ApprovalAnswerResult, ApprovalRequest, ApprovalTriage, WaitingPlace } from "@nd-factory/contracts/machine-endpoint";
+import type { ApprovalAnswerResult, ApprovalRequest, ApprovalTriage, UnreadRepositories, WaitingPlace } from "@nd-factory/contracts/machine-endpoint";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { machineCodec, type MachineRow, type SessionContainerRow, sessionContainerWriterOf } from "@nd-factory/contracts/rows/local";
@@ -210,8 +210,8 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
   // 待っている承認を載せたハートビート（要求の照合が済んだ後の部分）。sessions は、Docker にあるコンテナ
   // オーガナイザーの会話へ頼んだことを残す操作の記録の行（#1385）
   const askAudit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
-  const waits = (waiting: readonly WaitingPlace[], sessions: readonly string[] = waiting.map((p) => p.container_id), machineId: Id<"mch"> = MCH, tellsHeld = false) =>
-    approvalMachineRoutes.heartbeat(machineDb, { machineId, waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), now: new Date(now.ms).toISOString(), log, ask: { clock, audit: askAudit }, tellsHeld });
+  const waits = (waiting: readonly WaitingPlace[], sessions: readonly string[] = waiting.map((p) => p.container_id), machineId: Id<"mch"> = MCH, tellsHeld = false, unreadRepositories?: readonly UnreadRepositories[]) =>
+    approvalMachineRoutes.heartbeat(machineDb, { machineId, waiting, unreadRepositories, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), now: new Date(now.ms).toISOString(), log, ask: { clock, audit: askAudit }, tellsHeld });
   // バトラーかオーガナイザーの返し（コンテナの中の `nd-approvals answer|escalate|withdraw`）。返しごとに、返した者を主体に添えて記録に残す
   const triageAudit = ({ by, targetIds, index, reasons = [] }: Parameters<Parameters<typeof approvalMachineRoutes.triages>[3]["audit"]>[0]) =>
     machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approval_triages.create", status: 200, reasons, outcome: "ok", targetIds, ...(by === undefined ? {} : { conversationRole: by }), itemIndex: index });

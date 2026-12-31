@@ -12,7 +12,7 @@ import { sessionCommands } from "../../session-commands.ts";
 import { guideMode, utcDateTime } from "../../values.ts";
 import { ownedBy, PERIODIC } from "../marks.ts";
 import { acceptanceSummaries, acceptanceWanted } from "./acceptance-tests.ts";
-import { heldApproval, WAITING_APPROVALS_MAX, waitingPlace, wantedApproval } from "./approvals.ts";
+import { heldApproval, unreadRepositories, WAITING_APPROVALS_MAX, waitingPlace, wantedApproval } from "./approvals.ts";
 import { contextExtensionAnswered, contextExtensionOutcome, contextExtensionReport } from "./context-extensions.ts";
 import { checkStatuses, statusList } from "./conversations.ts";
 import { localEnvAsk, localEnvReport, LOCAL_ENVS_MAX } from "./local-envs.ts";
@@ -94,6 +94,9 @@ export const heartbeatRequest = z
     // approvals_waiting のセッションの、形に合わない質問と検証依頼の全部（#3490）。あるときだけ載せ、無ければサーバーは、読めたセッションの分を消す。
     // approvals_waiting の中に足すと、前の版の API が要求ごと断る（waitingPlace は知らない項目を断る）ので、外に置く
     malformed_asks: z.array(malformedAsk).max(MALFORMED_ASKS_MAX).optional(),
+    // approvals_waiting のうち、読めなかったリポジトリを名前で絞れるセッション（#3868）。載せないセッションと前の版は、complete が偽なら全部の依頼を残す。
+    // malformed_asks と同じ理由で外に置く。前の版の API は読み飛ばし、全部の依頼を残す
+    approvals_unread_repositories: z.array(unreadRepositories).max(SESSION_CONTAINERS_MAX).optional(),
     // セッションのコンテナの今の状態。この項目を知らない前の版と、一時停止の間は載せない
     containers: heartbeatContainers.optional(),
     // PC 本体のストレージ（disk-space.md）。まだ測っていなければ載せない。一時停止の間も載せる。この項目を知らない前の版は載せず、

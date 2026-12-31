@@ -39,6 +39,11 @@ export const approvalResponse = z.discriminatedUnion("result", [
 export const WAITING_APPROVALS_MAX = 50;
 export const waitingPlace = z.strictObject({ container_id: idOf("ses"), repository: githubRepo, digests: z.array(sha256Hex).max(WAITING_APPROVALS_MAX), complete: z.boolean().optional(), unread: unreadWaitings.optional() });
 export type WaitingPlace = z.infer<typeof waitingPlace>;
+// 全部を読めなかった理由が、主リポジトリでないクローンの `ndf run --status` を読めないことだけで、そのリポジトリの名前がどれも分かるセッションと、その名前。
+// 載っていれば、サーバーは complete が偽でも、ここに無いリポジトリの、digests に無い依頼を取り消す（#3868）
+export const UNREAD_REPOSITORIES_MAX = 50;
+export const unreadRepositories = z.strictObject({ container_id: idOf("ses"), repositories: z.array(githubRepo).min(1).max(UNREAD_REPOSITORIES_MAX) });
+export type UnreadRepositories = z.infer<typeof unreadRepositories>;
 // 依頼をまだ作っていない承認。nd ランタイムは machine.approvals.create で承認資料を送る
 export const wantedApproval = z.object({ container_id: idOf("ses"), digest: sha256Hex });
 export type WantedApproval = z.infer<typeof wantedApproval>;

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type ApprovalTriage, type ApprovalTriageResult, type HeartbeatContainers, type HeartbeatResponse, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
+import { APPROVAL_ANSWERS_MAX, type ApprovalAnswer, type ApprovalAnswerResult, type ApprovalRequest, type ApprovalTriage, type ApprovalTriageResult, type HeartbeatContainers, type HeartbeatResponse, type UnreadRepositories, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import { NDF_VERIFY_OPTIONS } from "@nd-factory/contracts/ndf-run";
 import {
   answerCodec,
@@ -188,25 +188,33 @@ async function noticeWhenAwaited(deps: AwaitDeps, approval: Loaded<ApprovalRow>,
   return (await writeAtomically(db, [...(await replaceApprovals(db, [{ read: approval, next }], Date.parse(now))), ...(await noticeOf(db, next, material, origin.owner_id, now))], log)).ok;
 }
 
-type HeartbeatInput = { readonly machineId: Id<"mch">; readonly waiting: readonly WaitingPlace[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly now: string; readonly log: Logger; readonly ask?: TriageAsk; /** 待たせている承認の一覧を読める版か */ readonly tellsHeld?: boolean };
+type HeartbeatInput = { readonly machineId: Id<"mch">; readonly waiting: readonly WaitingPlace[] | undefined; readonly unreadRepositories?: readonly UnreadRepositories[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly now: string; readonly log: Logger; readonly ask?: TriageAsk; /** 待たせている承認の一覧を読める版か */ readonly tellsHeld?: boolean };
+
+/** 依頼のリポジトリの待ちを、全部読めているか。一部だけの一覧でも、読めなかったリポジトリを名前で絞れていれば、ほかのリポジトリは全部読めている（#3868） */
+function isFullyRead({ approval }: Open, place: WaitingPlace, unreadRepositories: HeartbeatInput["unreadRepositories"]): boolean {
+  if (place.complete !== false) return true;
+  const unread = unreadRepositories?.find((one) => one.container_id === place.container_id)?.repositories;
+  const repository = approval?.row.origin?.repository.toLowerCase();
+  return unread !== undefined && repository !== undefined && !unread.some((name) => name.toLowerCase() === repository);
+}
 
 /** 待ちが解けたか。place は、依頼のコンテナの、今待っている承認の一覧 */
-function isReleased({ open }: Open, place: WaitingPlace | undefined, containers: HeartbeatInput["containers"]): boolean {
-  const { container_id, digest } = open.row;
+function isReleased(found: Open, place: WaitingPlace | undefined, { containers, unreadRepositories }: Pick<HeartbeatInput, "containers" | "unreadRepositories">): boolean {
+  const { container_id, digest } = found.open.row;
   // 一覧に無いコンテナは、読めなかったか止まっている。Docker に聞けて、もう無いと分かったときだけ閉じる
   if (place === undefined) return containers !== undefined && !containers.some((c) => c.session_id === container_id);
-  return !place.digests.includes(digest) && place.complete !== false;
+  return !place.digests.includes(digest) && isFullyRead(found, place, unreadRepositories);
 }
 
 /** 待ちが解けた依頼を閉じ、全部ではない一覧に無い依頼を確かめられない依頼にする。閉じなかった依頼を返す */
-async function settleOpens(db: Db, waiting: readonly WaitingPlace[], { machineId, containers, now, log }: HeartbeatInput): Promise<Open[]> {
+async function settleOpens(db: Db, waiting: readonly WaitingPlace[], { machineId, containers, unreadRepositories, now, log }: HeartbeatInput): Promise<Open[]> {
   const nowMs = Date.parse(now);
   const kept: Open[] = [];
   for (const found of await openApprovals(db, machineId)) {
     const { container_id, digest } = found.open.row;
     const place = waiting.find((p) => p.container_id === container_id);
     // 並んだ書き込みに外れたら、次のハートビートが同じ一覧から続ける
-    if (isReleased(found, place, containers)) await writeAtomically(db, await closeWrites(db, found, place !== undefined, nowMs), log);
+    if (isReleased(found, place, { containers, unreadRepositories })) await writeAtomically(db, await closeWrites(db, found, place !== undefined, nowMs), log);
     else if (place === undefined) kept.push(found);
     else kept.push(await markUnconfirmed(db, found, place.digests.includes(digest) ? null : (place.unread ?? []), nowMs, log));
   }

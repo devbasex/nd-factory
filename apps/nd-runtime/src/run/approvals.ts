@@ -6,7 +6,7 @@ import { createTriageQueue, outcomeOf, type PlacedTriage, triagesOf } from "../a
 import { withEarlierRefusal, withRejection } from "../approvals-status.ts";
 import type { RefusalNotices } from "../refusal-notices.ts";
 import { type FailedOutcome, failedOf } from "../rejected-requests.ts";
-import { approvalKey, type Askers, keepWaiting, malformedAsks, sessionApprovalDue, waitingPlaces } from "../session-approvals.ts";
+import { approvalKey, type Askers, keepWaiting, malformedAsks, sessionApprovalDue, unreadRepositories, waitingPlaces } from "../session-approvals.ts";
 import { createApprovalIntakes } from "./approval-intakes.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
@@ -43,7 +43,7 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   let heardResponse: HeartbeatResponse | null = null;
   /** サーバーが拒んだ承認（approvalKey）。資料が変わるか待たなくなるまで送らない（メモリ） */
   const rejectedApprovals = new Set<string>();
-  const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify([waitingPlaces(placeApprovals), malformedAsks(placeApprovals)]));
+  const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify([waitingPlaces(placeApprovals), malformedAsks(placeApprovals), unreadRepositories(placeApprovals)]));
   /** 待っている承認を読み直す。変わっていれば真 */
   const read = async (at: number): Promise<boolean> => {
       const found = await jobs.read_approvals({ session_ids: await runningIds(), now: at });
@@ -163,7 +163,7 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
       }),
       unreported: () => waitingNow() !== sentWaiting,
       reported: (body) => {
-        if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify([body.approvals_waiting, body.malformed_asks ?? []]);
+        if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify([body.approvals_waiting, body.malformed_asks ?? [], body.approvals_unread_repositories ?? []]);
         intakes.heartbeat(body.approvals_waiting, heardResponse);
         heardResponse = null;
       },
