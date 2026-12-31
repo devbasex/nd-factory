@@ -132,6 +132,21 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect((await readRunState(h.dir)).cloud_tokens ?? []).toEqual([]);
   });
 
+  it("セッションを削除すると、状態ディレクトリに置いたコンテナの中の大きさを、そのセッションの分だけ消す（#3840）", async () => {
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const { server, dir } = h;
+    const docker = fakeDocker();
+    const OTHER = "ses_01890a5d-ac96-774b-bcce-0000000000f9";
+    const held = { tried_at_ms: START_MS, has_failed: true, sizes: null };
+    await writeFile(join(dir, "workspace-sizes.json"), JSON.stringify({ [SES]: held, [OTHER]: held }));
+    server.sessionInstructions = [instruction({ kind: "delete" })];
+    server.enabledTeams = [TEAM];
+    await writeFile(join(dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.sessionReports.some((r) => r.kind === "deleted"));
+    expect(JSON.parse(await readFile(join(dir, "workspace-sizes.json"), "utf8"))).toEqual({ [OTHER]: held });
+  });
+
   it("知らされた指示を受け取って動かし、知らせを送り、次のハートビートにコンテナを載せる。会話を送らない設定でも動く", async () => {
     h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID, send_declined: true } });
     const server = h.server;

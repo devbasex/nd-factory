@@ -1,7 +1,6 @@
 import { sessionInstructionsResponse, sessionReportsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { createBrowserLinks } from "../../browser-links.ts";
-import { createDockerEngine } from "../../docker-engine.ts";
 import { createEditorLinks, type EditorLinkDeps } from "../../editor.ts";
 import { createMachineLoad } from "../../machine-load.ts";
 import { createMachineStatusLinks } from "../../machine-status-links.ts";
@@ -45,13 +44,14 @@ export function createArea({ base: { deps, io, log, machineId, now, persist, sle
   const browserLinks = createBrowserLinks({ ...linkDeps, now });
   /** 「ステータス」パネルと、API と MCP からの頼みに返す測定。並んだ頼みには同じ結果を返す */
   const measure = createMachineStatus({
-    engine: createDockerEngine(sessions.docker),
+    engine: sessions.engine,
     load: createMachineLoad({ platform: io.platform, now, wait: sleep }),
     platform: io.platform,
     machineId,
     collectorName: collector.name,
     storage: () => storage.report().storage ?? null,
     containerSizes: storage.containerSizes,
+    workspaceSizes: sessions.workspaceSizes,
     runsOf: queues.runningOf,
     now,
     log,

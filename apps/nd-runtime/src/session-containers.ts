@@ -168,7 +168,7 @@ export type SessionManagerDeps = {
   beforeSidecar?: (sessionId: string) => Promise<void>;
   /** 指示を処理する前に呼ぶ。再開用のコピーを作っている途中なら捨て、作業場所を使う一時のコンテナが無くなるまで待つ */
   releaseCarry?: (sessionId: string) => Promise<void>;
-  /** セッションを削除したら呼ぶ。別の PC へ引き継がなかったものの一覧を消す */
+  /** セッションを削除したら呼ぶ。状態ディレクトリにセッションごとに残したもの（別の PC へ引き継がなかったものの一覧と、コンテナの中の大きさ）を消す */
   forgetLeft?: (sessionId: string) => Promise<void>;
   /** 別の PC から移ってくるセッションの、再開用のコピーの受け取りと、会話を起こす直前の確かめ（session-carry-receiver.ts）。無ければ、移ってくるセッションを始めず、確かめずに起こす */
   carryIn?: Pick<CarryReceiver, "receive" | "restore" | "claim" | "release" | "forget">;
