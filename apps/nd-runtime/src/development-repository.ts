@@ -1,5 +1,6 @@
 import type { DevelopmentRecord } from "@nd-factory/contracts/development/record";
 import type { RequirementsMeta, ScenarioDefinition } from "@nd-factory/contracts/onboarding";
+import { githubVisibility } from "@nd-factory/contracts/rows/local";
 import { githubRepo } from "@nd-factory/contracts/values";
 import { contentsOf, type RepositoryContents } from "@nd-factory/core/development/next-step";
 import { z } from "zod";
@@ -110,25 +111,32 @@ type SettledRepository =
   | { readonly state: "ready"; readonly repository: string; readonly visibility: string; readonly contents: RepositoryContents }
   | { readonly state: "not_created"; readonly repository: string; readonly reason: string };
 
-const foundRepository = z.object({ id: z.int().positive(), name: githubRepo, visibility: z.string(), can_push: z.boolean() });
-type FoundRepository = z.infer<typeof foundRepository>;
+const foundRepository = z.object({ id: z.int().positive(), name: githubRepo, visibility: githubVisibility, can_push: z.boolean(), default_branch: z.string().min(1) });
+export type FoundRepository = z.infer<typeof foundRepository>;
 
-async function findRepository(gh: CommandRunner, path: string): Promise<FoundRepository | null> {
-  const found = await readRepository(gh, path, "{id, name: .full_name, visibility, can_push: (.permissions.push // false)} | tojson");
+export async function findRepository(gh: CommandRunner, path: string): Promise<FoundRepository | null> {
+  const found = await readRepository(gh, path, "{id, name: .full_name, visibility, can_push: (.permissions.push // false), default_branch} | tojson");
   return found === null ? null : foundRepository.parse(JSON.parse(found));
 }
 
-const treeOf = z.object({ truncated: z.boolean(), paths: z.array(z.string()) });
+const treeOf = z.object({ truncated: z.boolean(), files: z.array(z.object({ path: z.string(), sha: z.string() })) });
+export type RepositoryTree = { readonly truncated: boolean; readonly files: ReadonlyMap<string, string> };
 
-/** 既定のブランチの中身。一覧が途中で切れていたら、コードがあるものとして扱う */
-async function contentsIn(gh: CommandRunner, name: string): Promise<RepositoryContents> {
-  const { code, stdout, stderr } = await runGh(gh, ["api", `repos/${name}/git/trees/HEAD?recursive=1`, "--jq", '{truncated, paths: [.tree[] | select(.type != "tree") | .path]} | tojson']);
+/** ref（コミットか tree の ID。既定は既定のブランチ）の全部のファイルの、パスと blob の ID。コミットが無ければ null */
+export async function readTree(gh: CommandRunner, name: string, ref = "HEAD"): Promise<RepositoryTree | null> {
+  const { code, stdout, stderr } = await runGh(gh, ["api", `repos/${name}/git/trees/${ref}?recursive=1`, "--jq", '{truncated, files: [.tree[] | select(.type != "tree") | {path, sha}]} | tojson']);
   if (code !== 0) {
-    if (stderr.includes("HTTP 409")) return "no_commits";
+    if (stderr.includes("HTTP 409")) return null;
     throw new DevelopmentError(`${name} の中身を確かめられない: ${firstLine(stderr)}`);
   }
-  const { truncated, paths } = treeOf.parse(JSON.parse(stdout));
-  return truncated ? "code" : contentsOf(paths);
+  const { truncated, files } = treeOf.parse(JSON.parse(stdout));
+  return { truncated, files: new Map(files.map(({ path, sha }) => [path, sha])) };
+}
+
+/** 既定のブランチの中身。own は、この移行が入れたファイル。一覧が途中で切れていたら、コードがあるものとして扱う */
+export function contentsIn(tree: RepositoryTree | null, own?: ReadonlySet<string>): RepositoryContents {
+  if (tree === null) return "no_commits";
+  return tree.truncated ? "code" : contentsOf([...tree.files.keys()], own);
 }
 
 /** コミットの無いリポジトリに、名前だけの README を足す（.ndf/ の用意に、コミットが要る） */
@@ -142,6 +150,8 @@ type Settling = {
   readonly gh: CommandRunner;
   /** ndf-home のリポジトリ。開発には使わせない */
   readonly home: string;
+  /** ほかで使っているので開発には使えないリポジトリ（名前は小文字）と、その理由 */
+  readonly taken: () => Promise<ReadonlyMap<string, string>>;
   /** 記録を ndf-home へ push する。GitHub に作成を頼む前と、数の ID が分かった後に呼ぶ */
   readonly save: (repository: RecordedRepository) => Promise<void>;
 };
@@ -163,7 +173,7 @@ async function findOrCreate(asked: string | undefined, wanted: string, { gh, sav
 
 /** 使うリポジトリを 1 つに決める。今あればそのまま使い、無ければ作る。wanted が無ければ、今の状態を読むだけ */
 export async function settleRepository(current: RecordedRepository | undefined, wanted: string | undefined, settling: Settling): Promise<SettledRepository> {
-  const { gh, home, save } = settling;
+  const { gh, home, taken, save } = settling;
   if (wanted !== undefined && !githubRepo.safeParse(wanted).success) throw new DevelopmentError(`リポジトリは <持ち主>/<名前> の形で書く: ${wanted}`);
   let found: FoundRepository;
   if (current?.id !== undefined) {
@@ -173,14 +183,17 @@ export async function settleRepository(current: RecordedRepository | undefined, 
     found = same;
   } else {
     if (wanted === undefined) return current === undefined ? { state: "undecided" } : { state: "pending", repository: current.name };
+    const reasons = await taken();
     const settled = await findOrCreate(current?.name, wanted, settling);
     if ("refused" in settled) return { state: "not_created", repository: wanted, reason: settled.refused };
     found = settled;
     if (found.name.toLowerCase() === home.toLowerCase()) throw new DevelopmentError(`${found.name} は ndf-home なので、開発には使えない。別の名前で作るか、別のリポジトリを選んでもらう`);
+    const reason = reasons.get(found.name.toLowerCase());
+    if (reason !== undefined) throw new DevelopmentError(`${found.name} は${reason}ので、開発には使えない。別の名前で作るか、別のリポジトリを選んでもらう`);
     if (!found.can_push) throw new DevelopmentError(`${found.name} に書き込む権限が無い。別の名前で作るか、別のリポジトリを選んでもらう`);
     await save({ name: found.name, id: found.id });
   }
-  let contents = await contentsIn(gh, found.name);
+  let contents = contentsIn(await readTree(gh, found.name));
   if (contents === "no_commits" && wanted !== undefined) {
     await addReadme(gh, found.name);
     contents = "readme_only";

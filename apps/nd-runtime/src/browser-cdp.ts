@@ -42,10 +42,12 @@ const REFUSALS = {
 
 type Granted = Extract<BrowserReply, { ok: true }>;
 
-export function createCdpClient(ask: BrowserAsk, send: (message: Params) => void): CdpClient {
+type Send = (message: Params) => void;
+
+/** つないだタブの台帳と、拡張機能への頼み */
+function createTabs(ask: BrowserAsk, send: Send) {
   const attaching = new Map<number, Promise<AttachedTab>>();
   const tabs = new Map<number, AttachedTab>();
-  let autoAttach = false;
   let nextSession = 1;
 
   const granted = async (request: BrowserRequest): Promise<Granted> => {
@@ -86,7 +88,25 @@ export function createCdpClient(ask: BrowserAsk, send: (message: Params) => void
     send({ method: "Target.detachedFromTarget", params: { sessionId: tab.sessionId, targetId: tab.targetInfo["targetId"] } });
   };
 
-  /** ブラウザー全体への命令。頼みに替えるものと、口が自分で答えるもの */
+  /** タブに残した状態を戻し、台帳を空にする */
+  const release = (): void => {
+    for (const { tab, enabled } of tabs.values()) {
+      // 止めた通信や実行を残すと、ページが動かないままになる
+      for (const { session, domain } of enabled.values()) command(tab, session, `${domain}.disable`, {}).catch(() => undefined);
+      // 埋め込みと実行の場所は、有効にし直したときにだけ知らせが来る。切っておかないと、次のクライアントがページを読めない
+      command(tab, null, "Target.setAutoAttach", { autoAttach: false, waitForDebuggerOnStart: false, flatten: true }).catch(() => undefined);
+      command(tab, null, "Runtime.disable", {}).catch(() => undefined);
+    }
+    tabs.clear();
+    attaching.clear();
+  };
+  return { tabs: tabs as ReadonlyMap<number, AttachedTab>, granted, command, attach, detach, release };
+}
+type Tabs = ReturnType<typeof createTabs>;
+
+/** ブラウザー全体への命令。頼みに替えるものと、口が自分で答えるもの */
+function createBrowserCommands({ tabs, granted, attach, detach }: Tabs) {
+  let autoAttach = false;
   const browserCommands: Readonly<Record<string, (params: Params) => Params | Promise<Params>>> = {
     "Browser.getVersion": () => ({ protocolVersion: "1.3", product: "Chrome/nd-browser", revision: "", userAgent: "nd-browser", jsVersion: "" }),
     // Playwright がつなぐときに送る。ダウンロードの扱いは変えない
@@ -117,6 +137,11 @@ export function createCdpClient(ask: BrowserAsk, send: (message: Params) => void
     },
   };
 
+  return { browserCommands, isAutoAttached: () => autoAttach };
+}
+
+/** 命令を、口の答えかタブへの頼みに振り分ける */
+function createHandler({ tabs, command }: Tabs, browserCommands: ReturnType<typeof createBrowserCommands>["browserCommands"]) {
   const tabCommand = async (sessionId: string, method: string, params: Params): Promise<Params> => {
     const tab = [...tabs.values()].find((one) => one.sessionId === sessionId || one.children.has(sessionId));
     if (tab === undefined) throw new Error("Session with given id not found.");
@@ -134,11 +159,17 @@ export function createCdpClient(ask: BrowserAsk, send: (message: Params) => void
     if (tab === undefined) throw new Error(`${method} は、開いているタブを通して送ります。先にタブを 1 つ開いてください`);
     return await command(tab.tab, null, method, params);
   };
-  const handle = async ({ sessionId, method, params = {} }: CdpMessage): Promise<Params> => {
+  return async ({ sessionId, method, params = {} }: CdpMessage): Promise<Params> => {
     if (sessionId !== undefined) return await tabCommand(sessionId, method, params);
     const own = Object.hasOwn(browserCommands, method) ? browserCommands[method] : undefined;
     return own === undefined ? await anyTabCommand(method, params) : await own(params);
   };
+}
+
+export function createCdpClient(ask: BrowserAsk, send: Send): CdpClient {
+  const book = createTabs(ask, send);
+  const { browserCommands, isAutoAttached } = createBrowserCommands(book);
+  const handle = createHandler(book, browserCommands);
 
   return {
     receive: (text) => {
@@ -158,27 +189,17 @@ export function createCdpClient(ask: BrowserAsk, send: (message: Params) => void
     },
     event: (event) => {
       if (event.event === "tab_opened") {
-        if (autoAttach) attach(event).catch(() => undefined);
+        if (isAutoAttached()) book.attach(event).catch(() => undefined);
         return;
       }
-      if (event.event === "tab_closed") return detach(event.tab);
-      const tab = tabs.get(event.tab);
+      if (event.event === "tab_closed") return book.detach(event.tab);
+      const tab = book.tabs.get(event.tab);
       if (tab === undefined) return;
       const child = event.params["sessionId"];
       if (typeof child === "string" && event.method === "Target.attachedToTarget") tab.children.add(child);
       if (typeof child === "string" && event.method === "Target.detachedFromTarget") tab.children.delete(child);
       send({ sessionId: event.session ?? tab.sessionId, method: event.method, params: event.params });
     },
-    close: () => {
-      for (const { tab, enabled } of tabs.values()) {
-        // 止めた通信や実行を残すと、ページが動かないままになる
-        for (const { session, domain } of enabled.values()) command(tab, session, `${domain}.disable`, {}).catch(() => undefined);
-        // 埋め込みと実行の場所は、有効にし直したときにだけ知らせが来る。切っておかないと、次のクライアントがページを読めない
-        command(tab, null, "Target.setAutoAttach", { autoAttach: false, waitForDebuggerOnStart: false, flatten: true }).catch(() => undefined);
-        command(tab, null, "Runtime.disable", {}).catch(() => undefined);
-      }
-      tabs.clear();
-      attaching.clear();
-    },
+    close: book.release,
   };
 }

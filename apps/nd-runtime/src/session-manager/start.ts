@@ -3,18 +3,14 @@ import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts } from "@nd-f
 import { dockerReadiness } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { githubLogin } from "@nd-factory/contracts/values";
 import { exitCodeOf, isThemeTalk, missionBranchOf, SessionFailure } from "../session-containers.ts";
-import { type ManagerDeps, type SessionHost } from "./host.ts";
+import { type InstructionDeps, type SessionOperations } from "./host.ts";
 import type { InstructionQueue, Step } from "./queue.ts";
 import type { SessionImages } from "./images.ts";
 import type { ProjectChoice, ProjectImages } from "./project-images.ts";
 import type { ContainerFiles } from "./container-files.ts";
-import type { Hooks } from "./hooks.ts";
-import type { PlacedLists } from "./placed-lists.ts";
-import type { PlacedProjects } from "./placed-projects.ts";
-import type { PlacedPlugins } from "./placed-plugins.ts";
+import type { KeptParts } from "./instruction-handling.ts";
 import type { Sidecars } from "./sidecar.ts";
-import type { SecretPlacer } from "./secrets.ts";
-import type { TokenPlacer } from "./tokens.ts";
+import type { ValuePlacement } from "./value-placement.ts";
 import type { Materials } from "./materials.ts";
 import type { MissionPlacer } from "./missions.ts";
 import type { Containers } from "./container.ts";
@@ -37,32 +33,28 @@ function repositoryFactsOf(stdout: string): RepositoryFacts | undefined {
 
 /** 始める手順が使う部品 */
 export type StartParts = {
-  readonly host: SessionHost;
+  readonly operations: SessionOperations;
   readonly queue: InstructionQueue;
   readonly images: SessionImages;
   readonly projectImages: ProjectImages;
   readonly files: ContainerFiles;
   readonly preparation: Preparation;
   readonly containers: Containers;
-  readonly placedLists: PlacedLists;
-  readonly placedProjects: PlacedProjects;
-  readonly placedPlugins: PlacedPlugins;
+  readonly kept: KeptParts;
   readonly materials: Materials;
   readonly sidecars: Sidecars;
-  readonly secrets: SecretPlacer;
-  readonly tokens: TokenPlacer;
+  readonly values: ValuePlacement;
   readonly missions: MissionPlacer;
-  readonly hooks: Hooks;
 };
 
 /** 始める手順のうち、分岐の多い段階 */
-function createStartStages(deps: ManagerDeps, parts: StartParts) {
+function createStartStages(deps: InstructionDeps, parts: StartParts) {
   const { signal } = deps;
   const { placeFile, placeBundle } = parts.files;
 
   /** Docker とストレージを確かめ、移ってくるセッションなら受け取りを始めて、共通のイメージを用意する */
   const prepareImage = async (i: SessionInstruction): Promise<void> => {
-    const usable = await parts.host.ask(dockerReadiness, { name: "docker_ready" });
+    const usable = await parts.operations.ask(dockerReadiness, { name: "docker_ready" });
     if (usable !== "ready") throw new SessionFailure(usable, "");
     // 予備タンクを確かめる前は、イメージも組み立てずに断る（コンテナを起こす引数は、実行器の判定でも断る）
     if (deps.containersAllowed?.() === false) throw new SessionFailure("storage_reserving", "");
@@ -104,14 +96,14 @@ function createStartStages(deps: ManagerDeps, parts: StartParts) {
     const noted = await placeFile(i.session_id, "project_image", chosen.problem === undefined ? "" : JSON.stringify(chosen.problem));
     if (noted?.code !== 0 && signal?.aborted !== true) deps.onProblem("project_image_not_noted", { session_id: i.session_id, ...exitCodeOf(noted) });
     // Claude Code の起動の引数は、置き場があるときだけ付く。取得できないものがあっても、待ちすぎずに始める
-    await parts.placedPlugins.placeForStart(i.session_id);
+    await parts.kept.placeForStart(i.session_id);
   };
 
   /** 始まった知らせ */
   const startedReport = async (i: SessionInstruction, chosen: ProjectChoice, cloned: string, dockerProblem: string | undefined): Promise<SessionReport> => {
     const facts = isThemeTalk(i) ? undefined : repositoryFactsOf(cloned);
     // シークレットの置き場を付けない相談には、後からも渡せない
-    const live = (i.consultation === undefined || i.secrets === true) && (await parts.secrets.readsLiveSecrets(i.session_id));
+    const live = (i.consultation === undefined || i.secrets === true) && (await parts.values.readsLiveSecrets(i.session_id));
     return { session_id: i.session_id, generation: i.generation, kind: "running", ...(facts === undefined ? {} : { repository: facts }), ...(live ? { live_secrets: true as const } : {}), ...(chosen.problem === undefined ? {} : { project_image: chosen.problem }), ...(dockerProblem === undefined ? {} : { docker_problem: dockerProblem }) };
   };
 
@@ -119,15 +111,14 @@ function createStartStages(deps: ManagerDeps, parts: StartParts) {
 }
 
 /** 始める手順 */
-export function createStart(deps: ManagerDeps, parts: StartParts) {
+export function createStart(deps: InstructionDeps, parts: StartParts) {
   const stages = createStartStages(deps, parts);
   const { mustBeEnabled } = parts.queue;
   const { prepareAccess, freshenWork, restoreCarry, mustBeGranted, placeHandoff, cloneRepository, startClaude } = parts.preparation;
   const { bringUpContainer } = parts.containers;
-  const { placeReceivedProject } = parts.placedProjects;
+  const { placeReceivedProject, refreshHook } = parts.kept;
   const { withExchange, copyMaterials } = parts.materials;
-  const { placeValues } = parts.tokens;
-  const { refreshHook } = parts.hooks;
+  const { placeValues } = parts.values;
 
   const startSession = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     // 使用するチームでないか、チームが分からなければ、何も作らずに断る
@@ -180,7 +171,7 @@ export function createStart(deps: ManagerDeps, parts: StartParts) {
       throw error;
     } finally {
       // 途中でコンテナを作り直していれば、置いたファイルも消えている。次のハートビートで置き直す
-      parts.placedLists.forget(i.session_id);
+      parts.kept.forgetPlaced(i.session_id);
     }
   };
 

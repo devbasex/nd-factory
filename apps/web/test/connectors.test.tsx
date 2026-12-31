@@ -16,7 +16,7 @@ import { installLocks } from "./support/signout-env.ts";
 // 別のオリジンへ出て戻る通しと見え方は e2e/connectors.spec.ts が見る
 
 type Item = Record<string, unknown>;
-type Answer = { ok: true; item: unknown } | { ok: false; status: number; reason: string };
+type Answer = { ok: true; item: unknown } | { ok: true; items: unknown[]; next_cursor: string | null } | { ok: false; status: number; reason: string };
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const STATE = "01935b4e-7c2a-7d10-8f3e-00000000fbf0";
@@ -46,19 +46,19 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
-type Options = { rows?: Item[]; answers?: Record<string, () => Answer>; ready?: boolean; selected?: "default" | typeof B; canList?: () => boolean; plugins?: Item[]; online?: boolean; noConnectors?: boolean; off?: readonly string[]; locale?: "ja" | "en"; at?: string; projects?: ReadonlyMap<string, string> | null; teams?: ConnectorTeams };
+type Options = { rows?: Item[]; answers?: Record<string, (item: Item) => Answer>; custom?: boolean; ready?: boolean; selected?: "default" | typeof B; canList?: () => boolean; plugins?: Item[]; online?: boolean; noConnectors?: boolean; off?: readonly string[]; locale?: "ja" | "en"; at?: string; projects?: ReadonlyMap<string, string> | null; teams?: ConnectorTeams };
 
 const [WEB, API] = ["prj_01935b4e-7c2a-7d10-8f3e-00000000a011", "prj_01935b4e-7c2a-7d10-8f3e-00000000a012"];
 const PROJECTS: ReadonlyMap<string, string> = new Map([[WEB, "acme-web"], [API, "acme-api"]]);
 
-function open({ rows = [], answers = {}, ready = true, selected, canList = () => true, plugins = [], online = true, noConnectors = false, off = [], locale = "ja", at, projects = PROJECTS, teams = [] }: Options = {}) {
+function open({ rows = [], answers = {}, ready = true, selected, canList = () => true, plugins = [], online = true, noConnectors = false, off = [], custom = false, locale = "ja", at, projects = PROJECTS, teams = [] }: Options = {}) {
   const sent: { name: string; item: Item }[] = [];
   const counts: unknown[] = [];
   const client = {
     call: async (name: string, [item]: readonly Item[]) => {
       sent.push({ name, item: item! });
       const list = (items: Item[]) => ({ ok: true, items, next_cursor: null });
-      const result = name === "plugins.list" ? (answers[name]?.() ?? list(plugins)) : name === "connections.list" ? (canList() ? list(rows) : { ok: false, status: 503, reason: "unavailable" }) : answers[name]!();
+      const result = name === "plugins.list" ? (answers[name]?.(item!) ?? list(plugins)) : name === "connections.list" ? (canList() ? list(rows) : { ok: false, status: 503, reason: "unavailable" }) : answers[name]!(item!);
       return { kind: "response", status: 200, result: { ok: true, results: [result] }, retryAfter: null, date: null, owner: SESSION };
     },
   } as unknown as RouteClient<"R14">;
@@ -69,7 +69,7 @@ function open({ rows = [], answers = {}, ready = true, selected, canList = () =>
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
     clock: { epochMs: () => NOW },
   } as unknown as ScreenIo;
-  const flags = new Map(noConnectors ? [] : [["connectors", true], ["connectors.notion", true], ["connectors.figma", true], ["connectors.hubspot", true]].filter(([name]) => !off.includes(name as string)) as [string, boolean][]);
+  const flags = new Map(noConnectors ? [] : [["connectors", true], ["connectors.notion", true], ["connectors.figma", true], ["connectors.hubspot", true], ["connectors.custom", custom]].filter(([name]) => !off.includes(name as string)) as [string, boolean][]);
   const groupOf = (one: Options["selected"]) => (one === undefined ? undefined : { selected: one, name: "取引先 B", places: [] });
   const view = (isReady: boolean, group = groupOf(selected)) => (
     <FeatureFlagsContext value={flags}>
@@ -179,6 +179,14 @@ describe("断られた理由と結果", () => {
     click(buttonNamed(page.host, "もう一度読む"));
     await until(() => expect(page.host.querySelector('[data-connector="notion"]')).not.toBeNull());
   });
+});
+
+it.each([undefined, "/me?item=plugins&add=1"])("今の宣言の種類では、ログインの型の種類も「再ログイン」も出さない（%s）", async (at) => {
+  expect(CONNECTORS.filter(({ type }) => type === "login")).toEqual([]);
+  const page = open({ at, rows: [connection(1, { state: "reauth_required" }), connection(2, { connector: "figma" }), connection(3, { connector: "kaonavi" })] });
+  await until(() => expect(page.host.textContent).toContain("Notion"));
+  expect(page.host.querySelector('[data-part="login"], [data-connector="kaonavi"], [data-offer="kaonavi"]')).toBeNull();
+  expect(page.host.textContent).not.toContain("再ログイン");
 });
 
 describe("チームのアプリでつなぐ種類", () => {
@@ -503,5 +511,226 @@ describe("新しいバージョンと使うプロジェクト", () => {
     expect(page.host.querySelector('[data-group="off"] [data-connector]')).not.toBeNull();
     expect(page.host.querySelector("[data-plugin]")!.outerHTML).toBe(before);
     expect(page.calls("plugins.list")).toEqual([expect.not.objectContaining({ account_group: expect.anything() })]);
+  });
+});
+
+describe("自分で足すコネクタ（#3755）", () => {
+  const ADD = "/me?item=plugins&add=1";
+  const URL_ = "https://mcp.example.com/mcp";
+  const HOST = "mcp.example.com";
+  const CUSTOM = connection(1, { connector: "custom_a1", host: HOST });
+  const ID = CUSTOM["connection_id"];
+  const listOf = (items: unknown[], next_cursor: string | null = null): Answer => ({ ok: true, items, next_cursor });
+  const entry = (name: string, url = URL_) => ({ source: "mcp_registry", name: `com.example/${name}`, title: { en: name, ja: null }, description: { en: `Read ${name}`, ja: null }, kind: "connector", place: null, url });
+  const catalog = (...found: unknown[]) => ({ "plugin_catalog.list": ({ source }: Item) => listOf(source === "mcp_registry" ? found : []) });
+  const menuItems = (host: HTMLElement) => {
+    click(host.querySelector('[data-part="plugin-add"] .nd-menu-button'));
+    return [...host.querySelectorAll("[data-menu-item]")];
+  };
+  const search = (host: HTMLElement, word: string) => typeInto(host.querySelector('input[type="search"]'), word);
+  const registrySearches = (page: ReturnType<typeof open>) => page.calls("plugin_catalog.list").filter(({ source }) => source === "mcp_registry");
+  const registry = (host: HTMLElement) => host.querySelector('[data-group="registry"]');
+
+  // 2 つの入口。どちらも、足す URL を渡すと「接続する」まで進める
+  const byForm = async (page: ReturnType<typeof open>, url: string) => {
+    await until(() => expect(page.host.querySelector('[data-part="plugin-add"]')).not.toBeNull());
+    click(menuItems(page.host).at(-1)!);
+    typeInto(page.host.querySelector('[data-part="custom-url"] input'), url);
+    click(page.host.querySelector('[data-part="custom-url"] button[type="submit"]'));
+  };
+  const byRegistry = async (page: ReturnType<typeof open>) => {
+    await until(() => expect(page.host.querySelector('[data-part="plugin-add"]')).not.toBeNull());
+    search(page.host, "weather");
+    await until(() => expect(registry(page.host)?.querySelector("[data-offer] button")).toBeTruthy());
+    click(registry(page.host)!.querySelector("[data-offer] button"));
+  };
+  const ENTRANCES = [["URL の欄", byForm], ["MCP Registry のまとまり", byRegistry]] as const;
+
+  it("トグルがどちらも On なら、メニューに「URL でコネクタを追加」を出し、語で探すと MCP Registry に当たったものを出す", async () => {
+    const page = open({ at: ADD, custom: true, answers: catalog(entry("weather")) });
+    await until(() => expect(page.host.querySelector('[data-part="plugin-add"]')).not.toBeNull());
+    expect(menuItems(page.host).map((item) => item.textContent)).toContainEqual(expect.stringContaining("URL でコネクタを追加"));
+    expect(registry(page.host)).toBeNull();
+    search(page.host, " weather ");
+    await until(() => expect(registry(page.host)?.querySelector('[data-offer="com.example/weather"]')?.textContent).toContain(HOST));
+    expect(registry(page.host)!.textContent).toContain("審査していません");
+    expect(registrySearches(page)).toEqual([{ source: "mcp_registry", query: "weather", limit: 20 }]);
+  });
+
+  it.each([
+    ["connectors.custom", { custom: false }],
+    ["connectors", { custom: true, off: ["connectors"] }],
+  ])("トグル %s が Off なら、URL の欄も MCP Registry のまとまりも出さず、読みにも行かない", async (_flag, options) => {
+    const page = open({ at: ADD, answers: catalog(entry("weather")), ...options });
+    await until(() => expect(page.host.querySelector('[data-part="plugin-add"]')).not.toBeNull());
+    expect(menuItems(page.host)).toHaveLength(1);
+    search(page.host, "weather");
+    await until(() => expect(page.host.querySelector('[data-part="nothing"]')).not.toBeNull());
+    expect(registry(page.host)).toBeNull();
+    expect(registrySearches(page)).toEqual([]);
+  });
+
+  it("用意した種類が 1 つも使えなくても、URL の欄を出す", async () => {
+    const page = open({ at: ADD, custom: true, off: ["connectors.notion", "connectors.figma", "connectors.hubspot"], answers: catalog() });
+    await until(() => expect(page.host.querySelector('[data-part="plugin-add"]')).not.toBeNull());
+    expect(menuItems(page.host)).toHaveLength(2);
+  });
+
+  it("「続きを表示」で、続きの行を足す", async () => {
+    const answers = { "plugin_catalog.list": ({ source, cursor }: Item) => (source !== "mcp_registry" ? listOf([]) : cursor === undefined ? listOf([entry("one")], "next") : listOf([entry("two")])) };
+    const page = open({ at: ADD, custom: true, answers });
+    await until(() => expect(page.host.querySelector('[data-part="plugin-add"]')).not.toBeNull());
+    search(page.host, "o");
+    await until(() => expect(buttonNamed(page.host, "続きを表示")).toBeDefined());
+    click(buttonNamed(page.host, "続きを表示"));
+    await until(() => expect(registry(page.host)!.querySelectorAll("[data-offer]")).toHaveLength(2));
+    expect(buttonNamed(page.host, "続きを表示")).toBeUndefined();
+  });
+
+  it("MCP Registry を読めなければ、その理由を出し、見つからないとは言わず、読み直せる", async () => {
+    let isUp = false;
+    const answers = { "plugin_catalog.list": ({ source }: Item): Answer => (source !== "mcp_registry" ? listOf([]) : isUp ? listOf([entry("weather")]) : { ok: false, status: 503, reason: "catalog_unavailable" }) };
+    const page = open({ at: ADD, custom: true, answers });
+    await until(() => expect(page.host.querySelector('[data-part="plugin-add"]')).not.toBeNull());
+    search(page.host, "weather");
+    await until(() => expect(page.host.querySelector('[data-part="registry-unread"]')?.textContent).toContain("MCP Registry"));
+    expect(page.host.querySelector('[data-part="nothing"]')).toBeNull();
+    isUp = true;
+    click(page.host.querySelector('[data-part="registry-unread"] button'));
+    await until(() => expect(registry(page.host)!.querySelectorAll("[data-offer]")).toHaveLength(1));
+  });
+
+  describe.each(ENTRANCES)("%s", (_label, enter) => {
+    it.each(["http://mcp.example.com/mcp", "https://mcp.example.com:8443/mcp", "https://user:pass@mcp.example.com/mcp"])("https の 443 番でないか、認証の欄を持つ %s は、送らずに理由を出す", async (url) => {
+      const page = open({ at: ADD, custom: true, answers: catalog(entry("weather", url)) });
+      await enter(page, url);
+      await until(() => expect(page.host.querySelector('[data-part="connector-note"] [role="alert"]')?.textContent).toContain("443 番以外"));
+      expect(page.calls("connections.create")).toEqual([]);
+    });
+
+    it("サーバーの守りが断った URL（私的なアドレスに解決されるものなど）は、足さずに理由を出す", async () => {
+      const page = open({ at: ADD, custom: true, answers: { ...catalog(entry("weather")), "connections.create": () => ({ ok: false, status: 409, reason: "connector_url_unsupported" }) } });
+      await enter(page, URL_);
+      await until(() => expect(page.host.querySelector('[data-part="connector-note"] [role="alert"]')?.textContent).toContain("公開のアドレス"));
+      expect(page.host.querySelectorAll('[data-part="connector-note"]')).toHaveLength(1);
+      expect(sessionStorage.getItem(CONNECTOR_FLOW_KEY)).toBeNull();
+    });
+
+    it("守りを通れば、入れた URL を送り、戻ったときに出すホストを覚える", async () => {
+      const create = (): Answer => ({ ok: true, item: { state: STATE, authorize_url: "#allowed", expires_at: "2099-01-01T00:00:00.000Z" } });
+      const page = open({ at: ADD, custom: true, selected: B, answers: { ...catalog(entry("weather")), "connections.create": create } });
+      await enter(page, URL_);
+      await until(() => expect(JSON.parse(sessionStorage.getItem(CONNECTOR_FLOW_KEY) ?? "null")).toEqual({ connector: "", host: HOST, state: STATE, group: B }));
+      expect(page.calls("connections.create")).toEqual([{ url: URL_, account_group: B, idempotency_key: expect.any(String) }]);
+    });
+  });
+
+  const digestOf = (name: string) => (name === "search" ? "a" : "c").repeat(64);
+  const tool = (name: string, over: Item = {}): Item => ({ name, description: `${name} の説明`, input_schema_json: '{"type":"object"}', digest: digestOf(name), status: "new", skip_confirmation: false, ...over });
+  const toolRow = (page: ReturnType<typeof open>, name: string) => page.host.querySelector(`[data-tool="${name}"]`);
+  const skipBox = (page: ReturnType<typeof open>, name: string) => toolRow(page, name)!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  const acceptButton = (page: ReturnType<typeof open>, name: string) => page.host.querySelector(`[aria-label="${name} を認める"]`);
+  /** 相手のツールを持ち、認めると様子が変わる作り物の答え */
+  const service = (first: Item[]) => {
+    let tools = first;
+    return {
+      "connection_tools.list": () => listOf(tools),
+      "connection_tools.accept": ({ tools: chosen }: Item): Answer => {
+        const accepted = new Map((chosen as Item[]).map((one) => [one["name"], one["skip_confirmation"] === true]));
+        tools = tools.map((one) => (accepted.has(one["name"]) ? { ...one, status: "accepted", skip_confirmation: accepted.get(one["name"]) } : one));
+        return { ok: true, item: { connection_id: ID, version: 2 } };
+      },
+    };
+  };
+  const openTools = async (options: Options, more = `${HOST} のほかの操作`) => {
+    const page = open({ rows: [CUSTOM], custom: true, ...options });
+    await until(() => expect(page.host.querySelector(`[aria-label="${more}"]`)).not.toBeNull());
+    click(page.host.querySelector(`[aria-label="${more}"]`));
+    return page;
+  };
+
+  it("許可のページから戻ると、押さなくても道具の名前と説明が見え、認めるまで 1 つも認めていない", async () => {
+    saveConnectorFlow(sessionStorage, { connector: "", host: HOST, state: STATE });
+    keepConnectorReturn(sessionStorage, `?code=acme-code&state=${STATE}`);
+    const complete = (): Answer => ({ ok: true, item: { connection_id: ID, connector: "custom_a1", account_group: "default", state: "connected", enabled: true, version: 1 } });
+    const page = open({ rows: [CUSTOM], custom: true, answers: { "connections.complete": complete, ...service([tool("search"), tool("write")]) } });
+    await until(() => expect(toolRow(page, "search")?.textContent).toContain("search の説明"));
+    expect(toolRow(page, "write")?.textContent).toContain("未確認");
+    expect(page.note()).toContain("認めたものだけ");
+    expect(page.calls("connection_tools.accept")).toEqual([]);
+  });
+
+  it("一覧に「自分で追加・未審査」と、相手のホストを出す。用意した種類には出さない", async () => {
+    const page = open({ rows: [CUSTOM, connection(2)], custom: true });
+    await until(() => expect(page.host.querySelector('[data-connector="custom_a1"]')).not.toBeNull());
+    const mark = (connector: string) => page.host.querySelector(`[data-connector="${connector}"] [data-part="unreviewed"]`)?.textContent;
+    expect([mark("custom_a1"), mark("notion")]).toEqual(["自分で追加・未審査", undefined]);
+    expect(page.host.querySelector('[data-connector="custom_a1"] strong')?.textContent).toBe(HOST);
+  });
+
+  it("トグル connectors.custom が Off なら、つないだ行があっても出さない", async () => {
+    const page = open({ rows: [CUSTOM, connection(2)] });
+    await until(() => expect(page.host.querySelector('[data-connector="notion"]')).not.toBeNull());
+    expect(page.host.querySelector('[data-connector="custom_a1"]')).toBeNull();
+  });
+
+  it("確認を省くと選んだ道具だけを、省くとして認める。選んでいない道具は省かない", async () => {
+    const page = await openTools({ answers: service([tool("search"), tool("write")]) });
+    await until(() => expect(toolRow(page, "search")).not.toBeNull());
+    expect([skipBox(page, "search").checked, skipBox(page, "write").checked]).toEqual([false, false]);
+    click(skipBox(page, "search"));
+    click(buttonNamed(page.host, "未確認のツールをすべて認める（2 件）"));
+    await until(() => expect(toolRow(page, "write")?.textContent).toContain("確認済み"));
+    const sent = (name: string, skip_confirmation: boolean) => ({ name, digest: digestOf(name), skip_confirmation });
+    expect(page.calls("connection_tools.accept")).toEqual([{ connection_id: ID, tools: [sent("search", true), sent("write", false)] }]);
+    expect([skipBox(page, "search").checked, skipBox(page, "write").checked]).toEqual([true, false]);
+  });
+
+  it("認めた後も、確認を省くかを押すだけで変えられる", async () => {
+    const page = await openTools({ answers: service([tool("search", { status: "accepted", skip_confirmation: true })]) });
+    await until(() => expect(toolRow(page, "search")).not.toBeNull());
+    expect(acceptButton(page, "search")).toBeNull();
+    click(skipBox(page, "search"));
+    await until(() => expect(skipBox(page, "search").checked).toBe(false));
+    expect(page.calls("connection_tools.accept")).toMatchObject([{ tools: [{ name: "search", skip_confirmation: false }] }]);
+  });
+
+  it("変わった道具は止まっていることと新しい説明を出し、認めると使えるようになる。前に省いた確認は引き継がない", async () => {
+    const page = await openTools({ answers: service([tool("search", { status: "changed", description: "新しい説明", skip_confirmation: true })]) });
+    await until(() => expect(toolRow(page, "search")?.textContent).toContain("新しい説明"));
+    expect(toolRow(page, "search")?.textContent).toContain("停止中");
+    expect(skipBox(page, "search").checked).toBe(false);
+    click(acceptButton(page, "search"));
+    await until(() => expect(toolRow(page, "search")?.textContent).toContain("確認済み"));
+    expect(page.calls("connection_tools.accept")).toMatchObject([{ tools: [{ name: "search", skip_confirmation: false }] }]);
+  });
+
+  it("用意した種類の変わった道具も認められる。確認を省く選択は出さず、送らない", async () => {
+    const page = await openTools({ rows: [connection(1)], answers: service([tool("search", { status: "changed" })]) }, "Notion のほかの操作");
+    expect(page.calls("connection_tools.list")).toEqual([]);
+    click(buttonNamed(page.host, "ツールを確認する"));
+    await until(() => expect(acceptButton(page, "search")).not.toBeNull());
+    expect(skipBox(page, "search")).toBeNull();
+    click(acceptButton(page, "search"));
+    await until(() => expect(page.calls("connection_tools.accept")).toEqual([{ connection_id: ID, tools: [{ name: "search", digest: digestOf("search") }] }]));
+  });
+
+  it("見せた後に説明が変わっていたら、認めていないと出し、新しい説明を読み直す。確認を省く選択は持ち越さない", async () => {
+    let shown = tool("search");
+    const answers = { "connection_tools.list": () => listOf([shown]), "connection_tools.accept": (): Answer => ((shown = tool("search", { description: "替わった説明", digest: "b".repeat(64) })), { ok: false, status: 409, reason: "state_mismatch" }) };
+    const page = await openTools({ answers });
+    await until(() => expect(acceptButton(page, "search")).not.toBeNull());
+    click(skipBox(page, "search"));
+    click(acceptButton(page, "search"));
+    await until(() => expect(toolRow(page, "search")?.textContent).toContain("替わった説明"));
+    expect(page.host.querySelector('[data-part="tools"]')?.textContent).toContain("認めていません");
+    expect(skipBox(page, "search").checked).toBe(false);
+  });
+
+  it.each(["connector_unreachable", "connection_reauth_required"])("道具を読めなければ（%s）、理由と「もう一度読む」を出す", async (reason) => {
+    const { t } = createI18n("ja", "UTC", () => NOW);
+    const page = await openTools({ answers: { "connection_tools.list": () => ({ ok: false, status: 503, reason }) } });
+    await until(() => expect(page.host.querySelector('[data-part="tools-unread"]')?.textContent).toContain(t(`errors.reason.${reason}` as "errors.reason.connector_unreachable")));
+    expect(page.host.querySelector('[data-part="tools-unread"] button')).not.toBeNull();
   });
 });

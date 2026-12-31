@@ -213,8 +213,14 @@ describe("私的なアドレスと、そこへの転送", () => {
 });
 
 describe("トグル connectors.custom が Off", () => {
-  it.each([[["connectors", "connectors.notion"]], [["connectors"]], [["connectors.custom"]]])("On が %j だけなら、URL で足せず、相手へ送らない", async (on) => {
+  it("どの段でも値を決めていなければ、既定で On になり、URL で足せる", async () => {
+    const w = customWorld({ on: ["connectors"] });
+    expect(await w.begin()).toMatchObject({ ok: true });
+  });
+
+  it.each([[["connectors", "connectors.notion"], true], [["connectors"], true], [["connectors.custom"], false]])("On が %j だけなら、URL で足せず、相手へ送らない", async (on, isTurnedOff) => {
     const w = customWorld({ on });
+    if (isTurnedOff) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "connectors.custom", on: false, updated_at: AT }));
     expect(await w.begin()).toEqual(OFF);
     expect(w.asked).toEqual([]);
   });

@@ -234,7 +234,7 @@ function foldEntry(fold: Fold, entry: LineEntry): void {
       units.push({ kind: "task_notice", key, at: entry.at, status: entry.status, name: entry.name, summary: entry.summary, body: entry.body, source: sourceOf(entry) });
       break;
     case "secrets_notice":
-      units.push({ kind: "secrets_notice", key, at: entry.at, text: entry.text, names: entry.names, missing: entry.missing, source: sourceOf(entry) });
+      units.push({ kind: "secrets_notice", key, at: entry.at, text: entry.text, names: entry.names, missing: entry.missing, ...(entry.failures === undefined ? {} : { failures: entry.failures }), source: sourceOf(entry) });
       break;
     case "assistant_part":
       foldAssistantPart(fold, entry);

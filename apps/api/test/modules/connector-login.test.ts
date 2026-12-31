@@ -6,9 +6,9 @@ import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { describe, expect, it, vi } from "vitest";
 import { createConnectorBrowser } from "../../src/entries/connector-browser.ts";
 import { purgeConnectors } from "../../src/modules/connectors/purge.ts";
-import { AT, base, ME, setup as connections } from "./connection-harness.ts";
+import { AGENT, AI, AT, base, HIM, ME, NOT_FOUND, OFF, setup as connections, TAKEN } from "./connection-harness.ts";
 import { CNN, nextTurn, textsOf } from "./connector-harness.ts";
-import { OWNER } from "./world.ts";
+import { OWNER, refusal, type Result } from "./world.ts";
 
 // ログインの型のコネクタ（docs/nd-factory/connectors.md の「ログインの型」）。証明・中継・確認・表・記録は本物の部品で、偽にするのは表の中身・KMS・
 // ブラウザーの関数だけである。種類の宣言は、トグルの定義にある id を借りた、テストの中だけのもの
@@ -136,6 +136,13 @@ describe("読む道具", () => {
 });
 
 describe("読めないとき", () => {
+  it("引数の形に合わない値は、ブラウザーを動かさずに断る", async () => {
+    const w = await setup();
+    expect(await w.call({ connector: "notion", tool: "list-records", arguments: { month: 12 } })).toEqual({ isError: true, text: expect.stringContaining("do not match the input_schema") });
+    expect(w.service.calls).toEqual([]);
+    expect(w.rows("TURN#")).toEqual([]);
+  });
+
   it("ログインが切れたら「再ログイン」を返し、つなぎ直すまでブラウザーを動かさない", async () => {
     const w = await setup();
     w.service.valid = "session-secret-other";
@@ -278,5 +285,93 @@ describe("ブラウザーの関数を呼ぶ口", () => {
   it("関数が失敗するか、決めた形でない答えなら投げる。失敗の中身は写さない", async () => {
     await expect(browserThat({ FunctionError: "Unhandled", answer: { errorMessage: "session-secret-0" } }).browser(request)).rejects.toThrow(/^ブラウザーの関数が失敗した$/);
     await expect(browserThat({ answer: { outcome: "done", result: "page text" } }).browser(request)).rejects.toThrow();
+  });
+});
+
+describe("つなぐ・再ログイン", () => {
+  /** 本人の Chrome から Cookie を渡す前の世界。サービスの今の Cookie は service.valid */
+  async function start({ on }: { on?: readonly string[] } = {}) {
+    const { service, browser } = fakeService();
+    const w = connections({ browser, ...(on === undefined ? {} : { on }) });
+    const connect = (item: object = {}, by = ME) => w.call(by, "connections.login", { connector: "notion", cookies: [cookie(service.valid), GOOGLE], ...item });
+    const connected = async () => {
+      const result = await connect();
+      expect(result).toMatchObject({ ok: true, item: { connector: "notion", state: "connected", version: 1 } });
+      return result.item["connection_id"] as string;
+    };
+    const saved = async () => {
+      const [row] = w.rows("LOGIN#");
+      return w.cipher.openCookies(row!["ciphertext"] as Uint8Array, { holder_id: OWNER, connector: "notion", target_id: row!["connection_id"] as typeof CNN });
+    };
+    const client = await w.session();
+    const list = async () => {
+      const result = await client.callTool({ name: "connectors_call", arguments: { connector: "notion", tool: "list-records", arguments: {} } });
+      return { isError: result.isError === true, text: textsOf(result) };
+    };
+    return { ...w, service, connections: w.list, connect, connected, saved, list };
+  }
+
+  it("サービスの Cookie でつなぐと使え、切れた後にもう一度渡すと、同じ接続のまま使える", async () => {
+    const w = await start();
+    const connection_id = await w.connected();
+    expect(await w.connections()).toMatchObject([{ connection_id, access: "read", state: "connected" }]);
+    expect(await w.list()).toMatchObject({ isError: false });
+
+    w.service.valid = "session-secret-other";
+    expect(await w.list()).toMatchObject({ isError: true, text: expect.stringContaining("log in again") });
+    expect(await w.connections()).toMatchObject([{ connection_id, state: "reauth_required" }]);
+    expect(await w.connect({ connection_id })).toMatchObject({ ok: true, item: { connection_id, state: "connected" } });
+    expect(await w.list()).toMatchObject({ isError: false });
+    expect(await w.connections()).toHaveLength(1);
+  });
+
+  it("宣言のオリジンの Cookie だけを、暗号文で保存する。値は応答・ログ・操作の記録・冪等の記録・表のどこにも出ない", async () => {
+    const w = await start();
+    const connection_id = await w.connected();
+    expect(await w.saved()).toEqual([cookie("session-secret-0")]);
+    const answers: Result[] = [await w.connect({ connection_id }), await w.connect()];
+    const out = JSON.stringify([answers, await w.connections(), w.lines, ...["audit", "connectors", "idempotency"].map((table) => w.table.rows(table as "audit"))]);
+    expect(out).not.toMatch(/session-secret|google-secret/);
+    const plain = Buffer.from(w.rows("LOGIN#")[0]!["ciphertext"] as Uint8Array).toString("latin1");
+    expect(plain).not.toMatch(/session-secret|google-secret/);
+  });
+
+  it("サービスの Cookie が 1 つも無ければ、何も作らずに断る", async () => {
+    const w = await start();
+    expect(await w.connect({ cookies: [GOOGLE] })).toEqual(refusal(400, "item_invalid"));
+    expect([w.held(), w.rows("LOGIN#")]).toEqual([[], []]);
+  });
+
+  it("委任とミッションの証明からはつなげず、ほかの人の接続もつなぎ直せない", async () => {
+    const w = await start();
+    for (const by of [AGENT, AI]) expect(await w.connect({}, by)).toMatchObject({ status: 403 });
+    expect([w.held(), w.rows("LOGIN#")]).toEqual([[], []]);
+    const connection_id = await w.connected();
+    expect(await w.connect({ connection_id }, HIM)).toEqual(NOT_FOUND);
+  });
+
+  it("種類のトグルが Off なら断る", async () => {
+    const w = await start({ on: ["connectors", "connectors.figma"] });
+    expect(await w.connect()).toEqual(OFF);
+    expect([w.held(), w.rows("LOGIN#")]).toEqual([[], []]);
+  });
+
+  it("同じアカウントグループに 2 つ目は作らず、許可のページへ移る操作ではつなげない", async () => {
+    const w = await start();
+    await w.connected();
+    expect(await w.connect()).toEqual(TAKEN);
+    expect(await w.start()).toEqual(refusal(400, "item_invalid"));
+    expect(w.rows("LOGIN#")).toHaveLength(1);
+  });
+
+  it("手順の間に再ログインすると、手順が替えた Cookie で上書きしない", async () => {
+    const w = await start();
+    const connection_id = await w.connected();
+    w.service.during = async () => {
+      expect(await w.connect({ connection_id, cookies: [cookie("session-secret-fresh")] })).toMatchObject({ ok: true });
+      return undefined;
+    };
+    await w.list();
+    expect(await w.saved()).toEqual([cookie("session-secret-fresh")]);
   });
 });

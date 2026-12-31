@@ -57,6 +57,7 @@ import { API_FN_OPERATIONS } from "./api-operations.ts";
 import { ApiRoutes, loadRoutes } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
 import { type Stage, confirmationStage } from "./confirmation-stage.ts";
+import { addConnectorBrowser } from "./connector-browser.ts";
 import { addConnectorFunction, addConnectorStore, grantConnections, grantConnectorProofs } from "./connector-store.ts";
 import { limitDeploymentWait } from "./deployment-timeout.ts";
 import { addLogGroups } from "./log-groups.ts";
@@ -268,6 +269,7 @@ export class AppStack extends Stack {
     grantFlagReads(machineApi, saas);
     grantConnectorProofs(machineApi, connectors.table);
     const connectorFunction = addConnectorFunction(this, { names, webOrigin, connectors, localKey, machineApi, tables: { users, teams, projects, local, saas, audit } });
+    if (s.connector_browser) addConnectorBrowser(this, names, connectorFunction);
     grantConnections(fn, connectors, connectorFunction);
     this.addGithubApp(names, s.github_app, fn, [...senders, machineApi, connectorFunction]);
 

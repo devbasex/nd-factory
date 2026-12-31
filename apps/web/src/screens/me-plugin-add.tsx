@@ -9,13 +9,14 @@ import { pluginsPath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../ui/menu.tsx";
 import { TextField } from "../ui/text-field.tsx";
-import type { Connectors } from "./me-connectors.tsx";
+import { ConnectorNotes, type Connectors, URL_FORM } from "./me-connectors.tsx";
 import { placeText, PluginAddingAsk, PluginOffer, refusedKey, usePluginAdding } from "./me-plugin-offer.tsx";
 import { type Catalog, readCatalog } from "./me-plugin-reads.ts";
 import { PluginSearch } from "./me-plugin-search.tsx";
 
 // プラグインを追加するページ（/me?item=plugins&add=1。docs/nd-factory/plugins.md の「検索して追加するページ」と「追加の前に見せるもの」）。
-// 検索の一覧から足すのと、「追加」のメニューから GitHub のリポジトリを読んで足すのとの 2 つがある。どちらも、見せたのと同じ SHA で足す
+// 検索の一覧から足すのと、「追加」のメニューから GitHub のリポジトリを読んで足すのは、見せたのと同じ SHA で足す。
+// メニューからは、URL を指してコネクタも足せる（フィーチャートグル connectors と connectors.custom が On のときだけ）
 
 /** 欄の文を owner/name にする。リポジトリの URL も受ける。形が違えば null */
 function repositoryOf(text: string): string | null {
@@ -34,8 +35,12 @@ type Props = {
 /** connectors は、使えるコネクタの種類が無ければ null */
 export function PluginAdd({ client, io, plugins, connectors }: Props & { connectors: Connectors | null }) {
   const { t } = useI18n();
-  const [fromRepository, setFromRepository] = useState(false);
+  const [form, setForm] = useState<"repository" | "url" | null>(null);
   const head = useRef<HTMLDivElement>(null);
+  const cancel = () => {
+    setForm(null);
+    head.current?.querySelector("button")?.focus();
+  };
   return (
     <section className="nd-plugins" data-part="plugin-add">
       <p>
@@ -57,26 +62,61 @@ export function PluginAdd({ client, io, plugins, connectors }: Props & { connect
                 icon="search"
                 onSelect={() => {
                   close();
-                  setFromRepository(true);
+                  setForm("repository");
                 }}
               >
                 {t("screens.plugins.add.fromRepository")}
               </MenuItem>
+              {connectors?.canAddCustom === true ? (
+                <MenuItem
+                  icon="login"
+                  onSelect={() => {
+                    close();
+                    setForm("url");
+                  }}
+                >
+                  {t("screens.plugins.add.fromUrl")}
+                </MenuItem>
+              ) : null}
             </MenuGroup>
           )}
         </Menu>
       </div>
-      {fromRepository ? (
-        <FromRepository
-          {...{ client, io, plugins }}
-          onCancel={() => {
-            setFromRepository(false);
-            head.current?.querySelector("button")?.focus();
-          }}
-        />
-      ) : null}
+      {form === "repository" ? <FromRepository {...{ client, io, plugins }} onCancel={cancel} /> : null}
+      {form === "url" && connectors !== null ? <FromUrl connectors={connectors} online={io.online()} onCancel={cancel} /> : null}
       <PluginSearch {...{ client, io, plugins, connectors }} />
     </section>
+  );
+}
+
+// URL を指して、審査していないコネクタを足す（docs/nd-factory/plugins.md の「URL を自分で足すコネクタの守り」）
+function FromUrl({ connectors, online, onCancel }: { connectors: Connectors; online: boolean; onCancel: () => void }) {
+  const { t } = useI18n();
+  const [url, setUrl] = useState("");
+  const hint = useId();
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => form.current?.querySelector("input")?.focus(), []);
+  const connect = (event: FormEvent) => {
+    event.preventDefault();
+    if (online && !connectors.action.busy) connectors.connectUrl(url, URL_FORM);
+  };
+  return (
+    <div className="nd-plugin-repository" data-part="custom-url">
+      <form ref={form} className="nd-plugin-form" aria-describedby={hint} onSubmit={connect}>
+        <TextField label={t("screens.connectors.custom.url")} value={url} onChange={setUrl} />
+        <p className="nd-note" id={hint}>
+          {t("screens.connectors.custom.hint")}
+        </p>
+        {connectors.group === undefined ? null : <p data-part="connect-in">{t("screens.connectors.connectIn", { group: connectors.group.name })}</p>}
+        <div className="nd-plugin-kinds">
+          <Button type="submit" variant="primary" needsConnection={!online} busy={connectors.action.busy}>
+            {t("screens.connectors.connect")}
+          </Button>
+          <Button onClick={onCancel}>{t("common.cancel")}</Button>
+        </div>
+      </form>
+      {connectors.at === URL_FORM ? <ConnectorNotes {...{ connectors, online }} /> : null}
+    </div>
   );
 }
 

@@ -55,6 +55,15 @@ export const resume = (deps: LocalDeps): Change => async (row, ctx, machine, ite
   return await startAgain(deps, row, ctx, machine, item);
 };
 
+// 移してはならない理由。移してよければ null。held は移す先の PC にある行で、before はそのうちの同じセッションの行
+async function refusalToMove(ctx: HandlerContext, row: SessionContainerRow, target: MachineRow, held: readonly SessionContainerRow[], before: SessionContainerRow | undefined): Promise<HandlerOutput | null> {
+  if (row.state !== "stopped" || row.instruction !== null || row.moving_to !== undefined || (await openSourceOf(ctx.db, row)) !== null) return STATE_MISMATCH;
+  // 移す先に行が残っていてよいのは、前に移してきて、もう動いていないものだけ
+  if (before !== undefined && (before.state !== "moved" || before.instruction !== null)) return STATE_MISMATCH;
+  if (!supportsFeature(target, "session_move")) return refuse(409, "runtime_outdated");
+  return before === undefined && held.length >= SESSION_CONTAINERS_MAX ? refuse(409, "session_containers_full") : null;
+}
+
 // 停止中のセッションを、自分の別の PC で再開する（docs/nd-factory/session-move.md）。移す先の PC で再開と同じ照らしを通し、渡す組は選ばなければ今の組を写す。
 // 元の行は、移す先が起こしてよいかを確かめるまで停止中のままで、元の PC で再開すると取りやめになる
 async function startMove(deps: LocalDeps, row: SessionContainerRow, ctx: HandlerContext, item: ChangeItem, to: string): Promise<HandlerOutput> {
@@ -64,11 +73,8 @@ async function startMove(deps: LocalDeps, row: SessionContainerRow, ctx: Handler
   const before = rows.find((r) => r.session_id === row.session_id);
   // 同じ指示の 2 回目
   if (row.moving_to === target.machine_id && before !== undefined) return accepted(before);
-  if (row.state !== "stopped" || row.instruction !== null || row.moving_to !== undefined || (await openSourceOf(ctx.db, row)) !== null) return STATE_MISMATCH;
-  // 移す先に行が残っていてよいのは、前に移してきて、もう動いていないものだけ
-  if (before !== undefined && (before.state !== "moved" || before.instruction !== null)) return STATE_MISMATCH;
-  if (!supportsFeature(target, "session_move")) return refuse(409, "runtime_outdated");
-  if (before === undefined && rows.length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
+  const refusal = await refusalToMove(ctx, row, target, rows, before);
+  if (refusal !== null) return refusal;
   const carry = await carryFor(ctx.db, row, target, ctx.clock.epochMs());
   if (typeof carry === "string") return refuse(409, carry);
   const checked = await resumable(deps, ctx, target, row, { secret_ids: item.secret_ids ?? row.secret_ids ?? [], clouds: item.clouds ?? row.clouds ?? [] });

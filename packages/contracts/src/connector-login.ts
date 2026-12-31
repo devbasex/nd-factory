@@ -9,7 +9,7 @@ const serviceCookie = z.object({
   name: z.string().min(1),
   value: z.string(),
   domain: z.string().min(1),
-  path: z.string().startsWith("/"),
+  path: z.string().regex(/^\//),
   expires: z.number(),
   httpOnly: z.boolean(),
   secure: z.boolean(),
@@ -24,12 +24,13 @@ export type ServiceCookie = z.infer<typeof serviceCookie>;
 export function cookiesOf(origin: string, cookies: readonly ServiceCookie[]): ServiceCookie[] {
   const { hostname } = new URL(origin);
   return cookies.filter(({ domain }) => {
-    const host = domain.replace(/^\./, "").toLowerCase();
-    return hostname === host || hostname.endsWith(`.${host}`);
+    const host = domain.toLowerCase();
+    // 先頭の点は、下のホストへも送られる印。無ければ、そのホストだけへ送られる
+    return host.startsWith(".") ? `.${hostname}`.endsWith(host) : hostname === host;
   });
 }
 
-/** 中継が渡す、道具の呼び出し 1 回。arguments が道具の引数の形に合うかは、関数が手順の前に照らす */
+/** 中継が渡す、道具の呼び出し 1 回。arguments が道具の引数の形に合うことは、中継が関数を呼ぶ前に確かめている */
 export const connectorBrowserRequest = z.strictObject({ connector: connectorId, tool: z.string().min(1), arguments: z.record(z.string(), z.unknown()), cookies: serviceCookies });
 export type ConnectorBrowserRequest = z.infer<typeof connectorBrowserRequest>;
 

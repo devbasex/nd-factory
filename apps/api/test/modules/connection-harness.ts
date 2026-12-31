@@ -64,7 +64,7 @@ export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { 
     // アカウントグループの操作は、シークレットのモジュールが持つ
     encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }),
     sealAppSecret: cipher.sealAppSecret,
-    connectors: { fetch, ...customFetch, seal: cipher.seal, exchangeTeamCode: createCodeExchanger("acme-test-connector-fn", lambda as never), revokeTeamTokens: createTokenRevoker("acme-test-connector-fn", lambda as never), disconnect: createDisconnector("acme-test-connector-fn", lambda as never), readTools: createToolsReader("acme-test-connector-fn", lambda as never), openArguments: createArgumentsOpener("acme-test-connector-fn", lambda as never), privateRepositories },
+    connectors: { fetch, ...customFetch, seal: cipher.seal, sealCookies: cipher.sealCookies, exchangeTeamCode: createCodeExchanger("acme-test-connector-fn", lambda as never), revokeTeamTokens: createTokenRevoker("acme-test-connector-fn", lambda as never), disconnect: createDisconnector("acme-test-connector-fn", lambda as never), readTools: createToolsReader("acme-test-connector-fn", lambda as never), openArguments: createArgumentsOpener("acme-test-connector-fn", lambda as never), privateRepositories },
   });
   for (const flag of flagRows(on)) w.table.seed("saas", flag);
   const project = (project_id: typeof PRJ, repo: string, n: number) => {

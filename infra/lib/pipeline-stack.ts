@@ -47,6 +47,7 @@ import {
   applyTags,
   cdkRoleArn,
   deployRoleName,
+  imageRepositoryName,
   installationPrefixes,
   launchDeclaredParameterName,
   pipelineResourceNames,
@@ -103,6 +104,9 @@ const IMAGE_REPOSITORY_ENV = "SESSION_IMAGE_REPOSITORY";
 // 置いたイメージの名前（ダイジェストつき）の変数。準備が置き場から読んで束ねる nd ランタイムに入れ、片付け（prune）が環境変数で受ける
 const SESSION_IMAGE_ENV = "ND_SESSION_IMAGE";
 const SESSION_IMAGE_SCRIPT = "apps/nd-runtime/scripts/session-image.ts";
+
+// ブラウザーの関数のイメージの置き場の名前を受ける環境変数。手順に値を書かない
+const BROWSER_IMAGE_REPOSITORY_ENV = "BROWSER_IMAGE_REPOSITORY";
 
 // Docker Hub へのログイン。printf はシェルの組み込みなので、token はどのコマンドの引数にも入らない
 const DOCKERHUB_LOGIN = 'printf %s "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin';
@@ -348,6 +352,7 @@ export function guardConfig(stack: Stack, s: Settings, appStack: string): GuardC
       localExecution: policyDigest(appLocalExecutionPolicy(input)),
       boundary: policyDigest(appPermissionsBoundary(input)),
     },
+    ...(s.connector_browser ? { imageRepository: imageRepositoryName(target, s) } : {}),
     usersTable: usersTableIdentity(s),
   };
 }
@@ -439,6 +444,7 @@ export class PipelineStack extends Stack {
         { stageName: "Source", actions: [sourceAction] },
         ...(imageStages ? [imageStages.check, imageStages.build] : []),
         { stageName: "Prepare", actions: [prepareAction] },
+        ...(s.connector_browser ? [this.createBrowserImageStage(s, source, assembly)] : []),
         {
           stageName: "Deploy",
           actions: [
@@ -595,6 +601,44 @@ export class PipelineStack extends Stack {
         onFailure: { result: Result.RETRY, retryMode: RetryMode.FAILED_ACTIONS },
       },
     };
+  }
+
+  // ブラウザーの関数のイメージの段（docs/nd-factory/detail/pipeline.md の「ブラウザーの関数のイメージ」）。準備が合成した文脈から組み立てて置く。
+  // 起点のブランチの Dockerfile を特権で動かすので、反映のプロジェクトでは組み立てず、このロールにはアプリ専用の置き場 1 つだけを許す
+  private createBrowserImageStage(s: Settings, source: Artifact, assembly: Artifact): StageProps {
+    const repository = imageRepositoryName(this, s);
+    const project = new PipelineProject(this, "BrowserImageProject", {
+      projectName: pipelineResourceNames(s).browserImageProject,
+      buildSpec: BuildSpec.fromObject({
+        version: "0.2",
+        env: { shell: "bash" },
+        phases: {
+          install: { "runtime-versions": { nodejs: 22 }, commands: ['n "$(cat .node-version)"', "node --version"] },
+          build: { commands: [`node infra/bin/connector-browser-image.ts "$CODEBUILD_SRC_DIR_${assembly.artifactName}/cdk.out" "$${BROWSER_IMAGE_REPOSITORY_ENV}"`] },
+        },
+      }),
+      environment: IMAGE_ENVIRONMENTS.arm64,
+      environmentVariables: { [BROWSER_IMAGE_REPOSITORY_ENV]: { value: repository } },
+      timeout: Duration.minutes(30),
+    });
+    // 認証は資源を指定できない
+    project.addToRolePolicy(new PolicyStatement({ actions: ["ecr:GetAuthorizationToken"], resources: ["*"] }));
+    project.addToRolePolicy(
+      new PolicyStatement({
+        actions: [
+          "ecr:DescribeRepositories",
+          "ecr:ListImages",
+          "ecr:BatchCheckLayerAvailability",
+          "ecr:InitiateLayerUpload",
+          "ecr:UploadLayerPart",
+          "ecr:CompleteLayerUpload",
+          "ecr:PutImage",
+          "ecr:BatchGetImage",
+        ],
+        resources: [`arn:${this.partition}:ecr:${this.region}:${this.account}:repository/${repository}`],
+      }),
+    );
+    return { stageName: "ConnectorBrowserImage", actions: [new CodeBuildAction({ actionName: "Publish", project, input: source, extraInputs: [assembly] })] };
   }
 
   private ecrPublicArn(repository: string): string {

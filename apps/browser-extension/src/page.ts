@@ -8,7 +8,7 @@ document.documentElement.dataset.ndBrowserExtension = manifest.version;
 document.documentElement.toggleAttribute("data-nd-browser-extension-store", manifest.update_url !== undefined);
 
 // 答えも同じ窓に送るので、求めだけを選ぶ
-const REQUESTS: Record<ExtensionRequest["type"], true> = { "nd-extension:public-key-request": true, "nd-extension:reload-request": true, "nd-extension:allowed-request": true };
+const REQUESTS: Record<ExtensionRequest["type"], true> = { "nd-extension:public-key-request": true, "nd-extension:reload-request": true, "nd-extension:allowed-request": true, "nd-extension:cookies-request": true };
 const CONNECTION_REQUESTS: Record<ConnectionRequest["type"], true> = {
   "nd-extension:signature-request": true,
   "nd-extension:connect": true,
@@ -53,7 +53,10 @@ window.addEventListener(
     // 拡張機能を読み込み直すと、前に差し込んだものは Chrome と話せなくなり、新しく差し込んだものが答える
     if (chrome.runtime?.id === undefined) return;
     if (Object.hasOwn(REQUESTS, data.type)) {
-      const answered = await chrome.runtime.sendMessage<ExtensionRequest, ExtensionAnswer | undefined>({ type: data.type as ExtensionRequest["type"] });
+      const request = data as ExtensionRequest;
+      // 本人がこのページを押した直後だけ、Cookie を求められる。この印は Chrome が付け、ページのスクリプトからは作れない
+      if (request.type === "nd-extension:cookies-request" && !navigator.userActivation.isActive) return;
+      const answered = await chrome.runtime.sendMessage<ExtensionRequest, ExtensionAnswer | undefined>(request);
       if (answered) answer(answered);
       return;
     }

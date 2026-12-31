@@ -11,10 +11,11 @@ import { checkDevelopmentDocuments, type DocumentCheckContext, type DocumentFile
 const UUID = "01890a5d-ac96-774b-bcce-0000000000c1";
 const SECRET = "plain-registered-value";
 const CONTEXT: DocumentCheckContext = {
-  secrets: [SECRET, "first-line-of-value\n  second-line-of-value\n", "q7z", ""],
+  secrets: [SECRET, "first-line-of-value\n  second-line-of-value\n", "key:\n  q7z\nend", "zx9", ""],
   home: "acme/notes",
   homePaths: ["memo/billing/theme.md", "support", "."],
   missionSessions: [12, 3],
+  missionTitles: ["秋の企画の相談"],
   projectRepositories: ["acme/web"],
 };
 
@@ -86,6 +87,8 @@ describe("渡せない文字", () => {
     ["secret_shape", `token: ${"ghp_"}${"x".repeat(36)}`],
     ["registered_secret", `値は ${SECRET} とする`],
     ["registered_secret", "    second-line-of-value"],
+    ["registered_secret", "短い値の全体 zx9 が入る"],
+    ["registered_secret", "語の途中の azx9b にも入る"],
     ["ndf_home", "acme/notes を見る"],
     ["ndf_home", "Notes に書いた"],
     ["ndf_home", "https://github.com/acme/notes.git"],
@@ -107,6 +110,12 @@ describe("渡せない文字", () => {
     expect(found.blocked).toEqual([{ kind: "registered_secret", path: "mock/index.html", line: 1 }]);
   });
 
+  it("複数行の値は、どの行も短くても、全体がそろえば渡せない。1 行だけなら本人が決める", () => {
+    const whole = withLine("設定:\n    key:\n      q7z\n    end と書く");
+    expect(whole.blocked).toEqual([{ kind: "registered_secret", path: "design.md", line: 4 }]);
+    expect(withLine("key: と end").blocked).toEqual([]);
+  });
+
   it.each(["S1 と S120", "Amazon S3 と s3://bucket-name", "notes.js と my-notes", "customer-support/ の下"])("別のものを指す「%s」は止めない", (text) => {
     expect(withLine(text).blocked).toEqual([]);
   });
@@ -117,10 +126,10 @@ describe("渡せない文字", () => {
 
   it("シークレットの値は、本文にあってもファイルの名前にあっても、結果に含めない", () => {
     const shaped = `${"ghp_"}${"y".repeat(36)}`;
-    const text = `${SECRET} ${shaped} https://user:${SECRET}@db.example.com q7z`;
+    const text = `${SECRET} ${shaped} https://user:${SECRET}@db.example.com zx9 q7z`;
     const found = check([...PAIR, file("design.md", DESIGN_START + text), file(`mock/${SECRET}.html`, ""), file(`mock/${shaped}.html`, "")]);
     expect(new Set(found.blocked.map(({ kind }) => kind))).toEqual(new Set(["registered_secret", "secret_shape"]));
-    for (const value of [SECRET, shaped, "q7z"]) expect(JSON.stringify(found)).not.toContain(value);
+    for (const value of [SECRET, shaped, "zx9", "q7z"]) expect(JSON.stringify(found)).not.toContain(value);
   });
 });
 
@@ -166,6 +175,7 @@ describe("本人が決めるもの", () => {
     ["link", "https://example.com/plan"],
     ["link", '<script src="//cdn.example.com/a">'],
     ["short_secret", "値は q7z"],
+    ["mission_title", "秋の企画の相談で決めた"],
   ])("%s:「%s」は、場所を返し、渡せないとしない", (kind, text) => {
     expect(withLine(text)).toEqual({ blocked: [], review: [{ kind, ...AT }] });
   });

@@ -1,7 +1,7 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import type { OneOffTask } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { exitCodeOf, Superseded } from "../session-containers.ts";
-import { type ManagerDeps, script, type SessionHost } from "./host.ts";
+import { type InstructionDeps, script, type SessionOperations } from "./host.ts";
 
 // 相談の材料の受け渡し（docs/nd-factory/mission-work.md の「相談のコンテナ」、work-repository.md の「材料を足す」）
 
@@ -9,7 +9,7 @@ import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 const MATERIAL_CLOSED_DAYS = 30;
 
 /** 相談の材料 */
-export function createMaterials(deps: ManagerDeps, { operate, mustOperate, runStep }: SessionHost) {
+export function createMaterials(deps: InstructionDeps, { operate, mustOperate, runStep }: SessionOperations) {
   const { signal, now } = deps;
 
   /**

@@ -37,6 +37,10 @@ describe("次にすること", () => {
     expect(nextDevelopmentStep(record, { ...READY, ...now })).toEqual({ step, by });
   });
 
+  it("README だけのリポジトリでも、渡す文書が Pull Request になっていれば、人のマージを待つ", () => {
+    expect(nextDevelopmentStep(WITH_PROJECT, { ...READY, documents: "open" })).toEqual({ step: "documents", by: "person" });
+  });
+
   it("コードのあるリポジトリでは、開いた Pull Request のマージを人に任せる", () => {
     const code = { ...READY, repository: "code" } as const;
     expect(nextDevelopmentStep(WITH_PROJECT, { ...code, documents: "open" })).toEqual({ step: "documents", by: "person" });

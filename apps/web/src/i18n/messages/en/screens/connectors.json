@@ -21,6 +21,16 @@
       "connectIn": "Connects to the account group \"{{group}}\".",
       "reconnect": "Reconnect",
       "reconnectOf": "Reconnect {{name}}",
+      "login": {
+        "before": "Sign in to {{name}} in this Chrome first, then click Connect. The extension passes only the sign-in (cookies) for {{host}}, and nd-factory keeps it encrypted.",
+        "again": "Sign in again",
+        "againOf": "Sign in to {{name}} again",
+        "reauth": "Your sign-in has expired. Sign in to {{name}} in this Chrome, then click \"Sign in again\". It cannot be used until then.",
+        "missing": "{{name}} is not connected. This Chrome does not have the extension, or this nd-factory has not been added to it. Follow the guide under \"Chrome on your PC\" in the settings, then try again",
+        "outdated": "{{name}} is not connected. The Chrome extension needs an update. Open chrome://extensions, turn on \"Developer mode\", and click \"Update\". If you loaded it from a folder, follow the guide under \"Chrome on your PC\" in the settings. Then reload this page",
+        "failed": "Could not receive the sign-in for {{name}}. If the AI is operating this tab or DevTools is open, close it, then try again",
+        "empty": "{{name}} is not connected. Sign in to {{name}} in this Chrome, then try again"
+      },
       "disconnect": "Disconnect",
       "disconnectOf": "Disconnect {{name}}",
       "leaving": "Opening the {{name}} permission page",
@@ -84,6 +94,39 @@
         "write": "Write too (asks you every time)",
         "toWrite": "Writing to {{name}} is allowed. You confirm each write in \"Waiting for you\"",
         "toRead": "{{name}} is now read only"
+      },
+      "custom": {
+        "unreviewed": "Added by you, not reviewed",
+        "onlyAccepted": "The AI can use only the tools you accepted under \"⋯\"",
+        "url": "Connector URL",
+        "hint": "Enter the URL of an MCP server, such as https://mcp.example.com/mcp. nd-factory has not reviewed this service. After you connect, you see each tool's name and description, and the AI can use only the ones you accept.",
+        "urlInvalid": "This URL can't be added. Use a URL that starts with https://, with no port other than 443 and no user name or password",
+        "connected": "Connected to {{name}}. The AI can use only the tools you accept after seeing their names and descriptions",
+        "revokeSteps": "Remove the nd-factory connection in the settings of that service."
+      },
+      "tools": {
+        "title": "Tools",
+        "check": "Check tools",
+        "note": "The connected service wrote these descriptions. The AI reads them too, so check that no strange instructions are mixed in.",
+        "states": {
+          "new": "Not checked",
+          "accepted": "Accepted",
+          "changed": "Stopped: description changed"
+        },
+        "input": "Input format",
+        "skip": "Skip confirmation before each call",
+        "skipOf": "Skip confirmation before calling {{name}}",
+        "skipNote": "For other tools, you confirm each call under \"Waiting for you\".",
+        "accept": "Accept",
+        "acceptOf": "Accept {{name}}",
+        "acceptAll_one": "Accept {{count}} unchecked tool",
+        "acceptAll_other": "Accept all {{count}} unchecked tools",
+        "accepted": "Accepted. The AI can use it",
+        "skipOn": "{{name}} is now called without confirmation",
+        "skipOff": "{{name}} is now confirmed before each call",
+        "none": "The service has no tools you can use",
+        "unread": "The tools could not be read",
+        "mismatch": "The service changed a tool's description, so nothing was accepted. Read the new description and accept it again"
       }
     }
   }

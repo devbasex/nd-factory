@@ -1,4 +1,5 @@
 import { act } from "react";
+import { readSecretsNotice, secretsNoticeText } from "@nd-factory/contracts/secrets-notice";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ImageView, isDrawableImage, type ImageLoader } from "../src/screens/local/image-view.tsx";
 import { QuestionCard } from "../src/screens/local/question-card.tsx";
@@ -264,6 +265,12 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(again.textContent).not.toContain("シークレットを受け取りました");
   });
 
+  it("入れられなかったクラウドの CLI に、失敗した段と終了コードを添える（#3537）", () => {
+    const text = secretsNoticeText([{ name: "AWS_CONFIG_FILE", kind: "file", again: false }], ["aws", "gcloud"], [{ cli: "aws", step: "signature_verify", exit_code: 1 }]);
+    const { host } = view({ ...base, kind: "secrets_notice", text, ...readSecretsNotice(text)! });
+    expect(host.textContent).toContain("aws（失敗した段 signature_verify、終了コード 1）・gcloud をインストールできませんでした");
+  });
+
   it("中継が送った文は 1 行に畳み、押すと全文を出す", () => {
     const { host } = view({ ...base, kind: "relay_prompt", text: "見本: 引継ぎ文書を書き継ぐ" });
     expect(host.querySelector(".nd-unit-body")?.textContent).toBe("▸ NDF が自動で指示を送りました");
@@ -468,6 +475,20 @@ describe("UnitView の種類ごとの描き方", () => {
     click(buttonNamed(plain, "サブエージェントの会話"));
     expect(plain.querySelector(".nd-unit .nd-unit")?.textContent).toContain("中の発言");
     expect(buttonNamed(plain, "元の行を表示")).toBeUndefined();
+  });
+
+  // 現状固定: 単独のツールの結果・書き換えられた会話・分けた応答の問いの印
+  it("単独で来たツールの結果と、書き換えられた会話の知らせを出す", () => {
+    const result = view({ ...base, kind: "tool_result", result: textResult("結果の文") } as DisplayUnit).host;
+    expect(result.querySelector(".nd-tool-output pre")?.textContent).toBe("結果の文");
+    const [rewritten, switched] = [true, false].map((flag) => view({ key: "f", kind: "file_switch", rewritten: flag }).host.textContent);
+    expect(rewritten).not.toBe(switched);
+  });
+
+  it("問いを分けた応答の本文は、問いのある応答と同じ描き方にする", () => {
+    const text: AssistantBlock = { type: "text", text: "src/a.ts:3 を見てください" };
+    const html = (unit: DisplayUnit) => render(<SessionRepoContext value={{ repository: "acme/web-app", commit: "0123abc", redmine: null }}><UnitView unit={unit} images={NO_IMAGES} /></SessionRepoContext>).host.querySelector(".nd-unit")!.innerHTML;
+    expect(html({ ...(assistant(text) as Extract<DisplayUnit, { kind: "assistant" }>), asks: true })).not.toBe(html(assistant(text)));
   });
 
   it("知らない type の行は畳んで出し、開くと元の行が読める", () => {

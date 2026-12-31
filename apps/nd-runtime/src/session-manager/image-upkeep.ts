@@ -3,7 +3,7 @@ import { readSessionFiles, SESSION_IMAGE_LABEL, SESSION_IMAGE_NAMES, sessionImag
 import { exitCodeOf, PREPARE_RETRY_MS, SessionFailure } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { SessionImages } from "./images.ts";
-import type { ProjectImages } from "./project-images.ts";
+import type { ProjectUpkeep } from "./project-images.ts";
 
 // イメージの裏での用意と片付け（docs/nd-factory/detail/session-images.md の「イメージ」）
 
@@ -13,7 +13,7 @@ const IMAGE_CHECK_MS = 60 * 60_000;
 const OWN_IMAGES: readonly string[] = Object.values(SESSION_IMAGE_NAMES);
 
 /** イメージの裏での用意と片付け */
-export function createImageUpkeep(deps: ManagerDeps, host: SessionHost, { ensureImage, refreshImage }: SessionImages, projectImages: ProjectImages) {
+export function createImageUpkeep(deps: ManagerDeps, host: SessionHost, { ensureImage, refreshImage }: SessionImages, projectUpkeep: ProjectUpkeep) {
   const { now, signal } = deps;
   const { run, must, version } = host;
   let prepared: { at: number; ok: boolean } | "running" | null = null;
@@ -24,7 +24,7 @@ export function createImageUpkeep(deps: ManagerDeps, host: SessionHost, { ensure
    */
   const pruneImages = async (): Promise<void> => {
     const current = sessionImageTags(deps.files ?? (await readSessionFiles()));
-    const projects = projectImages.kept();
+    const projects = projectUpkeep.kept();
     const names = projects === null ? OWN_IMAGES : [...OWN_IMAGES, PROJECT_IMAGE_NAME];
     const listed = await must("image_failed", ["image", "ls", "--no-trunc", "--format", "{{.Repository}}:{{.Tag}} {{.ID}}", ...names.flatMap((name) => ["--filter", `reference=${name}`])]);
     const ids = (await must("image_failed", ["ps", "--all", "--no-trunc", "--quiet"])).stdout.split("\n").filter((id) => id !== "");
@@ -63,10 +63,10 @@ export function createImageUpkeep(deps: ManagerDeps, host: SessionHost, { ensure
     }
     try {
       // 共通のイメージを組み立て直した後にも続けて打つので、新しい共通のイメージから作り直す
-      await projectImages.prepareProjects();
+      await projectUpkeep.prepareProjects();
     } catch (error) {
       // 用意できなくても、始めるセッションが組み立てる。次に確かめ直すときに試し直す
-      projectImages.forgetKept();
+      projectUpkeep.forgetKept();
       if (signal?.aborted !== true) deps.onProblem("project_image_prepare_failed", exitCodeOf(error));
     }
     try {

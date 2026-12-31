@@ -32,6 +32,7 @@
 "connections.list": "connections.list.json",
 "connections.create": "connections.create.json",
 "connections.complete": "connections.complete.json",
+"connections.login": "connections.login.json",
 "connections.update": "connections.update.json",
 "connections.delete": "connections.delete.json",
 "connection_tools.list": "connection_tools.list.json",

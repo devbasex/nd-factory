@@ -159,6 +159,10 @@ function TaskNotice({ unit }: { unit: Extract<DisplayUnit, { kind: "task_notice"
 // シークレットを渡した知らせ。名前を畳んだ 1 行にし、入れられなかった CLI は畳まずに出す
 function SecretsNoticeLine({ unit }: { unit: Extract<DisplayUnit, { kind: "secrets_notice" }> }) {
   const { t } = useI18n();
+  const missingName = (cli: string): string => {
+    const failed = unit.failures?.find((failure) => failure.cli === cli);
+    return failed === undefined ? cli : t("local.render.secretsNotice.failedAt", { cli, step: failed.step, code: failed.exit_code });
+  };
   return (
     <>
       {unit.names.length === 0 ? null : (
@@ -176,7 +180,7 @@ function SecretsNoticeLine({ unit }: { unit: Extract<DisplayUnit, { kind: "secre
       )}
       {unit.missing.length === 0 ? null : (
         <p className="nd-plain">
-          <StatusBadge tone="stopped" labelKey="local.render.systemWarning" /> {t("local.render.secretsNotice.missing", { clis: unit.missing.join(t("local.render.toolGroupSeparator")) })}
+          <StatusBadge tone="stopped" labelKey="local.render.systemWarning" /> {t("local.render.secretsNotice.missing", { clis: unit.missing.map(missingName).join(t("local.render.toolGroupSeparator")) })}
         </p>
       )}
     </>
@@ -251,6 +255,25 @@ function InnerUnits({ units, images, subagents, sources }: Omit<BodyProps, "unit
   ));
 }
 
+// 会話の流れが変わった所（要約・中継の切り替わり・起こした・会話のファイルの切り替わり・抜け）の知らせ
+function TurningPoint({ unit }: { unit: Extract<DisplayUnit, { kind: "compact" | "relay_switch" | "relay_prompt" | "wake" | "file_switch" | "gap" }> }): ReactNode {
+  const { t } = useI18n();
+  switch (unit.kind) {
+    case "compact":
+      return <Divider note={t("local.render.compact")} label={t("local.render.compactSummary")} markdown={unit.summary} />;
+    case "relay_switch":
+      return <Divider note={t("local.render.relaySwitch")} label={t("local.render.relayHandover")} markdown={unit.handover} />;
+    case "relay_prompt":
+      return <DocumentDisclosure label={t("local.render.relayPrompt")} markdown={unit.text} />;
+    case "wake":
+      return <p className="nd-note">{t("local.render.wake")}</p>;
+    case "file_switch":
+      return <p className="nd-note">{unit.rewritten ? t("local.render.fileRewritten") : t("local.render.fileSwitch")}</p>;
+    case "gap":
+      return <p className="nd-note">{unit.reason === "paused" ? t("local.render.gapPaused") : t("local.render.gapMissing")}</p>;
+  }
+}
+
 function Body({ unit, images, subagents, sources }: BodyProps): ReactNode {
   const { t } = useI18n();
   switch (unit.kind) {
@@ -270,8 +293,6 @@ function Body({ unit, images, subagents, sources }: BodyProps): ReactNode {
       return <ToolOutput result={unit.result} images={images} />;
     case "command":
       return <CommandLine unit={unit} />;
-    case "compact":
-      return <Divider note={t("local.render.compact")} label={t("local.render.compactSummary")} markdown={unit.summary} />;
     case "system":
       return <SystemLine unit={unit} />;
     case "task_notice":
@@ -292,16 +313,8 @@ function Body({ unit, images, subagents, sources }: BodyProps): ReactNode {
       );
     case "raw":
       return <RawLine unit={unit} />;
-    case "relay_switch":
-      return <Divider note={t("local.render.relaySwitch")} label={t("local.render.relayHandover")} markdown={unit.handover} />;
-    case "relay_prompt":
-      return <DocumentDisclosure label={t("local.render.relayPrompt")} markdown={unit.text} />;
-    case "wake":
-      return <p className="nd-note">{t("local.render.wake")}</p>;
-    case "file_switch":
-      return <p className="nd-note">{unit.rewritten ? t("local.render.fileRewritten") : t("local.render.fileSwitch")}</p>;
-    case "gap":
-      return <p className="nd-note">{unit.reason === "paused" ? t("local.render.gapPaused") : t("local.render.gapMissing")}</p>;
+    default:
+      return <TurningPoint unit={unit} />;
   }
 }
 

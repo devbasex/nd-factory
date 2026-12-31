@@ -59,4 +59,3 @@ export function createPlacedProjects(deps: ManagerDeps, { run, isPaused, patrolF
 
   return { placeReceivedProject, placeSessionProjects };
 }
-export type PlacedProjects = ReturnType<typeof createPlacedProjects>;

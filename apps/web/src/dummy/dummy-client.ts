@@ -28,6 +28,7 @@ import connectionsComplete from "@nd-factory/contracts/generated/dummy/connectio
 import connectionsCreate from "@nd-factory/contracts/generated/dummy/connections.create.json";
 import connectionsDelete from "@nd-factory/contracts/generated/dummy/connections.delete.json";
 import connectionsList from "@nd-factory/contracts/generated/dummy/connections.list.json";
+import connectionsLogin from "@nd-factory/contracts/generated/dummy/connections.login.json";
 import connectionsUpdate from "@nd-factory/contracts/generated/dummy/connections.update.json";
 import approvalsList from "@nd-factory/contracts/generated/dummy/approvals.list.json";
 import auditRecordsList from "@nd-factory/contracts/generated/dummy/audit_records.list.json";
@@ -354,6 +355,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "plugin_catalog.get": pluginCatalogGet as DummyDoc,
   "plugin_catalog.list": pluginCatalogList as DummyDoc,
   "connections.complete": connectionsComplete as DummyDoc,
+  "connections.login": connectionsLogin as DummyDoc,
   "connections.create": connectionsCreate as DummyDoc,
   "connections.delete": connectionsDelete as DummyDoc,
   "connections.list": connectionsList as DummyDoc,

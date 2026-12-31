@@ -1,4 +1,5 @@
 import type { ApprovalEvidence } from "@nd-factory/contracts/approval-evidence";
+import { type CliFailure, cliFailure } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import type { CloudTokens, ConnectorProof, HeartbeatContainers, SessionDocumentPlace, SessionInstruction, SessionNumbersOf, SessionPluginsOf, SessionProjectOf, SessionReport, SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep, type UnplacedPlugins } from "@nd-factory/contracts/rows/local";
@@ -11,6 +12,7 @@ import type { CommandResult, CommandRunner } from "./command.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
 import type { SessionFiles } from "./session-image.ts";
 import type { CarryReceiver } from "./session-carry-receiver.ts";
+import type { InstructionState } from "./session-manager/instruction-state.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
 import { type Mask, type ReceivedSecrets, type ScreenMask, SECRETS_TMPFS, type SessionValues } from "./session-secrets.ts";
 
@@ -72,7 +74,7 @@ export function sidecarMemory(dockerMemory: number | null): number {
 }
 
 /** 続けられる失敗の記録に添えるもの（行 session_container_problem の項目） */
-export type ProblemFacts = { readonly session_id?: string; readonly exit_code?: number };
+export type ProblemFacts = { readonly session_id?: string; readonly exit_code?: number; readonly cli_failures?: readonly CliFailure[] };
 /** 指示の失敗の記録に残すもの */
 type SessionTrouble = { readonly step: SessionStep; readonly problem: SessionProblemCode; readonly text: string; readonly relaunched: boolean };
 /** 失敗を session_instruction_failed に残す指示 */
@@ -102,6 +104,8 @@ export type SessionManagerDeps = {
   /** 配布物（コンテナの中の hook が使う） */
   bundlePath: string;
   files?: SessionFiles;
+  /** 起き直した後に続きから始めるための、指示の状態（session-manager/instruction-state.ts）。省くと、状態を残さない */
+  instructionState?: InstructionState;
   signal?: AbortSignal | undefined;
   wait?: (ms: number) => Promise<void>;
   /** 今の時刻（ミリ秒）。省くと横断の部品の時計。裏での用意を試し直す間隔に使う */
@@ -348,6 +352,15 @@ export class SessionFailure extends Error {
 export function exitCodeOf(failed: unknown): Pick<ProblemFacts, "exit_code"> {
   const code = failed instanceof SessionFailure ? failed.exitCode : (failed as { readonly code?: unknown } | null | undefined)?.code;
   return typeof code === "number" && code !== 0 ? { exit_code: code } : {};
+}
+/** clis.sh の標準エラー出力の「用意できなかった CLI」の行から、クラウドの CLI の失敗した段を読む。知っている名前だけを受け、ほかの出力は写さない。無ければ空 */
+export function cliFailuresOf(failed: CommandResult | null | undefined): Pick<ProblemFacts, "cli_failures"> {
+  const line = /^用意できなかった CLI: (.*)$/m.exec(failed?.stderr ?? "")?.[1] ?? "";
+  const failures = line.split(" ").flatMap((entry) => {
+    const [cli, step, code] = entry.split(":");
+    return cliFailure.safeParse({ cli, step, exit_code: Number(code) }).data ?? [];
+  });
+  return failures.length === 0 ? {} : { cli_failures: failures };
 }
 /** 組み立てが上限の時間を過ぎたか、始め直しても進まなかった */
 export class BuildTimedOut extends SessionFailure {}
