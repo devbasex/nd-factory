@@ -1,17 +1,23 @@
 import { INPUT_ANSWER_MAX } from "@nd-factory/contracts/rows/local";
 import { ONBOARDING_LIMITS, type RequirementsBody, type RequirementsDraft } from "@nd-factory/contracts/onboarding";
-import { hasHeadingLine, writeRequirementsBody } from "@nd-factory/core/requirements-body";
+import { contentDigest } from "@nd-factory/core/development/content-digest";
+import { onboardingFiles, onboardingIssueText, repositoryBoundDigest } from "@nd-factory/core/development/onboarding-content";
+import { newIdempotencyKey } from "@nd-factory/core/ids";
+import { hasHeadingLine, readRequirementsBody, writeRequirementsBody } from "@nd-factory/core/requirements-body";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
+import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import { type LatestDraft, requirementsDraftOf } from "../../transcript/requirements-draft.ts";
 import type { AssistantBlock } from "../../transcript/types.ts";
 import { Button } from "../../ui/button.tsx";
 import { useDraft } from "../../ui/draft.ts";
 import { TextField } from "../../ui/text-field.tsx";
+import { type ConfirmationAccess, DevelopmentConfirmationContext } from "./development-confirmation-card.tsx";
 import type { KeptDrafts } from "./kept-draft.ts";
 
 // 要件の案のカード（docs/nd-factory/onboarding.md の「要件の案を見せて決める」）。4 つの見出しをその場で直し、「作り始める」か「もう少し話す」で、
-// 直した文を会話へ送る。送るだけで、Issue とセッションは AI が作る。Issue は閉じられ、セッションは止められるので、確認は出さない
+// 直した文を会話へ送る。「作り始める」は、見えている要件を渡してよい印を先に付ける。Issue とセッションは、その印のある要件からだけ AI が作る。
+// Issue は閉じられ、セッションは止められるので、確認は出さない
 
 type Block = Extract<AssistantBlock, { type: "tool_use" }>;
 
@@ -45,6 +51,23 @@ const trimmed = (body: RequirementsBody): RequirementsBody => {
   const filled = (items: readonly string[]) => items.map((item) => item.trim()).filter((item) => item !== "");
   return { what: body.what.trim(), usage: body.usage.trim(), first: filled(body.first), later: filled(body.later) };
 };
+
+/** 見えている要件に、渡してよい印を付ける。渡す先は、決まっている所までを縛る。付けられなければ、その理由の文言を返す */
+async function mark({ client, io }: ConfirmationAccess, { headings, destination = null }: RequirementsDraft, written: string): Promise<MessageKey | null> {
+  // コマンドは会話に届いた文を読み直して照らすので、同じ読み方を通した中身から要約値を取る
+  const files = onboardingFiles(onboardingIssueText(readRequirementsBody(written), headings));
+  const idempotency_key = newIdempotencyKey(io.clock);
+  const project = destination?.project ?? null;
+  const item =
+    destination === null || project === null
+      ? { digest: destination === null ? contentDigest(files) : repositoryBoundDigest(files, { id: destination.repository_id, visibility: destination.visibility }), repository_id: null, project_id: null, idempotency_key }
+      : { digest: contentDigest(files), repository_id: destination.repository_id, project_id: project.project_id, seen: { visibility: destination.visibility, team_id: project.team_id }, idempotency_key };
+  const reply = await client.call("development_confirmations.create", [item]).catch(() => null);
+  const result = reply?.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
+  if (result === undefined) return "local.requirements.markFailed";
+  if (result.ok) return null;
+  return result.reason === "state_mismatch" ? "local.requirements.changed" : reasonKey(result.reason);
+}
 
 export function RequirementsCard({ block }: { block: Block }) {
   const { t } = useI18n();
@@ -80,6 +103,9 @@ function DraftForm({ draft, answers, name }: { draft: RequirementsDraft; answers
   const { headings } = draft;
   const [body, setBody] = useState<RequirementsBody>(() => keptBody(answers?.kept.read(name)) ?? draft.body);
   const [talk, setTalk] = useState<string | null>(null);
+  const access = useContext(DevelopmentConfirmationContext);
+  const [marking, setMarking] = useState(false);
+  const [markProblem, setMarkProblem] = useState<MessageKey | null>(null);
   useDraft(JSON.stringify(body), JSON.stringify(draft.body));
   const change = (next: Partial<RequirementsBody>) => {
     const changed = { ...body, ...next };
@@ -92,6 +118,15 @@ function DraftForm({ draft, answers, name }: { draft: RequirementsDraft; answers
   const textOf = (lead: string) => `${lead}\n\n${written}`.trimEnd();
   const beginText = textOf(t("local.requirements.beginText"));
   const talkText = textOf(`${t("local.requirements.talkText")}\n${talk?.trim() ?? ""}`);
+  const begin = async (): Promise<void> => {
+    if (access === null) return;
+    setMarking(true);
+    setMarkProblem(null);
+    const problem = await mark(access, draft, written);
+    setMarking(false);
+    if (problem === null) answers?.send(beginText);
+    else setMarkProblem(problem);
+  };
   const longest = Math.max(beginText.length, talk === null ? 0 : talkText.length);
   const isUnsendable = hasHeading || longest > INPUT_ANSWER_MAX;
   const problems = [
@@ -103,7 +138,7 @@ function DraftForm({ draft, answers, name }: { draft: RequirementsDraft; answers
   return (
     <>
       <p className="nd-note">{t("local.requirements.lead")}</p>
-      <fieldset className="nd-requirements-fields" disabled={answers === null}>
+      <fieldset className="nd-requirements-fields" disabled={answers === null || marking}>
         <TextField label={headings.what} value={body.what} onChange={(what) => change({ what })} multiline />
         <TextField label={headings.usage} value={body.usage} onChange={(usage) => change({ usage })} multiline />
         {LISTS.map((id) => (
@@ -123,6 +158,7 @@ function DraftForm({ draft, answers, name }: { draft: RequirementsDraft; answers
         </details>
       )}
       {draft.repository === null ? <p className="nd-note">{t("local.requirements.noRepository")}</p> : null}
+      {draft.destination?.visibility === "public" ? <p className="nd-note" data-part="public">{t("local.requirements.public")}</p> : null}
       {problems.map((problem) => (
         <p key={problem} className="nd-note" data-part="problem">
           {problem}
@@ -131,19 +167,20 @@ function DraftForm({ draft, answers, name }: { draft: RequirementsDraft; answers
       {answers === null ? null : (
         <>
           <div className="nd-requirements-actions">
-            <Button variant="primary" needsConnection={!answers.online} disabled={answers.busy || problems.length > 0} onClick={() => answers.send(beginText)}>
+            <Button variant="primary" needsConnection={!answers.online} disabled={access === null || answers.busy || problems.length > 0} busy={marking} onClick={() => void begin()}>
               {t("local.requirements.begin")}
             </Button>
             <Button aria-expanded={talk !== null} onClick={() => setTalk(talk === null ? "" : null)}>
               {t("local.requirements.talk")}
             </Button>
           </div>
+          {markProblem === null ? null : <p role="alert">{t(markProblem)}</p>}
           {talk === null ? (
             <p className="nd-note">{t("local.requirements.beginNote")}</p>
           ) : (
             <div data-part="talk">
               <TextField label={t("local.requirements.talkField")} value={talk} onChange={setTalk} multiline />
-              <Button needsConnection={!answers.online} disabled={answers.busy || isUnsendable || talk.trim() === ""} onClick={() => answers.send(talkText)}>
+              <Button needsConnection={!answers.online} disabled={answers.busy || marking || isUnsendable || talk.trim() === ""} onClick={() => answers.send(talkText)}>
                 {t("local.requirements.talkSend")}
               </Button>
             </div>
