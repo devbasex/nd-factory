@@ -30903,7 +30903,8 @@
 "duplicated",
 "ndf_setting_not_read",
 "ndf_setting_not_allowed",
-"ndf_setting_invalid"
+"ndf_setting_invalid",
+"runtime_outdated"
 ]
 },
 "key": {
@@ -80308,6 +80309,35 @@
 "reason": {
 "type": "string",
 "const": "runtime_outdated"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "repo_not_in_project"
 },
 "fields": {
 "type": "array",

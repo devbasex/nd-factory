@@ -47,7 +47,7 @@ const PC_A: Machine = { machine_id: MACHINE, name: "acme-pc", state: "online" };
 
 async function open(
   at: string,
-  { state = "online", row = reading(), repositoryWritable = true, device = null as ScreenIo["device"], deviceOpening = false, kind = "ready", sessions = [SES], machines = undefined as Machine[] | undefined, rowOf = (_machineId: string): Row | null => row, userValues = [] as Row[], repositories = [] as string[], changed = {} as Row, containerState = "running", online = true, epochMs = () => NOW, listed = async (): Promise<ApiReply | null> => null } = {},
+  { state = "online", row = reading(), repositoryWritable = true, device = null as ScreenIo["device"], deviceOpening = false, kind = "ready", sessions = [SES], machines = undefined as Machine[] | undefined, rowOf = (_machineId: string): Row | null => row, userValues = [] as Row[], repositories = [] as string[], changed = {} as Row, containerState = "running", online = true, epochMs = () => NOW, listed = async (): Promise<ApiReply | null> => null, refusal = (_name: string): string | null => null } = {},
 ) {
   const calls: { name: string; item: Row }[] = [];
   const client = {
@@ -56,6 +56,8 @@ async function open(
       calls.push({ name, item });
       const other = name === "ndf_settings.list" ? await listed() : null;
       if (other !== null) return other;
+      const reason = refusal(name);
+      if (reason !== null) return { kind: "response", status: 200, result: { ok: true, results: [{ ok: false, status: 409, reason }] as never }, retryAfter: null, date: null, owner: SESSION };
       const machineId = item["machine_id"] as string;
       const found = rowOf(machineId);
       const result = name === "ndf_settings.list" ? { ok: true, items: found === null ? [] : [{ ...found, machine_id: machineId, place: item["place"] }], next_cursor: null } : { ok: true, item: { machine_id: machineId, repository_writable: repositoryWritable, user_values: userValues, user_problems: [], changes: [], pulls: [], ...changed } };
@@ -487,6 +489,35 @@ describe("値の変更", () => {
     expect(host.querySelector('[data-part="ndf-user-problem"]')!.textContent).toContain("acme-pc");
     await press(host, "8 回 に変更");
     expect(sent(host, "ndf_setting_changes.create")).toEqual([expect.objectContaining({ scope: "pc", value: "8", expected: "6" })]);
+  });
+
+  it.each([
+    ["runtime_outdated", "update"],
+    ["ndf_setting_not_read", "connect"],
+  ])("%s で断られたら、理由と次の一手を出し、入力を残し、もう一度押すまで送らない（#3658）", async (reason, next) => {
+    let refused = true;
+    const host = await edit("pc", { refusal: (name: string) => (refused && name === "ndf_setting_changes.create" ? reason : null) });
+    typeInto(input(host), "8");
+    await press(host, "保存");
+    const step = () => host.querySelector('[data-part="refusal-next"]');
+    expect(step()?.getAttribute("data-next")).toBe(next);
+    expect(step()?.querySelector("a")?.getAttribute("href")).toContain(MACHINE);
+    expect(input(host).value).toBe("8");
+    refused = false;
+    expect(sent(host, "ndf_setting_changes.create")).toHaveLength(1);
+    await press(host, "同じ内容でもう一度");
+    expect(sent(host, "ndf_setting_changes.create")).toEqual([1, 2].map(() => expect.objectContaining({ scope: "pc", value: "8" })));
+    expect(step()).toBeNull();
+  });
+
+  it("前の nd ランタイムで変えられない値には、理由の下に更新へ進む一手を出す（#3658）", async () => {
+    const host = await edit("repo", { repositoryWritable: false });
+    expect(host.querySelector('[data-blocked="runtimeRepository"] [data-next="update"] a')?.getAttribute("href")).toContain(MACHINE);
+  });
+
+  it("反映前の変更があって PC がつながっていなければ、接続の確認を出す（#3658）", async () => {
+    const host = await edit("pc", { state: "offline", changed: { changes: [change()] } });
+    expect(host.querySelector('[data-part="ndf-change"] [data-part="machine-offline"] a')?.getAttribute("href")).toContain(MACHINE);
   });
 
   // 反映を待つ間の読み直しの間隔だけを進め、変えた値を受け取らせる

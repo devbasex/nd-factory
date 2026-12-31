@@ -11,6 +11,7 @@ import { PullLink, PullProblem } from "./ndf-settings-edit.tsx";
 import { frequencyKey, isChanging, isPatrolKind, isWaiting, KIND_NAMES, type NextPatrol, nextPatrols, PATROL_KINDS, type PatrolDraft, type PatrolKind, patrolDraftOf, patrolOfDraft, seenPatrol, type SubPatrolChange, type SubPatrolRow, type SubPatrols, unknownWords, withKind, writablePatrol } from "./project-sub-patrols-view.ts";
 import { type InstantSave, SaveField, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { usePollWhile } from "./shared/poll.ts";
+import { OfflineNote, ReasonStep } from "./shared/refusal-next-step.tsx";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
@@ -155,9 +156,10 @@ function ReadNote({ read, main, owner }: { read: Read; main: string; owner: bool
   if (unavailable === null || (!owner && received)) return null;
   const key: MessageKey = !owner ? "screens.subPatrols.unavailable.member" : unavailable === "session_not_running" && received ? "screens.subPatrols.unavailable.lastReceived" : `screens.subPatrols.unavailable.${unavailable}`;
   return (
-    <p className="nd-note" role="status" data-part="patrol-unavailable" data-reason={unavailable}>
-      {t(key, { repository: main })}
-    </p>
+    <div role="status" data-part="patrol-unavailable" data-reason={unavailable}>
+      <p className="nd-note">{t(key, { repository: main })}</p>
+      {owner ? <ReasonStep reason={unavailable} /> : null}
+    </div>
   );
 }
 
@@ -198,7 +200,7 @@ function PatrolRow({ repository, main, read, row, owner, io, save, open, onToggl
             {t("screens.subPatrols.label")}: <PatrolValue read={read} row={row} />
           </p>
           <NextLine row={row} next={next[0]} available={unavailable === null} nowMs={nowMs} />
-          {row === undefined || row.change === null ? null : <ChangeLine now={row.value} change={row.change} main={main} />}
+          {row === undefined || row.change === null ? null : <ChangeLine now={row.value} change={row.change} main={main} onAgain={changeable && !save.saving(repository, PART) ? (value) => onSave(value, null) : null} online={io.online()} />}
         </div>
         {label === null ? null : (
           <Button aria-label={t(`${label}Of`, { repository })} aria-expanded={open} onClick={onToggle}>
@@ -270,15 +272,18 @@ function NextLine({ row, next, available, nowMs }: { row: SubPatrolRow | undefin
 }
 
 // 変更中の値か、Pull Request にできなかったこと。マージするまで効かないので、今の値とは別の行に出す
-function ChangeLine({ now, change, main }: { now: SubPatrolReading | null; change: SubPatrolChange; main: string }) {
+function ChangeLine({ now, change, main, onAgain, online }: { now: SubPatrolReading | null; change: SubPatrolChange; main: string; onAgain: ((value: SubPatrolValue) => void) | null; online: boolean }) {
   const { t } = useI18n();
   const value = valueText(t, change.value);
   const link = <PullLink pull={{ number: change.number, repository: main }} />;
   if (isChanging(change)) {
     return (
-      <p className="nd-note" data-part="patrol-changing">
-        {isSettingNone(now, change) ? t("screens.subPatrols.changing") : t("screens.subPatrols.changingTo", { value })} ・ {t(CHANGE_KEYS[change.state])} {link}
-      </p>
+      <>
+        <p className="nd-note" data-part="patrol-changing">
+          {isSettingNone(now, change) ? t("screens.subPatrols.changing") : t("screens.subPatrols.changingTo", { value })} ・ {t(CHANGE_KEYS[change.state])} {link}
+        </p>
+        {isWaiting(change) ? <OfflineNote /> : null}
+      </>
     );
   }
   return (
@@ -288,6 +293,12 @@ function ChangeLine({ now, change, main }: { now: SubPatrolReading | null; chang
       </p>
       {change.current === null ? null : <p>{t("screens.subPatrols.changes.current", { value: valueText(t, change.current) })}</p>}
       <PullProblem pull={{ problem: change.problem, text: "" }} />
+      {/* ほかで先に変わった値は、見てから選び直す */}
+      {onAgain === null || change.state === "conflict" ? null : (
+        <Button needsConnection={!online} onClick={() => onAgain(change.value)}>
+          {t("write.refused.again")}
+        </Button>
+      )}
     </div>
   );
 }

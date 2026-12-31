@@ -80,6 +80,10 @@ describe("理由のコードごとの次の一手", () => {
     ["machine_offline", "connect", `/me/machines?machine=${MACHINE}&item=environment`],
     ["machine_stopped", "connect", `/me/machines?machine=${MACHINE}&item=environment`],
     ["containers_unavailable", "connect", `/me/machines?machine=${MACHINE}&item=environment`],
+    ["ndf_setting_not_read", "connect", `/me/machines?machine=${MACHINE}&item=environment`],
+    ["session_not_running", "session", "/sessions"],
+    ["sub_patrols_unsupported", "session", "/sessions"],
+    ["documents_unreadable", "app", "https://github.com/acme/notes/settings/installations"],
     ["github_not_linked", "link", "/me?item=logins"],
     ["repository_not_private", "visibility", "https://github.com/acme/notes/settings"],
     ["repo_not_private", "visibility", "https://github.com/acme/notes/settings"],
@@ -112,6 +116,11 @@ describe("理由のコードごとの次の一手", () => {
     expect(refusalTargetOf({ machine_id: MACHINE, project_id: "" }, { project_id: PROJECT, github_repo: "acme/notes" }, { project_id: "prj_other" }, null)).toEqual({ machineId: MACHINE, projectId: PROJECT, repository: "acme/notes" });
     expect(refusalTargetOf({ repository: 3 }, "text")).toEqual({ machineId: undefined, projectId: undefined, repository: undefined });
   });
+});
+
+it("1 件ごとにプロジェクトを選ぶ操作では、選んだプロジェクトが 1 つだけのときに対象にする", () => {
+  const sent = (...ids: string[][]) => refusalTargetOf({}, { entries: ids.map((project_ids) => ({ project_ids })) }).projectId;
+  expect([sent([PROJECT], [PROJECT]), sent([PROJECT], ["prj_other"]), sent([])]).toEqual([PROJECT, undefined, undefined]);
 });
 
 describe("操作の共通の送り方で断られたとき", () => {

@@ -74,7 +74,7 @@ const settingsBackup = z.strictObject({
   differences: z.array(difference),
   secrets: z.array(secretToRegister),
   // 取り込めない項目。値は返さない。key は、検査を通った ndf設定のキーだけに付ける
-  refused: z.array(z.strictObject({ file, index, reason: z.enum([...SETTINGS_BACKUP_REFUSALS, "duplicated", "ndf_setting_not_read", "ndf_setting_not_allowed", "ndf_setting_invalid"]), key: z.string().nullable() })),
+  refused: z.array(z.strictObject({ file, index, reason: z.enum([...SETTINGS_BACKUP_REFUSALS, "duplicated", "ndf_setting_not_read", "ndf_setting_not_allowed", "ndf_setting_invalid", "runtime_outdated"]), key: z.string().nullable() })),
 });
 
 const STAMP = { server_id: "3f6c1a2b-4d5e-4f70-8a9b-0c1d2e3f4a5b", written_at: "2026-01-02T00:00:00.000Z" };

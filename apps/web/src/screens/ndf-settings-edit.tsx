@@ -6,7 +6,7 @@ import { Link } from "react-router";
 import type { RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
-import { routePath } from "../routes/route-table.ts";
+import { authSetupPath, routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type Tone } from "../ui/status-badge.tsx";
@@ -16,6 +16,7 @@ import { scopeName } from "./ndf-settings-scope.ts";
 import { type Blocked, blockedOf, type Change, changesAt, type Changes, type ChangeStatus, choicesOf, currentOf, draftOf, type Drafts, jsonOfDraft, latestChange, latestPull, type NdfPlace, type Pull, pullStatusOf, type PullStatus, rangeText, repositoryValueOf, type Scope, type SettingRow, statusOf, valueOfScope, valueText, withDraft } from "./ndf-settings-view.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { usePollWhile } from "./shared/poll.ts";
+import { OfflineNote, ReasonStep } from "./shared/refusal-next-step.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
@@ -144,6 +145,7 @@ export function ScopeEditor({ row, scope, editing }: { row: SettingRow; scope: S
     return (
       <div data-part="ndf-blocked" data-blocked={blocked ?? "form"}>
         <p className="nd-note">{t(BLOCKED_KEYS[blocked ?? "form"], { scope: scopeName(t, scope) })}</p>
+        {blocked === "runtime" || blocked === "runtimeRepository" ? <ReasonStep reason="runtime_outdated" machineId={editing.place.machineId} /> : null}
         {blocked === "managed" ? <Link to={`${routePath("R19")}?machine=${editing.place.machineId}&item=limits`}>{t("settings.ndf.edit.concurrency")}</Link> : null}
       </div>
     );
@@ -185,6 +187,7 @@ function Editor({ row, scope, rule, editing, changes }: { row: SettingRow; scope
       {latest === undefined || status === "done" ? null : (
         <div role="status" data-part="ndf-change">
           <ChangeLine change={latest} receivedAt={receivedAt} unit={row.unit} />
+          {status === "waiting" && scope === "pc" ? <OfflineNote machineId={machineId} /> : null}
           {latest.state === "pending" ? (
             <Button
               needsConnection={!online}
@@ -257,7 +260,8 @@ function RepositoryEditor({ row, rule, editing, changes }: { row: SettingRow; ru
           <p>
             <PullBadge pull={latest} /> {wanted === null ? t("settings.ndf.repo.removing") : t("settings.ndf.repo.setting", { value: show(wanted) })} <PullLink pull={latest} />
           </p>
-          <PullProblem pull={latest} />
+          <PullProblem pull={latest} machineId={place.machineId} />
+          {status === "waiting" ? <OfflineNote machineId={place.machineId} /> : null}
           {conflict === undefined ? null : <p>{t("settings.ndf.edit.conflict", { current: show(conflict.current), value: show(wanted) })}</p>}
           {again ? <Button onClick={() => put(wanted, conflict === undefined ? base : conflict.current)}>{t("settings.ndf.repo.again")}</Button> : null}
         </div>
@@ -331,11 +335,19 @@ export const PullLink = ({ pull: { number, repository } }: { pull: Pick<Pull, "n
     </a>
   );
 
-export function PullProblem({ pull: { problem, text } }: { pull: Pick<Pull, "problem" | "text"> }) {
+/** Pull Request を作れなかった理由。PC の GitHub のログインが要るなら、NDF の認証へ進む一手を添える。machineId が無ければ、認証の一覧を開く */
+export function PullProblem({ pull: { problem, text }, machineId }: { pull: Pick<Pull, "problem" | "text">; machineId?: string }) {
   const { t } = useI18n();
   return (
     <>
       {problem === null ? null : <p>{t(PULL_PROBLEMS[problem])}</p>}
+      {problem === "github_login_required" ? (
+        <p data-part="reason-next" data-next="auth">
+          <Link className="nd-link-block" to={authSetupPath(machineId)} target="_blank" rel="noopener noreferrer">
+            {t("screens.approvals.detail.openAuth")}
+          </Link>
+        </p>
+      ) : null}
       {text === "" ? null : <p className="nd-note nd-ndf-reason">{text}</p>}
     </>
   );
@@ -447,7 +459,7 @@ export function RecentChanges({ changes, editing, rows }: { changes: Changes; ed
                   {pull.dockerfile === undefined ? null : <li>{t(pull.dockerfile === "write" ? "settings.ndf.pulls.dockerfile" : "settings.ndf.pulls.dockerfileRemove", { path: SESSION_DOCKERFILE_PATH })}</li>}
                   {pull.prepare === true ? <li>{t("settings.ndf.pulls.prepare")}</li> : null}
                 </ul>
-                <PullProblem pull={pull} />
+                <PullProblem pull={pull} machineId={machineId} />
                 {pull.state === "pending" ? (
                   <Button needsConnection={!io.online()} disabled={action.busy} onClick={() => action.run("ndf_setting_changes.withdraw", {}, { ids: { machine_id: machineId, change_id: pull.change_id } }, "settings.ndf.edit.withdrawn")}>
                     {t("settings.ndf.edit.withdraw")}

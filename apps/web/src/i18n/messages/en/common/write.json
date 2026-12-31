@@ -111,7 +111,9 @@
         "connect": "Check the PC connection",
         "link": "Link GitHub",
         "register": "Open project settings",
-        "visibility": "Check the visibility on GitHub"
+        "visibility": "Check the visibility on GitHub",
+        "app": "Check the app access on GitHub",
+        "session": "Open the session list"
       },
       "first": "Finish the step below, then press \"Try again with the same input\".",
       "kept": "What you entered is kept. Press the button when you are done. Nothing is sent until you press it",
