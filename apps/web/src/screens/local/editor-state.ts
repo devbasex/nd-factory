@@ -10,12 +10,12 @@ type MachineRow = ListRow<"machines.list">;
 type ContainerRow = ListRow<"session_containers.list">;
 
 /**
- * 開けない理由。others は自分の PC のセッションでない、outside は nd-factory の外で始めたセッション、dropped は開いた後に中継が切れて戻らない、failed はほかの理由で開けない。
+ * 開けない理由。others は自分の PC のセッションでない、outside は nd-factory の外で始めたセッション、unregistered はリポジトリをプロジェクトに登録していない、dropped は開いた後に中継が切れて戻らない、failed はほかの理由で開けない。
  * others と outside は、サイドバーのリポジトリと検索だけが出す（会話はエディターの入口を出さない）
  */
-export type EditorBlock = "others" | "outside" | "stopped" | "disconnected" | "outdated" | "dropped" | "unavailable" | "failed";
-/** 理由に添える次の操作。resume は「再開」、machine はマシンの設定、steps は nd ランタイムの更新の手順、reconnect は「つなぎ直す」、retry は開き直す */
-export type EditorNext = "resume" | "machine" | "steps" | "reconnect" | "retry" | null;
+export type EditorBlock = "others" | "outside" | "stopped" | "disconnected" | "outdated" | "unregistered" | "dropped" | "unavailable" | "failed";
+/** 理由に添える次の操作。resume は「再開」、machine はマシンの設定、steps は nd ランタイムの更新の手順、register はリポジトリの登録、reconnect は「つなぎ直す」、retry は開き直す */
+export type EditorNext = "resume" | "machine" | "steps" | "register" | "reconnect" | "retry" | null;
 
 /** 理由ごとの、出す文と次の操作 */
 export const EDITOR_BLOCKS: Readonly<Record<EditorBlock, { readonly message: MessageKey; readonly next: EditorNext }>> = {
@@ -24,6 +24,7 @@ export const EDITOR_BLOCKS: Readonly<Record<EditorBlock, { readonly message: Mes
   stopped: { message: "local.editor.blocks.stopped", next: "resume" },
   disconnected: { message: "local.editor.blocks.disconnected", next: "machine" },
   outdated: { message: "local.editor.blocks.outdated", next: "steps" },
+  unregistered: { message: "errors.reason.repo_not_in_project", next: "register" },
   dropped: { message: "local.editor.blocks.dropped", next: "reconnect" },
   unavailable: { message: "local.editor.blocks.unavailable", next: null },
   failed: { message: "local.editor.blocks.failed", next: "retry" },
@@ -53,6 +54,7 @@ const REFUSED: Readonly<Record<string, EditorBlock>> = {
   state_mismatch: "stopped",
   containers_unavailable: "disconnected",
   runtime_outdated: "outdated",
+  repo_not_in_project: "unregistered",
   editors_unavailable: "unavailable",
 };
 

@@ -43,9 +43,11 @@ export type Writing = {
 export function useWriting({ online, takesImages, attached = NO_ELEMENTS, recognizer = browserRecognizer(), commands = null, send, ...options }: WritingOptions): Writing {
   const { busy } = options;
   const box = useRef<HTMLTextAreaElement>(null);
-  const attachments = useAttachments(takesImages);
+  const attachments = useAttachments();
   const { images } = attachments;
   const { elements } = attached;
+  // 画像を受け取れない版の nd ランタイムには送らず、更新されるまで文と画像を欄に残す
+  const isImageHeld = images.length > 0 && !takesImages;
   // 画像は端末に残さないので、添えている間は読み直しで捨てない
   useUnsaved(images.length > 0);
   const draft = useComposerDraft({ box, ...options });
@@ -69,7 +71,7 @@ export function useWriting({ online, takesImages, attached = NO_ELEMENTS, recogn
     event.preventDefault();
     // Enter はボタンを通らないので、押せない間はここで止める
     // 録音中の Enter では送らない
-    if (!online || busy || attachments.checking || voice.recording) return;
+    if (!online || busy || attachments.checking || isImageHeld || voice.recording) return;
     voice.clear();
     if (!check()) return;
     // 押した時点で欄を空にする
@@ -82,5 +84,5 @@ export function useWriting({ online, takesImages, attached = NO_ELEMENTS, recogn
     }, elements.length > 0 ? "element_pick" : undefined);
   };
   const empty = text.trim() === "" && (images.length === 0 || elements.length > 0);
-  return { box, draft, attachments, attached, voice, menu, hasCommands: commands !== null, error, sendable: !busy && !attachments.checking && !empty, focusField, putBack, submit };
+  return { box, draft, attachments, attached, voice, menu, hasCommands: commands !== null, error, sendable: !busy && !attachments.checking && !isImageHeld && !empty, focusField, putBack, submit };
 }

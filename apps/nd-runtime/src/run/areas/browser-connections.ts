@@ -1,12 +1,15 @@
 import { browserConnectionsCreateResponse, browserConnectionsGetResponse } from "@nd-factory/contracts/machine-endpoint";
 import { type BrowserConnectionAsk, type BrowserConnectionOutcome, browserConnectionAsksOf, writeBrowserConnectionOutcome } from "../../nd-browser.ts";
 import { createWithdrawableQueue } from "../../session-messages.ts";
+import { failedOf } from "../../rejected-requests.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import type { SendFailure, Step } from "../link.ts";
 
 /** API がこの操作をまだ持たないか、フィーチャートグルが Off（`feature_disabled`）。どちらも 404 で返る */
 const NOT_OFFERED = 404;
+/** 同じ 404 でも、動いているセッションが見つからないという断り。使えないとは伝えず、理由のまま返す */
+const NO_SESSION = "not_found";
 
 /** セッションの中の `nd-browser` の頼み（つなぐ・直前に切れた理由を読む。detail/nd-browser.md）。1 件ずつ API へ送り、結果をコンテナへ書き戻す */
 export function createArea({ base: { log }, link: { exchange, finish }, sessions }: RunContext): RunArea {
@@ -20,7 +23,7 @@ export function createArea({ base: { log }, link: { exchange, finish }, sessions
     log("browser_connection_asked", { session_id: item.session_id, result: outcome.result });
   };
   const refusalOf = (failed: SendFailure): BrowserConnectionOutcome | null =>
-    failed.kind !== "rejected" ? null : failed.status === NOT_OFFERED ? { result: "unavailable" } : { result: "failed", status: failed.status };
+    failed.kind !== "rejected" ? null : failed.status === NOT_OFFERED && failed.reason !== NO_SESSION ? { result: "unavailable" } : failedOf(failed);
 
   type Answer = { readonly outcome: BrowserConnectionOutcome | null; readonly failed: SendFailure | null };
   const readStatus = async (session_id: string): Promise<Answer> => {

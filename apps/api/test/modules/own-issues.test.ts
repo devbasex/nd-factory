@@ -229,12 +229,25 @@ describe("計画に無い自分の Issue / チケットを計画に入れる", (
     expect(await setup(options).add()).toEqual(refusal(409, reason));
   });
 
-  it("位置を決めたのに、その項目が同じリポジトリの順番待ちに無いか、NDF が並び順を受けなければ断る", async () => {
+  it("位置を決めたのに、その項目が同じリポジトリの順番待ちに無ければ断る。NDF が並び順を受けなければ、位置を外して末尾に入れる", async () => {
     const at = setup();
     await at.queue([queued("#11"), queued("#12", "acme/api")]);
     for (const before of ["#99", "#12"]) expect(await at.add({ how: { kind: "plan", before } })).toEqual(refusal(409, "state_mismatch"));
     await at.queue([queued("#11")], false);
-    expect(await at.add({ how: { kind: "plan", before: "#11" } })).toEqual(refusal(409, "order_unavailable"));
+    expect(await at.add({ how: { kind: "plan", before: "#11" } })).toMatchObject({ ok: true });
+    expect(await at.adds()).toMatchObject([{ number: 21, how: { kind: "plan", before: null }, state: "pending" }]);
+  });
+
+  it("ミッションの計画を扱えない前の版の nd ランタイムでは、無いことにせず、古いことを返す", async () => {
+    const at = setup({ over: { consultation: { theme_id: `thm_${uuid(1)}`, web: false, mission: true } as never } });
+    expect((await at.get()).item).toMatchObject({ reading: false, problem: "runtime_outdated" });
+    expect(await at.add()).toEqual(refusal(409, "runtime_outdated"));
+  });
+
+  it("登録していないリポジトリの Issue は、頼みを残さずに断る", async () => {
+    const at = setup();
+    expect(await at.add({ github: "acme/other" })).toEqual(refusal(409, "repo_not_in_project"));
+    expect(await at.adds()).toEqual([]);
   });
 
   it("上限まで待っていれば断り、終わったものがあれば、その古い方を落として足す", async () => {

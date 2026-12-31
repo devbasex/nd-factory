@@ -7,6 +7,7 @@ import { type RelayReading, type RelayResultJobs, relayAndWait, relayRequestsOf,
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
+import { failedFile, nextText, rejectedText } from "./rejected-requests.ts";
 import { writeFileAtomic } from "./state.ts";
 
 // 機能の使われ方をセッションの中で読む（docs/nd-factory/feature-usage.md の「セッションの中で読む」）。セッションの中の `nd-feature-usage` が、
@@ -27,7 +28,7 @@ const packedReport = featureUsageReport.extend({
 });
 type PackedReport = z.infer<typeof packedReport>;
 /** 結果のファイル。failed は API が要求を受けなかった */
-const resultFile = z.discriminatedUnion("result", [z.strictObject({ result: z.literal("read"), usage: packedReport }), z.strictObject({ result: z.literal("failed"), status: z.int() })]);
+const resultFile = z.discriminatedUnion("result", [z.strictObject({ result: z.literal("read"), usage: packedReport }), failedFile]);
 export type FeatureUsageOutcome = z.infer<typeof resultFile>;
 
 // ---- コンテナの中のコマンド ----
@@ -83,8 +84,8 @@ export async function ndFeatureUsageCommand(args: readonly string[], io: Io, dep
       outcome === null
         ? "nd ランタイムから結果が届きませんでした。PC の nd ランタイムが動いていて、サーバーにつながっているかを確かめてください"
         : outcome.status === NOT_FOUND
-          ? "この PC の持ち主が SaaS オーナーでないか、サーバーがまだこの操作を持ちません"
-          : `サーバーが受けませんでした（${outcome.status}）`;
+          ? `この PC の持ち主が SaaS オーナーでないか、サーバーがまだこの操作を持ちません。${nextText("none")}`
+          : rejectedText(outcome);
     io.err(`使われ方を読めませんでした: ${reason}。${UNTOUCHED}`);
     return 1;
   }

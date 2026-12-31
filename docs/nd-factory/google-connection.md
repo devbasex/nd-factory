@@ -161,7 +161,7 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
   - 中継は、更新を求めるときの `scope` を、ファイルの組から `drive.file` を除いた 5 つに絞る。前に受け取った token を使い回すときも、`scope` を見る
   - **返った `scope` に `drive.file` があるか、`scope` が返らなければ、渡さない。** 絞れないと分かったら、「読むだけ」の間は `gwscli` を使えないとし、理由を出して終わる。読み取りはコネクタの道具で行う
 - Google での取り消しは、同じ Google Cloud のプロジェクトで許可したものを、[クライアントが違ってもすべて無効にする](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke)。1 つの組だけを外すときは、サーバーの token を消すだけにし、Google へ取り消しを求めるのは、Google Workspace を切断するときにする
-- 同じ理由で、[Google Cloud のコネクタ](connectors.md#gcloud-のコマンド) のアプリは、別の Google Cloud のプロジェクトに作る。同じにすると、片方の切断でもう片方も切れる
+- 同じ理由で、[Google Cloud のコネクタ](connector-services.md#gcloud-のコマンド) のアプリは、別の Google Cloud のプロジェクトに作る。同じにすると、片方の切断でもう片方も切れる
 
 ## OAuth クライアントと、今のものから替える手順
 

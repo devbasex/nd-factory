@@ -117,6 +117,12 @@
   },
   "allowed": [
     {
+      "rule": "cut",
+      "path": "apps/api/src/modules/local/machine-status.ts",
+      "count": 1,
+      "reason": "nd ランタイムへ 1 回に渡すチケットの数の上限。渡さなかった中継の行は未渡しのまま残り、次のハートビートの応答が指示をもう一度読ませる（#3553）"
+    },
+    {
       "rule": "redact",
       "path": "packages/core/src/audit.ts",
       "count": 1,

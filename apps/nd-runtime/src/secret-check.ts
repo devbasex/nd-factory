@@ -10,7 +10,7 @@ import type { Io } from "./io.ts";
 import { SCRIPT } from "./session-containers.ts";
 import { SESSION_ENV } from "./session-shell.ts";
 
-// シークレットの接続の確認（docs/nd-factory/mission-scenarios.md の「接続の確認」）。打つ操作と失敗の見分け方は packages/contracts/data/secret-tools.json が持つ。
+// シークレットの接続の確認（docs/nd-factory/mission-scenario-checks.md の「接続の確認」）。打つ操作と失敗の見分け方は packages/contracts/data/secret-tools.json が持つ。
 // 相手の応答とコマンドの出力は、分類に使って捨てる。値も、値を含みうる例外の文も、出力とログに出さない
 
 /** 打ち切るまで（ミリ秒）。コマンドの起動も含む */

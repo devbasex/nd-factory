@@ -1,5 +1,5 @@
 {
-  "digest": "1202e1861a2ddab4",
+  "digest": "c89ef88f3e153102",
   "forms": {
     "db-audit/audit": {"written":"d601816e7f6de9cc","readable":["d601816e7f6de9cc"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -43,6 +43,7 @@
     "db-local/machine_proof": {"written":"3460a99c64546cdc","readable":["3460a99c64546cdc"]},
     "db-local/machine_proofs_before": {"written":"de2bccf6665523c1","readable":["de2bccf6665523c1"]},
     "db-local/machine_pulse": {"written":"642f70bfe68c3aa3","readable":["642f70bfe68c3aa3"]},
+    "db-local/machine_status_link": {"written":"50918c850c477ce3","readable":["50918c850c477ce3"]},
     "db-local/mission_token": {"written":"dc1f37e67a9cf6c7","readable":["dc1f37e67a9cf6c7"]},
     "db-local/ndf_change": {"written":"e751c4e487de11af","readable":["e751c4e487de11af"]},
     "db-local/ndf_pull": {"written":"e745403bef3def8b","readable":["e745403bef3def8b"]},

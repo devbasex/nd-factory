@@ -67,6 +67,7 @@
 | `account_groups` | `account_groups.create` |
 | `mfa` | `mfa_methods.create` |
 | `development_start` | `unmeasured`: 移行を進めるコマンドはコンテナの中で動く。[渡してよい印](detail/development-start.md#渡してよい印) を付ける操作はあるが、コマンドを会話の案内にまだ載せていないので、数えても使われ方を表さない |
+| `status_panel` | `unmeasured`: 中継を開く操作は、パネルが見えている間フロントがひとりでにくり返すので、数が使われ方を表さない |
 
 - [理解の記録](beginner-mode.md#理解の記録の操作) の操作（`understandings.*`）は、操作ごとの数にも入れない。答えた回数を、件数でも本人のほかの人に見せないためである
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる
@@ -112,7 +113,7 @@ SaaS 管理ページの項目「機能の使われ方」（`/admin?item=usage`�
 
 ## セッションの中で読む
 
-SaaS オーナーの PC で動くセッションのコンテナの中で、`nd-feature-usage [<ファイル>]` を打つ。変える操作とトグルごとに、日ごとの使われた回数と使った人の数が、判定に使う 14 日分だけ出る。ファイルを付けると、`low` の機能の名前を、NDF の健全さの見張り `unused-features` が読む形でそこへ書く。
+SaaS オーナーの PC で動くセッションのコンテナの中で、`nd-feature-usage [<ファイル>]` を打つ。変える操作とトグルごとに、日ごとの使われた回数と使った人の数が、判定に使う 14 日分だけ出る。ファイルを付けると、`low` の機能の名前を、NDF の健全さの見張り `unused-features` が読む形でそこへ書く。API が断れば、[理由と次にすること](detail/contracts.md#api-が断った要求の知らせ) を出し、ファイルは変えずに 1 で終わる。
 
 ```mermaid
 flowchart LR

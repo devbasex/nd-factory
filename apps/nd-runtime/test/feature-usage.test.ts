@@ -119,7 +119,7 @@ describe("runCommand: 機能の使われ方", () => {
 
   it.each([
     ["読めた", { status: 200, body: { ...REPORT, request_interval_seconds: 2 } }, readOutcomeOf(REPORT)],
-    ["SaaS オーナーの PC でない", { status: 404, body: { reason: "not_found" } }, { result: "failed", status: 404 }],
+    ["SaaS オーナーの PC でない", { status: 404, body: { reason: "not_found" } }, { result: "failed", status: 404, reason: "not_found" }],
   ])("頼みを API へ送り、結果をコンテナへ書き戻す: %s", async (_name, answer, written) => {
     h = await createStridedHarness();
     h.server.fixed.set("feature_usage/get", answer);

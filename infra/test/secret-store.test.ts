@@ -60,7 +60,7 @@ describe.each([
     expect(table.Properties).toMatchObject({ TimeToLiveSpecification: { AttributeName: "expire_at", Enabled: true } });
   });
 
-  it("鍵の権限は api-fn とマシンの API の関数と受け取りの関数だけが持ち、api-fn と受け取りの関数は暗号化（とデータキーの作成）だけ、マシンの API の関数は復号と読み取りだけ、定期の処理はテーブルの読み出しと行の削除だけ、行の版の移行は読みと書き直しだけ、数え上げは読み出しだけを許す", () => {
+  it("鍵の権限は api-fn とマシンの API の関数と受け取りの関数だけが持ち、api-fn と受け取りの関数はシークレットの暗号化（とデータキーの作成）だけ、マシンの API の関数は復号と読み取りだけ、定期の処理はテーブルの読み出しと行の削除だけ、行の版の移行は読みと書き直しだけ、数え上げは読み出しだけを許す", () => {
     const tableId = all.find(([, r]) => r.Properties?.["TableName"] === "acme-test-db-secrets")![0];
     const roleOf = (name: string) => (all.find(([, r]) => r.Properties?.["FunctionName"] === name)![1].Properties!["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
     const [api, machine, intake, purge, migrate, census] = [roleOf("acme-test-api-fn"), roleOf("acme-test-machine-api"), roleOf("acme-test-secret-intake"), roleOf("acme-test-local-purge"), roleOf("acme-test-row-migrate"), roleOf("acme-test-row-census")];
@@ -73,9 +73,10 @@ describe.each([
     const holders = (id: string) => granted(id).map((r) => (r.Properties!["Roles"] as { Ref: string }[]).map((x) => x.Ref)).flat().sort();
     expect(holders(keyId)).toEqual([api, machine, intake].sort());
     expect(holders(tableId)).toEqual([api, machine, intake, purge, migrate, census].sort());
-    const use = (action: string | string[]) => [{ Effect: "Allow", Action: action, Resource: { "Fn::GetAtt": [keyId, "Arn"] }, Condition: { StringEquals: { "kms:EncryptionContext:purpose": "secret" } } }];
+    const use = (action: string | string[], purpose = "secret") => [{ Effect: "Allow", Action: action, Resource: { "Fn::GetAtt": [keyId, "Arn"] }, Condition: { StringEquals: { "kms:EncryptionContext:purpose": purpose } } }];
     // 4 KB を超える値はデータキーに包むので、暗号化の側だけがデータキーを作れる（#1505）
-    expect(statements(keyId, api)).toEqual(use(["kms:Encrypt", "kms:GenerateDataKey"]));
+    // api-fn が復号できるのは、用途 mfa の暗号文（認証アプリのキー）だけ（#3714）
+    expect(statements(keyId, api)).toEqual([...use(["kms:Encrypt", "kms:GenerateDataKey"]), ...use(["kms:Encrypt", "kms:Decrypt"], "mfa")]);
     expect(statements(keyId, machine)).toEqual(use("kms:Decrypt"));
     expect(statements(tableId, machine).map((s) => s.Action)).toEqual([["dynamodb:GetItem", "dynamodb:Query"]]);
     // PC から転送の値を受ける関数（#1505）は、暗号化と登録の書き込みだけ。復号も行の削除もできない

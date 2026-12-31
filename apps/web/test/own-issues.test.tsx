@@ -2,13 +2,16 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
+import { reasonKey } from "../src/i18n/translate.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { type OwnIssue, type OwnIssues, useQueueAdds } from "../src/screens/local/queue-adds.tsx";
 import type { OrderBlock } from "../src/screens/local/queue-order.tsx";
 import { QueuePanelBody } from "../src/screens/local/queue-panel.tsx";
 import type { SessionQueue } from "../src/screens/local/queue-view.ts";
-import { click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 import { settle } from "./support/screen-io.ts";
+
+const t = createI18n("ja", "UTC", () => NOW).t;
 
 // 進捗のパネルの「自分のIssue / Ticket」と「自分が起票したIssue / Ticket」のカードと、計画に入れる頼みの表示（#2616）。値はどれも作り物。
 // ドラッグと、行の高さ・メニューの位置は e2e/own-issues.spec.ts、メニューの矢印キーは ui.test.tsx が確かめる
@@ -40,6 +43,7 @@ type Options = { found?: OwnIssues | null; authored?: OwnIssues | null; queue?: 
 
 function setup({ found = foundOf(), authored = foundOf(), queue = queueOf(queued("#11")), adds = [], block = null, refused, locale = "ja", consultation = null }: Options = {}) {
   const sent: { name: string; item: Record<string, unknown> }[] = [];
+  let refusal = refused;
   const reply = (result: unknown): ApiReply => ({ kind: "response", status: 200, result: { ok: true, results: [result] as never }, retryAfter: null, date: null, owner: SESSION });
   const client = {
     call: async (name: string, items: readonly Record<string, unknown>[]): Promise<ApiReply> => {
@@ -48,7 +52,7 @@ function setup({ found = foundOf(), authored = foundOf(), queue = queueOf(queued
         const read = items[0]!["authored"] === true ? authored : found;
         return read === null ? { kind: "network" } as ApiReply : reply({ ok: true, item: read });
       }
-      return reply(refused === undefined ? { ok: true, item: { session_id: SES, add_id: ADD } } : { ok: false, status: 409, reason: refused });
+      return reply(refusal === undefined ? { ok: true, item: { session_id: SES, add_id: ADD } } : { ok: false, status: 409, reason: refusal });
     },
   } as unknown as RouteClient<"R17">;
   function Panel({ now, list }: { now: SessionQueue | null; list: Add[] }) {
@@ -57,7 +61,7 @@ function setup({ found = foundOf(), authored = foundOf(), queue = queueOf(queued
     return <QueuePanelBody queue={now} own={own} receivedAt={null} halted={false} search="" now={NOW} />;
   }
   const { host, rerender } = render(<Panel now={queue} list={adds} />, createI18n(locale, "UTC", () => NOW));
-  return { host, sent, next: (now: SessionQueue | null, list: Add[]) => rerender(<Panel now={now} list={list} />) };
+  return { host, sent, accept: () => void (refusal = undefined), next: (now: SessionQueue | null, list: Add[]) => rerender(<Panel now={now} list={list} />) };
 }
 
 const card = (host: HTMLElement) => host.querySelector<HTMLElement>('section[data-card="own"]');
@@ -332,11 +336,48 @@ describe("計画に入れる", () => {
     expect(stateOf(host, "acme/web#5")).toEqual({ role: "status", shown: "依頼中", spoken: "実行を依頼しています" });
   });
 
-  it("PC とつながっていなければ、押せない理由を出して頼まない", async () => {
-    const { host, sent } = setup({ block: "machine", found: foundOf({ issues: [issue(5)] }) });
+  it.each([
+    ["PC がつながっていない", "containers_unavailable", "PC の接続を確認する"],
+    ["PC の版が古い", "runtime_outdated", "nd ランタイムを更新する"],
+    ["GitHub を連携していない", "github_not_linked", "GitHub を連携する"],
+  ] as const)("%sと断られたら、選んだ Issue の下に理由と次の一手を出し、押すともう一度頼む", async (_name, reason, link) => {
+    const { host, sent, accept } = setup({ block: "machine", refused: reason, found: foundOf({ issues: [issue(5)] }) });
     await open(host);
     await choose(host, "acme/web#5");
-    expect(part(card(host)!, "menu-reason")?.textContent).toContain("PC がオフラインか、送信を一時停止中");
-    expect(sent.map(({ name }) => name)).toEqual(["session_own_issues.get"]);
+    const refused = part(card(host)!, "own-refused") as HTMLElement;
+    expect(refused.querySelector(".nd-error")?.textContent).toBe(t(reasonKey(reason)));
+    expect([refused.querySelector("a")?.textContent, refused.querySelector("a")?.getAttribute("target")]).toEqual([link, "_blank"]);
+    expect(ownRows(host)).toEqual(["acme/web#5"]);
+    // 押すまでは頼まない
+    const asked = () => sent.filter(({ name }) => name === "session_queue_issues.add").map(({ item }) => item["number"]);
+    await settle();
+    expect(asked()).toEqual([5]);
+    accept();
+    click(buttonNamed(refused, "同じ内容でもう一度"));
+    await settle();
+    expect(asked()).toEqual([5, 5]);
+    expect(part(host, "own-refused")).toBeNull();
+    expect(before(host).querySelector('[data-placing="acme/web#5"]')).not.toBeNull();
+  });
+
+  it("登録していないリポジトリの Issue では、理由と、そのプロジェクトの登録へ進む一手を出す", async () => {
+    const { host } = setup({ refused: "repo_not_in_project", found: foundOf({ issues: [issue(5)] }) });
+    await open(host);
+    await choose(host, "acme/web#5");
+    const refused = part(card(host)!, "own-refused") as HTMLElement;
+    expect(refused.querySelector(".nd-error")?.textContent).toBe(t(reasonKey("repo_not_in_project")));
+    expect(refused.querySelector('[data-next="register"]')).not.toBeNull();
+    // オーナーでない人には、頼む文を出す
+    expect(refused.querySelector("a")).toBeNull();
+  });
+
+  it.each([
+    ["not_linked", "GitHub を連携する"],
+    ["runtime_outdated", "nd ランタイムを更新する"],
+    ["machine_offline", "PC の接続を確認する"],
+  ] as const)("一覧を読めない理由（%s）にも、次の一手を添える", async (problem, link) => {
+    const { host } = setup({ found: foundOf({ problem, repositories: [] }) });
+    await open(host);
+    expect(part(card(host)!, "own-next")?.querySelector("a")?.textContent).toBe(link);
   });
 });

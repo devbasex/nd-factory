@@ -156,4 +156,5 @@ export const RUNTIME_FEATURES = [
 export type RuntimeFeature =
   | (typeof RUNTIME_FEATURES)[number]
   | "github_check"
+  | "machine_status"
   | "refusal_result";

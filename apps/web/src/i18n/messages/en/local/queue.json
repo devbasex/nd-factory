@@ -251,7 +251,10 @@
         "scope": "The order is kept per repository. Issues cannot be swapped with another repository's Issues",
         "sending": "Passing the order to NDF",
         "failed": "The order could not be changed, so it was put back. Reason: {{reason}}",
-        "unknown": "No result came back from NDF"
+        "unknown": "No result came back from NDF",
+        "held": "Your order has not been sent yet. Reason: {{reason}}",
+        "restore": "Put back the original order",
+        "updateNdf": "Stop and resume the session to update NDF"
       },
       "talk": {
         "list": "AI conversations",
@@ -345,7 +348,6 @@
         "held": "{{issues}} moved to \"Issues waiting for conditions\" because start conditions remain",
         "block": {
           "offline": "Cannot add to the plan while offline",
-          "machine": "Cannot add to the plan. The machine is disconnected, or its status is “Sending paused”",
           "halted": "Cannot add to the plan because the session is not running"
         }
       },

@@ -13,7 +13,7 @@ export const SECRET_CHECKS_OPERATIONS = [
   self("machine", "machine.secret_checks.update", "write", { auditKeys: ["machine_id", "check_id"] }),
 ] as const;
 
-// ---- シークレットの接続の確認（#2186。docs/nd-factory/mission-scenarios.md の「接続の確認」） ----
+// ---- シークレットの接続の確認（#2186。docs/nd-factory/mission-scenario-checks.md の「接続の確認」） ----
 
 // 1 回に渡す依頼の数の上限。残りは次の回に渡す
 export const SECRET_CHECK_BATCH_MAX = 4;
