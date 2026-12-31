@@ -26,13 +26,15 @@ export type DocumentCheckContext = {
   readonly homePaths: readonly string[];
   /** ミッションのセッションの番号（S12 の 12） */
   readonly missionSessions: readonly number[];
+  /** ミッションのセッションとテーマの題。作るものの名前と同じことがあるので、止めずに本人が決める */
+  readonly missionTitles: readonly string[];
   /** 渡す先のプロジェクトのリポジトリ（owner/name） */
   readonly projectRepositories: readonly string[];
 };
 
 type FormKind = "document_missing" | "status_missing" | "heading_missing" | "unsupported_format" | "too_large";
 type BlockedTextKind = "secret_shape" | "registered_secret" | "ndf_home" | "home_path" | "theme_id" | "mission_session";
-type ReviewKind = "email" | "phone" | "amount" | "honorific" | "repository" | "link" | "short_secret";
+type ReviewKind = "email" | "phone" | "amount" | "honorific" | "repository" | "link" | "short_secret" | "mission_title";
 
 /** 場所。line は 1 から数え、ファイルの名前か全体のことなら null */
 type Place = { readonly path: string; readonly line: number | null };
@@ -47,11 +49,41 @@ const has = (text: string, pattern: RegExp): boolean => text.search(pattern) !==
 
 // ---- 渡せないもの ----
 
-/** これより短いシークレットの値は、ふつうの語や数とぶつかるので、止めずに本人が決める */
-const SECRET_MIN_LENGTH = 8;
+/** 複数行の値のうち、これより短い 1 行だけが当たっても、ふつうの語や数とぶつかるので、止めずに本人が決める */
+const SECRET_LINE_MIN_LENGTH = 8;
 
-/** 値の各行。文書では字下げが変わりうるので、前後の空白を除く */
-const partsOf = (secrets: readonly string[]): string[] => [...new Set(secrets.flatMap((value) => value.split(/\r?\n/)).map((part) => part.trim()))].filter((part) => part !== "");
+const linesOf = (text: string): string[] => text.split(/\r\n|\r|\n/u);
+
+type SecretForms = {
+  /** 1 行に含まれれば渡せない文字。1 行の値の全体と、複数行の値の長い行 */
+  readonly blocked: readonly string[];
+  /** 複数行の値の全体。1 行ずつに分けたもの */
+  readonly blocks: readonly (readonly string[])[];
+  /** 複数行の値の短い行 */
+  readonly short: readonly string[];
+};
+
+/** シークレットの値を探す形に分ける。文書では字下げが変わりうるので、行ごとに前後の空白を除く */
+function secretFormsOf(secrets: readonly string[]): SecretForms {
+  const values = secrets.map((value) => linesOf(value.trim()).map((line) => line.trim())).filter(([first]) => first !== "");
+  const blocks = values.filter((lines) => lines.length > 1);
+  const lines = blocks.flat().filter((line) => line !== "");
+  const blocked = new Set([...values.filter((value) => value.length === 1).flat(), ...lines.filter((line) => line.length >= SECRET_LINE_MIN_LENGTH)]);
+  return { blocked: [...blocked], blocks, short: [...new Set(lines)].filter((line) => line.length < SECRET_LINE_MIN_LENGTH && !blocked.has(line)) };
+}
+
+/** 複数行の値の全体が始まる行（0 から数える）。値の前後に、同じ行の別の文があってもよい */
+const blockStartsIn = (lines: readonly string[], block: readonly string[]): number[] =>
+  lines.flatMap((_, start) =>
+    block.every((part, i) => {
+      const line = lines[start + i];
+      if (line === undefined) return false;
+      if (i === 0) return line.endsWith(part);
+      return i === block.length - 1 ? line.startsWith(part) : line === part;
+    })
+      ? [start]
+      : [],
+  );
 
 /** 英数字の語の途中には当てない */
 const wordForm = (text: string): RegExp => new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(text)}(?![A-Za-z0-9])`, "u");
@@ -111,7 +143,7 @@ const EMBEDDED = /data:[\w/+.-]+;base64,[\w+/=]*/giu;
 
 const repositoryIn = (written: string): string => written.replace(/\.+$/u, "").replace(/\.git$/iu, "");
 
-function reviewRules({ projectRepositories }: DocumentCheckContext): Rule<ReviewKind>[] {
+function reviewRules({ projectRepositories, missionTitles }: DocumentCheckContext): Rule<ReviewKind>[] {
   const isProject = (written: string): boolean => projectRepositories.some((repository) => isSameRepository(repositoryIn(written), repository));
   const isOutside = (url: string): boolean => {
     const repository = GITHUB_PAGE.exec(url)?.[1];
@@ -121,6 +153,7 @@ function reviewRules({ projectRepositories }: DocumentCheckContext): Rule<Review
     ...[...text.matchAll(GITHUB_REPOSITORY)].map((found) => found[1]!),
     ...[...text.replace(URLS, " ").matchAll(OWNER_NAME)].map((found) => found[0]).filter((name) => !NOT_REPOSITORY.some((pattern) => pattern.test(name))),
   ];
+  const titles = missionTitles.map((title) => title.normalize("NFKC").trim()).filter((title) => title !== "");
   const isShared = (kind: ReviewKind, text: string): boolean => REVIEW.some((shape) => shape.kind === kind && has(text, shape.pattern));
   return [
     { kind: "email", isIn: (text) => isShared("email", text) },
@@ -134,6 +167,7 @@ function reviewRules({ projectRepositories }: DocumentCheckContext): Rule<Review
       },
     },
     { kind: "repository", isIn: (text) => repositoriesIn(text).some((name) => !isProject(name)) },
+    { kind: "mission_title", isIn: (text) => titles.some((title) => text.includes(title)) },
     { kind: "link", isIn: (text) => (text.match(URLS) ?? []).some(isOutside) },
   ];
 }
@@ -176,12 +210,11 @@ function missingIn(path: string, text: string): BlockedDocument[] {
 
 /** 渡す文書の組を検査する。同じ種類は 1 行に 1 つ */
 export function checkDevelopmentDocuments(files: readonly DocumentFile[], context: DocumentCheckContext): DocumentCheck {
-  const parts = partsOf(context.secrets);
-  const longSecrets = parts.filter((part) => part.length >= SECRET_MIN_LENGTH);
-  const shortSecrets = parts.filter((part) => part.length < SECRET_MIN_LENGTH).map(wordForm);
+  const secrets = secretFormsOf(context.secrets);
+  const shortSecrets = secrets.short.map(wordForm);
   const secretRules: Rule<BlockedTextKind>[] = [
     { kind: "secret_shape", isIn: (text) => secretShapeIn(text) !== null },
-    { kind: "registered_secret", isIn: (text) => longSecrets.some((secret) => text.includes(secret)) },
+    { kind: "registered_secret", isIn: (text) => secrets.blocked.some((secret) => text.includes(secret)) },
   ];
   const shortSecret: Rule<ReviewKind> = { kind: "short_secret", isIn: (text) => shortSecrets.some((secret) => has(text, secret)) };
   const blockedText = blockedRules(context);
@@ -218,7 +251,11 @@ export function checkDevelopmentDocuments(files: readonly DocumentFile[], contex
       continue;
     }
     blocked.push(...missingIn(given, text));
-    for (const [index, line] of text.split(/\r\n|\r|\n/u).entries()) search(index + 1, line);
+    const lines = linesOf(text);
+    for (const [index, line] of lines.entries()) search(index + 1, line);
+    const starts = [lines, lines.map(decodeEntities)].flatMap((read) => secrets.blocks.flatMap((block) => blockStartsIn(read.map((line) => line.trim()), block)));
+    const found = new Set(blocked.filter((place) => place.kind === "registered_secret" && place.path === path).map(({ line }) => line));
+    blocked.push(...[...new Set(starts)].filter((start) => !found.has(start + 1)).map((start) => ({ kind: "registered_secret" as const, path, line: start + 1 })));
   }
 
   const given = new Set(files.map(({ path }) => path));

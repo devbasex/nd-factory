@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { developmentRecord, type DevelopmentRecord } from "@nd-factory/contracts/development/record";
+import { developmentRecord, type DevelopmentRecord, DEVELOPMENTS_FOLDER } from "@nd-factory/contracts/development/record";
 import { z } from "zod";
 import { type CommandResult, createCommandRunner } from "./command.ts";
 import { DevelopmentError } from "./development-github.ts";
@@ -10,18 +11,24 @@ import { DevelopmentError } from "./development-github.ts";
 // 移行の記録を ndf-home の既定のブランチから読み、そこへ直に push する（issues/3476/design.md の「移行の記録」）。
 // 正は GitHub の側だけに置く。会話の AI が使っている作業場所のブランチ・index・ファイルには触らない
 
-const PLACE = "developments";
 const TIMEOUT_MS = 60_000;
 /** ほかの push とぶつかったときに、読み直して出し直す回数 */
 const PUSH_TRIES = 5;
 
-const pathOf = (folder: string): string => `${PLACE}/${folder}/record.json`;
+const pathOf = (folder: string): string => `${DEVELOPMENTS_FOLDER}/${folder}/record.json`;
+
+/** 移行の記録のフォルダの中の 1 つ。path はそのフォルダからの相対。bytes が null なら、ふつうのファイルでない（シンボリックリンクなど） */
+export type FolderFile = { readonly path: string; readonly bytes: Uint8Array | null };
 
 /** 取得した時点の記録 */
-type Records = {
+export type Records = {
+  /** 取得した既定のブランチのコミット */
+  readonly commit: string;
   readonly folders: () => Promise<string[]>;
   /** 無ければ null。形が違えば投げる */
   readonly read: (folder: string) => Promise<DevelopmentRecord | null>;
+  /** record.json のほかのファイルの中身 */
+  readonly files: (folder: string) => Promise<FolderFile[]>;
 };
 export type FiledRecord = { readonly folder: string; readonly record: DevelopmentRecord };
 /** write は push する記録。null なら何も書かない */
@@ -29,9 +36,14 @@ type Decision<T> = { readonly write: FiledRecord | null; readonly result: T };
 
 export type RecordStore = {
   readonly latest: () => Promise<Records>;
+  /** 前に取得した既定のブランチのコミットの版 */
+  readonly at: (commit: string) => Records;
   /** decide が決めた記録を push し、result を返す。ほかの push とぶつかれば、新しい記録で decide からやり直す。push できなければ投げる */
   readonly update: <T>(decide: (records: Records) => Promise<Decision<T>>) => Promise<T>;
 };
+
+/** git の blob の ID */
+export const blobSha = (bytes: Uint8Array): string => createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 
 const reasonIn = ({ stdout, stderr }: CommandResult): string => `${stdout}\n${stderr}`.trim().slice(-500);
 
@@ -55,6 +67,14 @@ export function createRecordStore(dir: string, env: NodeJS.ProcessEnv): RecordSt
     return { run, must };
   };
   const { run, must } = gitWith({});
+  // 画像も扱うので、文字にせず base64 で受ける。git が途中で失敗しても、blob の ID が合わずに分かる
+  const shell = createCommandRunner("sh", { ...env, LC_ALL: "C" });
+  const bytesOf = async (sha: string): Promise<Uint8Array> => {
+    const { stdout } = await shell(["-c", 'git cat-file blob "$1" | base64', "sh", sha], { cwd: dir, timeoutMs: TIMEOUT_MS });
+    const bytes = new Uint8Array(Buffer.from(stdout, "base64"));
+    if (blobSha(bytes) !== sha) throw new DevelopmentError("ndf-home の渡す文書を読めない。同じコマンドをもう一度実行する");
+    return bytes;
+  };
 
   const fetchTip = async (): Promise<{ branch: string; tip: string }> => {
     const heads = await must(["ls-remote", "--symref", "origin", "HEAD"]);
@@ -68,7 +88,8 @@ export function createRecordStore(dir: string, env: NodeJS.ProcessEnv): RecordSt
   const recordsAt = (tip: string): Records => {
     const files = async (path: string): Promise<string[]> => (await must(["ls-tree", "-r", "-z", "--name-only", "--full-tree", tip, "--", path])).split("\0");
     return {
-      folders: async () => (await files(`${PLACE}/`)).flatMap((path) => /^developments\/([^/]+)\/record\.json$/.exec(path)?.[1] ?? []),
+      commit: tip,
+      folders: async () => (await files(`${DEVELOPMENTS_FOLDER}/`)).flatMap((path) => /^developments\/([^/]+)\/record\.json$/.exec(path)?.[1] ?? []),
       read: async (folder) => {
         const path = pathOf(folder);
         if (!(await files(path)).includes(path)) return null;
@@ -82,6 +103,17 @@ export function createRecordStore(dir: string, env: NodeJS.ProcessEnv): RecordSt
         const parsed = developmentRecord.safeParse(raw);
         if (!parsed.success) throw new DevelopmentError(`ndf-home の ${path} の形が違う: ${z.prettifyError(parsed.error)}`);
         return parsed.data;
+      },
+      files: async (folder) => {
+        const root = `${DEVELOPMENTS_FOLDER}/${folder}/`;
+        const rows = (await must(["ls-tree", "-r", "-z", "--full-tree", tip, "--", root])).split("\0").filter((row) => row !== "" && !row.endsWith(`\t${pathOf(folder)}`));
+        return await Promise.all(
+          rows.map(async (row): Promise<FolderFile> => {
+            const [entry = "", path = ""] = row.split("\t");
+            const [mode = "", , sha = ""] = entry.split(" ");
+            return { path: path.slice(root.length), bytes: mode.startsWith("100") ? await bytesOf(sha) : null };
+          }),
+        );
       },
     };
   };
@@ -103,6 +135,7 @@ export function createRecordStore(dir: string, env: NodeJS.ProcessEnv): RecordSt
 
   return {
     latest: async () => recordsAt((await fetchTip()).tip),
+    at: recordsAt,
     update: async (decide) => {
       for (let tries = 0; tries < PUSH_TRIES; tries += 1) {
         const { branch, tip } = await fetchTip();

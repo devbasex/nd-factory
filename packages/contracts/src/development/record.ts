@@ -5,6 +5,9 @@ import { commitSha, githubRepo, repoPath } from "../values.ts";
 // 移行の記録（ndf-home の developments/<日付>-<短い名前>/record.json）の形（issues/3476/design.md の「移行の記録」）。
 // 作ったものの ID だけを持つ。どこまで進んだかは書かず、ID と今の状態から毎回決める（packages/core/src/development/next-step.ts）
 
+/** 移行の記録を置く、ndf-home の根のフォルダ */
+export const DEVELOPMENTS_FOLDER = "developments";
+
 /** 移行を始めた所 */
 export const DEVELOPMENT_ORIGINS = ["conversation", "onboarding", "add_project"] as const;
 
@@ -30,8 +33,8 @@ export const developmentRecord = z.strictObject({
   project_id: idOf("prj").optional(),
   /** 渡してよい印の付いたコミットと、印の ID */
   confirmed: z.strictObject({ commit: commitSha, confirmation_id: z.string().min(1) }).optional(),
-  /** 渡す文書を入れたコミットか Pull Request の番号 */
-  documents: z.union([z.strictObject({ commit: commitSha }), z.strictObject({ pull: z.int().positive() })]).optional(),
+  /** 渡す文書を入れたコミットか Pull Request の番号と、置いたフォルダ（docs か、同じパスに別のファイルがあったときの docs/<短い名前>） */
+  documents: z.union([z.strictObject({ commit: commitSha, folder: repoPath }), z.strictObject({ pull: z.int().positive(), folder: repoPath })]).optional(),
   ndf_pull: z.int().positive().optional(),
   issues: z.array(askedIssue.extend({ file: repoPath })),
   session: startedSession.optional(),

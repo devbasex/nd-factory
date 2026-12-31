@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import type { ResultOf } from "@nd-factory/contracts/operation";
+import { DEVELOPMENTS_FOLDER } from "@nd-factory/contracts/development/record";
 import { repoPath } from "@nd-factory/contracts/values";
 import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -103,11 +104,11 @@ const rowOf = ({ path, folder, file, problem }: Theme, updatedAt: ReadonlyMap<st
 // 新しい順。時刻の無いものは後ろ
 const byUpdate = (a: ThemeRow, b: ThemeRow): number => (b.updated_at ?? "").localeCompare(a.updated_at ?? "");
 
-// 中の文書が直下にあり、どのテーマにも入らないフォルダ。最初に開くのは、README か、パスの順の先頭
+// 中の文書が直下にあり、どのテーマにも入らないフォルダ。開発への移行の記録は、テーマにするものではないので除く。最初に開くのは、README か、パスの順の先頭
 function foldersOf({ documents, themeFolders }: Work): FolderRow[] {
   const folders = new Map<string, File[]>();
   for (const file of documents) {
-    if (themeFolders.some((folder) => isUnder(file.path, folder))) continue;
+    if (isUnder(file.path, DEVELOPMENTS_FOLDER) || themeFolders.some((folder) => isUnder(file.path, folder))) continue;
     const folder = folderOf(file.path);
     folders.set(folder, [...(folders.get(folder) ?? []), file]);
   }

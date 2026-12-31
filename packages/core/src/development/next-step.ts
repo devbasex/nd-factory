@@ -23,6 +23,7 @@ export type DevelopmentNow = {
   readonly confirmed: boolean;
   /** セッションを始める PC を、プロジェクトのチームが使えるか */
   readonly machine_ready: boolean;
+  /** 直に入れられないときだけ Pull Request にするので、open なら人のマージを待つ */
   readonly documents: PullState;
   readonly ndf: PullState;
   /** 印の付いたコミットにある Issue の文のファイル。作らない始まりなら空 */
@@ -48,10 +49,9 @@ export function nextDevelopmentStep(record: DevelopmentRecord, now: DevelopmentN
   if (record.project_id === undefined || now.project === "missing") return { step: "project", by: "person" };
   if (!now.confirmed) return { step: "confirm", by: "person" };
   if (!now.machine_ready) return { step: "machine", by: "ai" };
+  if (now.documents !== "settled") return { step: "documents", by: now.documents === "open" ? "person" : "ai" };
   // コードのあるリポジトリでは、開いた Pull Request を人がマージする
-  const merger = now.repository === "code" ? "person" : "ai";
-  if (now.documents !== "settled") return { step: "documents", by: now.documents === "open" ? merger : "ai" };
-  if (now.ndf !== "settled") return { step: "ndf", by: now.ndf === "open" ? merger : "ai" };
+  if (now.ndf !== "settled") return { step: "ndf", by: now.ndf === "open" && now.repository === "code" ? "person" : "ai" };
   const made = new Set(record.issues.flatMap(({ file, url }) => (url === undefined ? [] : [file])));
   if (now.issue_files.some((file) => !made.has(file))) return { step: "issues", by: "ai" };
   return { step: "session", by: "ai" };
