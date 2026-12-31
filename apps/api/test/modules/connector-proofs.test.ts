@@ -21,7 +21,7 @@ describe("コネクタの証明の発行", () => {
     expect(relay_url).toBe(RELAY_FUNCTION_URL);
     expect(t.proofs()).toMatchObject([{ proof_sha256: createHash("sha256").update(proof).digest("hex"), user_id: OWNER, session_id: SES, machine_id: MCH, session_started_at: AT, expires_at }]);
     expect(t.audits()).toMatchObject([{ target_ids: expect.arrayContaining([SES]), result: { outcome: "ok", reasons: [] } }]);
-    expect(await t.caller(proof)).toEqual({ userId: OWNER, sessionId: SES, projectId: PRJ, teamId: TEAM });
+    expect(await t.caller(proof)).toEqual({ userId: OWNER, sessionId: SES, projectId: PRJ, teamId: TEAM, isMission: false });
   });
 
   it("証明の平文は、応答・表の行・操作の記録・ログのどれにも出ない", async () => {
