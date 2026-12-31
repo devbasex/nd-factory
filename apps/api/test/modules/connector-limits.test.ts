@@ -35,7 +35,7 @@ function setup({ on = ["connectors", "connectors.notion"] }: { on?: readonly str
     row: () => w.table.row("connectors", connectorLimitKey({ holder_id: TEAM, connector: "notion" })),
     /** 中継が呼び出しのたびに行う確かめを、そのチームのセッションから行う */
     usable: async (teamId = TEAM) => {
-      const found = await readUsableConnector(w.db, flags, { userId: MEMBER, sessionId: SES, teamId, projectId: PRJ, accountGroup: undefined }, "notion", async () => false);
+      const found = await readUsableConnector(w.db, flags, { userId: MEMBER, sessionId: SES, teamId, projectId: PRJ, accountGroup: undefined, isMission: false }, "notion", async () => false);
       return found.ok ? found.access : found.refusal;
     },
   };

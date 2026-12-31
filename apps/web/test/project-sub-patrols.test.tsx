@@ -1,8 +1,8 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { nextPatrols, patrolDraftOf, patrolOfDraft, unknownWords } from "../src/screens/project-sub-patrols-view.ts";
-import { click, NOW, unmountAll } from "./support/render.tsx";
-import { handlerOf, list, PROJECT_ID, REPOSITORIES, resetBrowser, type Row, settingsScreen, until } from "./support/project-settings-world.tsx";
+import { buttonNamed, click, NOW, unmountAll } from "./support/render.tsx";
+import { dialogButton, handlerOf, list, PROJECT_ID, REPOSITORIES, resetBrowser, type Row, settingsScreen, until } from "./support/project-settings-world.tsx";
 
 // プロジェクトの設定の、サブリポジトリの行の巡回（docs/nd-factory/project-settings.md の「サブの巡回」。#2684）
 
@@ -236,6 +236,26 @@ describe("選ぶ", () => {
       expect(row(again).querySelectorAll('input[type="checkbox"]:checked')).toHaveLength(5);
       expect(Object.fromEntries([...row(again).querySelectorAll<HTMLInputElement>("[data-frequency]")].map((el) => [el.dataset["frequency"], el.value]))).toEqual(written);
     }
+  });
+
+  // NOTE: 現状固定（#3712 のリファクタリングの前）。根拠は仕様でなく今の出力
+  it("巡回を送ると、その前のリポジトリの保存の結果を消す（現状固定）", async () => {
+    const result = (host: HTMLElement) => host.querySelector('[data-save-part="repositories"]');
+    const { host } = settingsScreen(
+      handlerOf({ "repositories.list": () => list(REPOS), "repositories.remove": () => ({ ok: false, status: 409, reason: "state_mismatch" }), "github_installations.list": () => list([]), "sub_patrols.get": () => patrols(), "sub_patrols.update": () => ({ ok: true, item: { change_id: "nsc_a", state: "pending" } }) }),
+      { at: `/p/${PROJECT_ID}/settings?item=repositories` },
+    );
+    await ready(host);
+    const place = host.querySelector<HTMLElement>(`[data-repository="${SUB}"]`)!;
+    click(place.querySelector(".nd-menu-button"));
+    click(buttonNamed(place, "プロジェクトから削除"));
+    await until(() => expect(host.querySelector('[role="dialog"]')).not.toBeNull());
+    click(dialogButton(host, "プロジェクトから削除"));
+    await until(() => expect(result(host)?.querySelector('[role="alert"]')).not.toBeNull());
+    click(button(host, "巡回を変更"));
+    pick(host, "same_as_main");
+    click(button(host, "Pull Request を作成"));
+    await until(() => expect(result(host)).toBeNull());
   });
 
   it("範囲の外の頻度は、その欄に印を付けて送らない", async () => {

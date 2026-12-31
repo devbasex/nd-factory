@@ -35,7 +35,7 @@ const REFUSED: Readonly<Partial<Record<string, MessageKey>>> = {
 const rejectedKey = (_status: number, reason: string): MessageKey => REFUSED[reason] ?? reasonKey(reason);
 
 /** 取り消しが相手へ届かなかったときに出す、相手のページで取り消す手順。種類ごとに 1 つ持つ @internal */
-export const REVOKE_STEPS: Readonly<Partial<Record<string, MessageKey>>> = { notion: "screens.connectors.revokeSteps.notion", figma: "screens.connectors.revokeSteps.figma" };
+export const REVOKE_STEPS: Readonly<Partial<Record<string, MessageKey>>> = { notion: "screens.connectors.revokeSteps.notion", figma: "screens.connectors.revokeSteps.figma", hubspot: "screens.connectors.revokeSteps.hubspot" };
 
 /** 本人のチーム。読めていなければ null */
 export type ConnectorTeams = readonly { readonly team_id: string; readonly name: string }[] | null;
@@ -317,12 +317,16 @@ export function ConnectorItem({ row, connectors, projects, online }: { row: Conn
   );
 }
 
+/** チームのオーナーのアプリの登録が要る種類か */
+export const needsTeamApp = (type: Connector): boolean => type.type === "oauth" && type.app === "team";
+
 /** 追加のページの、種類の 1 行 */
-export function ConnectorOffer({ type: { id, use, app }, connectors, online }: { type: Connector; connectors: Connectors; online: boolean }) {
+export function ConnectorOffer({ type, connectors, online }: { type: Connector; connectors: Connectors; online: boolean }) {
   const { t, locale } = useI18n();
+  const { id, use } = type;
   const name = connectors.nameOf(id);
   const isConnected = connectors.isConnected(id);
-  const teams = app === "team" ? connectors.teams : undefined;
+  const teams = needsTeamApp(type) ? connectors.teams : undefined;
   const [chosen, setChosen] = useState<string | null>(null);
   const teamId = teams?.find(({ team_id }) => team_id === chosen)?.team_id ?? teams?.[0]?.team_id;
   // つないだものを読めるまでは、つないであるかが分からないので、つなぐ操作を出さない
@@ -339,7 +343,7 @@ export function ConnectorOffer({ type: { id, use, app }, connectors, online }: {
           {canOffer && teams?.length === 0 ? <p className="nd-note">{t("screens.connectors.noTeam")}</p> : null}
           {canOffer && teams != null && teams.length > 1 ? <SelectField label={t("screens.connectors.connectTeam")} value={teamId ?? ""} options={teams.map(({ team_id, name: label }) => ({ value: team_id, label }))} onChange={setChosen} /> : null}
         </div>
-        {!canOffer || (app === "team" && teamId === undefined) ? null : (
+        {!canOffer || (needsTeamApp(type) && teamId === undefined) ? null : (
           <Button variant="primary" aria-label={t("screens.connectors.connectOf", { name })} needsConnection={!online} busy={connectors.action.busy} onClick={() => connectors.connect(id, teamId)}>
             {t("screens.connectors.connect")}
           </Button>

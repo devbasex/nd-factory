@@ -56,6 +56,9 @@ const ND_RUNTIME_BUNDLE_CONTENT = `// nd-runtime ${ND_RUNTIME_BUNDLE_VERSION}\ne
 
 export const ND_RUNTIME_CONTAINER_CONTENT = "// nd-runtime-container 2026.1216.2231 protocol 1\nexport const main = () => 0;\n";
 
+// データの形の番号に取り込んだ NDF の番号。固定の点を上げるたびに変わるので、値を書き写さない
+const TAKEN_NDF_FORM = (JSON.parse(readFileSync(new URL("../../packages/contracts/data/data-form.json", import.meta.url), "utf8")) as { ndf: object }).ndf;
+
 export function tempNdRuntimeBundle(content: string = ND_RUNTIME_BUNDLE_CONTENT): string {
   const dir = mkdtempSync(join(tmpdir(), "nd-runtime-bundle-"));
   const file = join(dir, "nd-runtime.mjs");
@@ -65,7 +68,7 @@ export function tempNdRuntimeBundle(content: string = ND_RUNTIME_BUNDLE_CONTENT)
   // 束ねるときに隣へ書く、登録のスクリプト（#1718）
   writeFileSync(join(dir, "nd-setup.sh"), "#!/bin/sh\n# 作り物の nd-setup.sh\n");
   // 組み立てのときに隣へ置く、NDF の記録の形の番号（#3070）
-  writeFileSync(join(dir, "ndf-record-format.json"), JSON.stringify({ summary: "作り物", writes: 1, reads: { from: 1, to: 1 } }));
+  writeFileSync(join(dir, "ndf-record-format.json"), JSON.stringify({ summary: "作り物", ...TAKEN_NDF_FORM }));
   return file;
 }
 

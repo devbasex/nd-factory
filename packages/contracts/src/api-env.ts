@@ -27,6 +27,8 @@ export const API_ENV_NAMES = Object.freeze({
   connectorsKeyId: "CONNECTORS_KEY_ID",
   // コネクタの中継の関数の名前。api-fn だけが読み、切断のときに呼ぶ
   connectorFunctionName: "CONNECTOR_FUNCTION_NAME",
+  // ログインの型のコネクタが使う、ブラウザーの関数の名前。コネクタの中継の関数だけが読む。無ければ、ログインの型は使えない
+  connectorBrowserFunctionName: "CONNECTOR_BROWSER_FUNCTION_NAME",
   // コネクタの中継の関数の URL。マシンの API の関数だけが読み、コネクタの証明に添えて nd ランタイムへ渡す
   connectorRelayUrl: "CONNECTOR_RELAY_URL",
   // 会話の文に添える画像の一時置き場のバケットの名前。マシンの API の関数も読む

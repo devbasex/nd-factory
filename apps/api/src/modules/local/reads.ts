@@ -53,7 +53,7 @@ const ITEM_INVALID = { ok: false, status: 400, reason: "item_invalid" } as const
 const textOf = (value: unknown): string | null => (typeof value === "string" ? value : null);
 
 // 読み出しの持ち主。人のログインと委任は、利用者の ID が持ち主の候補で、手元の会話を読める主体でなければ null
-function readerOf(principal: Principal): Id<"usr"> | null {
+export function readerOf(principal: Principal): Id<"usr"> | null {
   if (!isSelf(principal) && principal.kind !== "delegation") return null;
   return localReadAllowed(principal, principal.userId) ? principal.userId : null;
 }
@@ -62,9 +62,10 @@ function readerOf(principal: Principal): Id<"usr"> | null {
 // 保存した時刻が 10 秒より古いか行が無いときだけ、読んだ値を条件に今の時刻で上書きする。
 // 条件に外れた書き込みと障害は投げず、ログに残す（読み出しの応答を変えない）。
 // 書けて、前の時刻が 30 秒より古いか無かったときは、持ち主のマシンの接続へ wake を送る（wakeMachines）。返す値は、起こしたか
-export async function touchReadMark(deps: LocalDeps, db: Db, userId: Id<"usr">, nowMs: number): Promise<boolean> {
+// 短い間隔で読み直す呼び手だけが、consistent を偽にして前の時刻を結果整合で読む。古い時刻を読んでも、書き込みの条件が外れるだけである
+export async function touchReadMark(deps: LocalDeps, db: Db, userId: Id<"usr">, nowMs: number, consistent = true): Promise<boolean> {
   try {
-    const mark = await readReadMark(db, userId, true);
+    const mark = await readReadMark(db, userId, consistent);
     if (mark !== null && nowMs - mark.readAtMs < READ_MARK_MIN_GAP) return false;
     const readAt = new Date(nowMs).toISOString();
     const expireAt = Math.floor(nowMs / 1000) + READ_MARK_TTL_SECONDS;

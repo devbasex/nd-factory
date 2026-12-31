@@ -165,8 +165,8 @@ describe("手元のマシンの操作の表の行", () => {
     expect(items.some((row) => row["agent_id"] !== null && row["parent_file_id"] !== null && row["status"] === null)).toBe(true);
   });
 
-  it("範囲が空の委任が呼べる操作は 4 つで、どれも表にある読む操作", () => {
-    expect([...LOCAL_READ_OPERATIONS]).toEqual(["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list"]);
+  it("範囲が空の委任が呼べる操作は 5 つで、どれも表にある読む操作", () => {
+    expect([...LOCAL_READ_OPERATIONS]).toEqual(["machines.list", "local_sessions.list", "local_messages.list", "change_marks.get", "local_inputs.list"]);
     for (const name of LOCAL_READ_OPERATIONS) expect(OPERATIONS.find((o) => o.name === name)?.access).toBe("read");
   });
 });

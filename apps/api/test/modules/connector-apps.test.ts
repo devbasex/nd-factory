@@ -1,4 +1,4 @@
-import { type Connector, CONNECTORS } from "@nd-factory/contracts/connectors";
+import { CONNECTORS, type OauthConnector } from "@nd-factory/contracts/connectors";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectorAppCodec, connectorAppKey, type ConnectorAppRow, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorValueKey } from "@nd-factory/contracts/rows/connectors";
 import type { Principal } from "@nd-factory/core/auth";
@@ -16,7 +16,7 @@ import { delegation, human, MEMBER, mission, OTHER_TEAM, OUTSIDER, OWNER, PRJ, r
 // チームのアプリの登録の操作（docs/nd-factory/connector-connections.md の「チームのアプリの操作」）。偽にするのは表の中身と KMS だけである
 
 // Notion の宣言を、チームのアプリでつなぐ形に変えて確かめる。要らない種類の断りと、同じ種類で比べるため
-const notion = CONNECTORS.find(({ id }) => id === "notion") as { app: Connector["app"] };
+const notion = CONNECTORS.find(({ id }) => id === "notion") as { app: OauthConnector["app"] };
 const declared = notion.app;
 beforeEach(() => void (notion.app = "team"));
 afterEach(() => void (notion.app = declared));
@@ -53,7 +53,7 @@ function setup({ on = ["connectors", "connectors.notion"] }: { on?: readonly str
   const usable = () =>
     Promise.all(
       [TEAM, OTHER_TEAM].map(async (teamId) => {
-        const caller: ConnectorCaller = { userId: OWNER, sessionId: SES, teamId, projectId: PRJ, accountGroup: undefined };
+        const caller: ConnectorCaller = { userId: OWNER, sessionId: SES, teamId, projectId: PRJ, accountGroup: undefined, isMission: false };
         const found = await readUsableConnector(w.db, flags, caller, "notion", async () => false);
         return found.ok ? "ok" : found.refusal;
       }),

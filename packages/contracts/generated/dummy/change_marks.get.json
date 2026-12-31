@@ -1,0 +1,76 @@
+{
+"operation": "change_marks.get",
+"normal": [
+{
+"ok": true,
+"item": {
+"machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+"state": "marked",
+"last_heartbeat_at": "2026-01-02T23:59:00.000Z",
+"numbers": {
+"machines": 3,
+"containers": 5,
+"status": 41,
+"queues": 7,
+"approvals": 2
+},
+"next_triage_due_at": null,
+"conversations": [
+{
+"container_id": "dev-0",
+"number": 12
+}
+],
+"sessions": [
+{
+"container_id": "dev-0",
+"numbers": {
+"talk": 88,
+"usage": 40,
+"inputs": 4,
+"cards": 0
+}
+}
+]
+}
+}
+],
+"empty": {
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+"edge": [
+{
+"ok": true,
+"item": {
+"machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+"state": "unmarked",
+"last_heartbeat_at": null,
+"conversations": [],
+"sessions": []
+}
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

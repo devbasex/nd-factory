@@ -1,10 +1,12 @@
 import { type CallToolResult, Client, ProtocolError, type RequestOptions, SdkErrorCode, SdkHttpError, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { type Connector, connectorToolOf } from "@nd-factory/contracts/connectors";
+import { connectorToolOf, isCustomConnector, type OauthConnector } from "@nd-factory/contracts/connectors";
 import { type ConnectorConnectionRow, connectorStoredTool, type ConnectorStoredTool } from "@nd-factory/contracts/rows/connectors";
 import { fetchStream } from "@nd-factory/core/outbound";
+import { createPublicFetch } from "@nd-factory/core/public-fetch";
 import type { ConnectorTokens } from "./cipher.ts";
 import { declaredFetch, endpointOf } from "./endpoints.ts";
 import type { ConnectorRelayDeps } from "./ports.ts";
+import { redactedJson } from "./relay-answers.ts";
 import type { ConnectorTokenSource } from "./tokens.ts";
 
 // 相手の MCP サーバーへの送信。1 回の用ごとにつなぎ、token はここから外へ出さない
@@ -14,12 +16,10 @@ import type { ConnectorTokenSource } from "./tokens.ts";
 const LIST_TIMEOUT_MS = 60_000;
 export const CALL_TIMEOUT_MS = 180_000;
 
-const REDACTED = "[redacted]";
-
 /** 相手が応答に載せて返した token を伏せる。JSON の文字列にしてから替え、値がどこにあっても残さない */
 export function withoutTokens<T>(value: T, seen: readonly ConnectorTokens[]): T {
   const secrets = seen.flatMap(({ access_token, refresh_token }) => (refresh_token === undefined ? [access_token] : [access_token, refresh_token]));
-  return JSON.parse(secrets.reduce((text, secret) => text.replaceAll(JSON.stringify(secret).slice(1, -1), REDACTED), JSON.stringify(value))) as T;
+  return JSON.parse(redactedJson(value, secrets)) as T;
 }
 
 /** 相手の JSON-RPC の誤り。文は相手が書いたもので、token は伏せてある */
@@ -28,13 +28,16 @@ export class UpstreamProtocolError extends Error {
 }
 
 export type Upstream = {
-  callTool(connector: Connector, connection: ConnectorConnectionRow, name: string, args: Record<string, unknown>): Promise<CallToolResult>;
+  callTool(connector: OauthConnector, connection: ConnectorConnectionRow, name: string, args: Record<string, unknown>): Promise<CallToolResult>;
   /** 相手の道具のうち、宣言にあるもの */
-  listTools(connector: Connector, connection: ConnectorConnectionRow): Promise<ConnectorStoredTool[]>;
+  listTools(connector: OauthConnector, connection: ConnectorConnectionRow): Promise<ConnectorStoredTool[]>;
 };
 
-export function createUpstream(deps: Pick<ConnectorRelayDeps, "fetch">, tokens: ConnectorTokenSource): Upstream {
-  async function exchange<T>(connector: Connector, connection: ConnectorConnectionRow, timeout: number, run: (client: Client, options: RequestOptions) => Promise<T>): Promise<T> {
+// 接続を使い回すため、実行環境ごとに 1 つだけ作る
+const publicFetch = createPublicFetch();
+
+export function createUpstream(deps: Pick<ConnectorRelayDeps, "fetch" | "customFetch">, tokens: ConnectorTokenSource): Upstream {
+  async function exchange<T>(connector: OauthConnector, connection: ConnectorConnectionRow, timeout: number, run: (client: Client, options: RequestOptions) => Promise<T>): Promise<T> {
     const seen: ConnectorTokens[] = [];
     // SDK は要求のたびに token を求める。1 回の用では、初めに読んだ token と、401 の後に替えた token の 2 つだけを使う
     let current: Promise<ConnectorTokens> | undefined;
@@ -42,7 +45,7 @@ export function createUpstream(deps: Pick<ConnectorRelayDeps, "fetch">, tokens: 
     const read = () => (current ??= tokens.current(connector, connection, seen));
     // つなぐ時から数える。SDK の期限（timeout）は要求ごとに数え直し、応答を待たない知らせの送信には掛からない
     const options = { timeout, signal: AbortSignal.timeout(timeout) };
-    const send = declaredFetch(connector, deps.fetch ?? fetchStream);
+    const send = declaredFetch(connector, isCustomConnector(connector) ? (deps.customFetch ?? publicFetch) : (deps.fetch ?? fetchStream));
     const transport = new StreamableHTTPClientTransport(new URL(endpointOf(connector, "mcp")), {
       fetch: (url, init) => send(url, { ...init, signal: AbortSignal.any([options.signal, ...(init?.signal ? [init.signal] : [])]) }),
       authProvider: {

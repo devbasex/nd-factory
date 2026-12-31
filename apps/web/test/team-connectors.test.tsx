@@ -15,7 +15,7 @@ type Answer = { ok: true; item: unknown } | { ok: false; status: number; reason:
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const SECRET = "example-value-1";
-const typeOf = (id: string, name: string, app: Connector["app"], accesses: readonly ("read" | "write")[] = ["read", "write"]) => ({ id, name: { ja: name, en: name }, use: { ja: "ファイルの検索", en: "Search files" }, type: "oauth", app, tools: accesses.map((access) => ({ name: `acme-${access}`, access })) }) as unknown as Connector;
+const typeOf = (id: string, name: string, app: "auto" | "team", accesses: readonly ("read" | "write")[] = ["read", "write"]) => ({ id, name: { ja: name, en: name }, use: { ja: "ファイルの検索", en: "Search files" }, type: "oauth", app, tools: accesses.map((access) => ({ name: `acme-${access}`, access })) }) as unknown as Connector;
 const TYPES = [typeOf("acme_wiki", "Acme Wiki", "auto"), typeOf("acme_drive", "Acme Drive", "team"), typeOf("acme_chat", "Acme Chat", "team")];
 const limitRow = (connector: string, limit: string | null = null, version: number | null = null): Item => ({ connector, limit, version });
 const app = (connector: string, version = 1): Item => ({ connector, updated_at: "2026-01-01T00:00:00.000Z", version });

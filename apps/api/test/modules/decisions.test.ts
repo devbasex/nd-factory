@@ -1,4 +1,4 @@
-import type { ApprovalRequest } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalRequest, WAITING_APPROVALS_MAX } from "@nd-factory/contracts/machine-endpoint";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
@@ -6,6 +6,7 @@ import { answerCodec, approvalCodec, type ApprovalMaterial, approvalRefCodec, ty
 import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import { closeMachineApprovals } from "../../src/modules/decisions/index.ts";
+import { createApprovalMachineRoutes } from "../../src/modules/decisions/session.ts";
 import { approvalsAnswerHandler } from "../../src/modules/decisions/answer.ts";
 import { materialParts } from "../../src/modules/decisions/material.ts";
 import { readinessOf } from "../../src/modules/notices/deliver.ts";
@@ -16,6 +17,7 @@ import { writeAtomically } from "@nd-factory/core/conditional-write";
 import { inputsList, moveTo, readInputs } from "../../src/modules/local/inputs.ts";
 import { disconnectedSet } from "../../src/modules/machines/heartbeats.ts";
 import { readMachine } from "../../src/modules/machines/rows.ts";
+import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { bodyOf, fakeConnections, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OUTSIDER, OWNER, PRJ, refusal, SES, uuid, world } from "./world.ts";
 
@@ -820,6 +822,51 @@ describe("セッションの承認", () => {
       expect(await answerTo(w, id, { answer: "approved" })).toMatchObject({ ok: true });
       expect(await w.waits([partial()])).toEqual({ has_approval_answers: true });
       expect(await w.answers()).toEqual([expect.objectContaining({ word: "approved", digest: DIGEST })]);
+    });
+  });
+
+  // NOTE: 現状固定（#3712 のリファクタリングの前に、ハートビートが承認の失敗をどこまで飲むかを固定する）。根拠は仕様でなく今の出力
+  describe("ハートビートの途中の失敗（現状固定）", () => {
+    const beat = (w: World, waiting: Parameters<World["waits"]>[0], over: object = {}) =>
+      createApprovalMachineRoutes({ github: null }).heartbeat(grantedDb(w.db), { machineId: MCH, waiting, containers: [], now: new Date(w.now.ms).toISOString(), log: w.log, ...over });
+    const errorsIn = (lines: readonly string[]) => lines.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["level"] === "error");
+
+    it("Docker に聞けなかったときは、一覧に無いコンテナの依頼を閉じない", async () => {
+      const { w, id } = await made();
+      expect(await beat(w, [], { containers: undefined })).toEqual({});
+      expect(await detail(w, id)).toMatchObject({ state: "waiting", can_answer: true });
+    });
+
+    it("知らせられない依頼があっても、ほかの依頼を知らせ、資料を求め、まとめて 1 行のログに残す", async () => {
+      const lines: string[] = [];
+      const w = sessionWorld({ logSink: (line) => lines.push(line) });
+      await w.requestApproval(requestOf());
+      await w.requestApproval(requestOf({ issue: 13, pr: 81, digest: CHANGED }));
+      const rows = w.table.rows("decisions").filter((row) => String(row["sk"]).startsWith("APPROVAL#") && row["title"] !== undefined);
+      expect(rows).toHaveLength(2);
+      for (const row of rows) w.table.seed("decisions", { ...row, notice_pending: true });
+      const broken = rows.find((row) => row["material_digest"] === DIGEST)!["approval_id"];
+      const part = w.table.rows("decisions").find((row) => row["pk"] === `APPROVAL#${String(broken)}` && row["sk"] === "MATERIAL#00")!;
+      w.table.seed("decisions", { ...part, body: new Uint8Array([1]) });
+      const before = w.table.rows("notices").length;
+      const wanted = "d".repeat(64);
+      expect(await beat(w, [place([DIGEST, CHANGED, wanted])])).toEqual({ approvals_wanted: [{ container_id: SES, digest: wanted }] });
+      expect(w.table.rows("notices")).toHaveLength(before + 1);
+      expect(errorsIn(lines)).toEqual([expect.objectContaining({ msg: "人を待つ承認を知らせられない", machine_id: MCH, failed_count: 1, samples: [{ approval_id: broken, error: expect.any(String) }] })]);
+    });
+
+    it("捌くよう頼めなくても、資料を求め、ログに残す", async () => {
+      const lines: string[] = [];
+      const w = sessionWorld({ logSink: (line) => lines.push(line) });
+      const clock = { epochMs: () => { throw new TypeError("作り物の失敗"); } };
+      expect(await beat(w, [place([DIGEST])], { ask: { clock, audit: () => [] } })).toEqual({ approvals_wanted: [{ container_id: SES, digest: DIGEST }] });
+      expect(errorsIn(lines)).toEqual([expect.objectContaining({ msg: "依頼を捌くよう頼めない", machine_id: MCH, error: "TypeError" })]);
+    });
+
+    it("求める資料は、1 回の上限までにする", async () => {
+      const digests = Array.from({ length: WAITING_APPROVALS_MAX + 1 }, (_, index) => index.toString(16).padStart(64, "0"));
+      const { approvals_wanted } = await beat(sessionWorld(), [place(digests)]);
+      expect(approvals_wanted).toEqual(digests.slice(0, WAITING_APPROVALS_MAX).map((digest) => ({ container_id: SES, digest })));
     });
   });
 

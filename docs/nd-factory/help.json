@@ -111,6 +111,16 @@
       ]
     },
     {
+      "title": "質問の一覧に出ない承認に答える",
+      "summary": "AI との会話にだけ届いた承認の質問に答えを送り、届いたかを確かめる",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/approval-not-listed.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/instructions.py"
+      ]
+    },
+    {
       "title": "ほかの人が書いた依頼を使ってよいかを答える",
       "summary": "ほかの人が書いた依頼の文と、大事なファイルの変更を読み、使ってよいかを決める",
       "section": "使い方",
@@ -132,6 +142,17 @@
       "covers": [
         "plugins/ndf/src/ndf/domains/run/issue_comment_admission.py",
         "plugins/ndf/src/ndf/domains/run/issue_comments.py"
+      ]
+    },
+    {
+      "title": "AI に伝わっていないコメントと、チームの名簿の知らせを見る",
+      "summary": "ほかの人のコメントが AI に伝わっているかと、チームの名簿を使えているかを確かめる",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/comment-notice.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/issue_notes.py",
+        "plugins/ndf/src/ndf/domains/run/issue_members.py"
       ]
     },
     {
@@ -202,6 +223,17 @@
         "plugins/ndf/contracts/workflow/run/game.json",
         "plugins/ndf/src/ndf/domains/ask/play.py",
         "plugins/ndf/src/ndf/domains/run/play.py"
+      ]
+    },
+    {
+      "title": "ビギナーモードを使い始める・やめる",
+      "summary": "AI の文と質問をやさしくする設定を使い始め、効いているかを確かめ、止める",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/beginner-mode.md",
+      "covers": [
+        "plugins/ndf/contracts/beginner/**",
+        "plugins/ndf/src/ndf/domains/ask/beginner*.py"
       ]
     },
     {
@@ -704,6 +736,18 @@
       ]
     },
     {
+      "title": "本番へ入れる前の承認を変える",
+      "summary": "本番へ入れる前の承認を、増やす・減らす・GitHub で答える形にする",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/approval-setting.md",
+      "covers": [
+        "plugins/ndf/skills/approval-settings/**",
+        "plugins/ndf/src/ndf/core/approval_route.py",
+        "plugins/ndf/src/ndf/domains/run/gate.py"
+      ]
+    },
+    {
       "title": "サブリポジトリの自動の点検を選ぶ",
       "summary": "中心のプロジェクトを支える別のリポジトリで、自動の点検の種類と間隔を決める",
       "section": "開発の手順",
@@ -712,6 +756,18 @@
       "covers": [
         "plugins/ndf/src/ndf/domains/queue/sub_patrols.py",
         "plugins/ndf/src/ndf/domains/queue/patrol_rules.py"
+      ]
+    },
+    {
+      "title": "動いている機能を、別のリポジトリに分ける",
+      "summary": "もう動いている機能を別のリポジトリに移すように AI に頼み、進みを確かめ、承認に答える",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/repository-split.md",
+      "covers": [
+        "plugins/ndf/contracts/workflow/repo-split/**",
+        "plugins/ndf/skills/repository-split/**",
+        "plugins/ndf/src/ndf/domains/repo_split/**"
       ]
     },
     {

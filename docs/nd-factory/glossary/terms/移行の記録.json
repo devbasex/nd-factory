@@ -1,0 +1,6 @@
+{
+  "term": "移行の記録",
+  "context": "project",
+  "meaning": "開発への移行で作ったリポジトリ・プロジェクト・Issue・セッションの ID を持つ、ndf-home のファイル。進み具合は持たず、続きは今の状態から決める",
+  "source": "issues/3476/design.md"
+}

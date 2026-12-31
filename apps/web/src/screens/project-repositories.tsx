@@ -1,5 +1,5 @@
 import { DEFAULT_DOC_PATHS } from "@nd-factory/contracts/document-outline";
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { githubSettingsPath } from "../app/github-flow.ts";
 import type { RouteClient, ScreenIo } from "../app/operations.ts";
@@ -80,19 +80,11 @@ const removeCall = (projectId: string, base: Registered) => ({ op: "repositories
 type RepositoriesProps = ProjectItemProps & { repositories: readonly Repository[]; edits: RepositoryEdits; open: boolean };
 type Draft = { repository: string; branch: string; places: string };
 
-/** リポジトリの行。メインを先に置く。オーナーには「⋯」に文書の場所の変更と、サブの削除を入れる。追加は、行のボタンが AddRepository を開く。
- * open は項目を開いているか。サブの巡回は、開いている間だけ読む */
-export function RepositoriesSection({ repositories, onRemoved, ...props }: RepositoriesProps & { onRemoved: () => void }) {
-  const { t } = useI18n();
-  const { project, owner, action, io, edits, client, returnTo, open } = props;
-  const online = io.online();
-  const box = useRef<HTMLElement>(null);
-  const sorted = [...repositories].sort((a, b) => Number(b.primary) - Number(a.primary));
+/** 行の操作（文書の場所の入力と、削除）の状態と送り方。box は、行を持つ要素 */
+function useRowActions({ project, action, edits, onRemoved }: Pick<RepositoriesProps, "project" | "action" | "edits"> & { onRemoved: () => void }, box: RefObject<HTMLElement | null>) {
   const [draft, setDraft] = useState<Draft | null>(null);
   // やめた文書の場所の入力。「入力に戻る」で開き直す
   const [kept, setKept] = useState<Draft | null>(null);
-  // 「⋯」を開いたか。本人の導入は GitHub に聞くので、開くまで読まない
-  const [asked, setAsked] = useState(false);
   const [removing, setRemoving] = useState<Repository | null>(null);
 
   const edit = (next: Draft) => {
@@ -143,53 +135,25 @@ export function RepositoriesSection({ repositories, onRemoved, ...props }: Repos
       ...quickOf(box.current),
     });
   };
+  return { draft, setDraft, kept, removing, setRemoving, edit, cancel, savePlaces, remove };
+}
+
+/** リポジトリの行。メインを先に置く。オーナーには「⋯」に文書の場所の変更と、サブの削除を入れる。追加は、行のボタンが AddRepository を開く。
+ * open は項目を開いているか。サブの巡回は、開いている間だけ読む */
+export function RepositoriesSection({ repositories, onRemoved, ...props }: RepositoriesProps & { onRemoved: () => void }) {
+  const { t } = useI18n();
+  const { project, owner, action, io, edits, client, returnTo, open } = props;
+  const box = useRef<HTMLElement>(null);
+  const sorted = [...repositories].sort((a, b) => Number(b.primary) - Number(a.primary));
+  const actions = useRowActions({ project, action, edits, onRemoved }, box);
+  // 「⋯」を開いたか。本人の導入は GitHub に聞くので、開くまで読まない
+  const [asked, setAsked] = useState(false);
 
   // patrolOf は、サブの行の下に出す巡回
   const listOf = (patrolOf: (repository: string) => ReactNode) => (
     <ul className="nd-repositories">
       {sorted.map((r) => (
-        <li key={r.repo_id} className="nd-repository" data-repository={r.github_repo}>
-          <span className="nd-repository-kind" data-primary={r.primary}>
-            {t(r.primary ? "screens.projectSettings.items.primary" : "screens.projectSettings.items.sub")}
-          </span>
-          <span className="nd-repository-name">
-            <strong>{r.github_repo}</strong>
-            <small className="nd-note" data-part="document-location">
-              {t("screens.projectSettings.items.documentsAt", { places: `${r.doc_branch === null ? "" : `${r.doc_branch}: `}${r.doc_paths.join(", ")}` })}
-            </small>
-          </span>
-          <DocumentListLink className="nd-repository-read" to={documentsPath(project.project_id, { repo: r.github_repo })}>
-            {t("screens.projectSettings.actions.readDocuments")}
-          </DocumentListLink>
-          {owner ? (
-            <Menu label="⋯" name={t("screens.projectSettings.actions.more", { name: r.github_repo })} closeOutside>
-              {(close) => (
-                <RowMenu
-                  onShown={() => setAsked(true)}
-                  onEdit={() => {
-                    close();
-                    edit({ repository: r.github_repo, branch: r.doc_branch ?? "", places: r.doc_paths.join(", ") });
-                  }}
-                  onRemove={
-                    r.primary
-                      ? null
-                      : () => {
-                          close();
-                          setRemoving(r);
-                        }
-                  }
-                  online={online}
-                  busy={edits.saving || removing !== null}
-                />
-              )}
-            </Menu>
-          ) : null}
-          {r.primary ? null : patrolOf(r.github_repo)}
-          {owner && draft?.repository === r.github_repo ? (
-            <DocumentPlaces key={r.repo_id} repository={r} draft={draft} onDraft={setDraft} busy={edits.saving} online={online} onSave={(values) => savePlaces(r, values)} onCancel={(changed) => cancel(r, changed)} />
-          ) : null}
-          {kept?.repository === r.github_repo ? <KeptNote onRestore={() => edit(kept)} /> : null}
-        </li>
+        <RepositoryRow key={r.repo_id} repository={r} projectId={project.project_id} owner={owner} online={io.online()} saving={edits.saving} actions={actions} onMenu={() => setAsked(true)} patrol={r.primary ? null : patrolOf(r.github_repo)} />
       ))}
     </ul>
   );
@@ -221,10 +185,73 @@ export function RepositoriesSection({ repositories, onRemoved, ...props }: Repos
       ) : (
         listOf(() => null)
       )}
-      {asked ? <RemoveCheck key={project.team_id} {...props} removing={removing} onRemove={remove} onClose={() => setRemoving(null)} /> : null}
+      {asked ? <RemoveCheck key={project.team_id} {...props} removing={actions.removing} onRemove={actions.remove} onClose={() => actions.setRemoving(null)} /> : null}
       {owner || sorted.some((r) => !r.primary) ? <p className="nd-note">{t("screens.projectSettings.items.subNote")}</p> : null}
       {owner && sorted.some((r) => !r.primary) ? <p className="nd-note">{t("screens.projectSettings.items.removeNote")}</p> : null}
     </section>
+  );
+}
+
+type RepositoryRowProps = {
+  repository: Repository;
+  projectId: string;
+  owner: boolean;
+  online: boolean;
+  /** どれかのリポジトリを送っているか */
+  saving: boolean;
+  actions: ReturnType<typeof useRowActions>;
+  /** 「⋯」を開いた */
+  onMenu: () => void;
+  /** 行の下に出す、サブの巡回 */
+  patrol: ReactNode;
+};
+
+function RepositoryRow({ repository: r, projectId, owner, online, saving, actions, onMenu, patrol }: RepositoryRowProps) {
+  const { t } = useI18n();
+  const { draft, kept, removing } = actions;
+  return (
+    <li className="nd-repository" data-repository={r.github_repo}>
+      <span className="nd-repository-kind" data-primary={r.primary}>
+        {t(r.primary ? "screens.projectSettings.items.primary" : "screens.projectSettings.items.sub")}
+      </span>
+      <span className="nd-repository-name">
+        <strong>{r.github_repo}</strong>
+        <small className="nd-note" data-part="document-location">
+          {t("screens.projectSettings.items.documentsAt", { places: `${r.doc_branch === null ? "" : `${r.doc_branch}: `}${r.doc_paths.join(", ")}` })}
+        </small>
+      </span>
+      <DocumentListLink className="nd-repository-read" to={documentsPath(projectId, { repo: r.github_repo })}>
+        {t("screens.projectSettings.actions.readDocuments")}
+      </DocumentListLink>
+      {owner ? (
+        <Menu label="⋯" name={t("screens.projectSettings.actions.more", { name: r.github_repo })} closeOutside>
+          {(close) => (
+            <RowMenu
+              onShown={onMenu}
+              onEdit={() => {
+                close();
+                actions.edit({ repository: r.github_repo, branch: r.doc_branch ?? "", places: r.doc_paths.join(", ") });
+              }}
+              onRemove={
+                r.primary
+                  ? null
+                  : () => {
+                      close();
+                      actions.setRemoving(r);
+                    }
+              }
+              online={online}
+              busy={saving || removing !== null}
+            />
+          )}
+        </Menu>
+      ) : null}
+      {patrol}
+      {owner && draft?.repository === r.github_repo ? (
+        <DocumentPlaces key={r.repo_id} repository={r} draft={draft} onDraft={actions.setDraft} busy={saving} online={online} onSave={(values) => actions.savePlaces(r, values)} onCancel={(changed) => actions.cancel(r, changed)} />
+      ) : null}
+      {kept?.repository === r.github_repo ? <KeptNote onRestore={() => actions.edit(kept)} /> : null}
+    </li>
   );
 }
 
