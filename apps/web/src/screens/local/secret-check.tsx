@@ -7,6 +7,7 @@ import { Button } from "../../ui/button.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import type { registeredTool } from "../secret-parts.tsx";
 import { usePollWhile } from "../shared/poll.ts";
+import { OfflineNote, ReasonStep } from "../shared/refusal-next-step.tsx";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { type SessionFeed, SessionFeedContext } from "./session-feed.ts";
 import { containerPath } from "./session-nav.tsx";
@@ -75,6 +76,17 @@ type Props = {
   onReenter: () => void;
 };
 
+/** 確認できる版の PC が無いことと、更新へ進む一手。登録は、前の版の PC でも確認なしで通る */
+export function OutdatedNote() {
+  const { t } = useI18n();
+  return (
+    <div data-part="check-note">
+      <p className="nd-note">{t("local.secretEntry.check.outdated")}</p>
+      <ReasonStep reason="runtime_outdated" />
+    </div>
+  );
+}
+
 /** 登録した後のカードに出す、接続の確認の進みと結果 */
 export function SecretCheckResult({ client, io, returnTo, tool, secret, target, givesTo, busy, onCheck, onReenter }: Props) {
   const { t } = useI18n();
@@ -101,7 +113,7 @@ export function SecretCheckResult({ client, io, returnTo, tool, secret, target, 
         </Button>
       </>
     ) : null;
-  if (check === undefined) return target === "outdated" ? <p className="nd-note">{t("local.secretEntry.check.outdated")}</p> : checkButton("local.secretEntry.check.start");
+  if (check === undefined) return target === "outdated" ? <OutdatedNote /> : checkButton("local.secretEntry.check.start");
 
   const shown = shownOf(check, target);
   const { tone, title, todo, next } = SHOWN[shown];
@@ -112,6 +124,7 @@ export function SecretCheckResult({ client, io, returnTo, tool, secret, target, 
       <p role="status">
         <StatusBadge tone={tone} labelKey={title} />
       </p>
+      {shown === "waiting" || shown === "checking" ? <OfflineNote {...(place === null ? {} : { machineId: place.machine_id })} /> : null}
       {todo === null ? null : <p>{t(todo)}</p>}
       {shown === "forbidden" && tool !== null ? <p className="nd-note">{t(secretToolKey(tool.id, "scope"))}</p> : null}
       {next === "reenter" ? (

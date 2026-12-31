@@ -146,6 +146,30 @@ describe("ユーザーの変更", () => {
   });
 });
 
+describe("書けるかを知らせない前の nd ランタイム", () => {
+  const { settable: _, ...old } = definition();
+
+  it("ほかの PC が値を確かめられれば、ユーザーの変更は断らずに保存する", async () => {
+    const s = await setup();
+    await s.define(MCH2, [old]);
+    expect(await s.change({ scope: "user" })).toMatchObject({ ok: true, item: { state: "applied" } });
+    expect(await s.change({ scope: "user", value: "0", expected: "3" })).toMatchObject(refusal(409, "ndf_setting_invalid"));
+  });
+
+  it("確かめられる PC が無いか、その PC の値なら、書かずに更新が要ることを返す", async () => {
+    const s = await setup();
+    await s.define(MCH, [old]);
+    for (const scope of ["user", "pc"]) expect(await s.change({ scope })).toMatchObject(refusal(409, "runtime_outdated"));
+    expect(await s.get()).toMatchObject({ user_values: [], changes: [] });
+  });
+
+  it("更新しても変えられないキーには、更新を勧めない", async () => {
+    const s = await setup();
+    await s.define(MCH, [{ ...old, class: "command" }]);
+    for (const scope of ["user", "pc"]) expect(await s.change({ scope })).toMatchObject(refusal(409, "ndf_setting_not_allowed"));
+  });
+});
+
 describe("守り", () => {
   it.each([
     [{ key: "sample.none" }, "ndf_setting_not_allowed"],

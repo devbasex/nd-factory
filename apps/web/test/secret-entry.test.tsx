@@ -377,6 +377,7 @@ describe("登録に続く接続の確認", () => {
     const { host, writes } = await open({ feed: feedOf({ capable: false }) });
     expect(buttonOf(host, CHECK_BUTTON)).toBeUndefined();
     expect(host.textContent).toContain("対応するバージョンに更新すると、接続を確認できます");
+    expect(host.querySelector('[data-next="update"] a')?.getAttribute("href")).toBe("/me/machines");
     typeInto(fieldOf(host, "アクセストークン"), VALUE);
     click(registerButton(host));
     await settle();
@@ -418,6 +419,14 @@ describe("接続の確認の結果", () => {
     expect(shown.textContent).toContain(title);
     expect(ACTIONS.filter((name) => [...shown.querySelectorAll("button, a")].some(({ textContent }) => textContent === name))).toEqual(actions);
     expect(writes()).toEqual([]);
+  });
+
+  it("確認を待つ間に PC がつながっていなければ、理由と接続の確認へ進む一手を出す", async () => {
+    const feed = feedOf();
+    const offline = { ...feed, machines: feed.machines.map((machine) => ({ ...machine, state: "offline" })) } as SessionFeed;
+    const { host } = await open({ ...done, feed: offline, checks: [checkOf({ state: "requested", session: null, result: null })] });
+    expect(resultOf(host)?.textContent).toContain("PC に接続できません");
+    expect(resultOf(host)?.querySelector('[data-next="connect"] a')?.getAttribute("href")).toBe("/me/machines");
   });
 
   it("渡した後は確認中と出し、結果が届かなければ、もう一度確認できる", async () => {

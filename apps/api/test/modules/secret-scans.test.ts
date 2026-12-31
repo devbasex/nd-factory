@@ -28,6 +28,14 @@ const setup = () => {
 };
 
 describe("探す依頼と探した結果", () => {
+  it("転送を扱えない前の版の PC でも、探す依頼は断らず、候補を受け取れる", async () => {
+    const at = setup();
+    at.machine(MCH, OWNER, { runtime_features: [] });
+    const { item } = await at.create();
+    expect(await at.handed()).toEqual([{ scan_id: item["scan_id"] }]);
+    expect(await at.answer(item["scan_id"] as string)).toEqual(["recorded"]);
+  });
+
   it("依頼する → マシンが依頼を受け取り候補を返す → フロントが名前・種類・場所・推す扱いを読む", async () => {
     const at = setup();
     const created = await at.create();

@@ -8,6 +8,8 @@ import { Button } from "../../ui/button.tsx";
 import { FailureSteps } from "../../ui/failure-steps.tsx";
 import { useCancel } from "../settings/settings-pane.tsx";
 import { type ScreenReadView, valueOf } from "./read.ts";
+import { type RefusalNext, refusalNextOf, refusalTargetOf } from "./refusal-next.ts";
+import { RefusalNextStep } from "./refusal-next-step.tsx";
 import type { DoneNote } from "./settings-action.ts";
 import { useWriter } from "./use-writer.ts";
 import type { WriteOutcome } from "./write.ts";
@@ -51,6 +53,8 @@ type SaveNote = {
   code: string | null;
   undo: (() => void) | null;
   retry: (() => void) | null;
+  /** できるようになれば通る理由で断られたときの次の一手と、同じ内容で送り直す操作 */
+  refused: { next: RefusalNext; again: () => void } | null;
   origin: HTMLElement | undefined;
 };
 
@@ -124,7 +128,7 @@ type Desk<S> = {
 function settling<S>({ latest, jobs, settled, reread, setNote, redraw, drop, press }: Desk<S>) {
   const say = ({ change }: Job<S>, more: Partial<SaveNote> & Pick<SaveNote, "text">) => {
     const { target, part, origin } = change;
-    setNote({ target, part, origin, alert: true, reason: null, code: null, undo: null, retry: null, ...more });
+    setNote({ target, part, origin, alert: true, reason: null, code: null, undo: null, retry: null, refused: null, ...more });
   };
   const succeed = async (job: Job<S>, state: S, before: S) => {
     const { change } = job;
@@ -143,9 +147,11 @@ function settling<S>({ latest, jobs, settled, reread, setNote, redraw, drop, pre
   };
   const conflict = (job: Job<S>) => say(job, { text: { key: job.change.conflict ?? "instantSave.conflict", params: {} } });
   // 確定しなかった。残りは送らずに捨て、前の状態を出す
-  const fail = (job: Job<S>, reason: MessageKey | null, code: string | null = null) => {
+  const fail = (job: Job<S>, reason: MessageKey | null, code: string | null = null, next: RefusalNext | null = null) => {
     drop(job.change.target);
-    say(job, { text: { key: "instantSave.failed", params: {} }, reason, code, retry: job.change.field === true && !job.undoing ? null : () => press(job.change, job.undoing, job.undoing ? job.base : undefined) });
+    const again = () => press(job.change, job.undoing, job.undoing ? job.base : undefined);
+    const retry = next !== null || (job.change.field === true && !job.undoing) ? null : again;
+    say(job, { text: { key: "instantSave.failed", params: {} }, reason, code, retry, refused: next === null ? null : { next, again } });
   };
   // 結果が分からないか、ほかで先に変わった。読み直して、今の状態から決める
   const settleByRead = async (job: Job<S>, after: S, base: S) => {
@@ -189,12 +195,13 @@ function sender<S>(desk: Desk<S>): (job: Job<S>, base: S) => Promise<void> {
       }
     }
     const after = change.next(base);
-    const outcome = await submit(change.call(after, base));
+    const call = change.call(after, base);
+    const outcome = await submit(call);
     switch (outcome.kind) {
       case "confirmed":
         return succeed(job, confirmed((outcome.item["item"] ?? {}) as Record<string, unknown>, after), base);
       case "rejected":
-        if (outcome.reason !== "version_mismatch") return fail(job, rejectedKey(outcome.status, outcome.reason), outcome.reason);
+        if (outcome.reason !== "version_mismatch") return fail(job, rejectedKey(outcome.status, outcome.reason), outcome.reason, refusalNextOf(outcome.reason, refusalTargetOf(call.ids, call.values, { project_id: latest.current.routeProjectId })));
         // 自動では送り直さない。見ていた状態を元に決めた変更だからである
         await reread();
         drop(change.target);
@@ -309,12 +316,14 @@ export function SaveResult<S>({ save, target, part, online, name }: { save: Inst
         {t("common.retry")}
       </Button>
     );
+  const refused = note.refused === null ? null : <RefusalNextStep next={note.refused.next} busy={false} onAgain={note.refused.again} />;
   if (note.alert && guideMode === "beginner") {
     return (
       <div className="nd-save-result" data-save-result={part}>
         <div className="nd-error" role="alert">
-          <FailureSteps happened={text} next={t(retry === null ? "failure.nextCheck" : "failure.nextRetry")} action={retry} code={note.code} />
+          <FailureSteps happened={text} next={t(refused !== null ? "write.refused.first" : retry === null ? "failure.nextCheck" : "failure.nextRetry")} action={retry} code={note.code} />
         </div>
+        {refused}
       </div>
     );
   }
@@ -329,6 +338,7 @@ export function SaveResult<S>({ save, target, part, online, name }: { save: Inst
         </Button>
       )}
       {retry}
+      {refused}
     </div>
   );
 }

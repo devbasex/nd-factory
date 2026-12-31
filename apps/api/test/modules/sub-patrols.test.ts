@@ -194,6 +194,7 @@ describe("変えられる人と読める人", () => {
   it.each([["メインのリポジトリ", "acme/web"], ["登録の無いリポジトリ", "acme/none"]])("%sの値は変えない", async (_name, repository) => {
     const s = await setup();
     expect(await s.update({ repository })).toMatchObject(refusal(409, "repo_not_in_project"));
+    expect(await s.hand()).toBeUndefined();
   });
 });
 

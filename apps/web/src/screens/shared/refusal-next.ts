@@ -4,8 +4,8 @@ import { machineSettingsPath, projectsPath, routePath } from "../../routes/route
 // できるようになれば通る操作を断られたときの、理由のコードごとの次の一手（docs/nd-factory/refusal-rules.md の「待たせ方」）
 
 // update は nd ランタイムの更新、connect は PC の接続、link は GitHub の連携、register はリポジトリの登録、visibility は公開範囲の確認、
-// wait は待てば空く上限で、開く所は無い
-type OpenKind = "update" | "connect" | "link" | "register" | "visibility";
+// app は GitHub App の許可の確認、session は動いているセッションの用意、wait は待てば空く上限で、開く所は無い
+type OpenKind = "update" | "connect" | "link" | "register" | "visibility" | "app" | "session";
 type NextKind = OpenKind | "wait";
 
 const KINDS: Readonly<Record<string, NextKind>> = {
@@ -14,11 +14,15 @@ const KINDS: Readonly<Record<string, NextKind>> = {
   machine_offline: "connect",
   machine_stopped: "connect",
   containers_unavailable: "connect",
+  ndf_setting_not_read: "connect",
+  session_not_running: "session",
+  sub_patrols_unsupported: "session",
   github_not_linked: "link",
   repo_not_in_project: "register",
   repository_unregistered: "register",
   repository_not_private: "visibility",
   repo_not_private: "visibility",
+  documents_unreadable: "app",
   too_many_requests: "wait",
   github_rate_limited: "wait",
   queue_adds_full: "wait",
@@ -42,9 +46,22 @@ export function refusalNextOf(reason: string, { machineId, projectId, repository
   if (kind === "wait") return { kind };
   if (kind === "register" && projectId !== undefined) return { kind, projectId };
   const labelKey = `write.refused.open.${kind}` as const;
-  if (kind === "visibility") return { kind, labelKey, href: repository === undefined ? null : `https://github.com/${repository}/settings`, external: true };
-  const hrefs = { update: machineSettingsPath(machineId), connect: machineSettingsPath(machineId), link: `${routePath("R14")}?item=logins`, register: projectsPath() };
+  if (kind === "visibility" || kind === "app") {
+    const page = kind === "app" ? "settings/installations" : "settings";
+    return { kind, labelKey, href: repository === undefined ? null : `https://github.com/${repository}/${page}`, external: true };
+  }
+  const hrefs = { update: machineSettingsPath(machineId), connect: machineSettingsPath(machineId), link: `${routePath("R14")}?item=logins`, register: projectsPath(), session: routePath("R25") };
   return { kind, labelKey, href: hrefs[kind], external: false };
+}
+
+/** 1 件ごとに渡すプロジェクトを選ぶ操作（PC から転送）で、選んだプロジェクトが 1 つだけなら、それ */
+function onlyProjectOf(sources: readonly unknown[]): string | undefined {
+  const entries = sources.flatMap((source) => {
+    const found = (source as { readonly entries?: unknown } | null | undefined)?.entries;
+    return Array.isArray(found) ? (found as { readonly project_ids?: readonly string[] }[]) : [];
+  });
+  const [only, ...others] = new Set(entries.flatMap(({ project_ids }) => project_ids ?? []));
+  return others.length === 0 ? only : undefined;
 }
 
 /** 押した操作の値から、次の一手の対象を読む。先に渡したものほど優先する */
@@ -57,5 +74,5 @@ export function refusalTargetOf(...sources: readonly unknown[]): RefusalTarget {
     }
     return undefined;
   };
-  return { machineId: read("machine_id"), projectId: read("project_id"), repository: read("repository", "github_repo") };
+  return { machineId: read("machine_id"), projectId: read("project_id") ?? onlyProjectOf(sources), repository: read("repository", "github_repo") };
 }

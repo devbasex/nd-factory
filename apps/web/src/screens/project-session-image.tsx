@@ -122,7 +122,7 @@ function DockerfileEditor({ projectId, container, client, io, returnTo, onPull }
           <p>
             <PullBadge pull={latest} /> <PullLink pull={latest} />
           </p>
-          <PullProblem pull={latest} />
+          <PullProblem pull={latest} machineId={container.machine_id} />
         </div>
       )}
       {conflict === undefined ? null : (

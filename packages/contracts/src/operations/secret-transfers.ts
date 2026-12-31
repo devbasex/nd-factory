@@ -89,12 +89,13 @@ export const SECRET_TRANSFER_OPERATIONS = [
     fields: FIELDS,
     item: itemWith(FIELDS, { machine_id: idOf("mch"), idempotency_key: uuidValue }),
     sameTarget: ["machine_id"],
-    // runtime_outdated: PC の nd ランタイムが転送を扱えない。not_copyable: 「写す」でない候補か、無い候補の番号を指した。
+    // runtime_outdated: PC の nd ランタイムが転送を扱えない。repo_not_in_project: 渡すプロジェクトに、リポジトリを 1 つも登録していない。not_copyable: 「写す」でない候補か、無い候補の番号を指した。
     // description_required: 名前がツールのものでも置き換えでもない候補に、用途が無い。description_looks_secret: 用途に、秘密の値の形の文字がある。
     // account_group_required: 2 つ以上の人が、利用者の置き場の候補に登録先のアカウントグループを指していない。feature_disabled: トグル account_groups が Off なのに指した。
     // 探した結果が無いか期限を過ぎたときは state_mismatch
     reasons: [
       { code: "runtime_outdated", status: 409, when: "always", ground: "wait" },
+      { code: "repo_not_in_project", status: 409, when: "always", ground: "wait" },
       { code: "not_copyable", status: 400, when: "always", ground: "corruption" },
       { code: "description_required", status: 400, when: "always", ground: "corruption" },
       { code: "description_looks_secret", status: 400, when: "always", ground: "visibility" },

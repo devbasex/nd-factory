@@ -15,6 +15,7 @@ import { ProjectChoices, toolNamed } from "./secret-parts.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { usePollWhile } from "./shared/poll.ts";
+import { OfflineNote } from "./shared/refusal-next-step.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
@@ -152,6 +153,7 @@ function ScanPanel<R extends TransferRoute>({ client, io, frame, holder, returnT
       </Button>
       {value === null ? <p className="nd-note">{t(online ? "common.loading" : "state.offlineNotCached")}</p> : null}
       {latest?.state === "requested" ? <WorkingNote label={t("screens.secretTransfer.waiting")} /> : null}
+      {latest?.state === "requested" || transfer?.state === "confirmed" ? <OfflineNote machineId={machineId} /> : null}
       {latest?.state === "scanned" && value !== null ? (
         transfer === null ? (
           <Candidates key={latest.scan_id} scan={latest} registered={value.secrets} {...{ frame, holder, group, online }} busy={action.busy} onConfirm={confirm} />

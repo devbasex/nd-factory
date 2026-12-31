@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useContext, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import type { FrameState, OneItem, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -9,8 +9,10 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { SessionFeedContext } from "../local/session-feed.ts";
 import type { DisplaySettings } from "../me.tsx";
 import { type ReadSpec, type ScreenReadView, useScreenRead, valueOf } from "../shared/read.ts";
+import { OfflineNote, ReasonStep } from "../shared/refusal-next-step.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { hasRemaining, NdfHomeImport } from "./ndf-home-import.tsx";
@@ -52,6 +54,7 @@ function BackupState({ backup: { state, written_at }, children }: { backup: Back
         </p>
       )}
       <p className="nd-note">{t(`screens.work.backup.note.${state}`)}</p>
+      {state === "pending" ? <OfflineNote /> : null}
       {children}
     </>
   );
@@ -75,22 +78,33 @@ function StoppedActions({ online, disabled, onImport, onOverwrite }: { online: b
 }
 
 /** 控えを読めていない間の表示。写しがあれば、つながらないことは出さない */
-function BackupReadState({ read, isMissing }: { read: ScreenReadView<Backup | null>; isMissing: boolean }) {
+function BackupReadState({ read, isMissing, repository }: { read: ScreenReadView<Backup | null>; isMissing: boolean; repository: string | undefined }) {
   const { t } = useI18n();
   if (read.kind === "loading" || read.kind === "held") return <Loading />;
-  if (read.kind === "error") return <ErrorNotice code={read.reason ?? "unavailable"} onRetry={read.reload} />;
+  if (read.kind === "error") {
+    const reason = read.reason ?? "unavailable";
+    return (
+      <>
+        <ErrorNotice code={reason} onRetry={read.reload} />
+        <ReasonStep reason={reason} repository={repository} />
+      </>
+    );
+  }
   return read.kind === "offline" && isMissing ? <p className="nd-note">{t("state.offlineNotCached")}</p> : null;
 }
 
-type Props = { client: RouteClient<"R14">; io: ScreenIo; frame: FrameState; projectId: string; onSettings?: ((settings: DisplaySettings) => void) | undefined };
+// repository は、ndf-home のリポジトリの今の名前。まだ読めていなければ null
+type Props = { client: RouteClient<"R14">; io: ScreenIo; frame: FrameState; projectId: string; repository?: string | null; onSettings?: ((settings: DisplaySettings) => void) | undefined };
 
-export function NdfHomeBackup({ client, io, frame, projectId, onSettings }: Props) {
+export function NdfHomeBackup({ client, io, frame, projectId, repository = null, onSettings }: Props) {
   const { t } = useI18n();
   const returnTo = useLocation().pathname;
   // 上書きを確かめている控えのコミット。確かめる間に読み直しても、本人が見たものを送る
   const [confirming, setConfirming] = useState<string | null>(null);
-  const action = useSettingsAction(client, io, { returnTo, failed: "screens.work.backup.failed", rejectedKey });
-  const finishing = useSettingsAction(client, io, { returnTo, failed: "screens.work.import.failed", rejectedKey: finishRejected });
+  const { repositories } = useContext(SessionFeedContext);
+  const named = repository ?? repositories.find((one) => one.project_id === projectId)?.github_repo;
+  const action = useSettingsAction(client, io, { returnTo, failed: "screens.work.backup.failed", rejectedKey, repository: named });
+  const finishing = useSettingsAction(client, io, { returnTo, failed: "screens.work.import.failed", rejectedKey: finishRejected, repository: named });
   // 止まった控えで「取り込む」を選んだか
   const [isImporting, setIsImporting] = useState(false);
   // 上書きを選んだ控えのコミット。nd ランタイムが書くまでは同じ控えが読めるので、捨てると決めた差分をまた出さない
@@ -123,7 +137,7 @@ export function NdfHomeBackup({ client, io, frame, projectId, onSettings }: Prop
   return (
     <section data-section="work-backup" aria-label={t("screens.work.backup.title")}>
       <h2>{t("screens.work.backup.title")}</h2>
-      <BackupReadState read={read} isMissing={value === null} />
+      <BackupReadState read={read} isMissing={value === null} repository={named} />
       {value === null ? null : (
         <BackupState backup={value.backup}>
           {stopped === null ? null : (
