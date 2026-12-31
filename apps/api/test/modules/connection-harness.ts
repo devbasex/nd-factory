@@ -38,17 +38,20 @@ const FLAGS = ["connectors", "connectors.notion", "account_groups"];
 export const [NOT_FOUND, OFF, SCOPE, TAKEN, FLOW_INVALID] = [refusal(404, "not_found"), refusal(404, "feature_disabled"), refusal(403, "scope_insufficient"), refusal(409, "connection_taken"), refusal(409, "connection_flow_invalid")];
 export const CONNECTED = expect.objectContaining({ ok: true });
 
-/** 操作・中継・偽の相手を 1 つにつないだ世界。peer は、Notion の代わりにつなぐ偽の相手 */
-export function setup({ on = FLAGS, peer, browser, wait = nextTurn }: { on?: readonly string[]; peer?: (url: string | URL, init?: RequestInit) => Promise<Response>; browser?: ConnectorBrowser; wait?: (ms: number) => Promise<unknown> } = {}) {
+type Fetch = (url: string | URL, init?: RequestInit) => Promise<Response>;
+
+/** 操作・中継・偽の相手を 1 つにつないだ世界。peer は、Notion の代わりにつなぐ偽の相手。custom は、偽の Notion を使って、自分で足したコネクタの相手を作る */
+export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { on?: readonly string[]; peer?: Fetch; custom?: (notion: Fetch) => Fetch; browser?: ConnectorBrowser; wait?: (ms: number) => Promise<unknown> } = {}) {
   const cipher = createConnectorCipher("acme-key", fakeKms());
   const { upstream, fetch: notion } = fakeNotion({ access_token: "unused", refresh_token: "unused" });
   const fetch = peer ?? notion;
+  const customFetch = custom === undefined ? {} : { customFetch: custom(notion) };
   const lines: string[] = [];
   const logFor = (requestId: string) => createLogger({ request_id: requestId, fn: "test", endpoint: "mcp" }, (line) => lines.push(line));
   // 中継の関数の側。スタックが許す表と操作の外は拒む
   const hidden = new Set<string>(); // 公開に変えたリポジトリ
   const privateRepositories = () => async (row: { readonly github_repo: string }) => !row.github_repo.startsWith("acme-open/") && !hidden.has(row.github_repo);
-  const relayDeps = () => ({ privateRepositories, db: grantedDb(w.db, CONNECTOR_FN_GRANTS), flags: featureFlagsOf(w.db, w.clock, w.log), cipher, webOrigin: "https://app.example.com", clock: w.clock, logFor, fetch, wait, browser });
+  const relayDeps = () => ({ privateRepositories, db: grantedDb(w.db, CONNECTOR_FN_GRANTS), flags: featureFlagsOf(w.db, w.clock, w.log), cipher, webOrigin: "https://app.example.com", clock: w.clock, logFor, fetch, ...customFetch, wait, browser });
   const lambda = {
     send: async ({ input }: InvokeWithResponseStreamCommand) => {
       const event = JSON.parse(new TextDecoder().decode(input.Payload as Uint8Array));
@@ -61,7 +64,7 @@ export function setup({ on = FLAGS, peer, browser, wait = nextTurn }: { on?: rea
     // アカウントグループの操作は、シークレットのモジュールが持つ
     encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }),
     sealAppSecret: cipher.sealAppSecret,
-    connectors: { fetch, seal: cipher.seal, exchangeTeamCode: createCodeExchanger("acme-test-connector-fn", lambda as never), revokeTeamTokens: createTokenRevoker("acme-test-connector-fn", lambda as never), disconnect: createDisconnector("acme-test-connector-fn", lambda as never), openArguments: createArgumentsOpener("acme-test-connector-fn", lambda as never), privateRepositories },
+    connectors: { fetch, ...customFetch, seal: cipher.seal, exchangeTeamCode: createCodeExchanger("acme-test-connector-fn", lambda as never), revokeTeamTokens: createTokenRevoker("acme-test-connector-fn", lambda as never), disconnect: createDisconnector("acme-test-connector-fn", lambda as never), openArguments: createArgumentsOpener("acme-test-connector-fn", lambda as never), privateRepositories },
   });
   for (const flag of flagRows(on)) w.table.seed("saas", flag);
   const project = (project_id: typeof PRJ, repo: string, n: number) => {
@@ -141,5 +144,5 @@ export function setup({ on = FLAGS, peer, browser, wait = nextTurn }: { on?: rea
   const use = async (client: Client, tool = "notion-search") => textsOf(await client.callTool({ name: "connectors_call", arguments: { connector: "notion", tool, arguments: {} } }));
   // 相手の MCP サーバーへ届いた要求の token
   const sent = () => upstream.requests.filter(({ url }) => url === MCP_URL).map(({ authorization }) => authorization);
-  return { ...w, upstream, lines, cipher, start, approve, finish, connect, connected, rows, held, row, list, update, remove, addGroup, dropGroup, session, use, sent, beforeWriting, addProject: project, publish: (repo: string) => hidden.add(repo) };
+  return { ...w, ...customFetch, upstream, lines, cipher, start, approve, finish, connect, connected, rows, held, row, list, update, remove, addGroup, dropGroup, session, use, sent, beforeWriting, addProject: project, publish: (repo: string) => hidden.add(repo) };
 }
