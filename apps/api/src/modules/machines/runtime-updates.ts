@@ -115,7 +115,8 @@ export async function wakeRequested(deps: MachineDeps, ctx: Parameters<Handler>[
   }
 }
 
-const NOT_FOUND: HandlerOutput = { result: { ok: false, status: 404, reason: "not_found" }, writes: [] };
+const refuse = (status: 404 | 409, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
+const NOT_FOUND = refuse(404, "not_found");
 
 // 更新を求める。既に進めているときは、求め直さずに受ける
 export function machineRuntimeUpdateHandler(deps: Releases): Handler {
@@ -124,7 +125,9 @@ export function machineRuntimeUpdateHandler(deps: Releases): Handler {
     if (machine === null) return NOT_FOUND;
     const nowMs = ctx.clock.epochMs();
     const { available_version: version, supported, state } = runtimeUpdateView(machine, deps, nowMs);
-    if (version === null || !supported) return { result: { ok: false, status: 409, reason: "runtime_update_unavailable" }, writes: [] };
+    if (version === null) return refuse(409, "runtime_update_unavailable");
+    // 新しい版はあるが、この版はフロントからの更新を受けられない。PC での更新の手順は、フロントが出す
+    if (!supported) return refuse(409, "runtime_outdated");
     const result = { ok: true, item: { machine_id: machine.machine_id, version } } as const;
     if (state !== null && state.phase !== "failed" && state.phase !== "succeeded") return { result, writes: [] };
     const now = ctx.clock.iso();

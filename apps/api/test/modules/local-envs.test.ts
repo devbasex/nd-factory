@@ -19,6 +19,7 @@ const WRITES = ["local_envs.open", "local_envs.start", "local_envs.stop", "local
 
 const setup = ({ on = true }: { readonly on?: boolean } = {}) => {
   const w = world();
+  for (const machineId of [MCH, MCH2]) w.machine(machineId, OWNER, { runtime_features: ["local_environment"] });
   if (on) w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "local_environment", on, updated_at: "2026-12-01T00:00:00.000Z" }));
   const row = () => w.table.row("local", localEnvKey(TARGET));
   const list = async (who: Principal = ME, item: object = {}) => (await w.read(who, "local_envs.list", item)).items;
@@ -167,6 +168,15 @@ describe("動かす・止める・消す", () => {
       expect(await at.read(localMachines([PRJ]), operation, TARGET)).toMatchObject({ status: 403, reason: "human_only" });
     }
     expect(at.row()).toMatchObject({ version: 1, request: null });
+  });
+
+  it("頼みを受け取れない版の PC では、動かす・止める・消すを runtime_outdated で断って頼みを残さず、写しだけで足りる「開く」は通す", async () => {
+    const at = setup();
+    at.machine(MCH, OWNER, { runtime_features: ["machine_stop"] });
+    at.localEnv();
+    for (const operation of ["local_envs.start", "local_envs.stop", "local_envs.remove"]) expect(await at.read(ME, operation, TARGET)).toEqual(refusal(409, "runtime_outdated"));
+    expect(at.row()).toMatchObject({ version: 1, request: null });
+    expect((await at.read(ME, "local_envs.open", TARGET)).item).toMatchObject({ gate_key: GATE_KEY });
   });
 
   it("所有PC がオフラインか一時停止中なら、どの操作も断る", async () => {

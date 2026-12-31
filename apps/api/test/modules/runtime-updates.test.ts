@@ -143,7 +143,7 @@ describe("フロントの「更新する」", () => {
     expect(await at.press()).toMatchObject({ ok: false, status: 409, reason: "runtime_update_unavailable" });
     await at.heartbeat({ version: "0.3.0" });
     expect(await at.view()).toMatchObject({ available_version: "0.5.0", supported: false });
-    expect(await at.press()).toMatchObject({ ok: false, status: 409, reason: "runtime_update_unavailable" });
+    expect(await at.press()).toMatchObject({ ok: false, status: 409, reason: "runtime_outdated" });
     expect((await at.heartbeat({ version: "0.3.0" })).body).not.toHaveProperty("has_runtime_update");
     await at.heartbeat();
     const other: Principal = { ...human, userId: "usr_01890a5d-ac96-774b-bcce-0000000000ff", cognitoSub: "acme-sub-2" };

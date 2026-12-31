@@ -30,8 +30,11 @@ export function machineDetachesCreateHandler(deps: MachineDeps): Handler {
     const { machine_id, removal_kind, connected } = raw as DetachItem;
     const machine = await ownerMachine(ctx, machine_id);
     if (machine === null) return refuse(404, "not_found");
-    // どちらを求めたかと PC の様子が違えば断る。切り離しを始めたつもりの人の登録を、変更を残さずに解除しない
-    if (stateOf(machine, ctx.clock.epochMs()) !== (connected === undefined ? "offline" : "online")) return refuse(409, "state_mismatch");
+    // どちらを求めたかと PC の様子が違えば断る。切り離しを始めたつもりの人の登録を、変更を残さずに解除しない。
+    // つながっている間に始めた切り離しは、PC がつながり直せば同じ内容で続けられるので、それが分かる理由を返す
+    const state = stateOf(machine, ctx.clock.epochMs());
+    if (connected !== undefined && state === "offline") return refuse(409, "machine_offline");
+    if (state !== (connected === undefined ? "offline" : "online")) return refuse(409, "state_mismatch");
     if (connected !== undefined) return await detachConnected(ctx, machine, removal_kind, connected);
     // 解除した後はセッションの行を消すので、名前は先に読む
     const secret_names = await machineSecretNames(ctx.db, machine);

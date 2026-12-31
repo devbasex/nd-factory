@@ -1385,6 +1385,18 @@ describe("接続専用のページ", () => {
     expect(buttonNamed(host, "再接続")!.disabled).toBe(false);
   });
 
+  it.each([
+    ["カード", false],
+    ["接続専用のページ", true],
+  ])("PC がつながっていなくてつなげなければ、理由と、接続の確認へ進む一手を出し、もう一度押せる（%s）", async (_place, page) => {
+    const at = open({}, { page, refuse: { "browser_connections.open": "containers_unavailable" } });
+    await at.press();
+    await until(() => expect(at.host.querySelector('[role="alert"]')?.textContent).toContain("PC に接続できない"));
+    expect(at.host.querySelector('[data-part="reason-next"] a')!.getAttribute("href")).toContain(PLACE.machine_id);
+    expect(at.sent("browser_connections.open")).toHaveLength(1);
+    expect(buttonNamed(at.host, "接続")!.disabled).toBe(false);
+  });
+
   it("別のページでつながっている間は「切断」だけを出し、つなげなかった理由はページに出す", async () => {
     const { host, row, refuse, reread, press } = open({ state: "open" }, { page: true });
     await until(() => expect(host.textContent).toContain("別のページで Chrome に接続しています"));
@@ -1446,6 +1458,14 @@ describe("別の PC の Chrome を選ぶ", () => {
     await readChoices(at);
     expect(at.list()!.querySelector('[role="alert"]')!.textContent).toContain("接続できませんでした");
     expect(buttonNamed(at.host, "「Windows の Chrome」で接続")!.disabled).toBe(false);
+  });
+
+  it("登録の無い Chrome を選んで断られたら、理由と、登録へ進む一手を出し、もう一度押すまで送らない", async () => {
+    const at = await phone([far()], { refuse: { "browser_connections.choose": "local_browser_not_registered" } });
+    click(buttonNamed(at.host, "「Windows の Chrome」で接続"));
+    await until(() => expect(at.list()!.querySelector('[data-part="refusal-next"] a')?.getAttribute("href")).toBe("/me?item=browsers"));
+    expect(at.list()!.querySelector('[role="alert"]')!.textContent).toContain("登録されていません");
+    expect(at.sent("browser_connections.choose")).toHaveLength(1);
   });
 
   it.each([

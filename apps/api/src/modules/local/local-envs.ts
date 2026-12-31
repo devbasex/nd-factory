@@ -5,6 +5,7 @@ import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } fr
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { parseId } from "@nd-factory/core/ids";
+import { supportsFeature } from "../machines/features.ts";
 import { stateOf } from "../machines/limits.ts";
 import { readOwnerMachines } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
@@ -20,6 +21,7 @@ import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
 const NOT_FOUND = refuse(404, "not_found");
 const OFFLINE = refuse(409, "machine_offline");
+const OUTDATED = refuse(409, "runtime_outdated");
 const NOT_RUNNING = refuse(409, "local_env_not_running");
 const REMOVING = refuse(409, "local_env_removing");
 
@@ -83,15 +85,16 @@ const requestWrite = (row: LocalEnvRow, kind: LocalEnvRequestKind, now: string):
 /** 頼みがもう済んでいる状態。消す頼みは、行が無くなるまで済まない */
 const DONE: Readonly<Record<LocalEnvRequestKind, readonly LocalEnvRow["state"][]>> = { start: ["running", "preparing"], stop: ["stopped"], remove: [] };
 
-/** 頼みを行に残す。同じ頼みが待っているか、もう済んでいれば書かない。消す頼みの後は、ほかの頼みを受けない */
+/** 頼みを行に残す。同じ頼みが待っているか、もう済んでいれば書かない。消す頼みの後は、ほかの頼みを受けない。頼みを受け取れない版の PC には残さない（残しても渡らない。開くのは写しの行だけで足りるので、どの版でも受ける） */
 const requestHandler =
   (kind: LocalEnvRequestKind): Handler =>
   async (raw, ctx) => {
     const opened = await openedBy(ctx, raw as Target);
     if ("result" in opened) return opened;
-    const { row } = opened;
+    const { machine, row } = opened;
     const refused = kind === "start" ? await refusedProject(ctx, opened) : null;
     if (refused !== null) return refused;
+    if (!supportsFeature(machine, "local_environment")) return OUTDATED;
     const waiting = row.request?.kind ?? null;
     if (waiting === "remove" && kind !== "remove") return REMOVING;
     const isSettled = waiting === kind || (waiting === null && DONE[kind].includes(row.state));
