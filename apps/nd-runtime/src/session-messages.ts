@@ -10,6 +10,7 @@ import { createRelayQueue, type RelayReading, type RelayResultJobs, relayRequest
 import { RELAY_ROOT } from "./collect.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
+import { failedFile, rejectedText } from "./rejected-requests.ts";
 
 // 別のセッションへ指示を送る（docs/nd-factory/detail/session-messages.md）。セッションの中の `nd-session-message` が、nd-approvals の返しと同じく
 // 共有の場所（`/nd-relay/<コンテナ>/session-messages/`）へ依頼を書き、nd ランタイムが API へ送って結果を書き戻す。
@@ -28,10 +29,10 @@ export type SessionMessageCheck = z.infer<typeof statusRequestFile> & Pick<Sessi
 const resultFile = z.discriminatedUnion("result", [
   z.strictObject({ result: z.literal("accepted") }),
   z.strictObject({ result: z.literal("refused"), reason: sessionMessageRefusal }),
-  z.strictObject({ result: z.literal("failed"), status: z.int() }),
+  failedFile,
 ]);
 export type SessionMessageOutcome = z.infer<typeof resultFile>;
-const statusResultFile = z.discriminatedUnion("result", [z.strictObject({ result: z.literal("read"), status: sessionMessageStatus }), z.strictObject({ result: z.literal("failed"), status: z.int() })]);
+const statusResultFile = z.discriminatedUnion("result", [z.strictObject({ result: z.literal("read"), status: sessionMessageStatus }), failedFile]);
 export type SessionMessageCheckOutcome = z.infer<typeof statusResultFile>;
 
 // ---- コンテナの中のコマンド ----
@@ -84,7 +85,7 @@ async function printStatus(dir: string, sentRequestId: string, io: Io, deps: Rel
     io.out(`${outcome.status}: ${STATUS_TEXTS[outcome.status]}`);
     return 0;
   }
-  io.err(outcome === null ? "nd ランタイムから結果が届かず、渡ったかを読めませんでした。しばらくしてから打ち直してください" : `渡ったかを読めませんでした: サーバーが受けませんでした（${outcome.status}）`);
+  io.err(outcome === null ? "nd ランタイムから結果が届かず、渡ったかを読めませんでした。しばらくしてから打ち直してください" : `渡ったかを読めませんでした: ${rejectedText(outcome)}`);
   return 1;
 }
 
@@ -126,7 +127,7 @@ export async function ndSessionMessageCommand(args: readonly string[], io: Io, d
     return 0;
   }
   if (outcome === null) io.err(unknownText(item.data.request_id));
-  else io.err(outcome.result === "refused" ? `送りませんでした（${outcome.reason}）: ${REFUSAL_TEXTS[outcome.reason]}` : `送れませんでした: サーバーが受けませんでした（${outcome.status}）`);
+  else io.err(outcome.result === "refused" ? `送りませんでした（${outcome.reason}）: ${REFUSAL_TEXTS[outcome.reason]}` : `送れませんでした: ${rejectedText(outcome)}`);
   return 1;
 }
 

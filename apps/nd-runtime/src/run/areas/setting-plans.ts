@@ -1,6 +1,7 @@
 import { settingPlanResponse } from "@nd-factory/contracts/machine-endpoint";
 import { createRelayQueue } from "../../approval-triages.ts";
 import { type PlacedSettingPlan, settingPlanRequestsOf, type SettingPlanResult, writeSettingPlanResult } from "../../setting-plans.ts";
+import { failedOf, rejectedText } from "../../rejected-requests.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import type { Step } from "../link.ts";
@@ -14,7 +15,7 @@ export function createArea({ base: { log }, link: { exchange, finish }, sessions
     const item = plans.next();
     if (item === null) return {};
     const { data, failed } = await exchange("setting_plans", "setting_plans/create", { session_id: item.container_id, changes: item.changes }, settingPlanResponse, [item.container_id]);
-    const result: SettingPlanResult | null = data !== null ? data.result : failed.kind === "rejected" ? { result: "failed", text: `サーバーが受けませんでした（${failed.status}）` } : null;
+    const result: SettingPlanResult | null = data !== null ? data.result : failed.kind === "rejected" ? { result: "failed", text: rejectedText(failedOf(failed)) } : null;
     if (result !== null) {
       const place = (await sessions.places()).find((p) => p.container_id === item.container_id);
       if (place !== undefined) await writeSettingPlanResult(sessions.jobs, place.container_id, item.request_id, result);
