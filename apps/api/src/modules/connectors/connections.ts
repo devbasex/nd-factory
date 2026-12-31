@@ -1,7 +1,8 @@
+import { cookiesOf, type ServiceCookie } from "@nd-factory/contracts/connector-login";
 import { customConnectorOf, type OauthConnector } from "@nd-factory/contracts/connectors";
 import type { HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
-import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorFlowCodec, connectorFlowKey, type ConnectorFlowRow, connectorLimitCodec, connectorLimitKey, connectorValueCodec, connectorValueKey, isChosenProject } from "@nd-factory/contracts/rows/connectors";
+import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorFlowCodec, connectorFlowKey, type ConnectorFlowRow, connectorLimitCodec, connectorLimitKey, connectorLoginCodec, connectorLoginKey, connectorValueCodec, connectorValueKey, isChosenProject } from "@nd-factory/contracts/rows/connectors";
 import type { PluginScope } from "@nd-factory/contracts/rows/users";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -26,7 +27,8 @@ import { type DisconnectTarget, type Removal, revokeTokens } from "./removal.ts"
 import { expiryOf } from "./tokens.ts";
 
 // 本人のコネクタの接続の操作（docs/nd-factory/connector-connections.md の「接続の操作」）。どれも呼んだ人の行だけを読み書きする。
-// 相手の token は、認可コードと交換したとき（チームのアプリなら、中継の関数が交換して返したとき）だけここを通り、暗号化して保存する。保存した token は、この関数では復号できない
+// 相手の token は、認可コードと交換したとき（チームのアプリなら、中継の関数が交換して返したとき）だけここを通り、暗号化して保存する。サービスの Cookie は、本人の Chrome から受け取ったときだけ通る。
+// 保存した token と Cookie は、この関数では復号できない
 
 /** チームのアプリで受けた認可コード */
 export type TeamCode = ReturnedCode & { readonly connector: string; readonly app: TeamApp };
@@ -40,6 +42,7 @@ export type ConnectionModuleDeps = PeerDeps & {
   // 呼ぶたびに、まとめて確かめる間だけ使う判定を返す
   readonly privateRepositories: () => PrivateRepositoryCheck;
   readonly seal: ConnectorCipher["seal"];
+  readonly sealCookies: ConnectorCipher["sealCookies"];
   // token を復号できる中継の関数に、取り消しと削除を頼む
   readonly disconnect: (target: DisconnectTarget) => Promise<Removal>;
   // アプリの秘密を復号できる中継の関数に、認可コードの交換を頼む
@@ -172,8 +175,8 @@ function refusalToCreate({ connector: given, url, connection_id, team_id, projec
   const type = on.types.find((one) => one.id === id);
   // 自分で足したコネクタは、足すなら URL を、つなぎ直すなら接続を指す
   if (type === undefined) return (url === undefined) === (connection_id === undefined) || team_id !== undefined || (url === undefined && project_ids !== undefined) ? ITEM_INVALID : null;
-  // ログインの型は、許可のページへ移らず、本人の Chrome から Cookie を受け取るときにつなぐ
-  if (type.type !== "oauth") throw new Error("ログインの型でつなぐ操作は、まだ作っていない");
+  // ログインの型は、許可のページへ移らず、connections.login でつなぐ
+  if (type.type !== "oauth") return ITEM_INVALID;
   // つなぎ直しは、アカウントグループもアプリのチームも変えない
   return (team_id !== undefined) !== (type.app === "team" && connection_id === undefined) || project_ids !== undefined ? ITEM_INVALID : null;
 }
@@ -276,6 +279,10 @@ async function discard(deps: ConnectionModuleDeps, { flow: { app }, connector, t
   await revoking.catch((error: unknown) => deps.log.warn("保存しないコネクタの token を取り消せない", { error: errorNameOf(error), connector: connector.id }));
 }
 
+/** 書く接続。before は、つなぎ直す今の行 */
+type Placing = Pick<ConnectorFlowRow, "holder_id" | "connector" | "connection_id" | "access" | "account_group" | "scope" | "chosen_project_ids" | "custom"> & Pick<ConnectorConnectionRow, "app">;
+type Written = { readonly row: ConnectorConnectionRow | Omit<ConnectorConnectionRow, "incarnation" | "schema_version">; readonly write: TransactItem };
+
 type Place = { readonly ok: true; readonly before: Read | null; readonly guards: readonly TransactItem[] } | { readonly ok: false; readonly refusal: HandlerOutput };
 
 /** 始めたときのチームのアプリを、本人が今も使えるか。登録が替わったか、席を外れていれば使えない */
@@ -307,19 +314,11 @@ async function placeOf(ctx: HandlerContext, flow: ConnectorFlowRow): Promise<Pla
   return { ok: false, refusal: place.refusal === TAKEN ? TAKEN : FLOW_INVALID };
 }
 
-async function connectionWrites(ctx: HandlerContext, { flow, ciphertext, expiresIn }: Granted, before: Read | null): Promise<{ readonly row: ConnectorConnectionRow | Omit<ConnectorConnectionRow, "incarnation" | "schema_version">; readonly writes: readonly TransactItem[] }> {
-  const { holder_id, connection_id, connector, app, access, scope, chosen_project_ids, custom } = flow;
-  const now = ctx.clock.iso();
-  const read = await load(ctx.db, connectorValueCodec, connectorValueKey({ holder_id, target_id: connection_id }), TABLE);
-  const value = { version: 1, target_id: connection_id, holder_id, ciphertext, ...expiryOf(expiresIn, ctx.clock), updated_at: now };
-  // 前の token の「更新中」の印は引き継がない
-  const valueWrite =
-    read === null
-      ? putIfAbsent({ table: TABLE, item: rowToCreate(connectorValueCodec, value), onConflict: "rebuild" })
-      : replaceRead({ table: TABLE, codec: connectorValueCodec, read, next: { ...value, schema_version: read.row.schema_version, incarnation: read.row.incarnation }, onConflict: "rebuild" });
+/** 許可かログインを受けた接続の行 */
+function connectionWrite({ holder_id, connection_id, connector, app, access, account_group, scope, chosen_project_ids, custom }: Placing, before: Read | null, now: string): Written {
   if (before !== null) {
     const next: ConnectorConnectionRow = { ...before.row, app, state: "connected", ...(custom === undefined || before.row.custom === undefined ? {} : { custom: { ...before.row.custom, ...custom } }), connected_at: now, updated_at: now };
-    return { row: next, writes: [replaceRead({ table: TABLE, codec: connectorConnectionWriterOf(next), read: before, next, onConflict: "rebuild" }), valueWrite] };
+    return { row: next, write: replaceRead({ table: TABLE, codec: connectorConnectionWriterOf(next), read: before, next, onConflict: "rebuild" }) };
   }
   const row = {
     version: 1, connection_id, holder_id, connector, app, access, state: "connected" as const,
@@ -327,10 +326,28 @@ async function connectionWrites(ctx: HandlerContext, { flow, ciphertext, expires
     ...(chosen_project_ids === undefined ? {} : { chosen_project_ids }),
     // 本人が名前と説明を見て認めるまで、道具を 1 つも出さない
     ...(custom === undefined ? {} : { custom: { ...custom, tools: [] } }),
-    ...groupColumn(flow.account_group),
+    ...groupColumn(account_group),
     connected_at: now, updated_at: now,
   };
-  return { row, writes: [putIfAbsent({ table: TABLE, item: rowToCreate(connectorConnectionWriterOf(row), row), onConflict: "rebuild" }), valueWrite] };
+  return { row, write: putIfAbsent({ table: TABLE, item: rowToCreate(connectorConnectionWriterOf(row), row), onConflict: "rebuild" }) };
+}
+
+/** 相手の token の暗号文の行 */
+async function valueWrite(ctx: HandlerContext, { flow: { holder_id, connection_id }, ciphertext, expiresIn }: Granted, now: string): Promise<TransactItem> {
+  const read = await load(ctx.db, connectorValueCodec, connectorValueKey({ holder_id, target_id: connection_id }), TABLE);
+  const value = { version: 1, target_id: connection_id, holder_id, ciphertext, ...expiryOf(expiresIn, ctx.clock), updated_at: now };
+  // 前の token の「更新中」の印は引き継がない
+  return read === null
+    ? putIfAbsent({ table: TABLE, item: rowToCreate(connectorValueCodec, value), onConflict: "rebuild" })
+    : replaceRead({ table: TABLE, codec: connectorValueCodec, read, next: { ...value, schema_version: read.row.schema_version, incarnation: read.row.incarnation }, onConflict: "rebuild" });
+}
+
+/** サービスの Cookie の暗号文の行。版が上がるので、動いている手順は、替わった Cookie をこの行に上書きできない */
+async function loginWrite(ctx: HandlerContext, { holder_id, connection_id }: Placing, ciphertext: Uint8Array<ArrayBuffer>, now: string): Promise<TransactItem> {
+  const read = await load(ctx.db, connectorLoginCodec, connectorLoginKey({ holder_id, connection_id }), TABLE);
+  return read === null
+    ? putIfAbsent({ table: TABLE, item: rowToCreate(connectorLoginCodec, { version: 1, connection_id, holder_id, ciphertext, updated_at: now }), onConflict: "rebuild" })
+    : replaceRead({ table: TABLE, codec: connectorLoginCodec, read, next: { ...read.row, ciphertext, updated_at: now }, onConflict: "rebuild" });
 }
 
 type Complete = { readonly state: string; readonly code: string; readonly iss?: string };
@@ -372,8 +389,44 @@ const complete = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, o
     await discard(deps, granted);
     return place.refusal;
   }
-  const { row, writes } = await connectionWrites(ctx, granted, place.before);
-  return { result: changed(row as ConnectorConnectionRow, isDelegated, (place.before?.row.version ?? 0) + 1), writes: [...writes, ...place.guards] };
+  const now = ctx.clock.iso();
+  const { row, write } = connectionWrite(granted.flow, place.before, now);
+  return { result: changed(row as ConnectorConnectionRow, isDelegated, (place.before?.row.version ?? 0) + 1), writes: [write, await valueWrite(ctx, granted, now), ...place.guards] };
+};
+
+type Login = { readonly connector: string; readonly cookies: readonly ServiceCookie[]; readonly account_group?: HeldAccountGroupRef; readonly connection_id?: string };
+
+/** ログインの型の種類を、本人の Chrome から受け取った Cookie でつなぐか、つなぎ直す */
+const login = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on) => {
+  const { connector: id, cookies: given, account_group, connection_id } = raw as Login;
+  const connector = on.types.find((one) => one.id === id);
+  if (connector === undefined) return OFF;
+  if (connector.type !== "login" || (connection_id !== undefined && account_group !== undefined)) return ITEM_INVALID;
+  // 拡張機能も絞るが、宣言のオリジンのほかの Cookie は、届いても預からない
+  const cookies = cookiesOf(connector.origin, given);
+  if (cookies.length === 0) return ITEM_INVALID;
+
+  const { caller, shown } = await readVisible(ctx);
+  const common = { holder_id: caller.userId, connector: id, app: { kind: "login" } } as const;
+  let placing: Placing;
+  let before: Read | null = null;
+  let guards: readonly TransactItem[] = [];
+  if (connection_id !== undefined) {
+    const found = shown.find(({ row }) => row.connection_id === connection_id && row.connector === id);
+    if (found === undefined) return NOT_FOUND;
+    before = found;
+    placing = { ...common, connection_id: found.row.connection_id, access: found.row.access };
+  } else {
+    const place = await enter(ctx, caller.userId, id, account_group);
+    if (!place.ok) return place.refusal;
+    ({ guards } = place);
+    // 本人のログインには、いつも範囲がある
+    placing = { ...common, connection_id: newId("cnn", ctx.clock), access: "read", ...(await usageOfNew(deps, ctx.db, caller, undefined)), ...groupColumn(place.column) };
+  }
+  const now = ctx.clock.iso();
+  const ciphertext = await deps.sealCookies(cookies, { holder_id: placing.holder_id, target_id: placing.connection_id, connector: id });
+  const { row, write } = connectionWrite(placing, before, now);
+  return { result: changed(row as ConnectorConnectionRow, false, (before?.row.version ?? 0) + 1), writes: [write, await loginWrite(ctx, placing, ciphertext, now), ...guards] };
 };
 
 type Update = {
@@ -461,6 +514,7 @@ export function createConnectionHandlers(deps: ConnectionModuleDeps): Readonly<R
     "connections.list": guarded(list(deps)),
     "connections.create": guarded((item, ctx, on) => whenGroupsOn(deps.flags, (raw, c) => create(deps)(raw, c, on))(item, ctx)),
     "connections.complete": guarded(complete(deps)),
+    "connections.login": guarded((item, ctx, on) => whenGroupsOn(deps.flags, (raw, c) => login(deps)(raw, c, on))(item, ctx)),
     "connections.update": guarded((item, ctx, on) => whenGroupsOn(deps.flags, (raw, c) => update(raw, c, on))(item, ctx)),
     "connections.delete": guarded(remove(deps)),
   };

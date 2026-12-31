@@ -41,6 +41,7 @@
 | `connections.list` | `/v1/connections/list` | F2 | ツール | — | 読む（read） |
 | `connections.create` | `/v1/connections/create` | F2 | ツール | — | 書く（manage） |
 | `connections.complete` | `/v1/connections/complete` | F2 | 依頼と材料の読み出しだけ（`connections.list`） | `human_only` | 書く |
+| `connections.login` | `/v1/connections/login` | F2 | 依頼と材料の読み出しだけ（`connections.list`） | `human_only` | 書く |
 | `connections.update` | `/v1/connections/update` | F2 | ツール | — | 書く（manage） |
 | `connections.delete` | `/v1/connections/delete` | F2 | ツール | — | 書く（manage） |
 | `connection_tools.list` | `/v1/connection_tools/list` | F2 | 依頼と材料の読み出しだけ（`connections.list`） | `human_only` | 読む |
@@ -300,6 +301,7 @@
 | `acceptance_tests.start` | 閉じる | `/m/{machine_id}/c/{session_id}/sessions/{session_id}` |
 | `local_envs.open` | 閉じる | `/me/machines?machine={machine_id}` |
 | `local_envs.remove` | 閉じる | `/me/machines?machine={machine_id}` |
+| `connections.login` | 閉じる | `/me?item=plugins` |
 | `connection_tools.list` | 閉じる | `/me?item=plugins` |
 | `connection_tools.accept` | 閉じる | `/me?item=plugins` |
 | `connector_confirmations.answer` | 閉じる | `/approvals` |

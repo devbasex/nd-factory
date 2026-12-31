@@ -5,7 +5,7 @@ import { commitSha } from "@nd-factory/contracts/values";
 import { z } from "zod";
 import { projectDockerfileDigest, projectImage } from "../project-image.ts";
 import { BuildTimedOut, LABEL, LONG_MS, maskLines, PREPARE_RETRY_MS, REPOSITORY_LABEL, SessionFailure, sessionNames, Superseded, textOf } from "../session-containers.ts";
-import type { ManagerDeps, SessionHost } from "./host.ts";
+import type { InstructionDeps, ManagerDeps, SessionHost, SessionOperations } from "./host.ts";
 import type { ImageBuilder, SessionImages } from "./images.ts";
 
 // プロジェクトのイメージ（docs/nd-factory/detail/project-images.md の「プロジェクトのイメージ」）。主リポジトリの Dockerfile を読み、組み立て、使うイメージを選ぶ
@@ -19,7 +19,7 @@ const projectDockerfileAnswer = z.object({ commit: commitSha, dockerfile: z.stri
 export type ProjectChoice = { readonly project: ProjectImageRef | null; readonly problem?: ProjectImageProblem };
 
 /** プロジェクトのイメージの組み立て。同じイメージの組み立ては 1 つにまとめ、失敗したイメージは覚える */
-export function createProjectBuilds(deps: ManagerDeps, { operate }: SessionHost, { build, dropBuildCache }: ImageBuilder) {
+export function createProjectBuilds(deps: InstructionDeps, { operate }: SessionOperations, { build, dropBuildCache }: ImageBuilder) {
   const { now } = deps;
   /** 組み立て中のプロジェクトのイメージ（要約値ごと） */
   const projectBuilds = new Map<string, Promise<ProjectImageProblem | null>>();
@@ -77,13 +77,9 @@ export function createProjectBuilds(deps: ManagerDeps, { operate }: SessionHost,
 export type ProjectBuilds = ReturnType<typeof createProjectBuilds>;
 
 /** 主リポジトリごとの、使うイメージの選び方 */
-export function createProjectImages(deps: ManagerDeps, host: SessionHost, { ensureImage }: SessionImages, { ensureProjectImage }: ProjectBuilds) {
-  const { machineId } = deps;
-  const { must, ask, operate, inspect } = host;
+export function createProjectImages(deps: InstructionDeps, { ask, operate }: SessionOperations, { ensureProjectImage }: ProjectBuilds) {
   /** 最後に読めた、主リポジトリごとのプロジェクトの Dockerfile（無ければ null） */
   const readDockerfiles = new Map<string, string | null>();
-  /** 裏の見回りで用意した、プロジェクトのイメージの今のタグ。分からなければ null（片付けでプロジェクトのイメージに触れない） */
-  let keptProjects: ReadonlySet<string> | null = null;
 
   /**
    * 主リポジトリ `repository` の宛て先のブランチの .ndf/session.Dockerfile を、GitHub のログインだけを渡した一時のコンテナで読む。
@@ -124,6 +120,16 @@ export function createProjectImages(deps: ManagerDeps, host: SessionHost, { ensu
     const problem = await ensureProjectImage(found, dockerfile);
     return problem === null ? chosen : { project: null, problem };
   };
+
+  return { projectImageOf };
+}
+export type ProjectImages = ReturnType<typeof createProjectImages>;
+
+/** プロジェクトのイメージの、裏での用意 */
+export function createProjectUpkeep({ machineId }: ManagerDeps, { must, inspect }: SessionHost, { ensureImage }: SessionImages, { projectImageOf }: ProjectImages) {
+  /** 裏の見回りで用意した、プロジェクトのイメージの今のタグ。分からなければ null（片付けでプロジェクトのイメージに触れない） */
+  let keptProjects: ReadonlySet<string> | null = null;
+
   /**
    * この PC にセッション（停止中を含む）のあるプロジェクトのイメージを、裏で先に用意する。今のタグを覚え、片付けで残す。
    * どれかの Dockerfile を読めなければ、今のタグが分からないので、片付けでプロジェクトのイメージに触れない（null）
@@ -148,7 +154,6 @@ export function createProjectImages(deps: ManagerDeps, host: SessionHost, { ensu
   };
 
   return {
-    projectImageOf,
     prepareProjects,
     kept: (): ReadonlySet<string> | null => keptProjects,
     /** 今のタグが分からないので、片付けでプロジェクトのイメージに触れない */
@@ -157,4 +162,4 @@ export function createProjectImages(deps: ManagerDeps, host: SessionHost, { ensu
     },
   };
 }
-export type ProjectImages = ReturnType<typeof createProjectImages>;
+export type ProjectUpkeep = ReturnType<typeof createProjectUpkeep>;

@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { approvalEvidence } from "../src/approval-evidence.ts";
+import { CONNECTORS } from "../src/connectors.ts";
 import { EXIT_CODES } from "../src/exit-codes.ts";
 import { helpCatalog, helpPage } from "../src/help.ts";
 import type { OperationDef } from "../src/operation.ts";
@@ -162,6 +163,9 @@ async function missionScenarioFiles(): Promise<Array<[string, string]>> {
   ];
 }
 
+// ログインの型の種類の ID とオリジン。拡張機能が、Cookie を渡してよいサイトの一覧として束ねる。宣言の全部を束ねると、ほかの型の種類を足すたびに、ストアへ出し直すことになる
+const connectorLogins = (): [string, string] => [`${GENERATED_DIR}/connector-logins.json`, flatJson(Object.fromEntries(CONNECTORS.flatMap((one) => (one.type === "login" ? [[one.id, one.origin]] : []))))];
+
 // generated/dummy/ の直下の通常のファイルで、名前が .json で終わり、どの操作にも当たらないもの。
 // 生成が書くのはこの形だけなので、サブディレクトリや .json でない補助のファイルは対象にせず消さない
 async function staleDummies(root: string, wanted: ReadonlySet<string>): Promise<string[]> {
@@ -204,6 +208,7 @@ export async function generateArtifactsFor(root: string, mode: Mode, ops: readon
     [HELP_SCHEMA_PATH, schemaText(helpCatalog)],
     [HELP_PAGE_SCHEMA_PATH, schemaText(helpPage)],
     ...(await missionScenarioFiles()),
+    connectorLogins(),
     ...(await build(ops)),
   ];
   const stale = await staleDummies(root, new Set(wanted.map(([rel]) => rel)));

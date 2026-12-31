@@ -2,30 +2,20 @@ import { createClock } from "@nd-factory/core/clock";
 import { type SessionManager, type SessionManagerDeps } from "./session-containers.ts";
 import { createSessionHost, type ManagerDeps } from "./session-manager/host.ts";
 import { createInstructionQueue } from "./session-manager/queue.ts";
-import { createImageBuilder, createSessionImages } from "./session-manager/images.ts";
-import { createProjectBuilds, createProjectImages } from "./session-manager/project-images.ts";
+import { createInstructionHandling } from "./session-manager/instruction-handling.ts";
+import { createProjectUpkeep } from "./session-manager/project-images.ts";
 import { createImageUpkeep } from "./session-manager/image-upkeep.ts";
 import { createContainerFiles } from "./session-manager/container-files.ts";
-import { createContainerTools } from "./session-manager/container-tools.ts";
 import { createHooks } from "./session-manager/hooks.ts";
 import { createStandbys } from "./session-manager/standby.ts";
 import { createPlacedLists } from "./session-manager/placed-lists.ts";
 import { createPlacedProjects } from "./session-manager/placed-projects.ts";
 import { createPlacedPlugins } from "./session-manager/placed-plugins.ts";
 import { createCollector } from "./session-manager/collector.ts";
-import { createSidecars } from "./session-manager/sidecar.ts";
+import { createSidecarChecks } from "./session-manager/sidecar.ts";
 import { createSecretPlacer } from "./session-manager/secrets.ts";
 import { createTokenPlacer } from "./session-manager/tokens.ts";
-import { createMaterials } from "./session-manager/materials.ts";
-import { createConsultations } from "./session-manager/consultations.ts";
-import { createMissionPlacer } from "./session-manager/missions.ts";
-import { createContainers } from "./session-manager/container.ts";
-import { createPauses } from "./session-manager/pause.ts";
-import { createStops } from "./session-manager/stop.ts";
-import { createRemoval } from "./session-manager/remove.ts";
-import { createPreparation } from "./session-manager/preparation.ts";
-import { createStart } from "./session-manager/start.ts";
-import { createInstructions } from "./session-manager/instructions.ts";
+import { createValuePlacement } from "./session-manager/value-placement.ts";
 import { createOneOffArgs } from "./session-manager/one-off-args.ts";
 import { createRunning } from "./session-manager/running.ts";
 
@@ -39,41 +29,33 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
   const host = createSessionHost(deps);
   const queue = createInstructionQueue(deps);
 
-  const builder = createImageBuilder(deps, host);
-  const images = createSessionImages(deps, host, builder);
-  const projectImages = createProjectImages(deps, host, images, createProjectBuilds(deps, host, builder));
-  const upkeep = createImageUpkeep(deps, host, images, projectImages);
-
   const files = createContainerFiles(deps, host);
-  const tools = createContainerTools(deps, host, files);
+  const values = createValuePlacement(deps, host, files);
   const hooks = createHooks(deps, host, files);
   const standbys = createStandbys(deps, host, queue);
   const placedLists = createPlacedLists(deps, host, files);
   const placedProjects = createPlacedProjects(deps, host, queue, files);
   const placedPlugins = createPlacedPlugins(deps, host);
   const secrets = createSecretPlacer(deps, host, queue);
-  const tokens = createTokenPlacer(deps, files, secrets);
-  const collector = createCollector(deps, host);
-  const sidecars = createSidecars(deps, host, secrets);
+  const tokens = createTokenPlacer(deps, files, values);
 
-  const consultations = createConsultations(deps, host, images);
-  const pauses = createPauses(host);
-  const stops = createStops(deps, host, queue, files, pauses);
-  const start = createStart(deps, {
-    host, queue, images, projectImages, files, placedLists, placedProjects, placedPlugins, sidecars, secrets, tokens, hooks,
-    preparation: createPreparation(deps, host, files, tools, collector),
-    containers: createContainers(deps, host, stops),
-    materials: createMaterials(deps, host),
-    missions: createMissionPlacer(deps, files, tokens),
+  const { instructions, builder, images, projectImages, collectorSetup, sidecarMemory } = createInstructionHandling(deps, { operations: host, queue, files, values }, {
+    masked: secrets.masked,
+    maskOf: secrets.maskOf,
+    placeForStart: placedPlugins.placeForStart,
+    placeReceivedProject: placedProjects.placeReceivedProject,
+    forgetPlaced: placedLists.forget,
+    refreshHook: hooks.refreshHook,
   });
-  const removal = createRemoval(deps, host, images, stops, pauses);
-  const instructions = createInstructions(deps, host, queue, files, secrets, { start, stops, pauses, removal, consultations });
+
+  const upkeep = createImageUpkeep(deps, host, images, createProjectUpkeep(deps, host, images, projectImages));
+  const collector = createCollector(deps, host, collectorSetup);
+  const sidecars = createSidecarChecks(deps, host, sidecarMemory);
   const running = createRunning(deps, host, standbys, secrets);
 
   return {
     ...running,
     ...createOneOffArgs(deps, host, images),
-    missions: consultations.missions,
     placeCloudTokens: tokens.renewCloudTokens,
     placeMissionToken: tokens.placeMissionToken,
     placeConnectorProof: tokens.placeConnectorProof,

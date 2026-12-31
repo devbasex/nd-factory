@@ -1,9 +1,9 @@
 import { type approvalResponse, type HeartbeatResponse, WAITING_APPROVALS_MAX, type WaitingPlace } from "@nd-factory/contracts/machine-endpoint";
-import { refusal } from "@nd-factory/contracts/refusal";
 import type { ApprovalIntake, PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import type { z } from "zod";
 import type { Refused } from "../approvals-status.ts";
 import type { RefusalNotices } from "../refusal-notices.ts";
+import { nextOfRejected, reasonCodeOf } from "../rejected-requests.ts";
 import { approvalKey } from "../session-approvals.ts";
 import type { RunBase } from "./base.ts";
 import type { Sessions } from "./sessions.ts";
@@ -57,8 +57,7 @@ function createIntakes() {
     },
     /** 承認を送って 4xx を受けた */
     rejected(request: Sent, failed: { status: number; reason: string }): void {
-      const reason = refusal.shape.reason.safeParse(failed.reason).data ?? null;
-      intakes.set(approvalKey(request), { status: "refused", reason, next: failed.status === 400 ? "fix" : "none" });
+      intakes.set(approvalKey(request), { status: "refused", reason: reasonCodeOf(failed), next: nextOfRejected(failed) });
     },
     /** ハートビートで places を知らせ、応答を受けた */
     heartbeat(places: readonly WaitingPlace[], { approvals_wanted = [], approvals_held, approvals_held_remaining }: HeartbeatFacts): void {

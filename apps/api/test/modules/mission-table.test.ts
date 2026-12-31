@@ -292,6 +292,7 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["mfa_recovery_codes.create", {}],
   ["mfa_confirmations.create", { kind: "totp", code: "123456" }],
   ["mfa_recoveries.create", { code: "EXAMPLECODE00000" }],
+  ["connections.login", { connector: "notion", cookies: [] }],
   ["connection_tools.list", { connection_id: `cnn_${uuid(0x7a)}` }],
   ["connection_tools.accept", { connection_id: `cnn_${uuid(0x7a)}`, tools: [{ name: "search", digest: "a".repeat(64) }] }],
   ["connector_confirmations.answer", { confirmation_id: `cnf_${uuid(0x77)}`, answer: "approve" }],
@@ -346,6 +347,8 @@ describe("発行した証明で、操作の表のとおりに通るか断られ�
 
   it.each(CLOSED_ROWS)("閉じる %s は 403 で、本人が押すページの URL が付き、何も変わらない", async (operation, item) => {
     const w = await sessions();
+    // コネクタの相手を持たない世界には、つなぐ処理が無い。断りは処理の前に決まるので、呼ばれたら落ちるものを置く
+    if (operation === "connections.login") Object.assign(w.deps, { handlers: { ...w.deps.handlers, [operation]: () => Promise.reject(new Error("呼ばれた")) } });
     const body = (await itemOf(item, w)) as Record<string, unknown>;
     const ai = await issued(w);
     const before = state(w);

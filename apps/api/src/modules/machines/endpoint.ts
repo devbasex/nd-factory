@@ -807,7 +807,7 @@ async function secretTransferDeliver(exchange: Exchange): Promise<HttpResponse> 
   return invalid ? problem(400, "body_invalid") : response;
 }
 
-// シークレットの接続の確認の依頼の受け渡しと、結果の受け取り（docs/nd-factory/mission-scenarios.md の「接続の確認」）。渡した印・結果・会話への文は、要求の照合と記録と
+// シークレットの接続の確認の依頼の受け渡しと、結果の受け取り（docs/nd-factory/mission-scenario-checks.md の「接続の確認」）。渡した印・結果・会話への文は、要求の照合と記録と
 // 1 回のトランザクションで書く。形に合わない要求は、中身（値を含みうる）をどこにも残さずに断る
 async function secretChecksList(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, runtime, ownAudit } = exchange;

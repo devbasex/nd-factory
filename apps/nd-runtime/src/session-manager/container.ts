@@ -2,7 +2,7 @@ import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint"
 import type { SessionPartFound } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { PROJECT_DOCKERFILE_NONE } from "../project-image.ts";
 import { exitCodeOf, isThemeTalk, isUp, missionBranchOf } from "../session-containers.ts";
-import type { ManagerDeps, SessionHost } from "./host.ts";
+import type { InstructionDeps, SessionOperations } from "./host.ts";
 import type { ProjectChoice } from "./project-images.ts";
 import type { Stops } from "./stop.ts";
 
@@ -12,7 +12,7 @@ import type { Stops } from "./stop.ts";
 type BroughtUp = { readonly running: boolean; readonly keepsValues: boolean };
 
 /** セッションのコンテナ */
-export function createContainers(deps: ManagerDeps, host: SessionHost, { halt }: Stops) {
+export function createContainers(deps: InstructionDeps, host: SessionOperations, { halt }: Stops) {
   const { mustOperate, findPart, runStep } = host;
 
   /**

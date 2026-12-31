@@ -328,8 +328,10 @@ describe("authorize: ミッションの証明", () => {
   const CLOSED = new Map([...table.matchAll(/^\| `([a-z_.]+)` \| (閉じる|要素ごと) \|/gm)].map((m) => [m[1]!, m[2]!]));
   const HUMAN_ONLY = OPERATIONS.filter((op) => op.humanOnly !== "never");
 
-  it("期待の表は、設計のいつも閉じる 22 個と後から足した 26 個と、要素ごとに決める 5 個を持つ", () => {
-    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(48);
+  it("期待の表は、設計のいつも閉じる 22 個と後から足した 27 個と、要素ごとに決める 5 個を持つ", () => {
+    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(49);
+    // 後から足した閉じる操作。本人のログインを預けるもので、本人だけがつなぐため（docs/nd-factory/mission-freedom.md と docs/nd-factory/connectors.md の「ログインの型」）
+    expect(CLOSED.get("connections.login")).toBe("閉じる");
     // 後から足した閉じる操作。渡してよいかは、本人が中身と読める人を見て決めるものだから（docs/nd-factory/detail/development-start.md の「渡してよい印」）
     expect(CLOSED.get("development_confirmations.create")).toBe("閉じる");
     // 後から足した閉じる操作。AI が開発者モードを入れると、つないだタブの守りを自分で緩められるため（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）

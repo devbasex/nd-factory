@@ -62,7 +62,7 @@ import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/pro
 import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projects/index.ts";
 import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows.ts";
 import { createPrivateRepositoriesCheck, createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
-import { createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
+import { createDirectCipher, createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
 import { createSecretEntryCheck, createSecretHandlers, createTransferCheck, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
 import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../modules/saas/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
@@ -617,6 +617,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       webOrigin: endpoint.webOrigin ?? "",
       privateRepositories: createPrivateRepositoriesCheck(github, log),
       seal: connectorCipher.seal,
+      sealCookies: connectorCipher.sealCookies,
       disconnect: createDisconnector(env[API_ENV.connectorFunctionName]),
       exchangeTeamCode: createCodeExchanger(env[API_ENV.connectorFunctionName]),
       revokeTeamTokens: createTokenRevoker(env[API_ENV.connectorFunctionName]),
@@ -626,7 +627,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createConnectorAppHandlers({ flags, sealAppSecret: connectorCipher.sealAppSecret }),
     ...createConnectorLimitHandlers({ flags }),
     ...createUnderstandingHandlers(flags),
-    ...createMfaHandlers({ flags, stepUp, webOrigin: endpoint.webOrigin ?? "", log }),
+    ...createMfaHandlers({ flags, stepUp, webOrigin: endpoint.webOrigin ?? "", cipher: createDirectCipher(secretsKeyId), log }),
     ...createSaasHandlers(flags, visibleProjects),
   }, linkClosing), log);
   return {

@@ -219,7 +219,7 @@ export const PANELS_MEDIA = "(min-width: 640px)";
 /** 会話の横にパネルを並べない幅。パネルの配置では 2 列の形（tablet）で描き、配置で描かない幅ではパネルが会話を覆う。PANELS_MEDIA とは別の区切りで、パネルの配置で描く幅を広げても変えない */
 export const STACKED_MEDIA = "(max-width: 1023px)";
 
-/** 設定のパネルに描くルート（docs/nd-factory/panel-layout.md の「今ある操作と URL の行き先」）。アカウント・自分のマシン・プロジェクト（一覧と設定）・チーム・ndf設定・SaaS 管理 */
+/** 設定のパネルに描くルート（docs/nd-factory/panel-layout.md の「URL と戻る」）。アカウント・自分のマシン・プロジェクト（一覧と設定）・チーム・ndf設定・SaaS 管理 */
 const SETTINGS_ROUTES: ReadonlySet<RouteId> = new Set<RouteId>(["R14", "R19", "R27", "R28", "R9", "R23", "R26"]);
 
 /** 会話のペインの横に、自分のルートの中身を描くパネルの種類と、そのルート。URL がほかのパネルを指す間も、最後に開いた URL の中身を持つ */

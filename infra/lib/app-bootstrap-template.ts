@@ -1,4 +1,5 @@
 import { CONNECTOR_CONTEXT } from "@nd-factory/contracts/rows/connectors";
+import { MFA_CONTEXT } from "@nd-factory/contracts/rows/mfa";
 import { SECRET_CONTEXT } from "@nd-factory/contracts/rows/secrets";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { parse } from "yaml";
@@ -483,7 +484,7 @@ const APP_BOUNDARY: readonly Grant[] = [
   grant("userPool", "cognito-idp", "AdminGetUser AdminUserGlobalSignOut AdminDeleteUser"),
   // 手元のオーガナイザーの関数: 表 local の読み書き（DynamoDB が鍵を使う）
   grant("localKey", "kms", "Decrypt DescribeKey Encrypt GenerateDataKey* ReEncrypt*"),
-  // シークレットの値とコネクタの token の暗号化と復号。関数が鍵を直に呼ぶ
+  // シークレットの値・コネクタの token・認証アプリのキーの暗号化と復号。関数が鍵を直に呼ぶ
   grant("secretsKey", "kms", "Decrypt Encrypt GenerateDataKey"),
   // 手元のオーガナイザーの関数: WebSocket の接続へ送る・切る
   grant("socketConnections", "execute-api", "ManageConnections"),
@@ -500,14 +501,14 @@ export function appPermissionsBoundary(input: BootstrapInput): PolicyDocument {
     Version: "2012-10-17",
     Statement: [
       // ディストリビューション・鍵・利用者プールは名前で限れないので、この設置のタグが付いたものだけを許す。表 local の鍵は、
-      // 関数が直に呼ばず DynamoDB を通して使うので、DynamoDB を通した使用に限る。直に呼べるのは、暗号化の文脈の用途がシークレットかコネクタのときだけにする
+      // 関数が直に呼ばず DynamoDB を通して使うので、DynamoDB を通した使用に限る。直に呼べるのは、暗号化の文脈の用途がシークレット・コネクタ・多要素認証のときだけにする
       ...allowStatements(APP_BOUNDARY, shapes, {
         distribution: tagged,
         key: tagged,
         userPool: tagged,
         localKey: { StringEquals: { ...tagged.StringEquals as object, "kms:ViaService": `dynamodb.${input.region}.amazonaws.com` } },
         secretsKey: {
-          StringEquals: { ...tagged.StringEquals as object, "kms:EncryptionContext:purpose": [SECRET_CONTEXT.purpose, CONNECTOR_CONTEXT.purpose] },
+          StringEquals: { ...tagged.StringEquals as object, "kms:EncryptionContext:purpose": [SECRET_CONTEXT.purpose, CONNECTOR_CONTEXT.purpose, MFA_CONTEXT.purpose] },
         },
       }),
       ...domainBoundaryStatements(input),

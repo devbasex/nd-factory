@@ -5,7 +5,7 @@ import { addOrigin, openChrome, pressIcon } from "./support/extension.ts";
 import { Front, press } from "./support/front.ts";
 import { COOKIE, SECRET, serveSite, type Site } from "./support/sites.ts";
 
-// 拡張機能の操作と守りを、本物の Chromium と本物のサーバーで確かめる（docs/nd-factory/local-browser.md の「どのテストで確かめるか」）。
+// 拡張機能の操作と守りを、本物の Chromium と本物のサーバーで確かめる（docs/nd-factory/local-browser.md の「脅威と守り」）。
 // フロントの代わりは、足した偽の nd-factory のページである
 
 /** nd: 足した nd-factory。marked: 足していない別の環境の nd-factory。staging: AI が開くと言ったサイト。ホストが nd の下に無いので、SharedWorker の通信も見分けられる */

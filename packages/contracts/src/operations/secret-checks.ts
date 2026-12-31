@@ -9,7 +9,7 @@ import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { list, one, PROJECT_A, uuid } from "./samples.ts";
 
-// F44: 登録したシークレットの接続の確認（#2186。docs/nd-factory/mission-scenarios.md の「接続の確認」）。依頼するのも読むのも本人だけ。
+// F44: 登録したシークレットの接続の確認（#2186。docs/nd-factory/mission-scenario-checks.md の「接続の確認」）。依頼するのも読むのも本人だけ。
 // 確認は、値を置けた本人のセッションのコンテナで nd ランタイムが打つ。値も相手の応答も、どの形にも欄が無い
 const { read, human } = ownedBy("#2186");
 

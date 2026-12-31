@@ -36,6 +36,7 @@ export const STALE_READS = {
   // 許可のページの URL を出すだけで、接続の行は戻りを受け取るまで変わらない
   "connections.create": [],
   "connections.delete": ["connections.list"],
+  "connections.login": ["connections.list"],
   "connections.update": ["connections.list"],
   "connector_apps.create": ["connector_apps.list"],
   "connector_apps.delete": ["connector_apps.list"],

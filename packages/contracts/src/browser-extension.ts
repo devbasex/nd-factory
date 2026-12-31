@@ -1,13 +1,17 @@
 import { z } from "zod";
+import { serviceCookies } from "./connector-login.ts";
 import { idOf } from "./ids.ts";
 import { authPublicKey } from "./rows/local/ndf-auths.ts";
+import { connectorId } from "./rows/connectors.ts";
 import { askedBrowserOrigins, localBrowserOrigins } from "./rows/users.ts";
 
 // フロントのページと、手元の Chrome の拡張機能のやり取りの形（docs/nd-factory/detail/browser-extension.md の「公開鍵のやり取り」と docs/nd-factory/local-browser.md の「つなぐときのやり取り」）。
 // どちらも window.postMessage で、ページが自分の窓へ送る。答えるのは、利用者が拡張機能に足したオリジンのページにだけである
 
-/** ページから拡張機能へ: 公開鍵を求める。フォルダーに書いた新しいファイルで動き直すよう頼む。すべてのサイトを許し済みかを問う */
-export type ExtensionRequest = { type: "nd-extension:public-key-request" } | { type: "nd-extension:reload-request" } | { type: "nd-extension:allowed-request" };
+/** ページから拡張機能へ: 公開鍵を求める。フォルダーに書いた新しいファイルで動き直すよう頼む。すべてのサイトを許し済みかを問う。コネクタの種類のサービスの Cookie を求める */
+export type ExtensionRequest = { type: "nd-extension:public-key-request" } | { type: "nd-extension:reload-request" } | { type: "nd-extension:allowed-request" } | CookiesRequest;
+/** オリジンは指せない。拡張機能が、束ねた一覧（generated/connector-logins.json）から引く */
+export type CookiesRequest = { type: "nd-extension:cookies-request"; connector: string };
 
 /** 拡張機能からページへ: 拡張機能の公開鍵。登録の `local_browsers.create` にそのまま渡せる */
 export const extensionAnswer = z.strictObject({ type: z.literal("nd-extension:public-key"), public_key: authPublicKey });
@@ -18,7 +22,14 @@ export type ExtensionReload = z.infer<typeof extensionReload>;
 
 /** 拡張機能からページへ: 本人が、このオリジンの nd-factory に、すべてのサイトの操作を許し済みか。許し済みなら、つなぐときに窓を出さない */
 export const extensionAllowed = z.strictObject({ type: z.literal("nd-extension:allowed"), all_sites: z.boolean() });
-export type ExtensionAnswer = z.infer<typeof extensionAnswer> | ExtensionReload | z.infer<typeof extensionAllowed>;
+
+/** 拡張機能からページへ: サービスの Cookie（docs/nd-factory/connectors.md の「ログインの型」）。unknown は、拡張機能の束ねた一覧に無い種類、failed は読めなかった */
+export const extensionCookies = z.discriminatedUnion("outcome", [
+  z.strictObject({ type: z.literal("nd-extension:cookies"), connector: connectorId, outcome: z.literal("read"), cookies: serviceCookies }),
+  z.strictObject({ type: z.literal("nd-extension:cookies"), connector: connectorId, outcome: z.enum(["unknown", "failed"]) }),
+]);
+export type ExtensionCookies = z.infer<typeof extensionCookies>;
+export type ExtensionAnswer = z.infer<typeof extensionAnswer> | ExtensionReload | z.infer<typeof extensionAllowed> | ExtensionCookies;
 
 // ---- Chrome の操作。コンテナの中の CDP の口が頼み、拡張機能が判定して答える。中継では packages/core の browser-relay.ts が運ぶ ----
 

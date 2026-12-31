@@ -62,4 +62,3 @@ export function createPlacedLists(deps: ManagerDeps, { patrolFailed }: SessionHo
 
   return { placeDocuments, placeSessionNumbers, forget };
 }
-export type PlacedLists = ReturnType<typeof createPlacedLists>;

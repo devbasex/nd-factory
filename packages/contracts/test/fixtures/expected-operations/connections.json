@@ -3,6 +3,7 @@
     "connections.list": {},
     "connections.create": { "sameTarget": "item" },
     "connections.complete": { "sameTarget": ["state"] },
+    "connections.login": { "sameTarget": ["connector", "account_group", "connection_id"] },
     "connections.update": { "sameTarget": ["connection_id"] },
     "connections.delete": { "sameTarget": ["connection_id"] }
   }

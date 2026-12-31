@@ -9,7 +9,7 @@ import { sha256Hex } from "./tail.ts";
 
 // 断られた・待たされた・減らされたことを、出した側の会話へ 1 回だけ知らせる（docs/nd-factory/refusal-rules.md の「理由を出す相手」）。
 // 知らせた印（中身の要約値と理由）を状態ディレクトリに残すので、起き直した後に同じものを送り直しても、もう知らせない。
-// 承認を送る操作（run/approvals.ts）が使う。ほかの操作をつなぐのは #3542 の直す順の 4 から
+// 承認を送る操作（run/approvals.ts）と、API が断った要求（run/refused-requests.ts）が使う
 
 type Refusal = z.infer<typeof refusal>;
 
@@ -50,7 +50,9 @@ export type RefusalNotice = {
   /** 出した側のセッション */
   readonly sessionId: string;
   /** 出した側が付けた ID か、PR か Issue の番号。会話に出すのは、この 2 つの形のときだけ */
-  readonly target: string | number;
+  readonly target?: string | number;
+  /** 断られたものを表す決めた文。無ければ「出したもの」と出す。API の返しと出した中身から作らない */
+  readonly what?: string;
   /** 出した中身。会話には出さず、要約値だけを残す */
   readonly content: string;
   /** API の返し */
@@ -88,13 +90,13 @@ export function createRefusalNotices({ dir, reasons, sendToOrganizer, logger }: 
   };
 
   /** 会話へ入れる文。決めた文と、契約にある理由のコードと、数だけから作る */
-  const textOf = (target: RefusalNotice["target"], { result, reason, next, detail }: Refusal): string => {
+  const textOf = ({ target, what }: Pick<RefusalNotice, "target" | "what">, { result, reason, next, detail }: Refusal): string => {
     const id = typeof target === "number" ? `（#${target}）` : uuid.safeParse(target).success ? `（ID: ${target}）` : "";
     const why = codes.has(reason) ? `理由のコードは ${reason}` : "理由は、この版の nd ランタイムでは読めません";
-    return `nd-factory: このセッションから出したもの${id}は、${RESULT_TEXTS[result]}。${why}${detailText(detail)}。次にすること: ${NEXT_TEXTS[next]}。`;
+    return `nd-factory: このセッション${what === undefined ? "から出したもの" : `の${what}`}${id}は、${RESULT_TEXTS[result]}。${why}${detailText(detail)}。次にすること: ${NEXT_TEXTS[next]}。`;
   };
 
-  const tell = async ({ sessionId, target, content, answer }: RefusalNotice): Promise<RefusalNoticeOutcome> => {
+  const tell = async ({ sessionId, content, answer, ...subject }: RefusalNotice): Promise<RefusalNoticeOutcome> => {
     const read = received.safeParse(answer).data;
     if (read === undefined) {
       logger.warn("refusal_unreadable", { session_id: sessionId });
@@ -105,7 +107,7 @@ export function createRefusalNotices({ dir, reasons, sendToOrganizer, logger }: 
     const rest = marks.filter((m) => m.session_id !== now.session_id || m.digest !== now.digest || m.reason !== now.reason);
     const isTold = rest.length < marks.length;
     // 会話へ置けてから印を残す。先に残すと、置けなかった理由がだれにも届かない
-    if (!isTold && !(await sendToOrganizer(sessionId, textOf(target, read)))) {
+    if (!isTold && !(await sendToOrganizer(sessionId, textOf(subject, read)))) {
       logger.warn("refusal_undelivered", { session_id: sessionId });
       return "undelivered";
     }

@@ -1,4 +1,5 @@
 import { act } from "react";
+import { readSecretsNotice, secretsNoticeText } from "@nd-factory/contracts/secrets-notice";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ImageView, isDrawableImage, type ImageLoader } from "../src/screens/local/image-view.tsx";
 import { QuestionCard } from "../src/screens/local/question-card.tsx";
@@ -262,6 +263,12 @@ describe("UnitView の種類ごとの描き方", () => {
     const again = secretsNotice([], ["aws", "gcloud"]);
     expect(again.textContent).toContain("aws・gcloud をインストールできませんでした");
     expect(again.textContent).not.toContain("シークレットを受け取りました");
+  });
+
+  it("入れられなかったクラウドの CLI に、失敗した段と終了コードを添える（#3537）", () => {
+    const text = secretsNoticeText([{ name: "AWS_CONFIG_FILE", kind: "file", again: false }], ["aws", "gcloud"], [{ cli: "aws", step: "signature_verify", exit_code: 1 }]);
+    const { host } = view({ ...base, kind: "secrets_notice", text, ...readSecretsNotice(text)! });
+    expect(host.textContent).toContain("aws（失敗した段 signature_verify、終了コード 1）・gcloud をインストールできませんでした");
   });
 
   it("中継が送った文は 1 行に畳み、押すと全文を出す", () => {

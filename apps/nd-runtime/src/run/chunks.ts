@@ -1,7 +1,6 @@
 import { chunkRequest, chunkResponse, STATUS_BATCH_MAX } from "@nd-factory/contracts/machine-endpoint";
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS } from "@nd-factory/contracts/rows/local";
-import type { z } from "zod";
-import { sendSigned } from "../client.ts";
+import { z } from "zod";
 import { applyOutcome, type Conv, type PendingItem, readPending, slotOf, toChunkItem } from "../conversations.ts";
 import { pickBatch } from "../schedule.ts";
 import type { RunArea } from "./area.ts";
@@ -84,7 +83,7 @@ function createRound({ now }: RunBase, { allConvs }: Readings, { blockedPlace, r
 }
 
 export function createChunks(base: RunBase, deps: ChunksDeps) {
-  const { ctx, log, now, persist } = base;
+  const { log, now, persist } = base;
   const { link, readings, pauses } = deps;
   const { afterOk, handleFailure } = link;
   const { pendingStatuses, markStatusesSent } = readings;
@@ -133,12 +132,12 @@ export function createChunks(base: RunBase, deps: ChunksDeps) {
     }
     link.mark("chunk", chunks.map(({ conv }) => conv.containerId));
     link.wakePending = false;
-    const result = await sendSigned("local_messages/create", parsed.data, ctx);
-    if (result.kind !== "ok") {
+    const { data, failed } = await link.request("local_messages/create", parsed.data, z.unknown());
+    if (failed !== null) {
       roundRemaining = false;
-      return handleFailure(result);
+      return handleFailure(failed);
     }
-    const response = chunkResponse.safeParse(result.body);
+    const response = chunkResponse.safeParse(data);
     if (!response.success || response.data.results.length !== chunks.length) {
       log("response_invalid", { reason: "chunk_response" });
       return handleFailure(UNREADABLE);

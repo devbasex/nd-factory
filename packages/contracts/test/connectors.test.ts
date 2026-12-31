@@ -100,7 +100,7 @@ describe("ログインの型の Cookie", () => {
   it("サービスのオリジンへ送られるものだけを残し、認証の側と、隣や下のホストのものは残さない", () => {
     const cookie = (domain: string) => ({ name: domain, value: "v", domain, path: "/", expires: -1, httpOnly: true, secure: true });
     const kept = ["hr.example.com", ".hr.example.com", ".example.com", "HR.example.com"];
-    const dropped = [".google.com", "accounts.google.com", "pay.example.com", "a.hr.example.com", "xhr.example.com", "r.example.com"];
+    const dropped = [".google.com", "example.com", "accounts.google.com", "pay.example.com", "a.hr.example.com", "xhr.example.com", "r.example.com"];
     expect(cookiesOf("https://hr.example.com", [...kept, ...dropped].map(cookie)).map(({ name }) => name)).toEqual(kept);
   });
 });

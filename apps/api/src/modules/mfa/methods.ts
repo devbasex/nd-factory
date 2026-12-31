@@ -4,7 +4,7 @@ import { MFA_METHOD_LIMITS, mfaMethodCodec, mfaMethodKey, type MfaMethodKind, ty
 import { STEP_UP_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
-import { newId } from "@nd-factory/core/ids";
+import { type Id, newId } from "@nd-factory/core/ids";
 import { checkStepUp, type StepUpPorts } from "@nd-factory/core/step-up";
 import { load, type Loaded } from "../projects/rows.ts";
 import { issueChallenge, openChallenge } from "./challenges.ts";
@@ -13,14 +13,14 @@ import { methodsOf, summaryOf, summaryWrite } from "./method-rows.ts";
 import type { Passkeys } from "./passkeys.ts";
 import { refusal, refused, UNBUILT } from "./refusal.ts";
 import { confirmationWrite, signInOf } from "./sign-in-rows.ts";
-import { totpVerifier } from "./totp.ts";
+import { totpMethodIdOf, type TotpVerifier } from "./totp.ts";
 
 // 手段の一覧・追加・名前の変更・削除（docs/nd-factory/mfa.md の「API」）。種類で変わるのは、問いの中身と答えの確かめだけである
 
 type Item<Name extends Operation["name"]> = ItemOf<Extract<Operation, { name: Name }>>;
 type CreateItem = Item<"mfa_methods.create">;
 
-type MethodDeps = { readonly stepUp: StepUpPorts; readonly passkeys: Passkeys };
+type MethodDeps = { readonly stepUp: StepUpPorts; readonly passkeys: Passkeys; readonly totp: TotpVerifier };
 
 type Registration = {
   readonly ok: true;
@@ -33,7 +33,7 @@ type Refused = { readonly ok: false; readonly output: HandlerOutput };
 
 const refuse = (output: HandlerOutput): Refused => ({ ok: false, output });
 
-export function createMethodHandlers({ stepUp, passkeys }: MethodDeps) {
+export function createMethodHandlers({ stepUp, passkeys, totp }: MethodDeps) {
   const shown = ({ method_id, name, created_at, last_used_at, credential }: MfaMethodRow) => ({ method_id, kind: credential.kind, name, created_at, last_used_at, usable: passkeys.isUsable(credential) });
 
   /** 手段を足してよいか。通すのは、確認済みか、手段が 0 個のときだけ */
@@ -50,13 +50,13 @@ export function createMethodHandlers({ stepUp, passkeys }: MethodDeps) {
   }
 
   /** 答えを確かめ、手段の行に書く鍵を返す。spend は、問いを使ったことにする件 */
-  async function checkAnswer(ctx: HandlerContext, item: CreateItem, methods: readonly MfaMethodRow[]): Promise<{ readonly ok: true; readonly credential: MfaMethodRow["credential"]; readonly spend: TransactItem } | Refused> {
+  async function checkAnswer(ctx: HandlerContext, item: CreateItem, { summary, methods }: Registration, methodId: Id<"mfa">): Promise<{ readonly ok: true; readonly credential: MfaMethodRow["credential"]; readonly spend: TransactItem } | Refused> {
     if (item.kind === "passkey") return passkeys.checkNew(ctx, item, methods);
     const challenge = await openChallenge(ctx, item.challenge_id, "register_totp");
     if (challenge === null) return refuse(answerRefused());
     const { secret_ciphertext } = challenge.use;
     // コードを違えても問いは残す。同じキーで、次のコードを入れ直せる
-    const checked = await totpVerifier.checkNew(ctx, secret_ciphertext, item.code);
+    const checked = await totp.checkNew(ctx, summary, { methodId, secretCiphertext: secret_ciphertext, code: item.code });
     return checked.ok ? { ok: true, credential: { kind: "totp", secret_ciphertext, last_step: checked.lastStep }, spend: challenge.spend } : checked;
   }
 
@@ -91,9 +91,9 @@ export function createMethodHandlers({ stepUp, passkeys }: MethodDeps) {
       const { write, ...issued } = issueChallenge(ctx, { purpose, challenge: options.challenge });
       return { result: { ok: true, item: { kind: "passkey", ...issued, options_json: JSON.stringify(options) } }, writes: [write] };
     }
-    const key = await totpVerifier.issue(ctx);
-    if (!key.ok) return key.output;
-    const { write, ...issued } = issueChallenge(ctx, { purpose, secret_ciphertext: key.secretCiphertext });
+    const challengeId = newId("mfc", ctx.clock);
+    const key = await totp.issue(ctx, totpMethodIdOf(challengeId));
+    const { write, ...issued } = issueChallenge(ctx, { purpose, secret_ciphertext: key.secretCiphertext }, challengeId);
     return { result: { ok: true, item: { kind: "totp", ...issued, otpauth_uri: key.otpauthUri } }, writes: [write] };
   };
 
@@ -104,16 +104,16 @@ export function createMethodHandlers({ stepUp, passkeys }: MethodDeps) {
     if (!registration.ok) return registration.output;
     const { extend, summary, methods } = registration;
     if (extend !== null && !(await extend())) return refused("step_up_required");
-    const checked = await checkAnswer(ctx, item, methods);
+    const method_id = item.kind === "totp" ? totpMethodIdOf(item.challenge_id) : newId("mfa", ctx.clock);
+    const checked = await checkAnswer(ctx, item, registration, method_id);
     if (!checked.ok) return checked.output;
 
     const isFirst = extend === null;
     const at = ctx.clock.iso();
-    const method_id = newId("mfa", ctx.clock);
     const columns = { user_id: me.userId, method_id, version: 1, name: item.name, created_at: at, last_used_at: null, credential: checked.credential };
     const writes = [
-      // 最初の登録どうしが重なれば 1 つだけを通し、もう 1 つには追加認証を求める。確認済みの人の追加は、読み直して続ける
-      summaryWrite(me.userId, summary, { method_count: methods.length + 1, last_change: lastChange("method_added", at) }, isFirst ? "state_mismatch" : "rebuild"),
+      // 登録も本人の確かめなので、コードの失敗を数え直す。最初の登録どうしが重なれば 1 つだけを通し、もう 1 つには追加認証を求める。確認済みの人の追加は、読み直して続ける
+      summaryWrite(me.userId, summary, { method_count: methods.length + 1, failed_codes: 0, codes_locked_until: null, last_change: lastChange("method_added", at) }, isFirst ? "state_mismatch" : "rebuild"),
       checked.spend,
       putIfAbsent({ table: "users", item: rowToCreate(mfaMethodCodec, columns), onConflict: "fail" }),
       // 最初の登録は、確かめも済んだことにする

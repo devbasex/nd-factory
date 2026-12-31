@@ -5,6 +5,7 @@ import { readState, type RuntimeState } from "../state.ts";
 import type { RuntimeSnapshot } from "../status.ts";
 import { DELETED_HINT } from "../deleted-machine.ts";
 import type { RunBase } from "./base.ts";
+import type { RefusedRequest } from "./refused-requests.ts";
 
 // サーバーへの要求の列。1 本ずつ送り、送れなかったときの待ちと、止めるかを決める
 
@@ -96,6 +97,7 @@ function createStreaks(link: LinkState, log: RunBase["log"]) {
     carry: (sessions: readonly string[]): void => {
       carried = sessions;
     },
+    carried: (): readonly string[] => carried ?? [],
     noteFailed: (result: Extract<SendFailure, { kind: "retry" | "rejected" }>, at: number): void => {
       const { response } = result;
       const reason = result.kind === "retry" ? result.reason : String(result.status);
@@ -188,8 +190,8 @@ function createFailureHandler({ io, now, log }: RunBase, link: LinkState, noteFa
   return { handleFailure, reset };
 }
 
-/** `sendTimes` は、前の起動までに送った時刻（読めなければ null）。`onOk` は 2xx の後に、読み直した状態を渡して呼ぶ */
-export function createLink(base: RunBase, sendTimes: readonly number[] | null, onOk: (state: RuntimeState | null) => void): Link {
+/** `sendTimes` は、前の起動までに送った時刻（読めなければ null）。`onOk` は 2xx の後に、読み直した状態を渡して呼ぶ。`onRefused` は、API が断った（4xx）要求ごとに呼ぶ */
+export function createLink(base: RunBase, sendTimes: readonly number[] | null, onOk: (state: RuntimeState | null) => void, onRefused: (request: RefusedRequest) => void): Link {
   const { dir, ctx, now, log } = base;
   const state: LinkState = {
     lastRequestAtMs: sendTimes?.at(-1) ?? null,
@@ -224,6 +226,7 @@ export function createLink(base: RunBase, sendTimes: readonly number[] | null, o
   const request: Link["request"] = async (route, body, shape, sessions) => {
     if (sessions !== undefined) streaks.carry(sessions);
     const result = await sendSigned(route, body, ctx);
+    if (result.kind === "rejected") onRefused({ route, body, sessions: streaks.carried(), failed: result });
     if (result.kind !== "ok") return { data: null, failed: result };
     const parsed = shape.safeParse(result.body);
     return parsed.success ? { data: parsed.data, failed: null } : { data: null, failed: UNREADABLE };

@@ -189,19 +189,37 @@ async function findIn(git: CommandRunner, { repo, base }: Workspace, query: stri
   return paths.slice(0, EDITOR_FILE_LIMITS.maxResults).map((path) => pathIn(repo, path));
 }
 
-/** 1 つの作業場所の、中身の検索 */
-async function grepIn(git: CommandRunner, { repo, base }: Workspace, query: string): Promise<EditorFileMatch[]> {
+/** `git grep -z -n` の 1 行（`パス\0行番号\0行の文字`）の、行の文字を上限の字数で切る。行の文字がまだ届いていなければ、そのまま返す */
+function clipGrepLine(line: string): string {
+  const textAt = line.indexOf("\0", line.indexOf("\0") + 1);
+  return textAt < 0 ? line : line.slice(0, textAt + 1 + EDITOR_FILE_LIMITS.maxLineChars);
+}
+
+/** 1 つの作業場所の、中身の検索。よく出る語では一致のほとんどを捨てることになるので、出力を溜めず、返す件数がそろったら git を止める */
+async function grepIn(git: CommandRunner, { repo, base }: Workspace, query: string, signal: AbortSignal): Promise<EditorFileMatch[]> {
+  const matches: EditorFileMatch[] = [];
+  const addMatch = (line: string): void => {
+    const [path, number, ...text] = line.split("\0");
+    if (path === undefined || number === undefined || text.length === 0 || isSecretFile(path)) return;
+    matches.push({ path: pathIn(repo, path), line: Number(number), text: text.join("\0") });
+  };
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  // まだ改行の来ていない行。かたまりをまたぐ長い行も、上限を超えた分はその場で捨てる
+  let rest = "";
+  const takeStdout = (chunk: Buffer): boolean => {
+    const [first = "", ...others] = decoder.decode(chunk, { stream: true }).split("\n");
+    rest = clipGrepLine(rest + first);
+    for (const next of others) {
+      addMatch(rest);
+      if (matches.length >= EDITOR_FILE_LIMITS.maxResults) return false;
+      rest = clipGrepLine(next);
+    }
+    return true;
+  };
   // -F で語のまま探し、-I で文字でないファイルを飛ばす。--untracked で、まだ追っていないファイルも .gitignore に従って探す
-  const result = await git(["-C", base, "grep", "--untracked", "-z", "-n", "-I", "-i", "-F", "--no-color", "-e", query, "--", "."], { timeoutMs: 30_000 });
+  const result = await git(["-C", base, "grep", "--untracked", "-z", "-n", "-I", "-i", "-F", "--no-color", "-e", query, "--", "."], { timeoutMs: 30_000, signal, takeStdout });
   if (result.code === 1) return [];
   if (result.code !== 0) throw new Refused("failed");
-  const matches: EditorFileMatch[] = [];
-  for (const line of result.stdout.split("\n")) {
-    const [path, number, ...text] = line.split("\0");
-    if (path === undefined || number === undefined || text.length === 0 || isSecretFile(path)) continue;
-    matches.push({ path: pathIn(repo, path), line: Number(number), text: text.join("\0").slice(0, EDITOR_FILE_LIMITS.maxLineChars) });
-    if (matches.length >= EDITOR_FILE_LIMITS.maxResults) break;
-  }
   return matches;
 }
 
@@ -298,21 +316,31 @@ export async function createEditorFiles(root: string, deps: EditorFilesDeps): Pr
   const remove = deps.remove ?? unlink;
   const watching = createFileWatch(deps.emit, deps.watchMs ?? 1_000);
 
-  const ops: { [K in EditorFileRequest["op"]]: (request: RequestOf<K>, reach: Reach) => Promise<EditorFileReply> } = {
+  // 今の中身の検索。フロントは最後の検索の答えだけを使うので、次の検索が来たら止める
+  let grepping: AbortController | null = null;
+  const nextGrep = (): AbortController => {
+    grepping?.abort();
+    grepping = new AbortController();
+    return grepping;
+  };
+
+  const ops: { [K in EditorFileRequest["op"]]: (request: RequestOf<K>, reach: Reach, signal: AbortSignal) => Promise<EditorFileReply> } = {
     list: listFolder,
     read: readText,
     write: (request, reach) => writeText(request, reach, watching),
     rename: (request, reach) => renameFile(request, reach, watching, remove),
     find: async ({ query }, reach) => ({ ok: true, paths: (await Promise.all(clonedOf(reach).map((workspace) => findIn(git, workspace, query)))).flat() }),
-    grep: async ({ query }, reach) => ({ ok: true, matches: (await Promise.all(clonedOf(reach).map((workspace) => grepIn(git, workspace, query)))).flat() }),
+    grep: async ({ query }, reach, signal) => ({ ok: true, matches: (await Promise.all(clonedOf(reach).map((workspace) => grepIn(git, workspace, query, signal)))).flat() }),
     watch: (request, reach) => watchFiles(request, reach, watching),
   };
 
   return {
     async handle(request) {
+      // 届いた順に替えるよう、何も待たないうちに前の検索を止める。止めた検索は failed で答える
+      const { signal } = request.op === "grep" ? nextGrep() : new AbortController();
       try {
         const others = await readOthers(root, (await deps.repositories?.()) ?? []);
-        const reply = await (ops[request.op] as (one: EditorFileRequest, reach: Reach) => Promise<EditorFileReply>)(request, { main, others });
+        const reply = await (ops[request.op] as (one: EditorFileRequest, reach: Reach, signal: AbortSignal) => Promise<EditorFileReply>)(request, { main, others }, signal);
         return reply.ok && others.length > 0 ? { ...reply, others: others.map(({ repo, base }): EditorRepository => ({ repo, cloned: base !== null })) } : reply;
       } catch (error) {
         return { ok: false, error: error instanceof Refused ? error.code : isMissing(error) ? "not_found" : "failed" };

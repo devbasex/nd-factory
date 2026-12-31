@@ -2,7 +2,7 @@ import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
 import { buildCacheDropped, sessionImagePulled } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { IMAGE_MAX_AGE_MS, readSessionFiles, sessionImageTags } from "../session-image.ts";
 import { buildStepIn, buildSteps, BuildTimedOut, exitCodeOf, type ImageProgress, LONG_MS, SessionFailure, Stalled, textOf } from "../session-containers.ts";
-import type { ManagerDeps, SessionHost } from "./host.ts";
+import type { InstructionDeps, SessionOperations } from "./host.ts";
 
 // セッションのイメージの用意（docs/nd-factory/detail/session-images.md の「イメージ」）。置き場から取るか、この PC で組み立てる
 
@@ -28,7 +28,7 @@ export function buildStepWatch({ offset, total }: BuildSteps, onStep: (progress:
 }
 
 /** イメージの組み立てと、その進み具合 */
-export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
+export function createImageBuilder(deps: InstructionDeps, host: SessionOperations) {
   const { signal } = deps;
   const { ask, operate } = host;
   /** 組み立てを待っている人と、最後の進み具合（後から待ち始めた人にもすぐ渡す） */
@@ -97,7 +97,7 @@ export function createImageBuilder(deps: ManagerDeps, host: SessionHost) {
 export type ImageBuilder = ReturnType<typeof createImageBuilder>;
 
 /** セッションの共通のイメージ */
-export function createSessionImages(deps: ManagerDeps, host: SessionHost, builder: ImageBuilder) {
+export function createSessionImages(deps: InstructionDeps, host: SessionOperations, builder: ImageBuilder) {
   const { now } = deps;
   const { ask, findImage } = host;
   const { build, dropBuildCache, progress } = builder;

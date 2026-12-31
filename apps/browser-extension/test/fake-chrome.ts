@@ -18,9 +18,9 @@ export function fakeEvent() {
 
 export type SessionRule = { id: number; condition: { tabIds?: number[] } };
 
-/** background.ts を動かせるだけの Chrome。`state.open` はつなぐ前から開いているタブと URL、`shown` は守りを掛けた後に開いているページの URL、`childOf` は守りを掛けると見つかる埋め込み、`silent` はページが答えないタブ、`blocked` は開けない URL とその誤り。`patterns` は足してある許可、`rules` は前に動いたときに残った規則 */
+/** background.ts を動かせるだけの Chrome。`state.open` はつなぐ前から開いているタブと URL、`shown` は守りを掛けた後に開いているページの URL、`childOf` は守りを掛けると見つかる埋め込み、`silent` はページが答えないタブ、`blocked` は開けない URL とその誤り。`cookies` は Chrome が持つ Cookie。`patterns` は足してある許可、`rules` は前に動いたときに残った規則 */
 export function fakeChrome({ patterns = [], rules = [] }: { patterns?: string[]; rules?: SessionRule[] } = {}) {
-  const state = { patterns, rules, registered: [] as { matches?: string[] }[], attached: new Set<number>(), badges: new Map<number, string>(), windows: 0, awake: 0, closed: [] as number[], commands: [] as [number, string][], nextTab: 7, open: new Map<number, string>(), shown: new Map<number, string>(), childOf: undefined as { tab: number; session: string; url: string } | undefined, silent: new Set<number>(), blocked: new Map<unknown, string>(), moved: [] as [number, string][] };
+  const state = { patterns, rules, registered: [] as { matches?: string[] }[], attached: new Set<number>(), badges: new Map<number, string>(), windows: 0, awake: 0, closed: [] as number[], commands: [] as [number, string][], nextTab: 7, open: new Map<number, string>(), shown: new Map<number, string>(), childOf: undefined as { tab: number; session: string; url: string } | undefined, silent: new Set<number>(), blocked: new Map<unknown, string>(), moved: [] as [number, string][], cookies: [] as object[] };
   const events = {
     installed: fakeEvent(),
     message: fakeEvent(),
@@ -59,6 +59,7 @@ export function fakeChrome({ patterns = [], rules = [] }: { patterns?: string[];
         const url = sessionId === undefined ? (state.shown.get(tabId) ?? state.open.get(tabId) ?? "about:blank") : child!.url;
         if (method === "Page.getFrameTree") return Promise.resolve({ frameTree: { frame: { url } } });
         if (method === "Page.navigate") return Promise.resolve({ errorText: state.blocked.get(params?.["url"]) });
+        if (method === "Storage.getCookies") return Promise.resolve({ cookies: state.cookies });
         if (method !== "Runtime.evaluate") return Promise.resolve({});
         return state.silent.has(tabId) ? new Promise(() => undefined) : Promise.resolve({ result: { value: { origin: new URL(url).origin, marked: false } } });
       },
