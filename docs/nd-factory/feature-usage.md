@@ -67,7 +67,7 @@
 | `account_groups` | `account_groups.create` |
 | `mfa` | `mfa_methods.create` |
 | `secret_shares` | `secret_shares.create` |
-| `development_start` | `unmeasured`: 移行を進めるコマンドはコンテナの中で動く。[渡してよい印](detail/development-start.md#渡してよい印) を付ける操作はあるが、コマンドを会話の案内にまだ載せていないので、数えても使われ方を表さない |
+| `development_start` | `unmeasured`: 移行を進めるコマンドはコンテナの中で動く。[渡してよい印](detail/development-start.md#渡してよい印) を付ける操作は、オンボーディングの「作り始める」も使うので、どちらの分かを見分けられない |
 | `status_panel` | `unmeasured`: 中継を開く操作は、パネルが見えている間フロントがひとりでにくり返すので、数が使われ方を表さない |
 
 - [理解の記録](beginner-mode.md#理解の記録の操作) の操作（`understandings.*`）は、操作ごとの数にも入れない。答えた回数を、件数でも本人のほかの人に見せないためである

@@ -15,7 +15,7 @@ import { buttonNamed, click, NOW, render, typeInto, unmountAll } from "./support
 
 const MACHINE = "mch_example";
 const SESSION = "ses_example";
-const ON = new Map([["mission_scenarios", true]]);
+const ON = new Map([["mission_scenarios", true], ["development_start", true]]);
 const BOTH = new Map([["onboarding", true], ["mission_scenarios", true]]);
 const OFF = new Map([["mission_scenarios", false]]);
 
@@ -95,6 +95,13 @@ describe("「シナリオ」のパネル", () => {
     expect([setupOnly.making(), setupOnly.setup() !== null]).toEqual([null, true]);
     const makingOnly = openPanel({ flags: new Map([["onboarding", true], ["mission_scenarios", false]]) });
     expect([makingOnly.making() !== null, makingOnly.setup()]).toEqual([true, null]);
+  });
+
+  it("「開発を始める」は、トグル development_start が On のときだけ並べる", () => {
+    expect(openPanel().row("start-development").textContent).toContain("開発を始める");
+    const off = openPanel({ flags: new Map([["mission_scenarios", true], ["development_start", false]]) });
+    expect(off.row("start-development")).toBeNull();
+    expect(off.row("setup")).not.toBeNull();
   });
 
   it("「新しく作成」は、選んだ行にだけ作りたいものの欄を出し、「始める」で今と同じ文を送る", () => {

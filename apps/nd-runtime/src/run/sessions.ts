@@ -1,3 +1,4 @@
+import { isFeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { CommandRunner } from "../command.ts";
 import type { CollectorContext } from "../collect.ts";
 import type { FeatureFlagHolder } from "../feature-flags.ts";
@@ -214,6 +215,7 @@ export function createSessions(base: RunBase, deps: SessionsDeps) {
     now,
     containersAllowed,
     usesMissionScenarios: () => featureFlags.isOn("mission_scenarios"),
+    isScenarioFeatureOn: (name) => isFeatureFlagName(name) && featureFlags.isOn(name),
     usesPlugins: () => featureFlags.isOn("plugins"),
     missionApi: () => (featureFlags.isOn("mission_token") ? initial.api : null),
     holdMissionToken: missionTokenKeeper.hold,

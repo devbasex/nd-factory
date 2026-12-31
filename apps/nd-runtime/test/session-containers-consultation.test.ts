@@ -376,10 +376,13 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
     /** `mission-scenarios` の手順に渡した中身（{パス: 中身}） */
     const placedIn = (docker: FakeDocker) => docker.inputs.flatMap((c) => (c.args.at(-1) === "mission-scenarios" ? [JSON.parse(c.input) as Record<string, string>] : []));
 
+    const isDevelopment = (path: string): boolean => path.startsWith("skills/start-development/");
+    const withoutDevelopment = Object.fromEntries(Object.entries(missionScenarioFiles).filter(([path]) => !isDevelopment(path)));
+
     it("トグルが On のミッションのセッションには、手順書を Claude Code の起動の前に root で置く", async () => {
       const docker = fakeDocker();
       expect((await process(manager(docker, { usesMissionScenarios: () => true }), mission))[0]?.kind).toBe("running");
-      expect(placedIn(docker)).toEqual([missionScenarioFiles]);
+      expect(placedIn(docker)).toEqual([withoutDevelopment]);
       const at = docker.calls.findIndex((c) => c.at(-1) === "mission-scenarios");
       expect(docker.calls[at]?.slice(0, 5)).toEqual(["exec", "--interactive", "--user", "0", NAMES.container]);
       expect(at).toBeLessThan(docker.calls.findIndex((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start")));
@@ -409,10 +412,11 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
     });
 
     it.each([
-      ["On", [{ name: "mission_scenarios", on: true }], Object.keys(missionScenarioFiles).length],
-      ["Off", [{ name: "mission_scenarios", on: false }], 0],
-      ["応答に無い", [], 0],
-    ])("runCommand: ハートビートで受けたトグルで、置くかを決める: %s", async (_name, flags, count) => {
+      ["どちらも On", [{ name: "mission_scenarios", on: true }, { name: "development_start", on: true }], missionScenarioFiles],
+      ["development_start だけ Off", [{ name: "mission_scenarios", on: true }, { name: "development_start", on: false }], withoutDevelopment],
+      ["どちらも Off", [{ name: "mission_scenarios", on: false }, { name: "development_start", on: false }], {}],
+      ["応答に無い", [], {}],
+    ])("runCommand: ハートビートで受けたトグルで、置く手順書を決める: %s", async (_name, flags, files) => {
       h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
       const server = h.server;
       const docker = fakeDocker();
@@ -422,7 +426,7 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
       await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
       h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
       await h.runUntil(() => server.sessionReports.some((r) => r.kind === "running"));
-      expect(placedIn(docker).map((files) => Object.keys(files).length)).toEqual([count]);
+      expect(placedIn(docker)).toEqual([files]);
     });
   });
 

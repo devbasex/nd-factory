@@ -2,8 +2,8 @@
   "order": 310,
   "description": "開発への移行（issues/3476/design.md）。ミッションの会話でまとめたことを新しいプロジェクトへ渡して開発を始める、ミッションシナリオ「開発を始める」と会話の案内",
   "descriptionKey": "feature_flag.development_start",
-  "defaultValue": false,
-  "offReason": "渡す文書・渡してよい印・Issue・セッション・進みのカードがそろうまで通して使えない（#3476）",
+  "defaultValue": true,
+  "requires": "mission_scenarios",
   "kind": "release",
   "removeBy": "2027-03-31",
   "issue": "#3476"
