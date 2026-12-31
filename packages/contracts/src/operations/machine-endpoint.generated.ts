@@ -124,6 +124,7 @@ export const RUNTIME_FEATURES = [
   "editor",
   "editor_rename",
   "handoff",
+  "handoff_refusals",
   "handover",
   "images",
   "local_environment",

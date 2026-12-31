@@ -16,6 +16,10 @@
         "title": "Docker is unavailable in this session because the Docker sidecar could not start on the PC. You can continue the conversation",
         "help": "Read how to fix the PC settings"
       },
+      "unregisteredHandoffs": {
+        "title": "Handoff documents not saved for other sessions because their repositories are not registered in the project: {{count}}",
+        "next": "After the repository is registered, have this session rewrite the handoff document to save a copy"
+      },
       "menuOf": "Actions for {{name}}",
       "group": {
         "view": "View",

@@ -515,10 +515,14 @@ const sealedWhenOn =
 
 // 引継ぎ文書の写しの受け取り（#1162）。要求の照合と記録を先に確定させ、写しはその後に 1 行ずつ書く。本文はログに出さない
 async function sessionHandoffsCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, ownAudit, nowMs } = exchange;
+  const { auth, json, deps, local, runtime, ownAudit, nowMs } = exchange;
   const request = sessionHandoffsRequest.safeParse(json);
   if (!request.success || !local.handoffsConsistent(request.data.handoffs)) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [...ownAudit({ targetIds: { session_id: request.data.session_id } })], async () => ({ result: await local.sessionHandoffsCreate(deps.db, auth.machineId, request.data, nowMs) }));
+  return commitAndReply(exchange, [...ownAudit({ targetIds: { session_id: request.data.session_id } })], async () => {
+    const received = await local.sessionHandoffsCreate(deps.db, auth.machineId, request.data, nowMs);
+    // 登録しているリポジトリの文書は書き終えているので、前の版には受けたと返す
+    return received.result === "reduced" ? refusalReply(runtime, "handoff_refusals", received, () => ({ result: "recorded" })) : received;
+  });
 }
 
 // 相談の push していない差分の受け取り（#819）。要求の照合と記録を先に確定させ、差分はその後に書く。本文とパスはログと記録に出さない

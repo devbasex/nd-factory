@@ -65539,6 +65539,12 @@
 "maxLength": 1000
 },
 
+"handoffs_unregistered": {
+"type": "integer",
+"minimum": 1,
+"maximum": 16
+},
+
 "continue_from": {
 "type": "object",
 "properties": {

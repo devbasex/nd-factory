@@ -1,5 +1,6 @@
 import type { CollectorContext } from "../collect.ts";
 import type { FeatureFlagHolder } from "../feature-flags.ts";
+import type { RefusalNotices } from "../refusal-notices.ts";
 import type { RuntimeContainer } from "../runtime-container.ts";
 import type { RunBase } from "./base.ts";
 import type { DevWatch } from "./dev-watch.ts";
@@ -26,4 +27,6 @@ export type RunContext = {
   readonly storage: Storage;
   /** マシンの持ち主に効くフィーチャートグル。トグルで絞る機能を足すときに isOn で引く（#1750） */
   readonly featureFlags: FeatureFlagHolder;
+  /** 断られた・減らされたことを、出した側の会話へ 1 回だけ知らせる */
+  readonly tellRefusal: RefusalNotices["tell"];
 };
