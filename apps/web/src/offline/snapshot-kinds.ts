@@ -47,6 +47,8 @@ const SNAPSHOT_KINDS = {
   "past-sessions": { operations: [] },
   // 進捗のカードに出す受け入れテストの、最後に受け取った一覧（#2522）。セッションごとに 1 つ
   "acceptance-tests": { operations: [] },
+  // 「ステータス」パネルの、最後に受け取った測った値（#3553）。所有PC ごとに 1 つ
+  "machine-status": { operations: [] },
   section: { operations: [] },
   // 最後に読んだ、自分に効くフィーチャートグル（#1750）。つながらないときに使う
   "feature-flags": { operations: [] },
