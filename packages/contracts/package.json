@@ -55,6 +55,7 @@
     "./relay-rules": "./src/relay-rules.ts",
     "./data": "./src/data.ts",
     "./aws-sso": "./src/aws-sso.ts",
+    "./connector-login": "./src/connector-login.ts",
     "./connectors": "./src/connectors.ts",
     "./plugins": "./src/plugins.ts",
     "./secret-tools": "./src/secret-tools.ts",

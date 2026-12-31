@@ -4,6 +4,7 @@ import type { Client } from "@modelcontextprotocol/client";
 import { type CallToolResult, createMcpHandler, Server, type Tool } from "@modelcontextprotocol/server";
 import { createLogger } from "@nd-factory/core/log";
 import { type ConnectorTokens } from "../../src/modules/connectors/cipher.ts";
+import { CONNECTORS } from "@nd-factory/contracts/connectors";
 import { connectorProofPlain, connectorProofsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { accountGroupsCodec } from "@nd-factory/contracts/rows/account-groups";
@@ -170,6 +171,9 @@ export const TEAM_APP = { kind: "team", team_id: TEAM, app_id: CAP } as const;
 export const TEAM_CLIENT = { client_id: "team-client", client_secret: "team-secret" } as const;
 export const base = { schema_version: 1, version: 1, incarnation: INC } as const;
 
+/** トグルの行。on に無い種類のトグルは、既定によらず Off にする */
+export const flagRows = (on: readonly string[]) => [...new Set([...on, ...CONNECTORS.map(({ flag }) => flag)])].map((name) => writeRow(globalFlagCodec, { ...base, name, on: on.includes(name), updated_at: AT }));
+
 /** チームのアプリの登録と、秘密の暗号文の行を置く */
 export async function seedTeamApp(table: Pick<ReturnType<typeof world>["table"], "seed">, kms: ReturnType<typeof fakeKms>, app_id: `cap_${string}` = CAP) {
   const ref = { holder_id: TEAM, target_id: app_id } as const;
@@ -181,7 +185,7 @@ export async function setup({ on = ["connectors", "connectors.notion"], canTouch
   const w = world();
   const e = await newEnv({ local: { connectorRelayUrl: relayUrl } });
   for (const name of ["teams", "projects"] as const) for (const row of w.table.rows(name)) e.table.seed(name, row);
-  for (const name of on) e.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: true, updated_at: AT }));
+  for (const row of flagRows(on)) e.table.seed("saas", row);
   const session = (over: Partial<SessionContainerRow> = {}) => {
     w.session({ created_at: AT, ...over });
     e.table.seed("local", w.table.row("local", { pk: `MACHINE#${over.machine_id ?? MCH}`, sk: `CONTAINER#${SES}` })!);

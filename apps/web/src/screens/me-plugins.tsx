@@ -7,7 +7,7 @@ import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { pluginAddPath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { ConnectorItem, ConnectorNotes, type Connectors, ConnectorsUnread, useConnectors } from "./me-connectors.tsx";
+import { ConnectorItem, ConnectorNotes, type Connectors, ConnectorsUnread, type ConnectorTeams, useConnectors } from "./me-connectors.tsx";
 import { PluginAdd } from "./me-plugin-add.tsx";
 import { NewVersion, ProjectChoice, projectChange, type UseSpot } from "./me-plugin-more.tsx";
 import { isSkillOnly, PluginContents, refusedKey } from "./me-plugin-offer.tsx";
@@ -27,7 +27,7 @@ export type PluginCounts = { all: number; enabled: number };
 
 // onCount は、読めた数を設定の項目の行へ返す。読めていなければ null。group は、アカウントグループを 2 つ以上持つ人が選んでいるもの。
 // projects は、見えるプロジェクトの ID と名前（読めていなければ null）。ready は、フロントの送信の口がそろったか
-type Props = { projects: ReadonlyMap<string, string> | null; client: RouteClient<"R14">; io: ScreenIo; group: GroupScope | undefined; ready: boolean; onCount: (counts: PluginCounts | null) => void };
+type Props = { projects: ReadonlyMap<string, string> | null; client: RouteClient<"R14">; io: ScreenIo; group: GroupScope | undefined; teams: ConnectorTeams; ready: boolean; onCount: (counts: PluginCounts | null) => void };
 
 const MATCHES: Record<PluginKind, (plugin: Plugin) => boolean> = { all: () => true, connectors: () => false, skills: isSkillOnly };
 
@@ -67,7 +67,7 @@ export function PluginList(props: Props) {
 }
 
 function PluginsWithConnectors({ types, ...props }: Props & Pick<Connectors, "types">) {
-  return <Plugins {...props} connectors={useConnectors(props.client, props.io, types, props.group, props.ready)} />;
+  return <Plugins {...props} connectors={useConnectors(props.client, props.io, types, props.group, props.teams, props.ready)} />;
 }
 
 const READ_PLUGINS: ReadSpec<"R14", Plugin[]> = {

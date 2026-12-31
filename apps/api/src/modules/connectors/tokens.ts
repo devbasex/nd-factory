@@ -1,11 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Connector } from "@nd-factory/contracts/connectors";
+import type { OauthConnector } from "@nd-factory/contracts/connectors";
 import type { ConnectorConnectionRow, ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
 import type { Clock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import type { ConnectorTokens } from "./cipher.ts";
 import { clientOf, type PeerClient } from "./clients.ts";
-import { endpointOf, postForm } from "./endpoints.ts";
+import { endpointOf, hasEndpoint, postForm } from "./endpoints.ts";
 import type { ConnectorRelayDeps } from "./ports.ts";
 
 // 相手の token を読み、要れば更新する（docs/nd-factory/connectors.md の「保管と更新」）。更新するのは、行に「更新中」の印を条件つきで
@@ -42,9 +42,9 @@ type RefreshOutcome =
   // 相手が token を使ったか分からない
   | { readonly kind: "uncertain" };
 
-async function requestRefresh(deps: TokenDeps, connector: Connector, client: PeerClient, refreshToken: string): Promise<RefreshOutcome> {
+async function requestRefresh(deps: TokenDeps, connector: OauthConnector, client: PeerClient, refreshToken: string): Promise<RefreshOutcome> {
   // 使い終えた更新用の token を送り直すと、相手が接続ごと取り消しうるので、冪等でない要求として送る
-  const { status, body } = await postForm(deps, endpointOf(connector, "token"), { grant_type: "refresh_token", refresh_token: refreshToken, ...client }, false);
+  const { status, body } = await postForm(deps, connector, endpointOf(connector, hasEndpoint(connector, "refresh") ? "refresh" : "token"), client, { grant_type: "refresh_token", refresh_token: refreshToken }, false);
   if (status === 429) return { kind: "untouched" };
   if (status === 400 || status === 401 || status === 403) return { kind: "rejected" };
   const response = tokenResponse.safeParse(body);
@@ -54,9 +54,9 @@ async function requestRefresh(deps: TokenDeps, connector: Connector, client: Pee
 // seen には、読んだ token と替えた token をすべて足す。呼び手は、相手の応答からこれを伏せる
 export type ConnectorTokenSource = {
   /** 使える token。期限の 5 分前を過ぎていれば、更新してから返す */
-  current(connector: Connector, connection: ConnectorConnectionRow, seen: ConnectorTokens[]): Promise<ConnectorTokens>;
+  current(connector: OauthConnector, connection: ConnectorConnectionRow, seen: ConnectorTokens[]): Promise<ConnectorTokens>;
   /** 相手が 401 で断った access token の代わり。ほかの呼び出しが先に更新していれば、それを返す */
-  replace(connector: Connector, connection: ConnectorConnectionRow, seen: ConnectorTokens[], rejected: string): Promise<ConnectorTokens>;
+  replace(connector: OauthConnector, connection: ConnectorConnectionRow, seen: ConnectorTokens[], rejected: string): Promise<ConnectorTokens>;
   /** 接続を「再認証が要る」にする。先に変わった接続（つなぎ直した・切断した）には触らない */
   requireReauth(connection: ConnectorConnectionRow): Promise<ReauthRequiredError>;
 };
@@ -77,7 +77,7 @@ export function createTokenSource(deps: TokenDeps): ConnectorTokenSource {
   }
 
   // 「更新中」の印を書けた後の更新。保存した token を返す。ほかの書き手が行を替えていれば null
-  async function refresh(connector: Connector, connection: ConnectorConnectionRow, client: PeerClient, before: ConnectorValueRow, claimed: ConnectorValueRow, old: ConnectorTokens & { refresh_token: string }): Promise<ConnectorTokens | null> {
+  async function refresh(connector: OauthConnector, connection: ConnectorConnectionRow, client: PeerClient, before: ConnectorValueRow, claimed: ConnectorValueRow, old: ConnectorTokens & { refresh_token: string }): Promise<ConnectorTokens | null> {
     const outcome = await requestRefresh(deps, connector, client, old.refresh_token);
     if (outcome.kind === "rejected" || (outcome.kind === "uncertain" && claimed.refresh_retried)) throw await requireReauth(connection);
     if (outcome.kind === "untouched") await store.replaceValue(claimed, before);
@@ -95,7 +95,7 @@ export function createTokenSource(deps: TokenDeps): ConnectorTokenSource {
     return saved === null ? null : tokens;
   }
 
-  async function usable(connector: Connector, connection: ConnectorConnectionRow, seen: ConnectorTokens[], rejected: string | null): Promise<ConnectorTokens> {
+  async function usable(connector: OauthConnector, connection: ConnectorConnectionRow, seen: ConnectorTokens[], rejected: string | null): Promise<ConnectorTokens> {
     for (;;) {
       const value = await store.value(connection);
       if (value === null) throw new ReauthRequiredError("相手の token が無い");

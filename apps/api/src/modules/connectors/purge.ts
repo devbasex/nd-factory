@@ -56,7 +56,7 @@ async function heldRows(db: Db, outOfTime: () => boolean): Promise<Held | null> 
 // 席を外れて入り直した人の前の接続も消すため、席に入った時刻をつないだ時刻と比べる
 async function isKept(db: Db, { holder_id, app, connected_at }: ConnectorConnectionRow): Promise<boolean> {
   if ((await db.get("users", { pk: `USER#${holder_id}`, sk: "USER" }, true)) === null) return false;
-  if (app.kind === "auto") return true;
+  if (app.kind !== "team") return true;
   if ((await readTeam(db, app.team_id as Id<"team">)) === null) return false;
   const seat = await load(db, seatCodec, { pk: `TEAM#${app.team_id}`, sk: `SEAT#${holder_id}` }, "teams");
   return seat !== null && Date.parse(seat.row.added_at) <= Date.parse(connected_at);

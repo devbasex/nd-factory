@@ -71,6 +71,8 @@ const FLOW_STATE = uuid(0xfbf0);
 const SCOPE = { code: "scope_insufficient", status: 403, when: "always", ground: "identity", keepsAccess: true } as const;
 // 同じアカウントグループに、同じ種類の接続がある
 const TAKEN = { code: "connection_taken", status: 409, when: "always", ground: "corruption" } as const;
+// チームのオーナーが、まだアプリを登録していない
+const APP_MISSING = { code: "connector_app_missing", status: 409, when: "always", ground: "corruption" } as const;
 // 相手のサービスが答えない
 const UNREACHABLE = { code: "connector_unreachable", status: 503, when: "always", ground: "wait" } as const;
 
@@ -98,11 +100,12 @@ export const CONNECTION_OPERATIONS = [
   }),
   // つなぐか、つなぎ直すのを始め、相手の許可のページの URL を返す。接続の行は、connections.complete まで増えも変わりもしない。
   // つなぎ直すときは connection_id を指し、アカウントグループは今のまま（account_group は指さない）。
-  // つなぐときに account_group を省けるのは、アカウントグループが 1 つの人だけ
+  // つなぐときに account_group を省けるのは、アカウントグループが 1 つの人だけ。
+  // チームのアプリでつなぐ種類は、つなぐときに team_id（アプリを登録したチーム）を指す。つなぎ直すときは指さず、前と同じチームのアプリを使う
   write("connections.create", ["F2"], "manage", { ...IDEMPOTENT, ...AUDITED }, {
-    item: z.strictObject({ connector: connectorId, account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), idempotency_key: uuidValue }),
+    item: z.strictObject({ connector: connectorId, account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), team_id: idOf("team").optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
-    reasons: [FEATURE_DISABLED, SCOPE, { code: "account_group_required", status: 400, when: "always", ground: "corruption" }, TAKEN, UNREACHABLE],
+    reasons: [FEATURE_DISABLED, SCOPE, { code: "account_group_required", status: 400, when: "always", ground: "corruption" }, TAKEN, APP_MISSING, UNREACHABLE],
     // state は、相手がブラウザーを戻すときに付けて返す値。expires_at を過ぎた戻りは受け取らない
     result: okItem(z.strictObject({ state: uuidValue, authorize_url: z.url({ protocol: /^https$/ }), expires_at: at })),
     examples: {

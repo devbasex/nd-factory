@@ -7,7 +7,6 @@ import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { connectorConnectionKey, type ConnectorConnectionRow, connectorProofCodec } from "@nd-factory/contracts/rows/connectors";
 import type { SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
-import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { Principal } from "@nd-factory/core/auth";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -16,10 +15,11 @@ import type { LambdaFunctionURLEvent } from "aws-lambda";
 import { expect } from "vitest";
 import { API_FN_CONNECTOR_GRANTS, CONNECTOR_FN_GRANTS, MACHINE_API_GRANTS } from "../../../../packages/contracts/test/fixtures/machine-tables.ts";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
-import { createArgumentsOpener, createDisconnector } from "../../src/entries/connector-disconnect.ts";
+import { createArgumentsOpener, createCodeExchanger, createDisconnector } from "../../src/entries/connector-disconnect.ts";
 import { createConnectorCipher } from "../../src/modules/connectors/cipher.ts";
+import type { ConnectorBrowser } from "../../src/modules/connectors/ports.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
-import { fakeKms, fakeNotion, MCP_URL, nextTurn, textsOf } from "./connector-harness.ts";
+import { fakeKms, fakeNotion, flagRows, MCP_URL, nextTurn, textsOf } from "./connector-harness.ts";
 import { delegation, human, id, INC, MCH, MEMBER, mission, OWNER, type PRJ, refusal, type Result, SES, TEAM, uuid, world } from "./world.ts";
 
 // コネクタの接続の操作と書き込みの確認のテストが共有する世界。振り分け・ハンドラー・中継の起点は本物で、偽にするのは表の中身・KMS・相手（Notion）・
@@ -27,7 +27,7 @@ import { delegation, human, id, INC, MCH, MEMBER, mission, OWNER, type PRJ, refu
 
 // Lambda の実行環境だけが持つ口。起点を読み込む前に置く
 Object.assign(globalThis, { awslambda: { streamifyResponse: (handler: unknown) => handler } });
-const { createConnectorHandler, disconnectConnection, openConfirmationArguments } = await import("../../src/entries/connector-fn.ts");
+const { createConnectorHandler, disconnectConnection, exchangeTeamCode, openConfirmationArguments } = await import("../../src/entries/connector-fn.ts");
 
 export const AT = "2026-12-01T00:00:00.000Z";
 export const base = { schema_version: 1, version: 1, incarnation: INC } as const;
@@ -38,20 +38,21 @@ const FLAGS = ["connectors", "connectors.notion", "account_groups"];
 export const [NOT_FOUND, OFF, SCOPE, TAKEN, FLOW_INVALID] = [refusal(404, "not_found"), refusal(404, "feature_disabled"), refusal(403, "scope_insufficient"), refusal(409, "connection_taken"), refusal(409, "connection_flow_invalid")];
 export const CONNECTED = expect.objectContaining({ ok: true });
 
-/** 操作・中継・偽の相手を 1 つにつないだ世界 */
-export function setup({ on = FLAGS }: { on?: readonly string[] } = {}) {
+/** 操作・中継・偽の相手を 1 つにつないだ世界。peer は、Notion の代わりにつなぐ偽の相手 */
+export function setup({ on = FLAGS, peer, browser, wait = nextTurn }: { on?: readonly string[]; peer?: (url: string | URL, init?: RequestInit) => Promise<Response>; browser?: ConnectorBrowser; wait?: (ms: number) => Promise<unknown> } = {}) {
   const cipher = createConnectorCipher("acme-key", fakeKms());
-  const { upstream, fetch } = fakeNotion({ access_token: "unused", refresh_token: "unused" });
+  const { upstream, fetch: notion } = fakeNotion({ access_token: "unused", refresh_token: "unused" });
+  const fetch = peer ?? notion;
   const lines: string[] = [];
   const logFor = (requestId: string) => createLogger({ request_id: requestId, fn: "test", endpoint: "mcp" }, (line) => lines.push(line));
   // 中継の関数の側。スタックが許す表と操作の外は拒む
   const hidden = new Set<string>(); // 公開に変えたリポジトリ
   const privateRepositories = () => async (row: { readonly github_repo: string }) => !row.github_repo.startsWith("acme-open/") && !hidden.has(row.github_repo);
-  const relayDeps = () => ({ privateRepositories, db: grantedDb(w.db, CONNECTOR_FN_GRANTS), flags: featureFlagsOf(w.db, w.clock, w.log), cipher, webOrigin: "https://app.example.com", clock: w.clock, logFor, fetch, wait: nextTurn });
+  const relayDeps = () => ({ privateRepositories, db: grantedDb(w.db, CONNECTOR_FN_GRANTS), flags: featureFlagsOf(w.db, w.clock, w.log), cipher, webOrigin: "https://app.example.com", clock: w.clock, logFor, fetch, wait, browser });
   const lambda = {
     send: async ({ input }: InvokeWithResponseStreamCommand) => {
       const event = JSON.parse(new TextDecoder().decode(input.Payload as Uint8Array));
-      const answer = "open_arguments" in event ? await openConfirmationArguments(relayDeps(), event) : await disconnectConnection(relayDeps(), event, "req-2");
+      const answer = "open_arguments" in event ? await openConfirmationArguments(relayDeps(), event) : "exchange_code" in event ? await exchangeTeamCode(relayDeps(), event, "req-2") : await disconnectConnection(relayDeps(), event, "req-2");
       return { EventStream: (async function* () { yield { PayloadChunk: { Payload: new TextEncoder().encode(JSON.stringify(answer)) } }; yield { InvokeComplete: {} }; })() };
     },
   };
@@ -59,9 +60,10 @@ export function setup({ on = FLAGS }: { on?: readonly string[] } = {}) {
     logSink: (line) => lines.push(line),
     // アカウントグループの操作は、シークレットのモジュールが持つ
     encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }),
-    connectors: { fetch, seal: cipher.seal, disconnect: createDisconnector("acme-test-connector-fn", lambda as never), openArguments: createArgumentsOpener("acme-test-connector-fn", lambda as never), privateRepositories },
+    sealAppSecret: cipher.sealAppSecret,
+    connectors: { fetch, seal: cipher.seal, exchangeTeamCode: createCodeExchanger("acme-test-connector-fn", lambda as never), disconnect: createDisconnector("acme-test-connector-fn", lambda as never), openArguments: createArgumentsOpener("acme-test-connector-fn", lambda as never), privateRepositories },
   });
-  for (const name of on) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: true, updated_at: AT }));
+  for (const flag of flagRows(on)) w.table.seed("saas", flag);
   const project = (project_id: typeof PRJ, repo: string, n: number) => {
     w.project(project_id, TEAM);
     w.table.seed("projects", writeRow(repositoryCodec, { ...base, repo_id: id("repo", n), project_id, github_repo: repo, installation_id: 1001, primary: true, added_at: AT }));

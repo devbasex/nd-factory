@@ -66,6 +66,8 @@
 | `connector_apps.create` | `/v1/connector_apps/create` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
 | `connector_apps.update` | `/v1/connector_apps/update` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
 | `connector_apps.delete` | `/v1/connector_apps/delete` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
+| `connector_limits.list` | `/v1/connector_limits/list` | F3 | ツール | — | 読む（read） |
+| `connector_limits.update` | `/v1/connector_limits/update` | F3 | 依頼と材料の読み出しだけ（`connector_limits.list`） | `human_only` | 書く |
 | `projects.list` | `/v1/projects/list` | F4・F7 | ツール | — | 読む（read） |
 | `projects.get` | `/v1/projects/get` | F4 | ツール | — | 読む（read） |
 | `projects.create` | `/v1/projects/create` | F4 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く（全部か無か） |
@@ -133,6 +135,7 @@
 | `machine_downloads.list` | `/v1/machine_downloads/list` | F18 | ツール | — | 読む（read） |
 | `local_sessions.list` | `/v1/local_sessions/list` | F27 | ツール | — | 読む（read） |
 | `local_messages.list` | `/v1/local_messages/list` | F27 | ツール | — | 読む（read） |
+| `change_marks.get` | `/v1/change_marks/get` | F27 | ツール | — | 読む（read） |
 | `local_inputs.list` | `/v1/local_inputs/list` | F28 | ツール | — | 読む（read） |
 | `local_inputs.create` | `/v1/local_inputs/create` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
 | `local_input_images.create` | `/v1/local_input_images/create` | F28 | 依頼と材料の読み出しだけ（`local_inputs.list`） | `human_only` | 書く |
@@ -375,6 +378,7 @@
 | F2 のコネクタの書き込みの確認（`connector_confirmations.*`） | #2419 |
 | F2 の理解の記録（`understandings.*`） | #1710 |
 | F3 のチームが登録するコネクタのアプリ（`connector_apps.*`） | #3404 |
+| F3 のコネクタのチームの上限（`connector_limits.*`） | #2421 |
 | F4〜F6・F8（`projects.*`・`shared_document_places.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
 | F38（`documents.*`） | #721 |
 | F43（`ndf_homes.*`・`work_repositories.*`・`themes.*`） | #813 |
@@ -440,7 +444,7 @@
 | F19（`usage.get`・`usage_records.list`・`spend_caps.update`） | #29 |
 | F24・F25（`organizers.*`・`organizer_messages.*`・`issue_requests.create`）とオーガナイザーの手元のマシン向けの HTTP のルート（`/v1/machine/organizer_wipes/create`） | #10（全体の開発計画のステージ 5 と課題 #10 の対象範囲。フロントは #28） |
 | DB セットアップ関数が呼ぶ 3 つの処理（`db_prep.is_current`・`db_prep.read_target`・`db_prep.record`）の本番の実装（終わりの記録のインタフェース）・DB セットアップ関数を非同期で呼ぶ API の側と定期ジョブ・インタフェースを DB セットアップ関数のエントリポイントへつなぐこと | #6（関数そのもの・呼び出しの値と終了結果の形・インタフェースの型は #13） |
-| F26〜F29（`machines.*` を利用者本人が自分のマシンに対して呼ぶ形・`local_sessions.list`・`local_messages.list`・`local_inputs.*`）と、手元の会話向けの `/v1/machine/…` のルート（`local_messages/create`・`local_inputs/list`・`local_input_results/create`。ハートビートにも項目を足す） | #399（登録・読み出し・送信）・#400（答え）・#401（会話を送る・取り下げる） |
+| F26〜F29（`machines.*` を利用者本人が自分のマシンに対して呼ぶ形・`local_sessions.list`・`local_messages.list`・`change_marks.get`・`local_inputs.*`）と、手元の会話向けの `/v1/machine/…` のルート（`local_messages/create`・`local_inputs/list`・`local_input_results/create`。ハートビートにも項目を足す） | #399（登録・読み出し・送信）・#400（答え）・#401（会話を送る・取り下げる） |
 
 ## 冪等キーを持つ操作
 

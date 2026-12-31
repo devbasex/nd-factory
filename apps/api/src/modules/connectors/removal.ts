@@ -1,5 +1,5 @@
-import { type Connector, CONNECTORS } from "@nd-factory/contracts/connectors";
-import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorValueCodec, connectorValueKey, type ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
+import { CONNECTORS, type OauthConnector } from "@nd-factory/contracts/connectors";
+import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorLoginCodec, connectorLoginKey, connectorValueCodec, connectorValueKey, type ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
 import { deleteIfVersion, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import { errorNameOf } from "@nd-factory/core/log";
@@ -20,18 +20,18 @@ const TABLE = "connectors";
 export const rowKeyOf = (raw: StoredRow): RowKey => ({ pk: String(raw["pk"]), sk: String(raw["sk"]) });
 
 /** 相手へ取り消しを求める（RFC 7009）。更新用の token と access token の両方を送り、どちらも受けられたときだけ true */
-export async function revokeTokens(deps: PeerDeps & Pick<RemovalDeps, "policy">, connector: Pick<Connector, "endpoints">, client: PeerClient, { access_token, refresh_token }: ConnectorTokens): Promise<boolean> {
+export async function revokeTokens(deps: PeerDeps & Pick<RemovalDeps, "policy">, connector: Pick<OauthConnector, "endpoints" | "client_auth">, client: PeerClient, { access_token, refresh_token }: ConnectorTokens): Promise<boolean> {
   const url = connector.endpoints.find(({ use }) => use === "revoke")?.url;
   if (url === undefined) return false;
   const forms = [...(refresh_token === undefined ? [] : [{ token: refresh_token, token_type_hint: "refresh_token" }]), { token: access_token, token_type_hint: "access_token" }];
-  const answers = await Promise.all(forms.map((form) => postForm(deps, url, { ...form, ...client }, true, deps.policy)));
+  const answers = await Promise.all(forms.map((form) => postForm(deps, connector, url, client, form, true, deps.policy)));
   return answers.every(({ status }) => status === 200);
 }
 
 async function revoke(deps: RemovalDeps, connection: ConnectorConnectionRow, value: ConnectorValueRow): Promise<boolean> {
   const connector = CONNECTORS.find(({ id }) => id === connection.connector);
   const client = connector === undefined ? null : await clientOf({ store: createConnectorStore(deps.db), cipher: deps.cipher }, connection);
-  if (connector === undefined || client === null) return false;
+  if (connector?.type !== "oauth" || client === null) return false;
   return revokeTokens(deps, connector, client, await deps.cipher.open(value.ciphertext, { ...value, connector: connection.connector }));
 }
 
@@ -40,10 +40,11 @@ const deleteRead = ({ raw, stored }: Loaded<unknown>): TransactItem => deleteIfV
 /** changed は、読んだ後に token が更新されたかつなぎ直されていて、消さなかった */
 export type Removal = "revoked" | "unrevoked" | "changed";
 
-/** 取り消しを求めてから、接続と暗号文の行を一緒に消す。取り消していない token を残して、行だけを消さない */
+/** 取り消しを求めてから、接続と暗号文の行を一緒に消す。ログインの型は、相手に取り消しを求める先が無く、Cookie の行を一緒に消す。取り消していない token を残して、行だけを消さない */
 export async function revokeAndDelete(deps: RemovalDeps, connection: Loaded<ConnectorConnectionRow>): Promise<Removal> {
   const { row } = connection;
   const value = await load(deps.db, connectorValueCodec, connectorValueKey({ holder_id: row.holder_id, target_id: row.connection_id }), TABLE);
+  const login = row.app.kind === "login" ? await load(deps.db, connectorLoginCodec, connectorLoginKey(row), TABLE) : null;
   let revoked = value === null;
   if (value !== null) {
     try {
@@ -52,7 +53,7 @@ export async function revokeAndDelete(deps: RemovalDeps, connection: Loaded<Conn
       deps.log.warn("コネクタの取り消しが相手に届かなかった", { error: errorNameOf(error), connector: row.connector });
     }
   }
-  const { ok } = await writeAtomically(deps.db, [deleteRead(connection), ...(value === null ? [] : [deleteRead(value)])], deps.log);
+  const { ok } = await writeAtomically(deps.db, [deleteRead(connection), ...(value === null ? [] : [deleteRead(value)]), ...(login === null ? [] : [deleteRead(login)])], deps.log);
   if (!ok) return "changed";
   return revoked ? "revoked" : "unrevoked";
 }

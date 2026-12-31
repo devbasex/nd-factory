@@ -52,6 +52,7 @@ import type { CatalogCopies } from "../modules/plugins/catalog.ts";
 import { createCatalogCopies } from "../modules/plugins/catalog-copies.ts";
 import { createConnectorCipher } from "../modules/connectors/cipher.ts";
 import { createConnectorAppHandlers } from "../modules/connectors/apps.ts";
+import { createConnectorLimitHandlers } from "../modules/connectors/limits.ts";
 import { createConfirmationHandlers } from "../modules/connectors/confirmations.ts";
 import { createConnectionHandlers } from "../modules/connectors/connections.ts";
 import { createMfaHandlers, createStepUpPorts } from "../modules/mfa/index.ts";
@@ -68,7 +69,7 @@ import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createUnderstandingHandlers } from "../modules/understandings/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
-import { createArgumentsOpener, createDisconnector } from "./connector-disconnect.ts";
+import { createArgumentsOpener, createCodeExchanger, createDisconnector } from "./connector-disconnect.ts";
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
 import { createAuthReaders } from "../modules/users/readers.ts";
 
@@ -604,9 +605,11 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       privateRepositories: createPrivateRepositoriesCheck(github, log),
       seal: connectorCipher.seal,
       disconnect: createDisconnector(env[API_ENV.connectorFunctionName]),
+      exchangeTeamCode: createCodeExchanger(env[API_ENV.connectorFunctionName]),
     }),
     ...createConfirmationHandlers({ flags, openArguments: createArgumentsOpener(env[API_ENV.connectorFunctionName]) }),
     ...createConnectorAppHandlers({ flags, sealAppSecret: connectorCipher.sealAppSecret }),
+    ...createConnectorLimitHandlers({ flags }),
     ...createUnderstandingHandlers(flags),
     ...createMfaHandlers(flags),
     ...createSaasHandlers(flags, visibleProjects),

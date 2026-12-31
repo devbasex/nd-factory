@@ -68,7 +68,7 @@
 | 「シークレット」の表示 | [画像](issue-2423-pc-secrets.webp) | [画像](issue-2423-phone-secrets.webp) |
 | 追加のページで「aws」を探した。シークレット・クラウドの連携の順に並ぶ | [画像](../../manual/images/plugins-add-aws.webp) | [画像](issue-2423-phone-aws.webp) |
 | 「アカウントグループを追加」を押した | [画像](../../manual/images/account-groups-add.webp) | [画像](issue-3254-phone-add.png) |
-| 「プラグインを追加」のページの、接続する前の Notion | [画像](../../manual/images/connectors-add.webp) | [画像](issue-3320-phone-add.png) |
+| 「プラグインを追加」のページの、接続する前の Notion と Figma | [画像](../../manual/images/connectors-add.webp) | [画像](../connectors/issue-2430-add-phone.webp) |
 | 接続した後の、同じページ | [画像](issue-3320-pc-add-connected.png) | [画像](issue-3320-phone-add-connected.png) |
 | 許可して戻り、接続した直後の一覧 | [画像](../../manual/images/connectors-connected.webp) | [画像](issue-3320-phone-connected.png) |
 | コネクタを無効にした直後 | [画像](../../manual/images/connectors-off.webp) | [画像](issue-3320-phone-off.png) |
@@ -78,7 +78,7 @@
 | チームで停止中 | [画像](../../manual/images/connectors-stopped.webp) | [画像](issue-3320-phone-stopped.png) |
 | 切断したが、取り消しが相手に届かなかった | [画像](../../manual/images/connectors-not-revoked.webp) | [画像](issue-3320-phone-not-revoked.png) |
 | 始めた記録と合わない戻り | [画像](issue-3320-pc-lost.png) | [画像](issue-3320-phone-lost.png) |
-| アカウントグループが 2 つの人が接続する前 | [画像](../../test-procedure/images/connectors-group.png) | [画像](issue-3320-phone-group.png) |
+| アカウントグループが 2 つの人が接続する前 | [画像](../../test-procedure/images/connectors-group.webp) | [画像](../connectors/issue-2430-group-phone.webp) |
 | アカウントグループが 2 つの人の「シークレット」 | [画像](issue-3254-pc-two-secrets.png) | [画像](issue-3254-phone-two-secrets.png) |
 | 同じ人の「プラグイン」（追加した直後） | [画像](issue-3254-pc-two-plugins.png) | [画像](issue-3254-phone-two-plugins.png) |
 | 同じ人が、シークレットを登録する欄 | [画像](issue-3254-pc-two-register.png) | [画像](issue-3254-phone-two-register.png) |

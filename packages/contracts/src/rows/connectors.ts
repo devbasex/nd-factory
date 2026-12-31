@@ -37,13 +37,15 @@ const holderPk = ({ holder_id }: HolderRef): string => `HOLDER#${holder_id}`;
 
 // つないだアプリ。auto は相手が接続ごとに出したクライアントの ID を持ち、team はチームの登録を指す（登録を消すと、この接続も使えない）
 const connectedApp = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("auto"), client_id: z.string().min(1).max(2_048) }), z.strictObject({ kind: z.literal("team"), team_id: idOf("team"), app_id: idOf("cap") })]);
+// login は、アプリを使わず、本人のログイン（サービスの Cookie）でつないだもの
+const connectionApp = z.discriminatedUnion("kind", [...connectedApp.options, z.strictObject({ kind: z.literal("login") })]);
 
 // 接続（HOLDER#<持ち主> / CONNECTION#<接続>）。一覧が読む行で、token を持たない。持ち主は、今は利用者だけ
 const connectorConnectionColumns = {
   connection_id: idOf("cnn"),
   holder_id: idOf("usr"),
   connector: connectorId,
-  app: connectedApp,
+  app: connectionApp,
   access: connectorAccess,
   // reauth_required は「再認証が要る」
   state: z.enum(["connected", "reauth_required"]),
@@ -106,6 +108,27 @@ export const connectorValueRow = overwriteRow(1, {
 export type ConnectorValueRow = z.infer<typeof connectorValueRow>;
 export const connectorValueKey = (row: Pick<ConnectorValueRow, "holder_id" | "target_id">): RowKey => ({ pk: holderPk(row), sk: `VALUE#${row.target_id}` });
 
+// 本人のログイン（HOLDER#<利用者> / LOGIN#<接続>）。ログインの型の接続が持つ、サービスの Cookie の暗号文。使うたびに保存し直す
+export const connectorLoginRow = overwriteRow(1, {
+  connection_id: idOf("cnn"),
+  holder_id: idOf("usr"),
+  ciphertext: envelopeCiphertext,
+  updated_at: utcDateTime,
+});
+export type ConnectorLoginRow = z.infer<typeof connectorLoginRow>;
+export const connectorLoginKey = (row: Pick<ConnectorLoginRow, "holder_id" | "connection_id">): RowKey => ({ pk: holderPk(row), sk: `LOGIN#${row.connection_id}` });
+
+// ログインを使う順番（HOLDER#<利用者> / TURN#<種類>）。1 人の 1 つのサービスを、1 回ずつ順に使うための印。書けた 1 つだけが使い、終わると消す
+export const connectorTurnRow = overwriteRow(1, {
+  holder_id: idOf("usr"),
+  connector: connectorId,
+  // これを過ぎた印は、途中で落ちた呼び出しのもの。TTL の削除は遅れるので、読み手はこの列で照らす
+  expires_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type ConnectorTurnRow = z.infer<typeof connectorTurnRow>;
+export const connectorTurnKey = (row: Pick<ConnectorTurnRow, "holder_id" | "connector">): RowKey => ({ pk: holderPk(row), sk: `TURN#${row.connector}` });
+
 // アプリの登録（HOLDER#<チーム> / APP#<種類>）。1 つのチームに種類ごとに 1 つ。アプリの秘密は暗号文の行に置く
 export const connectorAppRow = overwriteRow(1, {
   app_id: idOf("cap"),
@@ -166,6 +189,8 @@ export const connectorProofKey = (row: Pick<ConnectorProofRow, "proof_sha256">):
 export const { codec: connectorConnectionCodec, writerOf: connectorConnectionWriterOf } = groupedRowCodecs({ v1: connectorConnectionRowV1, v2: connectorConnectionRow, keyOf: connectorConnectionKey });
 export const connectorFlowCodec = rowCodec({ latest: { version: 1, schema: connectorFlowRow }, writeVersion: 1, keyOf: connectorFlowKey });
 export const connectorValueCodec = rowCodec({ latest: { version: 1, schema: connectorValueRow }, writeVersion: 1, keyOf: connectorValueKey });
+export const connectorLoginCodec = rowCodec({ latest: { version: 1, schema: connectorLoginRow }, writeVersion: 1, keyOf: connectorLoginKey });
+export const connectorTurnCodec = rowCodec({ latest: { version: 1, schema: connectorTurnRow }, writeVersion: 1, keyOf: connectorTurnKey });
 export const connectorAppCodec = rowCodec({ latest: { version: 1, schema: connectorAppRow }, writeVersion: 1, keyOf: connectorAppKey });
 export const connectorLimitCodec = rowCodec({ latest: { version: 1, schema: connectorLimitRow }, writeVersion: 1, keyOf: connectorLimitKey });
 export const connectorConfirmationCodec = rowCodec({ latest: { version: 1, schema: connectorConfirmationRow }, writeVersion: 1, keyOf: connectorConfirmationKey });
@@ -175,6 +200,8 @@ export const CONNECTOR_ROWS: readonly RowSpec[] = [
   { name: "connector_connection", skPattern: /^CONNECTION#[^#]+$/, codec: connectorConnectionCodec, writes: "overwrite" },
   { name: "connector_flow", skPattern: /^FLOW#[^#]+$/, codec: connectorFlowCodec, writes: "overwrite" },
   { name: "connector_value", skPattern: /^VALUE#[^#]+$/, codec: connectorValueCodec, writes: "overwrite" },
+  { name: "connector_login", skPattern: /^LOGIN#[^#]+$/, codec: connectorLoginCodec, writes: "overwrite" },
+  { name: "connector_turn", skPattern: /^TURN#[^#]+$/, codec: connectorTurnCodec, writes: "overwrite" },
   { name: "connector_app", skPattern: /^APP#[^#]+$/, codec: connectorAppCodec, writes: "overwrite" },
   { name: "connector_limit", skPattern: /^LIMIT#[^#]+$/, codec: connectorLimitCodec, writes: "overwrite" },
   { name: "connector_confirmation", skPattern: /^CONFIRMATION#[^#]+$/, codec: connectorConfirmationCodec, writes: "overwrite" },

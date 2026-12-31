@@ -74,9 +74,9 @@ export type UsableConnector =
   // 再認証を待つ接続も、道具の一覧には残す
   | { readonly ok: false; readonly refusal: "reauth_required"; readonly connection: ConnectorConnectionRow };
 
-// 接続が結んだアプリの登録が今もあるか。登録を消すか替えたら、前の登録で結んだ接続は使えない
+// 接続が結んだアプリの登録が今もあるか。チームのアプリで結んでいない接続は、登録に頼らない。登録を消すか替えたら、前の登録で結んだ接続は使えない
 async function hasApp(db: Db, { app, connector }: ConnectorConnectionRow): Promise<boolean> {
-  if (app.kind === "auto") return true;
+  if (app.kind !== "team") return true;
   return (await load(db, connectorAppCodec, connectorAppKey({ holder_id: app.team_id, connector }), TABLE))?.row.app_id === app.app_id;
 }
 

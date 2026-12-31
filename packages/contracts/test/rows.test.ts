@@ -63,7 +63,7 @@ const SECRET_ROWS = ["secret", "secret_value", "secret_name", "secret_deleted"];
 // フィーチャートグルの値（#1750）と SaaS オーナー（#1751）と開発者モード（#2209）と機能の使われ方（#2580）
 const SAAS_ROWS = ["global_flag", "user_flag", "notice_flag_mark", "archived_projects_mark", "saas_owner_mark", "saas_owner", "developer_mode", "usage_day"];
 // コネクタ（#2412）
-const CONNECTOR_ROW_NAMES = ["connector_connection", "connector_flow", "connector_value", "connector_app", "connector_limit", "connector_confirmation", "connector_proof"];
+const CONNECTOR_ROW_NAMES = ["connector_connection", "connector_flow", "connector_value", "connector_login", "connector_turn", "connector_app", "connector_limit", "connector_confirmation", "connector_proof"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 
@@ -486,7 +486,7 @@ describe("TABLES", () => {
 
   it("TTL の列を持つ表の、TTL の列を持つ行が詳細設計と一致する", () => {
     const holders = Object.values(TABLES).flatMap((t) => t.rows.filter((r) => "expire_at" in (ROW_CASES[r.name]?.schema as z.ZodObject).shape).map((r) => r.name));
-    expect(holders.sort()).toEqual(["acceptance_start", "acceptance_test", "acceptance_tests", "answered_digest", "audit", "auth_login", "browser_connection", "browser_presence", "chunk", "connection", "connector_confirmation", "connector_flow", "connector_proof", "consultation_diff", "delegation", "delegation_used", "github_code", "github_flow", "github_request", "idempotency", "invitation", "local_input", "local_session", "login_link", "machine_proof", "machine_proofs_before", "mfa_challenge", "mfa_confirmation", "mfa_recovery", "mission_token", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "notice", "own_issues", "queue_view", "read_mark", "registration", "runs", "secret_check", "secret_deleted", "secret_scan", "secret_transfer", "session_carry", "session_commands", "session_editor", "session_handoff", "session_mark", "session_position", "session_queue", "session_revocation", "session_terminal", "setting_plan", "status", "storage_record", "sub_patrol_pointer", "tail", "talk_chunk", "talk_view", "usage_day"]);
+    expect(holders.sort()).toEqual(["acceptance_start", "acceptance_test", "acceptance_tests", "answered_digest", "audit", "auth_login", "browser_connection", "browser_presence", "chunk", "connection", "connector_confirmation", "connector_flow", "connector_proof", "connector_turn", "consultation_diff", "delegation", "delegation_used", "github_code", "github_flow", "github_request", "idempotency", "invitation", "local_input", "local_session", "login_link", "machine_proof", "machine_proofs_before", "mfa_challenge", "mfa_confirmation", "mfa_recovery", "mission_token", "ndf_change", "ndf_pull", "ndf_schema", "ndf_values", "ndf_view", "notice", "own_issues", "queue_view", "read_mark", "registration", "runs", "secret_check", "secret_deleted", "secret_scan", "secret_transfer", "session_carry", "session_commands", "session_editor", "session_handoff", "session_mark", "session_position", "session_queue", "session_revocation", "session_terminal", "setting_plan", "status", "storage_record", "sub_patrol_pointer", "tail", "talk_chunk", "talk_view", "usage_day"]);
   });
 
   const base = Object.values(TABLES);

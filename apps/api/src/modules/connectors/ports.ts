@@ -1,7 +1,8 @@
+import type { ConnectorBrowserAnswer, ConnectorBrowserRequest } from "@nd-factory/contracts/connector-login";
 import type { Connector } from "@nd-factory/contracts/connectors";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { AuditConnector } from "@nd-factory/contracts/rows/audit";
-import type { ConnectorAppRow, ConnectorConfirmationRow, ConnectorConnectionRow, ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
+import type { ConnectorAppRow, ConnectorConfirmationRow, ConnectorConnectionRow, ConnectorLoginRow, ConnectorTurnRow, ConnectorValueRow } from "@nd-factory/contracts/rows/connectors";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Logger } from "@nd-factory/core/log";
 import type { ConnectorCipher } from "./cipher.ts";
@@ -17,6 +18,12 @@ export type ConnectorStore = {
   /** チームのアプリの登録と、その秘密の暗号文 */
   app(ref: Pick<ConnectorAppRow, "holder_id" | "connector">): Promise<ConnectorAppRow | null>;
   appSecret(ref: Pick<ConnectorAppRow, "holder_id" | "app_id">): Promise<ConnectorValueRow | null>;
+  /** ログインの型の接続が持つ、サービスの Cookie の暗号文 */
+  login(ref: ConnectionRef): Promise<ConnectorLoginRow | null>;
+  /** ログインを使う順番を取る。ほかの呼び出しの切れていない印があれば null */
+  takeTurn(ref: Pick<ConnectorTurnRow, "holder_id" | "connector">, nowMs: number, lifetimeMs: number): Promise<ConnectorTurnRow | null>;
+  /** 取った順番を返す。印が切れて、ほかの呼び出しが取っていれば、何もしない */
+  releaseTurn(turn: ConnectorTurnRow): Promise<void>;
   confirmation(ref: Pick<ConnectorConfirmationRow, "holder_id" | "confirmation_id">): Promise<ConnectorConfirmationRow | null>;
   /** 書き込みの確認を足す。書けなければ投げる */
   addConfirmation(row: Omit<ConnectorConfirmationRow, "schema_version" | "incarnation">): Promise<void>;
@@ -24,6 +31,7 @@ export type ConnectorStore = {
   // 書く version と incarnation は read から決め、next の値は使わない
   replaceConnection(read: ConnectorConnectionRow, next: ConnectorConnectionRow): Promise<ConnectorConnectionRow | null>;
   replaceValue(read: ConnectorValueRow, next: ConnectorValueRow): Promise<ConnectorValueRow | null>;
+  replaceLogin(read: ConnectorLoginRow, next: ConnectorLoginRow): Promise<ConnectorLoginRow | null>;
   replaceConfirmation(read: ConnectorConfirmationRow, next: ConnectorConfirmationRow): Promise<ConnectorConfirmationRow | null>;
 };
 
@@ -49,6 +57,9 @@ export type ConnectorCallRecord = {
   readonly feature: FeatureFlagName | null;
 };
 
+/** ログインの型の道具を、ブラウザーで決めた手順として 1 回動かす口。答えが無いか読めなければ投げる */
+export type ConnectorBrowser = (request: ConnectorBrowserRequest) => Promise<ConnectorBrowserAnswer>;
+
 export type ConnectorRelayDeps = {
   // 証明を確かめ、呼び出しのたびに今の状態を読む。通さなければ null（401）
   readonly admit: (proof: string) => Promise<Admission | null>;
@@ -62,6 +73,8 @@ export type ConnectorRelayDeps = {
   readonly log: Logger;
   // 相手への送信。既定は横断の部品の fetchStream
   readonly fetch?: (url: string | URL, init?: RequestInit) => Promise<Response>;
-  // ほかの呼び出しの更新を待つ間。既定は setTimeout
+  // 無ければ、ログインの型は使えないと答える
+  readonly browser?: ConnectorBrowser | undefined;
+  // ほかの呼び出しの更新か順番を待つ間。既定は setTimeout
   readonly wait?: (ms: number) => Promise<unknown>;
 };

@@ -148,8 +148,9 @@ describe("公式の一覧", () => {
 
 describe("コネクタの宣言", () => {
   it("本人に出せる種類だけを返し、まだ出せない種類は返さない。GitHub は読まない", async () => {
+    // Figma のトグルは既定で On、Notion は Off
     const off = setup({ on: ["connectors"] });
-    expect(await off.names({ source: "connectors" })).toEqual([]);
+    expect(await off.names({ source: "connectors" })).toEqual(["figma"]);
     const at = setup({ on: ["connectors", "connectors.notion"] });
     expect((await at.search({ source: "connectors", query: "ページ" })).items).toMatchObject([{ source: "connectors", name: "notion", kind: "connector", title: { ja: "Notion" }, place: null }]);
     expect(at.hub.fetches).toBe(0);

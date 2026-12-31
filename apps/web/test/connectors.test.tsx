@@ -1,12 +1,13 @@
 import { CONNECTORS } from "@nd-factory/contracts/connectors";
 import { itemReasonsOf } from "@nd-factory/contracts/operation";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CONNECTOR_FLOW_KEY, keepConnectorReturn, returnedGroup, saveConnectorFlow, takeConnectorReturn } from "../src/app/connector-flow.ts";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
-import { REVOKE_STEPS } from "../src/screens/me-connectors.tsx";
+import { type ConnectorTeams, REVOKE_STEPS } from "../src/screens/me-connectors.tsx";
 import { PluginList } from "../src/screens/me-plugins.tsx";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./support/render.tsx";
 import { installLocks } from "./support/signout-env.ts";
@@ -44,12 +45,12 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
-type Options = { rows?: Item[]; answers?: Record<string, () => Answer>; ready?: boolean; selected?: "default" | typeof B; canList?: () => boolean; plugins?: Item[]; online?: boolean; noConnectors?: boolean; at?: string; projects?: ReadonlyMap<string, string> | null };
+type Options = { rows?: Item[]; answers?: Record<string, () => Answer>; ready?: boolean; selected?: "default" | typeof B; canList?: () => boolean; plugins?: Item[]; online?: boolean; noConnectors?: boolean; at?: string; projects?: ReadonlyMap<string, string> | null; teams?: ConnectorTeams };
 
 const [WEB, API] = ["prj_01935b4e-7c2a-7d10-8f3e-00000000a011", "prj_01935b4e-7c2a-7d10-8f3e-00000000a012"];
 const PROJECTS: ReadonlyMap<string, string> = new Map([[WEB, "acme-web"], [API, "acme-api"]]);
 
-function open({ rows = [], answers = {}, ready = true, selected, canList = () => true, plugins = [], online = true, noConnectors = false, at, projects = PROJECTS }: Options = {}) {
+function open({ rows = [], answers = {}, ready = true, selected, canList = () => true, plugins = [], online = true, noConnectors = false, at, projects = PROJECTS, teams = [] }: Options = {}) {
   const sent: { name: string; item: Item }[] = [];
   const counts: unknown[] = [];
   const client = {
@@ -67,11 +68,11 @@ function open({ rows = [], answers = {}, ready = true, selected, canList = () =>
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
     clock: { epochMs: () => NOW },
   } as unknown as ScreenIo;
-  const flags = new Map(noConnectors ? [] : [["connectors", true], ["connectors.notion", true]]);
+  const flags = new Map(noConnectors ? [] : [["connectors", true], ["connectors.notion", true], ["connectors.figma", true]]);
   const groupOf = (one: Options["selected"]) => (one === undefined ? undefined : { selected: one, name: "取引先 B", places: [] });
   const view = (isReady: boolean, group = groupOf(selected)) => (
     <FeatureFlagsContext value={flags}>
-      <PluginList {...{ client, io, group, projects }} ready={isReady} onCount={(count) => void counts.push(count)} />
+      <PluginList {...{ client, io, group, projects, teams }} ready={isReady} onCount={(count) => void counts.push(count)} />
     </FeatureFlagsContext>
   );
   const { host, rerender } = render(view(ready), createI18n("ja", "UTC", () => NOW), at);
@@ -176,6 +177,52 @@ describe("断られた理由と結果", () => {
     isUp = true;
     click(buttonNamed(page.host, "もう一度読む"));
     await until(() => expect(page.host.querySelector('[data-connector="notion"]')).not.toBeNull());
+  });
+});
+
+describe("チームのアプリでつなぐ種類", () => {
+  const TEAMS = [{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme" }, { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a002", name: "取引先 B" }];
+  const ADD = "/me?item=plugins&add=1";
+  const missing = { "connections.create": (): Answer => ({ ok: false, status: 409, reason: "connector_app_missing" }) };
+  const offer = (page: ReturnType<typeof open>) => page.host.querySelector('[data-offer="figma"]')!;
+  const connect = async (page: ReturnType<typeof open>) => {
+    await until(() => expect(offer(page)?.querySelector('[aria-label="Figma に接続する"]')).not.toBeNull());
+    click(offer(page).querySelector('[aria-label="Figma に接続する"]'));
+  };
+
+  it("チームが 1 つなら選ばせずに送り、アプリが未登録なら、だれに何を頼むかを出す", async () => {
+    const page = open({ teams: TEAMS.slice(0, 1), at: ADD, answers: missing });
+    await connect(page);
+    await until(() => expect(page.note()).toContain("チームのオーナーに"));
+    expect(offer(page).querySelector("select")).toBeNull();
+    expect(page.calls("connections.create")).toEqual([{ connector: "figma", team_id: TEAMS[0]!.team_id, idempotency_key: expect.any(String) }]);
+  });
+
+  it("チームが 2 つ以上なら、選んだチームのアプリでつなぐ", async () => {
+    const page = open({ teams: TEAMS, at: ADD, answers: missing });
+    await until(() => expect(offer(page)?.querySelector("select")).not.toBeNull());
+    act(() => {
+      const select = offer(page).querySelector("select")!;
+      select.value = TEAMS[1]!.team_id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await connect(page);
+    await until(() => expect(page.calls("connections.create")).toMatchObject([{ team_id: TEAMS[1]!.team_id }]));
+  });
+
+  it("チームが無ければ、接続のボタンの代わりに、チームに入ると接続できることを出す", async () => {
+    const page = open({ teams: [], at: ADD });
+    await until(() => expect(offer(page)?.textContent).toContain("チームに入ると接続できます"));
+    expect(offer(page).querySelector("button")).toBeNull();
+  });
+
+  it("書く道具が無いので、書く範囲を選ばせない。つなぎ直しは接続だけを指す", async () => {
+    const page = open({ rows: [connection(1, { connector: "figma" })], teams: TEAMS, answers: missing });
+    await until(() => expect(page.host.querySelector('[data-connector="figma"]')).not.toBeNull());
+    click(page.host.querySelector('[aria-label="Figma のほかの操作"]'));
+    expect(page.host.querySelector('[data-part="access"]')).toBeNull();
+    click(page.host.querySelector('[aria-label="Figma に接続し直す"]'));
+    await until(() => expect(page.calls("connections.create")).toEqual([{ connector: "figma", connection_id: connection(1)["connection_id"], idempotency_key: expect.any(String) }]));
   });
 });
 

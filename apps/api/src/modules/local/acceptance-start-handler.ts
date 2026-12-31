@@ -131,5 +131,5 @@ export const acceptanceStartHandler =
     // 並んで押された 2 つは片方だけが通り、もう片方は組み直して、通った方の記録を返す
     const record: TransactItem =
       read === null ? putIfAbsent({ table: "local", item: next, onConflict: "rebuild" }) : replaceRead({ table: "local", codec: acceptanceStartCodec, read, next: { ...read.row, ...row }, onConflict: "rebuild" });
-    return { result: resultOf(next as unknown as AcceptanceStartRow, { state: "pending", failure: null }), writes: [record, input.write, ...(await withdrawBefore(ctx, read))] };
+    return { result: resultOf(next as unknown as AcceptanceStartRow, { state: "pending", failure: null }), writes: [{ ...record, marks: [{ machine_id: test.machine_id, machine: ["approvals"] }] }, input.write, ...(await withdrawBefore(ctx, read))] };
   };

@@ -5,6 +5,7 @@ import { ALLOWED_DOMAIN_OPERATIONS } from "./allowed-domains.ts";
 import { BROWSER_CONNECTION_OPERATIONS, BROWSER_CONNECTIONS_HIDDEN_FROM_DELEGATION } from "./browser-connections.ts";
 import { CONNECTION_OPERATIONS } from "./connections.ts";
 import { CONNECTOR_APP_OPERATIONS } from "./connector-apps.ts";
+import { CONNECTOR_LIMIT_OPERATIONS } from "./connector-limits.ts";
 import { CONNECTOR_CONFIRMATION_OPERATIONS, CONNECTOR_CONFIRMATIONS_HIDDEN_FROM_DELEGATION } from "./connector-confirmations.ts";
 import { DECISION_OPERATIONS } from "./decisions.ts";
 import { AUDIT_OPERATIONS, DELEGATION_OPERATIONS } from "./delegations.ts";
@@ -64,6 +65,7 @@ export const OPERATIONS = [
   ...UNDERSTANDING_OPERATIONS,
   ...TEAM_OPERATIONS,
   ...CONNECTOR_APP_OPERATIONS,
+  ...CONNECTOR_LIMIT_OPERATIONS,
   ...PROJECT_OPERATIONS,
   ...DOCUMENT_OPERATIONS,
   ...THEME_OPERATIONS,
