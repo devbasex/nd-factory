@@ -3,8 +3,9 @@ import type { ReactNode } from "react";
 import { act, useContext, useEffect, useState } from "react";
 import { FEATURE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
+import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
+import { type SessionApprovals, useSessionApprovals } from "../src/screens/local/approval-panel.tsx";
 import { type SessionFeed, SessionFeedContext, useSessionFeed } from "../src/screens/local/session-feed.ts";
 import { RunTalkBody } from "../src/screens/local/run-talks.tsx";
 import { SessionMessages } from "../src/screens/local/session-messages.tsx";
@@ -34,6 +35,10 @@ const pcOf = (container: string): Pc => ({ state: "marked", beatAt: START, numbe
 
 const machineRow = (machine_id: string): Row => ({ machine_id, name: "acme-pc", state: "online", dev_container_input: true, last_heartbeat_at: iso(START), paused: false, places: [] });
 const containerRow = (machine_id: string, session_id: string): Row => ({ machine_id, session_id, project_id: PROJECT, team_id: TEAM, repository: "acme/web", state: "running", step: null, instruction: null, problem: null, name: "開発", approvals_mark: "a" });
+const approvalRow = (over: Row): Row => ({
+  approval_id: "apr_01935b4e-7c2a-7d10-8f3e-00000000e501", gate: "design", project_id: PROJECT, organizer_id: null, organizer_title: null, issues: [], title: "設計の方針", estimate: null, state: "waiting", waiting_since: iso(START), version: 1,
+  place: { machine_id: PC1, container_id: SES1, name: null }, ...over,
+});
 const talkRow = (machine_id: string, container_id: string): Row => ({
   machine_id, container_id, place: { name: container_id }, place_state: "unknown", session_id: `talk-${container_id}`, agent_id: null, parent_file_id: null, tool_use_id: null, name: "talk", role: "organizer",
   started_at: iso(START), last_chunk_at: iso(START), status: null, status_received_at: null, open_questions: [], state: null, continues: null,
@@ -49,6 +54,9 @@ function serverOf() {
     talks: [talkRow(PC1, SES1), talkRow(PC2, SES2)],
     messages: [] as Row[],
     marks: "ok" as "ok" | "missing" | "broken",
+    approvals: [] as Row[],
+    // この回数だけ読めた後の承認の一覧を、失敗させる
+    failApprovalsAfter: null as number | null,
   };
   const markOf = ({ machine_id, container_ids = [] }: { machine_id?: string; container_ids?: string[] }) => {
     const pc = server.pcs[machine_id ?? ""]!;
@@ -76,6 +84,8 @@ function serverOf() {
         return list(server.talks.filter(matches(item)));
       case "session_messages.list":
         return list(server.messages);
+      case "approvals.list":
+        return list(server.approvals);
       default:
         return list([]);
     }
@@ -86,6 +96,7 @@ function serverOf() {
       const response = { kind: "response", retryAfter: null, date: iso(Date.now()), owner: SESSION } as const;
       if (name === "change_marks.get" && server.marks === "missing") return { ...response, status: 404, result: { ok: false, status: 0, reason: "response_invalid" } };
       if (name === "change_marks.get" && server.marks === "broken") return { ...response, status: 503, result: { ok: false, status: 503, reason: "unavailable" } as never };
+      if (name === "approvals.list" && server.failApprovalsAfter !== null && (server.failApprovalsAfter -= 1) < 0) return { ...response, status: 503, result: { ok: false, status: 503, reason: "unavailable" } as never };
       return { ...response, status: 200, result: { ok: true, results: items.map((item) => resultOf(name, item)) as never } };
     },
   };
@@ -560,10 +571,61 @@ describe("印の上限の 8 つより多くの会話を開いている間", () =
   });
 });
 
-describe("トグル change_marks が Off の間", () => {
-  it("既定は Off である", () => {
-    expect(FEATURE_FLAGS.change_marks.defaultValue).toBe(false);
+it("トグル change_marks の既定は On である。フロントの全体が既定の値で印を使うことは、idle-hour.test.tsx が確かめる", () => {
+  expect(FEATURE_FLAGS.change_marks.defaultValue).toBe(true);
+});
+
+describe("会話の回答待ちの一覧", () => {
+  const FRAME = { failed: false, reload: () => {}, projectNames: new Map(), projectTeams: new Map([[PROJECT, TEAM]]), teams: null, role: () => null } as unknown as FrameState;
+  let seen: SessionApprovals;
+  function Waiting({ server }: { server: Server }) {
+    const [session] = useState({ machine_id: PC1, container_id: SES1 } as never);
+    seen = useSessionApprovals({ client: server.client as unknown as RouteClient<"R17">, io, frame: FRAME, session, hiddenToo: true });
+    return null;
+  }
+  const openWaiting = async (isOn: boolean) => {
+    const server = serverOf();
+    await open(server, { isOn, children: <Waiting server={server} /> });
+    return server;
+  };
+
+  // 枠も同じ一覧を 30 秒ごとに読むので、重ねて読むと 2 倍になる
+  it.each([
+    ["On", true, 4],
+    ["Off", false, 8],
+  ])("トグルが %s のとき、変わらない 2 分に承認の一覧を読む回数", async (_name, isOn, times) => {
+    const server = await openWaiting(isOn);
+    await advance(120 * second);
+    expect(timesOf(server, "approvals.list")).toBe(times);
   });
+
+  it("枠の一覧でこの会話の依頼が増えるか中身が変わったら読み直す", async () => {
+    const server = await openWaiting(true);
+    server.approvals = [approvalRow({ answerable: false })];
+    server.pcs[PC1]!.numbers.approvals += 1;
+    await advance(10 * second);
+    expect([seen.asks.length, seen.waiting.length]).toEqual([1, 0]);
+    server.approvals = [approvalRow({ answerable: true })];
+    server.pcs[PC1]!.numbers.approvals += 1;
+    await advance(10 * second);
+    expect([seen.asks.length, seen.waiting.length]).toEqual([1, 1]);
+  });
+
+  it("読み直しに失敗したら、枠の一覧が変わらなくても、次の 30 秒で読む", async () => {
+    const server = await openWaiting(true);
+    server.approvals = [approvalRow({ answerable: true })];
+    server.pcs[PC1]!.numbers.approvals += 1;
+    // 枠が読めた後の、この会話の読み出しだけを失敗させる
+    server.failApprovalsAfter = 1;
+    await advance(10 * second);
+    expect(seen.waiting).toEqual([]);
+    server.failApprovalsAfter = null;
+    await advance(35 * second);
+    expect(seen.waiting.length).toBe(1);
+  });
+});
+
+describe("トグル change_marks が Off の間", () => {
 
   it("印を読まず、一覧とカードを 5 秒ごと、キューを 10 秒ごと、承認待ちを 30 秒ごとに読む", async () => {
     const server = serverOf();

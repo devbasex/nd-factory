@@ -1,6 +1,7 @@
 import { operationByName } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { conversationColumn, machineMarkCodec, type MachineMarkRow, sessionMarkCodec, type SessionMarkRow } from "@nd-factory/contracts/rows/local/change-marks";
+import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { Principal } from "@nd-factory/core/auth";
 import { dispatch } from "@nd-factory/core/dispatch";
 import { describe, expect, it } from "vitest";
@@ -165,13 +166,19 @@ describe("最終閲覧時刻", () => {
   const readAt = (w: World) => w.table.row("local", { pk: `USER#${OWNER}`, sk: "LOCAL_READ" })?.["read_at"];
   const NOW = new Date(T0).toISOString();
 
-  it.each([
-    ["change_marks.get", { machine_id: MCH }],
-    ["local_sessions.list", {}],
-  ])("%s を本人が読むと書く", async (operation, item) => {
-    const w = running();
-    expect(await w.read(human(OWNER), operation, item)).toMatchObject({ ok: true });
-    expect(readAt(w)).toBe(NOW);
+  const TOGGLES = [
+    ["だれも切り替えていない（既定の On）", undefined, undefined],
+    ["Off", false, NOW],
+  ] as const;
+  it.each(TOGGLES)("トグル change_marks が%sのとき、本人が change_marks.get を読むと書き、local_sessions.list は Off の間だけ書く", async (_name, on, listedAt) => {
+    const readBy = async (operation: string, item: object) => {
+      const w = running();
+      if (on !== undefined) w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "change_marks", on, updated_at: NOW }));
+      expect(await w.read(human(OWNER), operation, item)).toMatchObject({ ok: true });
+      return readAt(w);
+    };
+    expect(await readBy("change_marks.get", { machine_id: MCH })).toBe(NOW);
+    expect(await readBy("local_sessions.list", {})).toBe(listedAt);
   });
 
   it("印がまだ無い PC を読んでも、ミッションの証明で読んでも書く", async () => {
