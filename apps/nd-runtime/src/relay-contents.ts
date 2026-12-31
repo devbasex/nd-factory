@@ -147,10 +147,12 @@ async function issueContent({ gh, clock, isRedmine }: Pick<ReaderDeps, "gh" | "c
 async function fileContent(git: Git, dir: string, sha: string, { path, line, end }: Extract<DocumentTarget, { kind: "file" }>): Promise<Found> {
   const text = await git(dir, ["cat-file", "blob", `${sha}:${path}`]);
   if (text === null || text.includes("\0")) return UNAVAILABLE;
+  // 空のファイルは、中身が無いまま出す。断ると、元の依頼の資料のとき、指しても外しても断られる（#3919）
+  if (text.trim() === "") return contentOf({ kind: "file" });
   const lines = text.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
   const found = trimLines((line === null ? lines : lines.slice(line - 1, Math.max(line, end ?? line))).join("\n"));
   if (found !== "") return contentOf({ kind: "file" }, found);
-  return { problem: line === null ? `${path} は空です。中身のあるファイルを指してください` : `${path} の指した行に中身がありません（全部で ${String(lines.length)} 行）。読ませる行を指してください` };
+  return { problem: `${path} の指した行に中身がありません（全部で ${String(lines.length)} 行）。読ませる行を指してください` };
 }
 
 /** `git show --numstat` の 1 行。バイナリのファイルの行数は - なので 0 にする */

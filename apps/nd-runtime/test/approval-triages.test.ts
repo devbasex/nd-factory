@@ -36,7 +36,7 @@ const RELAY = {
 const HEAD_SHA = "0a1b2c3d".repeat(5);
 const CONTENT = { content: { kind: "issue" as const, title: "月で絞る" }, excerpt: "- [ ] 月で絞れる", clipped: false, redacted: false };
 const MOCK_REF = "prj_01890a5d-ac96-774b-bcce-0000000000b1/doc_01890a5d-ac96-774b-bcce-0000000000d1";
-const RESOLVER = { primary: "acme/web", commitOf: async () => ({ sha: HEAD_SHA }), contentOf: async () => CONTENT, mockOf: async () => ({ ref: MOCK_REF }), placesOf: async () => new Map() };
+const RESOLVER = { primary: "acme/web", commitOf: async () => ({ sha: HEAD_SHA }), contentOf: async () => CONTENT, mockOf: async () => ({ ref: MOCK_REF }), placesOf: async () => new Map(), commitPlaceOf: async () => "clone" as const };
 
 let home: string;
 let relayRoot: string;
@@ -183,7 +183,7 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
     const { err } = await command(["escalate", DIGEST]);
     const usage = err.join("\n");
     expect(usage).toContain("decide（決めること。1 文）");
-    for (const part of ["premise（前提", "problem（課題", "to_decide（決めたいこと", "target（承認の対象", "元の依頼にあった承認の対象は target に、資料（ファイル・Issue・PR）は evidence に残す", "そのファイルを持つ PR を evidence で指す", "evidence に書かなくてよい", "プロジェクトに登録していないリポジトリのファイルも、evidence に書かない"]) expect(usage).toContain(part);
+    for (const part of ["premise（前提", "problem（課題", "to_decide（決めたいこと", "target（承認の対象", "元の依頼にあった承認の対象は target に、資料（ファイル・Issue・PR・コミット）は evidence に残す", "そのファイルを持つ PR を evidence で指す", "evidence に書かなくてよい", "プロジェクトに登録していないリポジトリのファイルとコミットと、見つからないコミットも、evidence に書かない"]) expect(usage).toContain(part);
     expect(usage).toContain("points（要点。1〜5 個で 1 つ 1 文）");
     expect(usage).toContain("kind は mock・file・issue・commit のどれか");
     expect(usage).toContain("承認は word に approved・request_changes");
