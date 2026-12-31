@@ -287,8 +287,9 @@
         "flow": "Run conversation history"
       },
       "held": "Issues waiting for conditions {{count}}",
-      "more_one": "{{count}} more",
-      "more_other": "{{count}} more",
+      "more_one": "{{count}} more issue in the plan",
+      "more_other": "{{count}} more issues in the plan",
+      "moreMixed": "{{count}} more, including items not in the plan",
       "own": {
         "card": {
           "own": "My Issues / Tickets",
