@@ -1,6 +1,5 @@
 {
   "version": 1,
-  "format": "json",
   "source": "docs/nd-factory/glossary.json",
   "terms_dir": "docs/nd-factory/glossary/terms",
   "document": "docs/nd-factory/glossary.md",
