@@ -1,7 +1,7 @@
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import { describe, expect, it } from "vitest";
 import { sessionInstructions } from "../../src/modules/local/containers.ts";
-import { human, MCH, OUTSIDER, OWNER, PRJ, refusal, SES, world } from "./world.ts";
+import { human, MCH, OUTSIDER, OWNER, PRJ, refusal, SES, uuid, world } from "./world.ts";
 
 // 始める・再開するセッションに、クラウドの 1 時間の証明を渡すかを決める所（#1008。docs/nd-factory/detail/secrets.md の「渡し方」）。
 // 偽の表の上で、プロジェクトの設定から始める操作・マシンへの指示までを動かす。値はすべて作り物
@@ -90,6 +90,19 @@ describe("始めるときに証明を渡すクラウドを決める", () => {
     await w.started();
     const [instruction] = await w.handed(false);
     expect(instruction).toMatchObject({ kind: "start" });
+    expect(instruction).not.toHaveProperty("cloud_tokens");
+    expect(instruction).not.toHaveProperty("clis");
+  });
+
+  // NOTE: 現状固定（#3712 のリファクタリングの前）。根拠は仕様でなく今の出力
+  it("受け取れない前の版でも、シークレットに要る CLI だけは付ける（現状固定）", async () => {
+    const w = setup();
+    await w.federate();
+    const id = (await w.started({ clouds: ["gcp"] }))!.session_id;
+    const key = { pk: `MACHINE#${MCH}`, sk: `CONTAINER#${id}` };
+    w.table.seed("local", { ...w.table.row("local", key)!, secret_ids: [`sec_${uuid(0x99)}`] });
+    const [instruction] = await w.handed(false);
+    expect(instruction).toMatchObject({ kind: "start", secrets: true });
     expect(instruction).not.toHaveProperty("cloud_tokens");
     expect(instruction).not.toHaveProperty("clis");
   });
