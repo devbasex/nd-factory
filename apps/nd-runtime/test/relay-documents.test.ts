@@ -65,7 +65,7 @@ describe("読む資料の指す先を確かめてリンクにする", () => {
     expect(found).toEqual({
       problems: [
         `evidence[0].ref: docs/generated.md は acme/web の既定のブランチ（${git(join(root, "web"), "rev-parse", "HEAD").slice(0, 7)}）にありません。実在するファイルを指すか、そのファイルを持つ PR を指してください。元の依頼の資料で、開いている PR のどれにも無ければ、evidence から外してください（指せなかったことは仕組みが書き足します）`,
-        "evidence[1].ref: コミット abcdef1 は acme/web にありません。push 済みのコミットを指してください",
+        "evidence[1].ref: コミット abcdef1 は acme/web にありません。push 済みのコミットを指してください。元の依頼の資料なら、evidence から外してください（見つからなかったことは仕組みが書き足します）",
         "evidence[2].ref: other/repo はこのセッションのリポジトリでないので、あるかを確かめられません。このセッションのリポジトリを指すか、Issue か PR を指してください。元の依頼の資料なら、evidence から外してください（確かめられなかったことは仕組みが書き足します）",
       ],
     });

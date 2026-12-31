@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type DocumentTarget, documentTargetOf, documentUrl } from "@nd-factory/contracts/relay-rules";
-import type { RelayEvidence } from "@nd-factory/contracts/rows/decisions";
+import { ASK_URL_MAX, type RelayEvidence } from "@nd-factory/contracts/rows/decisions";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { type CommandRunner, createCommandRunner } from "./command.ts";
-import { type FilePlace, filePlacesReader } from "./relay-absent-files.ts";
+import { type CommitPlace, commitPlaceReader, type FilePlace, filePlacesReader } from "./relay-absent-files.ts";
 import { type Content, contentReader, type Git, UNAVAILABLE } from "./relay-contents.ts";
 import type { Io } from "./io.ts";
 import { clonePathOf, readSessionProject } from "./session-project.ts";
@@ -28,6 +28,8 @@ export type DocumentResolver = {
   readonly contentOf: (repo: string, target: DocumentTarget, sha: string | null) => Promise<Content | { readonly problem: string } | null>;
   /** 元の依頼のファイル（paths）が今どこにあるか。cited は、書き直しが指すそのリポジトリの PR かもしれない番号（#3905） */
   readonly placesOf: (repo: string, paths: readonly string[], cited: readonly number[]) => Promise<ReadonlyMap<string, FilePlace>>;
+  /** 元の依頼のコミットが、読む資料として指せるか（#3919） */
+  readonly commitPlaceOf: (repo: string, sha: string) => Promise<CommitPlace>;
   /** モックの共有文書の URL が指すもの（`<プロジェクトの ID>/<文書の ID>`）。指せなければ直し方の文（#1698） */
   readonly mockOf: (url: string) => Promise<{ readonly ref: string } | { readonly problem: string }>;
 };
@@ -38,7 +40,6 @@ const REF_FORMS: Readonly<Record<string, string>> = {
   file: "owner/name:<パス>[:行[-行]] か <パス>[:行[-行]]",
 };
 
-const URL_MAX = 500;
 const SHA_LINE = /^[0-9a-f]{40}$/;
 
 const gitOf =
@@ -70,6 +71,7 @@ export function documentResolver(repositories: readonly { readonly github_repo: 
   };
   const gh = deps.gh ?? createCommandRunner("gh");
   const placesOf = filePlacesReader({ git: createCommandRunner("git"), gh });
+  const commitPlaceOf = commitPlaceReader(createCommandRunner("git"));
   return {
     mockOf,
     // 一覧に無いリポジトリはクローンが無く、確かめようがない。一覧そのものを読めていなければ、登録していないとは言い切らず、確かめられないとする（#3912）
@@ -77,17 +79,21 @@ export function documentResolver(repositories: readonly { readonly github_repo: 
       if (known(repo) !== undefined) return await placesOf(cloneOf(repo), repo, paths, cited);
       return new Map(repositories.length === 0 ? [] : paths.map((path) => [path, { kind: "unregistered" }]));
     },
+    commitPlaceOf: async (repo, sha) => {
+      if (known(repo) !== undefined) return await commitPlaceOf(cloneOf(repo), sha);
+      return repositories.length === 0 ? "unknown" : "unregistered";
+    },
     primary: repositories.find((r) => r.primary)?.github_repo ?? null,
     contentOf: contentReader({ git, gh, clock: deps.clock ?? createClock(), cloneOf, isRedmine }),
     commitOf: async (repo, target) => {
       if (known(repo) === undefined) {
-        const removal = target.kind === "file" && repositories.length > 0 ? "。元の依頼の資料なら、evidence から外してください（確かめられなかったことは仕組みが書き足します）" : "";
+        const removal = repositories.length > 0 ? "。元の依頼の資料なら、evidence から外してください（確かめられなかったことは仕組みが書き足します）" : "";
         return { problem: `${repo} はこのセッションのリポジトリでないので、あるかを確かめられません。このセッションのリポジトリを指すか、Issue か PR を指してください${removal}` };
       }
       const dir = cloneOf(repo);
       if (target.kind === "commit") {
         const sha = await shaOf(git, dir, target.sha);
-        return sha === null ? { problem: `コミット ${target.sha} は ${repo} にありません。push 済みのコミットを指してください` } : { sha };
+        return sha === null ? { problem: `コミット ${target.sha} は ${repo} にありません。push 済みのコミットを指してください。元の依頼の資料なら、evidence から外してください（見つからなかったことは仕組みが書き足します）` } : { sha };
       }
       const head = (await shaOf(git, dir, "origin/HEAD")) ?? (await shaOf(git, dir, "HEAD"));
       if (head === null) return { problem: `${repo} のクローン（${dir}）のコミットを読めません` };
@@ -120,10 +126,10 @@ async function documentOf(e: DocumentInput, index: number, resolver: DocumentRes
     sha = found.sha;
   }
   const url = documentUrl(target, repo, sha);
-  if (url.length > URL_MAX) return `${where}: リンクが ${String(URL_MAX)} 文字を超えます。短いパスを指してください`;
   const content = await resolver.contentOf(repo, target, sha);
+  // 上限を超えるリンクは、切ると別の所を指すので載せない。断ると、長いパスのファイルは指しても外しても断られる（#3919）
   if (content !== null && "problem" in content) return `${where}: ${content.problem}`;
-  return { kind: target.kind, ref: e.ref, title: e.title, command: null, note: e.note, url: content === null ? null : url, ...(content ?? UNAVAILABLE) };
+  return { kind: target.kind, ref: e.ref, title: e.title, command: null, note: e.note, url: content === null || url.length > ASK_URL_MAX ? null : url, ...(content ?? UNAVAILABLE) };
 }
 
 /** 読む資料を、書かれた順のまま、リンクと中身を持つ形にする。どれかができなければ、できないものごとの 1 行 */

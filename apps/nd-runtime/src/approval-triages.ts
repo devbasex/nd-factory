@@ -16,7 +16,7 @@ import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { failureOf, WAITING_MARK_SCRIPT } from "./ndf-runs.ts";
 import { readJsonFile } from "./questions.ts";
-import { withAbsentFiles } from "./relay-absent-files.ts";
+import { withAbsentDocuments } from "./relay-absent-files.ts";
 import { type DocumentResolver, documentsOf, sessionDocumentResolver } from "./relay-documents.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { writeFileAtomic } from "./state.ts";
@@ -70,11 +70,11 @@ const USAGE = `使い方:
       要求の承認では、モックを nd-doc publish で共有文書に出し、evidence の先頭に kind を mock、ref を共有文書の URL にして置く。
       モックが無ければ no_mock に無い理由（見た目を変えないなら、そのこと）を書く。
       どちらも無ければ断られる。
-      premise・problem・to_decide は必ず書く。元の依頼にあった承認の対象は target に、資料（ファイル・Issue・PR）は evidence に残す
+      premise・problem・to_decide は必ず書く。元の依頼にあった承認の対象は target に、資料（ファイル・Issue・PR・コミット）は evidence に残す
       （コマンドの出力とリンクは残さなくてよい）。抜けていれば断られ、抜けた項目の名前がすべて返る。
       元の依頼のファイルが既定のブランチに無ければ、そのファイルを持つ PR を evidence で指す。開いている PR のどれにも無ければ、
       evidence に書かなくてよい。指せなかったことは、仕組みが資料に書き足す。
-      プロジェクトに登録していないリポジトリのファイルも、evidence に書かない。確かめられなかった資料として、仕組みが書き足す
+      プロジェクトに登録していないリポジトリのファイルとコミットと、見つからないコミットも、evidence に書かない。確かめられなかった資料として、仕組みが書き足す
   nd-approvals withdraw <digest> --reason <文>
       取り下げる（ndf ask の質問と検証依頼だけ）
   nd-approvals escalate-failure <digest> --reason <人へ回す理由> --todo <人がすること>
@@ -193,12 +193,12 @@ async function triageOf(action: string, args: readonly string[], resolver: Docum
   return checked.success ? checked.data : "返しの形が違います（digest は 64 桁の 16 進数、文は 2,000 文字（escalate-failure は 1,000 文字）まで）";
 }
 
-/** 人へ出す返しに、元の依頼のファイルのうち既定のブランチに無いもの（#3905）と、登録していないリポジトリのもの（#3912）を足す。notes は、足せなかったものの直し方で、断られたときに出す */
+/** 人へ出す返しに、元の依頼のファイルのうち既定のブランチに無いもの（#3905）と、登録していないリポジトリのもの（#3912）、見つからないコミット（#3919）を足す。notes は、足せなかったものの直し方で、断られたときに出す */
 async function withOriginFiles(item: TriageReturn, resolver: DocumentResolver, originOf: TriageDeps["originOf"]): Promise<{ readonly item: TriageReturn; readonly notes: readonly string[] }> {
   if (item.action !== "escalate" || originOf === undefined) return { item, notes: [] };
   const origin = await originOf(item.digest);
-  if (origin === null) return { item, notes: ["元の依頼を読めず、元の依頼のファイルが既定のブランチにあるかを確かめられませんでした。ファイルの資料が抜けていると出たら、もう一度打ってください"] };
-  const { relay, notes } = await withAbsentFiles(item.relay, origin.material ?? null, origin.repository, resolver);
+  if (origin === null) return { item, notes: ["元の依頼を読めず、元の依頼のファイルとコミットがあるかを確かめられませんでした。ファイルかコミットの資料が抜けていると出たら、もう一度打ってください"] };
+  const { relay, notes } = await withAbsentDocuments(item.relay, origin.material ?? null, origin.repository, resolver);
   return { item: { ...item, relay }, notes };
 }
 
