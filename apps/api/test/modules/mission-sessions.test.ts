@@ -271,6 +271,21 @@ describe("アカウントのシークレットをすべて渡す", () => {
     expect(JSON.stringify([at.table.rows("local"), at.table.rows("audit")])).not.toMatch(/(?:first|added)-value/);
   });
 
+  it("動いている間に 64 件を超えて足すと、知らせに載せる名前は 64 件で切り、残りの数と全部を見る方法を文に添える（#3922）", async () => {
+    const at = secretsSetup();
+    const session = await at.live();
+    at.conversation(session);
+    const names = Array.from({ length: 67 }, (_, k) => `ACME_KEY_${k}`);
+    for (const name of names) await at.register(name, "example-value");
+    at.now.ms += 1000;
+    expect(await at.wanted()).toHaveLength(1);
+    expect(await at.placed(session, 1)).toEqual(["recorded"]);
+    const [text] = (await readInputs(at.db, MCH, at.now.ms)).map(({ answers }) => answers[0]!);
+    expect(text).toContain("ほかに 3 件のシークレットも追加されました。");
+    expect(text).toContain("`nd-settings show`");
+    expect((await at.notices())[0]).toHaveLength(64);
+  });
+
   it("アカウントに 1 件も無くても始められる。席を外れたら、始める途中でも渡さない", async () => {
     const at = secretsSetup();
     const session = await at.begin();

@@ -10,7 +10,7 @@ import { purgeLeftConsultations } from "../../src/modules/local/consultations.ts
 import { claimSession } from "../../src/modules/local/session-moves.ts";
 import { bodyOf, MCH as ENDPOINT_MCH, newEnv, NOW, register, send } from "./machine-harness.ts";
 import { splitBranches } from "./machine-split.ts";
-import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OWNER, PRJ, refusal, refusalAtLimit, SES, TEAM, uuid, world } from "./world.ts";
 
 // 停止中のセッションを別の PC で再開する（#2256。docs/nd-factory/session-move.md の「2 台で動かさない守り」）。MCH が元の PC、MCH2 が移す先
 
@@ -138,7 +138,7 @@ describe("移す先を選んだ再開", () => {
     const at = setup();
     for (let n = 1; n < SESSION_CONTAINERS_MAX; n += 1) at.session({ machine_id: MCH2, session_id: `ses_${uuid(0x100 + n)}` as Id<"ses"> });
     at.session({ machine_id: MCH2, session_id: `ses_${uuid(0x100)}` as Id<"ses"> });
-    expect(await at.move()).toEqual(refusal(409, "session_containers_full"));
+    expect(await at.move()).toEqual(refusalAtLimit("session_containers_full", { now: SESSION_CONTAINERS_MAX, limit: SESSION_CONTAINERS_MAX, unit: "items", reduce: "remove" }));
     at.session({ machine_id: MCH2, state: "moved" });
     expect(await at.move()).toMatchObject({ ok: true });
   });

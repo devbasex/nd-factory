@@ -5,7 +5,7 @@ import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import { type Loaded, loadAll, personOf } from "../projects/rows.ts";
 import { type FeatureFlags, whenFlagOn } from "../saas/index.ts";
-import { failed } from "../teams/rules.ts";
+import { failed, failedAtLimit } from "../teams/rules.ts";
 import { groupOfCaller } from "./account-group-choices.ts";
 import { loadAccountGroups } from "./account-groups.ts";
 import { secretRowsOf } from "./delivery.ts";
@@ -36,7 +36,7 @@ const createHandler: Handler = async (raw, ctx) => {
   const user_id = personOf(ctx);
   const read = await loadAccountGroups(ctx.db, user_id);
   const groups = read?.row.groups ?? [];
-  if (groups.length >= ACCOUNT_GROUPS_MAX) return refused(409, "account_group_limit");
+  if (groups.length >= ACCOUNT_GROUPS_MAX) return { result: failedAtLimit(409, "account_group_limit", groups.length, ACCOUNT_GROUPS_MAX), writes: [] };
   const group_id = newId("acg", ctx.clock);
   const next = [...groups, { group_id, name }];
   const write = read === null ? putIfAbsent({ table: "users", item: rowToCreate(accountGroupsCodec, { version: 1, user_id, default_name: FIRST_ACCOUNT_GROUP, groups: next }), onConflict: "rebuild" }) : replaced(read, { groups: next });

@@ -5,6 +5,7 @@ import type { SessionAccountGroup } from "@nd-factory/contracts/rows/account-gro
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { accountSecretRows } from "../../secrets/delivery.ts";
+import { failedAtLimit } from "../../teams/rules.ts";
 import type { LocalDeps } from "../deps.ts";
 import { readContainers } from "../consultations.ts";
 import { stillSeated } from "../session-givable.ts";
@@ -34,9 +35,9 @@ const give = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   const asked = (item.secret_ids ?? []).filter((id) => !given.includes(id));
   if (asked.length === 0) return accepted(row);
   const chosen = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: row.project_id, teamId: allowed.teamId, accountGroup: row.account_group }, allowed.repository, asked, deps.isPrivateRepository);
-  if (!chosen.ok) return refuse(409, chosen.reason);
+  if (!chosen.ok) return { result: chosen, writes: [] };
   const ids = [...given, ...chosen.ids];
-  if (ids.length > SESSION_SECRETS_MAX) return refuse(409, "too_many_secrets");
+  if (ids.length > SESSION_SECRETS_MAX) return { result: failedAtLimit(409, "too_many_secrets", ids.length, SESSION_SECRETS_MAX), writes: [] };
   return accepted(row, [revisedSecrets(row, { secret_ids: ids }, ctx.clock.iso())]);
 };
 

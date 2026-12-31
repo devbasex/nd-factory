@@ -17,6 +17,7 @@ import { startedName } from "../session-names.ts";
 import { nextSessionNumber, readSessionNumber, sessionNumberWrite } from "../session-numbers.ts";
 import { readsOwnLocal } from "../visibility.ts";
 import { NOT_FOUND, accepted, refuse } from "./rows.ts";
+import { failedAtLimit } from "../../teams/rules.ts";
 
 // セッションを始めてよいかの確かめと、始める行を足す書き込み
 
@@ -78,7 +79,8 @@ export const privateCheck = (deps: LocalDeps, repository: RepositoryRow) => asyn
 export async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "account_secrets_seen" | "account_group" | "account_group_inherited" | "clouds" | "continue_from" | "first_message" | "first_message_from" | "mission_session_id">): Promise<HandlerOutput> {
   // マシンを引けた主体（ownMachine）と同じ確かめ。始めた人の ID を持つ主体だけに絞る
   if (!readsOwnLocal(ctx.principal)) return NOT_FOUND;
-  if ((await readContainers(ctx.db, machine.machine_id)).length >= SESSION_CONTAINERS_MAX) return refuse(409, "session_containers_full");
+  const held = (await readContainers(ctx.db, machine.machine_id)).length;
+  if (held >= SESSION_CONTAINERS_MAX) return { result: failedAtLimit(409, "session_containers_full", held, SESSION_CONTAINERS_MAX), writes: [] };
   const numbered = await readSessionNumber(ctx.db, machine.user_id);
   const shortId = nextSessionNumber(numbered);
   const now = ctx.clock.iso();
