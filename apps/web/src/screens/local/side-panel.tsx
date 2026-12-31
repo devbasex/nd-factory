@@ -205,23 +205,27 @@ function usePanelFocus(stay: boolean, tabFocus: boolean): RefObject<HTMLElement 
   return panel;
 }
 
-/**
- * 会話から開くパネル。会話を覆って全面に出す。dock を渡すと、会話を覆わず、パネルの配置（640 px 以上）のそのパネルの描き先へ描く。
- * stay は、開いてもフォーカスを移さないか。tabFocus は、見出しのタブで移ってきたか。そのときは、選んでいるタブへフォーカスを置く
- */
-export function SidePanel({
-  kind,
-  stay,
-  tabFocus = false,
-  tabs,
-  onTab,
-  onClose,
-  goesBack = false,
-  dock = null,
-  heading = null,
-  title = null,
-  children,
-}: {
+type HeadProps = Pick<SidePanelProps, "kind" | "tabs" | "onTab" | "onClose"> & Required<Pick<SidePanelProps, "goesBack" | "dock" | "title">> & { id: string; tabbed: boolean };
+
+/** パネルの見出し。閉じるボタン・一覧へ戻るリンク・題かタブを並べる */
+function PanelHead({ id, kind, tabs, onTab, onClose, goesBack, dock, title, tabbed }: HeadProps) {
+  const { t } = useI18n();
+  const back = dock === null ? <Button onClick={onClose}>{t(goesBack || title !== null ? "common.back" : "common.close")}</Button> : null;
+  return (
+    <header className="nd-panel-head" hidden={!tabbed && title === null}>
+      {title === null ? null : back}
+      {/* 通知やリンクから資料を直に開いても、承認待ちの一覧へ行けるようにする（640 px 未満だけ。パネルの配置では一覧がサイドバーにある） */}
+      {dock === null && isMaterial(kind) ? <BackLink to={routePath("R16")} text={t("screens.approvals.detail.backShort")} label={t("screens.approvals.detail.back")} /> : null}
+      {title}
+      {/* パネルの配置では、パネルの種類はパネルのタブが出すので、行き来する中身があるときだけ出す */}
+      {tabbed ? <PanelTabs id={id} kind={kind} tabs={tabs} onTab={onTab} /> : null}
+      {/* パネルの配置では、パネルのタブで閉じる */}
+      {title === null ? back : null}
+    </header>
+  );
+}
+
+type SidePanelProps = {
   kind: PanelKind;
   stay: boolean;
   tabFocus?: boolean;
@@ -237,27 +241,23 @@ export function SidePanel({
   // 見出しのタブの代わりに出す題（エディターの、開いているファイルを替える題）。あれば「戻る」を先に置く
   title?: ReactNode;
   children: ReactNode;
-}) {
+};
+
+/**
+ * 会話から開くパネル。会話を覆って全面に出す。dock を渡すと、会話を覆わず、パネルの配置（640 px 以上）のそのパネルの描き先へ描く。
+ * stay は、開いてもフォーカスを移さないか。tabFocus は、見出しのタブで移ってきたか。そのときは、選んでいるタブへフォーカスを置く
+ */
+export function SidePanel({ kind, stay, tabFocus = false, tabs, onTab, onClose, goesBack = false, dock = null, heading = null, title = null, children }: SidePanelProps) {
   const { t } = useI18n();
   const hosts = useContext(DockPanelsContext)?.hosts;
   const host = dock === null ? undefined : hosts?.dock(dock);
   const id = dock === null ? PANEL_ID : `${PANEL_ID}-${dock}`;
   const panel = usePanelFocus(stay, tabFocus);
   const tabbed = title === null && (dock === null || tabs.length > 1);
-  const back = dock === null ? <Button onClick={onClose}>{t(goesBack || title !== null ? "common.back" : "common.close")}</Button> : null;
   const content = (
     <aside ref={panel} id={id} tabIndex={-1} className="nd-panel" aria-label={t(`local.panel.${kind}`)} data-panel={kind}>
       {heading}
-      <header className="nd-panel-head" hidden={!tabbed && title === null}>
-        {title === null ? null : back}
-        {/* 通知やリンクから資料を直に開いても、承認待ちの一覧へ行けるようにする（640 px 未満だけ。パネルの配置では一覧がサイドバーにある） */}
-        {dock === null && isMaterial(kind) ? <BackLink to={routePath("R16")} text={t("screens.approvals.detail.backShort")} label={t("screens.approvals.detail.back")} /> : null}
-        {title}
-        {/* パネルの配置では、パネルの種類はパネルのタブが出すので、行き来する中身があるときだけ出す */}
-        {tabbed ? <PanelTabs id={id} kind={kind} tabs={tabs} onTab={onTab} /> : null}
-        {/* パネルの配置では、パネルのタブで閉じる */}
-        {title === null ? back : null}
-      </header>
+      <PanelHead id={id} kind={kind} tabs={tabs} onTab={onTab} onClose={onClose} goesBack={goesBack} dock={dock} title={title} tabbed={tabbed} />
       <div className="nd-panel-body" id={`${id}-body`} {...(tabbed ? tabPanelProps(id, kind, tabs) : {})}>
         {children}
       </div>
