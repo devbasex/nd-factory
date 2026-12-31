@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { CONNECTOR_RETURN_PATH, type Connector } from "@nd-factory/contracts/connectors";
+import { CONNECTOR_RETURN_PATH, type OauthConnector } from "@nd-factory/contracts/connectors";
 import type { ConnectorFlowRow } from "@nd-factory/contracts/rows/connectors";
 import { z } from "zod";
 import type { ConnectorTokens } from "./cipher.ts";
@@ -14,7 +14,7 @@ const returnUrlOf = (webOrigin: string): string => `${webOrigin}${CONNECTOR_RETU
 const registered = z.object({ client_id: z.string().min(1).max(2_048) });
 
 /** 相手へアプリを自動で登録し（RFC 7591）、クライアントの ID を返す。秘密を持たない公開のクライアントにする。相手が答えないか断れば null */
-export async function registerClient(deps: PeerDeps, connector: Connector, webOrigin: string): Promise<string | null> {
+export async function registerClient(deps: PeerDeps, connector: OauthConnector, webOrigin: string): Promise<string | null> {
   const { status, body } = await postJson(
     deps,
     endpointOf(connector, "register"),
@@ -26,18 +26,19 @@ export async function registerClient(deps: PeerDeps, connector: Connector, webOr
 }
 
 /** token を使う相手（RFC 8707）。MCP の仕様が求めるもので、REST API の種類には付けない */
-const resourceOf = (connector: Connector): { resource?: string } => (hasEndpoint(connector, "mcp") ? { resource: endpointOf(connector, "mcp") } : {});
+const resourceOf = (connector: OauthConnector): { resource?: string } => (hasEndpoint(connector, "mcp") ? { resource: endpointOf(connector, "mcp") } : {});
 
 type Flow = Pick<ConnectorFlowRow, "state" | "code_verifier" | "access"> & { readonly clientId: string };
 
-/** 本人のブラウザーが開く、相手の許可のページの URL */
-export function authorizeUrlOf(connector: Connector, { state, code_verifier, access, clientId }: Flow, webOrigin: string): string {
+/** 本人のブラウザーが開く、相手の許可のページの URL。求める権限を相手が決める種類（宣言の権限が空）では、scope を付けない */
+export function authorizeUrlOf(connector: OauthConnector, { state, code_verifier, access, clientId }: Flow, webOrigin: string): string {
   const url = new URL(endpointOf(connector, "authorize"));
+  const scopes = connector.scopes[access];
   url.search = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
     redirect_uri: returnUrlOf(webOrigin),
-    scope: connector.scopes[access].join(" "),
+    ...(scopes.length === 0 ? {} : { scope: scopes.join(" ") }),
     state,
     code_challenge: createHash("sha256").update(code_verifier).digest("base64url"),
     code_challenge_method: "S256",
@@ -47,14 +48,14 @@ export function authorizeUrlOf(connector: Connector, { state, code_verifier, acc
 }
 
 /** 戻りに付いた発行元（RFC 9207）が、つなぐ相手か。相手が付けなければ照らさない */
-export const isIssuer = (connector: Connector, iss: string | undefined): boolean => iss === undefined || iss === new URL(endpointOf(connector, "authorize")).origin;
+export const isIssuer = (connector: OauthConnector, iss: string | undefined): boolean => iss === undefined || iss === new URL(endpointOf(connector, "authorize")).origin;
 
 /** 本人が持ち帰った認可コードと、始めたときの PKCE の値 */
 export type ReturnedCode = Pick<ConnectorFlowRow, "code_verifier"> & { readonly code: string };
 export type Exchange = { readonly kind: "issued"; readonly tokens: ConnectorTokens; readonly expiresIn: number | undefined } | { readonly kind: "rejected" } | { readonly kind: "unreachable" };
 
 /** 認可コードを token に交換する。コードは 1 回しか使えないので、冪等でない要求として送る */
-export async function exchangeCode(deps: PeerDeps, connector: Connector, client: PeerClient, { code, code_verifier }: ReturnedCode, webOrigin: string): Promise<Exchange> {
+export async function exchangeCode(deps: PeerDeps, connector: OauthConnector, client: PeerClient, { code, code_verifier }: ReturnedCode, webOrigin: string): Promise<Exchange> {
   const { status, body } = await postForm(
     deps,
     connector,

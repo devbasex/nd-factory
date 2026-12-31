@@ -17,10 +17,32 @@ const { read } = ownedBy("#399");
 const { read: readInput, human } = ownedBy("#400");
 
 // 範囲が空の委任が呼べる操作（core の認可と、モジュールが同じ並びを読む）
-export const LOCAL_READ_OPERATIONS = ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list"] as const;
+export const LOCAL_READ_OPERATIONS = ["machines.list", "local_sessions.list", "local_messages.list", "change_marks.get", "local_inputs.list"] as const;
 
 // local_messages.list の 1 ページの上限（チャンクの数）
 export const LOCAL_MESSAGES_PAGE_MAX = 50;
+
+// change_marks.get の要素 1 つで指せる、開いているセッションの数
+const MARKED_SESSIONS_MAX = 8;
+
+// 変化の印の番号。中身に意味は無く、前と違うかだけを見る。まだ 1 度も進んでいなければ 0
+const changeNumber = z.int().min(0);
+
+// 変化の印（docs/nd-factory/change-marks.md の「読む操作」「だれに見えるか」）。PC が受け取るものの番号 asks と、動いているセッションのチームの ID は返さない
+const changeMarks = z.strictObject({
+  machine_id: idOf("mch"),
+  // 印がまだ無い PC は unmarked。番号は無く、フロントは今の間隔で読み直す
+  state: z.enum(["marked", "unmarked"]),
+  last_heartbeat_at: at.nullable(),
+  // PC の番号と、オーガナイザーが捌く期限のうち最も早いもの。見せないセッションの動きが分かるので、委任での読み出しでは無い。unmarked でも無い。
+  // 期限は、捌く期限のある依頼が無ければ null、印に期限の列がまだ無ければ無い
+  numbers: z.strictObject({ machines: changeNumber, containers: changeNumber, status: changeNumber, queues: changeNumber, approvals: changeNumber }).optional(),
+  next_triage_due_at: at.nullable().optional(),
+  // 動いているセッションの会話の番号。委任には、見せてよいセッションの分だけを返す
+  conversations: z.array(z.strictObject({ container_id: containerId, number: changeNumber })),
+  // 受けた container_ids の順。無い ID・まだ変化の無いセッション・委任に見せないセッションは、どれも null で区別しない
+  sessions: z.array(z.strictObject({ container_id: containerId, numbers: z.strictObject({ talk: changeNumber, usage: changeNumber, inputs: changeNumber, cards: changeNumber }).nullable() })).max(MARKED_SESSIONS_MAX),
+});
 
 // 置き場の表示。name は container.json の名前（無ければ null）
 const place = z.strictObject({ name: z.string().min(1).max(64).nullable() });
@@ -193,6 +215,16 @@ const downloadRow = z.strictObject({
   api_endpoint: z.string().min(1),
 });
 
+const MARKS: z.infer<typeof changeMarks> = {
+  machine_id: MACHINE,
+  state: "marked",
+  last_heartbeat_at: "2026-01-02T23:59:00.000Z",
+  numbers: { machines: 3, containers: 5, status: 41, queues: 7, approvals: 2 },
+  next_triage_due_at: null,
+  conversations: [{ container_id: "dev-0", number: 12 }],
+  sessions: [{ container_id: "dev-0", numbers: { talk: 88, usage: 40, inputs: 4, cards: 0 } }],
+};
+
 export const LOCAL_OPERATIONS = [
   // R14 の登録のダイアログが読む。値が無ければ空の一覧
   read("machine_downloads.list", ["F18"], {
@@ -227,6 +259,13 @@ export const LOCAL_OPERATIONS = [
     }),
     result: okList(localMessageRow),
     examples: { normal: [list(MESSAGES)], edge: [list([])] },
+  }),
+  // 自分の PC 1 台の変化の印。container_ids は、開いているセッションのコンテナ。省くと PC の印を強整合で読むので、会話を開いて 2 秒ごとに読むページは、会話の無い PC にも空の並びを付ける。無い PC とほかの人の PC は、同じ 404 not_found
+  read("change_marks.get", ["F27"], {
+    item: z.strictObject({ machine_id: idOf("mch"), container_ids: z.array(containerId).max(MARKED_SESSIONS_MAX).optional() }),
+    result: okItem(changeMarks),
+    targetId: "machine_id",
+    examples: { normal: [one(MARKS)], edge: [one({ machine_id: MACHINE, state: "unmarked", last_heartbeat_at: null, conversations: [], sessions: [] })] },
   }),
   // 会話 1 つに送った入力を、作った順に返す。作ってから 24 時間で消える。人が送った会話の文で渡せなかったものは、渡す期限の 7 日後まで残る
   readInput("local_inputs.list", ["F28"], {

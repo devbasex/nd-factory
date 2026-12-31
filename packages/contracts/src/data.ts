@@ -26,7 +26,7 @@ function noDuplicates(file: string, what: string, values: readonly (string | num
 
 // 再試行の方針。呼び出しの種類ごとのライブラリの設定の形で持ち、待ちの計算はライブラリの組み込みに任せる（決定 13）
 
-export const RETRY_POLICY_NAMES = ["dynamodb", "aws-control", "dynamodb-transaction", "http-github", "http-notify", "http-github-read", "http-connector-token", "http-connector-connect", "http-mcp-registry", "connector-disconnect", "runner-to-api", "http-idp-keys"] as const;
+export const RETRY_POLICY_NAMES = ["dynamodb", "aws-control", "dynamodb-transaction", "http-github", "http-notify", "http-github-read", "http-connector-token", "http-connector-connect", "http-mcp-registry", "connector-disconnect", "connector-browser", "runner-to-api", "http-idp-keys"] as const;
 
 export type RetryPolicyName = (typeof RETRY_POLICY_NAMES)[number];
 
@@ -74,6 +74,8 @@ const retryPolicies = z.strictObject({
   "http-mcp-registry": httpPolicy,
   // 切断のために中継の関数を呼ぶ。相手への取り消しを含むので、上の期限より長くし、二重に呼ばない
   "connector-disconnect": awsPolicy,
+  // コネクタの中継が、ブラウザーの関数を呼んで答えを待つ。書く手順もあるので、二重に呼ばない
+  "connector-browser": awsPolicy,
   "runner-to-api": httpPolicy,
   "http-idp-keys": jwksPolicy,
 } satisfies Record<RetryPolicyName, z.ZodType<RetryPolicy>>);

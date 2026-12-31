@@ -163,6 +163,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "machine_registrations.get",
   "local_sessions.list",
   "local_messages.list",
+  "change_marks.get",
   "local_inputs.list",
   "local_inputs.create",
   "local_input_images.create",
@@ -1770,7 +1771,8 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
     // 束ねるときに隣へ書く登録のスクリプトの代わり（スタックが配布物と一緒に置く）
     writeFileSync(join(webDist, "nd-runtime-container.mjs"), "// nd-runtime-container 2026.1216.2231 protocol 1\nexport const main = () => 0;\n");
     // 組み立てのときに隣へ置く、NDF の記録の形の番号の代わり（スタックが合成のときに読んで、Release Manifest の data に取り込む）
-    writeFileSync(join(webDist, "ndf-record-format.json"), JSON.stringify({ summary: "作り物", writes: 1, reads: { from: 1, to: 1 } }));
+    const { ndf } = JSON.parse(readFileSync(join(ROOT, "packages/contracts/data/data-form.json"), "utf8")) as { ndf: object };
+    writeFileSync(join(webDist, "ndf-record-format.json"), JSON.stringify({ summary: "作り物", ...ndf }));
     // フロントのビルドが書く、Chrome の拡張機能のバージョンの代わり
     mkdirSync(join(webDist, "downloads"));
     writeFileSync(join(webDist, "downloads", "nd-browser-extension.json"), JSON.stringify({ version: "2026.1216.952.41234" }));

@@ -252,6 +252,8 @@ describe("コネクタの項目（#3405）", () => {
     expect(connectorsRow(host)?.textContent).toContain("1 種類を使えます");
     expect(connectorsRow(host)?.querySelector('[data-connector="notion"]')?.textContent).toContain("アプリの登録は不要です");
     expect(named("connector_apps.list")[0]!.item).toMatchObject({ team_id: TEAM_ID });
+    // 種類のトグルが On でない種類は出さない
+    expect(host.textContent).not.toContain("HubSpot");
   });
 
   it.each([

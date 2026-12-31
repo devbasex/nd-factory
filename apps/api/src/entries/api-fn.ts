@@ -69,7 +69,7 @@ import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createUnderstandingHandlers } from "../modules/understandings/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
-import { createArgumentsOpener, createCodeExchanger, createDisconnector } from "./connector-disconnect.ts";
+import { createArgumentsOpener, createCodeExchanger, createDisconnector, createTokenRevoker } from "./connector-disconnect.ts";
 import { eventInvoker } from "./invoke.ts";
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
 import { createAuthReaders } from "../modules/users/readers.ts";
@@ -615,6 +615,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       seal: connectorCipher.seal,
       disconnect: createDisconnector(env[API_ENV.connectorFunctionName]),
       exchangeTeamCode: createCodeExchanger(env[API_ENV.connectorFunctionName]),
+      revokeTeamTokens: createTokenRevoker(env[API_ENV.connectorFunctionName]),
     }),
     ...createConfirmationHandlers({ flags, openArguments: createArgumentsOpener(env[API_ENV.connectorFunctionName]) }),
     ...createConnectorAppHandlers({ flags, sealAppSecret: connectorCipher.sealAppSecret }),

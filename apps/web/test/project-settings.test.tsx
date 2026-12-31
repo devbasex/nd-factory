@@ -404,6 +404,72 @@ describe("プロジェクトの設定（R8）", () => {
       expect(named("repositories.update")).toHaveLength(0);
     });
 
+    // NOTE: 現状固定（#3712 のリファクタリングの前に、行の操作の後の状態とフォーカスを固定する）。根拠は仕様でなく今の出力
+    describe("行の操作の後（現状固定）", () => {
+      const dots = (host: HTMLElement, repo: string) => repositoryRow(host, repo).querySelector(".nd-menu-button");
+      const places = (host: HTMLElement) => repositoryRow(host, "acme/ui").querySelectorAll<HTMLInputElement>('[data-part="document-places"] input')[1];
+      const editing = async (over?: Parameters<typeof repositoriesServer>[0]) => {
+        const at = settingsScreen(repositoriesServer(over).handler, { device: deviceOf().device, at: `/p/${PROJECT_ID}/settings?item=repositories` });
+        await rowsReady(at.host);
+        pressMenu(at.host, "acme/ui", "文書の場所を変更");
+        return at;
+      };
+
+      it("変えずにやめると「入力に戻る」を出さず、「⋯」へフォーカスを戻す", async () => {
+        const { host } = await editing();
+        click(buttonNamed(repositoryRow(host, "acme/ui"), "キャンセル"));
+        expect(places(host)).toBeUndefined();
+        expect(buttonNamed(repositoryRow(host, "acme/ui"), "入力に戻る")).toBeUndefined();
+        expect(document.activeElement).toBe(dots(host, "acme/ui"));
+      });
+
+      it("変えてやめた後に「⋯」から開き直すと、保存した値から始め、「入力に戻る」を消す", async () => {
+        const { host } = await editing();
+        typeInto(places(host), "wiki");
+        click(buttonNamed(repositoryRow(host, "acme/ui"), "キャンセル"));
+        pressMenu(host, "acme/ui", "文書の場所を変更");
+        expect(places(host)?.value).toBe("design, docs/guide");
+        expect(buttonNamed(repositoryRow(host, "acme/ui"), "入力に戻る")).toBeUndefined();
+      });
+
+      it("文書の場所を保存すると「⋯」へ、削除すると行のボタンへフォーカスを移す", async () => {
+        const { host } = await editing();
+        typeInto(places(host), "wiki");
+        click(buttonNamed(repositoryRow(host, "acme/ui"), "保存"));
+        await until(() => expect(places(host)).toBeUndefined());
+        await until(() => expect(document.activeElement === dots(host, "acme/ui")).toBe(true));
+        pressMenu(host, "acme/ui", "プロジェクトから削除");
+        await until(() => expect(repositoryRow(host, "acme/ui")).toBeNull());
+        await until(() => expect(document.activeElement).toBe(host.querySelector('[data-item="repositories"] [data-part="quick"] button')));
+      });
+
+      it("削除を確かめている間は、ほかの行の操作を押せない", async () => {
+        const { host } = settingsScreen(repositoriesServer({ "github_installations.list": () => list([]) }).handler);
+        await rowsReady(host);
+        pressMenu(host, "acme/ui", "プロジェクトから削除");
+        await until(() => expect(host.querySelector('[role="dialog"]')).not.toBeNull());
+        click(dots(host, "acme/web"));
+        expect(buttonNamed(repositoryRow(host, "acme/web"), "文書の場所を変更")?.getAttribute("aria-disabled")).toBe("true");
+      });
+
+      it("届いた順によらずメインを先に出し、サブの有無と役割で注記を変える", async () => {
+        const notes = async (rows: readonly Row[], role: Role) => {
+          const { host } = settingsScreen(handlerOf({ "repositories.list": () => list([...rows]) }), { role });
+          await rowsReady(host);
+          const box = section(host, "repositories");
+          const found = { rows: [...box.querySelectorAll<HTMLElement>("[data-repository]")].map((row) => row.dataset["repository"]), notes: box.querySelectorAll("p.nd-note").length };
+          unmountAll();
+          return found;
+        };
+        const main = REPOSITORIES.filter((row) => row["github_repo"] === "acme/web");
+        const reversed = [...REPOSITORIES.filter((row) => row["github_repo"] === "acme/ui"), ...main];
+        expect(await notes(reversed, "owner")).toEqual({ rows: ["acme/web", "acme/ui"], notes: 2 });
+        expect(await notes(reversed, "member")).toEqual({ rows: ["acme/web", "acme/ui"], notes: 1 });
+        expect(await notes(main, "owner")).toEqual({ rows: ["acme/web"], notes: 1 });
+        expect(await notes(main, "member")).toEqual({ rows: ["acme/web"], notes: 0 });
+      });
+    });
+
     it.each([
       ["本人の導入に無い", () => list([{ ...INSTALLATIONS[0]!, repositories: ["acme/web"] }]), "あなたの GitHub との接続に無いリポジトリです"],
       ["導入が止まっている", () => list([{ ...INSTALLATIONS[0]!, state: "suspended" }]), "あなたの GitHub との接続に無いリポジトリです"],

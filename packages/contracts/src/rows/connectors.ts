@@ -32,18 +32,36 @@ const toolText = {
 export const connectorStoredTool = z.strictObject({ name: toolName, ...toolText, changed: z.strictObject(toolText).optional() });
 export type ConnectorStoredTool = z.infer<typeof connectorStoredTool>;
 
+// 自分で足したコネクタ（docs/nd-factory/plugins.md の「URL を自分で足すコネクタの守り」）の ID。用意した種類の ID と重ならず、道具の名前の区切り（__）を含まない
+export const customConnectorId = connectorId.regex(/^custom_[a-z0-9]+$/);
+const isPlainHttps = (url: string): boolean => {
+  const { port, username, password } = new URL(url);
+  return port === "" && username === "" && password === "";
+};
+// 自分で足したコネクタの宣言。送る先のホストは url から読む。tools は、本人が名前と説明を見た道具で、read は「確認を省く」と本人が選んだもの。
+// 道具の名前は相手が決めるので、MCP の仕様の文字だけを受ける
+const customConnector = z.strictObject({
+  url: z.url({ protocol: /^https$/ }).max(2_048).refine(isPlainHttps, { message: "URL は 443 番だけで、認証の欄を持たない" }),
+  tools: z
+    .array(z.strictObject({ name: toolName.regex(/^[\w.-]+$/), access: connectorAccess }))
+    .min(1)
+    .refine((tools) => new Set(tools.map(({ name }) => name)).size === tools.length, { message: "道具の名前が重なる" }),
+});
+
 type HolderRef = { readonly holder_id: string };
 const holderPk = ({ holder_id }: HolderRef): string => `HOLDER#${holder_id}`;
 
 // つないだアプリ。auto は相手が接続ごとに出したクライアントの ID を持ち、team はチームの登録を指す（登録を消すと、この接続も使えない）
 const connectedApp = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("auto"), client_id: z.string().min(1).max(2_048) }), z.strictObject({ kind: z.literal("team"), team_id: idOf("team"), app_id: idOf("cap") })]);
+// login は、アプリを使わず、本人のログイン（サービスの Cookie）でつないだもの
+const connectionApp = z.discriminatedUnion("kind", [...connectedApp.options, z.strictObject({ kind: z.literal("login") })]);
 
 // 接続（HOLDER#<持ち主> / CONNECTION#<接続>）。一覧が読む行で、token を持たない。持ち主は、今は利用者だけ
 const connectorConnectionColumns = {
   connection_id: idOf("cnn"),
   holder_id: idOf("usr"),
   connector: connectorId,
-  app: connectedApp,
+  app: connectionApp,
   access: connectorAccess,
   // reauth_required は「再認証が要る」
   state: z.enum(["connected", "reauth_required"]),
@@ -56,12 +74,19 @@ const connectorConnectionColumns = {
   scope: pluginScope.optional(),
   // 使うプロジェクトに選んで入れたもの。公開のリポジトリを含むプロジェクトでは、ここにあるときだけ使う。無ければ、まだ選んでいない
   chosen_project_ids: z.array(idOf("prj")).optional(),
+  // 自分で足したコネクタだけが持つ宣言。用意した種類の接続と、列を足す前の行には無い
+  custom: customConnector.optional(),
   connected_at: utcDateTime,
   updated_at: utcDateTime,
 };
+// 宣言は、自分で足したコネクタの行だけが持つ。宣言の道具は、本人が見た説明を保存してあること。無ければ、後から読んだ説明を、見ていないまま通してしまう
+type CustomColumns = { readonly connector: string; readonly custom?: z.infer<typeof customConnector> | undefined; readonly tools?: readonly ConnectorStoredTool[] | undefined };
+const hasCustomInPlace = ({ connector, custom, tools = [] }: CustomColumns): boolean =>
+  customConnectorId.safeParse(connector).success === (custom !== undefined) && (custom?.tools ?? []).every(({ name }) => tools.some((tool) => tool.name === name));
+const CUSTOM_MISPLACED = { message: "自分で足したコネクタの宣言と、ID か保存した道具が合わない" };
 // 版 2 は、接続が入るアカウントグループを持てる
-const connectorConnectionRowV1 = overwriteRow(1, connectorConnectionColumns);
-export const connectorConnectionRow = overwriteRow(2, { ...connectorConnectionColumns, account_group: heldAccountGroup.optional() });
+const connectorConnectionRowV1 = overwriteRow(1, connectorConnectionColumns).refine(hasCustomInPlace, CUSTOM_MISPLACED);
+export const connectorConnectionRow = overwriteRow(2, { ...connectorConnectionColumns, account_group: heldAccountGroup.optional() }).refine(hasCustomInPlace, CUSTOM_MISPLACED);
 export type ConnectorConnectionRow = z.infer<typeof connectorConnectionRow>;
 /** 使うプロジェクトに、選んで入れたか */
 export const isChosenProject = ({ chosen_project_ids = [] }: Pick<ConnectorConnectionRow, "chosen_project_ids">, projectId: string): boolean => chosen_project_ids.some((id) => id === projectId);
@@ -105,6 +130,27 @@ export const connectorValueRow = overwriteRow(1, {
 });
 export type ConnectorValueRow = z.infer<typeof connectorValueRow>;
 export const connectorValueKey = (row: Pick<ConnectorValueRow, "holder_id" | "target_id">): RowKey => ({ pk: holderPk(row), sk: `VALUE#${row.target_id}` });
+
+// 本人のログイン（HOLDER#<利用者> / LOGIN#<接続>）。ログインの型の接続が持つ、サービスの Cookie の暗号文。使うたびに保存し直す
+export const connectorLoginRow = overwriteRow(1, {
+  connection_id: idOf("cnn"),
+  holder_id: idOf("usr"),
+  ciphertext: envelopeCiphertext,
+  updated_at: utcDateTime,
+});
+export type ConnectorLoginRow = z.infer<typeof connectorLoginRow>;
+export const connectorLoginKey = (row: Pick<ConnectorLoginRow, "holder_id" | "connection_id">): RowKey => ({ pk: holderPk(row), sk: `LOGIN#${row.connection_id}` });
+
+// ログインを使う順番（HOLDER#<利用者> / TURN#<種類>）。1 人の 1 つのサービスを、1 回ずつ順に使うための印。書けた 1 つだけが使い、終わると消す
+export const connectorTurnRow = overwriteRow(1, {
+  holder_id: idOf("usr"),
+  connector: connectorId,
+  // これを過ぎた印は、途中で落ちた呼び出しのもの。TTL の削除は遅れるので、読み手はこの列で照らす
+  expires_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type ConnectorTurnRow = z.infer<typeof connectorTurnRow>;
+export const connectorTurnKey = (row: Pick<ConnectorTurnRow, "holder_id" | "connector">): RowKey => ({ pk: holderPk(row), sk: `TURN#${row.connector}` });
 
 // アプリの登録（HOLDER#<チーム> / APP#<種類>）。1 つのチームに種類ごとに 1 つ。アプリの秘密は暗号文の行に置く
 export const connectorAppRow = overwriteRow(1, {
@@ -166,6 +212,8 @@ export const connectorProofKey = (row: Pick<ConnectorProofRow, "proof_sha256">):
 export const { codec: connectorConnectionCodec, writerOf: connectorConnectionWriterOf } = groupedRowCodecs({ v1: connectorConnectionRowV1, v2: connectorConnectionRow, keyOf: connectorConnectionKey });
 export const connectorFlowCodec = rowCodec({ latest: { version: 1, schema: connectorFlowRow }, writeVersion: 1, keyOf: connectorFlowKey });
 export const connectorValueCodec = rowCodec({ latest: { version: 1, schema: connectorValueRow }, writeVersion: 1, keyOf: connectorValueKey });
+export const connectorLoginCodec = rowCodec({ latest: { version: 1, schema: connectorLoginRow }, writeVersion: 1, keyOf: connectorLoginKey });
+export const connectorTurnCodec = rowCodec({ latest: { version: 1, schema: connectorTurnRow }, writeVersion: 1, keyOf: connectorTurnKey });
 export const connectorAppCodec = rowCodec({ latest: { version: 1, schema: connectorAppRow }, writeVersion: 1, keyOf: connectorAppKey });
 export const connectorLimitCodec = rowCodec({ latest: { version: 1, schema: connectorLimitRow }, writeVersion: 1, keyOf: connectorLimitKey });
 export const connectorConfirmationCodec = rowCodec({ latest: { version: 1, schema: connectorConfirmationRow }, writeVersion: 1, keyOf: connectorConfirmationKey });
@@ -175,6 +223,8 @@ export const CONNECTOR_ROWS: readonly RowSpec[] = [
   { name: "connector_connection", skPattern: /^CONNECTION#[^#]+$/, codec: connectorConnectionCodec, writes: "overwrite" },
   { name: "connector_flow", skPattern: /^FLOW#[^#]+$/, codec: connectorFlowCodec, writes: "overwrite" },
   { name: "connector_value", skPattern: /^VALUE#[^#]+$/, codec: connectorValueCodec, writes: "overwrite" },
+  { name: "connector_login", skPattern: /^LOGIN#[^#]+$/, codec: connectorLoginCodec, writes: "overwrite" },
+  { name: "connector_turn", skPattern: /^TURN#[^#]+$/, codec: connectorTurnCodec, writes: "overwrite" },
   { name: "connector_app", skPattern: /^APP#[^#]+$/, codec: connectorAppCodec, writes: "overwrite" },
   { name: "connector_limit", skPattern: /^LIMIT#[^#]+$/, codec: connectorLimitCodec, writes: "overwrite" },
   { name: "connector_confirmation", skPattern: /^CONFIRMATION#[^#]+$/, codec: connectorConfirmationCodec, writes: "overwrite" },

@@ -11,6 +11,7 @@
     "./log": "./src/log.ts",
     "./retry": "./src/retry.ts",
     "./outbound": "./src/outbound.ts",
+    "./public-fetch": "./src/public-fetch.ts",
     "./idempotency": "./src/idempotency.ts",
     "./db": "./src/db.ts",
     "./data-form-writes": "./src/data-form-writes.ts",
@@ -58,6 +59,7 @@
     "@smithy/node-http-handler": "4.14.2",
     "aws-jwt-verify": "5.2.1",
     "dockerfile-ast": "0.7.1",
+    "ipaddr.js": "2.5.0",
     "jose": "6.3.1",
     "ky": "2.2.0",
     "mdast-util-from-markdown": "2.1.0",
@@ -65,6 +67,7 @@
     "micromark-extension-gfm": "3.0.0",
     "p-retry": "9.0.0",
     "pino": "10.4.0",
+    "undici": "8.14.1",
     "uuid": "14.0.3",
     "yaml": "2.9.1"
   },

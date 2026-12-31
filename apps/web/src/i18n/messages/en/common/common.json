@@ -119,6 +119,8 @@
     "connectors": "Connect external services once and use them from AI in any session (connectors)",
     "connectors_notion": "Use Notion through connectors",
     "connectors_figma": "Use Figma through connectors",
+    "connectors_custom": "Use connectors you add by URL",
+    "connectors_hubspot": "Use HubSpot through connectors",
     "acceptance_tests": "Start and answer acceptance tests from the progress card",
     "message_history": "Open the system message history",
     "terminal_panel": "Open a shell in the session container from the terminal panel",

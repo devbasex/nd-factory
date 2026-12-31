@@ -9,7 +9,7 @@ import { CopyButton } from "../ui/copy-button.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
-import { ConnectorResult, ConnectorsUnread } from "./me-connectors.tsx";
+import { ConnectorResult, ConnectorsUnread, needsTeamApp } from "./me-connectors.tsx";
 import { useCancel } from "./settings/settings-pane.tsx";
 import { DifferenceGuide } from "./shared/difference-guide.tsx";
 import type { FieldErrors } from "./shared/form.ts";
@@ -151,7 +151,7 @@ type TypeRowProps = { type: Connector; app: App | undefined; owner: boolean; onl
 function TypeRow({ type, app, owner, online, isRead, busy, open, onToggle, onDelete }: TypeRowProps) {
   const { t, locale } = useI18n();
   const name = type.name[locale];
-  const needsApp = type.app === "team";
+  const needsApp = needsTeamApp(type);
   const openKey = app === undefined ? "screens.connectors.team.register" : "screens.connectors.team.replace";
   return (
     <div className="nd-plugin-offer">

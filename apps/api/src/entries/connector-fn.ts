@@ -5,7 +5,7 @@ import { KMSClient } from "@aws-sdk/client-kms";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- GitHub App の秘密鍵の読み手へ渡す Secrets Manager のクライアントを作る（横断の部品に Secrets Manager の呼び出しは無い）
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { CONNECTORS } from "@nd-factory/contracts/connectors";
+import { CONNECTORS, customConnectorOf, isCustomConnector } from "@nd-factory/contracts/connectors";
 import { appendAudit } from "@nd-factory/core/audit";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { createDb, type Db, dynamoDocumentClient } from "@nd-factory/core/db";
@@ -16,22 +16,23 @@ import type { LambdaFunctionURLEvent } from "aws-lambda";
 import { type Exchange, exchangeCode } from "../modules/connectors/authorization.ts";
 import { type ConnectorCipher, createConnectorCipher, type ToolArguments } from "../modules/connectors/cipher.ts";
 import { clientOf } from "../modules/connectors/clients.ts";
-import type { TeamCode } from "../modules/connectors/connections.ts";
+import type { TeamCode, TeamTokens } from "../modules/connectors/connections.ts";
 import type { ConfirmationRef } from "../modules/connectors/confirmations.ts";
 import type { Admission, ConnectorCallRecord, ConnectorGrant, ConnectorRelayDeps } from "../modules/connectors/ports.ts";
 import { purgeConnectors } from "../modules/connectors/purge.ts";
-import { disconnect, type DisconnectTarget, type Removal } from "../modules/connectors/removal.ts";
+import { disconnect, type DisconnectTarget, type Removal, revokeTokens } from "../modules/connectors/removal.ts";
 import { createConnectorRelay } from "../modules/connectors/relay.ts";
 import { createConnectorStore } from "../modules/connectors/store.ts";
-import { type ConnectorCaller, readConnectorCaller, readUsableConnector } from "../modules/local/connector-proofs.ts";
+import { type ConnectorCaller, readConnectorCaller, readCustomConnectors, readUsableConnector } from "../modules/local/connector-proofs.ts";
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { type FeatureFlags, featureFlagsOf } from "../modules/saas/flags.ts";
 import { createPrivateRepositoriesCheck, isOpenProject, type PrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { tableNamesOf } from "./api-fn.ts";
+import { createConnectorBrowser } from "./connector-browser.ts";
 
 // コネクタの中継の関数（Lambda）の起点（docs/nd-factory/connectors.md の「コネクタの中継」）。関数の URL で受け、証明の確かめ・表・鍵・操作の記録を
 // 中継の本体につなぎ、応答を少しずつ流す。相手の token を復号できるのはこの関数だけなので、残せない接続の取り消しと削除（「消し方」）も、
-// 定期のスケジュールに起こされて行う。本人の切断・書き込みの確認が持つ値の読み出し・チームのアプリでの認可コードの交換も、api-fn に呼ばれて行う
+// 定期のスケジュールに起こされて行う。本人の切断・書き込みの確認が持つ値の読み出し・チームのアプリでの認可コードの交換と、保存しない token の取り消しも、api-fn に呼ばれて行う
 
 const FN = "connector-fn";
 // 接続に取りかかる前に、残り時間がこれより短ければ止めて次の回に回す。取り消しの要求の全体の期限（http-connector-token の 20 秒）より長くする
@@ -46,8 +47,10 @@ export type DisconnectEvent = { readonly disconnect: DisconnectTarget };
 export type OpenArgumentsEvent = { readonly open_arguments: ConfirmationRef };
 /** api-fn が、チームのアプリで受けた認可コードの交換を頼むときに渡す入力。始めた本人と席は、api-fn が先に確かめる */
 export type ExchangeEvent = { readonly exchange_code: TeamCode };
+/** api-fn が、チームのアプリで受け取ったが保存しない token の取り消しを頼むときに渡す入力 */
+export type RevokeEvent = { readonly revoke_tokens: TeamTokens };
 
-export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "wait"> & {
+export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "customFetch" | "wait" | "browser"> & {
   readonly db: Db;
   readonly flags: FeatureFlags;
   readonly cipher: ConnectorCipher;
@@ -61,7 +64,8 @@ export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "wait"> & {
 /** 種類 1 つの今の状態。トグルが Off の種類は、在ることも知らせないよう null にする */
 async function grantOf({ db, flags }: ConnectorFnDeps, caller: ConnectorCaller, connector: ConnectorGrant["connector"], isOpen: () => Promise<boolean>): Promise<ConnectorGrant | null> {
   const usable = await readUsableConnector(db, flags, caller, connector.id, isOpen);
-  if (usable.ok) return { connector, connection: usable.connection, access: usable.access, stopped: false };
+  // 自分で足したコネクタは、使う接続の行が宣言を持つ
+  if (usable.ok) return { connector: customConnectorOf(usable.connection) ?? connector, connection: usable.connection, access: usable.access, stopped: false };
   switch (usable.refusal) {
     case "disabled":
       return null;
@@ -70,9 +74,11 @@ async function grantOf({ db, flags }: ConnectorFnDeps, caller: ConnectorCaller, 
     case "turned_off":
       return { connector, connection: null, access: "read", stopped: false, turnedOff: true };
     case "not_connected":
+      // 自分で足したコネクタでは、ほかのアカウントグループのもの。在ることも知らせない
+      if (isCustomConnector(connector)) return null;
       return { connector, connection: null, access: "read", stopped: false };
     case "reauth_required":
-      return { connector, connection: usable.connection, access: "read", stopped: false };
+      return { connector: customConnectorOf(usable.connection) ?? connector, connection: usable.connection, access: "read", stopped: false };
   }
 }
 
@@ -82,7 +88,8 @@ async function admit(deps: ConnectorFnDeps, proof: string): Promise<Admission | 
   // 種類ごとに読み直さない
   let open: Promise<boolean> | undefined;
   const isOpen = () => (open ??= isOpenProject(deps.db, deps.privateRepositories(), caller.projectId));
-  const grants = await Promise.all(CONNECTORS.map((connector) => grantOf(deps, caller, connector, isOpen)));
+  const custom = await readCustomConnectors(deps.db, deps.flags, caller);
+  const grants = await Promise.all([...CONNECTORS, ...custom].map((connector) => grantOf(deps, caller, connector, isOpen)));
   return { userId: caller.userId, sessionId: caller.sessionId, projectId: caller.projectId, grants: grants.filter((grant) => grant !== null) };
 }
 
@@ -150,6 +157,8 @@ export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: Lam
       clock: ready.clock,
       log,
       ...(ready.fetch === undefined ? {} : { fetch: ready.fetch }),
+      ...(ready.customFetch === undefined ? {} : { customFetch: ready.customFetch }),
+      browser: ready.browser,
       ...(ready.wait === undefined ? {} : { wait: ready.wait }),
     });
     const response = await relay(requestOf(event));
@@ -182,8 +191,16 @@ export async function openConfirmationArguments({ db, cipher }: Pick<ConnectorFn
 export async function exchangeTeamCode({ db, cipher, clock, logFor, fetch, webOrigin }: ConnectorFnDeps, { exchange_code: { connector: id, app, ...returned } }: ExchangeEvent, requestId: string): Promise<Exchange> {
   const connector = CONNECTORS.find((one) => one.id === id);
   const client = await clientOf({ store: createConnectorStore(db), cipher }, { app, connector: id });
-  if (connector === undefined || client?.client_secret === undefined) return { kind: "rejected" };
+  if (connector?.type !== "oauth" || client?.client_secret === undefined) return { kind: "rejected" };
   return exchangeCode({ clock, log: logFor(requestId), ...(fetch === undefined ? {} : { fetch }) }, connector, client, returned, webOrigin);
+}
+
+/** チームのアプリで受け取り、保存しない token の取り消しを、アプリの秘密を添えて求める。登録か秘密が無ければ、相手へ送らずに false */
+export async function revokeTeamTokens({ db, cipher, clock, logFor, fetch }: ConnectorFnDeps, { revoke_tokens: { connector: id, app, tokens } }: RevokeEvent, requestId: string): Promise<boolean> {
+  const connector = CONNECTORS.find((one) => one.id === id);
+  const client = await clientOf({ store: createConnectorStore(db), cipher }, { app, connector: id });
+  if (connector?.type !== "oauth" || client?.client_secret === undefined) return false;
+  return revokeTokens({ clock, log: logFor(requestId), policy: "http-connector-connect", ...(fetch === undefined ? {} : { fetch }) }, connector, client, tokens);
 }
 
 function defaultConnectorFnDeps(env: Readonly<Record<string, string | undefined>>): ConnectorFnDeps {
@@ -196,7 +213,7 @@ function defaultConnectorFnDeps(env: Readonly<Record<string, string | undefined>
   const log = logFor("-");
   const githubConfig = githubAppConfigOf(env);
   const github = githubConfig === null ? null : createGithubApp(githubConfig, secretReader(awsClient(SecretsManagerClient, "aws-control"), clock), { log, clock });
-  return { db, flags: featureFlagsOf(db, clock, log), privateRepositories: createPrivateRepositoriesCheck(github, log), cipher: createConnectorCipher(keyId, awsClient(KMSClient, "aws-control")), webOrigin, clock, logFor };
+  return { db, flags: featureFlagsOf(db, clock, log), privateRepositories: createPrivateRepositoriesCheck(github, log), cipher: createConnectorCipher(keyId, awsClient(KMSClient, "aws-control")), webOrigin, clock, logFor, browser: createConnectorBrowser(env[API_ENV_NAMES.connectorBrowserFunctionName]) };
 }
 
 // 実行環境ごとに 1 回だけ組む。フラグの読んだ値を使い回す
@@ -204,7 +221,7 @@ let ready: ConnectorFnDeps | undefined;
 const deps = (): ConnectorFnDeps => (ready ??= defaultConnectorFnDeps(process.env));
 const handle = createConnectorHandler(deps);
 
-export const handler = awslambda.streamifyResponse<LambdaFunctionURLEvent | PurgeEvent | DisconnectEvent | OpenArgumentsEvent | ExchangeEvent>(async (event, stream, context) => {
+export const handler = awslambda.streamifyResponse<LambdaFunctionURLEvent | PurgeEvent | DisconnectEvent | OpenArgumentsEvent | ExchangeEvent | RevokeEvent>(async (event, stream, context) => {
   if ("disconnect" in event) {
     // 関数の URL への応答でないので、状態とヘッダーを付けずに、結果だけを返す
     stream.end(JSON.stringify(await disconnectConnection(deps(), event, context.awsRequestId)));
@@ -216,6 +233,10 @@ export const handler = awslambda.streamifyResponse<LambdaFunctionURLEvent | Purg
   }
   if ("exchange_code" in event) {
     stream.end(JSON.stringify(await exchangeTeamCode(deps(), event, context.awsRequestId)));
+    return;
+  }
+  if ("revoke_tokens" in event) {
+    stream.end(JSON.stringify(await revokeTeamTokens(deps(), event, context.awsRequestId)));
     return;
   }
   await handle(event, (head) => awslambda.HttpResponseStream.from(stream, head), () => context.getRemainingTimeInMillis());
