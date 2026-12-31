@@ -1,6 +1,6 @@
 import { approvalCodec, type ApprovalRow, isTriaging, triageDueAtOf } from "@nd-factory/contracts/rows/decisions";
 import { isContainerActive } from "@nd-factory/contracts/rows/local";
-import { machineMarkCodec, machineMarkKey } from "@nd-factory/contracts/rows/local/change-marks";
+import { machineMarkCodec, machineMarkKey, type MachineMarkRow } from "@nd-factory/contracts/rows/local/change-marks";
 import type { Disconnection } from "@nd-factory/contracts/triage-window";
 import { markFactsWrite } from "@nd-factory/core/change-marks";
 import { type MarkChange, replaceRead, type TransactItem, writeOne } from "@nd-factory/core/conditional-write";
@@ -56,14 +56,17 @@ export async function replaceApprovals(db: Db, changes: readonly ApprovalChange[
 
 /**
  * PC の印の、動いているセッションのチームと最も早い捌く期限を、今の行に合わせる。ハートビートのたびに呼ぶ。
- * 期限が過ぎたことと、切れていた分だけ延びたことは、依頼の行に書かれないので、ここで直す。並んだ書き込みに外れたら、次のハートビートが合わせる
+ * 期限が過ぎたことと、切れていた分だけ延びたことは、依頼の行に書かれないので、ここで直す。並んだ書き込みに外れたら、次のハートビートが合わせる。
+ * 返す値は、合わせた後の印。印が無いか、合わせられなければ null
  */
-export async function settleMachineMark(db: Db, machineId: Id<"mch">, disconnections: readonly Disconnection[], nowMs: number): Promise<void> {
+export async function settleMachineMark(db: Db, machineId: Id<"mch">, disconnections: readonly Disconnection[], nowMs: number): Promise<MachineMarkRow | null> {
   const mark = await load(db, machineMarkCodec, machineMarkKey({ machine_id: machineId }), "local");
-  if (mark === null) return;
+  if (mark === null) return null;
   const [containers, approvals] = await Promise.all([readContainers(db, machineId), openApprovals(db, machineId)]);
   const running_team_ids = [...new Set(containers.filter(isContainerActive).map((row) => row.team_id))].sort();
   const next_triage_due_at = earliestDueOf(approvals.flatMap(({ approval }) => approval?.row ?? []), nowMs, disconnections);
-  const write = markFactsWrite(mark.row, { running_team_ids, next_triage_due_at });
-  if (write !== null) await writeOne(db, write);
+  const facts = { running_team_ids, next_triage_due_at };
+  const write = markFactsWrite(mark.row, facts);
+  if (write === null) return mark.row;
+  return (await writeOne(db, write)).ok ? { ...mark.row, ...facts, version: mark.row.version + 1 } : null;
 }

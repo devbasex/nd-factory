@@ -1,5 +1,5 @@
 {
-  "digest": "00d6e9ab1dc386df",
+  "digest": "b61f739d53caf41b",
   "forms": {
     "db-audit/audit": {"written":"050a43efb5f686e0","readable":["050a43efb5f686e0"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -38,7 +38,7 @@
     "db-local/machine_auth": {"written":"7b0fe7d9b9e17e9b","readable":["7b0fe7d9b9e17e9b"]},
     "db-local/machine_bytes": {"written":"61e8151219488ac9","readable":["61e8151219488ac9"]},
     "db-local/machine_count": {"written":"678a31b95f8573a2","readable":["678a31b95f8573a2"]},
-    "db-local/machine_mark": {"written":"843a964171162b6d","readable":["843a964171162b6d"]},
+    "db-local/machine_mark": {"written":"4e7f470458c15f28","readable":["4e7f470458c15f28"]},
     "db-local/machine_proof": {"written":"3460a99c64546cdc","readable":["3460a99c64546cdc"]},
     "db-local/machine_proofs_before": {"written":"de2bccf6665523c1","readable":["de2bccf6665523c1"]},
     "db-local/machine_pulse": {"written":"642f70bfe68c3aa3","readable":["642f70bfe68c3aa3"]},

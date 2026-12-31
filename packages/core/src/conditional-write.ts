@@ -53,6 +53,8 @@ export type MarkChange = {
   readonly conversation?: "advance" | "stop";
   // PC の印に書く、最も早い捌く期限。残りが無ければ null。省けば変えない
   readonly next_triage_due_at?: string | null;
+  // PC の印から、ハートビートの短い道の控えを消す
+  readonly forgets_beat?: true;
 };
 
 export type TransactItem = {

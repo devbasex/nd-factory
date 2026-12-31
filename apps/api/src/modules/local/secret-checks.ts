@@ -18,6 +18,7 @@ import { hiddenSecretIds } from "../secrets/account-group-choices.ts";
 import { readSessionSecrets, winningSecrets } from "../secrets/delivery.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { readContainers } from "./consultations.ts";
+import { ownerAsks } from "./owner-asks.ts";
 import { readContainer } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { type AskAudit, askConversationWrites, conversationOf } from "./queue-asks.ts";
@@ -126,7 +127,7 @@ const createHandler =
     return {
       result: { ok: true, item: checkView(row, nowMs) },
       writes: [
-        putIfAbsent({ table: "local", item: rowToCreate(secretCheckCodec, row), onConflict: "fail" }),
+        { ...putIfAbsent({ table: "local", item: rowToCreate(secretCheckCodec, row), onConflict: "fail" }), marks: await ownerAsks(ctx.db, userId) },
         ...replaced.map(({ row: old, stored }) => deleteIfVersion({ table: "local", key: secretCheckKey(old), expect: stored, onConflict: "rebuild" })),
       ],
       afterCommit: async () => void (await wakeMachines(deps, ctx.db, userId)),
