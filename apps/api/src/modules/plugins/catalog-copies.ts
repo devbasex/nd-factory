@@ -8,17 +8,37 @@ const keyOf = (source: string): string => `${source}.json`;
 // 条件が外れたとき（412）と、同じキーへの書き込みが重なったとき（409）
 const LOST = [409, 412];
 
+async function* linesOf(chunks: AsyncIterable<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let rest = "";
+  for await (const chunk of chunks) {
+    const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n");
+    rest = lines.pop()!;
+    yield* lines;
+  }
+  if (rest !== "") yield rest;
+}
+
 export function createCatalogCopies(client: Pick<S3Client, "send">, bucket: string): CatalogCopies {
+  const open = async (source: string) => {
+    try {
+      const { Body, ETag } = await client.send(new GetObjectCommand({ Bucket: bucket, Key: keyOf(source) }));
+      if (Body === undefined || ETag === undefined) throw new Error("検索の元の写しに中身か版が無い");
+      return { body: Body, tag: ETag };
+    } catch (error) {
+      if (error instanceof NoSuchKey) return null;
+      throw error;
+    }
+  };
   return {
     read: async (source) => {
-      try {
-        const { Body, ETag } = await client.send(new GetObjectCommand({ Bucket: bucket, Key: keyOf(source) }));
-        if (Body === undefined || ETag === undefined) throw new Error("検索の元の写しに中身か版が無い");
-        return { text: await Body.transformToString(), tag: ETag };
-      } catch (error) {
-        if (error instanceof NoSuchKey) return null;
-        throw error;
-      }
+      const found = await open(source);
+      return found === null ? null : { text: await found.body.transformToString(), tag: found.tag };
+    },
+    readLines: async (source) => {
+      const found = await open(source);
+      // Node.js の SDK の本文は、バイト列の流れ（Readable）である
+      return found === null ? null : { lines: linesOf(found.body as AsyncIterable<Uint8Array>), tag: found.tag };
     },
     replace: async (source, text, tag) => {
       try {

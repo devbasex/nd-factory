@@ -19,7 +19,7 @@ export type HttpPolicyName = PolicyNameOfKind<"http">;
 export type AwsPolicyName = PolicyNameOfKind<"aws">;
 
 // ログの相手の種類
-export type OutboundPeer = "github" | "idp" | "push" | "slack" | "api" | "connector";
+export type OutboundPeer = "github" | "idp" | "push" | "slack" | "api" | "connector" | "mcp-registry";
 
 export type OutboundRequest = {
   method: HttpMethod;

@@ -70,6 +70,7 @@ import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createUnderstandingHandlers } from "../modules/understandings/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
 import { createArgumentsOpener, createCodeExchanger, createDisconnector } from "./connector-disconnect.ts";
+import { eventInvoker } from "./invoke.ts";
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
 import { createAuthReaders } from "../modules/users/readers.ts";
 
@@ -424,6 +425,14 @@ function catalogCopiesOf(env: Readonly<Record<string, string | undefined>>): { c
   return bucket === undefined || bucket === "" ? {} : { copies: createCatalogCopies(awsClient(S3Client, "aws-control"), bucket) };
 }
 
+// MCP Registry を取得する関数を起こす口。環境変数が無い設置では持たず、MCP Registry は読めないと答える
+function registryFetchOf(env: Readonly<Record<string, string | undefined>>): { startRegistryFetch?: () => Promise<void> } {
+  const functionName = env[API_ENV.registryFetchFunctionName];
+  if (functionName === undefined || functionName === "") return {};
+  const invoke = eventInvoker(functionName);
+  return { startRegistryFetch: () => invoke({}) };
+}
+
 // 配布キーの切り替えの宣言の読み手。バケットの環境変数が無い設置（パイプラインの無い設置・宣言を置く前のスタック）では、宣言を付けない
 function declarationsOf(env: Readonly<Record<string, string | undefined>>): { declarations?: () => Promise<string> } {
   const bucket = env[API_ENV.responseChainBucket];
@@ -596,7 +605,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createMachineHandlers({ ...endpoint, flags }),
     ...createLocalHandlers(localDeps),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks(linkClosing(db), userId, localBrowserId)),
-    ...createPluginHandlers({ flags, github, log, ...catalogCopiesOf(env) }),
+    ...createPluginHandlers({ flags, github, log, ...catalogCopiesOf(env), ...registryFetchOf(env) }),
     ...createConnectionHandlers({
       flags,
       clock,

@@ -42,6 +42,14 @@
     "backoff_limit_ms": 500,
     "max_retry_after_ms": 500
   },
+  "http-mcp-registry": {
+    "kind": "http",
+    "limit": 3,
+    "timeout_ms": 10000,
+    "total_timeout_ms": 30000,
+    "backoff_limit_ms": 5000,
+    "max_retry_after_ms": 5000
+  },
   "connector-disconnect": { "kind": "aws", "retry_mode": "standard", "max_attempts": 1, "request_timeout_ms": 8000 },
   "runner-to-api": {
     "kind": "http",

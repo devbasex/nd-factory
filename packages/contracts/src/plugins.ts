@@ -39,6 +39,12 @@ export const pluginManifest = z.string().min(1).max(4096);
 // 名前の形。小文字の英数字を 1 つの - でつなぐ。セッションのコンテナのフォルダの名前になるので、. で始まる名前・区切りの / ・大文字と小文字だけの違いを通さない
 export const pluginName = z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 
+// MCP Registry のサーバーの名前（<名前空間>/<名前>。https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json の name）
+export const mcpServerName = z.string().min(3).max(200).regex(/^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/);
+
+// URL でつなぐ MCP サーバーの、つなぐ先。{名前} を含むものは、人が値を埋めるまでつなぐ先が決まらないので通さない
+export const mcpServerUrl = z.url({ protocol: /^https$/ }).max(2000).regex(/^https:\/\/[^\s{}]+$/);
+
 // 渡さない名前（「名前の重なり」）。NDF と、nd-factory が渡すプラグイン（data/mission-scenarios/.claude-plugin/plugin.json の name）。
 // Claude Code は --plugin-dir の同じ名前のもので黙って置き換えるので、選んでも届けない
 export const RESERVED_PLUGIN_NAMES: readonly string[] = ["ndf", "nd-factory"];

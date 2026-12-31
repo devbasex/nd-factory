@@ -47,7 +47,7 @@ function entryOf(plugin: Readonly<Record<string, unknown>>, headSha: string): Co
   const manifest = pluginManifest.optional().safeParse(manifestOf(name.data, plugin));
   if (!manifest.success) return null;
   const text = (value: unknown) => ({ en: typeof value === "string" ? value.slice(0, TEXT_MAX) : "", ja: null });
-  return { source: "official", name: name.data, title: text(plugin["displayName"] ?? name.data), description: text(plugin["description"]), kind: "plugin", place, ...(manifest.data === undefined ? {} : { manifest: manifest.data }) };
+  return { source: "official", name: name.data, title: text(plugin["displayName"] ?? name.data), description: text(plugin["description"]), kind: "plugin", place, url: null, ...(manifest.data === undefined ? {} : { manifest: manifest.data }) };
 }
 
 /** 今の先頭のコミットの一覧を読み、足せるものだけを返す。読めないか形が違えば投げる */

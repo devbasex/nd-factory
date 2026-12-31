@@ -20,7 +20,8 @@
 "repository": "acme/skills",
 "path": "deploy",
 "commit_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-}
+},
+"url": null
 }
 ],
 "next_cursor": null
@@ -47,7 +48,29 @@
 "ja": "見本のワークスペースのページを探す"
 },
 "kind": "connector",
-"place": null
+"place": null,
+"url": null
+}
+],
+"next_cursor": null
+},
+{
+"ok": true,
+"items": [
+{
+"source": "mcp_registry",
+"name": "com.example/weather",
+"title": {
+"en": "Weather",
+"ja": null
+},
+"description": {
+"en": "Read a sample forecast",
+"ja": null
+},
+"kind": "connector",
+"place": null,
+"url": "https://mcp.example.com/mcp"
 }
 ],
 "next_cursor": null

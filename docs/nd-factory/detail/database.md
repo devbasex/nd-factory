@@ -7,6 +7,7 @@ covers:
   - "apps/api/src/entries/expiry.ts"
   - "apps/api/src/entries/migrate.ts"
   - "apps/api/src/entries/migrate-fn.ts"
+  - "apps/api/src/entries/invoke.ts"
   - "apps/api/src/entries/row-version-deps.ts"
   - "packages/core/src/data-form-writes.ts"
   - "infra/**/service-table*.ts"
@@ -124,7 +125,7 @@ covers:
 | 関数と CodeBuild のログ（CloudWatch Logs のロググループ） | 30 日。失敗に気づいてから調べるのと、1 か月の使い方を見るのに足りる。だれが何を変えたかは操作の記録（90 日）に残るので、ログを長く残さなくてよい | CloudWatch Logs（[ロググループの決まり](app-stack.md#ロググループ)） |
 | 画像の一時置き場 | 1 日。一時停止の間に待たせる文の画像の写し（`held/` の下）は 30 日 | ライフサイクルの規則 |
 | 再開用のコピーの置き場 | 72 時間。受け取り終えたか、続きに使えなくなるか、その PC でコピーを作らないと決めればすぐ（[置き場と消える時](../session-move.md#置き場と消える時)） | マシンの API の関数・API の関数・定期ジョブ。残ったものはライフサイクルの規則（3 日） |
-| プラグインの検索の元の写しの置き場 | 消さない。元ごとに 1 つの JSON を置き換え続けるので、増えない（[検索の元](../plugin-catalog.md#公式の一覧の写し)） | なし |
+| プラグインの検索の元の写しの置き場 | 消さない。元ごとに決まった数のファイルを置き換え続けるので、増えない（[公式の一覧](../plugin-catalog.md#公式の一覧の写し)・[MCP Registry](../plugin-catalog.md#mcp-registry-の写し)） | なし |
 | 反映のパイプラインの成果物の置き場 | 7 日（[理由](cost.md#反映のパイプラインの費用)） | ライフサイクルの規則 |
 
 - **S3 の置き場に版（バージョニング）を持たせない**。どの置き場もサービスの状態を持たない。フロントの置き場は反映で作り直せ、プラグインの検索の元の写しは次の検索が取り直す（[失ったときの扱い](../../operations/restore-data.md)）。版を持たせると、消した中身の古い版が残り、保存の費用がかかり続ける。画像の一時置き場と再開用のコピーの置き場は、消したものを残さないために、わざと版を持たない

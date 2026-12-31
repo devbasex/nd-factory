@@ -8,12 +8,15 @@ import { z } from "zod";
 export type CatalogEntry = z.infer<typeof catalogEntry>;
 
 // 写しに持つ 1 件。manifest は、一覧の側に書かれた中身を plugin.json にする文字列。API の答えには出さない
-const copiedEntry = z.object({ ...catalogEntry.shape, manifest: pluginManifest.optional() });
+// url は、これを持つ前の版が置いた写しには無い
+const copiedEntry = z.object({ ...catalogEntry.shape, url: catalogEntry.shape.url.default(null), manifest: pluginManifest.optional() });
 export type CopiedEntry = z.infer<typeof copiedEntry>;
 
-/** 元ごとの写しの置き場。tag は中身の版。replace は、読んだ版のまま（null なら、まだ無いまま）のときだけ置き、外れたら null を返す */
+/** 写しの置き場。source は元か、元に添えて持つものの名前。tag は中身の版。replace は、読んだ版のまま（null なら、まだ無いまま）のときだけ置き、外れたら null を返す */
 export type CatalogCopies = {
   readonly read: (source: string) => Promise<{ readonly text: string; readonly tag: string } | null>;
+  /** 1 行ずつ読む。大きい写しを、まとめてメモリに置かないため */
+  readonly readLines: (source: string) => Promise<{ readonly lines: AsyncIterable<string>; readonly tag: string } | null>;
   readonly replace: (source: string, text: string, tag: string | null) => Promise<string | null>;
 };
 
@@ -30,9 +33,10 @@ type Copy = z.infer<typeof copyShape>;
 export const FETCH_INTERVAL_MS = 60 * 60 * 1000;
 const FETCH_WAIT_MS = 6000;
 
-function parsed(text: string): Copy | null {
+/** 置き場の JSON を決めた形で読む。壊れているか形が違えば null */
+export function parsedAs<T>(shape: z.ZodType<T>, text: string): T | null {
   try {
-    return copyShape.safeParse(JSON.parse(text)).data ?? null;
+    return shape.safeParse(JSON.parse(text)).data ?? null;
   } catch {
     return null;
   }
@@ -57,7 +61,7 @@ export async function within<T>(work: Promise<T>, ms: number): Promise<T> {
  */
 export async function readThroughCopy({ copies, log, nowMs }: { readonly copies: CatalogCopies; readonly log: Logger; readonly nowMs: number }, source: CatalogEntry["source"], fetch: () => Promise<readonly CopiedEntry[]>): Promise<readonly CopiedEntry[] | null> {
   const stored = await copies.read(source);
-  const held = stored === null ? null : parsed(stored.text);
+  const held = stored === null ? null : parsedAs(copyShape, stored.text);
   const before = held?.copy ?? null;
   if (held !== null && nowMs - Date.parse(held.tried_at) < FETCH_INTERVAL_MS) return before?.entries ?? null;
 
@@ -85,7 +89,7 @@ export async function copiedManifests({ copies, log }: { readonly copies: Catalo
     log.warn("検索の元の写しを読めない", { source, error: errorNameOf(error) });
     return null;
   });
-  const entries = stored === null ? [] : (parsed(stored.text)?.copy?.entries ?? []);
+  const entries = stored === null ? [] : (parsedAs(copyShape, stored.text)?.copy?.entries ?? []);
   return new Map(entries.flatMap(({ place, manifest }) => (manifest !== undefined && place?.repository === repository && place.commit_sha === commitSha ? [[place.path, manifest]] : [])));
 }
 

@@ -7936,7 +7936,8 @@
 "type": "string",
 "enum": [
 "connectors",
-"official"
+"official",
+"mcp_registry"
 ]
 },
 "query": {
@@ -7984,13 +7985,24 @@
 "type": "string",
 "enum": [
 "connectors",
-"official"
+"official",
+"mcp_registry"
 ]
 },
 "name": {
+"anyOf": [
+{
 "type": "string",
 "maxLength": 64,
 "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+},
+{
+"type": "string",
+"minLength": 3,
+"maxLength": 200,
+"pattern": "^[a-zA-Z0-9.-]+\\/[a-zA-Z0-9._-]+$"
+}
+]
 },
 "title": {
 "type": "object",
@@ -8079,6 +8091,18 @@
 "type": "null"
 }
 ]
+},
+"url": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 2000,
+"pattern": "^https:\\/\\/[^\\s{}]+$"
+},
+{
+"type": "null"
+}
+]
 }
 },
 "required": [
@@ -8087,7 +8111,8 @@
 "title",
 "description",
 "kind",
-"place"
+"place",
+"url"
 ],
 "additionalProperties": false
 }

@@ -1,0 +1,6 @@
+{
+  "term": "MCP Registry",
+  "context": "local",
+  "meaning": "公開の MCP サーバーの名前・用途・つなぐ先を集めた、公式の一覧のサービス（registry.modelcontextprotocol.io）。nd-factory は写しを持ち、URL でつなげるものだけをプラグインの検索の元にする",
+  "source": "docs/nd-factory/plugin-catalog.md"
+}
