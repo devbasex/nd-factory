@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DecryptCommand } from "@aws-sdk/client-kms";
 import { awsSsoConfig } from "@nd-factory/contracts/aws-sso";
-import { sessionSecrets, sessionSecretsResponse } from "@nd-factory/contracts/machine-endpoint";
+import { type CliFailure, sessionSecrets, sessionSecretsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { localSessionCodec, type MachineRow } from "@nd-factory/contracts/rows/local";
 import { KMS_DIRECT_MAX_BYTES } from "@nd-factory/contracts/rows/secrets";
@@ -309,8 +309,8 @@ describe("動いているセッションへ届ける（届ける道と会話へ�
     w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: `${role}-1`, name: "", role, started_at: new Date(w.now.ms).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(w.now.ms / 1000) + 86_400 }));
   const audit = (w: ReturnType<typeof setup>) => (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem(w, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
   const audits = (w: ReturnType<typeof setup>) => w.table.rows("audit").filter((r) => r["operation"] === "local_inputs.create");
-  const placed = (w: ReturnType<typeof setup>, revision: number, generation = 1, missing?: ("aws" | "gcloud")[]) =>
-    sessionReportsCreate(w.db, MCH, [{ session_id: SES, generation, kind: "secrets_placed", revision, ...(missing === undefined ? {} : { missing_clis: missing }) }], w.now.ms, undefined, { userId: OWNER, clock: w.clock, audit: audit(w) });
+  const placed = (w: ReturnType<typeof setup>, revision: number, generation = 1, missing?: ("aws" | "gcloud")[], failures?: CliFailure[]) =>
+    sessionReportsCreate(w.db, MCH, [{ session_id: SES, generation, kind: "secrets_placed", revision, ...(missing === undefined ? {} : { missing_clis: missing }), ...(failures === undefined ? {} : { cli_failures: failures }) }], w.now.ms, undefined, { userId: OWNER, clock: w.clock, audit: audit(w) });
   const notices = async (w: ReturnType<typeof setup>) => (await readInputs(w.db, MCH, w.now.ms)).map(({ session_id, answers, origin }) => ({ session_id, text: answers[0] ?? "", origin }));
   // 始めた組を置いて動いている、読み込みの仕組みのあるセッション
   const live = (w: ReturnType<typeof setup>, first: string) => w.session({ secret_ids: [first as never], live_secrets: true, resumed_at: new Date(w.now.ms).toISOString(), secrets_placed: { revision: 0, secret_ids: [first as never] } });
@@ -388,10 +388,10 @@ describe("動いているセッションへ届ける（届ける道と会話へ�
     live(w, first);
     conversation(w, "organizer");
     await give(w, [added]);
-    expect(await placed(w, 1, 1, ["aws"])).toEqual(["recorded"]);
+    expect(await placed(w, 1, 1, ["aws"], [{ cli: "aws", step: "signature_verify", exit_code: 1 }])).toEqual(["recorded"]);
     const [sent] = await notices(w);
     expect(sent?.text).toContain("- AWS_CONFIG_FILE（AWS の SSO の設定ファイル。ファイル（環境変数がパスを持つ））\n");
-    expect(sent?.text).toContain("`aws` を入れられませんでした。値は SDK とほかの道具から使えます。CLI は次の再開で入れ直します。");
+    expect(sent?.text).toContain("`aws`（失敗した段 signature_verify、終了コード 1） を入れられませんでした。値は SDK とほかの道具から使えます。CLI は次の再開で入れ直します。");
     expect(sent?.text).not.toContain("[profile acme]");
 
     const v = setup();

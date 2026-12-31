@@ -43,14 +43,15 @@ export function createSecretPlacer(deps: ManagerDeps, { run, ask, isPaused }: Se
   const giveSecretsTo = async (session: { readonly session_id: string; readonly generation: number }, revision: number): Promise<void> => {
     const given = await ask(sessionSecretsGiven, { name: "session_secrets_give", ...session, revision }).catch(() => null);
     const missing = given?.missing_clis ?? [];
-    if (missing.length > 0 && signal?.aborted !== true) deps.onProblem("session_cli_not_updated", { session_id: session.session_id, ...exitCodeOf({ code: given?.cli_exit_code }) });
+    const failures = given?.cli_failures === undefined ? {} : { cli_failures: given.cli_failures };
+    if (missing.length > 0 && signal?.aborted !== true) deps.onProblem("session_cli_not_updated", { session_id: session.session_id, ...exitCodeOf({ code: given?.cli_exit_code }), ...failures });
     if (given === null || given.problem !== null) {
       // 途中で一時停止した。戻した後に、同じ版を渡し直す
       if (await isPaused(session.session_id)) givingSecrets.delete(session.session_id);
       else if (signal?.aborted !== true) deps.onProblem("session_secrets_not_given", { session_id: session.session_id, ...exitCodeOf({ code: given?.exit_code }) });
       return;
     }
-    report({ ...session, kind: "secrets_placed", revision: given.revision, ...(missing.length === 0 ? {} : { missing_clis: missing }) });
+    report({ ...session, kind: "secrets_placed", revision: given.revision, ...(missing.length === 0 ? {} : { missing_clis: missing, ...failures }) });
   };
 
   // 読むのは値そのものなので、決めた操作にせず、本体が直に読む

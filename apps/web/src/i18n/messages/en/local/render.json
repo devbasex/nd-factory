@@ -46,6 +46,7 @@
       },
       "secretsNotice": {
         "given": "Secrets received",
+        "failedAt": "{{cli}} (failed step {{step}}, exit code {{code}})",
         "missing": "Could not install {{clis}}. SDKs and other tools can still use the secret values. The CLI will be installed again at the next resume"
       },
       "internal": "{{count}} internal lines",
