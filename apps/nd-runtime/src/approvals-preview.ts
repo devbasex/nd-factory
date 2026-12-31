@@ -5,12 +5,13 @@ import { TRIAGE_COMMANDS } from "@nd-factory/contracts/triage";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { ndApprovalsTriageCommand } from "./approval-triages.ts";
+import { intakeText, readIntakes } from "./approvals-status.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { type CommandRunner, createCommandRunner } from "./command.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { ASK_STEP } from "./session-asks.ts";
-import type { PlaceApproval, PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
+import type { ApprovalIntake, PlaceApproval, PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import { type Askers, issuerOf, readSessionApprovalsOr, type SessionPlace } from "./session-approvals.ts";
 import { isSkipped, listSessions } from "./sessions.ts";
 import { ndApprovalsStatsCommand } from "./triage-ledger.ts";
@@ -29,8 +30,9 @@ export const OVERLAP_MARK = "[重なり]";
 
 const USAGE = `使い方: nd-approvals
   nd ランタイムがこのコンテナからフロントへ送る承認の行を、1 行ずつ出す（種類・出した者・リポジトリ・Issue・工程・digest・内容）。
+  行の終わりに、サーバーの受付（受付済み・待たせています・断られました・送る前・受付は確かめられません）を出す。
   同じ Issue に 2 行以上あれば、行の頭に ${OVERLAP_MARK} を付ける。
-  PR の CI か先頭のせいでフロントに出ていない行は、その理由を行の終わりに出す。
+  PR の CI か先頭のせいでフロントに出ていない行は、その理由を受付の前に出す。
   ワーカーとレフェリーの行は、まずオーガナイザーが nd-approvals answer・escalate・withdraw で捌く（nd-approvals answer --help）。
 nd-approvals stats [--days <日数>]
   捌きの控えとバトラーの会話の記録から、直近の日数（既定は 7）の捌きの数・人へ出した数・期限切れの数・頼み 1 つあたりの費用を出す`;
@@ -83,9 +85,10 @@ function kindOf({ source, step }: PlaceApprovals["approvals"][number]): string {
 
 /**
  * 承認の行を 1 行ずつの文にする。同じリポジトリの同じ Issue か同じ digest が 2 行以上あれば、どれにも印を付ける。最後に件数の行を足す。
- * askers は、このコンテナのオーガナイザーとバトラーの会話（出した者を見分ける）。blocks は、PR のせいでフロントに出ない行と、その理由
+ * askers は、このコンテナのオーガナイザーとバトラーの会話（出した者を見分ける）。blocks は、PR のせいでフロントに出ない行と、その理由。
+ * intakes は、要約値から引く受付の結果
  */
-export function approvalLines(places: readonly PlaceApprovals[], askers: Askers = new Map(), blocks: ReadonlyMap<PlaceApproval, PullBlock> = new Map()): string[] {
+export function approvalLines(places: readonly PlaceApprovals[], askers: Askers = new Map(), blocks: ReadonlyMap<PlaceApproval, PullBlock> = new Map(), intakes: ReadonlyMap<string, ApprovalIntake> = new Map()): string[] {
   const rows = places.flatMap(({ approvals }) => approvals);
   const keys = rows.map(({ repository, issue, digest }) => [issue === null ? null : `${repository.toLowerCase()}#${issue}`, digest] as const);
   const count = new Map<string, number>();
@@ -97,7 +100,7 @@ export function approvalLines(places: readonly PlaceApprovals[], askers: Askers 
     const block = blocks.get(row);
     // 内容は伏せ字を通す。資料（material）は出さない
     const what = redact(row.what) as string;
-    const fields = [kindOf(row), ISSUER_NAMES[issuerOf(row, askers)], row.repository, row.issue === null ? "-" : `#${row.issue}`, row.step, row.digest, what, ...(block === undefined ? [] : [BLOCK_NOTES[block]])];
+    const fields = [kindOf(row), ISSUER_NAMES[issuerOf(row, askers)], row.repository, row.issue === null ? "-" : `#${row.issue}`, row.step, row.digest, what, ...(block === undefined ? [] : [BLOCK_NOTES[block]]), intakeText(intakes.get(row.digest))];
     return `${overlap ? `${OVERLAP_MARK} ` : ""}${fields.join("\t")}`;
   });
   return [...lines, `承認の行: ${rows.length} 行（重なり: ${overlaps} 行）`];
@@ -111,6 +114,17 @@ async function askersHere(io: Io, relayRoot: string): Promise<Askers> {
     return new Map(sessions.flatMap((one) => (!isSkipped(one) && one.role !== "conductor" ? [[one.sessionId, one.role] as const] : [])));
   } catch {
     // 読めなければ、質問はどれもワーカーのものとして出す
+    return new Map();
+  }
+}
+
+/** このコンテナの承認の、受付の結果。nd ランタイムが共有の場所に書いたファイルから読む。読めなければ空 */
+async function intakesHere(io: Io, relayRoot: string): Promise<ReadonlyMap<string, ApprovalIntake>> {
+  try {
+    const place = await containerPlace(io.home, relayRoot);
+    return place === null ? new Map() : await readIntakes(place.dir);
+  } catch {
+    // 受けられたとは言わず、どの行も「受付は確かめられません」と出す
     return new Map();
   }
 }
@@ -142,7 +156,7 @@ export async function ndApprovalsCommand(args: readonly string[], io: Io, run: S
   const gh = run("gh");
   const blocks = await Promise.all(places.flatMap(({ approvals }) => approvals).map(async (row) => [row, await blockOf(gh, row)] as const));
   const shown = new Map(blocks.flatMap(([row, block]) => (block === null ? [] : [[row, block] as const])));
-  for (const line of approvalLines(places, await askersHere(io, relayRoot), shown)) io.out(line);
+  for (const line of approvalLines(places, await askersHere(io, relayRoot), shown, await intakesHere(io, relayRoot))) io.out(line);
   const missing = places.flatMap((place) => place.unread);
   if (missing.length === 0) return 0;
   io.err(`承認の行を全部は読めませんでした（上の行のほかにも待っているかもしれません）。${missing.map(({ reason, count }) => `${UNREAD_NAMES[reason]}: ${count} 件`).join("、")}`);

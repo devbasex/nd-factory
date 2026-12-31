@@ -1,3 +1,4 @@
+import { FEATURE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type NdfSettingDefinition, readMarkCodec } from "@nd-factory/contracts/rows/local";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
@@ -26,14 +27,15 @@ const DEFINITION: NdfSettingDefinition = { key: "run.repairs", description: "", 
 export const defineSettings = (w: ReturnType<typeof world>) =>
   ndfSettingReportsCreate(w.db, { machine_id: MCH, places: [] }, { reading: { place: "pc", ndf_version: "12.7.0", definitions_digest: "a".repeat(64), problem: null, values: [], unknown: [], read_at: iso(w.now.ms) }, definitions: [DEFINITION] }, w.now.ms);
 
-export async function pcOf(w: ReturnType<typeof world>, { on, report = {}, signResponse }: { readonly on: boolean; readonly report?: Record<string, unknown>; readonly signResponse?: NonNullable<MachineEndpointDeps["signResponse"]> }) {
+/** on は、トグル change_marks の全体の値。省けば、だれも切り替えていないときの既定値になる */
+export async function pcOf(w: ReturnType<typeof world>, { on, report = {}, signResponse }: { readonly on?: boolean; readonly report?: Record<string, unknown>; readonly signResponse?: NonNullable<MachineEndpointDeps["signResponse"]> }) {
   const e = await newEnv();
   w.now.ms = NOW;
   w.table.seed("local", e.table.row("local", machineKeyOf()) as never);
   // 見ているページが、ずっと最終閲覧時刻を書いている
   w.table.seed("local", writeRow(readMarkCodec, { ...base, user_id: OWNER, read_at: iso(NOW + 3_600_000), expire_at: NOW / 1_000 + 86_400 } as never));
   const flag = (name: string, isOn: boolean) => w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: isOn, updated_at: iso(NOW) } as never));
-  if (on) flag("change_marks", true);
+  if (on !== undefined) flag("change_marks", on);
   const db = grantedDb(w.db);
   const featureFlags = featureFlagsOf(db, w.clock, w.log);
   const localDeps = { ...e.localDeps, flags: featureFlags };
@@ -65,7 +67,7 @@ export async function pcOf(w: ReturnType<typeof world>, { on, report = {}, signR
   /** 短い道に入るまで送る。On のときだけ入る */
   const quiet = async (over: Record<string, unknown> = {}) => {
     for (let n = 0; n < 4; n += 1) expect((await beat(over)).status).toBe(200);
-    expect(isShort()).toBe(on);
+    expect(isShort()).toBe(on ?? FEATURE_FLAGS.change_marks.defaultValue);
   };
   const machine = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE_PULSE#${MCH}` })!;
   const mark = () => w.table.row("local", { pk: `MACHINE#${MCH}`, sk: "MARK" })!;

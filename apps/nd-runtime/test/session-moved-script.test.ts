@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { scriptPlaces } from "./fixtures/container-files.ts";
 import { gitConfigEnv } from "./support.ts";
 
 // 別の PC から移ってきた作業場所のための手順（session.sh の fresh-work・carry-deps と会話への案内。docs/nd-factory/session-move.md の「移した先での戻し方」）
@@ -27,7 +28,7 @@ afterEach(async () => {
 const bash = async (...args: string[]): Promise<string> => {
   const who = { GIT_AUTHOR_NAME: "acme-dev", GIT_AUTHOR_EMAIL: "ops@example.com", GIT_COMMITTER_NAME: "acme-dev", GIT_COMMITTER_EMAIL: "ops@example.com" };
   return await new Promise((resolve, reject) =>
-    execFile("bash", args, { cwd: root, env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: join(root, "home"), ND_WORK: work, ND_SECRETS: join(root, "none"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_LANGUAGE: join(root, "none.json"), GIT_CONFIG_NOSYSTEM: "1", ...gitConfigEnv(), ...who } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
+    execFile("bash", args, { cwd: root, env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: join(root, "home"), ...scriptPlaces(root), ND_WORK: work, ND_SECRETS: join(root, "none"), ND_CLAUDE_REAL: join(root, "claude-real"), GIT_CONFIG_NOSYSTEM: "1", ...gitConfigEnv(), ...who } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
   );
 };
 const put = async (path: string, text: string): Promise<void> => {

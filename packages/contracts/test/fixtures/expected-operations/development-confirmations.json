@@ -1,0 +1,6 @@
+{
+  "operations": {
+    "development_confirmations.list": {},
+    "development_confirmations.create": { "sameTarget": ["digest"] }
+  }
+}

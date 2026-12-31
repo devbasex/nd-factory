@@ -1,6 +1,8 @@
 import type { AreaJobs, SessionJobParams } from "@nd-factory/contracts/runtime-channel";
-import { readRelay, retractAsk, writeRelayResult, writeTriageOutcome, type TriageOutcome } from "../approval-triages.ts";
+import { readRelay, retractAsk, writeRelayFile, writeRelayResult, writeTriageOutcome, type TriageOutcome } from "../approval-triages.ts";
+import { approvalsStatusPath } from "../approvals-status.ts";
 import { readBrowserApproval } from "../browser-approval.ts";
+import { RELAY_ROOT } from "../collect.ts";
 import type { CommandRunner } from "../command.ts";
 import { answerSupervisor, ndfTakesAnswers, OUTPUT_BROKEN, readRunApprovals, readSupervisorApprovals, runNdfCommand } from "../ndf-runs.ts";
 import { followSwitches } from "../relay-switch.ts";
@@ -57,6 +59,7 @@ export function createJobs({ runnerOf, sharedRunnerOf, signal }: SessionJobsDeps
       return { requests: [...requests].map(([dirName, items]) => [dirName, [...items]]), mark };
     },
     write_triage_outcome: async ({ session_id, request_id, outcome }) => await writeTriageOutcome(placeOf(session_id), request_id, outcome as TriageOutcome, signal),
+    write_approvals_status: async ({ session_id, approvals }) => await writeRelayFile(placeOf(session_id), approvalsStatusPath(`${RELAY_ROOT}/${session_id}`), JSON.stringify(approvals), signal),
     write_relay_result: async ({ session_id, dir, request_id, outcome }) => await writeRelayResult(placeOf(session_id), dir, request_id, outcome, signal),
     retract_ask: async ({ session_id, repository, question_id, reason }) => {
       const place = placeOf(session_id);

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { approvalAnswer, approvalRequest } from "../operations/machine-endpoint.ts";
 import { messageState } from "../operations/machine/collector.ts";
+import { refusal } from "../refusal.ts";
 import { unreadWaitings } from "../rows/decisions.ts";
 import { browserApproval, containerId, localRole, terminalWaitingKind, wrapperId } from "../rows/local.ts";
 import { malformedAsk } from "../rows/local/malformed-asks.ts";
@@ -47,6 +48,17 @@ const placeApprovals = approvalRequest.pick({ container_id: true, repository: tr
 });
 export type PlaceApprovals = z.infer<typeof placeApprovals>;
 
+// 承認 1 件の、サーバーの受付の結果。コンテナの中の `nd-approvals` が表示だけに使う（#3493）。
+// accepted は待っている依頼として持つ、held は待たせている、refused は断られた、pending はまだ送っていない。確かめられない承認は載せない
+const approvalIntake = z.object({
+  digest: approvalRequest.shape.digest,
+  status: z.enum(["accepted", "held", "refused", "pending"]),
+  reason: refusal.shape.reason.nullable(),
+  next: refusal.shape.next.nullable(),
+});
+export type ApprovalIntake = z.infer<typeof approvalIntake>;
+export const approvalIntakes = z.array(approvalIntake);
+
 // 答えが指す、今待っている承認か質問。reply と target は、スーパーバイザーが待つものだけが持つ
 const heldApproval = z.object({ ...approvalRequest.pick({ issue: true, step: true, what: true, digest: true, material: true }).shape, pr: approvalRequest.shape.pr.optional() });
 const supervisorHeld = heldApproval.extend({ pr: approvalRequest.shape.pr, reply: z.strictObject({ approved: z.string(), rejected: z.string() }), target: z.union([z.int().min(1), z.literal("release")]).nullable() });
@@ -73,6 +85,8 @@ export const JOBS = {
   read_relay: { params: z.strictObject({ session_id: sessionId }), result: z.strictObject({ requests: z.array(z.tuple([z.string(), z.array(z.tuple([z.string(), z.string()]))])), mark: z.string().nullable() }) },
   // オーガナイザーの返しの結果を、共有の場所へ書き戻す。書けなければ偽
   write_triage_outcome: { params: z.strictObject({ session_id: sessionId, request_id: z.uuid(), outcome: z.unknown() }), result: z.boolean() },
+  // 承認ごとの受付の結果を、共有の場所の 1 つのファイルにまるごと書く。書けなければ偽
+  write_approvals_status: { params: z.strictObject({ session_id: sessionId, approvals: approvalIntakes }), result: z.boolean() },
   // 返しでない依頼の結果を、依頼と同じ置き場へ書き戻す。書けなければ偽。くり返しても同じ結果になる
   write_relay_result: { params: z.strictObject({ session_id: sessionId, dir: relayDir, request_id: z.uuid(), outcome: z.unknown() }), result: z.boolean() },
   // 質問を NDF で取り下げる。取り下げたら null、できなければ理由の文

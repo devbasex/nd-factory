@@ -45,6 +45,7 @@ covers:
 | オンボーディングの答え | `onboarding-answers.ts` | 聞き取りと掘り下げの答えを `requirements.md` の中身へ足す規則（[NDF との分担](../onboarding.md#ndf-との分担)） |
 | 開発を始める順 | `development/next-step.ts` | ミッションの会話から開発を始めるとき、次にすることと、だれが動くかを決める [規則](development-start.md#次にすることの規則) |
 | 渡す文書 | `development/document-check.ts`・`development/decisions.ts` | 新しいリポジトリに入れる文書の [検査](development-start.md#渡す文書の検査) と、決定の文書の組み立て |
+| 渡す中身の要約値 | `development/content-digest.ts` | [渡してよい印](development-start.md#渡してよい印) が付く値。フロントも使うので、Node.js の組み込みを使わない |
 | 認証コードの暗号化 | `sealed-code.ts` | NDF の認証の認証コードや、セッションへ渡す値を、マシンだけが開ける暗号文にする（[包みの用途](machine-security.md#モジュールの構成)） |
 | セッションのエディター | `editor-relay.ts`・`editor-tickets.ts`・`editor-files.ts`・`terminal-relay.ts` | エディターの中継の運び方と、載せる操作の形。決まりは [セッションのエディター](session-editor.md)・[エディターのファイルの操作](session-editor-files.md)・[ターミナルパネル](../terminal-panel.md) にある |
 | 手元の Chrome の操作 | `browser-relay.ts` | 同じ中継に載せる、Chrome の操作の頼みと答えの読み書き（[中継に載せる形](../local-browser.md#中継に載せる形)）と、[途切れをまたぐ流れ](nd-browser.md#途切れをまたぐ流れ) |

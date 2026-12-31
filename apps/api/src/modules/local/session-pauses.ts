@@ -1,6 +1,6 @@
 // 一時停止（#1847。docs/nd-factory/session-pause.md）の決まり。動いているコンテナを凍らせ、凍った所から続ける。
 // 行の読み書きと照らしは session-containers/ が持ち、ここは何を書くかと、一時停止の間に待たせるものを決める
-import { isPausedContainer, type LocalInputRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { isContainerActive, isPausedContainer, type LocalInputRow, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import type { Db } from "@nd-factory/core/db";
 import { readContainers } from "./consultations.ts";
 
@@ -32,7 +32,7 @@ export const pausePatch = (row: Pick<SessionContainerRow, "generation">, kind: P
 /** 一時停止を扱えない nd ランタイムへ渡す状態。知らない値があると、応答の全体を読めない。コンテナは動いていて、送った文も受けるので、動いているとする */
 export const stateForRuntime = (state: SessionContainerRow["state"], canRead: boolean): SessionContainerRow["state"] => (!canRead && isPausedContainer({ state }) ? "running" : state);
 
-/** 一時停止の途中か一時停止中のセッション。文・承認の回答・応答の停止を、再開まで渡さない */
+/** 一時停止の途中か一時停止中のセッション。文・応答の停止を、再開まで渡さない */
 export const pausedSessions = async (db: Db, machineId: string): Promise<ReadonlyMap<string, SessionContainerRow>> =>
   new Map((await readContainers(db, machineId)).filter(isPausedContainer).map((row) => [row.session_id, row]));
 
@@ -45,3 +45,13 @@ export function activeAge({ created_at }: Pick<LocalInputRow, "created_at">, ses
   if (!(unpausedMs > createdMs && unpausedMs >= pausedMs)) return nowMs - createdMs;
   return Math.max(0, pausedMs - createdMs) + (nowMs - unpausedMs);
 }
+
+/**
+ * 承認の回答を、再開まで渡さないセッション。一時停止に加えて、止めている途中・停止中・再開の途中を含む。コンテナが動いていない間に渡すと、
+ * PC が渡せなかったと返し、依頼が待ちへ戻る（#3677）。止めるか消すのに失敗したものは、まだ動いていることがあるので含めない
+ */
+export const isAnswerHeld = (row: Pick<SessionContainerRow, "state" | "step">): boolean =>
+  isPausedContainer(row) || row.state === "stopping" || row.state === "stopped" || row.state === "resuming" || (row.state === "failed" && !isContainerActive(row));
+
+/** 承認の回答を、再開まで渡さないセッションの ID */
+export const answerHeldSessions = async (db: Db, machineId: string): Promise<ReadonlySet<string>> => new Set((await readContainers(db, machineId)).filter(isAnswerHeld).map((row) => row.session_id));

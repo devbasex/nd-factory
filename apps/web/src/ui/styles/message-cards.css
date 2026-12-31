@@ -12,13 +12,24 @@
   margin-block-start: var(--space-2);
   padding-block-start: var(--space-2);
 }
-/* オンボーディングの要件の案のカード。行は、狭ければボタンを下へ送る */
+/* オンボーディングの要件の案と、開発への移行の確認のカード。行は、狭ければボタンを下へ送る */
 .nd-requirements-card {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
   padding: var(--space-2) var(--space-3);
   background: var(--color-surface);
 }
+.nd-handoff-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface);
+}
+.nd-handoff-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.nd-handoff-card section,
 .nd-requirements-card section,
 .nd-requirements-card details,
 .nd-requirements-card [data-part="talk"] {

@@ -175,6 +175,8 @@ async function targetOf(db: Db, op: OperationDef, item: unknown, principal: Prin
   if (local !== null) return local;
   if (op.entity === "saas_developer_modes") return { kind: "none" };
   const fields = isRecord(item) ? item : {};
+  // 渡す先が決まる前の印は、どのプロジェクトも指さない
+  if (op.name === "development_confirmations.create" && fields["project_id"] === null) return { kind: "none" };
   if ("project_id" in fields) return projectTargetOf(db, fields["project_id"]);
   if ("approval_id" in fields) return approvalTargetOf(db, fields["approval_id"], principal);
   if (op.name === "invitations.accept") return { kind: "none" };
