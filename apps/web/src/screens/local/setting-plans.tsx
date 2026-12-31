@@ -16,7 +16,7 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TextField } from "../../ui/text-field.tsx";
 import type { DisplaySettings } from "../me.tsx";
 import { usePlace } from "../shared/place.tsx";
-import { usePollWhile } from "../shared/poll.ts";
+import { useMarkedReload } from "../shared/change-marks.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
@@ -114,7 +114,9 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
     [machineId, sessionId, pathname],
   );
   const read = useScreenRead(spec, client, io);
-  usePollWhile(read.reload, true, POLL_MS, io);
+  // 確定を待つ案の期限が過ぎたら、番号が進まなくても読み直す
+  const dues = (valueOf(read) ?? []).filter(isOpen).map(({ expires_at }) => Date.parse(expires_at));
+  useMarkedReload(read, { machineId, containerId: sessionId, number: "cards", dueAt: dues.length === 0 ? null : Math.min(...dues) }, POLL_MS, io);
   const action = useSettingsAction(client, io, { returnTo: pathname, failed: "local.settingPlans.failed", reload: read.reload });
   const plans = valueOf(read);
   const online = io.online();

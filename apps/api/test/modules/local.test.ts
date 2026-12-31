@@ -828,6 +828,9 @@ describe("localSessionsListHandler", () => {
     expect(await keys({ state: "ended" })).toEqual(["dev-2/run-2", "dev-3/run-3", "dev-8/run-8", `${sesOf(2)}/org-2`, `${sesOf(3)}/org-3`, `${sesOf(4)}/org-4`, `${sesOf(5)}/org-5`].sort());
     expect(await keys({})).toHaveLength(11);
     expect(await keys({ state: "active", machine_id: MCH, container_id: "dev-3", session_id: "run-3" })).toEqual([]);
+    // 置き場だけを指すと、その置き場の会話の本体を返す（#3577）
+    expect(await keys({ state: "active", machine_id: MCH, container_id: "dev-1" })).toEqual(["dev-1/run-0", "dev-1/run-1"]);
+    expect(await keys({ state: "active", machine_id: MCH, container_id: "dev-3" })).toEqual([]);
     expect(firstOf(await dispatch(callOf("local_sessions.list", { state: "stopped" }, human(OWNER)), e.deps))).toMatchObject({ ok: false, status: 400 });
   });
 

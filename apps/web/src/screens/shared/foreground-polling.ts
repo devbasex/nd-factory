@@ -1,5 +1,5 @@
 import { createClock } from "@nd-factory/core/clock";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, type RefObject, useContext, useEffect, useRef, useState } from "react";
 import { RESPONSE_TIMEOUT_MS } from "../../offline/deadline.ts";
 
 // ページが見えている間だけ、間隔ごとに読む（#399 の設計書の決定 11）。
@@ -15,11 +15,14 @@ import { RESPONSE_TIMEOUT_MS } from "../../offline/deadline.ts";
  */
 export type ForegroundRead = (resumed: boolean, signal: AbortSignal) => Promise<void>;
 
+/** 止める関数。now は、間隔を待たずに 1 回読む。読み出しの途中なら、終わった後にもう 1 回読む。見えていない間は何もしない */
+export type ForegroundStop = (() => void) & { readonly now: () => void };
+
 /**
  * React の外（開いたサブエージェントの会話の読み出しなど）から使う入口。止める関数を返す。
  * onResult は、読み出しの成功（true）と失敗（false）のたびに呼ばれる
  */
-export function startForegroundPolling(read: ForegroundRead, intervalMs: number, onResult: (ok: boolean) => void = () => {}): () => void {
+export function startForegroundPolling(read: ForegroundRead, intervalMs: number, onResult: (ok: boolean) => void = () => {}): ForegroundStop {
   let alive = true;
   const clock = createClock();
   // 途中の読み出し
@@ -74,11 +77,12 @@ export function startForegroundPolling(read: ForegroundRead, intervalMs: number,
 
   if (document.visibilityState === "visible") start(false);
   document.addEventListener("visibilitychange", onVisibility);
-  return () => {
+  const end = () => {
     alive = false;
     stop();
     document.removeEventListener("visibilitychange", onVisibility);
   };
+  return Object.assign(end, { now: () => void (timer !== null && tick(true)) });
 }
 
 /**
@@ -94,8 +98,8 @@ export type ForegroundPolling = {
   online: boolean;
 };
 
-/** hiddenToo は、置いた欄が見えていなくても読み続けるか（中身をほかの見えているパネルに出しているとき） */
-export function useForegroundPolling(read: ForegroundRead, intervalMs: number, hiddenToo = false): ForegroundPolling {
+/** hiddenToo は、置いた欄が見えていなくても読み続けるか（中身をほかの見えているパネルに出しているとき）。now には、間隔を待たずに 1 回読む口を入れる */
+export function useForegroundPolling(read: ForegroundRead, intervalMs: number, hiddenToo = false, now?: RefObject<() => void>): ForegroundPolling {
   const [state, setState] = useState<ForegroundPolling>({ lastReadAt: null, online: true });
   const shown = useContext(PollingShownContext) || hiddenToo;
   // 読み出しの関数が替わっても、タイマーを作り直さない
@@ -104,17 +108,19 @@ export function useForegroundPolling(read: ForegroundRead, intervalMs: number, h
     readRef.current = read;
   }, [read]);
 
-  useEffect(
-    () =>
-      shown
-        ? startForegroundPolling(
-            (resumed, signal) => readRef.current(resumed, signal),
-            intervalMs,
-            (ok) => setState((prev) => (ok ? { lastReadAt: createClock().epochMs(), online: true } : { ...prev, online: false })),
-          )
-        : undefined,
-    [intervalMs, shown],
-  );
+  useEffect(() => {
+    if (!shown) return;
+    const stop = startForegroundPolling(
+      (resumed, signal) => readRef.current(resumed, signal),
+      intervalMs,
+      (ok) => setState((prev) => (ok ? { lastReadAt: createClock().epochMs(), online: true } : { ...prev, online: false })),
+    );
+    if (now !== undefined) now.current = stop.now;
+    return () => {
+      if (now !== undefined) now.current = () => {};
+      stop();
+    };
+  }, [intervalMs, shown, now]);
 
   return state;
 }

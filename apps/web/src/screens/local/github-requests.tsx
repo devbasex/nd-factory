@@ -9,7 +9,7 @@ import { GithubRef } from "../../ui/github-ref.tsx";
 import { MenuItem } from "../../ui/menu.tsx";
 import { StatusBadge, type Tone } from "../../ui/status-badge.tsx";
 import { TextField } from "../../ui/text-field.tsx";
-import { usePollWhile } from "../shared/poll.ts";
+import { useMarkedReload } from "../shared/change-marks.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog, ReadList } from "../shared/settings-parts.tsx";
@@ -85,7 +85,7 @@ function useGithubRequests(client: Client, io: ScreenIo, { machineId, sessionId,
     [machineId, sessionId, returnTo],
   );
   const read = useScreenRead(spec, client, io);
-  usePollWhile(read.reload, true, POLL_MS, io);
+  useMarkedReload(read, { machineId, containerId: sessionId, number: "cards" }, POLL_MS, io);
   return read;
 }
 

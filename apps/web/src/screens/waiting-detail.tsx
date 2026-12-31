@@ -1,6 +1,6 @@
 import type { LocalQuestion } from "@nd-factory/contracts/local-question";
 import { shortSessionId, type TerminalWaitingKind } from "@nd-factory/contracts/rows/local";
-import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -26,6 +26,7 @@ import { AskButton } from "./shared/approval-ask.tsx";
 import { DetailMarksContext } from "./shared/detail-marks.ts";
 import { KeptText } from "./shared/kept-text.tsx";
 import { useRestartAsk } from "./shared/restart-ask.tsx";
+import { ChangeMarksContext, createMarkGate, sessionNumbers, WHOLE } from "./shared/change-marks.ts";
 import { useForegroundPolling } from "./shared/foreground-polling.ts";
 import { CommandBlock, RunOnMachine } from "./shared/run-on-machine.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -124,7 +125,23 @@ function QuestionWaiting({ client, io, detailKey, place, openQuestions, asked, o
     if (page === undefined || !page.ok) throw new Error("read");
     setInputs(page.items as readonly ListRow<"local_inputs.list">[]);
   }, [client, machine_id, container_id, session_id]);
-  useForegroundPolling(readInputs, INPUTS_POLL_MS);
+  const changes = useContext(ChangeMarksContext);
+  const now = useRef(() => {});
+  const gate = useMemo(() => createMarkGate(changes, io.clock, () => (changes.isInterval(machine_id) ? [WHOLE] : [])), [changes, io.clock, machine_id]);
+  useEffect(
+    () =>
+      changes.follow({
+        machineId: machine_id,
+        containerId: container_id,
+        numbersOf: (mark) => sessionNumbers(mark, container_id, ["inputs"]),
+        wake(names) {
+          gate.ask(names);
+          now.current();
+        },
+      }),
+    [changes, gate, machine_id, container_id],
+  );
+  useForegroundPolling(gate.wrap((_names, resumed, signal) => readInputs(resumed, signal)), INPUTS_POLL_MS, false, now);
   const action = useSettingsAction(client, io, { returnTo: "/approvals", failed: "local.answer.actionFailed", reload: () => void readInputs().catch(() => {}) });
   const online = io.online();
   const held = useIsHeld(place);
