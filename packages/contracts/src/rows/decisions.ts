@@ -376,6 +376,7 @@ export const RELAY_REASON_SENTENCES = 2;
 export const RELAY_POINTS_MAX = 5;
 export const RELAY_POINT_MAX = 150;
 export const RELAY_DESCRIPTION_MAX = 200;
+export const RELAY_DOCUMENTS_MAX = 20;
 export const RELAY_DOCUMENT_TITLE_MAX = 80;
 export const RELAY_DOCUMENT_NOTE_MAX = 120;
 // 読む資料が指せるもの。mock は共有文書に出したモックで、フロントの中で描かれた形で開く（#1698）。ほかは GitHub で開くリンクにできる（コマンドの出力はリンクにできないので指せない）
@@ -431,7 +432,7 @@ export const relayOption = z.strictObject({
   option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
 });
 export type RelayOption = z.infer<typeof relayOption>;
-// premise（前提）・problem（課題）・to_decide（決めたいこと）・target（承認か選択の対象）は、依頼の前置きと同じ形で、省ける（#3485）
+// premise（前提）・problem（課題）・to_decide（決めたいこと）・target（承認か選択の対象）は、依頼の前置きと同じ形（#3485）。前に保存した資料は持たないので、形では省ける。新しい資料の抜けは relayMissing（relay-rules.ts）で断る（#3880）
 // no_mock は、要求の承認にモックが無い理由（#1698・#2560）。decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
 export const relayMaterial = z.strictObject({
   language: conversationLanguage,
@@ -443,7 +444,7 @@ export const relayMaterial = z.strictObject({
   options: z.array(relayOption).min(2).max(4),
   recommendation: z.strictObject({ option: z.string().min(1).max(ASK_LABEL_MAX), reason: askText }),
   free_text: z.boolean(),
-  evidence: z.array(relayEvidence).max(20),
+  evidence: z.array(relayEvidence).max(RELAY_DOCUMENTS_MAX),
   no_mock: z.string().min(1).max(RELAY_DOCUMENT_NOTE_MAX).optional(),
 });
 export type RelayMaterial = z.infer<typeof relayMaterial>;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentTargetOf, documentUrl, mockPathsOf, mockProblem, mockTargetOf, type RelayDraft, relayProblems, sentenceCount } from "../src/relay-rules.ts";
+import { documentTargetOf, documentUrl, mockPathsOf, mockProblem, mockTargetOf, type RelayDraft, relayMissing, relayProblems, sentenceCount } from "../src/relay-rules.ts";
 import { clipRelayExcerpt, RELAY_EXCERPT_LINES, RELAY_EXCERPT_MAX, relayMaterial } from "../src/rows/decisions.ts";
 
 // 取り次ぎの資料の書き方の決まりと、読む資料の指す先（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）
@@ -118,6 +118,41 @@ describe("読む資料の指す先", () => {
     const commit = documentTargetOf("commit", "acme/web@0a1b2c3");
     expect(commit).toEqual({ kind: "commit", repo: "acme/web", sha: "0a1b2c3" });
     expect(documentUrl(commit!, "acme/web", SHA)).toBe(`https://github.com/acme/web/commit/${SHA}`);
+  });
+});
+
+describe("書き直しに抜けている項目（#3880）", () => {
+  const HEAD = { premise: "前提", problem: "課題", to_decide: "決めたいこと" };
+  type Cited = Parameters<typeof relayMissing>[0]["evidence"][number];
+  const cited = (kind: string, ref: string, url: string | null = null): Cited => ({ kind, ref, url });
+  const originalOf = (...evidence: Cited[]) => ({ ask: { evidence } }) as unknown as Parameters<typeof relayMissing>[1];
+  const missing = (original: Cited, ...kept: Cited[]) => relayMissing({ ...HEAD, evidence: kept }, originalOf(original), "acme/web");
+
+  it.each<[string, Cited, Cited]>([
+    ["リポジトリの名前を省いた Issue", cited("issue", "#35"), cited("issue", "acme/web#35:受け入れ条件")],
+    ["大文字と小文字だけが違うリポジトリ", cited("issue", "Acme/Web#35"), cited("issue", "acme/web#35")],
+    ["節の見出しの付いたファイル", cited("file", "docs/design.md#承認"), cited("file", "acme/web:docs/design.md")],
+    ["行の範囲だけが違うファイル", cited("file", "src/env.ts:10-12"), cited("file", "acme/web:src/env.ts:1-20")],
+    ["リポジトリを省いた書き直しは、確かめたリンクのリポジトリで比べる", cited("file", "acme/api:src/env.ts"), cited("file", "src/env.ts", "https://github.com/acme/api/blob/0a1b2c3/src/env.ts")],
+  ])("同じ資料が残っていると読む: %s", (_name, original, kept) => {
+    expect(missing(original, kept)).toEqual([]);
+  });
+
+  it.each<[string, Cited, Cited, string]>([
+    ["番号の違う Issue", cited("issue", "#35"), cited("issue", "acme/web#36"), "資料「acme/web#35」（evidence の issue）"],
+    ["ほかのリポジトリの同じ番号", cited("issue", "#35"), cited("issue", "#35", "https://github.com/acme/api/issues/35"), "資料「acme/web#35」（evidence の issue）"],
+    ["パスの違うファイル", cited("file", "src/env.ts:10"), cited("file", "src/a.ts"), "資料「acme/web:src/env.ts:10」（evidence の file）"],
+  ])("抜けた資料の名前を返す: %s", (_name, original, kept, name) => {
+    expect(missing(original, kept)).toEqual([name]);
+  });
+
+  it.each([cited("output", "npm test"), cited("link", "料金の表", "https://example.com/price"), cited("file", "/tmp/result.txt")])("書き直しの資料として指せないものは求めない: %j", (original) => {
+    expect(missing(original)).toEqual([]);
+  });
+
+  it("元の依頼に承認の対象と資料が無ければ求めない。前提・課題・決めたいことは、空白だけの文も抜けとする", () => {
+    expect(relayMissing({ ...HEAD, evidence: [] }, {}, "acme/web")).toEqual([]);
+    expect(relayMissing({ ...HEAD, premise: " ", evidence: [] }, null, "acme/web")).toEqual(["前提（premise）"]);
   });
 });
 

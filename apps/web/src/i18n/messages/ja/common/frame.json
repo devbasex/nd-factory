@@ -23,6 +23,7 @@
       "page": "ページ",
       "document": "文書",
       "terminal": "ターミナル",
+      "status": "ステータス",
       "panes": {
         "main": "メインペイン",
         "sub": "サブペイン",

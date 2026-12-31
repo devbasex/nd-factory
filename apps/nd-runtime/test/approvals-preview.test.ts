@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { approvalLines, ndApprovalsCommand, OVERLAP_MARK } from "../src/approvals-preview.ts";
+import { approvalLines, ndApprovalsCommand, originHere, OVERLAP_MARK } from "../src/approvals-preview.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
 import { readSessionApprovals, readSessionApprovalsOr, sessionApprovalDue, type SessionPlace, waitingPlaces } from "../src/session-approvals.ts";
@@ -62,6 +62,17 @@ describe("nd-approvals", () => {
     ]);
     expect(rows).toHaveLength(sent.length);
     expect(out.at(-1)).toBe("承認の行: 4 行（重なり: 0 行）");
+  });
+
+  it("nd ランタイムが送るのと同じ要約値で、元の依頼の資料を引く。もう待っていないか読めなければ null（#3905）", async () => {
+    const place = inContainer({ runs: [RUN], asks: [ASK] });
+    const sent = (await readSessionApprovals([{ container_id: SESSION, run: place }])).flatMap(({ approvals }) => approvals).find(({ material }) => material.ask !== undefined);
+    const origin = await originHere(place, sent?.digest ?? "");
+    expect(origin?.repository).toBe("acme/web");
+    expect(origin?.material.ask?.evidence).toEqual(sent?.material.ask?.evidence);
+    expect(origin?.material.ask?.evidence).not.toHaveLength(0);
+    expect(await originHere(place, "0".repeat(64))).toBeNull();
+    expect(await originHere(() => async () => Promise.reject(new Error("無い")), sent?.digest ?? "")).toBeNull();
   });
 
   it("同じ Issue に 2 行あれば、どちらにも重なりの印を付ける", async () => {

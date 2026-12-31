@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { HEARTBEAT_REFUSALS_MAX, heartbeatRefusal, type HeartbeatRefusal } from "@nd-factory/contracts/machine-endpoint";
 import type { ReasonDef } from "@nd-factory/contracts/reasons";
 import { refusal } from "@nd-factory/contracts/refusal";
 import { uuid } from "@nd-factory/contracts/rows/common";
@@ -9,6 +10,7 @@ import { sha256Hex } from "./tail.ts";
 
 // 断られた・待たされた・減らされたことを、出した側の会話へ 1 回だけ知らせる（docs/nd-factory/refusal-rules.md の「理由を出す相手」）。
 // 知らせた印（中身の要約値と理由）を状態ディレクトリに残すので、起き直した後に同じものを送り直しても、もう知らせない。
+// 断られたことは、ハートビートで API にも知らせ、持ち主のフロントのセッションの欄に出す（#3830）。知らせるまでは印に残すので、起き直しても失わない。
 // 承認を送る操作（run/approvals.ts）と、引継ぎ文書を送る操作（run/areas/session-handoffs.ts）と、API が断った要求（run/refused-requests.ts）が使う
 
 type Refusal = z.infer<typeof refusal>;
@@ -17,7 +19,8 @@ const NOTICES_FILE = "refusal-notices.json";
 /** 残す印の数。超えたら、最後に見たのが古いものから捨てる */
 const MARKS_MAX = 1_000;
 
-const mark = z.object({ session_id: z.string(), digest: z.string(), reason: z.string() });
+// unreported は、会話へ知らせて、API へまだ知らせていない断り。知らせた後と、断られたのでないときは無い
+const mark = z.object({ session_id: z.string(), digest: z.string(), reason: z.string(), unreported: heartbeatRefusal.optional().catch(undefined) });
 type Mark = z.infer<typeof mark>;
 
 const RESULT_TEXTS: Readonly<Record<Refusal["result"], string>> = {
@@ -70,12 +73,21 @@ export type RefusalNoticesDeps = {
   readonly reasons: readonly Pick<ReasonDef, "code">[];
   /** セッションのオーガナイザーの会話へ置く。置けなければ偽 */
   readonly sendToOrganizer: (sessionId: string, text: string) => Promise<boolean>;
+  readonly now: () => number;
   readonly logger: Pick<LogWriter, "warn">;
 };
 
-export type RefusalNotices = { tell(notice: RefusalNotice): Promise<RefusalNoticeOutcome> };
+export type RefusalNotices = {
+  tell(notice: RefusalNotice): Promise<RefusalNoticeOutcome>;
+  /** 残した印を読む。前に起きていた間に API へ知らせ終えていない断りを、続けて知らせるために、起きたときに呼ぶ */
+  load(): Promise<void>;
+  /** 会話へ知らせて、API へまだ知らせていない断り。1 回のハートビートに載る数までを返す */
+  unreported(): HeartbeatRefusal[];
+  /** API が受けた断りを、知らせ終えたと覚える */
+  reported(sent: readonly HeartbeatRefusal[]): Promise<void>;
+};
 
-export function createRefusalNotices({ dir, reasons, sendToOrganizer, logger }: RefusalNoticesDeps): RefusalNotices {
+export function createRefusalNotices({ dir, reasons, sendToOrganizer, now: clock, logger }: RefusalNoticesDeps): RefusalNotices {
   const path = join(dir, NOTICES_FILE);
   const codes = new Set(reasons.map(({ code }) => code));
   let marks: Mark[] | null = null;
@@ -99,6 +111,13 @@ export function createRefusalNotices({ dir, reasons, sendToOrganizer, logger }: 
     return `nd-factory: ${fact}。${why}${detailText(detail)}。次にすること: ${wording?.next ?? NEXT_TEXTS[next]}。`;
   };
 
+  /** API へ知らせる形。会話と同じに、契約の表に無いコードは出さない。断られたのでないときと、セッションの ID の形でないときは無い */
+  const reportOf = (sessionId: string, { result, reason, next }: Refusal): Pick<Mark, "unreported"> => {
+    if (result !== "refused") return {};
+    const { data } = heartbeatRefusal.safeParse({ session_id: sessionId, reason: codes.has(reason) ? reason : "unknown", next, told_at: new Date(clock()).toISOString() });
+    return data === undefined ? {} : { unreported: data };
+  };
+
   const tell = async ({ sessionId, content, answer, ...subject }: RefusalNotice): Promise<RefusalNoticeOutcome> => {
     const read = received.safeParse(answer).data;
     if (read === undefined) {
@@ -106,26 +125,40 @@ export function createRefusalNotices({ dir, reasons, sendToOrganizer, logger }: 
       return "unreadable";
     }
     marks ??= await load();
-    const now: Mark = { session_id: sessionId, digest: sha256Hex(content), reason: read.reason };
-    const rest = marks.filter((m) => m.session_id !== now.session_id || m.digest !== now.digest || m.reason !== now.reason);
-    const isTold = rest.length < marks.length;
+    const seen = { session_id: sessionId, digest: sha256Hex(content), reason: read.reason };
+    const isSeen = (m: Mark): boolean => m.session_id === seen.session_id && m.digest === seen.digest && m.reason === seen.reason;
+    const before = marks.find(isSeen);
+    const isTold = before !== undefined;
     // 会話へ置けてから印を残す。先に残すと、置けなかった理由がだれにも届かない
     if (!isTold && !(await sendToOrganizer(sessionId, textOf(subject, read)))) {
       logger.warn("refusal_undelivered", { session_id: sessionId });
       return "undelivered";
     }
     // 送り直されている間は捨てないよう、見たものを後ろへ動かす。満杯で書けなければメモリに持つ
-    marks = [...rest, now].slice(-MARKS_MAX);
+    marks = [...marks.filter((m) => !isSeen(m)), before ?? { ...seen, ...reportOf(sessionId, read) }].slice(-MARKS_MAX);
     if (!isTold) await writeSmall(path, JSON.stringify(marks));
     return isTold ? "already" : "told";
   };
 
+  // 印を読み書きするものは、1 つずつ順に扱う。同じものが並んで届いても 2 回知らせない
+  const inTurn = async <T>(work: () => Promise<T>): Promise<T> => {
+    const done = tail.then(work);
+    tail = done.catch(() => undefined);
+    return await done;
+  };
+
   return {
-    // 同じものが並んで届いても 2 回知らせないよう、1 つずつ順に扱う
-    tell: async (notice) => {
-      const done = tail.then(async () => await tell(notice));
-      tail = done.catch(() => undefined);
-      return await done;
-    },
+    tell: async (notice) => await inTurn(async () => await tell(notice)),
+    load: async () =>
+      await inTurn(async () => {
+        marks ??= await load();
+      }),
+    unreported: () => (marks ?? []).flatMap(({ unreported }) => unreported ?? []).slice(0, HEARTBEAT_REFUSALS_MAX),
+    reported: async (sent) =>
+      await inTurn(async () => {
+        const keys = new Set(sent.map((one) => JSON.stringify(one)));
+        marks = (marks ?? []).map(({ unreported, ...rest }) => (unreported === undefined || keys.has(JSON.stringify(unreported)) ? rest : { ...rest, unreported }));
+        await writeSmall(path, JSON.stringify(marks));
+      }),
   };
 }

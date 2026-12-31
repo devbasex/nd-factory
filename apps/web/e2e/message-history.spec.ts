@@ -86,9 +86,9 @@ test("390 px のページでは、見出しがトーストより下に出る", a
   await openByMenu(page);
   await expect(row(page, "collector")).toBeVisible();
   await expect.poll(async () => {
-    const [top, stack] = [(await page.locator(".nd-history-head").boundingBox())!, (await toasts(page).boundingBox())!];
+    const [top, stack] = [(await page.locator(".nd-entry-head").boundingBox())!, (await toasts(page).boundingBox())!];
     return top.y >= stack.y + stack.height;
   }).toBe(true);
   await expect.poll(() => smallTargets(page)).toEqual([]);
-  await expectAccessible(page, ".nd-history-page");
+  await expectAccessible(page, ".nd-entry-page");
 });

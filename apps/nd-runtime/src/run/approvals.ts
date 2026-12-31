@@ -75,7 +75,7 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
         const askLabels = found?.material?.ask?.options.map((o) => o.label) ?? null;
         // 断られた要求の承認に、モックの直し方を添える（#1698・#2560）
         const gate = found === undefined ? null : gateOf(found.step);
-        const outcome = withEarlierRefusal(await outcomeOf(item, results[index], retract, issue, askLabels, gate), intakes.of(session_id, item.digest));
+        const outcome = withEarlierRefusal(await outcomeOf(item, results[index], retract, issue, askLabels, gate, found), intakes.of(session_id, item.digest));
         await jobs.write_triage_outcome({ session_id, request_id: item.request_id, outcome: withRejection(outcome, rejected) });
       }
       // 取り下げた質問は、次の読み取りで待ちから消える

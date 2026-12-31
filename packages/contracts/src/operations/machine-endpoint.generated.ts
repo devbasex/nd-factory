@@ -130,6 +130,7 @@ export const RUNTIME_FEATURES = [
   "local_environment",
   "machine_detach",
   "machine_quit",
+  "machine_status",
   "machine_stop",
   "message_cancel",
   "message_wake",
@@ -157,5 +158,4 @@ export const RUNTIME_FEATURES = [
 /** API が見る機能の名前。今の nd ランタイムが知らせない名前も入る */
 export type RuntimeFeature =
   | (typeof RUNTIME_FEATURES)[number]
-  | "github_check"
-  | "machine_status";
+  | "github_check";

@@ -1,5 +1,5 @@
 import type { ApprovalTriage, ApprovalTriageResult, TriageRefusal } from "@nd-factory/contracts/machine-endpoint";
-import { mockProblem, mockTargetOf } from "@nd-factory/contracts/relay-rules";
+import { mockProblem, mockTargetOf, relayMissing } from "@nd-factory/contracts/relay-rules";
 import { type ApprovalIssuer, type ApprovalRow, isAcceptanceTest, isHeld, isTriaging, materialPartCodec, openApprovalCodec, openApprovalKey, type OpenApprovalRow, organizerMayAnswer, RELAY_PART_FIRST, relayFits, TRIAGE_WINDOW_MS, triageReasonOf } from "@nd-factory/contracts/rows/decisions";
 import { type MachineRow, sessionContainerCodec, sessionContainerKey, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { type Triager, triageAskText, type TriageReport, triageReportText } from "@nd-factory/contracts/triage";
@@ -255,11 +255,14 @@ async function applyEscalate({ db, log, found, by, recorded, applied }: Held, it
   const { approval } = found;
   const { row } = approval;
   // 質問の取り次ぎの選択肢は、元の質問の選択肢のどれかに当たる（選んだものを元の選択肢の名前で NDF へ渡すため。#1489）
-  const askLabels = row.gate === "ask" ? ((await readMaterial(db, row.approval_id)).ask?.options.map((o) => o.label) ?? null) : null;
+  const material = await readMaterial(db, row.approval_id);
+  const askLabels = row.gate === "ask" ? (material.ask?.options.map((o) => o.label) ?? null) : null;
   if (!relayFits(row.gate, item.relay, askLabels)) return plain(refused(400, "item_invalid"));
   // 要求の承認は、描かれたモックを開くリンクか、モックが無い理由を持つ。モックは同じプロジェクトの共有文書だけを指す（#1698・#2560）
   if (mockProblem(row.gate, item.relay) !== null) return plain(refused(400, "item_invalid"));
   if (item.relay.evidence.some((e) => e.kind === "mock" && mockTargetOf(e.ref)?.project_id !== row.project_id)) return plain(refused(400, "item_invalid"));
+  // 前提・課題・決めたいことと、元の依頼にあった承認の対象・資料が抜けた書き直しは受けない。抜けた項目の名前は、nd ランタイムが同じ関数で添える（#3880）
+  if (relayMissing(item.relay, material, row.origin?.repository ?? "").length > 0) return plain(refused(400, "item_invalid"));
   const language = await conversationLanguageOfUser(db, userId);
   if (language !== null && language !== item.relay.language) return plain(refused(400, "language_mismatch"));
   const { triage_until: _until, ...rest } = row;

@@ -192,6 +192,29 @@ describe("シークレットの入力のカードの案（#2184）", () => {
   });
 });
 
+describe("シークレットを別のプロジェクトへ渡す案（#3887）", () => {
+  const SHARE = { kind: "secret_share", project_id: "prj_01890a5d-ac96-774b-bcce-000000000011", name: "ACME_API_KEY", to_project_id: "prj_01890a5d-ac96-774b-bcce-000000000012" };
+
+  it("--help の案の種類の一覧に載る項目で書いた案を出せる", async () => {
+    const line = (await command(["--help"])).err.split("\n").find((text) => text.includes('"kind": "secret_share"')) ?? "";
+    expect([...line.matchAll(/"([a-z_]+)":/g)].map(([, key]) => key)).toEqual(Object.keys(SHARE));
+    const planned = await command(["plan", "--file", await planFile({ changes: [SHARE] })], { result: "planned", plan_id: PLAN });
+    expect([planned.code, planned.seen]).toEqual([0, [{ request_id: expect.any(String), changes: [SHARE] }]]);
+  });
+
+  it("値を足した案は、共有の場所へ書かず、値を出さずに断る", async () => {
+    const value = "example-secret-value-3887";
+    const refused = await command(["plan", "--file", await planFile({ changes: [{ ...SHARE, value }] })], { result: "planned", plan_id: PLAN });
+    expect([refused.code, refused.seen]).toEqual([2, []]);
+    expect(refused.out + refused.err).not.toContain(value);
+  });
+
+  it.each([["name_taken", "削除してから"], ["role_insufficient", "両方のチームの持ち主"], ["value_required", "値を登録"], ["too_many_projects", "取りやめる"], ["received_secret", "元のプロジェクト"]])("断られた理由（%s）に、次にすることを添える", async (reason, next) => {
+    const refused = await command(["plan", "--file", await planFile({ changes: [SHARE] })], { result: "refused", reason, index: 0 });
+    expect([refused.code, refused.err]).toEqual([1, expect.stringContaining(next)]);
+  });
+});
+
 describe("PC を追加する手順（nd-settings add-pc。#1600）", () => {
   const settings = (conversation_id: string | null) => ({ result: "settings", settings: { session: { machine_id: MACHINE, conversation_id }, account: { display_name: "acme-dev", locale: "ja", conversation_language: "ja", time_zone: "UTC", color_theme: "standard" }, teams: [], projects: [], machines: [], plans: [] } });
 

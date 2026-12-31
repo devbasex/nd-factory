@@ -35,6 +35,7 @@ function setup() {
       if (state.open) told.push({ sessionId, text });
       return state.open;
     },
+    now: () => 1_000,
     logger: { warn: () => undefined },
   });
   const context = {

@@ -113,7 +113,7 @@ metadata:
 
 ## フロントの一覧
 
-作った形は次のとおりである。部品は `apps/web/src/screens/mission/mission-scenarios.tsx` で、生成した一覧を順のまま並べる。手順書を足しても、フロントのコードは変えない。見え方は [PC の幅](mock/issue-3891-scenarios.webp) と [スマートフォンの幅](mock/issue-3891-scenarios-phone.webp) の画像のとおりである。
+作った形は次のとおりである。部品は `apps/web/src/screens/mission/mission-scenarios.tsx` で、生成した一覧を順のまま並べる。手順書を足しても、フロントのコードは変えない。見え方は [PC の幅](manual/images/scenarios-list.webp) と [スマートフォンの幅](manual/images/scenarios-phone.webp) の画像のとおりである。
 
 | 決まり | 理由 |
 | --- | --- |

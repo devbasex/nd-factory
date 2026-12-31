@@ -570,43 +570,45 @@ describe("幅が 1024 px を跨いで形が替わったとき", () => {
   });
 });
 
-describe("システムメッセージの履歴", () => {
-  const MESSAGES = "messages";
-  const ON = new Map([["message_history", true]]);
-  const openMessages = (view: ReturnType<typeof open>) => act(() => view.dock.openMessages());
+describe.each([
+  ["messages", "message_history"],
+  ["status", "status_panel"],
+] as const)("自分の入口から開く種類（%s）", (KIND, FLAG) => {
+  const ON = new Map([[FLAG, true]]);
+  const openEntry = (view: ReturnType<typeof open>) => act(() => view.dock.openEntry(KIND));
 
   it.each([
-    ["desktop", [["side"], [CHAT], ["progress", MESSAGES]]],
-    ["tablet", [["side"], [CHAT, "progress", MESSAGES]]],
+    ["desktop", [["side"], [CHAT], ["progress", KIND]]],
+    ["tablet", [["side"], [CHAT, "progress", KIND]]],
   ] as const)("%s の形では、開く場所が決まり、もう 1 度開いても増えずに前へ出る", (form, expected) => {
     const view = open(form);
     view.show({ flags: ON });
-    openMessages(view);
+    openEntry(view);
     expect(view.groups()).toEqual(expected);
     act(() => view.api.getPanel("progress")!.api.setActive());
-    openMessages(view);
+    openEntry(view);
     expect(view.groups()).toEqual(expected);
-    expect(view.api.getPanel(MESSAGES)!.api.isActive).toBe(true);
+    expect(view.api.getPanel(KIND)!.api.isActive).toBe(true);
   });
 
   it("別のペインへ動かして閉じると、次はそこに開く", () => {
     const view = open("desktop");
     view.show({ flags: ON });
-    openMessages(view);
-    moveTo(view.api, MESSAGES, "main");
-    const tab = view.host.querySelector(`[data-layout-panel="${MESSAGES}"]`)!;
+    openEntry(view);
+    moveTo(view.api, KIND, "main");
+    const tab = view.host.querySelector(`[data-layout-panel="${KIND}"]`)!;
     click(tab.querySelector(".dv-default-tab-action"));
-    expect(view.api.getPanel(MESSAGES)).toBeUndefined();
-    openMessages(view);
-    expect(view.api.getPanel(MESSAGES)!.group.id).toBe("main");
+    expect(view.api.getPanel(KIND)).toBeUndefined();
+    openEntry(view);
+    expect(view.api.getPanel(KIND)!.group.id).toBe("main");
   });
 
   it("トグルを読み終えて Off なら外し、読み終えるまでは残す", () => {
     const view = open("desktop");
-    openMessages(view);
-    expect(view.api.getPanel(MESSAGES)).toBeDefined();
-    view.show({ flags: new Map([["message_history", false]]) });
-    expect(view.api.getPanel(MESSAGES)).toBeUndefined();
+    openEntry(view);
+    expect(view.api.getPanel(KIND)).toBeDefined();
+    view.show({ flags: new Map([[FLAG, false]]) });
+    expect(view.api.getPanel(KIND)).toBeUndefined();
   });
 });
 

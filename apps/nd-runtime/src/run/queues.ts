@@ -71,6 +71,8 @@ export function createQueues(base: RunBase, { docker, sessions, notices, storage
   return {
     issueFacts,
     readSoon,
+    /** 最後に読んだ計画の、実行中の `ndf run` の数。読んでいないか分からなければ null */
+    runningOf: (sessionId: string): number | null => sessionQueues.get(sessionId)?.running ?? null,
     /** キューを読む。変わったものがあれば真 */
     read: async (at: number): Promise<boolean> => {
       const round = await readings.read(at);

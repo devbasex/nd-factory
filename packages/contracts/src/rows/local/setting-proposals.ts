@@ -72,9 +72,13 @@ const DELETE_CHANGES = [
   z.strictObject({ kind: z.literal("session_delete"), machine_id: idOf("mch"), session_id: idOf("ses") }),
 ] as const;
 
-// ミッションのセッションの AI が書き、本人が確定する変更の種類（K6 と K7）。種類ごとに、確定のときに呼ぶフロントの操作が 1 つ決まる（値の正しさはその操作の形が照らす）。
-// ほかの設定は、AI がミッションの証明で元の操作を直に呼ぶ。シークレットは、値を持たない secret_entry と、移す先を持たない secret_move（どちらも下）だけがある
-const CONFIRMED_CHANGES = [...ACCESS_CHANGES, ...DELETE_CHANGES] as const;
+// プロジェクトのシークレットを、別のプロジェクトでも使えるようにする（docs/nd-factory/mission-setting-plans.md の「シークレットを別のプロジェクトへ渡す案」）。
+// 値の欄を形に持たないので、値を足した案は受けない
+const secretShareChange = z.strictObject({ kind: z.literal("secret_share"), project_id: idOf("prj"), name: secretName, to_project_id: idOf("prj") });
+
+// ミッションのセッションの AI が書き、本人が確定する変更の種類（K6 と K7 と、シークレットを渡す変更）。種類ごとに、確定のときに呼ぶフロントの操作が 1 つ決まる（値の正しさはその操作の形が照らす）。
+// ほかの設定は、AI がミッションの証明で元の操作を直に呼ぶ。シークレットは、これの secret_share と、値を持たない secret_entry と、移す先を持たない secret_move（どちらも下）だけがある
+const CONFIRMED_CHANGES = [...ACCESS_CHANGES, ...DELETE_CHANGES, secretShareChange] as const;
 
 // シークレットの入力のカード（docs/nd-factory/mission-scenarios.md の「シークレットの入力のカード」）。AI は値の無い案だけを書く。
 // 値の欄を形に持たないので、値を足した案は受けない。値は本人がカードに入れ、フロントから secrets.create か secrets.update へ直に送る。
@@ -186,13 +190,19 @@ const settingBefore = z.strictObject({
   account_group: heldAccountGroupRef.optional(),
   // 消すセッションの、サーバーが知っている未保存の変更
   unsaved: unsavedWork.nullable().optional(),
+  // 渡すシークレットと、元と渡し先のプロジェクトの、案を書いたときのチームと渡し先の名前（元の名前は name）
+  secret_id: idOf("sec").optional(),
+  team_id: idOf("team").optional(),
+  to_team_id: idOf("team").optional(),
+  to_name: settingBeforeValue,
 });
 
 // 変更 1 件。before は案を書いたときの値（確定のときに今の値と照らす。作るものと転送は空）、names は対象の呼び名（フロントに出す）
 export const settingPlanChange = z.strictObject({
   change: settingChange,
   before: settingBefore,
-  names: z.strictObject({ team: z.string().nullable(), project: z.string().nullable(), machine: z.string().nullable(), session: z.string().nullable().optional() }),
+  // to_project はシークレットの渡し先で、そのときの project は元のプロジェクト、team は渡し先のチーム
+  names: z.strictObject({ team: z.string().nullable(), project: z.string().nullable(), machine: z.string().nullable(), session: z.string().nullable().optional(), to_project: z.string().nullable().optional() }),
   // open は確定を待つ、applied は変えた。reverted（元に戻した）は、前に書いた行にだけある
   state: z.enum(["open", "applied", "reverted"]),
 });

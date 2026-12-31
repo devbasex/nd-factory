@@ -20,6 +20,9 @@ const SECRET = `ghp_${"A1b2".repeat(9)}`;
 const RELAY = {
   language: "ja",
   title: "検証環境を今月だけ足してよいか",
+  premise: "e2e を流す検証環境の話",
+  problem: "共有の環境が埋まっている",
+  to_decide: "今月だけ足すか",
   decide: "e2e を流す検証環境を、今月だけ足してよいか。",
   recommendation: { option: "今月だけ足す", reason: "今週の公開に必要です。" },
   points: ["共有の環境は来週まで埋まっている。", `待つと公開が 1 週間遅れる（鍵 ${SECRET}）。`],
@@ -33,7 +36,7 @@ const RELAY = {
 const HEAD_SHA = "0a1b2c3d".repeat(5);
 const CONTENT = { content: { kind: "issue" as const, title: "月で絞る" }, excerpt: "- [ ] 月で絞れる", clipped: false, redacted: false };
 const MOCK_REF = "prj_01890a5d-ac96-774b-bcce-0000000000b1/doc_01890a5d-ac96-774b-bcce-0000000000d1";
-const RESOLVER = { primary: "acme/web", commitOf: async () => ({ sha: HEAD_SHA }), contentOf: async () => CONTENT, mockOf: async () => ({ ref: MOCK_REF }) };
+const RESOLVER = { primary: "acme/web", commitOf: async () => ({ sha: HEAD_SHA }), contentOf: async () => CONTENT, mockOf: async () => ({ ref: MOCK_REF }), placesOf: async () => new Map() };
 
 let home: string;
 let relayRoot: string;
@@ -180,6 +183,7 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
     const { err } = await command(["escalate", DIGEST]);
     const usage = err.join("\n");
     expect(usage).toContain("decide（決めること。1 文）");
+    for (const part of ["premise（前提", "problem（課題", "to_decide（決めたいこと", "target（承認の対象", "元の依頼にあった承認の対象は target に、資料（ファイル・Issue・PR）は evidence に残す", "そのファイルを持つ PR を evidence で指す", "evidence に書かなくてよい"]) expect(usage).toContain(part);
     expect(usage).toContain("points（要点。1〜5 個で 1 つ 1 文）");
     expect(usage).toContain("kind は mock・file・issue・commit のどれか");
     expect(usage).toContain("承認は word に approved・request_changes");
@@ -349,6 +353,65 @@ describe("nd ランタイムが返しを受け渡す", () => {
     expect(await outcomeOf(escalate, refused, async () => null, null, null, "requirement")).toEqual({ ...refused, text: expect.stringContaining("no_mock") as string });
     expect(await outcomeOf(escalate, refused, async () => null)).toEqual(refused);
     expect(await outcomeOf(escalate, refused, async () => null, null, null, "merge")).toEqual(refused);
+  });
+
+  it("項目の抜けた書き直しが断られたら、抜けた項目の名前を 1 回ですべて添える（#3880）", async () => {
+    const evidence = [
+      { kind: "file", ref: "src/env.ts:10-12", url: null },
+      { kind: "issue", ref: "#35", url: null },
+      { kind: "output", ref: "npm test", url: null },
+      { kind: "link", ref: "料金の表", url: "https://example.com/price" },
+    ];
+    const origin = { repository: "acme/web", material: { ask: { evidence }, brief: { target: { title: "検証環境の設計" } } } } as unknown as Parameters<typeof outcomeOf>[6];
+    // 空の文は、書かれていないものとして送る
+    const read = await relayOf({ ...RELAY, premise: "", problem: " ", to_decide: undefined }, RESOLVER);
+    const relay = (read as { relay: object }).relay;
+    const refused = { result: "refused", status: 400, reason: "item_invalid" } as const;
+    const escalate = { request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "escalate", relay } as unknown as PlacedTriage;
+    const outcome = await outcomeOf(escalate, refused, async () => null, null, null, "ask", origin);
+    expect(outcome).toEqual({
+      ...refused,
+      text: "次の項目が抜けています: 前提（premise）・課題（problem）・決めたいこと（to_decide）・承認の対象（target）・資料「acme/web:src/env.ts:10-12」（evidence の file）・資料「acme/web#35」（evidence の issue）。足してから、もう一度出してください。元の依頼は変わっていません",
+    });
+    // ほかの直し方と同時に当たれば、どちらも並べる
+    expect(await outcomeOf(escalate, refused, async () => null, null, ["足す", "足さない"], "ask", origin)).toMatchObject({ text: expect.stringMatching(/選択肢に当たらない.+\n次の項目が抜けています: 前提/) as string });
+  });
+
+  it("抜けた項目の名前が長くても、コマンドは結果を読んで出す（#3880）", async () => {
+    const text = `次の項目が抜けています: ${"あ".repeat(12_000)}`;
+    const file = join(home, "relay.json");
+    await writeFile(file, JSON.stringify(RELAY));
+    const { code, out } = await command(["escalate", DIGEST, "--file", file], { sleep: fakeRuntime({ result: "refused", status: 400, reason: "item_invalid", text }).sleep });
+    expect([code, out]).toEqual([1, [`断られました（400 item_invalid）: ${text}`]]);
+  });
+
+  describe("元の依頼のファイルが書き直しに無いとき（#3905）", () => {
+    type Deps = NonNullable<Parameters<typeof command>[1]>;
+    const evidence = [{ kind: "file", ref: "tmp/result.txt", command: null, note: null, url: null, excerpt: "結果", clipped: false, redacted: false }];
+    const originOf = (async () => ({ repository: "acme/web", material: { ask: { evidence } } })) as unknown as NonNullable<Deps["originOf"]>;
+    const escalate = async (outcome: object, deps: Deps) => {
+      const file = join(home, "relay.json");
+      await writeFile(file, JSON.stringify(RELAY));
+      const runtime = fakeRuntime(outcome);
+      const result = await command(["escalate", DIGEST, "--file", file], { sleep: runtime.sleep, ...deps });
+      return { ...result, sent: (runtime.seen[0]?.["relay"] as { evidence: unknown[] }).evidence };
+    };
+
+    it("どこにも無いと確かめたファイルは、指せなかったことを書いた資料として送る", async () => {
+      const resolver = { ...RESOLVER, placesOf: async () => new Map([["tmp/result.txt", { kind: "nowhere" as const }]]) };
+      const { code, sent } = await escalate({ result: "recorded" }, { originOf, resolver });
+      expect([code, sent.length]).toEqual([0, 2]);
+      expect(sent[1]).toMatchObject({ kind: "file", ref: "acme/web:tmp/result.txt", url: null, note: expect.stringContaining("開けません") as string, excerpt: "結果" });
+    });
+
+    it.each<[string, Deps, string]>([
+      ["ファイル", { originOf }, "資料「acme/web:tmp/result.txt」が既定のブランチか PR にあるかを確かめられませんでした"],
+      ["元の依頼", { originOf: async () => null }, "元の依頼を読めず"],
+    ])("%sを確かめられなければ足さずに送り、断られたら、確かめられなかったことを出す", async (_name, deps, note) => {
+      const { code, out, sent } = await escalate({ result: "refused", status: 400, reason: "item_invalid", text: "次の項目が抜けています" }, deps);
+      expect([code, sent.length]).toEqual([1, 1]);
+      expect(out[1]).toContain(note);
+    });
   });
 
   it("断られた結果に添えた文は、コマンドが理由に続けて出す", async () => {

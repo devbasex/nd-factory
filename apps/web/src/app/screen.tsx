@@ -37,7 +37,7 @@ import { AppFrame } from "../ui/app-frame.tsx";
 import type { FrameSessions } from "../ui/frame/frame-chat.tsx";
 import type { FrameDocuments } from "../ui/frame/frame-documents.tsx";
 import type { RoutedPanels } from "../ui/frame/frame-routed.tsx";
-import { itemOfDetail, PANED_MEDIA, PANELS_MEDIA, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
+import { entryKindsOn, type EntryKind, itemOfDetail, PANED_MEDIA, PANELS_MEDIA, type SessionIds, TAB_ROUTES } from "../ui/panels.ts";
 import { drawsInTab, type PanelRoutes, type Shown, usePanelRoutes } from "../screens/frame/panel-routes.ts";
 import { PanelLocation } from "../screens/shared/location-at.tsx";
 import { ToastStack } from "../ui/toast-stack.tsx";
@@ -206,7 +206,7 @@ function useFrameTeam([picked, setPicked]: ReturnType<typeof useFrameMemory>["pi
   return { teamId, owned: (teams ?? []).filter((team) => team.my_role === "owner"), place, pickTeam };
 }
 
-type FrameAccountProps = Pick<PageProps, "state" | "online"> & { place: ReturnType<typeof useFrameTeam>["place"]; focusSettings: (() => void) | null; hasMessages: boolean; stop?: BarStop | undefined };
+type FrameAccountProps = Pick<PageProps, "state" | "online"> & { place: ReturnType<typeof useFrameTeam>["place"]; focusSettings: (() => void) | null; entries: readonly EntryKind[]; stop?: BarStop | undefined };
 
 /** 枠のアカウントのメニュー。place は、設定の要対応と、開くチームとプロジェクト */
 function FrameAccount({ state, online, place, ...menu }: FrameAccountProps) {
@@ -295,14 +295,14 @@ function FramedScreen({ page, shown, clients, memory, paneled, panels }: FramedP
   const paned = useMedia(PANED_MEDIA);
   const pageShown = pageShownOf(panels, paneled);
   const sessions = useSessionBodies(page, panels, pageShown);
-  // システムメッセージの履歴は、狭い幅ではアカウントのメニューから 1 つのページで開く。横に並べる幅ではパネルに開く
-  const hasMessages = !paned && flags.get("message_history") === true;
-  const phonePage = phonePageOf({ paned, hasMessages, route: route.id, here });
+  // システムメッセージの履歴とステータスは、狭い幅ではアカウントのメニューから 1 つのページで開く。横に並べる幅ではパネルに開く
+  const entries = paned ? [] : entryKindsOn(flags);
+  const phonePage = phonePageOf({ paned, entries, route: route.id, here });
   const { teamId, owned, place, pickTeam } = useFrameTeam(memory.picked);
   const side = paned ? choice.side : null;
   const { settings, help } = panels.routed;
   const account = (stop?: BarStop) => (
-    <FrameAccount state={state} online={online} place={place} focusSettings={paneled && settings !== null ? () => panels.onFocus("settings") : null} hasMessages={hasMessages} stop={stop} />
+    <FrameAccount state={state} online={online} place={place} focusSettings={paneled && settings !== null ? () => panels.onFocus("settings") : null} entries={entries} stop={stop} />
   );
   return (
     <SettingsPlaceContext value={place}>

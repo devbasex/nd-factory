@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { APPROVAL_TRIAGES_MAX, type ApprovalTriage, type ApprovalTriageResult, triageReturn, type TriageReturn } from "@nd-factory/contracts/machine-endpoint";
 import { ndfAskRetractArgs } from "@nd-factory/contracts/ndf-run";
-import { mockProblem, relayProblems } from "@nd-factory/contracts/relay-rules";
+import { mockProblem, RELAY_HEAD_NAMES, relayMissing, relayProblems } from "@nd-factory/contracts/relay-rules";
 import type { SessionJobs } from "@nd-factory/contracts/runtime-channel";
-import { type ApprovalGate, askEvidence, RELAY_APPROVAL_WORDS, RELAY_DOCUMENT_KINDS, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial, relayOption, relayUnmatched } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalGate, type ApprovalMaterial, askEvidence, RELAY_APPROVAL_WORDS, RELAY_DOCUMENT_KINDS, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial, relayOption, relayUnmatched } from "@nd-factory/contracts/rows/decisions";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
@@ -16,6 +16,7 @@ import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { failureOf, WAITING_MARK_SCRIPT } from "./ndf-runs.ts";
 import { readJsonFile } from "./questions.ts";
+import { withAbsentFiles } from "./relay-absent-files.ts";
 import { type DocumentResolver, documentsOf, sessionDocumentResolver } from "./relay-documents.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { writeFileAtomic } from "./state.ts";
@@ -44,8 +45,9 @@ const requestFile = triageReturn;
  */
 const resultFile = z.discriminatedUnion("result", [
   z.strictObject({ result: z.literal("recorded"), issue: z.string().max(200).nullish() }),
-  // text は断られた理由を添える文（取り次ぎの資料の選択肢が元の質問の選択肢に当たらないとき、使える選択肢の名前。#1489）
-  z.strictObject({ result: z.literal("refused"), status: z.int(), reason: z.string().max(100), text: z.string().max(2_000).optional() }),
+  // text は断られた理由を添える文（取り次ぎの資料の選択肢が元の質問の選択肢に当たらないとき、使える選択肢の名前。#1489）。
+  // 上限は、抜けた資料の名前を、元の質問が持てる 20 件まで並べても収まる長さ（#3880）
+  z.strictObject({ result: z.literal("refused"), status: z.int(), reason: z.string().max(100), text: z.string().max(20_000).optional() }),
   z.strictObject({ result: z.literal("failed"), text: z.string().max(2_000) }),
 ]);
 export type TriageOutcome = z.infer<typeof resultFile>;
@@ -57,7 +59,8 @@ const USAGE = `使い方:
       自分で回答する。回答の語は approved・request_changes（文が必要）・reply（ndf ask の質問）・as_expected・different・cannot（検証依頼）。
       要求の承認・リリースの承認・取り返しのつかない操作には、オーガナイザーもバトラーも回答できない。人へ出す
   nd-approvals escalate <digest> --file <取り次ぎの資料の JSON>
-      人へ出す。資料は language・title・decide（決めること。1 文）・recommendation（option と reason。理由は 2 文まで）・
+      人へ出す。資料は language・title・premise（前提。何の話か）・problem（課題。今、何に困っているか）・to_decide（決めたいこと）・
+      target（承認の対象。title と、あれば version・url）・decide（決めること。1 文）・recommendation（option と reason。理由は 2 文まで）・
       points（要点。1〜5 個で 1 つ 1 文）・options（2〜4 個の label と description。description は選ぶと利用者に何が起きるか。
       承認は word に ${RELAY_APPROVAL_WORDS.join("・")}、検証依頼は ${RELAY_VERIFY_WORDS.join("・")} のどれか。ndf ask の質問は word を書かず、
       option に当たる元の質問の選択肢の名前を書く。名前が元の選択肢と同じなら省ける）・free_text（既定は true）・
@@ -66,7 +69,11 @@ const USAGE = `使い方:
       節や行の抜粋）は ref から取るので、url と抜粋は書かない。note に points と同じ文は書けない）
       要求の承認では、モックを nd-doc publish で共有文書に出し、evidence の先頭に kind を mock、ref を共有文書の URL にして置く。
       モックが無ければ no_mock に無い理由（見た目を変えないなら、そのこと）を書く。
-      どちらも無ければ断られる
+      どちらも無ければ断られる。
+      premise・problem・to_decide は必ず書く。元の依頼にあった承認の対象は target に、資料（ファイル・Issue・PR）は evidence に残す
+      （コマンドの出力とリンクは残さなくてよい）。抜けていれば断られ、抜けた項目の名前がすべて返る。
+      元の依頼のファイルが既定のブランチに無ければ、そのファイルを持つ PR を evidence で指す。開いている PR のどれにも無ければ、
+      evidence に書かなくてよい。指せなかったことは、仕組みが資料に書き足す
   nd-approvals withdraw <digest> --reason <文>
       取り下げる（ndf ask の質問と検証依頼だけ）
   nd-approvals escalate-failure <digest> --reason <人へ回す理由> --todo <人がすること>
@@ -83,7 +90,7 @@ const documentInput = z.strictObject({
 const relayInput = z.strictObject({
   language: relayMaterial.shape.language,
   title: relayMaterial.shape.title,
-  // 依頼の前置きと同じ項目。省ける（書く人への案内は、フロントが出すようになる #3879・#3880 で足す）
+  // 依頼の前置きと同じ項目。抜けは、元の依頼にあった対象と資料の抜けと 1 回で並べて返せるよう、ここでなく API が断る（#3880）
   premise: relayMaterial.shape.premise,
   problem: relayMaterial.shape.problem,
   to_decide: relayMaterial.shape.to_decide,
@@ -96,6 +103,12 @@ const relayInput = z.strictObject({
   evidence: z.array(documentInput).max(20).optional(),
   no_mock: relayMaterial.shape.no_mock,
 });
+
+/** 前提・課題・決めたいことの空の文を、書かれていないものとして外す。空の文だけを先に断ると、ほかの抜けた項目と 1 回で返せない */
+function withoutBlankHead(raw: unknown): unknown {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
+  return Object.fromEntries(Object.entries(raw).filter(([key, value]) => !(key in RELAY_HEAD_NAMES && typeof value === "string" && value.trim() === "")));
+}
 
 /** 違反の場所（例: `evidence[0].kind`）。根は「資料」 */
 function issuePath(path: readonly PropertyKey[]): string {
@@ -127,7 +140,7 @@ function issueLine(issue: z.core.$ZodIssue): string {
  * 合わなければ、直す所ごとの 1 行
  */
 export async function relayOf(raw: unknown, resolver: DocumentResolver): Promise<{ readonly relay: RelayMaterial } | { readonly problems: readonly string[] }> {
-  const parsed = relayInput.safeParse(raw);
+  const parsed = relayInput.safeParse(withoutBlankHead(raw));
   if (!parsed.success) return { problems: parsed.error.issues.map(issueLine) };
   const { evidence = [], free_text = true, ...rest } = parsed.data;
   const problems = relayProblems({ ...rest, evidence });
@@ -142,7 +155,7 @@ type AnswerWord = (typeof ANSWER_WORDS)[number];
 const isAnswerWord = (word: string): word is AnswerWord => (ANSWER_WORDS as readonly string[]).includes(word);
 
 /** コマンドの引数から返し 1 件を作る。形が違えば、何が違うかの文 */
-async function triageOf(action: string, args: readonly string[], resolver: () => Promise<DocumentResolver>): Promise<TriageReturn | string> {
+async function triageOf(action: string, args: readonly string[], resolver: DocumentResolver): Promise<TriageReturn | string> {
   let parsed;
   try {
     parsed = parseArgs({ args: [...args], options: { word: { type: "string" }, option: { type: "string" }, text: { type: "string" }, step: { type: "string" }, file: { type: "string" }, reason: { type: "string" }, todo: { type: "string" } }, allowPositionals: true, strict: true });
@@ -165,7 +178,7 @@ async function triageOf(action: string, args: readonly string[], resolver: () =>
     } catch {
       return `取り次ぎの資料 ${values.file} を JSON として読めません`;
     }
-    const relay = await relayOf(raw, await resolver());
+    const relay = await relayOf(raw, resolver);
     if ("problems" in relay) return ["取り次ぎの資料を直してください（場所: 直し方）:", ...relay.problems.map((line) => `  ${line}`)].join("\n");
     item = { ...base, action, relay: relay.relay };
   } else if (action === "escalate-failure") {
@@ -179,6 +192,15 @@ async function triageOf(action: string, args: readonly string[], resolver: () =>
   return checked.success ? checked.data : "返しの形が違います（digest は 64 桁の 16 進数、文は 2,000 文字（escalate-failure は 1,000 文字）まで）";
 }
 
+/** 人へ出す返しに、元の依頼のファイルのうち既定のブランチに無いものを足す（#3905）。notes は、足せなかったものの直し方で、断られたときに出す */
+async function withOriginFiles(item: TriageReturn, resolver: DocumentResolver, originOf: TriageDeps["originOf"]): Promise<{ readonly item: TriageReturn; readonly notes: readonly string[] }> {
+  if (item.action !== "escalate" || originOf === undefined) return { item, notes: [] };
+  const origin = await originOf(item.digest);
+  if (origin === null) return { item, notes: ["元の依頼を読めず、元の依頼のファイルが既定のブランチにあるかを確かめられませんでした。ファイルの資料が抜けていると出たら、もう一度打ってください"] };
+  const { relay, notes } = await withAbsentFiles(item.relay, origin.material ?? null, origin.repository, resolver);
+  return { item: { ...item, relay }, notes };
+}
+
 /** 結果を人の読む 1 行にする */
 function outcomeLine(outcome: TriageOutcome): string {
   if (outcome.result === "recorded") return "受けました";
@@ -188,16 +210,18 @@ function outcomeLine(outcome: TriageOutcome): string {
 }
 
 // resolver は読む資料の指す先を確かめるもの。既定はコンテナに置かれたプロジェクトの設定の写しのリポジトリのクローンで確かめる
-type TriageDeps = RelayWait & { relayRoot?: string; ledgerPath?: string; clock?: Clock; resolver?: DocumentResolver };
+// originOf は要約値の元の依頼を読むもの。読めなければ null（#3905）
+type TriageDeps = RelayWait & { relayRoot?: string; ledgerPath?: string; clock?: Clock; resolver?: DocumentResolver; originOf?: (digest: string) => Promise<TriageOrigin | null> };
 
 /**
  * `nd-approvals answer|escalate|withdraw`。共有の場所へ返しを書き、nd ランタイムが書き戻す結果を待って出す。
  * 終了コード: 0 受けた・1 断られたか届かなかった・2 引数の誤り
  */
 export async function ndApprovalsTriageCommand(action: string, args: readonly string[], io: Io, deps: TriageDeps = {}): Promise<number> {
-  const item = await triageOf(action, args, async () => deps.resolver ?? (await sessionDocumentResolver(io)));
-  if (typeof item === "string") {
-    io.err(item);
+  const resolver = deps.resolver ?? (await sessionDocumentResolver(io));
+  const read = await triageOf(action, args, resolver);
+  if (typeof read === "string") {
+    io.err(read);
     io.err(USAGE);
     return 2;
   }
@@ -206,12 +230,14 @@ export async function ndApprovalsTriageCommand(action: string, args: readonly st
     io.err("nd-approvals answer・escalate・withdraw・escalate-failure は、セッションのコンテナの中で実行します");
     return 1;
   }
+  const { item, notes } = await withOriginFiles(read, resolver, deps.originOf);
   const outcome = await relayAndWait(join(place.dir, TRIAGES_DIR), item, resultFile, deps);
   if (outcome === null) {
     io.err(NOT_DELIVERED);
     return 1;
   }
   io.out(outcomeLine(outcome));
+  if (outcome.result === "refused" && outcome.reason === "item_invalid") for (const note of notes) io.out(note);
   if (outcome.result !== "recorded") return 1;
   // 控えを書けなくても、捌きはもう受けられている。書けなかったことだけを出す
   const problem = await appendLedger(deps.ledgerPath ?? LEDGER_PATH, ledgerEntryOf(item, outcome.issue ?? null, (deps.clock ?? createClock()).now()));
@@ -383,6 +409,9 @@ export function createTriageQueue() {
   };
 }
 
+/** 返しが指す元の依頼の、資料とリポジトリ */
+type TriageOrigin = { readonly material?: Pick<ApprovalMaterial, "ask" | "brief"> | null | undefined; readonly repository: string };
+
 /** 人へ出す質問の取り次ぎの資料が、元の質問の選択肢に当たらない選択肢を持つなら、それと使える選択肢の名前の文。当たれば null */
 function unmatchedRelayText(item: PlacedTriage, askLabels: readonly string[] | null): string | null {
   if (item.action !== "escalate" || askLabels === null) return null;
@@ -391,11 +420,24 @@ function unmatchedRelayText(item: PlacedTriage, askLabels: readonly string[] | n
   return `元の質問の選択肢に当たらない選択肢があります（${unmatched.join("・")}）。options[].option に、使える選択肢 ${askLabels.join("・")} のどれかを書いてください`;
 }
 
+/** 断られた取り次ぎの資料の直し方。当たるものをすべて並べ、直しては断られることを繰り返させない。分からなければ null */
+function relayFixText(item: PlacedTriage, askLabels: readonly string[] | null, gate: ApprovalGate | null, origin: TriageOrigin | undefined): string | null {
+  if (item.action !== "escalate") return null;
+  const missing = relayMissing(item.relay, origin?.material ?? null, origin?.repository ?? "");
+  const texts = [
+    unmatchedRelayText(item, askLabels),
+    gate === null ? null : mockProblem(gate, item.relay),
+    missing.length === 0 ? null : `次の項目が抜けています: ${missing.join("・")}。足してから、もう一度出してください。元の依頼は変わっていません`,
+  ].filter((text) => text !== null);
+  return texts.length === 0 ? null : texts.join("\n");
+}
+
 /**
  * サーバーの結果を、コンテナへ書く結果にする。取り下げを受けたら、NDF で取り下げられたかを結果にする。
  * issue は依頼の Issue（`owner/name#番号`。分からなければ null）で、コマンドが捌きの控えに書く。
  * askLabels は依頼の元の質問の選択肢の名前（質問でなければ null）で、取り次ぎの資料が断られたときに使える選択肢を添える。
- * gate は依頼の区分（依頼が分からなければ null）で、要求の承認がモックのリンクが無くて断られたときに直し方を添える（#1698・#2560）
+ * gate は依頼の区分（依頼が分からなければ null）で、要求の承認がモックのリンクが無くて断られたときに直し方を添える（#1698・#2560）。
+ * origin は元の依頼（分からなければ undefined）で、書き直しに抜けた項目の名前を添えるのに使う（#3880）
  */
 export async function outcomeOf(
   item: PlacedTriage,
@@ -404,10 +446,11 @@ export async function outcomeOf(
   issue: string | null = null,
   askLabels: readonly string[] | null = null,
   gate: ApprovalGate | null = null,
+  origin?: TriageOrigin,
 ): Promise<TriageOutcome> {
   if (result === undefined) return { result: "failed", text: "サーバーの応答に結果が無かった" };
   if (result.result === "refused") {
-    const text = result.reason === "item_invalid" ? (unmatchedRelayText(item, askLabels) ?? (item.action === "escalate" && gate !== null ? mockProblem(gate, item.relay) : null)) : null;
+    const text = result.reason === "item_invalid" ? relayFixText(item, askLabels, gate, origin) : null;
     return text === null ? result : { ...result, text };
   }
   // 結果のファイルの形は変えず、待たせている依頼も断りとして書く（#3493）

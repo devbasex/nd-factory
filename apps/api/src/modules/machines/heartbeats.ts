@@ -269,6 +269,8 @@ async function settleSessions({ auth, request, deps, local, context, nowMs, sett
 async function settleQueues({ auth, request, deps, local, context, nowMs, settle }: Beat): Promise<void> {
   // 一時停止の間は載らない（要求の形が断る）
   await settle("セッションのキューを書けない", undefined, () => local.queuesHeartbeat(deps.db, auth.machineId, request.queues ?? [], nowMs, { clock: deps.clock, audit: context.askAudit, disconnections: settledDisconnections(auth.row, nowMs) }));
+  // 会話へ知らせた断り（#3830）。一時停止の間も受ける
+  await settle("会話へ知らせた断りを書けない", undefined, () => local.refusalsHeartbeat(deps.db, auth.machineId, request.session_refusals ?? [], nowMs));
   // 会話と、動いたことを行に書いた後に送る。has_inputs を読む前なので、同じ応答で nd ランタイムへ知らせる
   if (!request.paused) await settle("セッションの最初の文を送れない", undefined, () => local.firstMessagesHeartbeat(deps.db, auth, { clock: deps.clock, audit: context.askAudit }));
   // 別のセッションへの文のうち、渡す期限を過ぎたものを、送り元の会話へ知らせる。同じく has_inputs を読む前に行う

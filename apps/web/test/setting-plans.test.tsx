@@ -28,13 +28,16 @@ const INVITE_TITLE = "ops@example.com をチーム「acme」に招待（メン�
 const inviting = () => entry(INVITE, {}, { team: "acme" });
 const archiving = () => entry({ kind: "project_archive", project_id: WORK }, { name: "acme-web" }, { project: "acme-web" });
 
-type Options = { allowed?: string[]; refused?: { index: number; reason: string }; frame?: FrameState; groups?: Row[]; onDeleted?: () => void };
-async function open(changes: Row[], { allowed = [], refused, frame = FRAME, groups = [], onDeleted }: Options = {}) {
+type Reply = () => unknown;
+type Options = { secrets?: Reply; seats?: Reply; allowed?: string[]; refused?: { index: number; reason: string }; frame?: FrameState; groups?: Row[]; onDeleted?: () => void };
+async function open(changes: Row[], { allowed = [], refused, frame = FRAME, groups = [], onDeleted, secrets = () => list([]), seats = () => list([]) }: Options = {}) {
   let rows = changes;
   const { client, calls } = clientOf({
     "setting_plans.list": () => list([{ plan_id: PLAN, machine_id: MACHINE, session_id: SESSION, direct: false, changes: rows, created_at: "2026-01-02T23:59:00.000Z", expires_at: "2099-01-01T00:00:00.000Z" }]),
     "github_installations.list": () => list([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: allowed, private_repositories: [], readers: null }]),
     "account_groups.list": () => list(groups),
+    "secrets.list": secrets,
+    "seats.list": seats,
     "setting_plans.apply": (item) => {
       if (refused?.index === item["index"]) return { ok: false, status: 403, reason: refused!.reason };
       rows = rows.map((row, index) => (index === item["index"] ? { ...row, state: "applied" } : row));
@@ -238,6 +241,55 @@ it("シークレットを移す案は、本人が移す先を選ぶまで確定�
   expect(applied()).toEqual([]);
   await confirm(host, 2);
   expect(applied().map((item) => item["change"])).toEqual([{ kind: "secret_move", secret_id: id("sec", "f411"), account_group: C }, { kind: "secret_move", secret_id: id("sec", "f412"), account_group: "any" }]);
+});
+
+describe("シークレットを別のプロジェクトへ渡す案（#3887）", () => {
+  const BATCH = id("prj", "a103");
+  const KEY = id("sec", "f421");
+  const SHARE = { kind: "secret_share", project_id: WORK, name: "ACME_API_KEY", to_project_id: BATCH };
+  const sharing = () => entry(SHARE, { name: "acme-site", to_name: "acme-batch", secret_id: KEY, team_id: TEAM, to_team_id: LAB }, { project: "acme-site", to_project: "acme-batch", team: "Acme 開発" });
+  const secrets = () => list([{ secret_id: KEY, name: "ACME_API_KEY", kind: "env", delivery: "always", description: "見本の API を呼ぶ" }]);
+  const seats = () => list([{ user_id: id("usr", "b001"), display_name: "acme-dev", role: "owner" }, { user_id: id("usr", "b002"), display_name: "acme-ops", role: "member" }]);
+  const unread = () => ({ ok: false, status: 404, reason: "not_found" });
+
+  it("渡すもの・元と渡し先・使える人の全員・渡るとどうなるかを出し、確定したときだけ案のまま送る", async () => {
+    const { host, applied } = await open([sharing()], { secrets, seats });
+    expect(titles(host)).toEqual(["シークレット「ACME_API_KEY」を、プロジェクト「acme-site」から「acme-batch」へ渡す"]);
+    const card = host.querySelector('[data-part="secret-share"]')!;
+    for (const part of ["ACME_API_KEY（環境変数・いつも渡す）", "見本の API を呼ぶ", "「acme-site」→「acme-batch」（チーム「Acme 開発」）", "後からこのチームに入る人も使えます"]) expect(card.textContent).toContain(part);
+    expect([...card.querySelectorAll('[data-part="share-people"] li')].map((one) => one.textContent)).toEqual(["acme-dev（オーナー）", "acme-ops（メンバー）"]);
+    expect([...card.querySelectorAll('[data-part="share-effects"] li')].map((one) => one.textContent)).toEqual([expect.stringMatching(/AI とコードは、値を読めます/), expect.stringMatching(/入れ替えると、渡し先にも効きます/), expect.stringMatching(/取り戻せません/)]);
+    expect(applied()).toEqual([]);
+    await confirm(host, 1);
+    expect(applied()).toEqual([expect.objectContaining({ plan_id: PLAN, index: 0, change: SHARE })]);
+  });
+
+  it.each(["seats", "secrets"] as const)("%s を読めなければ確定できず、もう一度読んで読めれば確定できる", async (failing) => {
+    let fails = true;
+    const replies = { secrets, seats };
+    const { host, applied } = await open([sharing()], { ...replies, [failing]: () => (fails ? unread() : replies[failing]()) });
+    expect(host.querySelector('[data-part="share-people"]')).toBeNull();
+    expect(buttonNamed(host, "確定する（0 件）")!.disabled).toBe(true);
+    fails = false;
+    click(buttonNamed(host, "もう一度読む"));
+    await settle();
+    expect(host.querySelectorAll('[data-part="share-people"] li')).toHaveLength(2);
+    await confirm(host, 1);
+    expect(applied()).toHaveLength(1);
+  });
+
+  it("案のシークレットが元に無くなっていれば、確定できない", async () => {
+    const { host } = await open([sharing()], { seats });
+    expect(host.querySelector('[data-part="share-unread"]')).not.toBeNull();
+    expect(buttonNamed(host, "確定する（0 件）")!.disabled).toBe(true);
+  });
+
+  it.each([["name_taken", "削除してから渡してください"], ["role_insufficient", "両方のチームのオーナーに頼んで"], ["value_required", "値を登録してから"], ["state_mismatch", "出し直しを頼んで"]])("断られたら（%s）、渡していないことが分かる理由と、次にすることを出す", async (reason, next) => {
+    const { host } = await open([sharing()], { secrets, seats, refused: { index: 0, reason } });
+    await confirm(host, 1);
+    expect(host.querySelector('[data-part="setting-plans"]')!.textContent).toContain(next);
+    expect(titles(host)).toHaveLength(1);
+  });
 });
 
 describe("変更の見出し（現状固定。#3385）", () => {
