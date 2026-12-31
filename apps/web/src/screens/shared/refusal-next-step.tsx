@@ -9,7 +9,7 @@ import { type RefusalNext, refusalNextOf, type RefusalTarget } from "./refusal-n
 
 // 断られた操作の次の一手を、押した所に出す部品。開く所は新しいタブで開き、このページに入力した内容を残す
 
-const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" } as const;
+export const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" } as const;
 
 /** リポジトリの登録へ進む一手。登録できるのはチームのオーナーだけなので、オーナーには設定を開くリンクを、ほかの人には頼む文を出す */
 export function RegisterStep({ projectId, newTab = false }: { projectId: string; newTab?: boolean }) {
@@ -25,7 +25,8 @@ export function RegisterStep({ projectId, newTab = false }: { projectId: string;
   );
 }
 
-function OpenStep({ next }: { next: RefusalNext }) {
+/** 次の一手として開く所か、待てばよいことの文 */
+export function OpenStep({ next }: { next: RefusalNext }) {
   const { t } = useI18n();
   if (next.kind === "wait") return t("write.refused.wait");
   if ("projectId" in next) return <RegisterStep projectId={next.projectId} newTab />;

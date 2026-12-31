@@ -47,6 +47,7 @@ covers:
 | 渡す文書 | `development/document-check.ts`・`development/decisions.ts` | 新しいリポジトリに入れる文書の [検査](development-start.md#渡す文書の検査) と、決定の文書の組み立て |
 | 開発に要るもの | `development/needs.ts` | 要求の文書から、要るシークレットとほかのリポジトリの名前と用途を読む（[足りないもの](development-start.md#足りないもの)） |
 | 渡す中身の要約値 | `development/content-digest.ts` | [渡してよい印](development-start.md#渡してよい印) が付く値。フロントも使うので、Node.js の組み込みを使わない |
+| オンボーディングの渡すもの | `development/onboarding-content.ts` | 要件の案から作る Issue の文と、「作り始める」の印の要約値（[作り始める](../onboarding.md#作り始める)）。フロントは見えている要件から、コマンドは届いた文から同じものを作って照らす。別々に組むと、わずかな違いで印が合わなくなるためである。フロントも使うので、Node.js の組み込みを使わない |
 | 認証コードの暗号化 | `sealed-code.ts` | NDF の認証の認証コードや、セッションへ渡す値を、マシンだけが開ける暗号文にする（[包みの用途](machine-security.md#モジュールの構成)） |
 | セッションのエディター | `editor-relay.ts`・`editor-tickets.ts`・`editor-files.ts`・`terminal-relay.ts` | エディターの中継の運び方と、載せる操作の形。決まりは [セッションのエディター](session-editor.md)・[エディターのファイルの操作](session-editor-files.md)・[ターミナルパネル](../terminal-panel.md) にある |
 | 手元の Chrome の操作 | `browser-relay.ts` | 同じ中継に載せる、Chrome の操作の頼みと答えの読み書き（[中継に載せる形](../local-browser.md#中継に載せる形)）と、[途切れをまたぐ流れ](nd-browser.md#途切れをまたぐ流れ) |

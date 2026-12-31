@@ -79,6 +79,17 @@ describe("askOf", () => {
     expect(askOf(question({ links: "壊れた値" }))?.material.ask?.evidence).toHaveLength(2);
   });
 
+  it("設計の承認の質問だけに、Issue の番号と、機能を移す先のリポジトリを重ねずに添える（#3675）", () => {
+    const rows = ["project.phase", "project.branch_strategy"].map((key) => ({ repository: "acme/notify", key, value: "development" }));
+    const designOf = (decide: object | undefined) => askOf(question({ decide }))?.material.ask?.design;
+    const condition = "decide: 設計の承認: https://github.com/acme/web/pull/80";
+    expect(designOf({ issue: 12, condition, settings: { path: "issues/12/design.md", rows } })).toEqual({ issue: 12, targets: ["acme/notify"] });
+    expect(designOf({ issue: 12, condition })).toEqual({ issue: 12, targets: [] });
+    expect(designOf({ issue: 12, condition, settings: { rows: Array.from({ length: 21 }, (_, k) => ({ repository: `acme/part-${k}` })) } })).toEqual({ issue: 12, targets: [] });
+    expect(designOf({ issue: 12, condition: "decide: 保存する日数（30 か 90）", settings: { rows } })).toBeUndefined();
+    expect(designOf(undefined)).toBeUndefined();
+  });
+
   it("要約値は、links の無い質問では links を読まない版のまま変わらず、links が変われば変わる", () => {
     const digest = "2ee93bc538f546e395479845825db91072dd91c8f6fab90245146391c4c82a17";
     expect(askOf(question())?.digest).toBe(digest);

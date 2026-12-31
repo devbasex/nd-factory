@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
-import { useQueueOrder } from "../src/screens/local/queue-order.tsx";
+import { type OrderBlock, useQueueOrder } from "../src/screens/local/queue-order.tsx";
 import { QueuePanelBody } from "../src/screens/local/queue-panel.tsx";
 import type { SessionQueue } from "../src/screens/local/queue-view.ts";
-import { click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
 import { settle } from "./support/screen-io.ts";
 
 // 順番待ちの並び順を渡した後の、NDF の結果の反映（#1580）。値はどれも作り物
@@ -35,21 +35,23 @@ const io = {
   clock: { epochMs: () => NOW },
 } as unknown as ScreenIo;
 
-function setup() {
+function setup(block: OrderBlock | null = null) {
+  const server = { refused: null as string | null, queue };
   const sent: Record<string, unknown>[] = [];
   const client = {
     call: async (_name: string, items: readonly Record<string, unknown>[]): Promise<ApiReply> => {
       sent.push(items[0]!);
-      return { kind: "response", status: 200, result: { ok: true, results: [{ ok: true, item: { session_id: SES, order_id: ORDER } }] as never }, retryAfter: null, date: null, owner: SESSION };
+      const reply = server.refused === null ? { ok: true, item: { session_id: SES, order_id: ORDER } } : { ok: false, status: 409, reason: server.refused };
+      return { kind: "response", status: 200, result: { ok: true, results: [reply] as never }, retryAfter: null, date: null, owner: SESSION };
     },
   } as unknown as RouteClient<"R17">;
   const container = (result: Record<string, unknown> | null) => ({ machine_id: MACHINE, session_id: SES, state: "running", ...(result === null ? {} : { queue_order: { order_id: ORDER, repo: "web", names: ["#13", "#11", "#12"], at: AT, ...result } }) }) as unknown as ContainerRow;
   function Panel({ result }: { result: Record<string, unknown> | null }) {
-    const ordering = useQueueOrder(client, io, { machineId: MACHINE, container: container(result), queue, receivedAt: AT, block: null })!;
-    return <QueuePanelBody queue={queue} ordering={ordering} receivedAt={null} halted={false} search="" now={NOW} />;
+    const ordering = useQueueOrder(client, io, { machineId: MACHINE, container: container(result), queue: server.queue, receivedAt: AT, block });
+    return <QueuePanelBody queue={server.queue} ordering={ordering} receivedAt={null} halted={false} search="" now={NOW} />;
   }
   const { host, rerender } = render(<Panel result={null} />);
-  return { host, sent, result: (result: Record<string, unknown>) => rerender(<Panel result={result} />) };
+  return { host, sent, server, result: (result: Record<string, unknown>) => rerender(<Panel result={result} />), redraw: () => rerender(<Panel result={null} />) };
 }
 
 const shown = (host: HTMLElement) => [...host.querySelectorAll('section[data-card="before"] [data-entry]')].map((e) => e.getAttribute("data-entry"));
@@ -88,5 +90,47 @@ describe("並び順を渡した結果", () => {
     expect(sent.map((item) => item["names"])).toEqual([["#11", "#13", "#12"], ["#13", "#11", "#12"]]);
     // 確認のダイアログを出さない
     expect(host.querySelector('[role="dialog"], dialog[open]')).toBeNull();
+  });
+
+  it.each([
+    ["PC がつながっていない", "machine", "containers_unavailable", "PC の接続を確認する"],
+    ["PC の版が古い", null, "runtime_outdated", "nd ランタイムを更新する"],
+    ["NDF が古い", "unsupported", "order_unavailable", "セッションを停止してから再開する"],
+  ] as const)("%sと断られたら、並べた順を残して理由と次の一手を出し、押すと今の顔ぶれで渡す", async (_name, block, reason, step) => {
+    const { host, sent, server, redraw } = setup(block);
+    server.refused = reason;
+    click(host.querySelector('[data-entry="web/#13"] .nd-menu-button'));
+    click(host.querySelector('[data-entry="web/#13"] [data-control="order-top"]'));
+    await settle();
+    expect(shown(host)).toEqual(["web/#13", "web/#11", "web/#12"]);
+    const held = () => host.querySelector<HTMLElement>('[data-part="order-held"]');
+    expect(held()?.textContent).toContain("並べた順は、まだ渡していません");
+    expect(held()?.textContent).toContain(step);
+
+    // 待つ間に #11 が流れ始めても、押すまで渡さず、残りを並べた順で渡す
+    server.refused = null;
+    server.queue = { ...queue, items: queue.items.filter(({ name }) => name !== "#11") };
+    redraw();
+    await settle();
+    expect(sent).toHaveLength(1);
+    click(buttonNamed(held()!, "同じ内容でもう一度"));
+    await settle();
+    expect(sent.at(-1)?.["names"]).toEqual(["#13", "#12"]);
+    expect(held()).toBeNull();
+  });
+
+  it("断られて残した並びは、元の順に戻せる", async () => {
+    const { host, server } = setup("machine");
+    server.refused = "containers_unavailable";
+    click(host.querySelector('[data-entry="web/#13"] .nd-menu-button'));
+    click(host.querySelector('[data-entry="web/#13"] [data-control="order-top"]'));
+    await settle();
+    click(buttonNamed(host, "元の順に戻す"));
+    expect(shown(host)).toEqual(["web/#11", "web/#12", "web/#13"]);
+    expect(host.querySelector('[data-part="order-held"]')).toBeNull();
+  });
+
+  it.each(["not_owner", "offline", "halted"] as const)("持ち主でないか、端末がオフラインか、止まったセッションなら（%s）、動かす手を出さない", (block) => {
+    expect(setup(block).host.querySelector('[data-part="order-handle"]')).toBeNull();
   });
 });

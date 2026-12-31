@@ -29,7 +29,7 @@ covers:
 
 ## プロジェクトとリポジトリ
 
-プロジェクトを作るときは、プロジェクト・リポジトリ・[メインの控え](#メインの重なり)・最初の割り当ての行を、1 つのトランザクションで書く。主の無い登録と、2 つ目の主の登録は 409 で拒む（I1）。作る操作は割り当てを決めるので、人だけができる（I3）。名前を変える操作とリポジトリの登録・外しは、委任からも呼べる。
+プロジェクトを作るときは、プロジェクト・リポジトリ・[メインの控え](#メインの重なり)・最初の割り当ての行を、1 つのトランザクションで書く。主の無い登録と、2 つ目の主の登録は 409 で拒む（I1）。作る操作は割り当てを決めるので、本人だけができる（I3）。例外は、[移す範囲を本人が承認したプロジェクト](../mission-setting-plans.md#確定のカードを出さずに作るプロジェクト) を、ミッションの AI が作るときだけである。このときは、元のプロジェクトのチームが変わっていないことの照合と、会話への知らせも、同じトランザクションに入れる。名前を変える操作とリポジトリの登録・外しは、委任からも呼べる。
 
 プロジェクトの行の `progress_db_*` の列は、[使わなくなった進行テーブルの DB](database.md#aws-に残した進行テーブルの-db) のためのもので、どの処理も値を使わない。新しい行には、この列を書かない。保存済みの行は、列があっても無くても読める。
 
@@ -42,7 +42,7 @@ covers:
 | 操作 | 照らすもの | 外れたときの応答 |
 | --- | --- | --- |
 | どれも | プロジェクトかチームが見える。呼び出した人（委任なら委任した人）が持ち主のままである | 404 `not_found`・403 `role_insufficient` |
-| `projects.create` | 主がある。同じリポジトリが重ならない。どれも本人が結んだ導入で許したリポジトリである。主が、同じチームのほかのプロジェクトの主でない。どれも本人の ndf-home のリポジトリでなく、本人に見えるプロジェクトの共有文書の置き場でもない | 409 `primary_repository_missing`・`repository_already_added`・`repository_not_allowed`・`primary_repository_taken`・`repository_is_work`・`repository_is_document_place` |
+| `projects.create` | 主がある。同じリポジトリが重ならない。どれも本人が結んだ導入で許したリポジトリである。主が、同じチームのほかのプロジェクトの主でない。どれも本人の ndf-home のリポジトリでなく、本人に見えるプロジェクトの共有文書の置き場でもない | ミッションの AI の要求で根拠の承認を確かめられなければ 403 `human_only`。ほかは 409 `primary_repository_missing`・`repository_already_added`・`repository_not_allowed`・`primary_repository_taken`・`repository_is_work`・`repository_is_document_place` |
 | `projects.update` | 要求に添えた版のままである | 409 `version_mismatch` |
 | `repositories.add` | 主として足さない。まだ登録していない。許したリポジトリである。本人の ndf-home のリポジトリでなく、本人に見えるプロジェクトの共有文書の置き場でもない。プロジェクトの行の版 | 409 `primary_repository_exists`・`repository_already_added`・`repository_not_allowed`・`repository_is_work`・`repository_is_document_place` |
 | `shared_document_places.update` | 要求に添えた版のままである。選べるリポジトリの条件は [共有文書の置き場](#共有文書の置き場) にある | 409 `version_mismatch` と、同じ節にある理由 |

@@ -1,13 +1,12 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { readRequirementsFile } from "@nd-factory/core/requirements-file";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
-import { onboardingCommand, onboardingDefinitions } from "../src/onboarding-command.ts";
+import { onboardingDefinitions } from "../src/onboarding-command.ts";
+import { createHome } from "./development-world.ts";
 
 // ミッションのセッションの AI が requirements.md を書く口と、その使い方の案内（docs/nd-factory/onboarding.md の「NDF との分担」）
 
@@ -15,19 +14,20 @@ import { onboardingCommand, onboardingDefinitions } from "../src/onboarding-comm
 const BINDING = /しない|書かない|聞かない|問わない|使わない|触らない|直さない|出さない|従わない|待たない|聞いてから|確かめてから/;
 const SCRIPT = fileURLToPath(new URL("../session/session.sh", import.meta.url));
 
+let home: Awaited<ReturnType<typeof createHome>>;
 let root: string;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "nd-onboarding-"));
+  home = await createHome();
+  root = join(home.root, "home", "themes", "2026-01-02-game");
+  await mkdir(root, { recursive: true });
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  await home.remove();
 });
 
 const cmd = async (args: readonly string[], input = "", gh?: CommandRunner) => {
-  const out: string[] = [];
-  const err: string[] = [];
-  const code = await onboardingCommand(args, { out: (line) => out.push(line), err: (line) => err.push(line), stdin: Readable.from([input]), env: {} }, gh);
-  return { code, out, err, last: out.length === 0 ? null : (JSON.parse(out.at(-1) ?? "") as Record<string, unknown>) };
+  const { code, lines, last, err } = await home.onboard(args, input, gh === undefined ? {} : { gh });
+  return { code, out: lines, err: err === "" ? [] : [err], last };
 };
 
 const answers = (ids: readonly string[]) => JSON.stringify({ answers: Object.fromEntries(ids.map((id) => [id, { text: `${id} の答え`, ai: false }])) });
@@ -55,9 +55,9 @@ describe("onboarding のコマンド", () => {
     [["finish", "a", "limit", "b"]],
     [["repository", "a", "later", "b"]],
     [["draft", "a", "b"]],
-    [["issue", "a", "b"]],
-    [["session", "a", "b"]],
-    [["session", "a", "b", "c", "d"]],
+    [["begin", "a", "b"]],
+    [["begin", "a", "--project", "b"]],
+    [["begin", "a", "--machine"]],
     [["unknown", "a"]],
     [["toString", "a"]],
   ])("形の違う呼び方 %j は、使い方を出して 2 で終わる", async (args) => {
@@ -128,14 +128,17 @@ describe("onboarding repository", () => {
       }
       if (args[1] === "user") return reply(0, "acme-user\n");
       if (args[1]?.startsWith("user/memberships")) return reply(0, (over.orgs ?? []).map((org) => `${org}\n`).join(""));
-      const found = repos[(args[1] ?? "").replace("repos/", "")];
-      return found === undefined ? reply(1, "", "gh: Not Found (HTTP 404)") : reply(0, `${found}\n`);
+      if (args[1]?.includes("/git/trees/")) return reply(0, JSON.stringify({ truncated: false, files: [{ path: "README.md", sha: "0" }] }));
+      const name = (args[1] ?? "").replace("repos/", "");
+      const found = repos[name];
+      return found === undefined ? reply(1, "", "gh: Not Found (HTTP 404)") : reply(0, JSON.stringify({ id: 7, name, visibility: found ? "private" : "public", can_push: true, default_branch: "main", created_at: "2026-01-02T00:00:00Z" }));
     };
     return { gh, made, repos };
   };
   const path = () => join(root, "requirements.md");
   const repository = async (gh: CommandRunner, ...args: string[]) => await cmd(["repository", path(), ...args], "", gh);
-  const kept = async () => readRequirementsFile(await readFile(path(), "utf8")).meta.repository;
+  /** 移行の記録に残したリポジトリ */
+  const kept = async () => (await home.recorded("2026-01-02-game-onboarding")).repository;
   beforeEach(async () => void (await cmd(["start", root, "browser-game"])));
 
   it("持ち主ごとに、シナリオの仮の名前の空いている番号と、「あとで作る」を出す", async () => {
@@ -147,7 +150,7 @@ describe("onboarding repository", () => {
   it("「あとで作る」を選ぶと何も作らず、問いへ進め、後から作れる", async () => {
     const { gh, made } = github({});
     expect((await repository(gh, "later")).last).toEqual({ state: "later" });
-    expect(await kept()).toBe("later");
+    expect(readRequirementsFile(await readFile(path(), "utf8")).meta.repository).toBe("later");
     expect(made).toEqual([]);
     expect((await cmd(["next", path()])).last).toMatchObject({ step: "ask", number: 1 });
     expect((await repository(gh)).last).toMatchObject({ state: "later", options: ["acme-user/my-game", "あとで作る"] });
@@ -161,7 +164,7 @@ describe("onboarding repository", () => {
     expect((await repository(gh, "acme-user/my-game")).last).toEqual(created);
     expect((await repository(gh)).last).toEqual(created);
     expect(made).toEqual([["repo", "create", "acme-user/my-game-2", "--private", "--add-readme"]]);
-    expect(await kept()).toEqual({ name: "acme-user/my-game-2", created: true });
+    expect(await kept()).toEqual({ name: "acme-user/my-game-2", id: 7, made: true });
   });
 
   it("作った直後に止まっても、次はできたリポジトリを使い、2 つ目を作らない", async () => {
@@ -172,7 +175,7 @@ describe("onboarding repository", () => {
       return result;
     };
     expect((await repository(stopped, "acme-user/my-game")).code).toBe(1);
-    expect(await kept()).toEqual({ name: "acme-user/my-game", created: false });
+    expect(await kept()).toEqual({ name: "acme-user/my-game", made: true });
     expect((await repository(gh, "acme-user/my-game")).last).toEqual({ state: "created", repository: "acme-user/my-game" });
     expect(made).toHaveLength(1);
     expect(Object.keys(repos)).toEqual(["acme-user/my-game"]);
@@ -193,7 +196,7 @@ describe("onboarding repository", () => {
     const { code, err } = await repository(gh, "acme/my-game");
     expect(code).toBe(1);
     expect(err.join()).toContain("公開になっている");
-    expect(await kept()).toEqual({ name: "acme/my-game", created: false });
+    expect(await kept()).toEqual({ name: "acme/my-game", made: true });
   });
 
   it("見えないリポジトリが同じ名前を使っていれば、次の番号で作る", async () => {
@@ -235,7 +238,13 @@ describe("ミッションのセッションの案内", () => {
     const onboarding = lines.slice(start);
     const waiting = onboarding.filter((line) => line.includes("確定"));
     expect(waiting).toEqual([expect.stringContaining("project_create")]);
-    for (const direct of ["onboarding repository", "onboarding issue <ファイル>", "onboarding session <ファイル> <プロジェクトの ID>"]) expect(onboarding.filter((line) => /^ {2}\d\. /.test(line) && line.includes(direct) && line.includes("直に"))).toHaveLength(1);
+    const begin = onboarding.findIndex((line) => line.includes("この要件で作り始めてください"));
+    expect(onboarding[begin]).toMatch(/onboarding begin <ファイル> .*直に作られ/);
+    expect(onboarding.slice(begin).filter((line) => line.startsWith("  - ") && line.includes("onboarding repository") && line.includes("直に"))).toHaveLength(1);
+  });
+
+  it("会話で作り始めると言われたら、カードを出して「作り始める」を押してもらうと伝える（#3767）", async () => {
+    expect(await guide(true)).toMatch(/利用者が会話で作り始めると言ったときは、.*onboarding begin <ファイル> を実行する。カードが出るので、「作り始める」を押してもらう/);
   });
 
   it("定義が置かれていなければ、オンボーディングの案内を足さない", async () => {

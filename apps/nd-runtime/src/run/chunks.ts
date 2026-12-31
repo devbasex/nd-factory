@@ -100,7 +100,8 @@ export function createChunks(base: RunBase, deps: ChunksDeps) {
       // 新しい回の頭: 会話ログとセッションファイルと status を読み、この回で送る会話を決める
       startedAt = now();
       link.lastRoundAtMs = startedAt;
-      link.wakePending = false;
+      // 送る分があると分かっていて始めた回だけが、起こす合図に応える。無いまま始めた回では印を残し、次のハートビートで応える
+      if (round.approxPending()) link.wakePending = false;
       await collect();
       await convertPauses();
       await settleRanges();

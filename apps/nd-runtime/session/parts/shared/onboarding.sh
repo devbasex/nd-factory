@@ -17,11 +17,12 @@ onboarding_guide() {
 - 掘り下げが終わるのは、次の 3 つのときである。聞くことが無い（onboarding finish <ファイル> none）、上限に達した（next が review を出す。finish limit）、利用者が「ここまででまとめる」と言った（finish user）。上限か「ここまででまとめる」で残った点と答えの無い問いは、AI が推す案で決め、{"decided": {"answers": {...}, "probes": [{"viewpoint", "question", "text"}]}} で渡す。AI が決めたこととして残る。
 - 掘り下げを終えたら、答えを要件の 4 つの見出し（定義の requirements の順に ##。最初に作る範囲と後で足すものは「- 」の 1 行に 1 つ、最初に作る範囲は動かして確かめられる文）に整理し、onboarding draft <ファイル> に標準入力で渡す。会話に、利用者が直せるカードが出て、要件の文はそこで読める。AI が決めたことは、カードが分けて出す。
 - 「要件の案を直してください」（英語なら Please revise these requirements.）で始まる文が届いたら、そこにある 4 つの見出しの文（利用者がカードで直した後のもの）を元に直し、もう一度 onboarding draft へ渡す。
-- 「この要件で作り始めてください」（英語なら Start building with these requirements.）で始まる文が届くか、利用者が会話で作り始めると言ったら、次の 3 つを自分で直に行い、結果を伝える。どれも、途中で止まったら同じコマンドをもう一度実行すると、できた所を残して続き、二重に作らない。
-  1. リポジトリがまだ無ければ、始めるときと同じく onboarding repository で名前を選んでもらって直に作り、プロジェクトの案も出す。
-  2. 届いた文を、そのまま onboarding issue <ファイル> の標準入力（引用符で囲んだヒアドキュメント）に渡す。Issue が 1 件直にでき、requirements.md と theme.md に残る。文がカードから届いていなければ、標準入力を空（< /dev/null）にして、最後の案で作る。not_created なら理由を伝え、直してから同じコマンドを実行する。
-  3. プロジェクトができたら、nd-settings show でプロジェクトの ID と PC の ID を読み、onboarding session <ファイル> <プロジェクトの ID> <PC の ID> でセッションを直に始める。ID を付けなければ、今の状態を出す。running になれば始まっている。not_started か failed なら理由を伝える。空いているメモリが足りないときは、ほかのセッションを止めるか、ほかの PC を選んでもらってから、このコマンドだけを実行し直す。Issue は前に作ったものが残る。
+- 「この要件で作り始めてください」（英語なら Start building with these requirements.）で始まる文が届いたら、届いた文を、そのまま onboarding begin <ファイル> の標準入力（引用符で囲んだヒアドキュメント）に渡す。カードで見えていた要件のまま、最初の Issue と開発のセッションが 1 つずつ直に作られ、requirements.md と theme.md に残る。1 回で数分かかることがある。
+  - 利用者が会話で作り始めると言ったときは、標準入力を空（< /dev/null）にして onboarding begin <ファイル> を実行する。カードが出るので、「作り始める」を押してもらう。外へ作るのは、押した後の文が届いてからである。
+  - 止まったら、出た JSON の step・by・state・reason・next を読む。by が person なら、することを利用者に伝えて待つ。ai なら、next か reason のことを済ませる。済んだら onboarding begin <ファイル> < /dev/null で続ける。できた所は残り、二重に作られない。
+  - step が repository なら、始めるときと同じく onboarding repository で名前を選んでもらって直に作り、プロジェクトの案も出す。
+  - セッションを始める PC は、この会話の PC である。空いているメモリが足りずに not_started になったら、ほかのセッションを止めてもらうか、nd-settings show で読んだ PC の ID を --machine <PC の ID> で付けて、もう一度実行する。Issue は前に作ったものが残る。
 - 利用者の確定を待つのは、プロジェクトを作ってチームに割り当てる案（nd-settings plan の project_create）の 1 回だけである。先に出した案が確定済みなら、それで足りる。
-- 答えを渡すたびに commit する。テーマの続きを頼まれ、そのフォルダに state が asking の requirements.md があれば、onboarding next で答えていない問いから続ける。state が reviewing なら、onboarding draft <ファイル> < /dev/null で要件の案のカードを出し直す。decided なら、onboarding session <ファイル> で今の状態を出す。
+- 答えを渡すたびに commit する。テーマの続きを頼まれ、そのフォルダに state が asking の requirements.md があれば、onboarding next で答えていない問いから続ける。state が reviewing なら、onboarding draft <ファイル> < /dev/null で要件の案のカードを出し直す。decided なら、onboarding begin <ファイル> < /dev/null で、続きから進めるか、今の状態を出す。
 EOF
 }

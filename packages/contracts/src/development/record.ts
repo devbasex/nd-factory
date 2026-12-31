@@ -28,8 +28,8 @@ export const developmentRecord = z.strictObject({
   key: z.uuid(),
   theme: idOf("thm").nullable(),
   from: z.enum(DEVELOPMENT_ORIGINS),
-  /** 使うリポジトリ。名前は GitHub に作成を頼む前に、数の ID はあることを確かめた後に入る */
-  repository: z.strictObject({ name: githubRepo, id: z.int().positive().optional() }).optional(),
+  /** 使うリポジトリ。名前は GitHub に作成を頼む前に、数の ID はあることを確かめた後に入る。made は、空いている名前でこの移行が作ったもの */
+  repository: z.strictObject({ name: githubRepo, id: z.int().positive().optional(), made: z.literal(true).optional() }).optional(),
   project_id: idOf("prj").optional(),
   /** 渡してよい印の付いたコミットと、印の ID */
   confirmed: z.strictObject({ commit: commitSha, confirmation_id: z.string().min(1) }).optional(),

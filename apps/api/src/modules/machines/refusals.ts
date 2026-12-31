@@ -6,7 +6,7 @@ import { supportsFeature } from "./features.ts";
 
 // nd ランタイムの要求を断った・待たせた・減らした結果の返し方（docs/nd-factory/refusal-rules.md の「理由を出す相手」）。
 // 見る権限をほかの理由より先に確かめる順と、新しい形を読めない版への返し方を、この 1 か所で決める。
-// 承認を送る操作と捌く返しが使う（#3493）。ほかの操作をつなぐのは #3542 の直す順の 4 から
+// 承認を送る操作と捌く返し（#3493）と、GitHub への書き込みの依頼（#3828）が使う
 
 export type Refusal = z.infer<typeof refusal>;
 type Closed = { readonly result: "closed" };

@@ -44,7 +44,7 @@ const ISSUER_NAMES: Readonly<Record<ApprovalIssuer, string>> = { worker: "ワー
 const UNREAD_NAMES: Readonly<Record<UnreadWaiting["reason"], string>> = {
   origin_unreadable: "サブリポジトリの origin を読めない",
   tracker_unreadable: "サブリポジトリの課題の管理先を読めない",
-  output_broken: "ndf の出力が壊れている",
+  output_broken: "ndf を読めないか、ndf の出力が壊れている",
   item_unknown: "項目の形が合わない",
   limit_exceeded: "送る上限を超えた",
 };

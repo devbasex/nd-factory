@@ -71,6 +71,7 @@ const inside = async (args: readonly string[]): Promise<CommandResult> => {
   if (text.includes("remote get-url")) return ok("https://github.com/acme/web.git\n");
   if (text.includes("ask list")) return ok(JSON.stringify({ items: [], metrics: { ask_version: 1 } }));
   if (text.includes("project.json")) return ok("");
+  if (text.includes("/work/*/.git")) return ok(`${WEB}\n`);
   if (text.includes("printf %s")) return ok("web");
   return FAILED;
 };

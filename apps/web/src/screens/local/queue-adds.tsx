@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ListRow, OneItem, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { classifyRead } from "../shared/reply-verdict.ts";
+import type { RefusalNext } from "../shared/refusal-next.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
 import { isThemeTalk } from "../shared/theme-talk.ts";
@@ -26,8 +27,8 @@ const LISTED_WAIT_MS = 60_000;
 /** 「条件を待つ Issue」に入ったことを知らせておく長さ（ミリ秒） */
 const HELD_NOTE_MS = 10 * 60_000;
 
-/** 動かせるときのほか、計画に入れられない理由。持ち主でなければカードごと出さない */
-type AddBlock = Exclude<OrderBlock, "not_owner" | "unsupported">;
+/** 押す前に分かる、計画に入れられない理由。持ち主でなければカードごと出さない。PC がつながっていないときは押せて、押した行に理由と次の一手を出す */
+type AddBlock = Exclude<OrderBlock, "not_owner" | "machine" | "unsupported">;
 
 /** 頼み 1 つの今。waiting は計画に現れるのを待つ、failed は断られた、absent は NDF が受けたのに届いたキューに無い、landed は計画に入った */
 export type OwnAdd = {
@@ -40,11 +41,13 @@ export type OwnAdd = {
   issue: OwnIssue | null;
   state: "waiting" | "failed" | "absent" | "landed";
   problem: string | null;
+  /** できるようになれば通る理由で断られたときの、次の一手。無ければ null */
+  next: RefusalNext | null;
   at: number;
 };
 
 /** このページで頼んだもの。addId は API が受けた頼みの ID で、受ける前は null。refused は API が断ったか、送れたかを確かめられなかった理由 */
-type Made = Pick<OwnAdd, "key" | "github" | "number" | "tracker" | "how" | "at"> & { issue: OwnIssue; addId: string | null; refused: string | null };
+type Made = Pick<OwnAdd, "key" | "github" | "number" | "tracker" | "how" | "next" | "at"> & { issue: OwnIssue; addId: string | null; refused: string | null };
 
 export const ownKey = ({ github, number }: Pick<OwnIssue, "github" | "number">): string => `${github.toLowerCase()}#${number}`;
 
@@ -67,6 +70,7 @@ export type QueueAdds = {
   adds: readonly OwnAdd[];
   /** 計画に入れられない理由。入れられるなら null */
   block: AddBlock | null;
+  machineId: string;
   /** 頼みを送っている途中か。送り終えるまで、次の頼みを受けない */
   sending: boolean;
   add: (issue: OwnIssue, tracker: OwnAdd["tracker"], how: AddHow) => void;
@@ -95,12 +99,14 @@ export function useQueueAdds(
   for (const { github, number, tracker, how, state, problem, at } of listed) {
     const key = ownKey({ github, number });
     const issue = made.find((one) => one.key === key)?.issue ?? null;
-    adds.set(key, { key, github, number, tracker, how, issue, state: stateOf({ state, at }, isPlanned(queue, { github, number }), nowMs), problem, at: Date.parse(at) });
+    adds.set(key, { key, github, number, tracker, how, issue, state: stateOf({ state, at }, isPlanned(queue, { github, number }), nowMs), problem, next: null, at: Date.parse(at) });
   }
   // 送り終えたのに ID の無い頼みは、断られたか、送れたかを確かめられなかったもの。聞いたのに送らなかったものは、理由が無いので元のままに戻す
   const settled = (one: Made): Made[] => {
     if (one.addId !== null || one.refused !== null || action.busy || action.asked !== null) return [one];
-    return action.note === null ? [] : [{ ...one, refused: t(action.note.key, action.note.params) }];
+    if (action.note === null) return [];
+    const next = action.note.refused?.next ?? null;
+    return [{ ...one, refused: t(action.note.key, action.note.params), next: next?.kind === "register" ? { kind: "register", projectId: container.project_id } : next }];
   };
   for (const { addId, refused, ...one } of made.flatMap(settled)) {
     if (addId !== null && (listed.some(({ add_id }) => add_id === addId) || nowMs - one.at > LISTED_WAIT_MS)) continue;
@@ -111,7 +117,8 @@ export function useQueueAdds(
 
   return {
     adds: [...adds.values()],
-    block: block === "unsupported" ? null : block,
+    block: block === "unsupported" || block === "machine" ? null : block,
+    machineId: container.machine_id,
     sending: action.busy,
     action,
     io,
@@ -125,7 +132,7 @@ export function useQueueAdds(
       const at = io.clock.epochMs();
       const { github, number } = issue;
       const key = ownKey(issue);
-      setMade((now) => [...now.flatMap(settled).filter((one) => one.key !== key), { key, github, number, tracker, how, issue, at, addId: null, refused: null }]);
+      setMade((now) => [...now.flatMap(settled).filter((one) => one.key !== key), { key, github, number, tracker, how, issue, at, addId: null, refused: null, next: null }]);
       action.run("session_queue_issues.add", { github, tracker, number, how }, { ids: { machine_id: container.machine_id, session_id: container.session_id } }, "local.queue.own.adding", (item) =>
         setMade((now) => now.map((one) => (one.key === key && one.at === at ? { ...one, addId: String(item["add_id"]) } : one))),
       );
