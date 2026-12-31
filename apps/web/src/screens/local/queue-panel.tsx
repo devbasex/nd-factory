@@ -31,6 +31,7 @@ import {
   isQueuedGroup,
   movedIndex,
   movedName,
+  MIXED_CARDS,
   omittedIn,
   operationWho,
   type OrderMove,
@@ -565,12 +566,12 @@ const DRAG_SENSORS = [PointerSensor.configure({ activationConstraints: () => [ne
 /** スマートフォンの幅ではドラッグを使わず、持ち手のタップで動かす。行を押して詳細を開く操作とぶつけない */
 const NO_SENSORS: typeof DRAG_SENSORS = [];
 
-/** 上限のために届かなかった件数。無ければ出さない。開いても読みに行かない（#2625） */
-function MoreRow({ count }: { count: number }) {
+/** 上限のために届かなかった件数。無ければ出さない。開いても読みに行かない（#2625）。mixed は、計画に入っている Issue のほかも数に入るカードか */
+function MoreRow({ count, mixed }: { count: number; mixed: boolean }) {
   const { t } = useI18n();
   return count === 0 ? null : (
     <li className="nd-note nd-queue-more" data-part="queue-more">
-      {t("local.queue.more", { count })}
+      {t(mixed ? "local.queue.moreMixed" : "local.queue.more", { count })}
     </li>
   );
 }
@@ -580,10 +581,10 @@ function MoreRow({ count }: { count: number }) {
  * 枝は、先に始まる見込みの行（番号の小さい行）を持つものから並べる（#2625）。番号の無い枝どうしはリポジトリの名前の順に並べ、届いた順に頼らない。
  * リポジトリが増えても減っても、ほかの枝の並びが入れ替わらないため。枝の中の行の並びは渡された順のまま。omitted は、上限のために届かなかった数（リポジトリごと）
  */
-function RepoBranches<T extends Pick<QueueEntry, "repo" | "start">>({ entries, tree, rows, omitted }: { entries: readonly T[]; tree: boolean; rows: (entries: readonly T[]) => ReactNode; omitted: ReadonlyMap<string, number> }) {
+function RepoBranches<T extends Pick<QueueEntry, "repo" | "start">>({ entries, tree, rows, omitted, mixed = false }: { entries: readonly T[]; tree: boolean; rows: (entries: readonly T[]) => ReactNode; omitted: ReadonlyMap<string, number>; mixed?: boolean }) {
   const branchOf = useBranchOf();
   const counts = [...omitted].map(([repo, count]) => ({ name: branchOf({ repo }), count }));
-  const moreIn = (own: typeof counts) => <MoreRow count={own.reduce((sum, { count }) => sum + count, 0)} />;
+  const moreIn = (own: typeof counts) => <MoreRow count={own.reduce((sum, { count }) => sum + count, 0)} mixed={mixed} />;
   if (!tree) return <>{rows(entries)}{moreIn(counts)}</>;
   const firstOf = (name: string): number => Math.min(...entries.map((entry) => (branchOf(entry) === name && entry.start !== null ? entry.start : Number.MAX_SAFE_INTEGER)));
   const names = [...new Set([...entries.map(branchOf), ...counts.map(({ name }) => name)])].sort((a, b) => firstOf(a) - firstOf(b) || a.localeCompare(b));
@@ -782,7 +783,7 @@ function usePanelRows(props: FilledPanelProps) {
     render,
     entriesOf: (card: QueueCard) => entriesIn(view.groups, card).filter((entry) => !moved.has(entry)),
     omittedOf: (card: QueueCard, held = false) => omittedIn(queue, card, held, halted || beforeResume),
-    rowsOf: (entries: readonly QueueEntry[], omitted: ReadonlyMap<string, number>) => <RepoBranches entries={entries} tree={tree} rows={(rows) => rows.map((entry) => render(entry))} omitted={omitted} />,
+    rowsOf: (entries: readonly QueueEntry[], omitted: ReadonlyMap<string, number>, mixed = false) => <RepoBranches entries={entries} tree={tree} rows={(rows) => rows.map((entry) => render(entry))} omitted={omitted} mixed={mixed} />,
   };
 }
 type PanelRows = ReturnType<typeof usePanelRows>;
@@ -850,7 +851,7 @@ function EntriesCard({ card, rows: { entriesOf, omittedOf, rowsOf } }: { card: Q
   const empty = entries.length + omitted.size === 0;
   return empty && EMPTY_NOTES[card] === undefined ? null : (
     <Card card={card} count={entries.length} empty={empty}>
-      {rowsOf(entries, omitted)}
+      {rowsOf(entries, omitted, MIXED_CARDS.has(card))}
     </Card>
   );
 }

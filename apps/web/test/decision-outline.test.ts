@@ -53,11 +53,11 @@ describe("承認を取り直す依頼の見出し（#3721）", () => {
 });
 
 describe("5 つの並び", () => {
-  it("前提・課題・決めたいこと・承認の対象を足した取り次ぎの資料でも、今の 5 つがそのまま出る（#3880）", () => {
+  it("前提・課題・決めたいこと・承認の対象を足した取り次ぎの資料でも、推す回答・要点・選択肢・読む資料は消えずに出て、決めることは資料の決めたいことになる（#3880）", () => {
     const approval = of("ask", true);
     const head = { premise: "検証環境の話", problem: "場所が足りない", to_decide: "足すか", target: { title: "検証環境の設計" } };
     const { decide, recommendation, points, options, documents } = outlineOf({ ...approval, relay: { ...approval.relay!, ...head } }, t);
-    expect({ decide, recommendation, points, options }).toEqual({ decide: approval.relay!.decide, recommendation: approval.relay!.recommendation, points: approval.relay!.points, options: approval.relay!.options });
+    expect({ decide, recommendation, points, options }).toEqual({ decide: head.to_decide, recommendation: approval.relay!.recommendation, points: approval.relay!.points, options: approval.relay!.options });
     expect(documents.map((d) => d.title)).toEqual(["Issue #34", "環境の一覧"]);
   });
 

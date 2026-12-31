@@ -239,7 +239,7 @@ export const requestBrief = z.strictObject({
   short_id: z.string().regex(/^[0-9a-f]{8}$/).optional(),
   // 直した経緯。古い順で、fields は直した項目の NDF での名前
   revisions: z.array(z.strictObject({ at: utcDateTime, reason: askText, fields: z.array(z.string().min(1).max(100)).max(ASK_ITEMS_MAX) })).min(1).max(BRIEF_REVISIONS_MAX).optional(),
-  // 上限で切ったか減らした前置きの項目の名前。フロントは前置きをまだ出さないので、資料の truncated とは分ける
+  // 上限で切ったか減らした前置きの項目の名前。前提・課題・決めたいことの無い依頼では、フロントは前置きを出さないので、資料の truncated とは分ける
   truncated: fieldNames.min(1).optional(),
 });
 export type RequestBrief = z.infer<typeof requestBrief>;

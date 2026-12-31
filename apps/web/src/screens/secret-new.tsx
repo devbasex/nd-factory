@@ -3,6 +3,7 @@ import { type RegisteredTool, SECRET_TOOLS } from "@nd-factory/contracts/secret-
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import type { FrameState } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
+import { reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { useUnsaved } from "../ui/draft.ts";
 import { StatusBadge } from "../ui/status-badge.tsx";
@@ -340,10 +341,13 @@ function EntryField({ choosable, onReplace, ...rest }: RowProps & { busy: boolea
   if (taken !== undefined) {
     return (
       <div data-part="taken">
-        <p role="status">{t("screens.secrets.tools.taken", { name: taken.name })}</p>
-        <Button disabled={busy} onClick={() => onReplace(taken)}>
-          {t(taken.has_value ? "screens.secrets.detail.replaceOf" : "screens.secrets.detail.putOf", { name: taken.name })}
-        </Button>
+        {/* 渡されたものの値は、ここからは変えられない */}
+        <p role="status">{taken.received === true ? t(reasonKey("received_secret")) : t("screens.secrets.tools.taken", { name: taken.name })}</p>
+        {taken.received === true ? null : (
+          <Button disabled={busy} onClick={() => onReplace(taken)}>
+            {t(taken.has_value ? "screens.secrets.detail.replaceOf" : "screens.secrets.detail.putOf", { name: taken.name })}
+          </Button>
+        )}
       </div>
     );
   }

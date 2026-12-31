@@ -287,8 +287,9 @@
         "flow": "実行の会話の履歴"
       },
       "held": "条件を待つ Issue {{count}}",
-      "more_one": "ほか {{count}} 件",
-      "more_other": "ほか {{count}} 件",
+      "more_one": "計画に入っている Issue がほか {{count}} 件",
+      "more_other": "計画に入っている Issue がほか {{count}} 件",
+      "moreMixed": "計画に入っていないものも含めて、ほか {{count}} 件",
       "own": {
         "card": {
           "own": "自分のIssue / Ticket",

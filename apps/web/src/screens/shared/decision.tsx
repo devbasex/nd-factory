@@ -328,13 +328,17 @@ export function DecisionStatus({ decision, state, delivery, held, online }: Stat
 // プロジェクトの名前。枠の projects.list にあれば出し、無ければ ID を出す（このページの操作の表に projects.list は無い）
 export const projectNameOf = (frame: FrameState, projectId: string): string => frame.projectNames.get(projectId) ?? projectId;
 
-export function Waiting({ since, now }: { since: string | null; now: number }) {
+export function WaitingFor({ since, now }: { since: string; now: number }) {
   const { t, locale, timeZone } = useI18n();
+  return <span className="nd-note">{t("screens.approvals.items.waitingFor", { time: formatElapsed(since, now, { locale, timeZone }) })}</span>;
+}
+
+export function Waiting({ since, now }: { since: string | null; now: number }) {
   if (since === null) return null;
   return (
     <>
       <TimeText iso={since} mode="relative" />{" "}
-      <span className="nd-note">{t("screens.approvals.items.waitingFor", { time: formatElapsed(since, now, { locale, timeZone }) })}</span>
+      <WaitingFor since={since} now={now} />
     </>
   );
 }

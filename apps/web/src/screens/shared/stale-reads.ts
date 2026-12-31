@@ -130,6 +130,7 @@ export const STALE_READS = {
   // 控えが進んでいて断られたときも、差分とコミットを読み直す
   "development_confirmations.create": ["development_confirmations.list"],
   "setting_plans.import": ["setting_plans.list", "settings_backups.get"],
+  "secret_shares.delete": ["secrets.list"],
   "secrets.create": ["secrets.list", "given_secrets.list"],
   "secrets.delete": ["secrets.list", "given_secrets.list"],
   "secrets.update": ["secrets.list", "given_secrets.list"],

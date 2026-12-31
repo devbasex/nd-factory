@@ -134,6 +134,20 @@ describe("プロジェクトの設定（R8）", () => {
     await until(() => expect(refused.host.querySelector('[role="dialog"] [data-part="secret-names-unread"]')).not.toBeNull());
   });
 
+  it("移管とアーカイブの確認に、使えなくなる渡し先を出し、見えない渡し先は外でも使えなくなることだけを出す", async () => {
+    const secret = (name: string, shared: Record<string, unknown>) => ({ name, secret_id: `sec_${name}`, kind: "env", delivery: "always", project_ids: null, has_value: true, updated_at: "2026-01-02T23:00:00.000Z", shared });
+    const { host } = settingsScreen(handlerOf({ "secrets.list": () => list([secret("ACME_SEEN", { project_ids: [PROJECT_ID], has_unseen: false }), secret("ACME_UNSEEN", { project_ids: [], has_unseen: true })]) }));
+    await rowsReady(host);
+    const lost = () => [...host.querySelectorAll('[role="dialog"] [data-part="lost-shares"]')].map((part) => part.textContent);
+    const expected = ["次の渡し先でも使えなくなります: acme-web", "このプロジェクトの外でも使えなくなります"];
+    choose(section(host, "assignment").querySelector("select"), TEAM_B);
+    click(buttonNamed(section(host, "assignment"), "移管"));
+    await until(() => expect(lost()).toEqual(expected));
+    click(dialogButton(host, "キャンセル"));
+    openArchive(host);
+    await until(() => expect(lost()).toEqual(expected));
+  });
+
   it("表示したまま接続が切れたら、永久にアーカイブするを確定待ちに置ける", async () => {
     const { device, press } = deviceOf();
     const { host, named } = settingsScreen(handlerOf(), { device });

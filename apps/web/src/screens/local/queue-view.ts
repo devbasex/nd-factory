@@ -507,6 +507,9 @@ function numbered(waiting: readonly QueueEntry[]): QueueEntry[] {
   return isWhole ? sorted.map((entry) => ({ ...entry, start: entry.position })) : sorted;
 }
 
+/** 計画に入っている Issue のほかも並ぶカード。範囲の外の Issue と知らせ（other）、棚卸しと課題発見の結果（done）が入るので、届かなかった数を計画の Issue の数と書かない（#3881） */
+export const MIXED_CARDS: ReadonlySet<QueueCard> = new Set(["other", "done"]);
+
 /** 上限のために届かなかった項目の、リポジトリごとの数。card と held（着手前の、条件を待つ行の側か）で、行と同じ所に分ける。halted は queueView と同じ */
 export function omittedIn(queue: SessionQueue, card: QueueCard, held: boolean, halted: boolean): ReadonlyMap<string, number> {
   const counts = new Map<string, number>();
