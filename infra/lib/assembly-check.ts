@@ -35,6 +35,8 @@ export type GuardConfig = {
   };
   // 承認した管理ポリシーの本文の要約値（policyDigest）
   policyDigests: { execution: string; localExecution: string; boundary: string };
+  // ブラウザーの関数のイメージの置き場の名前。設定の connector_browser が true のときだけあり、無ければイメージを反映しない
+  imageRepository?: string;
   // db-users の表の論理 ID と名前（naming.ts の usersTableIdentity）。作り直す反映の前の検査が、反映済みのテンプレートから探す
   usersTable: { logicalId: string; tableName: string };
 };
@@ -113,10 +115,26 @@ function artifactsOf(dir: string): Artifact[] {
 type Destination = { url: string; bucket: string };
 type FileAsset = { path: string; destinations: Destination[] };
 
-function fileAssets(dir: string, manifest: Artifact, bucket: string, partition: string): FileAsset[] {
+// イメージのアセット。組み立てるのはイメージの段で、反映の段の CDK は置き場にあるかだけを見る。外部のコマンド（executable）と、ほかの置き場を拒む
+function checkImages(dir: string, images: Json, repository: string | undefined): void {
+  const all = Object.values(images);
+  if (all.length === 0) return;
+  if (repository === undefined || all.length > 1) throw new Error("設定に無いコンテナのイメージのアセットは反映しない");
+  const image = object(all[0], "イメージのアセット");
+  const source = object(image.source, "イメージのアセットの元");
+  const extra = Object.keys(source).filter((k) => k !== "directory" && k !== "platform");
+  if (extra.length > 0) throw new Error(`イメージのアセットの元に許していないキーがある: ${extra.join(", ")}`);
+  inside(dir, source.directory);
+  const destinations = Object.values(object(image.destinations, "イメージのアセットの置き先"));
+  // 置き場の名前はアカウント ID を含むので、記録へ出さない
+  if (destinations.length === 0 || destinations.some((d) => object(d, "イメージのアセットの置き先").repositoryName !== repository)) {
+    throw new Error("イメージのアセットの置き先がアプリ専用の置き場でない");
+  }
+}
+
+function fileAssets(dir: string, manifest: Artifact, bucket: string, { partition, imageRepository }: GuardConfig): FileAsset[] {
   const assets = readJson(inside(dir, manifest.properties.file as string));
-  const images = assets.dockerImages === undefined ? {} : object(assets.dockerImages, "イメージのアセット");
-  if (Object.keys(images).length > 0) throw new Error("コンテナのイメージのアセットは反映しない");
+  checkImages(dir, assets.dockerImages === undefined ? {} : object(assets.dockerImages, "イメージのアセット"), imageRepository);
   const unknown = Object.keys(assets).filter((k) => !["version", "files", "dockerImages"].includes(k));
   if (unknown.length > 0) throw new Error(`アセットの定義に知らないキーがある: ${unknown.join(", ")}`);
   return Object.entries(assets.files === undefined ? {} : object(assets.files, "ファイルのアセット")).map(([id, raw]) => {
@@ -159,10 +177,10 @@ function appStackOf(artifacts: Artifact[], config: GuardConfig): Artifact {
 }
 
 // スタックが依存するアセットのマニフェストと、アプリ専用のバケットに置くアセット
-function stackAssets(dir: string, artifacts: Artifact[], stack: Artifact, bucket: string, partition: string) {
+function stackAssets(dir: string, artifacts: Artifact[], stack: Artifact, bucket: string, config: GuardConfig) {
   const manifests = artifacts.filter((a) => a.type === "cdk:asset-manifest");
   if (manifests.some((m) => !stack.dependencies.includes(m.id))) throw new Error("スタックが依存しないアセットのマニフェストがある");
-  return { manifests, assets: manifests.flatMap((m) => fileAssets(dir, m, bucket, partition)) };
+  return { manifests, assets: manifests.flatMap((m) => fileAssets(dir, m, bucket, config)) };
 }
 
 // テンプレートの URL が、アプリ専用のバケットの中身の SHA-256 のキーで、アセットの置き先と合うこと
@@ -196,7 +214,7 @@ export function checkAssembly(dir: string, config: GuardConfig): CheckedAssembly
   const artifacts = artifactsOf(dir);
   const stack = appStackOf(artifacts, config);
   const bucket = config.appArns.assetsBucket.split(":::")[1]!;
-  const { manifests, assets } = stackAssets(dir, artifacts, stack, bucket, config.partition);
+  const { manifests, assets } = stackAssets(dir, artifacts, stack, bucket, config);
   const { templateFile, templateKey } = checkTemplateUrl(dir, stack, assets, bucket);
   const requiredBootstrapVersion = bootstrapVersionOf([stack, ...manifests]);
   return { templateFile, templateKey, requiredBootstrapVersion };
