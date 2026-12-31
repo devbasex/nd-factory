@@ -256,7 +256,7 @@ describe("つながらない間にまとめて押した回答の取り下げ", (
           <button type="button" onClick={() => decision.submit({ answer: "approved" }, { version: 3, material_digest: DIGEST }, [])}>答える</button>
           <button type="button" onClick={() => setTwins([])}>一覧が変わる</button>
           {decision.pending === null ? null : <button type="button" onClick={decision.withdraw}>取り下げる</button>}
-          <DecisionStatus decision={{ ...decision, pending: null }} state="waiting" delivery={null} held={false} online={false} />
+          <DecisionStatus decision={{ ...decision, pending: null }} state="waiting" delivery={null} held={null} online={false} />
         </>
       );
     }

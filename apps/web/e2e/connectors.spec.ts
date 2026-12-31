@@ -18,6 +18,7 @@ const TEAM = { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme
 const connection = (n: number, over: Row = {}): Row => ({
   connection_id: `cnn_01935b4e-7c2a-7d10-8f3e-00000000fb0${n}`,
   connector: "notion",
+  host: null,
   account_group: "default",
   state: "connected",
   access: "read",

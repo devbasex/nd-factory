@@ -22,6 +22,7 @@ import type { CatalogCopies } from "../../src/modules/plugins/catalog.ts";
 import { type ConnectorAppModuleDeps, createConnectorAppHandlers } from "../../src/modules/connectors/apps.ts";
 import { createConnectorLimitHandlers } from "../../src/modules/connectors/limits.ts";
 import { type ConfirmationModuleDeps, createConfirmationHandlers } from "../../src/modules/connectors/confirmations.ts";
+import { type ConnectionToolModuleDeps, createConnectionToolHandlers } from "../../src/modules/connectors/connection-tools.ts";
 import { type ConnectionModuleDeps, createConnectionHandlers } from "../../src/modules/connectors/connections.ts";
 import { createMfaHandlers, createStepUpPorts } from "../../src/modules/mfa/index.ts";
 import { isSignInConnected } from "../../src/modules/local/browser-connections.ts";
@@ -96,7 +97,7 @@ const fakeIssuesApp = (issues: FakeIssues, assignees: Readonly<Record<number, st
   },
 });
 
-export function world(options: { images?: ImageStore; copies?: CatalogCopies; startRegistryFetch?: () => Promise<void>; plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; cognito?: Partial<UserModuleDeps["cognito"]>; connectors?: Omit<ConnectionModuleDeps, "flags" | "webOrigin" | "log" | "clock"> & Pick<ConfirmationModuleDeps, "openArguments">; sealAppSecret?: ConnectorAppModuleDeps["sealAppSecret"]; logSink?: (line: string) => void; stableReads?: number } = {}) {
+export function world(options: { images?: ImageStore; copies?: CatalogCopies; startRegistryFetch?: () => Promise<void>; plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; cognito?: Partial<UserModuleDeps["cognito"]>; connectors?: Omit<ConnectionModuleDeps, "flags" | "webOrigin" | "log" | "clock"> & Pick<ConfirmationModuleDeps, "openArguments"> & Pick<ConnectionToolModuleDeps, "readTools">; sealAppSecret?: ConnectorAppModuleDeps["sealAppSecret"]; logSink?: (line: string) => void; stableReads?: number } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -164,6 +165,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: options.editors, db, nowMs: now.ms }, userId, localBrowserId)),
     ...createPluginHandlers({ flags, github, log, ...(options.copies === undefined ? {} : { copies: options.copies }), ...(options.startRegistryFetch === undefined ? {} : { startRegistryFetch: options.startRegistryFetch }) }),
     ...(options.connectors === undefined ? {} : createConnectionHandlers({ ...options.connectors, flags, webOrigin: "https://app.example.com", log, clock })),
+    ...createConnectionToolHandlers({ readTools: options.connectors?.readTools ?? (async () => ({ kind: "unreachable" })), flags, log, clock }),
     ...createConfirmationHandlers({ flags, openArguments: options.connectors?.openArguments ?? (async () => null) }),
     ...createConnectorLimitHandlers({ flags }),
     ...(options.sealAppSecret === undefined ? {} : createConnectorAppHandlers({ flags, sealAppSecret: options.sealAppSecret })),

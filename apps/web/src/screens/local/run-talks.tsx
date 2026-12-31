@@ -5,7 +5,7 @@ import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import { TimeText } from "../../ui/time-text.tsx";
-import { ChangeMarksContext, createMarkGate, sessionNumbers, WHOLE } from "../shared/change-marks.ts";
+import { ChangeMarksContext, createMarkGate, sessionNumbers, useIsShown, WHOLE } from "../shared/change-marks.ts";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { unitsOf } from "./chunks.ts";
 import type { ImageLoader } from "./image-view.tsx";
@@ -172,9 +172,10 @@ export function RunTalkBody({ client, place, queue, talk: talkId, search, halted
   const askedAt = useRef(0);
   const [clock] = useState(createClock);
   useEffect(() => {
-    due.current = () => (place === null || marks.isInterval(place.machine_id) || (isLive && clock.epochMs() - askedAt.current >= VIEWED_MS) ? [WHOLE] : []);
+    due.current = () => (place === null || marks.isInterval(place.machine_id, place.session_id) || (isLive && clock.epochMs() - askedAt.current >= VIEWED_MS) ? [WHOLE] : []);
   });
   const [gate] = useState(() => createMarkGate(marks, clock, () => due.current()));
+  const isShown = useIsShown();
   const machineId = place?.machine_id;
   const sessionId = place?.session_id;
   useEffect(() => {
@@ -184,8 +185,8 @@ export function RunTalkBody({ client, place, queue, talk: talkId, search, halted
       gate.ask(null);
       now.current();
     };
-    return marks.follow({ machineId, containerId: sessionId, isConversation: true, numbersOf: (mark) => sessionNumbers(mark, sessionId, ["talk"]), rules: { talk: { recheck: false } }, wake });
-  }, [marks, gate, machineId, sessionId, talkId]);
+    return marks.follow({ machineId, containerId: sessionId, isConversation: true, isShown, numbersOf: (mark) => sessionNumbers(mark, sessionId, ["talk"]), rules: { talk: { recheck: false } }, wake });
+  }, [marks, gate, isShown, machineId, sessionId, talkId]);
   const read = gate.wrap(async (_names, _resumed, signal) => {
     if (place === null || talkId === null) return;
     askedAt.current = clock.epochMs();

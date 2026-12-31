@@ -44,8 +44,9 @@ export type WaitingItem = { repo: string; name: string; reason: string | null };
 type BellAbout =
   // estimate は検証依頼のかかる時間と影響。ほかの区分と、前の版が端末に残した写しでは null。hold は待たせている依頼の理由と次にすること（#3493）。
   // reasked は、承認を取り直す依頼か。
+  // askedFrom は、依頼を出したセッションの置き場。止まったセッションでも残る（place は、答えを渡せる会話が無ければ null）
   // sameKey は、1 枚にまとめる依頼どうしで同じになる鍵（same-approval.ts）。まとめない依頼は null
-  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null; reasked: boolean; hold: ApprovalRow["hold"] | null; sameKey: string | null }
+  | { type: "approval"; approvalId: string; projectId: string; gate: ApprovalRow["gate"]; issues: readonly string[]; version: number; estimate: string | null; reasked: boolean; hold: ApprovalRow["hold"] | null; sameKey: string | null; askedFrom: ApprovalRow["place"] }
   // 標準の質問（AskUserQuestion）。openQuestions は、フロントから答えられる質問の ID
   | { type: "question"; openQuestions: readonly string[] }
   // choice は、端末の選択画面の種類。種類を送らない版の nd ランタイムの会話では other
@@ -182,7 +183,7 @@ function approvalItems(approvals: ReturnType<typeof openApprovals>, { machineNam
           : `${sessionPath(found.row)}${withPanel("", { panel: panelOfGate(approval.gate), id: approval.approval_id })}`,
       sessionKey: found?.key ?? null,
       place: found === null ? null : placeOf(found),
-      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version, estimate: approval.estimate ?? null, reasked: approval.reasked === true, hold: approval.hold ?? null, sameKey: sameApprovalKey(approval) },
+      about: { type: "approval", approvalId: approval.approval_id, projectId: approval.project_id, gate: approval.gate, issues: approval.issues, version: approval.version, estimate: approval.estimate ?? null, reasked: approval.reasked === true, hold: approval.hold ?? null, sameKey: sameApprovalKey(approval), askedFrom: approval.place },
     };
   });
 }
