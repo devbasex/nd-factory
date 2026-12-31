@@ -5,7 +5,7 @@
         "open": "進捗を開く",
         "answer": "回答待ち {{count}}",
         "failed": "失敗 {{count}}",
-        "running": "実行中 {{count}}",
+        "resuming": "再開の順番待ち {{count}}",
         "paused": "中断 {{count}}",
         "waiting": "順番待ち {{count}}",
         "waitingUnknown": "順番待ち 不明",
@@ -17,9 +17,10 @@
         "others": "ほかに {{count}} 件"
       },
       "groupNote": {
-        "ci_merge": "スロットを返して CI とマージを待つ実行と、設計の承認かマージの承認を待つものです。同時実行の上限に数えません"
+        "ci_merge": "スロットを返して CI とマージを待つ実行と、設計の承認かマージの承認を待つものです。同時実行の上限に数えません",
+        "resuming": "止まった所からの再開を、スロットが空くまで待つ Issue です。今は動いておらず、同時実行の上限に数えません"
       },
-      "slots": "実行中 {{running}} / {{limit}}",
+      "slots": "実行中 {{running}} / 上限 {{limit}}",
       "slotsNoLimit": "実行中 {{running}}",
       "others": "ほかに {{count}} 件（上限に数えない CI・マージ待ちとリリース）",
       "idle": "動いている実行はありません（{{reasons}}）",
@@ -88,6 +89,7 @@
       "reason": "理由: {{reason}}",
       "result": {
         "running": "実行中",
+        "resuming": "再開の順番待ち",
         "queued": "順番待ち",
         "blocked": "前工程待ち",
         "locked": "ほかの PC が実行中",
@@ -232,6 +234,7 @@
         "develop": "開発",
         "operation": "運用の作業",
         "before": "着手前",
+        "resuming": "再開の順番待ち",
         "failed": "失敗",
         "elsewhere": "ほかの PC が実行中",
         "paused": "中断",

@@ -88,7 +88,7 @@ function actorOf(req: Request, principal: Principal | null, createdUserId: Id<"u
   return createdUserId === null ? actor : actorOfCreatedUser(actor, createdUserId);
 }
 
-function entryOf(req: Request, actor: AuditActor, fields: Pick<AuditEntry, "targetIds" | "projectId" | "result" | "itemIndex" | "setting" | "settings" | "saas">): AuditEntry {
+function entryOf(req: Request, actor: AuditActor, fields: Pick<AuditEntry, "targetIds" | "projectId" | "ownerId" | "result" | "itemIndex" | "setting" | "settings" | "saas">): AuditEntry {
   return { auditId: req.auditId, requestId: req.call.requestId, at: req.at, actor, channel: req.call.channel, operation: req.op?.name ?? null, ...fields };
 }
 
@@ -125,25 +125,30 @@ function summaryTargets(op: OperationDef | null, items: readonly unknown[]): Rec
   return out;
 }
 
-// 見られたプロジェクトが 1 つに決まるときだけ、その区切りに置く
-function soleProject(authz: readonly (ItemAuthz | undefined)[]): ProjectId | null {
-  const ids = new Set(authz.flatMap((a) => (a?.decision === "allow" && a.projectId !== null ? [a.projectId] : [])));
-  return ids.size === 1 ? ([...ids][0] ?? null) : null;
+// 要約の行の置き場。見られたプロジェクトが 1 つに決まるときだけ、その区切りに置く。本人にだけ見せる対象は、ほかの対象があれば数えず、
+// それだけの要求なら持ち主の区切りに置く
+type SummaryPlace = { readonly projectId: ProjectId; readonly ownerId: Id<"usr"> | undefined };
+function summaryPlace(authz: readonly (ItemAuthz | undefined)[]): SummaryPlace | null {
+  const allowed = authz.flatMap((a) => (a?.decision === "allow" && a.projectId !== null ? [{ projectId: a.projectId, ownerId: a.ownerId }] : []));
+  const shared = allowed.filter((a) => a.ownerId === undefined);
+  const [first, ...others] = shared.length > 0 ? shared : allowed;
+  return first !== undefined && others.every((a) => a.projectId === first.projectId && a.ownerId === first.ownerId) ? first : null;
 }
 
-// 要約の行の対象と結果。プロジェクトの区切りに置くときは、そのプロジェクトで許された要素だけから組む（そのプロジェクトを読める人へ、
-// 許されなかった要素の対象の ID と結果を見せない）。主体の区切りに置くときは、主体が送った要素のすべて
-function summaryFields(req: Request, result: DispatchResult): Pick<AuditEntry, "targetIds" | "projectId" | "result" | "itemIndex"> {
+// 要約の行の対象と結果。プロジェクトの区切りに置くときは、そのプロジェクトで許され、本人にだけ見せる対象でない要素だけから組む（そのプロジェクトを
+// 読める人へ、ほかの要素の対象の ID と結果を見せない）。主体の区切りに置くときは、主体が送った要素のすべて
+function summaryFields(req: Request, result: DispatchResult): Pick<AuditEntry, "targetIds" | "projectId" | "ownerId" | "result" | "itemIndex"> {
   const { seen } = req;
-  const projectId = soleProject(seen.authz);
-  if (projectId === null) return { targetIds: summaryTargets(req.op, seen.items), projectId, result: summaryResult(result), itemIndex: null };
+  const place = summaryPlace(seen.authz);
+  if (place === null) return { targetIds: summaryTargets(req.op, seen.items), projectId: null, result: summaryResult(result), itemIndex: null };
+  const { projectId, ownerId } = place;
   const shown = seen.items.flatMap((_, i) => {
     const a = seen.authz[i];
-    return a?.decision === "allow" && a.projectId === projectId ? [i] : [];
+    return a?.decision === "allow" && a.projectId === projectId && a.ownerId === ownerId ? [i] : [];
   });
   const items = shown.map((i) => seen.items[i]);
   const visible: DispatchResult = result.kind === "items" ? { kind: "items", items: shown.flatMap((i) => (result.items[i] === undefined ? [] : [result.items[i]])) } : result;
-  return { targetIds: summaryTargets(req.op, items), projectId, result: summaryResult(visible), itemIndex: null };
+  return { targetIds: summaryTargets(req.op, items), projectId, ...(ownerId === undefined ? {} : { ownerId }), result: summaryResult(visible), itemIndex: null };
 }
 
 // 残す要求なら、要約の行を書くか、続く分として数えてから返す。初めの 1 件を書けなければ 503 audit_unavailable で値を返さない。既に 503 の結果は書けなくてもそのまま
@@ -237,7 +242,7 @@ function counterpartItems(req: Request, op: OperationDef, entry: AuditEntry, cou
 }
 
 function partOf(req: Request, principal: Principal, op: OperationDef, element: number, h: Handled, result: ItemResult, writes: readonly TransactItem[]): Part {
-  const entry = entryOf(req, actorOf(req, principal, h.createdUserId), { targetIds: elementTargets(h.item, result), projectId: h.authz.projectId, result: itemAuditResult(result), itemIndex: element, ...(result.ok && h.auditSetting !== undefined ? { setting: h.auditSetting } : {}), ...(result.ok && h.auditSettings !== undefined ? { settings: h.auditSettings } : {}), ...(result.ok && h.auditSaas !== undefined ? { saas: h.auditSaas } : {}), ...(result.ok && h.auditGithub !== undefined ? { github: h.auditGithub } : {}), ...(result.ok && h.auditBrowser !== undefined ? { browser: h.auditBrowser } : {}), ...(result.ok && h.auditContextExtension !== undefined ? { contextExtension: h.auditContextExtension } : {}), ...(result.ok && h.auditPlugin !== undefined ? { plugin: h.auditPlugin } : {}), ...(h.auditMfa === undefined ? {} : { mfa: h.auditMfa }), ...(result.ok && h.auditFeature !== undefined ? { feature: h.auditFeature } : {}) });
+  const entry = entryOf(req, actorOf(req, principal, h.createdUserId), { targetIds: elementTargets(h.item, result), projectId: h.authz.projectId, ...(h.authz.ownerId === undefined ? {} : { ownerId: h.authz.ownerId }), result: itemAuditResult(result), itemIndex: element, ...(result.ok && h.auditSetting !== undefined ? { setting: h.auditSetting } : {}), ...(result.ok && h.auditSettings !== undefined ? { settings: h.auditSettings } : {}), ...(result.ok && h.auditSaas !== undefined ? { saas: h.auditSaas } : {}), ...(result.ok && h.auditGithub !== undefined ? { github: h.auditGithub } : {}), ...(result.ok && h.auditBrowser !== undefined ? { browser: h.auditBrowser } : {}), ...(result.ok && h.auditContextExtension !== undefined ? { contextExtension: h.auditContextExtension } : {}), ...(result.ok && h.auditPlugin !== undefined ? { plugin: h.auditPlugin } : {}), ...(h.auditMfa === undefined ? {} : { mfa: h.auditMfa }), ...(result.ok && h.auditFeature !== undefined ? { feature: h.auditFeature } : {}) });
   return { element, writes, audit: isAuditKept(entry, op) ? auditWriteOf(req.deps.db, entry, op, req.deps.clock, isRefusedItem(result)) : NO_AUDIT, counterparts: result.ok ? counterpartItems(req, op, entry, h.auditCounterparts ?? []) : [], settle: h.leased === null ? null : settleIdempotency(h.leased, result, op, req.deps.clock) };
 }
 

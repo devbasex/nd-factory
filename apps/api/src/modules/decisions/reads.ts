@@ -12,7 +12,7 @@ import { wakeMachines } from "../local/wake.ts";
 import { actionableHoldOf, answerableNow, type AwaitReads, type Hold, isHandledElsewhere, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable, sharedAwaitReads } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
 import { readMaterial, readRelay } from "./material.ts";
-import { canRead, isOpenToAnswer, isOwnerLogin, loadApproval, stateOf, waitingApprovals } from "./waiting.ts";
+import { canRead, isOpenToAnswer, isOwnerLogin, loadApproval, soleReaderOf, stateOf, waitingApprovals } from "./waiting.ts";
 
 // waiting_counts.get・approvals.list・approvals.get
 
@@ -23,7 +23,10 @@ const NOT_FOUND = { result: failed(404, "not_found"), writes: [] };
 export async function approvalTargetOf(db: Db, value: unknown, principal: Principal): Promise<Target | null> {
   const ref = typeof value === "string" ? await load(db, approvalRefCodec, approvalRefKey({ approval_id: value }), "decisions") : null;
   const approval = ref === null ? null : await loadApproval(db, ref.row.project_id, ref.row.approval_id);
-  return approval === null || !canRead(principal, approval.row) ? null : projectTargetOf(db, approval.row.project_id);
+  if (approval === null || !canRead(principal, approval.row)) return null;
+  const target = await projectTargetOf(db, approval.row.project_id);
+  const ownerId = soleReaderOf(approval.row);
+  return target?.kind === "project" && ownerId !== undefined ? { ...target, ownerId } : target;
 }
 
 // 待っている実行の置き場。持ち主本人にだけ返す

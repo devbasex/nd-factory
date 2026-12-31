@@ -12,7 +12,8 @@ import { displayNameOf } from "../teams/seats.ts";
 import { missionNumbersOf, parsed, userOf } from "./rows.ts";
 
 // 操作の記録の読み出し（F20。docs/nd-factory/detail/audit-records.md の「記録の読み出し」）。
-// 読むのは、チームに今割り当てたプロジェクトの区切りだけ。利用者の区切りの行は、どのチームでの操作かを持たないので返さない
+// 読むのは、チームに今割り当てたプロジェクトの区切りと、本人が読むときの、本人にだけ見せる対象の行（owner_id を持ち、本人の区切りにある）。
+// 利用者の区切りのほかの行は、どのチームでの操作かを持たないので返さない
 
 type ListItem = {
   readonly team_id: Id<"team">;
@@ -36,19 +37,32 @@ const ENTRY_OF: Record<Exclude<AuditChannel, "migration">, string> = { screen: "
 // 並びの鍵の頭（<時刻>#<記録の ID>）。同じ要求の要約の行と要素の行がそろって持つ。カーソルにもこの値を使い、プロジェクトの ID を載せない
 const requestKey = (row: AuditRow): string => `${row.at}#${row.audit_id}`;
 
-function isCursor(value: string): boolean {
-  const [at = "", id = "", ...rest] = value.split("#");
-  return rest.length === 0 && utcDateTime.safeParse(at).success && parseId("aud", id) !== null;
+// 並びの鍵に現れるどの文字よりも後ろの字。鍵の頭に足すと、その頭を持つすべての行を含む上端になる
+const AFTER_ALL = "~";
+
+// 読み終えた行の並びの鍵から、次に読む分の頭を決める。要素の行で終わったら、その要求は読み残しがあるので次に回す
+function nextBefore(readTo: string): string {
+  const [at, id, element] = readTo.split("#");
+  return element === undefined ? readTo : `${at}#${id}#${AFTER_ALL}`;
 }
 
-// before より古い記録を、新しい順に要求ごとへまとめて返す。どれかの区切りに続きがあれば、すべての区切りを読み終えた所までで止めて more を立てる
-async function readRequests(db: Db, projectIds: readonly string[], low: string, before: string): Promise<{ requests: AuditRow[][]; more: boolean }> {
-  if (low > before) return { requests: [], more: false };
+function isCursor(value: string): boolean {
+  const [at = "", id = "", ...rest] = value.split("#");
+  return (rest.length === 0 || (rest.length === 1 && rest[0] === AFTER_ALL)) && utcDateTime.safeParse(at).success && parseId("aud", id) !== null;
+}
+
+// 読む区切りと、その中で読んでよい行
+type Partition = { readonly pk: string; readonly has: (row: AuditRow) => boolean };
+
+// before より古い記録を、新しい順に要求ごとへまとめて返す。どれかの区切りに続きがあれば、すべての区切りを読み終えた所までで止めて、続きの頭を next に入れる。
+// next は返す要求でなく読み終えた所から決めるので、返さない行だけのページでも先へ進む
+async function readRequests(db: Db, partitions: readonly Partition[], low: string, before: string): Promise<{ requests: AuditRow[][]; next: string | null }> {
+  if (low > before) return { requests: [], next: null };
   const pages = await Promise.all(
-    projectIds.map(async (projectId) => {
-      const key = { partition: { column: "pk", value: projectPk(projectId) }, sort: { column: "sk", op: "between", low, high: before } } as const;
+    partitions.map(async ({ pk, has }) => {
+      const key = { partition: { column: "pk", value: pk }, sort: { column: "sk", op: "between", low, high: before } } as const;
       const page = await db.query("audit", key, { consistent: false, descending: true, limit: ROWS_PER_READ });
-      return { rows: page.items.map(parsed), readTo: page.lastKey === null ? "" : String(page.lastKey["sk"]) };
+      return { rows: page.items.map(parsed).filter(has), readTo: page.lastKey === null ? "" : String(page.lastKey["sk"]) };
     }),
   );
   const readTo = pages.reduce((newest, page) => (page.readTo > newest ? page.readTo : newest), "");
@@ -58,7 +72,7 @@ async function readRequests(db: Db, projectIds: readonly string[], low: string, 
     if (key < before && key >= readTo) groups.set(key, [...(groups.get(key) ?? []), row]);
   }
   const requests = [...groups].sort(([a], [b]) => (a < b ? 1 : -1)).map(([, rows]) => rows);
-  return { requests, more: readTo !== "" };
+  return { requests, next: readTo === "" ? null : nextBefore(readTo) };
 }
 
 // 委任の記録の、委任の ID
@@ -90,7 +104,9 @@ function actorOf(row: AuditRow, { names, clients, numbers }: ActorFacts) {
 
 // 1 つの要求の行を 1 件の記録にする。複数のプロジェクトへの要求は、プロジェクトの区切りに要約の行が無いので、要素の行から組む
 function viewOf(rows: readonly AuditRow[], facts: ActorFacts, reader: Id<"usr">) {
-  const summary = rows.find((row) => row.item_index === undefined);
+  // 本人にだけ見せる対象の行が、それを除いて組んだ要約の行と並ぶときも、要素の行から組む
+  const found = rows.find((row) => row.item_index === undefined);
+  const summary = rows.every((row) => row.owner_id === found?.owner_id) ? found : undefined;
   const row = summary ?? rows[0]!;
   const projects = [...new Set(rows.map((r) => r.project_id))];
   return {
@@ -129,24 +145,29 @@ const auditRecordsListHandler: Handler = async (raw, ctx) => {
   const self = ctx.authz.role === "owner" ? null : personOf(ctx);
   const wanted = (row: AuditRow): boolean => {
     const user = userOf(row);
-    return (self === null || user === self) && (item.actor === undefined || user === item.actor) && (item.entry === undefined || ENTRY_OF[row.channel as Exclude<AuditChannel, "migration">] === item.entry);
+    return (self === null || user === self || row.owner_id === self) && (item.actor === undefined || user === item.actor) && (item.entry === undefined || ENTRY_OF[row.channel as Exclude<AuditChannel, "migration">] === item.entry);
   };
+
+  // 本人にだけ見せる対象は、本人の委任とミッションの AI にも見せない（decisions の canRead と同じ）
+  const reader = ctx.principal.kind === "human" ? ctx.principal.userId : null;
+  const partitions: readonly Partition[] = [
+    ...projectIds.map((id) => ({ pk: projectPk(id), has: () => true })),
+    ...(reader === null ? [] : [{ pk: `USER#${reader}`, has: (row: AuditRow) => row.owner_id === reader && projectIds.some((id) => id === row.project_id) }]),
+  ];
 
   const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
   const iso = (at: string): string => new Date(at).toISOString();
   const low = item.from === undefined ? "0" : iso(item.from);
-  // "~" は並びの鍵に現れるどの文字よりも後ろ
-  let before = item.to === undefined ? "~" : `${iso(item.to)}#~`;
+  let before = item.to === undefined ? AFTER_ALL : `${iso(item.to)}#${AFTER_ALL}`;
   if (item.cursor !== undefined && item.cursor < before) before = item.cursor;
 
   const found: AuditRow[][] = [];
   let more = true;
   for (let reads = 0; more && reads < MAX_READS && found.length <= limit; reads += 1) {
-    const page = await readRequests(ctx.db, projectIds, low, before);
+    const page = await readRequests(ctx.db, partitions, low, before);
     found.push(...page.requests.filter((rows) => wanted(rows[0]!)));
-    more = page.more;
-    const oldest = page.requests.at(-1);
-    if (oldest !== undefined) before = requestKey(oldest[0]!);
+    more = page.next !== null;
+    before = page.next ?? before;
   }
   const shown = found.slice(0, limit);
   const next = found.length > limit ? requestKey(shown.at(-1)![0]!) : more ? before : null;

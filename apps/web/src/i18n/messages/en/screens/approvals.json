@@ -166,6 +166,8 @@
         "offline": "You can't read the contents or answer while offline"
       },
       "session": {
+        "haltedCount_one": "{{count}} session isn't running",
+        "haltedCount_other": "{{count}} sessions aren't running",
         "stopped": "Session stopped",
         "paused": "Session paused",
         "disconnected": "PC not connected",

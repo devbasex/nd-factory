@@ -6,6 +6,7 @@ import { formatShortDateTime } from "../../i18n/format.ts";
 import { SearchLink } from "../shared/place.tsx";
 import { FrozenNote } from "./queue-notes.tsx";
 import { useEntryName } from "./queue-panel.tsx";
+import { slotsText } from "./queue-status.ts";
 import { queueCounts, type QueueEntry, queueView, type SessionQueue, stepNow } from "./queue-view.ts";
 import { withPanel } from "./side-panel.tsx";
 
@@ -101,7 +102,7 @@ function Counts({ counts, first, answer }: { counts: NonNullable<ReturnType<type
   const step = first?.run == null ? null : stepNow(first.run);
   return (
     <>
-      {counts.running + counts.ciMerge > 0 ? <span data-group="running">{t("local.queue.band.running", { count: counts.running })}</span> : null}
+      {counts.running + counts.ciMerge > 0 ? <span data-group="running">{slotsText(counts, t)}</span> : null}
       {/* 上限に数えないもの（CI とマージを待つ実行とリリース）。実行中の数に混ぜず、別に添える（#1968） */}
       {counts.ciMerge > 0 ? <span data-group="others">{t("local.queue.band.others", { count: counts.ciMerge })}</span> : null}
       {first === undefined || step === null ? null : (
@@ -111,6 +112,7 @@ function Counts({ counts, first, answer }: { counts: NonNullable<ReturnType<type
       )}
       {answer}
       {counts.failed > 0 ? <span data-group="failed">{t("local.queue.band.failed", { count: counts.failed })}</span> : null}
+      {counts.resuming > 0 ? <span data-group="resuming">{t("local.queue.band.resuming", { count: counts.resuming })}</span> : null}
       {counts.paused > 0 ? <span data-group="paused">{t("local.queue.band.paused", { count: counts.paused })}</span> : null}
       {counts.blocked > 0 ? <span data-group="blocked">{t("local.queue.band.blocked", { count: counts.blocked })}</span> : null}
       <span data-group="waiting">{counts.waiting === null ? t("local.queue.band.waitingUnknown") : t("local.queue.band.waiting", { count: counts.waiting })}</span>

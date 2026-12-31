@@ -166,6 +166,8 @@
         "offline": "オフラインでは中身を読めず、回答もできません"
       },
       "session": {
+        "haltedCount_one": "{{count}} 件のセッションが動いていません",
+        "haltedCount_other": "{{count}} 件のセッションが動いていません",
         "stopped": "セッションが停止中",
         "paused": "セッションが一時停止中",
         "disconnected": "PC がつながっていません",

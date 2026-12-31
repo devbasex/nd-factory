@@ -187,6 +187,92 @@ describe("同じ承認を待つ依頼", () => {
   });
 });
 
+// まとめたカードで、依頼を出したセッションごとの状態と「再開」を出すこと（#3803）
+describe("まとめたカードのセッションの状態", () => {
+  const idOf = (n: number) => `ses_01935b4e-7c2a-7d10-8f3e-00000000f00${n}`;
+  const NAMES = ["設計の会話", "実装の会話", "検査の会話"];
+  const rowAt = (n: number, over: Partial<ApprovalRow> = {}): ApprovalRow => ({ ...FIRST, approval_id: `apr_01935b4e-7c2a-7d10-8f3e-00000000f00${n}` as never, waiting_since: `2026-01-02T0${n}:00:00.000Z`, place: { ...PLACE, container_id: idOf(n) }, ...over });
+  const ROWS = [rowAt(1), rowAt(2), rowAt(3)];
+  const OTHER_PC = "mch_01935b4e-7c2a-7d10-8f3e-00000000f009";
+
+  /** states は、セッションごとのコンテナの状態。offlineAt の番目のセッションは、つながっていない別の PC に置く */
+  async function drawCard(states: readonly string[], { rows = ROWS, offlineAt = null }: { rows?: readonly ApprovalRow[]; offlineAt?: number | null } = {}) {
+    const placed = rows.map((row, i) => (i === offlineAt ? { ...row, place: { ...row.place!, machine_id: OTHER_PC as never } } : row));
+    const machine = { machine_id: PLACE.machine_id, name: "acme-pc", state: "online", paused: false, runtime_outdated: false, containers: "ready", enabled_team_ids: null, places: [], last_heartbeat_at: "2026-01-01T08:30:00.000Z" };
+    const containers = states.map((state, i) => ({ machine_id: i === offlineAt ? OTHER_PC : PLACE.machine_id, session_id: idOf(i + 1), name: NAMES[i], project_id: PROJECT.project_id, repository: PLACE.repository, consultation: null, state, problem: null }));
+    const feed = { ...NO_FEED, kind: "ready", facts: {}, bell: bellOf(placed), projects: [PROJECT], machines: [machine, { ...machine, machine_id: OTHER_PC, name: "acme-note", state: "offline" }], containers } as never;
+    const sent = () => ({ ok: true, item: {} });
+    const { client, calls } = clientOf({
+      "approvals.list": () => ({ ok: true, items: placed, next_cursor: null }), "notices.list": () => ({ ok: true, items: [], next_cursor: null }),
+      "session_secrets.list": () => ({ ok: true, items: [], next_cursor: null }), "session_clouds.list": () => ({ ok: true, items: [], next_cursor: null }),
+      "session_containers.resume": sent, "session_containers.unpause": sent,
+    });
+    const projects = (async () => ({ kind: "ok", items: [PROJECT] })) as unknown as ProjectsSource;
+    const { host } = render(<SessionFeedContext value={feed}><WaitingSide client={client as unknown as RouteClient<"R16">} io={{ ...io, device: null }} projects={projects} /></SessionFeedContext>);
+    await settle();
+    const halts = () => [...host.querySelectorAll<HTMLElement>("[data-session-halt]")];
+    return {
+      host,
+      count: () => host.querySelector('[data-part="halted-count"]')?.textContent ?? null,
+      halts: () => halts().map((note) => [note.closest("li")!.querySelector('[data-part="session-name"]')?.textContent ?? null, note.dataset["sessionHalt"]]),
+      resumeOf: (name: string) => host.querySelector<HTMLButtonElement>(`li[aria-label="${name}"] button`),
+      controls: () => calls.filter((call) => call.name.startsWith("session_containers.")).map(({ name, item }) => [name, item["session_id"]]),
+    };
+  }
+
+  it("動いていないセッションの数と、それぞれの名前と状態を出す。先頭のセッションが動いていても出す", async () => {
+    const card = await drawCard(["running", "stopped", "paused"]);
+    expect(card.count()).toContain("2 件");
+    expect(card.halts()).toEqual([[NAMES[1], "stopped"], [NAMES[2], "paused"]]);
+  });
+
+  it("PC がつながっていないセッションも数え、「再開」は出さない", async () => {
+    const card = await drawCard(["running", "running", "running"], { offlineAt: 2 });
+    expect(card.count()).toContain("1 件");
+    expect(card.halts()).toEqual([[NAMES[2], "disconnected"]]);
+    expect(card.resumeOf(NAMES[2]!)).toBeNull();
+  });
+
+  it.each([
+    [1, "session_containers.resume"],
+    [2, "session_containers.unpause"],
+  ] as const)("%i 番目の「再開」は、そのセッションだけへ %s を送る", async (at, name) => {
+    const card = await drawCard(["stopped", "stopped", "paused"]);
+    click(card.resumeOf(NAMES[at]!)!);
+    await settle();
+    expect(card.controls()).toEqual([[name, idOf(at + 1)]]);
+  });
+
+  it("PC がつながっていない停止中のセッションだけ、「再開」を押せない", async () => {
+    const card = await drawCard(["stopped", "stopped", "running"], { offlineAt: 1 });
+    expect([card.resumeOf(NAMES[0]!)!.disabled, card.resumeOf(NAMES[1]!)!.disabled]).toEqual([false, true]);
+  });
+
+  it("状態を確かめられないセッションは、並べるが数に入れない", async () => {
+    const card = await drawCard(["running", "stopped"]);
+    expect(card.count()).toContain("1 件");
+    expect(card.halts()).toEqual([[NAMES[1], "stopped"], [idOf(3), "unknown"]]);
+  });
+
+  it("どのセッションも動いていれば、何も足さない", async () => {
+    const card = await drawCard(["running", "running", "running"]);
+    expect([card.count(), card.halts()]).toEqual([null, []]);
+    expect(card.host.querySelector("[data-row]")!.children).toHaveLength(1);
+  });
+
+  it("同じセッションが 2 件出していれば、まとめない行と同じ出し方で 1 回だけ出す", async () => {
+    const card = await drawCard(["stopped"], { rows: [rowAt(1), rowAt(2, { place: ROWS[0]!.place })] });
+    expect([card.count(), card.halts()]).toEqual([null, [[null, "stopped"]]]);
+  });
+
+  it("止まっているセッションがあっても、1 枚にまとめ、1 件と数える", async () => {
+    const { host } = await drawCard(["stopped", "paused", "running"]);
+    expect([...host.querySelectorAll("[data-row]")].map((row) => row.getAttribute("data-row"))).toEqual([ROWS[0]!.approval_id]);
+    expect(host.querySelector('[data-part="twins"]')?.textContent).toContain("3 件");
+    expect(countOf(ROWS)).toBe("1");
+  });
+});
+
 // 2 件目の違い。base は 1 件目と 2 件目に共通で当てる値
 const APART: [string, Partial<ApprovalRow>, Partial<ApprovalRow>][] = [
   ["持ち主が違う（ほかの人の PC の依頼は、置き場が届かない）", {}, { place: null }],
