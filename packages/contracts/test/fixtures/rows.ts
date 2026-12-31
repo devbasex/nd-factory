@@ -109,6 +109,7 @@ import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving
 import { sessionCarryKey, sessionCarryRow } from "../../src/rows/local/session-carries.ts";
 import { localEnvKey, localEnvRow } from "../../src/rows/local/local-envs.ts";
 import { machineStatusLinkKey, machineStatusLinkRow } from "../../src/rows/local/machine-status-links.ts";
+import { machineStatusReadKey, machineStatusReadRow } from "../../src/rows/local/machine-status-reads.ts";
 import { sessionTerminalKey, sessionTerminalRow } from "../../src/rows/local/session-terminals.ts";
 import { developmentConfirmationKey, developmentConfirmationRow } from "../../src/development/confirmation.ts";
 import { settingPlanKey, settingPlanRow } from "../../src/rows/local/setting-proposals.ts";
@@ -709,6 +710,22 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       login_session_id: "origin-jti-1",
       runtime_ticket: "pending",
       created_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  machine_status_read: {
+    schema: machineStatusReadRow,
+    keyOf: machineStatusReadKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 2,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      read_id: "01935b4e-7c2a-7d10-8f3e-000000000d04",
+      requester: id("dlg", 1),
+      asked_at: AT,
+      status: { measured_at: AT, next_after_seconds: 10, cpu: { used_percent: 12.5, cores: 8 }, memory: null, swap: null, storage: null, other_containers: { nd_factory: 2, others: 1, foreign_sessions: 1 }, sessions: [{ session_id: id("ses", 1), running: false, attached_containers: 0 }] },
       expire_at: 1_900_000_000,
     },
   },

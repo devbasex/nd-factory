@@ -1,4 +1,5 @@
 import { type PurgeMarkRow, purgeMarkCodec, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import type { Principal } from "@nd-factory/core/auth";
 import { cond, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
@@ -45,13 +46,25 @@ export const isWorkSession = async (db: Db, row: Pick<SessionContainerRow, "cons
  * 別の PC へ移したセッションは、元の PC の行を消した後も会話が残るので、持ち主の全部の PC の行で決める。登録を解除した PC も、行が消えるまでは見る
  */
 export async function hiddenContainers(ctx: HandlerContext): Promise<ReadonlySet<string>> {
-  const { principal } = ctx;
-  if (principal.kind !== "delegation") return new Set();
-  const machines = await readEveryMachine(ctx.db, principal.userId);
-  const rows = (await Promise.all(machines.map((m) => readContainers(ctx.db, m.machine_id)))).flat();
+  return ctx.principal.kind === "delegation" ? (await delegatedContainers(ctx.db, ctx.principal)).hidden : new Set();
+}
+
+/** 委任から見た、持ち主の全部の PC のセッション。known は行のあるもの、hidden はそのうち委任に見せないもの */
+async function delegatedContainers(db: Db, principal: Extract<Principal, { kind: "delegation" }>): Promise<{ readonly known: ReadonlySet<string>; readonly hidden: ReadonlySet<string> }> {
+  const machines = await readEveryMachine(db, principal.userId);
+  const rows = (await Promise.all(machines.map((m) => readContainers(db, m.machine_id)))).flat();
   const others = rows.filter((row) => !principal.scope.projectIds.some((id) => id === row.project_id));
-  const work = await Promise.all(others.map((row) => isWorkSession(ctx.db, row)));
-  return new Set(others.filter((_row, k) => work[k]).map((row) => row.session_id));
+  const work = await Promise.all(others.map((row) => isWorkSession(db, row)));
+  return { known: new Set(rows.map((row) => row.session_id)), hidden: new Set(others.filter((_row, k) => work[k]).map((row) => row.session_id)) };
+}
+
+/** nd ランタイムが報告したセッションを、この主体に見せるか。委任には、行が無く、どのプロジェクトのものか見分けられないもの（unknown）も見せない */
+export type ContainerVisibility = { readonly unknown: boolean; readonly shows: (sessionId: string) => boolean };
+
+export async function containerVisibility({ principal, db }: HandlerContext): Promise<ContainerVisibility> {
+  if (principal.kind !== "delegation") return { unknown: true, shows: () => true };
+  const { known, hidden } = await delegatedContainers(db, principal);
+  return { unknown: false, shows: (sessionId) => known.has(sessionId) && !hidden.has(sessionId) };
 }
 
 /** 本人の仕事のリポジトリが、今も GitHub で private か。確かめられなければ偽（I38） */

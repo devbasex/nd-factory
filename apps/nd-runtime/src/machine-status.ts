@@ -44,14 +44,14 @@ type Attempt = <T>(part: string, read: () => Promise<T>, sessionId?: string) => 
 
 type Held = { container: EngineContainer | null; attached: number };
 /** セッションの ID ごとの、セッションのコンテナと、それに付くコンテナの数 */
-type Grouped = { readonly sessions: ReadonlyMap<string, Held>; readonly other: { nd_factory: number; others: number } };
+type Grouped = { readonly sessions: ReadonlyMap<string, Held>; readonly other: { nd_factory: number; others: number; foreign_sessions: number } };
 
 const sessionId = idOf("ses");
 
 /** コンテナを、このマシンのセッションごとと、どのセッションにも付かないものに分ける */
 function groupContainers(containers: readonly EngineContainer[], machineId: string, collectorName: string): Grouped {
   const sessions = new Map<string, Held>();
-  const other = { nd_factory: 0, others: 0 };
+  const other = { nd_factory: 0, others: 0, foreign_sessions: 0 };
   for (const container of containers) {
     const { labels, names } = container;
     const owner = sessionId.safeParse(labels[SESSION_LABEL]);
@@ -60,11 +60,16 @@ function groupContainers(containers: readonly EngineContainer[], machineId: stri
       if (labels[`${LABEL}.role`] === "session") held.container = container;
       else held.attached += 1;
       sessions.set(owner.data, held);
-    } else if (names.includes(collectorName) || Object.keys(labels).some((label) => label.startsWith(`${LABEL}.`))) other.nd_factory += 1;
-    else other.others += 1;
+    } else if (names.includes(collectorName) || Object.keys(labels).some((label) => label.startsWith(`${LABEL}.`))) {
+      other.nd_factory += 1;
+      // 前の登録や、同じ Docker を使うほかの登録のセッションのもの。API が、委任に見せる数から除く
+      if (labels[SESSION_LABEL] !== undefined) other.foreign_sessions += 1;
+    } else other.others += 1;
   }
   return { sessions, other };
 }
+
+const otherContainers = ({ foreign_sessions, ...counts }: Grouped["other"]): MachineStatus["other_containers"] => ({ ...counts, ...(foreign_sessions > 0 ? { foreign_sessions } : {}) });
 
 /** 役ごとの AI とプロセスを数える */
 async function countRoles({ engine, runsOf }: MachineStatusDeps, session_id: string, container: EngineContainer): Promise<Counted> {
@@ -97,7 +102,7 @@ async function readContainers(deps: MachineStatusDeps, attempt: Attempt): Promis
   return {
     // macOS の Docker は仮想マシンの中で動き、コンテナが使えるのはその分である
     ...(deps.platform === "darwin" ? { docker: { memory: loads[0]?.memory ?? null, swap: loads[0]?.swap ?? null } } : {}),
-    other_containers: grouped?.other ?? null,
+    other_containers: grouped === null ? null : otherContainers(grouped.other),
     sessions,
     ...(remaining > 0 ? { sessions_remaining: remaining } : {}),
   };

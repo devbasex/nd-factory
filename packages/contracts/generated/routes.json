@@ -1212,6 +1212,13 @@
 
 {
 "method": "POST",
+"path": "/v1/machine_status/read",
+"operation": "machine_status.read",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/browser_connections/list",
 "operation": "browser_connections.list",
 "endpoint": "user"

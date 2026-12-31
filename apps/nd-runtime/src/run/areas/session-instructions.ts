@@ -5,6 +5,7 @@ import { createDockerEngine } from "../../docker-engine.ts";
 import { createEditorLinks, type EditorLinkDeps } from "../../editor.ts";
 import { createMachineLoad } from "../../machine-load.ts";
 import { createMachineStatusLinks } from "../../machine-status-links.ts";
+import { createMachineStatusReads } from "../../machine-status-reads.ts";
 import { createMachineStatus } from "../../machine-status.ts";
 import { createSessionTerminals } from "../../session-terminals.ts";
 import type { RunArea } from "../area.ts";
@@ -12,7 +13,7 @@ import type { RunContext } from "../context.ts";
 import { isSettled, isUnanswered, type Step } from "../link.ts";
 
 /** セッションのコンテナの指示と知らせ、セッションのエディター・手元の Chrome・「ステータス」パネルへの接続 */
-export function createArea({ base: { deps, io, log, machineId, now, persist, sleep, waker }, link: { exchange, finish, handleFailure }, collector, queues, sessions, stops: { interruptions }, storage, featureFlags }: RunContext): RunArea {
+export function createArea({ base: { deps, io, log, machineId, now, persist, sleep, status, waker }, link: { exchange, finish, handleFailure }, collector, queues, sessions, stops: { interruptions }, storage, featureFlags }: RunContext): RunArea {
   const sessionContainers = sessions.manager;
   let sessionInstructionsDue = false;
   /** 一時停止からの再開の指示の世代。動いた知らせが、始めた知らせか再開の知らせかを見分ける */
@@ -42,22 +43,21 @@ export function createArea({ base: { deps, io, log, machineId, now, persist, sle
   };
   const editorLinks = createEditorLinks(linkDeps);
   const browserLinks = createBrowserLinks({ ...linkDeps, now });
-  const machineStatusLinks = createMachineStatusLinks({
-    ...(deps.editorConnect === undefined ? {} : { connect: deps.editorConnect }),
+  /** 「ステータス」パネルと、API と MCP からの頼みに返す測定。並んだ頼みには同じ結果を返す */
+  const measure = createMachineStatus({
+    engine: createDockerEngine(sessions.docker),
+    load: createMachineLoad({ platform: io.platform, now, wait: sleep }),
+    platform: io.platform,
+    machineId,
+    collectorName: collector.name,
+    storage: () => storage.report().storage ?? null,
+    containerSizes: storage.containerSizes,
+    runsOf: queues.runningOf,
+    now,
     log,
-    measure: createMachineStatus({
-      engine: createDockerEngine(sessions.docker),
-      load: createMachineLoad({ platform: io.platform, now, wait: sleep }),
-      platform: io.platform,
-      machineId,
-      collectorName: collector.name,
-      storage: () => storage.report().storage ?? null,
-      containerSizes: storage.containerSizes,
-      runsOf: queues.runningOf,
-      now,
-      log,
-    }),
   });
+  const machineStatusLinks = createMachineStatusLinks({ ...(deps.editorConnect === undefined ? {} : { connect: deps.editorConnect }), log, measure });
+  const machineStatusReads = createMachineStatusReads({ measure, log, onDone: () => waker.wake() });
 
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
@@ -106,9 +106,17 @@ export function createArea({ base: { deps, io, log, machineId, now, persist, sle
   return {
     steps: { session_instructions: doSessionInstructions, session_reports: doSessionReports },
     due: () => ({ sessionInstructionsDue, sessionReportsDue: sessionContainers.reports().length > 0 }),
-    heartbeat: () => ({ terminals: terminals.report() }),
+    unreported: () => !status.paused && machineStatusReads.result() !== null,
+    heartbeat: () => {
+      const measured = status.paused ? null : machineStatusReads.result();
+      return { terminals: terminals.report(), ...(measured === null ? {} : { machine_status_result: measured }) };
+    },
+    reported: ({ machine_status_result: measured }) => {
+      if (measured !== undefined) machineStatusReads.sent(measured);
+    },
     heard: (response) => {
       if (response.has_session_instructions === true) sessionInstructionsDue = true;
+      if (!status.paused) machineStatusReads.accept(response.machine_status_wanted ?? []);
     },
     woken: (type) => {
       if (type === "session") sessionInstructionsDue = true;

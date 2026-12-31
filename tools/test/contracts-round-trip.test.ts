@@ -206,6 +206,7 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_envs.remove",
   "machine_status.open",
   "machine_status.close",
+  "machine_status.read",
   "browser_connections.list",
   "browser_connections.get_session",
   "browser_connections.open",
