@@ -1,12 +1,14 @@
 import type { HeartbeatRequest, InputResult } from "@nd-factory/contracts/machine-endpoint";
+import type { refusal } from "@nd-factory/contracts/refusal";
 import { isSessionContainer } from "@nd-factory/contracts/rows/local";
+import type { z } from "zod";
 import type { MachineRoute, SendResult } from "../client.ts";
 import type { RefusalNotice, RefusalNotices } from "../refusal-notices.ts";
 import { nextOfRejected, reasonCodeOf } from "../rejected-requests.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
 
-// API が断った要求（4xx）を、出した側へ知らせる。操作ごとの知らせ先は、下の表の 1 か所に置く。要求の列（link.ts）が、断られるたびに呼ぶ
+// API が断った要求（4xx）と、束で送った要求の中の断られた件を、出した側へ知らせる。操作ごとの知らせ先は、下の表の 1 か所に置く。要求の列（link.ts）が、断られるたびに呼ぶ
 // （docs/nd-factory/refusal-rules.md の「理由を出す相手」、#3559）
 
 type Reach =
@@ -94,8 +96,35 @@ export type RefusedRequest = {
   readonly route: MachineRoute;
   readonly body: unknown;
   readonly sessions: readonly string[];
-  readonly failed: Extract<SendResult, { kind: "rejected" }>;
+  /** 要求ごと断られた返しか、束の中の 1 件が断られた結果 */
+  readonly failed: Extract<SendResult, { kind: "rejected" }> | RefusedItem;
 };
+
+type RefusedItem = z.infer<typeof refusal>;
+
+/** 件ごとに結果が返る束の操作と、送った件の並びの項目。`nd-approvals` の返しは、件ごとの結果をコマンドが出すので入れない */
+const BATCH_KEYS: Readonly<Partial<Record<MachineRoute, string>>> = {
+  "local_input_results/create": "results",
+  "approval_answer_results/create": "results",
+  "session_reports/create": "reports",
+  "auth_reports/create": "reports",
+  "secret_scans/update": "scans",
+  "ndf_setting_results/create": "results",
+};
+
+/** 受けられた束の応答から、断られた件を、その 1 件だけを送って断られた要求の形で取り出す。sessions は、件ごとの運んだセッション */
+export function refusedItems(route: MachineRoute, body: unknown, answer: unknown, sessions: readonly (string | null)[]): RefusedRequest[] {
+  const key = BATCH_KEYS[route];
+  if (key === undefined) return [];
+  const items = (body as Readonly<Record<string, readonly unknown[]>>)[key] ?? [];
+  const { results, refused_pulls: pulls = [] } = answer as { readonly results: readonly (string | RefusedItem)[]; readonly refused_pulls?: readonly RefusedItem[] };
+  const refused = results.flatMap((failed, at): RefusedRequest[] => {
+    if (typeof failed === "string") return [];
+    const session = sessions[at] ?? null;
+    return [{ route, body: { [key]: [items[at]] }, sessions: session === null ? [] : [session], failed }];
+  });
+  return [...refused, ...pulls.map((failed) => ({ route, body, sessions: [], failed }))];
+}
 
 export function createRefusedRequests({ log, signal }: Pick<RunBase, "log" | "signal">, tellRefusal: RefusalNotices["tell"]) {
   /** まだ会話へ置けていない知らせ。同じ知らせは 1 つにまとめる */
@@ -115,15 +144,17 @@ export function createRefusedRequests({ log, signal }: Pick<RunBase, "log" | "si
   };
 
   return {
-    /** 要求が断られた */
+    /** 要求か、束の中の 1 件が断られた */
     refused({ route, body, sessions, failed }: RefusedRequest): void {
       const reach = REFUSAL_REACHES[route];
+      // 要求ごと断られたことは、要求の列が残す
+      if ("result" in failed) log("item_refused", { ...(sessions[0] === undefined ? {} : { session_id: sessions[0] }), operation: route, reason: failed.reason });
       if (reach.to !== "conversation") return;
       // 開発コンテナの会話へは、持ち主が許していないことがあるので置かない
       const told = new Set(sessions.filter(isSessionContainer));
-      const reason = reasonCodeOf(failed);
+      const answer = "result" in failed ? failed : { result: "refused", reason: reasonCodeOf(failed), next: reach.isFixable === true ? nextOfRejected(failed) : "none" };
+      const { reason } = answer;
       const content = JSON.stringify([route, reach.content?.(body) ?? null]);
-      const answer = { result: "refused", reason, next: reach.isFixable === true ? nextOfRejected(failed) : "none" };
       for (const sessionId of told) waiting.set(JSON.stringify([sessionId, reason, content]), { sessionId, what: reach.what, content, answer });
       void deliver((id) => told.has(id));
     },

@@ -104,6 +104,21 @@ describe("runCommand: 読めない応答と拒まれた要求（現状固定）"
   });
 });
 
+describe("runCommand: 束の 1 件だけが断られた入力の結果（#3829）", { timeout: 30_000 }, () => {
+  it("断られた件を運んだセッションの ID だけを、ログに残す", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const { server, io, dir } = h;
+    server.inputs.push(INPUT, { ...INPUT, input_id: "inp_0190a0b0-0000-7000-8000-000000000002", container_id: "c2" });
+    server.fixed.set("local_input_results/create", { status: 200, body: { results: ["recorded", { result: "refused", reason: "item_invalid", next: "none" }], request_interval_seconds: 60 } });
+    // どちらの入力も、置かずに断った結果を 1 つの要求で返す
+    await writeFile(join(dir, "dev-containers.json"), JSON.stringify({ added: [], rechecked_at: 0, input: false }));
+    h.start({ collector: createCollectorContext(docker, {}, join(dir, "nd-runtime.mjs")), sessionDocker: docker });
+    const refused = () => io.err.map((line) => JSON.parse(line) as Record<string, unknown>).filter((line) => line["msg"] === "item_refused");
+    await h.runUntil(() => refused().length > 0);
+    expect(refused()[0]).toMatchObject({ session_id: "c2", operation: "local_input_results/create", reason: "item_invalid" });
+  });
+});
+
 describe("runCommand: 応答の返らない送信", () => {
   afterEach(() => {
     vi.restoreAllMocks();

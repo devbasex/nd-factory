@@ -5,7 +5,7 @@ import { readState, type RuntimeState } from "../state.ts";
 import type { RuntimeSnapshot } from "../status.ts";
 import { DELETED_HINT } from "../deleted-machine.ts";
 import type { RunBase } from "./base.ts";
-import type { RefusedRequest } from "./refused-requests.ts";
+import { type RefusedRequest, refusedItems } from "./refused-requests.ts";
 
 // サーバーへの要求の列。1 本ずつ送り、送れなかったときの待ちと、止めるかを決める
 
@@ -66,8 +66,8 @@ export type Link = LinkState & {
   mark(kind: RequestKind, sessions?: readonly string[]): void;
   /** 1 回送り、応答を読む。形の違う応答は `UNREADABLE` にする。運ぶセッションが `mark` の後に決まるときは `sessions` で渡す */
   request<T>(route: MachineRoute, body: unknown, shape: z.ZodType<T>, sessions?: readonly string[]): Promise<Answer<T>>;
-  /** 種類を覚えて 1 回送り、応答を読む */
-  exchange<T>(kind: RequestKind, route: MachineRoute, body: unknown, shape: z.ZodType<T>, sessions?: readonly string[]): Promise<Answer<T>>;
+  /** 種類を覚えて 1 回送り、応答を読む。束で送るときの `sessions` は、件ごとに同じ順で並べ、どのセッションの分か分からない件は null にする */
+  exchange<T>(kind: RequestKind, route: MachineRoute, body: unknown, shape: z.ZodType<T>, sessions?: readonly (string | null)[]): Promise<Answer<T>>;
   /** 1 回のやり取りを終える */
   finish(failed: SendFailure | null): Promise<Step>;
   /** 直前に送った要求（`lastRequestKind`）の、送れなかった結果を扱う。止めるときは終了コードを返す */
@@ -190,7 +190,7 @@ function createFailureHandler({ io, now, log }: RunBase, link: LinkState, noteFa
   return { handleFailure, reset };
 }
 
-/** `sendTimes` は、前の起動までに送った時刻（読めなければ null）。`onOk` は 2xx の後に、読み直した状態を渡して呼ぶ。`onRefused` は、API が断った（4xx）要求ごとに呼ぶ */
+/** `sendTimes` は、前の起動までに送った時刻（読めなければ null）。`onOk` は 2xx の後に、読み直した状態を渡して呼ぶ。`onRefused` は、API が断った（4xx）要求ごとと、束の中の断られた件ごとに呼ぶ */
 export function createLink(base: RunBase, sendTimes: readonly number[] | null, onOk: (state: RuntimeState | null) => void, onRefused: (request: RefusedRequest) => void): Link {
   const { dir, ctx, now, log } = base;
   const state: LinkState = {
@@ -241,9 +241,11 @@ export function createLink(base: RunBase, sendTimes: readonly number[] | null, o
   return Object.assign(state, {
     mark,
     request,
-    exchange: async (kind, route, body, shape, sessions) => {
-      mark(kind, sessions);
-      return await request(route, body, shape);
+    exchange: async (kind, route, body, shape, sessions = []) => {
+      mark(kind, sessions.filter((id) => id !== null));
+      const answer = await request(route, body, shape);
+      if (answer.failed === null) for (const item of refusedItems(route, body, answer.data, sessions)) onRefused(item);
+      return answer;
     },
     finish: async (failed) => {
       if (failed !== null) return handleFailure(failed);

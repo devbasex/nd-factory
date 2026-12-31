@@ -104,8 +104,8 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
   /** 入力の結果を返す。claimed を記せた入力は手元へ渡し、終わった入力は片付ける */
   const doResults = async (): Promise<Step> => {
     const results: InputResult[] = inputPlan().results.slice(0, INPUT_BATCH_MAX);
-    const sent = new Set<string>(results.map(({ input_id }) => input_id));
-    const sessions = received.list.filter((i) => sent.has(i.input_id)).map((i) => i.container_id);
+    const containers = new Map<string, string>(received.list.map((i) => [i.input_id, i.container_id]));
+    const sessions = results.map(({ input_id }) => containers.get(input_id) ?? null);
     const { data, failed } = await exchange("results", "local_input_results/create", { results }, inputResultsResponse, sessions);
     if (data?.results.length !== results.length) {
       if (failed?.kind === "rejected") received.list = [];
