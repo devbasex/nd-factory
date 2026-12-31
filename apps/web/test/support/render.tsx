@@ -67,8 +67,11 @@ export async function until(check: () => void, timeout = 2_000): Promise<void> {
 }
 
 export function unmountAll(): void {
-  for (const { root, host } of roots.splice(0)) {
-    act(() => root.unmount());
-    host.remove();
-  }
+  // 取り出すのも act の中で行う。時間切れのテストの続きが呼んだときは act が止め、今のテストの描画を消さない
+  let closed: typeof roots = [];
+  act(() => {
+    closed = roots.splice(0);
+    for (const { root } of closed) root.unmount();
+  });
+  for (const { host } of closed) host.remove();
 }

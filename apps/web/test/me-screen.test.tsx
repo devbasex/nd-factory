@@ -17,10 +17,9 @@ import { installLocks, itemError, ok, signedInPort } from "./support/signout-env
 
 // R14 アカウントの設定（#28 の受け入れ条件 16）。読み出しの値は生成した見本
 
-// 時刻帯の選択肢は 400 件を超え、描き直しの大半を占めるので、使うものだけにする
-vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["America/Los_Angeles", "Asia/Tokyo"]);
-
 beforeEach(() => {
+  // 時刻帯の選択肢は 400 件を超え、描き直しの大半を占めるので、使うものだけにする
+  vi.spyOn(Intl, "supportedValuesOf").mockReturnValue(["America/Los_Angeles", "Asia/Tokyo"]);
   const locks = { request: async (name: string, _o: unknown, fn: (lock: unknown) => Promise<unknown>) => fn({ name }) };
   Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
   window.localStorage.clear();
