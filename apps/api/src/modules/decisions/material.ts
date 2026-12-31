@@ -1,5 +1,5 @@
 import { gunzipSync, gzipSync } from "node:zlib";
-import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, DESIGN_DIFF_MAX, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow, PULL_TITLE_MAX, RELAY_DECIDE_MAX, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_PART_FIRST, RELAY_PATH_MAX, RELAY_POINT_MAX, RELAY_SUMMARY_MAX, RELAY_TITLE_MAX, type RelayContent, type RelayEvidence, type RelayMaterial, relayMaterial, type VerifyMaterial } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, approvalMaterial, type AskMaterial, clipAskExcerpt, DESIGN_DIFF_MAX, MATERIAL_PART_BYTES, MATERIAL_SUMMARY_MAX, materialPartCodec, type MaterialPartRow, PULL_TITLE_MAX, RELAY_DECIDE_MAX, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_PART_FIRST, RELAY_PATH_MAX, RELAY_POINT_MAX, RELAY_SUMMARY_MAX, RELAY_TITLE_MAX, type RelayContent, type RelayEvidence, type RelayMaterial, relayMaterial, type RequestBrief, type VerifyMaterial } from "@nd-factory/contracts/rows/decisions";
 import type { Db } from "@nd-factory/core/db";
 import { redact } from "@nd-factory/core/redact";
 import { loadAll } from "../projects/rows.ts";
@@ -67,6 +67,26 @@ function cleanContent(content: RelayContent): RelayContent {
   return { ...content, title, changes: { ...content.changes, files } };
 }
 
+/** 省ける項目 1 つ。無い項目は無いまま残す（フロントは「この NDF は知らせない」と出す） */
+const given = <K extends string, T>(name: K, value: T | undefined, clean: (value: T) => T): Partial<Record<K, T>> => (value === undefined ? {} : ({ [name]: clean(value) } as Partial<Record<K, T>>));
+
+/** 依頼の前置きと取り次ぎの資料が共に持つ項目の掃除。どの文も平文として扱い、開く所は http と https だけを残す。伏せ字は資料の全体に通してある */
+const cleanHead = ({ premise, problem, to_decide, target }: Pick<RequestBrief, "premise" | "problem" | "to_decide" | "target">): Pick<RequestBrief, "premise" | "problem" | "to_decide" | "target"> => ({
+  ...given("premise", premise, line),
+  ...given("problem", problem, line),
+  ...given("to_decide", to_decide, line),
+  ...given("target", target, ({ title, version, url }) => ({ title: line(title), ...given("version", version, line), ...(url !== undefined && isWebUrl(url) ? { url } : {}) })),
+});
+
+/** 依頼の前置きの掃除 */
+const cleanBrief = (brief: RequestBrief): RequestBrief => ({
+  ...brief,
+  ...cleanHead(brief),
+  ...given("background", brief.background, line),
+  ...given("happens_next", brief.happens_next, line),
+  ...given("revisions", brief.revisions, (revisions) => revisions.map((r) => ({ ...r, reason: line(r.reason), fields: r.fields.map((name) => plain(name, 100)) }))),
+});
+
 /** 取り次ぎの資料の掃除（#1385）。文と選択肢は伏せ字を通し、上限で切る。根拠は判断資料と同じく掃除する */
 export function cleanRelay(raw: RelayMaterial): RelayMaterial {
   const label = (text: string): string => fitted(text, 200).text;
@@ -74,6 +94,7 @@ export function cleanRelay(raw: RelayMaterial): RelayMaterial {
   const { decide, points, summary, no_mock } = relay;
   return {
     ...relay,
+    ...cleanHead(relay),
     title: fitted(relay.title, RELAY_TITLE_MAX).text,
     ...(decide === undefined ? {} : { decide: fitted(decide, RELAY_DECIDE_MAX).text }),
     ...(points === undefined ? {} : { points: points.map((point) => fitted(point, RELAY_POINT_MAX).text) }),
@@ -131,9 +152,6 @@ function cleanDesign(row: DesignRow): DesignRow {
   };
 }
 
-/** 省ける項目 1 つ。無い項目は無いまま残す（フロントは「この NDF は知らせない」と出す） */
-const given = <K extends string, T>(name: K, value: T | undefined, clean: (value: T) => T): Partial<Record<K, T>> => (value === undefined ? {} : ({ [name]: clean(value) } as Partial<Record<K, T>>));
-
 type Told = { readonly state: "known" | "none" | "unavailable" };
 type Known<T> = Extract<T, { state: "known" }>;
 
@@ -184,6 +202,7 @@ export function cleanMaterial(raw: ApprovalMaterial): ApprovalMaterial {
     ...given("unchanged", material.unchanged, lines),
     ...given("decisions", material.decisions, (decisions) => decisions.map((d) => ({ decide: line(d.decide), recommendation: line(d.recommendation), reason: line(d.reason) }))),
     ...given("approved_criteria", material.approved_criteria, lines),
+    ...given("brief", material.brief, cleanBrief),
     ...told("behavior_change", material.behavior_change, (v) => ({ ...v, before: line(v.before), after: line(v.after) })),
     ...told("impact", material.impact, (v) => ({ ...v, changed: lines(v.changed), api: area(v.api), data: area(v.data), config: area(v.config) })),
     ...told("criteria", material.criteria, (v) => ({ ...v, items: v.items.map((i) => ({ ...i, criterion: line(i.criterion), test: line(i.test) })) })),

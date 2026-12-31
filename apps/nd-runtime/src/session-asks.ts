@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { NDF_ASK_LIST_ARGS, ndfAskAnswerArgs } from "@nd-factory/contracts/ndf-run";
-import { type ApprovalMaterial, ASK_ITEMS_MAX, ASK_URL_MAX, type AskMaterial, askMaterial, clipAskExcerpt, VERIFY_STEPS_MAX, verifyMaterial } from "@nd-factory/contracts/rows/decisions";
+import { NDF_ASK_LIST_ARGS, ndfAskAnswerArgs, ndfAskShowArgs } from "@nd-factory/contracts/ndf-run";
+import { type ApprovalMaterial, ASK_ITEMS_MAX, ASK_URL_MAX, type AskMaterial, askMaterial, BRIEF_REVISIONS_MAX, clipAskExcerpt, type RequestBrief, requestBrief, VERIFY_STEPS_MAX, verifyMaterial } from "@nd-factory/contracts/rows/decisions";
 import { askQuestionId, MALFORMED_FIELDS_MAX, type MalformedAsk } from "@nd-factory/contracts/rows/local/malformed-asks";
+import { REDACTED, secretShapeIn } from "@nd-factory/contracts/secret-shapes";
 import { githubRepo } from "@nd-factory/contracts/values";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
-import { type Approval, canonical, cut } from "./approvals.ts";
+import { type Approval, briefOf, canonical, cut } from "./approvals.ts";
 import type { CommandRunner } from "./command.ts";
 import { failureOf, OUTPUT_BROKEN, outputOf, waitsOf } from "./ndf-runs.ts";
 import { isErrno } from "./state.ts";
@@ -187,6 +188,8 @@ function verificationOf(raw: unknown, onMalformed: OnMalformed): AskApproval | n
     return null;
   }
   const issue = Number(request.target.ref.slice(1));
+  const { other } = z.looseObject({ other: z.looseObject({ url: text }).nullish().catch(null) }).parse(r.target);
+  const brief = briefOf({ ...r, short_id: read["short_id"], asks_for: "work", target: { ...r.target, url: other?.url } });
   return {
     asker: read.session ?? null,
     repo: read.repo ?? null,
@@ -195,7 +198,7 @@ function verificationOf(raw: unknown, onMalformed: OnMalformed): AskApproval | n
     step: VERIFY_STEP,
     what: cut(r.title, 200),
     digest,
-    material: { summary: null, design_review: null, diff: null, merge: null, verify: material.data, unknown_fields: [], ...told() },
+    material: { summary: null, design_review: null, diff: null, merge: null, ...(brief === null ? {} : { brief }), verify: material.data, unknown_fields: [], ...told() },
   };
 }
 
@@ -282,7 +285,8 @@ export function askOf(raw: unknown, onMalformed: OnMalformed = () => undefined):
     return null;
   }
   const about = read.decide?.issue ?? read.intake?.issue ?? null;
-  return { asker: read.session ?? null, repo: read.repo ?? null, about, issue: null, step: ASK_STEP, what: cut(q.question, 200), digest, material: { summary: null, design_review: null, diff: null, merge: null, ask: material.data, unknown_fields: [], ...told() } };
+  const brief = briefOf(q);
+  return { asker: read.session ?? null, repo: read.repo ?? null, about, issue: null, step: ASK_STEP, what: cut(q.question, 200), digest, material: { summary: null, design_review: null, diff: null, merge: null, ...(brief === null ? {} : { brief }), ask: material.data, unknown_fields: [], ...told() } };
 }
 
 /**
@@ -314,6 +318,57 @@ export async function readAsks(ndf: CommandRunner, path: string, signal?: AbortS
     return isErrno(error, "ENOENT") ? NO_ASKS : null;
   }
 }
+
+/** `ndf ask show` の全文の、直した経緯の章の始まりと、その次の章の始まり */
+const REVISIONS_HEAD = "\n\n## 直した経緯\n\n";
+const REVISIONS_END = "\n\n## 状態\n";
+/** 直し 1 回の始めの行（時刻と、あれば会話・理由）と、直した項目の行（前と後で 1 行ずつ） */
+const REVISION_LINE = /^- \d+ 回目（([^（）、]+)(?:、会話 [^（）]*)?）: (.*)$/;
+const REVISED_FIELD = /^ {2}- ([^（）]+)（([前後])）: /;
+
+/** `ndf ask show` の全文から読んだ、直した経緯（古い順）。章が無いか、読めない形なら空 */
+function revisionsOf(full: string): NonNullable<RequestBrief["revisions"]> {
+  const start = full.lastIndexOf(REVISIONS_HEAD);
+  if (start === -1) return [];
+  const found: { at: string; reason: string; fields: string[] }[] = [];
+  for (const row of (full.slice(start + REVISIONS_HEAD.length).split(REVISIONS_END)[0] ?? "").split("\n")) {
+    const [, at, reason] = REVISION_LINE.exec(row) ?? [];
+    const [, field, side] = REVISED_FIELD.exec(row) ?? [];
+    const last = found.at(-1);
+    if (at !== undefined && reason !== undefined) found.push({ at, reason, fields: [] });
+    else if (last === undefined) return [];
+    else if (field !== undefined) last.fields.push(...(side === "前" ? [field] : []));
+    // 理由は 2 行以上に渡ることがある
+    else last.reason += `\n${row}`;
+  }
+  const read = z.array(z.object({ at: z.iso.datetime({ offset: true }).transform((at) => new Date(at).toISOString()), reason: text, fields: z.array(text) })).safeParse(found);
+  return read.data ?? [];
+}
+
+/** 決めた形のシークレットを含む文は、丸ごと伏せる。切ってから伏せると、形が崩れて当たらない */
+const masked = (value: string): string => (secretShapeIn(value) === null ? value : REDACTED);
+
+/** 直した依頼 1 つの前置きに、直した経緯を足す。経緯は `ndf ask list` に無いので、直した依頼だけ全文を読む。読めなければ、経緯の無いまま返す */
+async function withRevisions(ndf: CommandRunner, path: string, ask: AskApproval, signal?: AbortSignal): Promise<AskApproval> {
+  const { brief } = ask.material;
+  const asked = ask.material.ask ?? ask.material.verify;
+  if (brief === undefined || asked === undefined || !asked.revision) return ask;
+  const result = await ndf(ndfAskShowArgs(asked.question_id), { cwd: path, timeoutMs: ASK_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
+  signal?.throwIfAborted();
+  const shown = result?.code === 0 ? outputOf(z.looseObject({ summary: text }), result.stdout) : OUTPUT_BROKEN;
+  if (shown === OUTPUT_BROKEN) return ask;
+  // 一覧を読んだ後の直しは、次の回に新しい依頼として読む
+  const all = revisionsOf(shown.summary).slice(0, asked.revision);
+  const { line, mark, told } = cutter();
+  if (all.length > BRIEF_REVISIONS_MAX) mark("revisions");
+  const revisions = requestBrief.shape.revisions.safeParse(all.slice(-BRIEF_REVISIONS_MAX).map((r) => ({ ...r, reason: line("revisions", masked(r.reason)) }))).data;
+  if (revisions === undefined) return ask;
+  const truncated = [...(brief.truncated ?? []), ...told().truncated];
+  return { ...ask, material: { ...ask.material, brief: { ...brief, revisions, ...(truncated.length === 0 ? {} : { truncated }) } } };
+}
+
+/** 依頼のうち直したものに、直した経緯を足す。止める合図のほかでは投げない */
+export const tellRevisions = (ndf: CommandRunner, path: string, asks: readonly AskApproval[], signal?: AbortSignal): Promise<AskApproval[]> => Promise.all(asks.map((ask) => withRevisions(ndf, path, ask, signal)));
 
 /** 回答を打った結果。`ok` は効いたか、先に同じ回答が効いていた。`closed` は取り下げたか違う回答が先に効いた。`failed` は打てなかった */
 export type AskAnswerResult = { state: "ok" | "closed" | "failed"; text: string | null };

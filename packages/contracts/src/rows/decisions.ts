@@ -218,6 +218,32 @@ export const verifyMaterial = z.strictObject({
 });
 export type VerifyMaterial = z.infer<typeof verifyMaterial>;
 
+// 依頼の前置き（docs/nd-factory/detail/decisions.md の「依頼の前置き」、#3485）。質問・承認の依頼・検証依頼・計画が組む承認の行のどれでも、NDF が足した項目を同じ名前で持つ。
+// 項目を持たない前の版の NDF の依頼は、前置きごと持たない。どの項目も省ける
+export const BRIEF_TEXTS = ["premise", "problem", "to_decide", "background", "happens_next"] as const;
+/** 直した経緯の、残す回数の上限。超えたら古いものから減らす */
+export const BRIEF_REVISIONS_MAX = 20;
+/** 承認か選択の対象。version は対象の版（コミットなど）、url は開く所 */
+const briefTarget = z.strictObject({ title: askText, version: askText.optional(), url: z.string().min(1).max(ASK_URL_MAX).optional() });
+export const requestBrief = z.strictObject({
+  // 頼んでいること。承認・選択・作業（検証依頼）
+  asks_for: z.enum(["approval", "choice", "work"]).optional(),
+  target: briefTarget.optional(),
+  // 前提（何の話か）・課題（今、何に困っているか）・決めたいこと・背景・承認した（選んだ）直後に起きること
+  premise: askText.optional(),
+  problem: askText.optional(),
+  to_decide: askText.optional(),
+  background: askText.optional(),
+  happens_next: askText.optional(),
+  // NDF の質問の短い ID（ID の始めの 8 字）。NDF の ID を持たない依頼には無い
+  short_id: z.string().regex(/^[0-9a-f]{8}$/).optional(),
+  // 直した経緯。古い順で、fields は直した項目の NDF での名前
+  revisions: z.array(z.strictObject({ at: utcDateTime, reason: askText, fields: z.array(z.string().min(1).max(100)).max(ASK_ITEMS_MAX) })).min(1).max(BRIEF_REVISIONS_MAX).optional(),
+  // 上限で切ったか減らした前置きの項目の名前。フロントは前置きをまだ出さないので、資料の truncated とは分ける
+  truncated: fieldNames.min(1).optional(),
+});
+export type RequestBrief = z.infer<typeof requestBrief>;
+
 // 要求の承認の資料（docs/nd-factory/detail/decisions.md の「要求の承認の資料」）。知らせない NDF があるので、どの項目も省ける
 const requirementMaterial = {
   // 何のために作るか
@@ -263,6 +289,8 @@ export const approvalMaterial = z.strictObject({
   // PR を作らないリリースが、選んだコミットの後に残す、まだ出さない変更（NDF の文）。ほかの承認の資料には無い
   unreleased: materialLine.optional(),
   ...requirementMaterial,
+  // 依頼の前置き。どの区分の依頼も持てる
+  brief: requestBrief.optional(),
   ...z.object(toldMaterial).partial().shape,
   // 設計書の章とモック。知らせない前の版の NDF の資料には無い
   designs: z.array(designRow).max(MATERIAL_PULLS_MAX).optional(),
@@ -403,10 +431,12 @@ export const relayOption = z.strictObject({
   option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
 });
 export type RelayOption = z.infer<typeof relayOption>;
+// premise（前提）・problem（課題）・to_decide（決めたいこと）・target（承認か選択の対象）は、依頼の前置きと同じ形で、省ける（#3485）
 // no_mock は、要求の承認にモックが無い理由（#1698・#2560）。decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
 export const relayMaterial = z.strictObject({
   language: conversationLanguage,
   title: z.string().min(1).max(RELAY_TITLE_MAX),
+  ...requestBrief.pick({ premise: true, problem: true, to_decide: true, target: true }).shape,
   decide: z.string().min(1).max(RELAY_DECIDE_MAX).optional(),
   points: z.array(z.string().min(1).max(RELAY_POINT_MAX)).min(1).max(RELAY_POINTS_MAX).optional(),
   summary: z.string().min(1).max(RELAY_SUMMARY_MAX).optional(),

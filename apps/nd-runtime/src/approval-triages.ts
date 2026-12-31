@@ -83,6 +83,11 @@ const documentInput = z.strictObject({
 const relayInput = z.strictObject({
   language: relayMaterial.shape.language,
   title: relayMaterial.shape.title,
+  // 依頼の前置きと同じ項目。省ける（書く人への案内は、フロントが出すようになる #3879・#3880 で足す）
+  premise: relayMaterial.shape.premise,
+  problem: relayMaterial.shape.problem,
+  to_decide: relayMaterial.shape.to_decide,
+  target: relayMaterial.shape.target,
   decide: z.string().min(1),
   recommendation: relayMaterial.shape.recommendation,
   points: z.array(z.string().min(1)),

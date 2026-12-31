@@ -1317,6 +1317,16 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
   });
 
+  it("依頼の前置きと、取り次ぎの資料の前提・課題・決めたいこと・対象を、保存して読み出す（#3485）", async () => {
+    const head = { premise: "検証環境の話", problem: "場所が足りない", to_decide: "足すか", target: { title: "検証環境の設計", version: "0123abc", url: "https://github.com/acme/web/issues/34" } };
+    const brief = { ...head, asks_for: "choice" as const, background: "環境は 1 つ", happens_next: "作り始める", short_id: "01234567", revisions: [{ at: "2026-12-13T15:00:00.000Z", reason: "数え直した", fields: ["problem"] }] };
+    const { w, id } = await held(asking({ material: { ...materialOf(), brief } }));
+    expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, ...head } })])).toEqual([{ result: "recorded", question_id: null }]);
+    const item = await detail(w, id);
+    expect(item).toMatchObject({ material: { brief }, relay: head });
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
+  });
+
   it("確かめられない依頼には、オーガナイザーの答えも受けず、捌くよう頼まない（#3558）", async () => {
     const { w, asks } = await held(asking({ material: MATERIAL, step: "approve_merge" }));
     await w.waits([{ ...place([]), complete: false }]);

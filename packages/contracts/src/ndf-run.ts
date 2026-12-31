@@ -121,6 +121,8 @@ export const RESTART_ASK_SOURCE = "ndf-ask:session-restart";
 export const askIdOf = (reason: string | null | undefined): string | null => /`ndf ask show ([0-9a-f]{32})`/.exec(reason ?? "")?.[1] ?? null;
 /** 質問か検証依頼 1 件の全文を、セッションのコンテナの中で読むコマンド。フロントの「質問する」が、問い合わせの文に書く */
 export const ndfAskShowCommand = (questionId: string): string => `ndf ask show ${questionId}`;
+/** 質問か検証依頼 1 件の全文を読む引数。直した経緯は、一覧（NDF_ASK_LIST_ARGS）に無く、この全文だけが持つ */
+export const ndfAskShowArgs = (questionId: string): string[] => ["--output-format=json", "ask", "show", questionId];
 /**
  * 回答を渡す引数。step は検証依頼の「期待と違う」で違った手順の番号で、ほかの回答には付けない（NDF 12.4.6 から受ける）。
  * revision は人が読んだ中身が何回目の直しの後かで、質問に `revision` を返す版の NDF だけが受ける
