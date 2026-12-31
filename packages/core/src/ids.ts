@@ -38,6 +38,11 @@ export function newId<K extends IdKind>(kind: K, clock: Clock): Id<K> {
   return `${kind}_${v7({ msecs: state.msecs, seq: state.seq })}`;
 }
 
+// ID に入っている時刻（UUIDv7 の頭の 48 ビットの、UNIX のミリ秒）。newId が単調に進めるので、作ったときに渡した時計の時刻より前にはならず、後にはなり得る
+export function idEpochMs(id: Id): number {
+  return Number.parseInt(id.slice(id.indexOf("_") + 1).replaceAll("-", "").slice(0, 12), 16);
+}
+
 // 冪等キーは種類の頭を持たない UUIDv7（API の文書の冪等キーの条件）
 export function newIdempotencyKey(clock: Clock): string {
   return v7({ msecs: clock.epochMs() });
