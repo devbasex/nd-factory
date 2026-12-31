@@ -75,4 +75,3 @@ export function createHooks(deps: ManagerDeps, { run, ask, patrolFailed }: Sessi
 
   return { refreshHook, refreshHooks };
 }
-export type Hooks = ReturnType<typeof createHooks>;

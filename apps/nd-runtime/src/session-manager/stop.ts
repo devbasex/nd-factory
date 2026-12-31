@@ -1,7 +1,7 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { hasUnsavedWork, type StopLeft, stopLeft, type UnsavedWork, unsavedWork } from "@nd-factory/contracts/rows/local";
 import { exitCodeOf, isUp, stepsOut } from "../session-containers.ts";
-import type { ManagerDeps, SessionHost } from "./host.ts";
+import type { InstructionDeps, SessionOperations } from "./host.ts";
 import type { InstructionQueue, Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
 import type { Pauses } from "./pause.ts";
@@ -25,7 +25,7 @@ const leftOf = (stdout: string): StopLeft | null => {
 };
 
 /** 止める手順 */
-export function createStops(deps: ManagerDeps, { operate, mustOperate, findPart, runStep }: SessionHost, { superseded }: InstructionQueue, { replaceScript }: ContainerFiles, { thaw }: Pauses) {
+export function createStops(deps: InstructionDeps, { operate, mustOperate, findPart, runStep }: SessionOperations, { superseded }: InstructionQueue, { replaceScript }: ContainerFiles, { thaw }: Pauses) {
   // 支度をしている止める手順の、指示の世代。新しい世代の指示（取りやめか強制への切り替え）が来たら、打ち切りの印を置く
   const preparing = new Map<string, number>();
 

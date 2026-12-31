@@ -477,6 +477,20 @@ describe("UnitView の種類ごとの描き方", () => {
     expect(buttonNamed(plain, "元の行を表示")).toBeUndefined();
   });
 
+  // 現状固定: 単独のツールの結果・書き換えられた会話・分けた応答の問いの印
+  it("単独で来たツールの結果と、書き換えられた会話の知らせを出す", () => {
+    const result = view({ ...base, kind: "tool_result", result: textResult("結果の文") } as DisplayUnit).host;
+    expect(result.querySelector(".nd-tool-output pre")?.textContent).toBe("結果の文");
+    const [rewritten, switched] = [true, false].map((flag) => view({ key: "f", kind: "file_switch", rewritten: flag }).host.textContent);
+    expect(rewritten).not.toBe(switched);
+  });
+
+  it("問いを分けた応答の本文は、問いのある応答と同じ描き方にする", () => {
+    const text: AssistantBlock = { type: "text", text: "src/a.ts:3 を見てください" };
+    const html = (unit: DisplayUnit) => render(<SessionRepoContext value={{ repository: "acme/web-app", commit: "0123abc", redmine: null }}><UnitView unit={unit} images={NO_IMAGES} /></SessionRepoContext>).host.querySelector(".nd-unit")!.innerHTML;
+    expect(html({ ...(assistant(text) as Extract<DisplayUnit, { kind: "assistant" }>), asks: true })).not.toBe(html(assistant(text)));
+  });
+
   it("知らない type の行は畳んで出し、開くと元の行が読める", () => {
     const text = '{"type":"future","x":1}';
     const { host } = view({ key: "r", kind: "raw", reason: "unknown_type", type: "future", text });

@@ -8,8 +8,9 @@ import { readRequirementsBody, RequirementsFileError } from "@nd-factory/core/re
 import { readRequirementsFile, writeRequirementsFile, type RequirementsFile } from "@nd-factory/core/requirements-file";
 import { z } from "zod";
 import { type CommandRunner, createCommandRunner } from "./command.ts";
+import { SECRETS_DIR } from "./development-api.ts";
 import { DevelopmentError } from "./development-github.ts";
-import { createIssue, withHandedIssue } from "./development-issue.ts";
+import { createIssue, issueTextOf, onboardingMark, withHandedIssue } from "./development-issue.ts";
 import { createRepository, LATER, repositoryStatus } from "./development-repository.ts";
 import { startSession } from "./development-session.ts";
 import type { Io } from "./io.ts";
@@ -23,8 +24,6 @@ const EXIT_USAGE = 2;
 
 const FILE = "requirements.md";
 const THEME_FILE = "theme.md";
-/** シークレットとミッションの証明の置き場（session.sh の secrets と同じ） */
-const SECRETS_DIR = "/run/nd-secrets";
 
 const ONBOARDING_USAGE = `onboarding start <フォルダ> <シナリオ> | next <ファイル> | answer <ファイル> | finish <ファイル> <none|limit|user> | repository <ファイル> [<持ち主>/<名前>|later] | draft <ファイル> | issue <ファイル> | session <ファイル> [<プロジェクトの ID> <PC の ID>] の形で実行してください（--mode standard|beginner・--lang <言語> を付けられる。answer と finish は標準入力に JSON を、draft と issue は 4 つの見出しの文を渡す）`;
 
@@ -172,13 +171,17 @@ async function issueOf(path: string, options: Options, io: CommandIo, gh: Comman
   });
   const clock = createClock();
   const save = async (meta: Partial<RequirementsFile["meta"]>): Promise<void> => await writeFile(path, writeRequirementsFile({ meta: { ...file.meta, ...meta }, body }, headings));
-  const { key, ...result } = await createIssue(file.meta.issue, { repository, body, headings }, gh, clock, async (issue) => await save({ issue }));
+  const { key, ...result } = await createIssue(file.meta.issue, { repository, markOf: onboardingMark, textOf: (issueKey) => issueTextOf(body, headings, issueKey) }, gh, clock, async (issue) => await save({ issue }));
   if (result.state === "created") {
     await writeFile(themePath, withHandedIssue(theme, result.url, clock.iso().slice(0, 10)));
     await save({ state: "decided", issue: { key, url: result.url } });
   }
   io.out(JSON.stringify(result));
 }
+
+/** 開発のセッションへ最初に送る文。作ったばかりのリポジトリには .ndf/ が無い */
+const firstMessageOf = (url: string): string =>
+  `.ndf/ がまだ無ければ、先に NDF のセットアップをしてください。その後、Issue #${url.split("/").at(-1)}（${url}）を小さな Issue に分け、計画に入れて始めてください。`;
 
 /** 開発のセッションの今の状態を出すか、始める */
 async function sessionOf(path: string, target: { project_id: string; machine_id: string } | null, options: Options, io: CommandIo, doFetch: typeof fetch): Promise<void> {
@@ -187,7 +190,12 @@ async function sessionOf(path: string, target: { project_id: string; machine_id:
   if (issueUrl === undefined) throw new OnboardingAnswerError("Issue がまだ無い。先に onboarding issue で作る");
   const headings = headingsOf(scenarioOf(file.meta.scenario), options.lang);
   const { session: _before, ...meta } = file.meta;
-  const state = await startSession(file.meta.session, { repository: createdRepository(file.meta), issueUrl, target }, {
+  const state = await startSession(file.meta.session, {
+    repository: createdRepository(file.meta),
+    firstMessage: firstMessageOf(issueUrl),
+    target,
+    retryWith: ({ project_id, machine_id }) => `onboarding session <ファイル> ${project_id} ${machine_id}`,
+  }, {
     secrets: io.env["ND_SECRETS"] ?? SECRETS_DIR,
     doFetch,
     clock: createClock(),

@@ -12,6 +12,7 @@ import type { CommandResult, CommandRunner } from "./command.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
 import type { SessionFiles } from "./session-image.ts";
 import type { CarryReceiver } from "./session-carry-receiver.ts";
+import type { InstructionState } from "./session-manager/instruction-state.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
 import { type Mask, type ReceivedSecrets, type ScreenMask, SECRETS_TMPFS, type SessionValues } from "./session-secrets.ts";
 
@@ -103,6 +104,8 @@ export type SessionManagerDeps = {
   /** 配布物（コンテナの中の hook が使う） */
   bundlePath: string;
   files?: SessionFiles;
+  /** 起き直した後に続きから始めるための、指示の状態（session-manager/instruction-state.ts）。省くと、状態を残さない */
+  instructionState?: InstructionState;
   signal?: AbortSignal | undefined;
   wait?: (ms: number) => Promise<void>;
   /** 今の時刻（ミリ秒）。省くと横断の部品の時計。裏での用意を試し直す間隔に使う */

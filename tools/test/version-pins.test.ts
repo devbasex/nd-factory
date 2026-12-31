@@ -27,6 +27,7 @@ const PIN_PATTERNS: { kind: string; pattern: RegExp }[] = [
 export function isScanned(file: string): boolean {
   if (file.startsWith(".github/") || file === ".node-version" || file === "ndf-pin.json" || file === "docs/nd-factory/help-page.json" || file === "package.json") return true;
   if (/^docs\/operations\/[^/]+\.ya?ml$/.test(file)) return true;
+  if (file === "apps/api/src/modules/connectors/browser/Dockerfile") return true;
   if (!file.startsWith("tools/") || file.startsWith("tools/test/")) return false;
   return /\.(sh|py|ya?ml|ts)$/.test(file) || /(^|\/)Dockerfile[^/]*$/.test(file) || file.endsWith("/package.json");
 }
@@ -90,6 +91,11 @@ export const PIN_EXCEPTIONS: { file: string; line: string; reason: string }[] = 
     file: "tools/mock-viewer/Dockerfile",
     line: "FROM node:24-alpine",
     reason: "手元でだけ組むモックのビューアー。組むたびに 24 系の最新を取る（Lambda の Node.js のメジャー版に合わせる）",
+  },
+  {
+    file: "apps/api/src/modules/connectors/browser/Dockerfile",
+    line: "FROM public.ecr.aws/lambda/nodejs:24",
+    reason: "ブラウザーの関数の土台。組むたびに 24 系の最新を取る（ほかの Lambda の Node.js のメジャー版に合わせる）",
   },
 ];
 

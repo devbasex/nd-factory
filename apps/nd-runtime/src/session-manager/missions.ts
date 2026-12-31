@@ -1,8 +1,8 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { exitCodeOf, SessionFailure, Superseded } from "../session-containers.ts";
-import type { ManagerDeps } from "./host.ts";
+import type { InstructionDeps } from "./host.ts";
 import type { ContainerFiles } from "./container-files.ts";
-import type { TokenPlacer } from "./tokens.ts";
+import type { ValuePlacement } from "./value-placement.ts";
 
 // ミッションのセッションにだけ要るもの（docs/nd-factory/mission-freedom.md の「新しい形」）
 
@@ -12,7 +12,7 @@ export const ONBOARDING_FILE = "/opt/nd-session/onboarding.json";
 export const DOCKER_PROBLEM_FILE = "/opt/nd-session/docker-problem.json";
 
 /** ミッションのセッションに置くもの */
-export function createMissionPlacer(deps: ManagerDeps, { placeFile, placeBundle }: ContainerFiles, { prepareMissionToken }: TokenPlacer) {
+export function createMissionPlacer(deps: InstructionDeps, { placeFile, placeBundle }: ContainerFiles, { prepareMissionToken }: ValuePlacement) {
   const { signal } = deps;
 
   /**

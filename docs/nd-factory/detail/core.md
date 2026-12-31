@@ -45,6 +45,7 @@ covers:
 | オンボーディングの答え | `onboarding-answers.ts` | 聞き取りと掘り下げの答えを `requirements.md` の中身へ足す規則（[NDF との分担](../onboarding.md#ndf-との分担)） |
 | 開発を始める順 | `development/next-step.ts` | ミッションの会話から開発を始めるとき、次にすることと、だれが動くかを決める [規則](development-start.md#次にすることの規則) |
 | 渡す文書 | `development/document-check.ts`・`development/decisions.ts` | 新しいリポジトリに入れる文書の [検査](development-start.md#渡す文書の検査) と、決定の文書の組み立て |
+| 開発に要るもの | `development/needs.ts` | 要求の文書から、要るシークレットとほかのリポジトリの名前と用途を読む（[足りないもの](development-start.md#足りないもの)） |
 | 渡す中身の要約値 | `development/content-digest.ts` | [渡してよい印](development-start.md#渡してよい印) が付く値。フロントも使うので、Node.js の組み込みを使わない |
 | 認証コードの暗号化 | `sealed-code.ts` | NDF の認証の認証コードや、セッションへ渡す値を、マシンだけが開ける暗号文にする（[包みの用途](machine-security.md#モジュールの構成)） |
 | セッションのエディター | `editor-relay.ts`・`editor-tickets.ts`・`editor-files.ts`・`terminal-relay.ts` | エディターの中継の運び方と、載せる操作の形。決まりは [セッションのエディター](session-editor.md)・[エディターのファイルの操作](session-editor-files.md)・[ターミナルパネル](../terminal-panel.md) にある |

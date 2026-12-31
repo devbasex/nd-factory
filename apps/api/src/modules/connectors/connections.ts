@@ -190,52 +190,41 @@ async function usageOfNew(deps: ConnectionModuleDeps, db: Db, caller: Caller, ch
   return project_ids.length === 0 ? null : { scope: { kind: "selected", project_ids } };
 }
 
-const create = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on) => {
-  const item = raw as Create;
-  const { account_group, connection_id, team_id, project_ids } = item;
-  let customUrl = item.url === undefined ? undefined : customUrlOf(item.url);
-  const id = customUrl === undefined ? (item.connector ?? "") : customIdOf(customUrl);
-  const refusal = refusalToCreate(item, id, on);
-  if (refusal !== null) return refusal;
-  // 審査していない相手を使うプロジェクトは、本人のログインだけが選ぶ
-  if (project_ids !== undefined && ctx.principal.kind !== "human") return SCOPE_INSUFFICIENT;
-  const { caller, shown } = await readVisible(ctx);
-  if (project_ids?.some((one) => !caller.shown.has(one)) === true) return NOT_FOUND;
-  if (caller.isDelegated && account_group !== undefined) return NOT_FOUND;
+/** 呼び出した主体に見せないもの（範囲の外のプロジェクトと、委任へのアカウントグループ）を指しているか */
+const pointsAtUnseen = ({ account_group, project_ids = [] }: Create, caller: Caller): boolean => project_ids.some((one) => !caller.shown.has(one)) || (caller.isDelegated && account_group !== undefined);
 
-  let teamId = team_id;
-  let target: Pick<ConnectorFlowRow, "connection_id" | "reconnects" | "access" | "account_group" | "scope" | "chosen_project_ids">;
-  if (connection_id !== undefined) {
-    if (account_group !== undefined) return ITEM_INVALID;
-    const row = shown.find((one) => one.row.connection_id === connection_id && one.row.connector === id)?.row;
-    if (row === undefined) return NOT_FOUND;
-    if (isOwnerOnly(scopeOf(row), caller)) return SCOPE_INSUFFICIENT;
-    if (row.app.kind === "team") teamId = row.app.team_id as Id<"team">;
-    customUrl = row.custom?.url;
-    target = { connection_id: row.connection_id, reconnects: true, access: row.access };
-  } else {
-    if (caller.isDelegated && caller.shown.size === 0) return SCOPE_INSUFFICIENT;
-    const place = await enter(ctx, caller.userId, id, account_group);
-    if (!place.ok) return place.refusal;
-    const usage = await usageOfNew(deps, ctx.db, caller, project_ids);
-    if (usage === null) return SCOPE_INSUFFICIENT;
-    target = { connection_id: newId("cnn", ctx.clock), reconnects: false, access: "read", ...usage, ...groupColumn(place.column) };
-  }
+type FlowTarget = Pick<ConnectorFlowRow, "connection_id" | "reconnects" | "access" | "account_group" | "scope" | "chosen_project_ids">;
+/** つなぐ先の接続と、許可を受けるアプリのチーム、自分で足したコネクタの URL */
+type Destination = { readonly ok: true; readonly target: FlowTarget; readonly teamId: Id<"team"> | undefined; readonly customUrl: string | undefined } | { readonly ok: false; readonly refusal: HandlerOutput };
 
-  if (teamId !== undefined && !caller.shownTeams.has(teamId)) return NOT_FOUND;
-  const asking = await connectorToAsk(deps, on, id, customUrl);
-  if (!asking.ok) return asking.refusal;
-  const { connector, custom } = asking;
-  const client = await clientToAsk(deps, ctx, connector, teamId);
-  if (!client.ok) return client.refusal;
-  const { app, clientId } = client;
+/** つなぎ直す接続。アプリのチームと URL は、接続のものを使う */
+function destinationToReconnect({ account_group, connection_id, team_id }: Create, id: string, caller: Caller, shown: readonly Read[]): Destination {
+  if (account_group !== undefined) return { ok: false, refusal: ITEM_INVALID };
+  const row = shown.find((one) => one.row.connection_id === connection_id && one.row.connector === id)?.row;
+  if (row === undefined) return { ok: false, refusal: NOT_FOUND };
+  if (isOwnerOnly(scopeOf(row), caller)) return { ok: false, refusal: SCOPE_INSUFFICIENT };
+  const teamId = row.app.kind === "team" ? (row.app.team_id as Id<"team">) : team_id;
+  return { ok: true, target: { connection_id: row.connection_id, reconnects: true, access: row.access }, teamId, customUrl: row.custom?.url };
+}
+
+/** 新しく足す接続 */
+async function destinationToAdd(deps: ConnectionModuleDeps, ctx: HandlerContext, { account_group, team_id, project_ids }: Create, id: string, customUrl: string | undefined, caller: Caller): Promise<Destination> {
+  if (caller.isDelegated && caller.shown.size === 0) return { ok: false, refusal: SCOPE_INSUFFICIENT };
+  const entering = await enter(ctx, caller.userId, id, account_group);
+  if (!entering.ok) return entering;
+  const usage = await usageOfNew(deps, ctx.db, caller, project_ids);
+  if (usage === null) return { ok: false, refusal: SCOPE_INSUFFICIENT };
+  const target = { connection_id: newId("cnn", ctx.clock), reconnects: false, access: "read" as const, ...usage, ...groupColumn(entering.column) };
+  return { ok: true, target, teamId: team_id, customUrl };
+}
+
+/** 許可のページの URL を作り、戻りを待つ途中の行を残す */
+function startFlow({ webOrigin }: ConnectionModuleDeps, ctx: HandlerContext, { connector, custom }: Extract<Asking, { ok: true }>, { app, clientId }: Extract<Client, { ok: true }>, of: FlowTarget & Pick<ConnectorFlowRow, "holder_id" | "connector">): HandlerOutput {
   const expiresAtMs = ctx.clock.epochMs() + FLOW_LIFETIME_MS;
   const flow = {
     version: 1,
     state: newOauthState(),
-    holder_id: caller.userId,
-    connector: id,
-    ...target,
+    ...of,
     ...(custom === undefined ? {} : { custom }),
     app,
     code_verifier: newCodeVerifier(),
@@ -243,9 +232,32 @@ const create = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on)
     expire_at: expireAtSeconds(expiresAtMs),
   };
   return {
-    result: { ok: true, item: { state: flow.state, authorize_url: authorizeUrlOf(connector, { ...flow, clientId }, deps.webOrigin), expires_at: flow.expires_at } },
+    result: { ok: true, item: { state: flow.state, authorize_url: authorizeUrlOf(connector, { ...flow, clientId }, webOrigin), expires_at: flow.expires_at } },
     writes: [putIfAbsent({ table: TABLE, item: rowToCreate(connectorFlowCodec, flow), onConflict: "fail" })],
   };
+}
+
+const create = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on) => {
+  const item = raw as Create;
+  const { connection_id, project_ids } = item;
+  const givenUrl = item.url === undefined ? undefined : customUrlOf(item.url);
+  const id = givenUrl === undefined ? (item.connector ?? "") : customIdOf(givenUrl);
+  const refusal = refusalToCreate(item, id, on);
+  if (refusal !== null) return refusal;
+  // 審査していない相手を使うプロジェクトは、本人のログインだけが選ぶ
+  if (project_ids !== undefined && ctx.principal.kind !== "human") return SCOPE_INSUFFICIENT;
+  const { caller, shown } = await readVisible(ctx);
+  if (pointsAtUnseen(item, caller)) return NOT_FOUND;
+
+  const destination = connection_id === undefined ? await destinationToAdd(deps, ctx, item, id, givenUrl, caller) : destinationToReconnect(item, id, caller, shown);
+  if (!destination.ok) return destination.refusal;
+  const { target, teamId, customUrl } = destination;
+  if (teamId !== undefined && !caller.shownTeams.has(teamId)) return NOT_FOUND;
+  const asking = await connectorToAsk(deps, on, id, customUrl);
+  if (!asking.ok) return asking.refusal;
+  const client = await clientToAsk(deps, ctx, asking.connector, teamId);
+  if (!client.ok) return client.refusal;
+  return startFlow(deps, ctx, asking, client, { holder_id: caller.userId, connector: id, ...target });
 };
 
 /** 相手と交換し終えた許可。確定の組み直しで呼び直されても、1 回しか使えない認可コードを送り直さない */

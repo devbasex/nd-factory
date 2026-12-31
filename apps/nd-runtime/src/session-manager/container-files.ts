@@ -4,7 +4,7 @@ import type { BundledFile, PlacedFile } from "@nd-factory/contracts/runtime-chan
 import { receiveFile } from "../command.ts";
 import type { CommandResult } from "../command.ts";
 import { exitCodeOf, SCRIPT, Superseded } from "../session-containers.ts";
-import type { ManagerDeps, SessionHost } from "./host.ts";
+import type { InstructionDeps, SessionOperations } from "./host.ts";
 
 // 動いているコンテナの中へ、ファイルと手順を置く。中身は引数に載せず、標準入力で渡す
 
@@ -26,7 +26,7 @@ export const approvalFileCommand = (name: string, text: string): string[] => ["s
 export const scriptCommand = (text: string): string[] => ["sh", "-c", REPLACE_SCRIPT, "sh", SCRIPT[1], String(Buffer.byteLength(text))];
 
 /** コンテナの中のファイル。管理者で置くものは、置き場の決まった Docker の決めた操作（docker-operations/session-files.ts）で置く */
-export function createContainerFiles(deps: ManagerDeps, { operate }: SessionHost) {
+export function createContainerFiles(deps: InstructionDeps, { operate }: SessionOperations) {
   const { signal } = deps;
 
   /** 決めた操作で置く。結果を返し、断られても打てなくても投げずに null にする */

@@ -61,6 +61,12 @@ export type ConnectorTokenSource = {
   requireReauth(connection: ConnectorConnectionRow): Promise<ReauthRequiredError>;
 };
 
+/** access token の期限までの長さ。相手が期限を返していなければ、尽きない */
+const leftMsOf = ({ token_expires_at: expiresAt }: ConnectorValueRow, clock: Clock): number => (expiresAt === undefined ? Number.POSITIVE_INFINITY : Date.parse(expiresAt) - clock.epochMs());
+
+/** 更新用の token。更新の URL を持たない相手（許可の先の列を足す前の、自分で足したコネクタ）には、更新用の token があっても送る先が無い */
+const refreshTokenOf = (connector: OauthConnector, { refresh_token }: ConnectorTokens): string | undefined => (hasEndpoint(connector, "refresh") || hasEndpoint(connector, "token") ? refresh_token : undefined);
+
 export function createTokenSource(deps: TokenDeps): ConnectorTokenSource {
   const { store, cipher, clock, wait = sleep } = deps;
 
@@ -95,35 +101,39 @@ export function createTokenSource(deps: TokenDeps): ConnectorTokenSource {
     return saved === null ? null : tokens;
   }
 
+  // 接続を読み直し、「更新中」の印を書けたら更新する。ほかの呼び出しが更新しているか先に行を替えたら null（待ったので、読み直してやり直す）
+  async function renew(connector: OauthConnector, connection: ConnectorConnectionRow, value: ConnectorValueRow, tokens: ConnectorTokens): Promise<ConnectorTokens | null> {
+    // 印を見る前に接続を読み直す。先に更新して断られた呼び出しがあれば、同じ token をもう送らない
+    const latest = await store.connection(connection);
+    if (latest === null || latest.state === "reauth_required") throw new ReauthRequiredError("つなぎ直しが要る");
+    const refresh_token = refreshTokenOf(connector, tokens);
+    if (refresh_token === undefined) throw await requireReauth(latest);
+    const { refresh_started_at: startedAt } = value;
+    if (startedAt !== undefined && clock.epochMs() - Date.parse(startedAt) < ABANDONED_AFTER_MS) {
+      await wait(WAIT_MS);
+      return null;
+    }
+    if (startedAt !== undefined && value.refresh_retried) throw await requireReauth(latest);
+    // 印を書く前に読む。読めずに落ちても、相手へ送っていない更新の印を残さない
+    const client = await refreshClient(latest);
+    const claimed = await store.replaceValue(value, { ...value, refresh_started_at: clock.iso(), ...(startedAt === undefined ? {} : { refresh_retried: true }) });
+    return claimed === null ? null : await refresh(connector, latest, client, value, claimed, { ...tokens, refresh_token });
+  }
+
   async function usable(connector: OauthConnector, connection: ConnectorConnectionRow, seen: ConnectorTokens[], rejected: string | null): Promise<ConnectorTokens> {
     for (;;) {
       const value = await store.value(connection);
       if (value === null) throw new ReauthRequiredError("相手の token が無い");
       const tokens = await cipher.open(value.ciphertext, { ...value, connector: connector.id });
       seen.push(tokens);
-      const leftMs = value.token_expires_at === undefined ? Number.POSITIVE_INFINITY : Date.parse(value.token_expires_at) - clock.epochMs();
+      const leftMs = leftMsOf(value, clock);
       if (rejected === null ? leftMs > REFRESH_BEFORE_MS : tokens.access_token !== rejected) return tokens;
-      // 更新の URL を持たない相手（許可の先の列を足す前の、自分で足したコネクタ）には、更新用の token があっても送る先が無い
-      const refresh_token = hasEndpoint(connector, "refresh") || hasEndpoint(connector, "token") ? tokens.refresh_token : undefined;
-      if (refresh_token === undefined && rejected === null && leftMs > 0) return tokens;
-
-      // 印を見る前に接続を読み直す。先に更新して断られた呼び出しがあれば、同じ token をもう送らない
-      const latest = await store.connection(connection);
-      if (latest === null || latest.state === "reauth_required") throw new ReauthRequiredError("つなぎ直しが要る");
-      if (refresh_token === undefined) throw await requireReauth(latest);
-      const { refresh_started_at: startedAt } = value;
-      if (startedAt !== undefined && clock.epochMs() - Date.parse(startedAt) < ABANDONED_AFTER_MS) {
-        await wait(WAIT_MS);
-        continue;
-      }
-      if (startedAt !== undefined && value.refresh_retried) throw await requireReauth(latest);
-      // 印を書く前に読む。読めずに落ちても、相手へ送っていない更新の印を残さない
-      const client = await refreshClient(latest);
-      const claimed = await store.replaceValue(value, { ...value, refresh_started_at: clock.iso(), ...(startedAt === undefined ? {} : { refresh_retried: true }) });
-      const refreshed = claimed === null ? null : await refresh(connector, latest, client, value, claimed, { ...tokens, refresh_token });
-      if (refreshed === null) continue;
-      seen.push(refreshed);
-      return refreshed;
+      // 更新できなければ、期限までは使う
+      if (rejected === null && leftMs > 0 && refreshTokenOf(connector, tokens) === undefined) return tokens;
+      const renewed = await renew(connector, connection, value, tokens);
+      if (renewed === null) continue;
+      seen.push(renewed);
+      return renewed;
     }
   }
 

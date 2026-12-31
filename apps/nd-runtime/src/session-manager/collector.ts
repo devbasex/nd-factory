@@ -1,14 +1,12 @@
 import { collectorFound } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { COLLECTOR_IMAGE } from "../session-image.ts";
 import { exitCodeOf, FORMER_COLLECTOR_IMAGE } from "../session-containers.ts";
-import { type ManagerDeps, type SessionHost } from "./host.ts";
+import type { InstructionDeps, ManagerDeps, SessionHost, SessionOperations } from "./host.ts";
 
 // 会話ログの収集コンテナ（docs/operations/nd-runtime-setup.md）
 
-/** 収集コンテナ */
-export function createCollector(deps: ManagerDeps, { run, ask, operate, mustOperate, findImage }: SessionHost) {
-
-
+/** セッションを始める前の、収集コンテナの用意 */
+export function createCollectorSetup(deps: InstructionDeps, { ask, operate, mustOperate, findImage }: SessionOperations) {
   /** 収集コンテナを用意する。nd ランタイムが作った収集コンテナが、取った最新と違うイメージなら作り直す（収集は、置いた配布物が消えても置き直す） */
   const ensureCollector = async (): Promise<void> => {
     if (deps.collectorReplaced?.() === true) return;
@@ -28,6 +26,12 @@ export function createCollector(deps: ManagerDeps, { run, ask, operate, mustOper
     await mustOperate("container_failed", { name: "collector_create" });
   };
 
+  return { ensureCollector };
+}
+export type CollectorSetup = ReturnType<typeof createCollectorSetup>;
+
+/** 収集コンテナの見張りと片付け */
+export function createCollector(deps: ManagerDeps, { run }: SessionHost, { ensureCollector }: CollectorSetup) {
   /** 収集コンテナを消す。利用者が別のイメージで作ったものは残す */
   const removeCollector = async (): Promise<void> => {
     const state = await run(["container", "inspect", "--format", "{{.Config.Image}}", deps.collectorName]);
@@ -55,7 +59,6 @@ export function createCollector(deps: ManagerDeps, { run, ask, operate, mustOper
   };
 
   return {
-    ensureCollector,
     keepCollector: async (): Promise<void> => {
       await keepCollector().catch(() => undefined);
     },
@@ -67,4 +70,3 @@ export function createCollector(deps: ManagerDeps, { run, ask, operate, mustOper
     },
   };
 }
-export type Collector = ReturnType<typeof createCollector>;

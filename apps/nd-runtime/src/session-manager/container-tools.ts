@@ -1,7 +1,7 @@
 import type { SessionCli } from "@nd-factory/contracts/machine-endpoint";
 import type { CommandResult } from "../command.ts";
 import { cliFailuresOf, exitCodeOf, Superseded } from "../session-containers.ts";
-import { type ManagerDeps, type SessionHost } from "./host.ts";
+import { type InstructionDeps, type SessionOperations } from "./host.ts";
 import type { ContainerFiles } from "./container-files.ts";
 
 // 動いているコンテナの中の NDF と AI とクラウドの CLI を、今の版にする
@@ -12,7 +12,7 @@ export const CLI_UPDATE_MS = 15 * 60_000;
 export const CLIS_SCRIPT = "/opt/nd-session/clis.sh";
 
 /** コンテナの中の道具 */
-export function createContainerTools(deps: ManagerDeps, { runStep }: SessionHost, { placed, placeBundle, replaceScript }: ContainerFiles) {
+export function createContainerTools(deps: InstructionDeps, { runStep }: SessionOperations, { placed, placeBundle, replaceScript }: ContainerFiles) {
   const { signal } = deps;
 
   /** `steps` を順に打つ。どれかが失敗したら、記録に `problem` を残して止め、今ある版で続ける */

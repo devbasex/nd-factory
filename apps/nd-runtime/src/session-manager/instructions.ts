@@ -1,10 +1,10 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import type { SessionProblemCode, SessionStep } from "@nd-factory/contracts/rows/local";
 import { type LoggedInstruction, SessionFailure, type SessionManager, Superseded } from "../session-containers.ts";
-import { type ManagerDeps, script, type SessionHost } from "./host.ts";
+import { type InstructionDeps, script, type SessionOperations } from "./host.ts";
 import type { InstructionQueue, Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
-import type { SecretPlacer } from "./secrets.ts";
+import type { KeptParts } from "./instruction-handling.ts";
 import type { Consultations } from "./consultations.ts";
 import type { Pauses } from "./pause.ts";
 import type { Stops } from "./stop.ts";
@@ -35,7 +35,7 @@ const firstStepOf = (kind: SessionInstruction["kind"]): SessionStep => {
 const isLogged = (kind: SessionInstruction["kind"]): kind is LoggedInstruction => kind === "stop" || kind === "delete" || kind === "run";
 
 /** 指示の処理 */
-export function createInstructions(deps: ManagerDeps, { findPart, runStep }: SessionHost, queue: InstructionQueue, { replaceScript }: ContainerFiles, { masked, maskOf }: SecretPlacer, actions: InstructionActions) {
+export function createInstructions(deps: InstructionDeps, { findPart, runStep }: SessionOperations, queue: InstructionQueue, { replaceScript }: ContainerFiles, { masked, maskOf }: Pick<KeptParts, "masked" | "maskOf">, actions: InstructionActions) {
   const { signal } = deps;
   const { report } = queue;
   const { start } = actions.start;

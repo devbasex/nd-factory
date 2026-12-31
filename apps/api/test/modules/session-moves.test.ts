@@ -1,6 +1,6 @@
 import { sessionCarryClaimResponse, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { localSessionCodec, machineCountCodec, type MachineRow, sessionCarryCodec, sessionCarryExpireAt, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { localSessionCodec, machineCountCodec, type MachineRow, sessionCarryCodec, sessionCarryExpireAt, sessionContainerCodec, SESSION_CONTAINERS_MAX, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Id } from "@nd-factory/core/ids";
@@ -131,6 +131,45 @@ describe("移す先を選んだ再開", () => {
     at.machine(MCH2, OWNER, { containers: "ready", runtime_features: ["session_move"], paused: true });
     expect(await at.move()).toEqual(refusal(409, "containers_unavailable"));
     expect(at.rowOf(MCH)).not.toHaveProperty("moving_to");
+  });
+
+  // 現状固定: 移す先と元の行の状態ごとの断り方と、写す組
+  it("移す先が満杯なら断る。前に移してきた行が残っていれば、満杯でも移せる", async () => {
+    const at = setup();
+    for (let n = 1; n < SESSION_CONTAINERS_MAX; n += 1) at.session({ machine_id: MCH2, session_id: `ses_${uuid(0x100 + n)}` as Id<"ses"> });
+    at.session({ machine_id: MCH2, session_id: `ses_${uuid(0x100)}` as Id<"ses"> });
+    expect(await at.move()).toEqual(refusal(409, "session_containers_full"));
+    at.session({ machine_id: MCH2, state: "moved" });
+    expect(await at.move()).toMatchObject({ ok: true });
+  });
+
+  it.each<[string, Partial<SessionContainerRow>]>([
+    ["動いている", { state: "stopped" }],
+    ["停止の指示が残る移動済みの", { state: "moved", instruction: "stop" }],
+  ])("移す先に%s行があれば断る", async (_name, row) => {
+    const at = setup();
+    at.session({ machine_id: MCH2, ...row });
+    expect(await at.move()).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it("指示が残る停止中の行と、移す準備の先になっている行は移せない", async () => {
+    const instructed = setup({ row: { instruction: "stop" } });
+    expect(await instructed.move()).toEqual(refusal(409, "state_mismatch"));
+    const at = setup({ row: { moving_to: MCH2 } });
+    at.session({ machine_id: MCH2, state: "stopped", moved_from: MCH, generation: 5 });
+    at.copy(MCH2, 5);
+    expect(await at.move(MCH3, MCH2)).toEqual(refusal(409, "state_mismatch"));
+  });
+
+  it.each([
+    ["シークレット", "secret_ids", [`sec_${uuid(0x77)}`]],
+    ["クラウド", "clouds", ["aws"]],
+  ])("渡す%sは、選ばなければ今の組を写して照らし、選べばそれを使う", async (_name, key, now) => {
+    const at = setup({ row: { [key]: now } });
+    expect(await at.move()).toEqual(refusal(409, "state_mismatch"));
+    expect(await at.change("resume", MCH, { to_machine_id: MCH2, [key]: [] })).toMatchObject({ ok: true });
+    const other = setup();
+    expect(await other.change("resume", MCH, { to_machine_id: MCH2, [key]: now })).toEqual(refusal(409, "state_mismatch"));
   });
 
   it("移す準備の間は、ほかの PC へ移すことも、どちらの行を消すこともできない", async () => {

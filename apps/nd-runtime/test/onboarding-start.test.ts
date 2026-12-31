@@ -288,6 +288,51 @@ describe("onboarding session", () => {
     expect(created).toHaveLength(1);
   });
 
+  // 現状固定: 状態を読むだけの実行と、断られ方ごとの答え
+  it("何も頼んでいなければ、API を呼ぶ証明が無くても none を返す", async () => {
+    await decided();
+    await rm(join(root, "mission"), { recursive: true });
+    const { doFetch, calls } = api();
+    expect(await session(doFetch)).toMatchObject({ code: 0, last: { state: "none" } });
+    expect(calls).toEqual([]);
+  });
+
+  it("始めたセッションが一覧から消えていれば、none を返す", async () => {
+    await decided();
+    const { doFetch, rows } = api();
+    await session(doFetch, PROJECT, MACHINE);
+    rows.length = 0;
+    expect((await session(doFetch)).last).toEqual({ state: "none" });
+  });
+
+  it("始め直しを断られたら、その理由を返す", async () => {
+    await decided();
+    const { doFetch, rows } = api();
+    await session(doFetch, PROJECT, MACHINE);
+    Object.assign(rows[0]!, { state: "failed" });
+    const refusing = (async (input: string, init: RequestInit) =>
+      input.endsWith("/resume") ? new Response(JSON.stringify([{ ok: false, status: 409, reason: "session_containers_full" }]), { status: 200 }) : await doFetch(input, init)) as unknown as typeof fetch;
+    expect((await session(refusing, PROJECT, MACHINE)).last).toEqual({ state: "not_started", reason: "session_containers_full" });
+  });
+
+  it("応答の無かった後は、ほかのプロジェクトでも始めない", async () => {
+    await decided();
+    const { doFetch } = api(() => "lost");
+    await session(doFetch, PROJECT, MACHINE);
+    const other = await session(doFetch, id("prj", "a002"), MACHINE);
+    expect(other).toMatchObject({ code: 1, last: null });
+    expect(other.err).toContain(`onboarding session <ファイル> ${PROJECT} ${MACHINE} で確かめる`);
+  });
+
+  it("前の作成がまだ終わっていなければ、キーを残して待つよう伝える", async () => {
+    await decided();
+    const { doFetch } = api(() => "in_progress");
+    const first = await session(doFetch, PROJECT, MACHINE);
+    expect(first).toMatchObject({ code: 1, last: null });
+    expect(first.err).toContain("前に頼んだ作成がまだ終わっていない（in_progress）");
+    expect((await kept()).meta.session).toMatchObject({ project_id: PROJECT, machine_id: MACHINE, key: expect.any(String) });
+  });
+
   it("Issue がまだ無ければ始めない", async () => {
     await reviewed(github().gh);
     const { doFetch, calls } = api();

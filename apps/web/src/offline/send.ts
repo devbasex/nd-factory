@@ -36,8 +36,7 @@ function refusedOutcome(decision: Refused) {
   return { kind: "remove" as const };
 }
 
-/** @internal */
-export function classifyResult(input: {
+type Judged = {
   cls: OperationClass;
   resent: boolean;
   idempotent: boolean;
@@ -45,46 +44,47 @@ export function classifyResult(input: {
   reply: Answered;
   // 権限の喪失を示さない理由か（操作の定義の keepsAccess の印）。省けば、どの 403 も権限の喪失を示し得るとする
   keepsAccess?: (reason: string) => boolean;
-}): SendDecision {
-  const { cls, resent, idempotent, hasInput, reply, keepsAccess } = input;
-  // 同じキーで 1 回目の結果を引けない操作は、2 回実行しても変わらないものだけを送り直す
-  const resendable = idempotent || (cls.class === "queued" && cls.resendableWithoutKey);
-  const temporary: SendDecision = resendable
-    ? { kind: "retry", rateLimited: false, unsent: false }
-    : { kind: "unknown", deny: false, stop: true };
-  const rejected = (result: Result, deny: boolean): SendDecision => ({
-    kind: "reject",
-    hold: cls.class === "confirm" || hasInput,
-    deny,
-    result,
-  });
-  const forbidden = (result: Result) => result.status === 403 || result.status === 404;
-  const byStatus = (result: Result): SendDecision => {
-    if (!forbidden(result)) return rejected(result, false);
-    // 印のある 403 は、対象の表示を保留しない（直の送信の deniedProjectOf と同じ）
-    const deny = !(result.status === 403 && keepsAccess?.(result.reason) === true);
-    return resent ? { kind: "unknown", deny, stop: false, result } : rejected(result, deny);
-  };
+};
 
-  if (reply.kind === "network") return temporary;
-  if (reply.status === 401) return { kind: "auth" };
-  if (reply.status === 429) return { kind: "retry", rateLimited: true, unsent: true };
-  if (reply.status === 503) return temporary;
-  if (reply.status !== 200) {
-    // 本文が API の形でなければ、API の答えと確かめられない
-    const answer = reply.result;
-    if (answer.ok || answer.status === 0 || answer.status >= 500) return temporary;
-    return byStatus(answer);
-  }
-  if (!reply.result.ok) return temporary;
-  const item = reply.result.results[0] as { ok: boolean; status?: number; reason?: string } | undefined;
-  if (item === undefined) return temporary;
+// 時を置けば通り得る失敗。同じキーで 1 回目の結果を引けない操作は、2 回実行しても変わらないものだけを送り直す
+function temporaryDecision({ cls, idempotent }: Judged): SendDecision {
+  const resendable = idempotent || (cls.class === "queued" && cls.resendableWithoutKey);
+  return resendable ? { kind: "retry", rateLimited: false, unsent: false } : { kind: "unknown", deny: false, stop: true };
+}
+
+// API が断った件。送り直した件の 403・404 は、結果未確認にする
+function refusedDecision({ cls, resent, hasInput, keepsAccess }: Judged, result: Result): SendDecision {
+  const forbidden = result.status === 403 || result.status === 404;
+  // 印のある 403 は、対象の表示を保留しない（直の送信の deniedProjectOf と同じ）
+  const deny = forbidden && !(result.status === 403 && keepsAccess?.(result.reason) === true);
+  if (forbidden && resent) return { kind: "unknown", deny, stop: false, result };
+  return { kind: "reject", hold: cls.class === "confirm" || hasInput, deny, result };
+}
+
+// 200 の中の、アイテムの結果
+function itemDecision(input: Judged, item: { ok: boolean; status?: number; reason?: string } | undefined): SendDecision {
+  if (item === undefined) return temporaryDecision(input);
   if (item.ok) return { kind: "done" };
   const result = { status: item.status ?? 0, reason: item.reason ?? "" };
   if (result.reason === "in_progress") return { kind: "retry", rateLimited: false, unsent: false };
   if (result.status === 422) return { kind: "unknown", deny: false, stop: false, result };
-  if (result.status === 429 || result.status >= 500) return temporary;
-  return byStatus(result);
+  if (result.status === 429 || result.status >= 500) return temporaryDecision(input);
+  return refusedDecision(input, result);
+}
+
+/** @internal */
+export function classifyResult(input: Judged): SendDecision {
+  const { reply } = input;
+  if (reply.kind === "network") return temporaryDecision(input);
+  if (reply.status === 401) return { kind: "auth" };
+  if (reply.status === 429) return { kind: "retry", rateLimited: true, unsent: true };
+  if (reply.status === 503) return temporaryDecision(input);
+  const answer = reply.result;
+  if (reply.status !== 200) {
+    // 本文が API の形でなければ、API の答えと確かめられない
+    return answer.ok || answer.status === 0 || answer.status >= 500 ? temporaryDecision(input) : refusedDecision(input, answer);
+  }
+  return answer.ok ? itemDecision(input, answer.results[0] as Parameters<typeof itemDecision>[1]) : temporaryDecision(input);
 }
 
 export type QueueSender = {
