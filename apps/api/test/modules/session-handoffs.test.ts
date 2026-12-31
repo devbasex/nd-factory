@@ -5,6 +5,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { handoffsConsistent, sessionHandoffGet, sessionHandoffsCreate } from "../../src/modules/local/session-handoffs.ts";
+import { bodyOf, newEnv, register, send as post } from "./machine-harness.ts";
 import { human, MCH, MCH2, MEMBER, MEMBER_MCH, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // 前のセッションから続ける（#1162。session-handoffs.md の「前のセッションから続ける」）。引継ぎ文書の写しの受け取り・一覧・渡し方と、
@@ -19,6 +20,8 @@ const setup = () => {
   for (const machine of [MCH, MCH2]) w.machine(machine, OWNER, { containers: "ready", runtime_features: ["handoff"] });
   w.machine(MEMBER_MCH, MEMBER, { containers: "ready", runtime_features: ["handoff"] });
   const send = (handoffs: readonly SessionHandoffDocument[], machine: Id<"mch"> = MCH, session_id = SES) => sessionHandoffsCreate(w.db, machine, { session_id: session_id as Id<"ses">, handoffs: [...handoffs] }, w.now.ms);
+  /** 全部ではない印を付けて送る */
+  const sendPart = (handoffs: readonly SessionHandoffDocument[]) => sessionHandoffsCreate(w.db, MCH, { session_id: SES as Id<"ses">, handoffs: [...handoffs], complete: false }, w.now.ms);
   const handoffs = async (repository = "acme/web", principal = human(OWNER)) => (await w.read(principal, "session_handoffs.list", { project_id: PRJ, repository })).items;
   const containers = async () => (await w.read(human(OWNER), "session_containers.list", {})).items as { session_id: string; state: string; continue_from?: unknown }[];
   const previous = async () => (await containers()).find((c) => c.session_id === SES);
@@ -26,14 +29,14 @@ const setup = () => {
   const machineRow = (machine: Id<"mch">) => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE#${machine}` }) as unknown as MachineRow;
   const instructions = async (machine: Id<"mch">, withHandoffs = true) => (await sessionInstructions(w.db, machineRow(machine), { withTeams: true, withSecrets: true, withConsultations: true, withRuns: true, withClis: false, withHandoffs, nowMs: w.now.ms })).instructions;
   const handed = (session_id: string, generation = 1) => sessionHandoffGet(w.db, machineRow(MCH2), { session_id: session_id as Id<"ses">, generation }, w.now.ms);
-  return { ...w, send, handoffs, containers, previous, start, instructions, handed };
+  return { ...w, send, sendPart, handoffs, containers, previous, start, instructions, handed };
 };
 
 describe("写しの受け取りと一覧", () => {
   it("送った写しを、本文を除いて一覧に返す。同じ中身は書き直さず、無くなった名前の写しは消す", async () => {
     const at = setup();
     at.session();
-    expect(await at.send([ORGANIZER, doc("dev-acme", "# オーガナイザー\n")])).toBe("recorded");
+    expect(await at.send([ORGANIZER, doc("dev-acme", "# オーガナイザー\n")])).toEqual({ result: "recorded" });
     const first = await at.handoffs();
     expect(first.map((h) => h["name"]).sort()).toEqual(["dev-acme", "organizer-acme"]);
     expect(first[0]).not.toHaveProperty("body");
@@ -62,11 +65,36 @@ describe("写しの受け取りと一覧", () => {
     expect(await at.handoffs("acme/unknown")).toEqual([]);
   });
 
+  it("全部ではない印のある一覧では、載っていない文書の写しを残す。印の無い一覧では消す", async () => {
+    const at = setup();
+    at.session();
+    await at.send([ORGANIZER, doc("dev-acme", "a")]);
+    await at.sendPart([doc("new", "b")]);
+    expect((await at.handoffs()).map((h) => h["name"]).sort()).toEqual(["dev-acme", "new", "organizer-acme"]);
+    await at.sendPart([]);
+    expect(await at.handoffs()).toHaveLength(3);
+    await at.send([]);
+    expect(await at.handoffs()).toEqual([]);
+  });
+
+  it("登録していないリポジトリの文書は、数・理由・次にすること・名前を返し、数をセッションの一覧に出す。無くなれば消す", async () => {
+    const at = setup();
+    at.session();
+    const strangers = [doc("s1", "d", { repository: "acme/unknown" }), doc("s2", "e", { repository: "acme/unknown" })];
+    const count = async () => ((await at.containers())[0] as { handoffs_unregistered?: number }).handoffs_unregistered;
+    for (let n = 0; n < 2; n += 1) {
+      expect(await at.send([ORGANIZER, ...strangers])).toEqual({ result: "reduced", reason: "repository_unregistered", next: "register", detail: { remaining: 2 }, unregistered: ["s1", "s2"] });
+      expect(await count()).toBe(2);
+    }
+    expect(await at.send([ORGANIZER])).toEqual({ result: "recorded" });
+    expect(await count()).toBeUndefined();
+  });
+
   it("相談のセッションと、このマシンに無いセッションの写しは受けない", async () => {
     const at = setup();
     at.session({ consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false } as never });
-    expect(await at.send([ORGANIZER])).toBe("closed");
-    expect(await at.send([ORGANIZER], MCH2)).toBe("closed");
+    expect(await at.send([ORGANIZER])).toEqual({ result: "closed" });
+    expect(await at.send([ORGANIZER], MCH2)).toEqual({ result: "closed" });
     expect(await at.handoffs()).toEqual([]);
   });
 
@@ -90,9 +118,27 @@ describe("写しの受け取りと一覧", () => {
     at.session();
     await at.send([ORGANIZER]);
     at.session({ state: "deleting", instruction: "delete", generation: 2 });
-    expect(await at.send([doc("late", "e")])).toBe("closed");
+    expect(await at.send([doc("late", "e")])).toEqual({ result: "closed" });
     expect(await sessionReportsCreate(at.db, MCH, [{ session_id: SES as Id<"ses">, generation: 2, kind: "deleted" } as SessionReport], at.now.ms)).toEqual(["recorded"]);
     expect(at.table.rows("local").filter((r) => String(r["sk"]).startsWith("HANDOFF#"))).toEqual([]);
+  });
+});
+
+describe("登録していないリポジトリの文書が混ざった要求への返し", () => {
+  const STRANGER = doc("stranger", "d", { repository: "acme/unknown" });
+
+  it.each([
+    ["新しい形を読める版には、数・理由・次にすることを返す", "handoff,handoff_refusals", { result: "reduced", reason: "repository_unregistered", next: "register", detail: { remaining: 1 }, unregistered: ["stranger"] }],
+    ["読めない前の版には、今と同じ形で返す", "handoff", { result: "recorded" }],
+  ])("%s", async (_label, features, reply) => {
+    const e = await newEnv();
+    const rows = world();
+    rows.session();
+    for (const table of ["teams", "projects", "local"] as const) for (const row of rows.table.rows(table)) if (!String(row["sk"]).startsWith("MACHINE#")) e.table.seed(table, row as never);
+    const { token, nonce } = await register(e);
+    const response = await post(e, { path: "/v1/machine/session_handoffs/create", token, nonce, features, body: { session_id: SES, handoffs: [ORGANIZER, STRANGER] } });
+    expect([response.statusCode, bodyOf(response)]).toEqual([200, { ...reply, request_interval_seconds: 60 }]);
+    expect(e.table.rows("local").flatMap((r) => (String(r["sk"]).startsWith("HANDOFF#") ? [r["name"]] : []))).toEqual(["organizer-acme"]);
   });
 });
 

@@ -187,7 +187,7 @@ export async function sessionReportsCreate(db: Db, machineId: Id<"mch">, reports
     if (after === null || (source !== null && report.kind === "running")) return "closed";
     const isDeleted = after === "deleted";
     if (isDeleted) await purgeSession(db, row, notice?.userId);
-    const items = isDeleted ? await deletedWrites(db, row) : changedWrites(row, report, after, source, await reportedBranches(row, factsOf(row, report), maySplit), now);
+    const items = isDeleted ? deletedWrites(row) : changedWrites(row, report, after, source, await reportedBranches(row, factsOf(row, report), maySplit), now);
     if (!(await writeAtomically(db, items)).ok) throw new Error("セッションのコンテナの行の書き込みが外れた");
     const ended = isDeleted ? null : restartEnd(row, after);
     if (ended !== null) log?.warn("再起動したセッションが、再開せずに止まったままになった", { machine_id: machineId, session_id: row.session_id, force: row.force === true, ...ended });

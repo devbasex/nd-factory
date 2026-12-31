@@ -44,7 +44,7 @@ async function settledMarks(deps: LocalDeps, db: Db, machine: MachineRow, rows: 
 }
 
 // 行の値があるときだけ、そのまま出す欄
-const SHOWN_AS_IS = ["continue_from", "queue_order", "resumed_at", "project_image", "docker_problem", "stop_left", "moving_to", "moved_to", "moved_from"] as const satisfies readonly (keyof SessionContainerRow)[];
+const SHOWN_AS_IS = ["continue_from", "queue_order", "resumed_at", "project_image", "docker_problem", "handoffs_unregistered", "stop_left", "moving_to", "moved_to", "moved_from"] as const satisfies readonly (keyof SessionContainerRow)[];
 
 const definedOf = <T extends object>(values: T): Partial<T> => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as Partial<T>;
 
