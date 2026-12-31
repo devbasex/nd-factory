@@ -430,6 +430,7 @@ describe("localMessagesListHandler", () => {
 });
 
 describe("最終閲覧時刻（touchReadMark）と requestIntervalOf", () => {
+  const SILENT = createLogger({ request_id: "req-1", fn: "test", endpoint: "machine" }, () => {});
   const readMarkOf = (e: Env) => e.table.row("local", { pk: `USER#${OWNER}`, sk: "LOCAL_READ" });
   const seedMark = (e: Env, readAtMs: number) =>
     e.table.seed("local", writeRow(readMarkCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, read_at: new Date(readAtMs).toISOString(), expire_at: SEC(readAtMs) + 86_400 }));
@@ -444,7 +445,7 @@ describe("最終閲覧時刻（touchReadMark）と requestIntervalOf", () => {
     const e = setup();
     await listMessages(e);
     expect(readMarkOf(e)).toMatchObject({ user_id: OWNER, read_at: new Date(NOW).toISOString(), expire_at: SEC(NOW) + 86_400 });
-    expect(await requestIntervalOf(e.deps.db, OWNER, NOW)).toBe(2);
+    expect(await requestIntervalOf(e.deps.db, OWNER, NOW, SILENT)).toBe(2);
   });
 
   it("local_sessions.list の読み出しも書く", async () => {
@@ -523,21 +524,33 @@ describe("最終閲覧時刻（touchReadMark）と requestIntervalOf", () => {
 
   it("requestIntervalOf は 30 秒ちょうどまでが 2、31 秒で 60、行が無ければ 60", async () => {
     const e = setup();
-    expect(await requestIntervalOf(e.deps.db, OWNER, NOW)).toBe(60);
+    expect(await requestIntervalOf(e.deps.db, OWNER, NOW, SILENT)).toBe(60);
     seedMark(e, NOW - 30_000);
-    expect(await requestIntervalOf(e.deps.db, OWNER, NOW)).toBe(2);
+    expect(await requestIntervalOf(e.deps.db, OWNER, NOW, SILENT)).toBe(2);
     seedMark(e, NOW - 31_000);
-    expect(await requestIntervalOf(e.deps.db, OWNER, NOW)).toBe(60);
+    expect(await requestIntervalOf(e.deps.db, OWNER, NOW, SILENT)).toBe(60);
   });
 
-  it("requestIntervalOf は読み取りの障害と読めない行で 60", async () => {
+  it("requestIntervalOf は読み取りの障害と読めない行で 60 を返し、理由ごとに違う記録を残す。見ている人がいないときは残さない", async () => {
     const e = setup();
+    const lines: string[] = [];
+    const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "machine" }, (line) => lines.push(line));
+    const logged = () => lines.splice(0).map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(await requestIntervalOf(e.deps.db, OWNER, NOW, log)).toBe(60);
+    seedMark(e, NOW - 31_000);
+    expect(await requestIntervalOf(e.deps.db, OWNER, NOW, log)).toBe(60);
+    expect(logged()).toEqual([]);
     seedMark(e, NOW - 1_000);
     e.table.seed("local", { pk: `USER#${OWNER}`, sk: "LOCAL_READ", schema_version: 1, version: 1, read_at: "壊れた値" });
-    expect(await requestIntervalOf(e.deps.db, OWNER, NOW)).toBe(60);
+    expect(await requestIntervalOf(e.deps.db, OWNER, NOW, log)).toBe(60);
+    const unfit = logged();
+    expect(unfit).toMatchObject([{ level: "warn", user_id: OWNER }]);
     seedMark(e, NOW - 1_000);
     e.table.failReads(new Error("DynamoDB の障害"));
-    expect(await requestIntervalOf(e.deps.db, OWNER, NOW)).toBe(60);
+    expect(await requestIntervalOf(e.deps.db, OWNER, NOW, log)).toBe(60);
+    const failed = logged();
+    expect(failed).toMatchObject([{ level: "warn", user_id: OWNER, error: "Error" }]);
+    expect(failed[0]!["msg"]).not.toBe(unfit[0]!["msg"]);
   });
 });
 

@@ -290,11 +290,11 @@ async function commitAndReply(
 }
 
 // 確定の結果を応答にする。bodyOf は確定した後にだけ呼ぶ
-async function replyAfter({ auth, deps, local, nowMs }: CheckedExchange, outcome: Awaited<ReturnType<typeof commitMachineRequest>>, bodyOf: () => Promise<Record<string, unknown>>): Promise<HttpResponse> {
+async function replyAfter({ auth, deps, local, log, nowMs }: CheckedExchange, outcome: Awaited<ReturnType<typeof commitMachineRequest>>, bodyOf: () => Promise<Record<string, unknown>>): Promise<HttpResponse> {
   if (outcome === "invalid") return problem(400, "body_invalid");
   if (outcome === "conflict") return conflictResponse(deps, auth);
   const body = await bodyOf();
-  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs, log);
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }
 

@@ -24,6 +24,8 @@ function view(over: Partial<SendView> = {}): SendView {
     roundRemaining: false,
     wakePending: false,
     unreported: false,
+    heartbeatReading: false,
+    heartbeatHurried: false,
     inputsDue: false,
     resultsDue: false,
     answersDue: false,
@@ -261,6 +263,24 @@ describe("nextSend", () => {
     expect(nextSend({ ...base, hasPending: true }, T0 + sec(11)).kind).toBe("wait");
     expect(nextSend({ ...base, hasPending: true }, T0 + sec(12)).kind).toBe("chunk");
     expect(nextSend({ ...base, hasPending: false }, T0 + sec(12)).kind).toBe("heartbeat");
+  });
+
+  it("手元の様子を裏で読む間は、どの理由のハートビートも選ばず、会話の回と、ほかの種類を送る。読み終えたら送る", () => {
+    const reading = view({ heartbeatReading: true, unreported: true, wakePending: true, settingsAsked: true, intervalMs: sec(2) });
+    expect(nextSend(reading, T0 + sec(2)).kind).toBe("chunk");
+    expect(nextSend(reading, T0 + sec(90)).kind).toBe("chunk");
+    expect(nextSend({ ...reading, answersDue: true }, T0 + sec(2)).kind).toBe("answers");
+    expect(nextSend({ ...reading, paused: true }, T0 + sec(90)).kind).toBe("wait");
+    expect(nextSend({ ...reading, heartbeatReading: false }, T0 + sec(2)).kind).toBe("heartbeat");
+  });
+
+  it("早めに送るハートビートの理由が続いても、ハートビートの後に期限の来た会話の回を先に始める。PC が休む前のハートビートは待たせない", () => {
+    const beaten = view({ unreported: true, intervalMs: sec(2), lastHeartbeatAtMs: T0, lastRoundAtMs: T0 - sec(1) });
+    expect(nextSend(beaten, T0 + sec(2)).kind).toBe("chunk");
+    expect(nextSend({ ...beaten, wakePending: true }, T0 + sec(2)).kind).toBe("chunk");
+    expect(nextSend({ ...beaten, heartbeatHurried: true }, T0 + sec(2)).kind).toBe("heartbeat");
+    // 回の読み取りが間隔より長くても、次はハートビートの番になる
+    expect(nextSend({ ...beaten, lastRoundAtMs: T0 + sec(2) }, T0 + sec(9)).kind).toBe("heartbeat");
   });
 
   it("新しいセッションファイルを見つけたら、前のハートビートから 60 秒たっていなくても次の要求がハートビート", () => {

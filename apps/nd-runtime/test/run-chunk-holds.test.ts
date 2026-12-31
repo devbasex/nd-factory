@@ -158,7 +158,7 @@ describe("残さないとき", () => {
 describe("待たせた理由", () => {
   const VIEW: SendView = {
     lastRequestAtMs: at(-10), lastRequestKind: "heartbeat", lastHeartbeatAtMs: at(-10), blockedUntilMs: 0, backoffs: new Map(), chunksBlockedUntilMs: 0,
-    paused: false, wsConnected: true, wsRetryAtMs: null, hasPending: true, roundRemaining: false, wakePending: false, unreported: false, intervalMs: 2_000, lastRoundAtMs: START,
+    paused: false, wsConnected: true, wsRetryAtMs: null, hasPending: true, roundRemaining: false, wakePending: false, unreported: false, heartbeatReading: false, heartbeatHurried: false, intervalMs: 2_000, lastRoundAtMs: START,
   };
   const LATER = at(20);
   it.each<[string, Reason, Partial<SendView>, { requestLimitedUntilMs?: number; windowFull?: boolean }]>([
