@@ -78,6 +78,14 @@ describe("写すもの", () => {
   it("置き場の無いリポジトリは空にする", async () => {
     expect(await collectHandoffs(PROJECT, work)).toEqual({ handoffs: [], too_large: 0 });
   });
+
+  // 権限を外しても root では読めるので、フォルダーでないものを置いて読めなくする
+  it("置き場を読めないリポジトリがあれば、読めた文書に、読めないものがある印を付ける", async () => {
+    await put("plugins", "a.md", "本文\n");
+    await mkdir(join(work, "web", ".ndf"), { recursive: true });
+    await writeFile(join(work, "web", ".ndf", "handoff"), "フォルダーでない");
+    expect(await collectHandoffs(PROJECT, work)).toMatchObject({ handoffs: [{ name: "a" }], too_large: 0, unread: true });
+  });
 });
 
 describe("hook が共有ディレクトリへ写す", () => {
@@ -140,23 +148,34 @@ describe("ホストが読んで送る", () => {
 
   it("収集コンテナで共有ディレクトリの写しを読み、本文の SHA-256 を計算し直す。無い・形が違えば null", async () => {
     const calls: string[][] = [];
-    expect(await readHandoffNote(createRelayFileReader(runner({ code: 0, stdout: JSON.stringify(NOTE), stderr: "" }, calls), () => "nd-relay-collector"), SES)).toEqual({ handoffs: [{ ...NOTE.handoffs[0], sha256: sha256Hex("本文\n") }], too_large: 1 });
+    expect(await readHandoffNote(createRelayFileReader(runner({ code: 0, stdout: JSON.stringify(NOTE), stderr: "" }, calls), () => "nd-relay-collector"), SES)).toEqual({ handoffs: [{ ...NOTE.handoffs[0], sha256: sha256Hex("本文\n") }], too_large: 1, complete: false });
     expect(calls).toEqual([["exec", "nd-relay-collector", "cat", `/nd-relay/${SES}/${HANDOFFS_FILE}`]]);
     for (const result of [{ code: 1, stdout: "", stderr: "No such file" }, { code: 0, stdout: "{", stderr: "" }, { code: 0, stdout: JSON.stringify({ ...NOTE, extra: 1 }), stderr: "" }, new Error("docker が無い")]) {
       expect(await readHandoffNote(createRelayFileReader(runner(result), () => "nd-relay-collector"), SES)).toBeNull();
     }
   });
 
+  it.each([
+    ["上限で写さなかったものがある", { too_large: 1 }, false],
+    ["読めないものがある", { too_large: 0, unread: true }, false],
+    ["全部を写した", { too_large: 0 }, undefined],
+  ])("一覧の、全部ではない印: %s", async (_label, over, complete) => {
+    const read = await readHandoffNote(async () => JSON.stringify({ ...NOTE, ...over }), SES);
+    expect(read?.complete).toBe(complete);
+  });
+
   it("変わった写しだけを、セッションごとに今の全部として送る。送り終えたら、変わるまで送らない。無くなったセッションの控えは捨てる", () => {
     const sender = createHandoffSender();
     const one = [{ repository: "acme/web", name: "a", purpose: null, written_at: null, body: "本文\n", sha256: sha256Hex("本文\n") }];
     expect(sender.next()).toBeNull();
-    expect(sender.update(SES, one)).toBe(true);
-    expect(sender.next()).toEqual({ session_id: SES, handoffs: one });
-    sender.sent({ session_id: SES, handoffs: one });
-    expect([sender.update(SES, [...one]), sender.next()]).toEqual([false, null]);
-    expect(sender.update(SES, [])).toBe(true);
-    expect(sender.next()).toEqual({ session_id: SES, handoffs: [] });
+    expect(sender.update(SES, { handoffs: one })).toBe(true);
+    expect(sender.next()).toEqual({ session_id: SES, list: { handoffs: one } });
+    sender.sent({ session_id: SES, list: { handoffs: one } });
+    expect([sender.update(SES, { handoffs: [...one] }), sender.next()]).toEqual([false, null]);
+    // 中身が同じでも、全部ではない印が替わればもう一度送る
+    expect(sender.update(SES, { handoffs: one, complete: false })).toBe(true);
+    expect(sender.update(SES, { handoffs: [] })).toBe(true);
+    expect(sender.next()).toEqual({ session_id: SES, list: { handoffs: [] } });
     sender.keep(new Set());
     expect(sender.next()).toBeNull();
   });

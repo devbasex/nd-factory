@@ -23,6 +23,7 @@ import { leftBehind, MOVE_BLOCK_KEYS } from "./session-move.ts";
 import { HandoffOffer, MoveNotice, MovePicker, type SessionMove, useSessionMove } from "./session-move-view.tsx";
 import { useGive, useResume } from "./session-secrets.tsx";
 import { UnsavedCounts } from "./unsaved-counts.tsx";
+import { UnregisteredHandoffsNote } from "./unregistered-handoffs-note.tsx";
 
 // セッションの停止・再開・再起動・削除（docs/nd-factory/detail/local-conversation.md の「停止・再開・削除」と session-containers.md の「再起動」）と、一時停止とそこからの再開（docs/nd-factory/session-pause.md）と、動いているセッションへシークレットを渡す口
 // （docs/nd-factory/detail/secrets.md の「動いているセッションへ後から渡す」）。
@@ -572,6 +573,7 @@ export function ControlNotices({ control, docked = false }: { control: SessionCo
       {container.stop_left === undefined ? null : <StopLeftNotes left={container.stop_left} />}
       {container.project_image === undefined ? null : <ProjectImageNote problem={container.project_image} />}
       {container.docker_problem === undefined ? null : <DockerProblemNote text={container.docker_problem} />}
+      {container.handoffs_unregistered === undefined ? null : <UnregisteredHandoffsNote count={container.handoffs_unregistered} projectId={container.project_id} />}
       <ActionNotes action={control.moved && action.note?.alert === false ? { ...action, note: null } : action} online={control.online} />
       {container.state === "deleting" ? <LeftKept feed={held} left={leftBehind(held, container)} /> : null}
       {title === null ? null : (
