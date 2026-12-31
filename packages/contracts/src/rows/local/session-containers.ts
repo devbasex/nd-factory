@@ -173,6 +173,8 @@ const sessionContainerColumns = {
   first_message: firstMessage.optional(),
   // 最初の文を書いた、ミッションのセッション。本人が始めたセッションには無い。最初の文と一緒に消す
   first_message_from: inputFromSession.optional(),
+  // 元のミッション。ミッションの証明で始めたときの、証明が指すセッション。後で消えても、この欄は残る。本人が始めたセッションには無い
+  mission_session_id: idOf("ses").optional(),
   // 別の PC で再開する（docs/nd-factory/session-move.md の「2 台で動かさない守り」）。移していなければ、どれも無い。
   // moving_to は、停止中の元の行に付ける移す準備中の印で、移す先の PC を持つ。取りやめるか、準備に失敗するか、moved になったら消す
   moving_to: idOf("mch").optional(),

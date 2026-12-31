@@ -17,6 +17,9 @@ export const isMovedRow = (container: Pick<ContainerRow, "state" | "moved_to">):
 export const isMovedAway = (container: ContainerRow, containers: Containers): boolean =>
   isMovedRow(container) || containers.some((c) => c.session_id === container.session_id && c.moving_to === container.machine_id);
 
+/** セッションの今の行。別の PC へ移していれば、移した先のもの。もう無ければ undefined */
+export const currentContainer = (containers: Containers, sessionId: string): ContainerRow | undefined => containers.find((c) => c.session_id === sessionId && !isMovedAway(c, containers));
+
 /** 移した先の会話の前に、元の PC の会話をつなぐ。何度も移していれば、moved_from を順にたどる。つながらない会話は、そのまま残す */
 export function joinMoved(conversations: readonly Conversation[], containers: Containers): readonly Conversation[] {
   const left = new Set(conversations);
@@ -49,7 +52,7 @@ export function joinMoved(conversations: readonly Conversation[], containers: Co
 export function currentPlaceIn(feed: Pick<SessionFeed, "rows" | "containers" | "followsMoves">, place: Place): Place {
   const linked = currentPlaceOf(feed.rows, place);
   if (!feed.followsMoves) return linked;
-  const here = feed.containers.find((c) => c.session_id === place.container_id && !isMovedAway(c, feed.containers));
+  const here = currentContainer(feed.containers, place.container_id);
   if (here === undefined || here.machine_id === linked.machine_id) return linked;
   const talk = feed.rows.find(({ row, isCurrent }) => isCurrent && row.machine_id === here.machine_id && row.container_id === here.session_id)?.row;
   return talk === undefined ? linked : { machine_id: talk.machine_id, container_id: talk.container_id, session_id: talk.session_id };

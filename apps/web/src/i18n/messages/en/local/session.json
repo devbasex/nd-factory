@@ -47,7 +47,8 @@
       "copyShell": "Copy the command to open a shell",
       "copyAttach": "Copy the command to enter the conversation",
       "stopped": "Stopped",
-      "projectSettings": "Open the settings of this project"
+      "projectSettings": "Open the settings of this project",
+      "originMission": "Original mission"
     }
   }
 }

@@ -1,6 +1,7 @@
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import type { AccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
-import type { ContinueFrom, MachineRow } from "@nd-factory/contracts/rows/local";
+import type { ContinueFrom, MachineRow, SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import type { Principal } from "@nd-factory/core/auth";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { supportsFeature } from "../../machines/features.ts";
@@ -19,6 +20,9 @@ import { stopWrites } from "./stops.ts";
 
 type CreateItem = { readonly project_id: string; readonly machine_id: string; readonly repository: string; readonly branch?: string; readonly name?: string; readonly secret_ids?: readonly string[]; readonly clouds?: readonly CloudName[]; readonly continue_from?: ContinueFrom; readonly first_message?: string; readonly account_group?: AccountGroupRef };
 
+// 始めたミッションのセッション。本人が始めたか、どのセッションの AI か分からなければ、残さない
+const originMission = (principal: Principal): Pick<SessionContainerRow, "mission_session_id"> => (principal.kind === "mission" && principal.sessionId !== null ? { mission_session_id: principal.sessionId } : {});
+
 const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   const item = raw as CreateItem;
   const machine = await ownMachine(ctx, item.machine_id);
@@ -36,7 +40,7 @@ const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
   // 送り元の分からない AI の文は残さない。文が無ければ、送り元が分からなくても始められる
   const sender = item.first_message === undefined ? {} : await missionSender(ctx);
   if (sender === null) return NOT_FOUND;
-  const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...grouped, ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }), ...(clouds.clouds.length === 0 ? {} : { clouds: clouds.clouds }), ...(item.continue_from === undefined ? {} : { continue_from: item.continue_from }), ...(item.first_message === undefined ? {} : { first_message: item.first_message, ...(sender.from_session === undefined ? {} : { first_message_from: sender.from_session }) }) });
+  const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...grouped, ...originMission(ctx.principal), ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }), ...(clouds.clouds.length === 0 ? {} : { clouds: clouds.clouds }), ...(item.continue_from === undefined ? {} : { continue_from: item.continue_from }), ...(item.first_message === undefined ? {} : { first_message: item.first_message, ...(sender.from_session === undefined ? {} : { first_message_from: sender.from_session }) }) });
   return added.result.ok && continued !== null ? { ...added, writes: [...added.writes, ...continued] } : added;
 };
 
