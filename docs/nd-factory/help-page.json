@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "d3260534c4afa885e311504973326acd55e9e822",
-    "tag": "ndf--v12.21.4"
+    "commit": "d8b14fe0785177f22ccb133aa09fee076e966364",
+    "tag": "ndf--v13.0.1"
   },
   "sections": [
     {
@@ -93,6 +93,26 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/undecided-question.md",
+      "id": "ndf-undecided-question",
+      "audience": "user",
+      "en": {
+        "title": "Answer a question about something undecided",
+        "summary": "Compare the AI's suggestion with the alternatives, and send your choice"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/asked-again.md",
+      "id": "ndf-asked-again",
+      "audience": "user",
+      "en": {
+        "title": "Answer when the same issue asks again",
+        "summary": "See why a question came back after you approved, what to read, and how to answer"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/answer-in-chat.md",
       "id": "ndf-answer-in-chat",
       "audience": "user",
@@ -109,6 +129,16 @@
       "en": {
         "title": "Answer an approval that is not in the question list",
         "summary": "Send your answer to an approval that only reached the conversation, and check that it arrived"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/other-computer.md",
+      "id": "ndf-other-computer",
+      "audience": "user",
+      "en": {
+        "title": "Answer an approval shown on another computer",
+        "summary": "Find which computer has the question, and answer it once"
       }
     },
     {
@@ -557,6 +587,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/remove-waiting.md",
+      "id": "ndf-remove-waiting",
+      "audience": "user",
+      "en": {
+        "title": "Remove waiting issues all at once",
+        "summary": "Take the issues that are waiting their turn out of the plan in one go"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/session-transfer.md",
       "id": "ndf-session-transfer",
       "audience": "user",
@@ -633,6 +673,26 @@
       "en": {
         "title": "Choose automatic checks for a sub repository",
         "summary": "Pick which checks run in a supporting repository, and how often"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sub-repository-migration.md",
+      "id": "ndf-sub-repository-migration",
+      "audience": "user",
+      "en": {
+        "title": "Move sub-repository checks from the old setting",
+        "summary": "Rewrite automatic checks set up in an earlier version as the current setting"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/patrol-schedule.md",
+      "id": "ndf-patrol-schedule",
+      "audience": "user",
+      "en": {
+        "title": "See when the next automatic check starts",
+        "summary": "Read the name and next time of each check, and find out why one has not started"
       }
     },
     {
@@ -732,12 +792,32 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/connection-wait.md",
+      "id": "ndf-connection-wait",
+      "audience": "user",
+      "en": {
+        "title": "When work waits for a connection or a busy service",
+        "summary": "Use the message in the progress table to tell whether to wait or ask to continue"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/setting-errors.md",
       "id": "ndf-setting-errors",
       "audience": "user",
       "en": {
         "title": "When a settings command shows an error",
         "summary": "Fix the errors for an unknown key or a protected key yourself"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/gone-keys.md",
+      "id": "ndf-gone-keys",
+      "audience": "user",
+      "en": {
+        "title": "When NDF says a setting is no longer public",
+        "summary": "Delete settings that were removed in a newer NDF so that you can use it again"
       }
     },
     {

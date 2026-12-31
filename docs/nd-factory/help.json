@@ -100,6 +100,27 @@
       ]
     },
     {
+      "title": "決まっていないことを聞く質問に答える",
+      "summary": "AI がすすめる案と別の案を読み比べ、どちらで作るかを決めて答えを送る",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/undecided-question.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/decisions.py"
+      ]
+    },
+    {
+      "title": "同じ Issue の質問がまた出たときに答える",
+      "summary": "一度承認した Issue の質問がまた出た理由と読む所を確かめて、答える",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/asked-again.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/ask_again.py",
+        "plugins/ndf/src/ndf/domains/queue/earlier_asks.py"
+      ]
+    },
+    {
       "title": "AI との会話で質問に答える",
       "summary": "コマンドを打たずに承認の質問に答え、答えが届いたかを確かめる",
       "section": "使い方",
@@ -118,6 +139,16 @@
       "path": "docs/ndf/manual/approval-not-listed.md",
       "covers": [
         "plugins/ndf/src/ndf/domains/queue/instructions.py"
+      ]
+    },
+    {
+      "title": "別のパソコンに出た承認の質問に答える",
+      "summary": "手元のパソコンに質問が見つからないときに、どのパソコンで答えるかを調べて答える",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/other-computer.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/shared_asks.py"
       ]
     },
     {
@@ -664,6 +695,17 @@
       ]
     },
     {
+      "title": "待っている Issue をまとめて外す",
+      "summary": "まとめて任せた仕事のうち、順番を待っている Issue を、一度に待ちから外す",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/remove-waiting.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/person_hold_commands.py",
+        "plugins/ndf/src/ndf/domains/queue/person_holds.py"
+      ]
+    },
+    {
       "title": "進めている仕事を、別のパソコンに渡す",
       "summary": "選んだ Issue だけを別のパソコンに渡して続きを進め、必要なら元に戻す",
       "section": "開発の手順",
@@ -756,6 +798,27 @@
       "covers": [
         "plugins/ndf/src/ndf/domains/queue/sub_patrols.py",
         "plugins/ndf/src/ndf/domains/queue/patrol_rules.py"
+      ]
+    },
+    {
+      "title": "サブリポジトリの点検を、前の設定から移す",
+      "summary": "前のバージョンの設定で決めた自動の点検を、今の設定に書き換える",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sub-repository-migration.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/sub_patrols.py",
+        "plugins/ndf/src/ndf/core/settings.py"
+      ]
+    },
+    {
+      "title": "自動の点検が次にいつ始まるかを見る",
+      "summary": "自動の点検の名前と次に始まる時期を読み、始まらない理由を確かめる",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/patrol-schedule.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/patrol_times.py"
       ]
     },
     {
@@ -875,6 +938,17 @@
       ]
     },
     {
+      "title": "接続の切れや混み合いで待っているとき",
+      "summary": "待てばよいか、続きを頼むかを、進み具合の表に出ている文で見分ける",
+      "section": "うまくいかないとき",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/connection-wait.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/outage.py",
+        "plugins/ndf/src/ndf/domains/queue/connections.py"
+      ]
+    },
+    {
       "title": "設定のコマンドで、エラーの文が出たとき",
       "summary": "「知らないキー」か「守りのキーなので…」と出たときに、自分で直す",
       "section": "うまくいかないとき",
@@ -883,6 +957,17 @@
       "covers": [
         "plugins/ndf/src/ndf/domains/settings/scopes.py",
         "plugins/ndf/src/ndf/domains/settings/write.py"
+      ]
+    },
+    {
+      "title": "「公開の設定から外したキーがある」と出たとき",
+      "summary": "NDF を新しくした後に残った、無くなった設定を消して、また使えるようにする",
+      "section": "うまくいかないとき",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/gone-keys.md",
+      "covers": [
+        "plugins/ndf/src/ndf/core/settings.py",
+        "plugins/ndf/src/ndf/domains/settings/scopes.py"
       ]
     },
     {
