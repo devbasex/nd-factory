@@ -4,7 +4,7 @@ import { z } from "zod";
 import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
 // nd ランタイムのコンテナの部分が、起き直した後に続きから始めるための状態の置き場（docs/nd-factory/runtime-split.md）。
-// ボリュームはコンテナを作り直しても残る。まだどの機能も使わない
+// ボリュームはコンテナを作り直しても残る。指示の状態（session-manager/instruction-state.ts）が使うが、まだどちらも動いていない
 
 /** コンテナの部分の状態のボリューム */
 export const RUNTIME_STATE_VOLUME = "nd-runtime-state";

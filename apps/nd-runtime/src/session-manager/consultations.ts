@@ -1,15 +1,13 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
-import { CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, EXIT_CODES, handedUrls, LABEL, SESSION_LABEL, SessionFailure, tail } from "../session-containers.ts";
-import type { ManagerDeps, SessionHost } from "./host.ts";
+import { EXIT_CODES, handedUrls, SessionFailure, tail } from "../session-containers.ts";
+import type { SessionOperations } from "./host.ts";
 import type { Step } from "./queue.ts";
 import type { SessionImages } from "./images.ts";
 
 // 相談とミッションのセッションの、GitHub への受け渡し
 
 /** 相談のセッション */
-export function createConsultations(deps: ManagerDeps, { run, operate }: SessionHost, { ensureImage }: SessionImages) {
-  const { machineId } = deps;
-
+export function createConsultations({ operate }: SessionOperations, { ensureImage }: SessionImages) {
   /** 相談のセッションの AI は自分で push する。前の API が残した push の指示には、しないことだけを知らせる */
   const refusePush = async (_i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("push");
@@ -32,15 +30,6 @@ export function createConsultations(deps: ManagerDeps, { run, operate }: Session
     return { session_id: i.session_id, generation: i.generation, kind: "handed", urls, problem: code === null ? null : { code, text: tail(result.stderr) } };
   };
 
-  const missions = async (): Promise<string[]> => {
-    const format = `{{.Label "${SESSION_LABEL}"}} {{.Label "${CONSULT_BRANCH_LABEL}"}}`;
-    const result = await run(["ps", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=session`, "--filter", `label=${CONSULT_REPO_LABEL}`, "--filter", "status=running", "--format", format]).catch(() => null);
-    return (result?.code === 0 ? result.stdout.split("\n") : []).flatMap((line) => {
-      const [sessionId = "", branch = ""] = line.trim().split(" ");
-      return sessionId !== "" && branch === `mission/${sessionId}` ? [sessionId] : [];
-    });
-  };
-
-  return { refusePush, hand, missions };
+  return { refusePush, hand };
 }
 export type Consultations = ReturnType<typeof createConsultations>;

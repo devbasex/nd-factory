@@ -3,7 +3,7 @@ import type { HeartbeatContainers } from "@nd-factory/contracts/machine-endpoint
 import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { placeApprovalFile } from "../docker-operations/session-files.ts";
 import { sessionRunner } from "../session-shell.ts";
-import { LABEL, type SessionManager, sessionNames } from "../session-containers.ts";
+import { CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, LABEL, SESSION_LABEL, type SessionManager, sessionNames } from "../session-containers.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { Standbys } from "./standby.ts";
 import type { SecretPlacer } from "./secrets.ts";
@@ -37,5 +37,14 @@ export function createRunning(deps: ManagerDeps, { run, version, inspectContaine
     return { state, sessions: sessions.slice(0, SESSION_CONTAINERS_MAX), free_memory_bytes: free };
   };
 
-  return { runnerOf, isPaused, takesApprovalEvidence, placeApprovalEvidence, state };
+  const missions = async (): Promise<string[]> => {
+    const format = `{{.Label "${SESSION_LABEL}"}} {{.Label "${CONSULT_BRANCH_LABEL}"}}`;
+    const result = await run(["ps", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=session`, "--filter", `label=${CONSULT_REPO_LABEL}`, "--filter", "status=running", "--format", format]).catch(() => null);
+    return (result?.code === 0 ? result.stdout.split("\n") : []).flatMap((line) => {
+      const [sessionId = "", branch = ""] = line.trim().split(" ");
+      return sessionId !== "" && branch === `mission/${sessionId}` ? [sessionId] : [];
+    });
+  };
+
+  return { missions, runnerOf, isPaused, takesApprovalEvidence, placeApprovalEvidence, state };
 }
