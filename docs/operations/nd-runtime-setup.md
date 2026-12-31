@@ -435,9 +435,10 @@ API への送信と、起こす合図の接続が続かないときは、次の�
 | --- | --- |
 | `send_failed` | 送信の種類（`kind`。`heartbeat`・`chunk`・`settings` など）と理由（`reason`）、失敗が始まった時刻（`since`）と続いた回数（`failures`）。同じ失敗は 1 分に 1 回まで残す。応答があれば、状態コード（`status`）と API が返した理由の名前（`api_reason`）も残る。`signed` が `false` なら、API ではなく、手前の API Gateway などが返したかもしれない |
 | `send_recovered` | 失敗が続いた後に通ったこと。続いた長さ（`lasted_ms`）と回数（`failures`） |
+| `chunks_held` | 会話の送っていない分が残ったまま、30 秒を超えて送れなかったこと。始まった時刻（`since`）・続いた長さ（`lasted_ms`）・一番長く待たせた理由（`reason`）と、送れて終わったか（`ended`。`false` なら続いている）。理由は、失敗の後の待ち（`backoff`）・上限の待ち（`limited`）・一時停止（`paused`）・ほかの要求の順番待ち（`queued`）・そのほか（`other`）。続く間は、長さが倍になるたびに残す |
 | `wake_closed` | 起こす合図の接続が切れた理由（`reason`）。`closed` は切断、`error` は回線の誤り、`pong_timeout` は相手が応えない、`rejected` は接続を拒まれた。分かるときは、WebSocket の終了の番号（`close_code`）・誤りの名前（`error`）・状態コード（`status`）も残る |
 
-特定のセッションの分を運ぶ送信の `send_failed` と `send_recovered` には、そのセッションの ID（`session_id`）も入る。
+特定のセッションの分を運ぶ送信の `send_failed` と `send_recovered`、`chunks_held` には、そのセッションの ID（`session_id`）も入る。
 
 ### 1 つの会話だけ送らない（`ND_RUNTIME_NO_RELAY`）
 

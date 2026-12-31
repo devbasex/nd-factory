@@ -2,11 +2,12 @@ import { chunkRequest, chunkResponse, STATUS_BATCH_MAX } from "@nd-factory/contr
 import { BATCH_BODY_LIMIT, BATCH_MAX_CHUNKS } from "@nd-factory/contracts/rows/local";
 import type { z } from "zod";
 import { sendSigned } from "../client.ts";
-import { applyOutcome, type PendingItem, readPending, slotOf, toChunkItem } from "../conversations.ts";
+import { applyOutcome, type Conv, type PendingItem, readPending, slotOf, toChunkItem } from "../conversations.ts";
 import { pickBatch } from "../schedule.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
 import { type ChunkCollectionDeps, createChunkCollection } from "./chunk-collection.ts";
+import { createChunkHolds } from "./chunk-holds.ts";
 import { type Link, type Step, UNREADABLE } from "./link.ts";
 import type { Pauses } from "./pauses.ts";
 import type { Readings } from "./readings.ts";
@@ -23,14 +24,13 @@ function createRound({ now }: RunBase, { allConvs }: Readings, { blockedPlace, r
   let roundTargets = new Map<string, number>();
 
   /** 送っていないバイト列がありそうか（会話ログの大きさが送信済みのオフセットより大きい）。行の途中で止まっている間は数えない */
-  const approxPending = (): boolean =>
-    allConvs().some((conv) => {
-      const slot = slotOf(conv);
-      if (deferredKeys.has(slot)) return true;
-      const rec = conv.record;
-      if (rec.sent_offset > 0 && (rec.dev !== conv.dev || rec.ino !== conv.ino)) return true;
-      return conv.size > rec.sent_offset && stalledSize.get(slot) !== conv.size;
-    });
+  const isPending = (conv: Conv): boolean => {
+    const slot = slotOf(conv);
+    if (deferredKeys.has(slot)) return true;
+    const rec = conv.record;
+    if (rec.sent_offset > 0 && (rec.dev !== conv.dev || rec.ino !== conv.ino)) return true;
+    return conv.size > rec.sent_offset && stalledSize.get(slot) !== conv.size;
+  };
 
   /** 会話ログごとの、次に送るもの。回の続きでは、この回で送るものが残っている会話ログだけを見る */
   const pendingItems = (continuing: boolean, at: number): PendingItem[] => {
@@ -51,8 +51,9 @@ function createRound({ now }: RunBase, { allConvs }: Readings, { blockedPlace, r
     return items;
   };
 
-  /** 送ったチャンクごとの結果を会話ログの記録に写し、回の頭の大きさまで送り終えた会話ログを、この回から外す */
-  const applyResults = (chunks: readonly PendingItem[], results: z.infer<typeof chunkResponse>["results"]): void => {
+  /** 送ったチャンクごとの結果を会話ログの記録に写し、回の頭の大きさまで送り終えた会話ログを、この回から外す。サーバーが受けたセッション（コンテナ）の ID を返す */
+  const applyResults = (chunks: readonly PendingItem[], results: z.infer<typeof chunkResponse>["results"]): Set<string> => {
+    const stored = new Set<string>();
     deferredKeys.clear();
     for (const [index, item] of chunks.entries()) {
       const outcome = results[index];
@@ -60,14 +61,17 @@ function createRound({ now }: RunBase, { allConvs }: Readings, { blockedPlace, r
       const slot = slotOf(item.conv);
       if (applyOutcome(item, outcome, now())) deferredKeys.add(slot);
       else if (outcome.result === "stored" || outcome.result === "duplicate") {
+        stored.add(item.conv.containerId);
         const head = roundTargets.get(slot) ?? 0;
         if (item.kind === "gap" ? item.conv.size === 0 : item.conv.record.sent_offset >= head) roundTargets.delete(slot);
       }
     }
+    return stored;
   };
 
   return {
-    approxPending,
+    approxPending: (): boolean => allConvs().some(isPending),
+    pendingConvs: (): Conv[] => allConvs().filter(isPending),
     pendingItems,
     applyResults,
     /** 新しい回を始める。今の大きさまでを、この回で送る */
@@ -87,13 +91,16 @@ export function createChunks(base: RunBase, deps: ChunksDeps) {
   const { blockedPlace, convertPauses, settleRanges } = pauses;
   const collect = createChunkCollection(base, deps);
   const round = createRound(base, readings, pauses);
+  const holds = createChunkHolds(base.logger, round.pendingConvs, blockedPlace);
   let roundRemaining = false;
 
   const doChunkStep = async (): Promise<Step> => {
     const continuing = link.lastRequestKind === "chunk" && roundRemaining;
+    let startedAt: number | null = null;
     if (!continuing) {
       // 新しい回の頭: 会話ログとセッションファイルと status を読み、この回で送る会話を決める
-      link.lastRoundAtMs = now();
+      startedAt = now();
+      link.lastRoundAtMs = startedAt;
       link.wakePending = false;
       await collect();
       await convertPauses();
@@ -102,6 +109,7 @@ export function createChunks(base: RunBase, deps: ChunksDeps) {
     }
     const at = now();
     const items = round.pendingItems(continuing, at);
+    if (startedAt !== null) holds.read(startedAt, readings.collectorOk || readings.collectorState === "not_used", at);
     const openStatuses = pendingStatuses().filter((s) => !blockedPlace(s.containerId));
     const batch = pickBatch(items, openStatuses, { maxChunks: BATCH_MAX_CHUNKS, maxBytes: BATCH_BODY_LIMIT, maxStatuses: STATUS_BATCH_MAX });
     // storage_limit の待ちの間はチャンクを送らない
@@ -134,7 +142,7 @@ export function createChunks(base: RunBase, deps: ChunksDeps) {
       log("response_invalid", { reason: "chunk_response" });
       return handleFailure(UNREADABLE);
     }
-    round.applyResults(chunks, response.data.results);
+    holds.sent(round.applyResults(chunks, response.data.results), now());
     markStatusesSent(statuses);
     await persist();
     await afterOk();
@@ -146,6 +154,8 @@ export function createChunks(base: RunBase, deps: ChunksDeps) {
     approxPending: round.approxPending,
     /** 前の要求がチャンクで、その回にたまった分がまだ残る */
     roundRemaining: (): boolean => roundRemaining,
+    /** 送信が途切れた長さと理由の見張り */
+    holds,
     area: { steps: { chunk: doChunkStep } } satisfies RunArea as RunArea,
   };
 }
