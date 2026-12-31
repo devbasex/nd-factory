@@ -48,8 +48,11 @@ flowchart LR
   STEPS --> SES["セッション<br/>development-session.ts"]
   STEPS --> CONTENT["渡すものの読み方と検査<br/>development-content.ts"]
   NEXT --> DEST["渡す先と PC<br/>development-destination.ts"]
+  STEPS --> DEST
+  STEPS --> REC
   OBS --> DEST
   OBS --> REC
+  OBS --> DOCS
   OBS --> NDF
   NEXT --> DOCS["文書を入れる<br/>development-documents.ts"]
   STEPS --> NDF[".ndf/ の Pull Request<br/>development-ndf.ts"]
@@ -59,6 +62,8 @@ flowchart LR
   ISSUE --> GH
   REC --> HOME["ndf-home の既定のブランチ"]
 ```
+
+進め方は、今の状態を読む所・段を選ぶ所・段ごとにすることの 3 つに分ける。状態を読む所は、GitHub とプロジェクト・PC・セッションを変えない。変えるのは移行の記録だけで、読んで分かったプロジェクト・使える印・Pull Request の番号を残す。読む順は段の順と同じで、済んでいない段で読むのをやめる。先の段が決まるまで、後の段は読んでも使えないためである。
 
 [オンボーディングの「作り始める」](../onboarding.md#作り始める) と同じ部品を使う。二重に作らない決まりを、始まりごとに書き分けないためである。始まりは記録の `from` で分かり、`onboarding` のときだけ、次が違う。
 
