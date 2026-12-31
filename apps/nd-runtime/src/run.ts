@@ -19,6 +19,7 @@ import { type RunArea, stepsOf } from "./run/area.ts";
 import { createAreas } from "./run/area-files.ts";
 import { createApprovals } from "./run/approvals.ts";
 import { createBase, exists, isRegistered, type RunBase } from "./run/base.ts";
+import { holdReason } from "./run/chunk-holds.ts";
 import { createChunks } from "./run/chunks.ts";
 import type { RunDeps } from "./run/deps.ts";
 import { createDevWatch } from "./run/dev-watch.ts";
@@ -370,7 +371,7 @@ async function checkPause({ areas, pauses, socket }: Run): Promise<void> {
 
 /** 1 回分の選び方。待つなら待ち、送るなら送る。止めるときは終了コードを返す */
 async function turn(run: Run): Promise<number | undefined> {
-  const { areas, base, dev, inputs, link, polls, saveSnapshot, socket, steps, storage } = run;
+  const { areas, base, chunks, dev, inputs, link, polls, saveSnapshot, socket, steps, storage } = run;
   const { dir, now, waker } = base;
   await checkPause(run);
   const turnedAt = now();
@@ -380,6 +381,7 @@ async function turn(run: Run): Promise<number | undefined> {
     // コンテナには何もしない（コンテナは OS と一緒に止まって戻る）
     socket.clockJumped(turnedAt);
     link.clockJumped(moved);
+    chunks.holds.restart(turnedAt);
     if (moved < 0) for (const area of areas) area.clockBack?.();
   }
   storage.tick();
@@ -392,7 +394,10 @@ async function turn(run: Run): Promise<number | undefined> {
   const times = (await readSendTimes(dir)) ?? [];
   const recent = times.filter((time) => time > at - SEND_WINDOW_MS);
   const windowFreeAt = recent.length >= SEND_WINDOW_MAX ? (recent[recent.length - SEND_WINDOW_MAX] ?? at) + SEND_WINDOW_MS : at;
-  let decision = nextSend(buildView(run), at);
+  const view = buildView(run);
+  let decision = nextSend(view, at);
+  const limits = { requestLimitedUntilMs: link.limited?.kind === "request_limit" ? link.limited.untilMs : 0, windowFull: windowFreeAt > at };
+  chunks.holds.turned({ reason: holdReason(view, decision, limits, at), paused: view.paused, intervalMs: view.intervalMs }, at);
   if (decision.kind !== "wait" && windowFreeAt > at) decision = { kind: "wait", atMs: windowFreeAt };
   if (decision.kind === "wait") {
     // オーガナイザーの返しは、コンテナの中のコマンドが待っているので、その間隔でも起きて見に行く。起こしている会話も同じ

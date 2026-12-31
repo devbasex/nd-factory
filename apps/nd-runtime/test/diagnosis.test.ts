@@ -65,6 +65,7 @@ describe("出す行を選ぶ", () => {
     const scenes: [string, Record<string, unknown>][] = [
       ["send_failed", { kind: "heartbeat", reason: "503", status: 503, api_reason: "unavailable", signed: true, since: "2026-12-10T00:00:00.000Z", failures: 9 }],
       ["send_recovered", { kind: "heartbeat", since: "2026-12-10T00:00:00.000Z", lasted_ms: 300_000, failures: 10 }],
+      ["chunks_held", { session_id: MINE, reason: "queued", since: "2026-12-10T00:00:00.000Z", lasted_ms: 89_000, ended: true }],
       ["wake_closed", { reason: "closed", connected_ms: 1_000, close_code: 1006 }],
       ["runtime_rolled_back", { from: "2.0.0", to: "1.0.0", reason: "new_not_started" }],
       ["run_start_failed", { version: "2.0.0", step: "state", error: "ENOENT" }],
@@ -79,6 +80,7 @@ describe("出す行を選ぶ", () => {
   const OTHERS = [
     line("10T00:01", "session_start_trouble", { session_id: OTHER, step: "clone", problem: "clone_failed", text: "other-project" }),
     line("10T00:02", "send_failed", { kind: "chunk", session_id: OTHER, reason: "503" }),
+    line("10T00:02", "chunks_held", { session_id: OTHER, reason: "queued", lasted_ms: 89_000 }),
     // どのセッションの分か分からない要求と、ほかのセッションの数が入る行
     line("10T00:03", "send_failed", { kind: "chunk", reason: "503" }),
     line("10T00:04", "containers_swept", { count: 3 }),
@@ -95,6 +97,11 @@ describe("出す行を選ぶ", () => {
     expect(mixed).toBe(JSON.stringify(await read()));
     expect(mixed).toContain("message_not_delivered");
     expect(mixed).not.toContain(OTHER);
+  });
+
+  it("会話の送信が途切れた行は、種類 connection で自分のセッションの分だけを返す", async () => {
+    await place([line("10T00:01", "chunks_held", { session_id: MINE, reason: "backoff" }), line("10T00:02", "chunks_held", { session_id: OTHER, reason: "queued" }), ...OWN]);
+    expect((await read({ kinds: ["connection"] })).lines).toMatchObject([{ name: "chunks_held", fields: { session_id: MINE, reason: "backoff" } }]);
   });
 
   it("ほかのセッションの行が上限より多く残っていても、続きがあるとは言わない", async () => {
