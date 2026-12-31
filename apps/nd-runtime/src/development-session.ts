@@ -4,7 +4,7 @@ import type { RequirementsMeta } from "@nd-factory/contracts/onboarding";
 import { SESSION_NAME_MAX } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
-import { OnboardingAnswerError } from "@nd-factory/core/onboarding-answers";
+import { DevelopmentError } from "./development-github.ts";
 
 // 最初の Issue を渡して、プロジェクトの開発のセッションを 1 つだけ始める（docs/nd-factory/onboarding.md の「作り始める」）。
 // ミッションの証明で API を直に呼ぶ。サーバーは同じ冪等キーに前の結果を返し、断った結果も返し続けるので、
@@ -29,7 +29,7 @@ async function apiOf(secrets: string, doFetch: typeof fetch) {
     try {
       return (await readFile(join(secrets, "mission", name), "utf8")).trim();
     } catch (error) {
-      throw new OnboardingAnswerError("nd-factory の API を呼ぶ証明がまだ無い。少し待ってから、同じコマンドをもう一度実行する", { cause: error });
+      throw new DevelopmentError("nd-factory の API を呼ぶ証明がまだ無い。少し待ってから、同じコマンドをもう一度実行する", { cause: error });
     }
   };
   const [baseUrl, header] = [await read("api"), await read("header")];
@@ -40,8 +40,8 @@ async function apiOf(secrets: string, doFetch: typeof fetch) {
 type Api = Awaited<ReturnType<typeof apiOf>>;
 
 /** 要求が届いたか分からないか、サーバーが要求全体を断った。何も決まっていないので、残したキーのまま頼み直せる */
-const unknown = (what: string, cause: unknown): OnboardingAnswerError =>
-  new OnboardingAnswerError(`${what}（${cause instanceof Error ? cause.message : String(cause)}）。同じコマンドをもう一度実行する（二重には始まらない）`, { cause });
+const unknown = (what: string, cause: unknown): DevelopmentError =>
+  new DevelopmentError(`${what}（${cause instanceof Error ? cause.message : String(cause)}）。同じコマンドをもう一度実行する（二重には始まらない）`, { cause });
 
 async function callOne<T>(what: string, call: () => Promise<{ ok: true; results: T[] } | { ok: false; reason: string }>): Promise<T> {
   let reply: Awaited<ReturnType<typeof call>>;
@@ -86,7 +86,7 @@ export async function startSession(current: Session | undefined, { repository, i
   }
   const waiting = current !== undefined && current.session_id === undefined ? current : null;
   if (waiting !== null && (waiting.machine_id !== target.machine_id || waiting.project_id !== target.project_id)) {
-    throw new OnboardingAnswerError(`前に頼んだセッションが始まったか分からない。先に onboarding session <ファイル> ${waiting.project_id} ${waiting.machine_id} で確かめる`);
+    throw new DevelopmentError(`前に頼んだセッションが始まったか分からない。先に onboarding session <ファイル> ${waiting.project_id} ${waiting.machine_id} で確かめる`);
   }
   const { project_id, machine_id } = target;
   const asked: Session = waiting ?? { project_id, machine_id, key: newIdempotencyKey(clock) };

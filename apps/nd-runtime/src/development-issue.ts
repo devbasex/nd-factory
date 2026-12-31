@@ -1,9 +1,8 @@
 import type { RequirementsBody, RequirementsMeta } from "@nd-factory/contracts/onboarding";
 import type { Clock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
-import { OnboardingAnswerError } from "@nd-factory/core/onboarding-answers";
 import type { CommandRunner } from "./command.ts";
-import { firstLine, runGh } from "./onboarding-repository.ts";
+import { DevelopmentError, firstLine, runGh } from "./development-github.ts";
 
 // オンボーディングの最初の Issue を、本人の gh のログインで 1 件だけ作る（docs/nd-factory/onboarding.md の「作り始める」）。
 // 作る前に印を requirements.md に残し、Issue の文の終わりにも入れる。断られたか応答が無ければ、作り直す前に、その印の Issue が GitHub に無いかを確かめる
@@ -37,7 +36,7 @@ export function issueTextOf(body: RequirementsBody, headings: Readonly<Record<ke
 /** その印の Issue の URL。無ければ null。検索の索引は遅れるので、一覧から探す */
 async function findIssue(gh: CommandRunner, repository: string, key: string): Promise<string | null> {
   const { code, stdout, stderr } = await runGh(gh, ["api", "--paginate", `repos/${repository}/issues?state=all&per_page=100`, "--jq", `.[] | select((.body // "") | contains("${markOf(key)}")) | .html_url`]);
-  if (code !== 0) throw new OnboardingAnswerError(`GitHub で Issue ができたかを確かめられない: ${firstLine(stderr)}。同じコマンドをもう一度実行する（二重には作られない）`);
+  if (code !== 0) throw new DevelopmentError(`GitHub で Issue ができたかを確かめられない: ${firstLine(stderr)}。同じコマンドをもう一度実行する（二重には作られない）`);
   return firstLine(stdout) || null;
 }
 
@@ -64,7 +63,7 @@ export async function createIssue(
     // 応答が無い。今は見つからなくても、後からできることがあるので、断られたとは伝えない
     const found = await findIssue(gh, repository, key);
     if (found !== null) return { state: "created", url: found, key };
-    throw new OnboardingAnswerError("Issue ができたか分からない（GitHub の応答が無い）。少し待ってから、同じコマンドをもう一度実行する。できていればそれを使い、二重には作らない", { cause: error });
+    throw new DevelopmentError("Issue ができたか分からない（GitHub の応答が無い）。少し待ってから、同じコマンドをもう一度実行する。できていればそれを使い、二重には作らない", { cause: error });
   }
   const found = await findIssue(gh, repository, key);
   return found === null ? { state: "not_created", reason, key } : { state: "created", url: found, key };
