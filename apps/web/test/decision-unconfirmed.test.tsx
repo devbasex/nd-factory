@@ -30,7 +30,7 @@ function Probe() {
       <button type="button" disabled={decision.locked} onClick={() => decision.submit({}, {}, [])}>
         答える
       </button>
-      <DecisionStatus decision={decision} state="waiting" delivery={null} held={false} online />
+      <DecisionStatus decision={decision} state="waiting" delivery={null} held={null} online />
     </>
   );
 }
