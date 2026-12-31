@@ -114,6 +114,11 @@ export function formatMoney(amount: number, currency: string | null, locale: Loc
   return numberFormat(locale, { style: "currency", currency }).format(amount);
 }
 
+/** 時刻を秒まで（「10:09:20」）。10 秒ごとに替わる値の時刻に使う */
+export function formatTimeOfDay(iso: string, o: FormatOpts): string {
+  return dateTimeFormat(o.locale, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZone: o.timeZone }).format(new Date(iso));
+}
+
 // 表の欄に収める短い日時。今日なら時刻だけ、ほかの日は月日と時刻にし、年と時刻帯は出さない（#1319）
 export function formatShortDateTime(iso: string, nowMs: number, o: FormatOpts): string {
   const sameDay = formatDate(iso, o) === formatDate(new Date(nowMs).toISOString(), o);

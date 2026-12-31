@@ -22,6 +22,10 @@ export type PanelDock = {
   retargetDocument: (id: string, to: string) => void;
   // 自分の入口から開く種類（システムメッセージの履歴・ステータス）のパネルを開く。もう開いていれば、そのタブへ移る。配置を描き終える前なら、描き終えてから開く
   openEntry: (kind: EntryKind) => void;
+  // その種類のパネルが開いているか。ほかのタブの後ろにあっても真
+  isEntryOpen: (kind: EntryKind) => boolean;
+  // 開いているパネルが変わったら呼ばれる。返す関数でやめる
+  subscribe: (listener: () => void) => () => void;
   // 承認待ちの詳細を閉じ、依頼でないタブへ移る。固定したタブも、どのペインにあるタブも閉じる。同じペインにほかの依頼の詳細しか残らなければ、
   // 代わりに見えるその詳細の id を返す（URL とフォーカスは移さない）。ほかと、パネルの配置を描いていない幅では null
   closeDetail: (id: DetailPanelId) => DetailPanelId | null;
@@ -64,6 +68,11 @@ export function createPanelDock(): PanelDock & { state: DockState } {
     openEntry(kind) {
       if (state.api === null) state.opening = kind;
       else state.openEntry(state.api, kind);
+    },
+    isEntryOpen: (kind) => state.api?.getPanel(kind) !== undefined,
+    subscribe(listener) {
+      state.listeners.add(listener);
+      return () => void state.listeners.delete(listener);
     },
     closeDetail: (id) => (state.api === null ? null : state.closeDetail(state.api, id)),
     openDetails: () => (state.api?.panels ?? []).map(({ id }) => id).filter(isDetailPanelId),

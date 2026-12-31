@@ -11,10 +11,10 @@ const CPU_GAP_MAX_MS = 60_000;
 const MEMORY_LOW_PERCENT = 10;
 const SWAP_HIGH_PERCENT = 80;
 
-/** CPU が続けて高い間の、初めと最後に測った時刻（UNIX のミリ秒）。高くなければ null。@internal カード（#3838）がつなぐまで、テストだけが使う */
+/** CPU が続けて高い間の、初めと最後に測った時刻（UNIX のミリ秒）。高くなければ null */
 export type CpuHigh = { readonly since: number; readonly last: number } | null;
 
-/** 値を受けるたびに、CPU が続けて高い間を延ばす。測れなかったときは途切れたとみなす。@internal カード（#3838）がつなぐまで、テストだけが使う */
+/** 値を受けるたびに、CPU が続けて高い間を延ばす。測れなかったときは途切れたとみなす */
 export function cpuHighAfter(before: CpuHigh, { cpu, measured_at }: Pick<MachineStatus, "cpu" | "measured_at">): CpuHigh {
   if (cpu === null || cpu.used_percent < CPU_HIGH_PERCENT) return null;
   const at = Date.parse(measured_at);
@@ -29,7 +29,7 @@ const isSwapHigh = (swap: Swap, memory: Memory): boolean => swap !== null && swa
 
 type StatusWarnings = Readonly<Record<"cpu" | "memory" | "swap" | "dockerMemory" | "dockerSwap", boolean>>;
 
-/** 注意にする値。測れなかった値は注意にしない。@internal カード（#3838）がつなぐまで、テストだけが使う */
+/** 注意にする値。測れなかった値は注意にしない */
 export function warningsOf({ memory, swap, docker }: Pick<MachineStatus, "memory" | "swap" | "docker">, cpuHigh: CpuHigh): StatusWarnings {
   const inDocker = docker ?? { memory: null, swap: null };
   return {
@@ -41,13 +41,13 @@ export function warningsOf({ memory, swap, docker }: Pick<MachineStatus, "memory
   };
 }
 
-/** 値の種類。light は頼むたびに測る値、storage はストレージの空き、heavy はコンテナと作業場所の大きさ。@internal カード（#3838）がつなぐまで、テストだけが使う */
+/** 値の種類。light は頼むたびに測る値、storage はストレージの空き、heavy はコンテナと作業場所の大きさ */
 export type StatusPart = "light" | "storage" | "heavy";
 const MINUTE_MS = 60_000;
 const LIGHT_STALE_MS: Readonly<Record<StatusView, number>> = { active: MINUTE_MS, visible: 35 * MINUTE_MS, hidden: 35 * MINUTE_MS };
 const STALE_MS = { storage: 15 * MINUTE_MS, heavy: 90 * MINUTE_MS } as const;
 
-/** 値が古いか。つながっていない所有PC の値は、測った時刻によらず古い。now は UNIX のミリ秒。@internal カード（#3838）がつなぐまで、テストだけが使う */
+/** 値が古いか。つながっていない所有PC の値は、測った時刻によらず古い。now は UNIX のミリ秒 */
 export function isStatusStale(part: StatusPart, measuredAt: string, { online, view, now }: { readonly online: boolean; readonly view: StatusView; readonly now: number }): boolean {
   return !online || now - Date.parse(measuredAt) > (part === "light" ? LIGHT_STALE_MS[view] : STALE_MS[part]);
 }

@@ -1,4 +1,4 @@
 {
-  "reason": "「ステータス」パネル（#3553）の中継と、API と MCP から 1 回分を読む操作（#3839）。パネルの中身がまだ無く、フロントから呼ばない。中継の 2 つは、パネルの中身を足す Pull Request でページの表に載せ、ここから外す",
-  "operations": ["machine_status.open", "machine_status.close", "machine_status.read"]
+  "reason": "API と MCP から、所有PC の状況を 1 回分だけ読む操作（#3839）。「ステータス」パネルは中継で値を受け取るので、フロントから呼ばない",
+  "operations": ["machine_status.read"]
 }

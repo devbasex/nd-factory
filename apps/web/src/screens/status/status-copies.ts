@@ -6,14 +6,13 @@ import type { ScreenDevice } from "../../app/device-view.ts";
 
 const KIND = "machine-status";
 
-/** @internal カード（#3838）がつなぐまで、テストだけが使う */
 export const keepStatus = (device: ScreenDevice, machineId: string, status: MachineStatus): Promise<void> => device.remember(KIND, status, machineId);
 
-/** 最後に受け取った値。無いか、今の形で読めなければ null。@internal カード（#3838）がつなぐまで、テストだけが使う */
+/** 最後に受け取った値。無いか、今の形で読めなければ null */
 export async function readKeptStatus(device: ScreenDevice, machineId: string): Promise<MachineStatus | null> {
   const found = await device.readSnapshot(KIND, machineId);
   return found.kind === "value" ? (machineStatus.safeParse(found.value).data ?? null) : null;
 }
 
-/** 登録を解除した所有PC の値を消す。registered は、全部のページを読み終えた所有PC の一覧の ID。ほかの端末で解除した分も消える。@internal カード（#3838）がつなぐまで、テストだけが使う */
+/** 登録を解除した所有PC の値を消す。registered は、全部のページを読み終えた所有PC の一覧の ID。ほかの端末で解除した分も消える */
 export const forgetRemovedStatuses = (device: ScreenDevice, registered: readonly string[]): Promise<void> => device.forgetOthers(KIND, registered);

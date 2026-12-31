@@ -34,7 +34,7 @@ import { GuideWording } from "./guide-wording.tsx";
 import { MovedRoute } from "./moved-route.tsx";
 import { useNoticePage } from "./notice-page.tsx";
 import { ProblemReport } from "./problem-report.tsx";
-import { ChromePresence, ContextExtension, SessionCleanupProvider, SessionFeedReader, TerminalKeeper, ThemeSaver } from "./resident-parts.tsx";
+import { ChromePresence, ContextExtension, SessionCleanupProvider, SessionFeedReader, StatusSourceProvider, TerminalKeeper, ThemeSaver } from "./resident-parts.tsx";
 import { SaasLeftContext } from "./saas-left.ts";
 import { FRAMELESS, Screen } from "./screen.tsx";
 import { GuideModeContext, LinkContext } from "./settings-context.ts";
@@ -155,7 +155,9 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                                     <WatchMachineContext value={watch}>
                                       <WatchedContext value={watched}>
                                         <NewSessionDraftContext value={newSessionDraft}>
-                                          <RouterProvider router={router} />
+                                          <StatusSourceProvider deps={deps} state={state} online={online}>
+                                            <RouterProvider router={router} />
+                                          </StatusSourceProvider>
                                         </NewSessionDraftContext>
                                       </WatchedContext>
                                     </WatchMachineContext>

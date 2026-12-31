@@ -1,8 +1,9 @@
-import { lazy, type ReactNode, Suspense, useContext, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useContext, useEffect, useMemo, useState } from "react";
 import { ContextExtensionMessages } from "../screens/local/context-extension.tsx";
 import { type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens/local/session-feed.ts";
 import { useTerminalKeeper } from "../screens/local/terminal-keeper.ts";
 import { SessionCleanupContext, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
+import { StatusSourceContext, useForgetRemovedStatuses } from "../screens/status/status-source.ts";
 import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
 import { routeClientOf } from "./operations.ts";
 import type { AppDeps, ReadyState } from "./app-deps.ts";
@@ -62,4 +63,12 @@ export function SessionCleanupProvider({ deps, state, children }: { deps: AppDep
   const io = useScreenIo(deps, state);
   const cleanup = useSessionCleanup(client, io, useContext(SessionFeedContext));
   return <SessionCleanupContext value={cleanup}>{children}</SessionCleanupContext>;
+}
+
+// 「ステータス」パネルが使う口と、登録を解除した所有PC の値の片付け。パネルはどのページの横にも開くので、最初のページ（R2）のクライアントで送る
+export function StatusSourceProvider({ deps, state, online, children }: { deps: AppDeps; state: ReadyState; online: boolean; children: ReactNode }) {
+  const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
+  const { device } = useScreenIo(deps, state);
+  useForgetRemovedStatuses(device, useContext(SessionFeedContext));
+  return <StatusSourceContext value={useMemo(() => ({ client, device, online }), [client, device, online])}>{children}</StatusSourceContext>;
 }

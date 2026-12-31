@@ -13,7 +13,6 @@ import { bandKindOf, DOCUMENTS_PAGE_STATE, isBandDocuments, isBandSearch, type E
 import { TopBar } from "../ui/top-bar.tsx";
 import { Loading } from "../ui/loading.tsx";
 import { DeviceOpeningContext } from "./device-context.ts";
-import { StatusPage } from "../screens/frame/status-panel.tsx";
 import { SideDocumentsScreen } from "./document-screens.tsx";
 import type { ScreenProps } from "./route-screen.tsx";
 import { SideFilesScreen } from "./side-files-screen.tsx";
@@ -21,6 +20,8 @@ import { SideFilesScreen } from "./side-files-screen.tsx";
 // 狭い幅で、下端の帯と人のマークのメニューから 1 つで開くページ（リポジトリ・文書の一覧・システムメッセージの履歴・ステータス）
 
 const MessageHistoryPage = lazy(async () => ({ default: (await import("../screens/frame/message-history.tsx")).MessageHistoryPage }));
+
+const StatusPage = lazy(async () => ({ default: (await import("../screens/frame/status-panel.tsx")).StatusPage }));
 
 const DocumentListPage = lazy(async () => ({ default: (await import("../screens/documents/side-documents.tsx")).DocumentListPage }));
 
@@ -120,7 +121,11 @@ export function PhonePage({ at, choice, ...screen }: Pick<ScreenProps, "deps" | 
         </Suspense>
       );
     case "status":
-      return <StatusPage />;
+      return (
+        <Suspense fallback={<Loading />}>
+          <StatusPage />
+        </Suspense>
+      );
     case "documents":
       return <PhoneDocuments {...screen} url={at.url} choice={choice} />;
     case "workspace":

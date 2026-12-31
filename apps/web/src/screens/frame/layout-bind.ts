@@ -5,6 +5,7 @@ import { type DetailPanelId, entryKindsOn, type EntryKind, isEntryKind, isPaneId
 import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { addCarried, carriedFrom, focusedDock } from "./carried-panels.ts";
 import { idsOfPath, isSessionPath } from "./dock-places.ts";
+import { reportOpened } from "./dock-state.ts";
 import { keepHomes, keepLayout, keepSizes, keptLayout } from "./kept-layout.ts";
 import { focusTab, followFocus, nextTalk } from "./layout-moves.ts";
 import { closeDetail } from "./layout-close.ts";
@@ -225,12 +226,15 @@ export function bindLayout(layout: LayoutState, api: DockviewApi): void {
     if (restored || layout.carried !== null) restorePlaces(layout, api);
   });
   dock.state.api = api;
+  reportOpened(dock.state);
+  api.onDidAddPanel(() => reportOpened(dock.state));
   reportShown(layout, api);
   api.onDidActivePanelChange(({ panel }) => {
     reportShown(layout, api);
     followFocus(layout, panel);
   });
   api.onDidRemovePanel((panel) => {
+    reportOpened(dock.state);
     // 枠ごと外れて Dockview が片付く間は、閉じたのではない
     if (dock.state.api === api && panel.api.component === "document") layout.now.onDocumentClosed(panel.id);
   });
@@ -264,7 +268,13 @@ export function useDockBinding(layout: LayoutState, ready: boolean): void {
     if (dock.state.opening !== null) dock.state.openEntry(api, dock.state.opening);
     dock.state.opening = null;
   }, [ready, isRead, on.join()]);
-  useEffect(() => () => void (dock.state.api = null), [dock]);
+  useEffect(
+    () => () => {
+      dock.state.api = null;
+      reportOpened(dock.state);
+    },
+    [dock],
+  );
   // Dockview が片付く前で、中のフォーカスも残っている、外れる直前に残す
   useLayoutEffect(
     () => () => {
