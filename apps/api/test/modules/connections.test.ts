@@ -291,6 +291,29 @@ describe("つなぎ直す", () => {
   });
 });
 
+// 現状固定: つなぎ始めの断り方の順と、つなぎ直しが引き継ぐもの
+describe("つなぎ始めの確かめ", () => {
+  it("委任はアカウントグループを指せない", async () => {
+    const w = setup();
+    expect(await w.start({ account_group: "default" }, AGENT)).toEqual(NOT_FOUND);
+  });
+
+  it("別の種類の接続を指すと 404 にする", async () => {
+    const w = setup({ on: ["connectors", "connectors.notion", "connectors.figma", "account_groups"] });
+    const connection = await w.connected();
+    expect(await w.start({ connector: "figma", connection_id: connection })).toEqual(NOT_FOUND);
+  });
+
+  it("つなぎ直しても、使える範囲（書き込み）を変えない", async () => {
+    const w = setup();
+    const connection = await w.connected();
+    const row = w.row(connection)!;
+    w.table.seed("connectors", writeRow(connectorConnectionWriterOf(row), { ...row, access: "write" }));
+    await w.start({ connection_id: connection });
+    expect(w.rows("FLOW#")).toMatchObject([{ access: "write", reconnects: true, connection_id: connection }]);
+  });
+});
+
 describe("切断する", () => {
   it("相手へ両方の token の取り消しを求めてから行を消し、次の呼び出しから使えない", async () => {
     const w = setup();

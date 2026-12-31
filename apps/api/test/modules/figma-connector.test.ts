@@ -124,6 +124,9 @@ describe("つなぐ所から読み取りまで", () => {
     await w.register();
     expect(await w.start({})).toEqual(refusal(400, "item_invalid"));
     expect(await w.start({ team_id: OTHER_TEAM })).toEqual(NOT_FOUND);
+    // 現状固定: そのチームにアプリがあっても、見えないチームは指せない
+    expect(await w.call(human(OUTSIDER), "connector_apps.create", { team_id: OTHER_TEAM, connector: "figma", ...APP })).toEqual(CONNECTED);
+    expect(await w.start({ team_id: OTHER_TEAM })).toEqual(NOT_FOUND);
     expect(await w.start(undefined, human(OUTSIDER))).toEqual(NOT_FOUND);
     expect(w.rows("FLOW#")).toEqual([]);
   });

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, type ComponentProps } from "react";
 import { afterEach, describe, expect, it } from "vitest";
+import { DockPanelsContext } from "../src/screens/frame/panel-hosts.tsx";
 import { keptPanelWidth, PANEL_WIDTH_KEY } from "../src/screens/local/panel-width.ts";
 import { type PanelKind, panelTabs, SidePanel, withSeenPanel } from "../src/screens/local/side-panel.tsx";
 import { click, render, unmountAll } from "./support/render.tsx";
@@ -103,5 +104,53 @@ describe("見出しのタブ（#1149）", () => {
       ["side-panel-tab-approval", "0", "side-panel-body", "approval"],
     ]);
     expect(host.querySelector('[role="tabpanel"]')?.getAttribute("aria-labelledby")).toBe("side-panel-tab-approval");
+  });
+});
+
+// 現状固定: 見出しに並ぶものと、描く先
+describe("パネルの見出し", () => {
+  type Over = Partial<ComponentProps<typeof SidePanel>>;
+  const docked = document.createElement("div");
+  const panelOf = ({ kind = "queue", tabs = panelTabs(`?panel=${kind}`, `?panel=${kind}`), ...over }: Over) => {
+    const { host } = render(
+      <DockPanelsContext value={{ hosts: { dock: () => docked } } as never}>
+        <SidePanel kind={kind} stay tabs={tabs} onTab={() => {}} onClose={() => {}} {...over}>
+          中身
+        </SidePanel>
+      </DockPanelsContext>,
+    );
+    return (over.dock == null ? host : docked).querySelector("aside")!;
+  };
+  /** 見出しに並ぶものを、出る順に短く書く */
+  const headOf = (panel: Element) => {
+    const head = panel.querySelector("header")!;
+    const names = [...head.children].map((one) => (one.matches('[role="tablist"]') ? "タブ" : one.matches('[data-control="back"]') ? "一覧へ" : one.textContent));
+    return { hidden: head.hidden, names };
+  };
+
+  it.each<[string, Over, ReturnType<typeof headOf>]>([
+    ["会話を覆う", {}, { hidden: false, names: ["タブ", "閉じる"] }],
+    ["開く前のページへ戻る", { goesBack: true }, { hidden: false, names: ["タブ", "戻る"] }],
+    ["資料を開いた", { kind: "approval" }, { hidden: false, names: ["一覧へ", "タブ", "閉じる"] }],
+    ["題のある", { kind: "editor", title: <b>題</b> }, { hidden: false, names: ["戻る", "題"] }],
+    ["パネルの配置で、タブが 1 つの", { dock: "progress" }, { hidden: true, names: [] }],
+    ["パネルの配置で、タブが 2 つの", { dock: "progress", kind: "approval" }, { hidden: false, names: ["タブ"] }],
+    ["パネルの配置で、題のある", { dock: "progress", kind: "approval", title: <b>題</b> }, { hidden: false, names: ["題"] }],
+  ])("%sパネル", (_name, over, head) => {
+    expect(headOf(panelOf(over))).toEqual(head);
+  });
+
+  it("中身の欄は、タブがあるときだけタブと結び、ID は描くパネルごとに分ける", () => {
+    const bodyOf = (over: Over) => {
+      const panel = panelOf(over);
+      const body = panel.querySelector(".nd-panel-body")!;
+      return [panel.id, body.id, body.getAttribute("role")];
+    };
+    expect(bodyOf({})).toEqual(["side-panel", "side-panel-body", "tabpanel"]);
+    expect(bodyOf({ dock: "progress" })).toEqual(["side-panel-progress", "side-panel-progress-body", null]);
+  });
+
+  it("見出しの上の行は、見出しより先に出す", () => {
+    expect(panelOf({ heading: <p>どのセッションか</p> }).firstElementChild?.textContent).toBe("どのセッションか");
   });
 });

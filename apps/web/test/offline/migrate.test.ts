@@ -129,6 +129,43 @@ describe("版の上げ", () => {
     other.close();
   });
 
+  // 現状固定: 変換している間に行が変わったら、読み直してやり直す
+  it.each([
+    ["足された", "late"],
+    ["書き換えられた", "a"],
+  ])("変換の間に行が%sら、読み直してすべて移す", async (_name, answerTag) => {
+    const { db, owner } = await seed();
+    await putOutbox(db, owner, "a", "keep");
+    const other = await openDb();
+    const late = { answerTag, targetTag: "t-late", kind: "confirm" as const, ...(await sealed(owner, "late")) };
+    let writes = 0;
+    const racing: MigrationPlan = {
+      version: 2,
+      convert: {
+        outbox: (value) => {
+          if (writes++ === 0) void other.put("outbox", late);
+          return toV2(value);
+        },
+      },
+    };
+    await runMigrations(db, { plan: racing });
+    const rows = await db.getAll("outbox");
+    const bodies = await Promise.all(rows.map((row) => unseal(owner.key, row)));
+    expect(bodies).toEqual(answerTag === "a" ? [{ v: 2, text: "late" }] : [{ v: 2, text: "keep" }, { v: 2, text: "late" }]);
+    db.close();
+    other.close();
+  });
+
+  it("見られるプロジェクトの記録でない保存先を移せなくても、写しは残す", async () => {
+    const { db, owner } = await seed();
+    await db.put("login", { id: "main", ...(await sealed(owner, "broken")) } as never);
+    await db.put("snapshots", { id: "s", ...(await sealed(owner, "keep")) } as never);
+    await runMigrations(db, { plan: PLAN, only: ["login"] });
+    await expect(db.count("login")).resolves.toBe(0);
+    await expect(db.count("snapshots")).resolves.toBe(1);
+    db.close();
+  });
+
   it("持ち主がいなければ何もしない", async () => {
     const db = await openDb();
     await expect(runMigrations(db, { plan: PLAN })).resolves.toBeUndefined();
