@@ -152,6 +152,7 @@ describe("オーガナイザーの会話へ頼む文", () => {
   it("人へ出す資料の書き方の決まり（利用者に起きること・内側の言葉の言い換え・初めて出る語の説明・重ねない）を短く載せ、会話への文 1 つに収まる（#1488）", () => {
     const text = triageAskText({ ...base, repeated: true });
     for (const rule of ["利用者に何が起きるか", "仕組みの内側の言葉", "初めて出る語は短く説明する", "同じことを 2 度書かない", "decide", "points"]) expect(text).toContain(rule);
+    for (const rule of ["premise に前提", "problem に課題", "to_decide に決めたいこと", "元の依頼にあった承認の対象と資料を残す", "承認の対象は target に"]) expect(text).toContain(rule);
     expect(text.length).toBeLessThanOrEqual(INPUT_ANSWER_MAX);
   });
 

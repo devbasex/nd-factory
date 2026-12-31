@@ -431,7 +431,7 @@ export const relayOption = z.strictObject({
   option: z.string().min(1).max(ASK_LABEL_MAX).optional(),
 });
 export type RelayOption = z.infer<typeof relayOption>;
-// premise（前提）・problem（課題）・to_decide（決めたいこと）・target（承認か選択の対象）は、依頼の前置きと同じ形で、省ける（#3485）
+// premise（前提）・problem（課題）・to_decide（決めたいこと）・target（承認か選択の対象）は、依頼の前置きと同じ形（#3485）。前に保存した資料は持たないので、形では省ける。新しい資料の抜けは relayMissing（relay-rules.ts）で断る（#3880）
 // no_mock は、要求の承認にモックが無い理由（#1698・#2560）。decide（決めること）と points（要点）は、前の版が作った資料に無い。summary（1 つの長い文）は前の版の資料だけが持つ
 export const relayMaterial = z.strictObject({
   language: conversationLanguage,
