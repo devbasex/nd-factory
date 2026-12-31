@@ -8,6 +8,7 @@ import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { candidatesOf, DELIVERY_KEYS, headingOf, KIND_KEYS, registeredTool, type Secret, type SecretHolder, SsoField, ssoErrors, tooLongValue, ValueField } from "./secret-parts.tsx";
+import { SecretShares, type Unshare, useSharedText } from "./secret-shares.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
 import type { FieldErrors } from "./shared/form.ts";
@@ -41,8 +42,9 @@ export function SecretRow({ secret, holder, frame, editable, online, open, onTog
   const tool = registeredTool(secret.tool);
   const label = tool === null ? undefined : tool.names.length === 1 ? tool.labels[0] : tool.labels[tool.names.indexOf(secret.name)];
   const projects = secret.project_ids ?? [];
+  const sharedText = useSharedText(secret, frame);
   const where =
-    holder.holder === "project" ? t("screens.secrets.detail.thisProject") : projects.length === 0 ? t("screens.secrets.noProjects") : t("screens.secrets.projects", { names: projects.map((id) => projectNameOf(frame, id)).join("・") });
+    holder.holder === "project" ? (sharedText ?? t("screens.secrets.detail.thisProject")) : projects.length === 0 ? t("screens.secrets.noProjects") : t("screens.secrets.projects", { names: projects.map((id) => projectNameOf(frame, id)).join("・") });
   return (
     <li className="nd-secret" data-secret={secret.name}>
       <div className="nd-secret-row">
@@ -55,7 +57,7 @@ export function SecretRow({ secret, holder, frame, editable, online, open, onTog
             {where}・{t(DELIVERY_KEYS[secret.delivery])}
           </span>
         </button>
-        {editable && !open ? (
+        {editable && !open && secret.received !== true ? (
           <Button disabled={!online} aria-label={t(secret.has_value ? "screens.secrets.detail.replaceOf" : "screens.secrets.detail.putOf", { name: secret.name })} onClick={onReplace}>
             {t(secret.has_value ? "screens.secrets.detail.replace" : "screens.secrets.detail.put")}
           </Button>
@@ -89,6 +91,8 @@ export type DetailProps = {
   /** 別のアカウントグループへ移した */
   onMoved: () => void;
   onDelete: () => void;
+  /** 別のプロジェクトへ渡したことを取りやめる */
+  onUnshare: (unshare: Unshare) => void;
   deleting: boolean;
 };
 
@@ -199,9 +203,12 @@ function ValueShown({ detail }: PartProps) {
   return secret.has_value ? (
     <>
       <p>{t("screens.secrets.detail.registered")}</p>
-      <p className="nd-note">
-        {t(secret.value_updated_at === null ? "screens.secrets.detail.valueAtUnknown" : "screens.secrets.detail.valueAt")} <TimeText iso={secret.value_updated_at ?? secret.updated_at} mode="absolute" />
-      </p>
+      {/* 渡されたものの updated_at は渡された日時なので、値の日時の代わりにしない */}
+      {secret.received === true && secret.value_updated_at === null ? null : (
+        <p className="nd-note">
+          {t(secret.value_updated_at === null ? "screens.secrets.detail.valueAtUnknown" : "screens.secrets.detail.valueAt")} <TimeText iso={secret.value_updated_at ?? secret.updated_at} mode="absolute" />
+        </p>
+      )}
       {editable ? <EditButton detail={detail} part="value" label="screens.secrets.detail.replace" /> : null}
     </>
   ) : (
@@ -418,13 +425,15 @@ function GroupPart({ detail, group: { places } }: PartProps & { group: GroupScop
 /** 詳細。よく使う順に、値・渡すプロジェクト・何に使うか・渡すとき・渡し方・最後の変更と削除 */
 export function SecretDetail(props: DetailProps) {
   const { t } = useI18n();
-  const detail = useDetail(props);
-  const { secret, holder, editable, online, group, onDelete, deleting } = props;
+  const { secret, holder, frame, online, group, onDelete, onUnshare, deleting } = props;
+  // 渡されたものは、登録した元のプロジェクトでだけ変えられる。持ち主がここでできるのは、取りやめだけ
+  const editable = props.editable && secret.received !== true;
+  const detail = useDetail({ ...props, editable });
   return (
     <div className="nd-secret-detail" data-part="secret-detail">
       <ValueParts detail={detail} />
       <Part detail={detail} name="projects" title="screens.secrets.detail.passedTo">
-        {holder.holder === "project" ? <p>{t("screens.secrets.detail.thisProject")}</p> : <ProjectChoices detail={detail} />}
+        {holder.holder === "project" ? <SecretShares {...{ secret, frame, online, onUnshare }} owner={props.editable} disabled={deleting} /> : <ProjectChoices detail={detail} />}
       </Part>
       <UsePart detail={detail} />
       <WhenPart detail={detail} />
@@ -436,7 +445,7 @@ export function SecretDetail(props: DetailProps) {
       </Part>
       <div className="nd-secret-part">
         <p className="nd-note">
-          {t("screens.secrets.detail.lastChange")} <TimeText iso={secret.updated_at} mode="absolute" />
+          {t(secret.received === true ? "screens.secrets.shares.receivedAt" : "screens.secrets.detail.lastChange")} <TimeText iso={secret.updated_at} mode="absolute" />
         </p>
         {editable ? (
           <Button variant="danger" needsConnection={!online} disabled={deleting} onClick={onDelete}>

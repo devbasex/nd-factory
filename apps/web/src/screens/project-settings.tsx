@@ -56,8 +56,8 @@ function withdrawPending(io: ScreenIo, pending: PendingEntry | null, action: Set
 }
 
 // 移すかアーカイブすると失われる、このプロジェクトのシークレット
-type LostSecrets = { client: RouteClient<"R28">; io: ScreenIo; returnTo: string };
-const lostSecrets = (project: Project, read: LostSecrets) => <SecretNames {...read} target={{ op: "secrets.list", item: { holder: "project", project_id: project.project_id } }} lead="screens.projectSettings.lostSecrets" />;
+type LostSecrets = { client: RouteClient<"R28">; io: ScreenIo; frame: FrameState; returnTo: string };
+const lostSecrets = (project: Project, { frame, ...read }: LostSecrets) => <SecretNames {...read} target={{ op: "secrets.list", item: { holder: "project", project_id: project.project_id }, frame }} lead="screens.projectSettings.lostSecrets" />;
 
 type AssignmentProps = {
   read: LostSecrets;
@@ -300,7 +300,7 @@ function itemBodies(page: Page): Readonly<Record<ProjectItemId, ReactNode>> {
     name: <NameSection {...propsAt(page, "name")} edits={edits} onOpen={rows.editName} onClosed={() => focusQuick("name")} />,
     assignment: (
       <AssignmentSection
-        read={source}
+        read={{ ...source, frame }}
         project={project}
         frame={frame}
         owner={owner}
@@ -311,7 +311,7 @@ function itemBodies(page: Page): Readonly<Record<ProjectItemId, ReactNode>> {
       />
     ),
     "local-env": hasLocalEnvs ? <LocalEnvs {...source} target={{ projectId }} empty={<p className="nd-note">{t("local.env.askInTalk")}</p>} /> : null,
-    danger: owner && pending === null ? <DangerSection read={source} project={project} action={actionAt("danger")} locked={action.busy || action.left !== null} /> : null,
+    danger: owner && pending === null ? <DangerSection read={{ ...source, frame }} project={project} action={actionAt("danger")} locked={action.busy || action.left !== null} /> : null,
   };
 }
 
