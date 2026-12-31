@@ -23,6 +23,7 @@ import { incomingTransferOf } from "../projects/transfers.ts";
 import { refOf } from "../secrets/account-group-choices.ts";
 import { ownSecretRows, secretRowsOf } from "../secrets/delivery.ts";
 import { enteredSecret } from "../secrets/index.ts";
+import { secretIdNamed } from "../secrets/shares.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
 import { readTeam } from "../teams/teams.ts";
 import { profileOf } from "../users/profile.ts";
@@ -227,6 +228,20 @@ async function secretMoveCall(db: Db, userId: Id<"usr">, { secret_id, account_gr
   return secret === null ? null : { operation: "secrets.update", item: { holder: "user", secret_id, account_group, version: secret.row.version }, before: secretValuesOf(secret.row), names: NO_NAMES };
 }
 
+/** プロジェクトのシークレットを、別のプロジェクトへ渡す。シークレットの行の値も暗号文も読まない */
+async function secretShareCall(db: Db, clock: Clock, { kind: _, ...item }: ChangeOf<"secret_share">): Promise<Call | null> {
+  const [from, to] = await Promise.all([loadProject(db, item.project_id), loadProject(db, item.to_project_id)]);
+  const [teamId, toTeamId] = [from?.row.current_team_id, to?.row.current_team_id];
+  if (from === null || to === null || teamId === undefined || toTeamId === undefined) return null;
+  const [secretId, team] = await Promise.all([secretIdNamed(db, { holder_id: item.project_id, name: item.name, team_id: teamId }), readTeam(db, toTeamId as Id<"team">)]);
+  return {
+    operation: "secret_shares.create",
+    item: { ...item, idempotency_key: newIdempotencyKey(clock) },
+    before: { name: from.row.name, to_name: to.row.name, team_id: teamId, to_team_id: toTeamId, ...(secretId === null ? {} : { secret_id: secretId }) },
+    names: { ...NO_NAMES, project: from.row.name, to_project: to.row.name, team: team?.row.name ?? null },
+  };
+}
+
 /** チームの作成。solo は、1 人だけのチーム（人を招けない）の印 */
 const teamCreateCall = (clock: Clock, { kind, name }: ChangeOf<"team_create" | "solo_team_create">): Call => ({
   operation: "teams.create",
@@ -289,6 +304,7 @@ const CALL_READERS: { readonly [Kind in CalledChange["kind"]]: CallReader<Kind> 
   machine_delete: ({ db, clock, userId }, change) => deleteCall(db, clock, userId, change),
   session_delete: ({ db, clock, userId }, change) => deleteCall(db, clock, userId, change),
   secret_move: ({ db, userId }, change) => secretMoveCall(db, userId, change),
+  secret_share: ({ db, clock }, change) => secretShareCall(db, clock, change),
   secret_transfer: ({ clock }, change) => secretTransferCall(clock, change),
 };
 
@@ -354,12 +370,12 @@ async function ownPlan(ctx: HandlerContext, planId: string): Promise<{ readonly 
 }
 
 // 確定する変更が、案の変更と同じ種類で同じ対象を指すか。違ってよいのは、人が直せる値だけ
-const SUBJECT_KEYS = ["kind", "team_id", "project_id", "machine_id", "scan_id", "to_team_id", "transfer_id", "github_repo", "email", "role", "removal_kind", "session_id", "tool", "secret_kind", "secret_id"] as const;
+const SUBJECT_KEYS = ["kind", "team_id", "project_id", "machine_id", "scan_id", "to_team_id", "to_project_id", "transfer_id", "github_repo", "email", "role", "removal_kind", "session_id", "tool", "secret_kind", "secret_id"] as const;
 // 案に無く、確定で初めて決まる対象。作るプロジェクトのチームは本人が選び（P2）、入力のカードのシークレットは本人が先に登録する
 const DECIDED_ON_APPLY: Partial<Record<SettingChange["kind"], (typeof SUBJECT_KEYS)[number]>> = { project_create: "team_id", secret_entry: "secret_id" };
 const subjectOf = (change: SettingChange) => {
   const values: Readonly<Record<string, unknown>> = change;
-  return [...SUBJECT_KEYS.map((key) => (key === DECIDED_ON_APPLY[change.kind] ? null : values[key])), change.kind === "account" ? Object.keys(change).sort() : null];
+  return [...SUBJECT_KEYS.map((key) => (key === DECIDED_ON_APPLY[change.kind] ? null : values[key])), change.kind === "account" ? Object.keys(change).sort() : null, change.kind === "secret_share" ? change.name : null];
 };
 
 /** 今は AI が元の操作を直に呼ぶ設定の、前に書いた案か。読めるだけで、確定できない */
@@ -435,7 +451,9 @@ const applyHandler =
     const ids = Object.fromEntries((["team_id", "project_id", "machine_id", "session_id", "transfer_id", "destination_id", "invitation_id", "repo_id", "new_repo_id", "secret_id"] as const).flatMap((key) => (targets[key] === undefined ? [] : [[key, targets[key]]])));
     // 作ったプロジェクトのチームは、確定で初めて決まる
     const next = withApplied(read.row, item.index, { change: storedChange(item.change), names: call.names });
-    return { ...output, result: { ok: true, item: { plan_id: item.plan_id, index: item.index, ...ids } }, writes: [...output.writes, markWrite(read, next, ctx.clock)] };
+    // この操作は本人のもので、プロジェクトの区切りに記録を残さない。渡す操作を直に呼んだときと同じに、渡した元の側にも残す
+    const shared = change.kind === "secret_share" && output.auditCounterparts !== undefined ? { auditCounterparts: [{ projectId: change.project_id as Id<"prj">, hidesActor: false }, ...output.auditCounterparts] } : {};
+    return { ...output, ...shared, result: { ok: true, item: { plan_id: item.plan_id, index: item.index, ...ids } }, writes: [...output.writes, markWrite(read, next, ctx.clock)] };
   };
 
 export const settingPlanHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({

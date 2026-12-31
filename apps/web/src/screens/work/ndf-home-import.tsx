@@ -192,6 +192,7 @@ function planTitle({ t }: I18n, { change, before, names }: PlanChange, targets: 
     case "secret_transfer":
     case "secret_entry":
     case "secret_move":
+    case "secret_share":
     case "machine_team":
     case "machine_concurrency":
     case "session_create":

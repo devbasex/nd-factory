@@ -43,6 +43,7 @@ const USAGE = `使い方:
         {"kind": "secret_entry", "place": <置き場>, "name": <環境変数の名前>, "secret_kind": "env" | "file", "delivery": "always" | "ask", "tool"?: <ツールの ID>, "description"?: <用途>}
           置き場は {"holder": "user", "project_ids": [<渡すプロジェクトの ID>]} か {"holder": "project", "project_id": <ID>} か {"holder": "team", "team_id": <ID>, "project_ids": [<ID>]}
         {"kind": "secret_move", "secret_id": <ID>}
+        {"kind": "secret_share", "project_id": <元のプロジェクトの ID>, "name": <シークレットの名前>, "to_project_id": <渡し先のプロジェクトの ID>}
         {"kind": "project_transfer", "project_id": <ID>, "to_team_id": <移す先のチームの ID>}
         {"kind": "project_transfer_accept", "transfer_id": <移しの ID>, "team_id": <受け入れるチームの ID>}
         {"kind": "project_archive", "project_id": <ID>}
@@ -57,6 +58,7 @@ const USAGE = `使い方:
         {"kind": "machine_delete", "machine_id": <ID>, "removal_kind": "no_longer_used" | "compromised"}
         {"kind": "session_delete", "machine_id": <ID>, "session_id": <ID>}
       secret_move は、利用者の置き場（"holder": "user"）のシークレットを、別のアカウントグループか「どのグループでも使う」へ移す案である。secret_id は secrets/list（{"holder": "user"}）で読む。移す先は利用者がカードで選ぶので、案に書かず、会話でも聞かない。「どのグループでも使う」ものを、このセッションのアカウントグループだけに絞るのは案にせず、下の secrets/update で直に変える
+      secret_share は、プロジェクトの置き場（"holder": "project"）のシークレットを、値を入れ直さずに別のプロジェクトでも使えるようにする案である。値を書く欄は無く、値を聞かない。渡せるのは、利用者が元と渡し先の両方のチームの持ち主のときだけである。渡し先で使える人と、渡るとどうなるかは、カードに出る。渡すと、渡し先で次に始めるセッションから使える
       secret_entry は、シークレットの値を利用者に入れてもらうカードを、この会話に出す。値を書く欄は無い。値を会話で受け取っていれば、カードを出さずに、下の secrets/create で登録する。値が 2 つ以上のツールは、名前ごとに 1 件ずつ、1 つの案に並べる（tool・place・delivery は同じにする）。
       登録済みの名前なら、カードで値を入れ直せる。登録されると、この会話に知らせが届く。届くまで、登録されたと言わない。tool が無ければ description が要る。ツールの ID: ${registeredToolId.options.join("・")}
       project_archive・work_repository_update・work_repository_delete と、名前が delete で終わるほかの種類は、確定すると元に戻せない。何を失うかを先に利用者へ伝える
@@ -97,15 +99,18 @@ const planInput = z.strictObject({ changes: z.array(sessionSettingChange).min(1)
 const REFUSAL_TEXTS: Readonly<Record<string, string>> = {
   not_mission: "このセッションはミッションのセッションではないので、設定を扱えません",
   not_found: "対象が見つからないか、利用者が見られません",
-  role_insufficient: "利用者がチームの持ち主ではないので、変えられません。持ち主に頼むよう伝えてください",
-  item_invalid: "変更の値がフロントの決まりに合いません",
+  role_insufficient: "利用者がチームの持ち主ではないので、変えられません。持ち主に頼むよう伝えてください。シークレットを渡すには、元と渡し先の両方のチームの持ち主であることが要ります",
+  item_invalid: "変更の値がフロントの決まりに合いません（元と渡し先に、同じプロジェクトは指せません）",
   primary_repository_taken: "メインのリポジトリが、ほかのプロジェクトで使われています",
   repository_not_allowed: "GitHub App で選ばれていないリポジトリです。設定の「チーム > GitHub App 連携」で選ぶよう伝えてください",
   feature_disabled: "この種類の案は、まだ使えません。シークレットの登録なら、フロントの「設定 > アカウント > シークレット」を案内してください",
   description_required: "ツールの ID が無いシークレットには、用途（description）が要ります",
   description_looks_secret: "用途に、秘密の値の形をした文字があります。値を案に書かないでください",
   name_not_allowed: "この名前は、nd-factory か実行環境が使うので登録できません",
-  received_secret: "この名前は、ほかのプロジェクトから渡されたシークレットが使っています。値は、登録した元のプロジェクトでだけ変えられます",
+  received_secret: "この名前は、ほかのプロジェクトから渡されたシークレットが使っています。値を変えることと、別のプロジェクトへ渡すことは、登録した元のプロジェクトでだけできます",
+  name_taken: "渡し先に、同じ名前のシークレットがあります。上書きはしません。渡し先のものを使い続けるか、渡し先のものを削除してから渡すよう伝えてください",
+  value_required: "そのシークレットには、まだ値がありません。先に元のプロジェクトで値を登録するよう伝えてください",
+  too_many_projects: "1 つのシークレットを渡せるプロジェクトの上限に達しています。使わない渡し先を取りやめるか、チームのシークレットに登録するよう伝えてください",
   cloud_key_not_allowed: "長く使えるクラウドのキーは登録できません。AWS は SSO、Google Cloud は ADC を案内してください",
   repository_already_added: "同じリポジトリを 2 回書いているか、そのプロジェクトに登録済みです",
   repository_is_work: "ndf-home のリポジトリは、プロジェクトに登録できません",
