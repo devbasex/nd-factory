@@ -57,6 +57,24 @@
   padding-block-end: var(--space-2);
 }
 
+/* まとめたカードの、止まっているセッションの一覧。セッションごとに 1 段にする */
+.nd-halted-sessions {
+  flex: 1 1 100%;
+  padding-block-end: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.nd-halted-sessions > p {
+  margin: 0;
+}
+.nd-halted-sessions > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nd-halted-sessions li {
+  padding-block: var(--space-2);
+}
+
 .nd-queue li + li {
   border-block-start: 1px solid var(--color-border);
 }
