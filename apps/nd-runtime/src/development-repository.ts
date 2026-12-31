@@ -1,5 +1,5 @@
 import type { DevelopmentRecord } from "@nd-factory/contracts/development/record";
-import type { RequirementsMeta, ScenarioDefinition } from "@nd-factory/contracts/onboarding";
+import type { ScenarioDefinition } from "@nd-factory/contracts/onboarding";
 import { githubVisibility } from "@nd-factory/contracts/rows/local";
 import { githubRepo } from "@nd-factory/contracts/values";
 import { contentsOf, type RepositoryContents } from "@nd-factory/core/development/next-step";
@@ -8,7 +8,7 @@ import type { CommandRunner } from "./command.ts";
 import { DevelopmentError, firstLine, runGh } from "./development-github.ts";
 
 // 開発に使うリポジトリを、本人の gh のログインで private に作る（docs/nd-factory/onboarding.md の「リポジトリとプロジェクトを作る」）。
-// 空いている名前の選び方と、二重に作らないことを、会話の AI の判断に任せない。作る前に名前を requirements.md か移行の記録に残し、途中で止まっても残りだけをやり直す
+// 空いている名前の選び方と、二重に作らないことを、会話の AI の判断に任せない。作る前に名前を移行の記録に残し、途中で止まっても残りだけをやり直す
 
 /** 「あとで作る」の選択肢 */
 const LATER_LABEL = "あとで作る";
@@ -20,7 +20,7 @@ const OWNERS_MAX = 3;
 /** 番号を付けて空きを探す数の上限 */
 const NUMBERS_MAX = 50;
 
-type Repository = NonNullable<RequirementsMeta["repository"]>;
+type RecordedRepository = NonNullable<DevelopmentRecord["repository"]>;
 
 /** 今の状態。not_created は、本人の gh では作れなかった */
 type RepositoryState =
@@ -38,17 +38,14 @@ async function readRepository(gh: CommandRunner, path: string, jq: string): Prom
 
 const askToCreate = async (gh: CommandRunner, name: string) => await runGh(gh, ["repo", "create", name, "--private", "--add-readme"]);
 
-async function lookUp(gh: CommandRunner, repository: string): Promise<"none" | "private" | "public"> {
-  const found = await readRepository(gh, `repos/${repository}`, ".private");
-  if (found === null) return "none";
-  return found === "true" ? "private" : "public";
-}
+/** 作ったのに、GitHub がまだ答えない */
+const notReadable = (name: string): DevelopmentError => new DevelopmentError(`${name} を作ったが、GitHub からまだ読めない。少し待ってから、同じコマンドをもう一度実行する（二重には作らない）`);
 
 /** 同じ名前があれば -2・-3 … と番号を付けた、空いている名前を順に返す */
 async function* freeNames(gh: CommandRunner, wanted: string): AsyncGenerator<string> {
   for (let n = 1; n <= NUMBERS_MAX; n += 1) {
     const name = n === 1 ? wanted : `${wanted}-${n}`;
-    if ((await lookUp(gh, name)) === "none") yield name;
+    if ((await findRepository(gh, `repos/${name}`)) === null) yield name;
   }
 }
 
@@ -66,43 +63,45 @@ async function ownersOf(gh: CommandRunner): Promise<string[]> {
 }
 
 /** 今の状態。まだ作っていなければ、持ち主ごとに空いている名前と「あとで作る」を出す */
-export async function repositoryStatus(current: Repository | undefined, scenario: ScenarioDefinition, gh: CommandRunner): Promise<RepositoryState> {
-  if (typeof current === "object") return { state: current.created ? "created" : "pending", repository: current.name };
+export async function repositoryStatus(current: RecordedRepository | undefined, isLater: boolean, scenario: ScenarioDefinition, gh: CommandRunner): Promise<RepositoryState> {
+  if (current !== undefined) return { state: current.id === undefined ? "pending" : "created", repository: current.name };
   const names = await Promise.all((await ownersOf(gh)).map(async (owner) => await freeName(gh, `${owner}/${scenario.repository.name}`)));
-  return { state: current ?? "undecided", options: [...names.flat(), LATER_LABEL] };
+  return { state: isLater ? LATER : "undecided", options: [...names.flat(), LATER_LABEL] };
 }
 
 /**
- * private のリポジトリを 1 つだけ作る。できていれば何もしない。前に作りかけた名前が GitHub にあれば、作らずにそれを使う。
+ * private のリポジトリを 1 つだけ作る。できていれば作らない。前に作りかけた名前が GitHub にあれば、作らずにそれを使う。
  * save は、GitHub へ頼む前と、できた後に呼ぶ
  */
-export async function createRepository(current: Repository | undefined, wanted: string, gh: CommandRunner, save: (repository: Repository) => Promise<void>): Promise<RepositoryState> {
+export async function createRepository(current: RecordedRepository | undefined, wanted: string, gh: CommandRunner, save: (repository: RecordedRepository) => Promise<void>): Promise<RepositoryState> {
   if (!githubRepo.safeParse(wanted).success) throw new DevelopmentError(`リポジトリは <持ち主>/<名前> の形で書く: ${wanted}`);
-  const created = async (name: string): Promise<RepositoryState> => {
-    await save({ name, created: true });
+  const created = async ({ name, id }: Pick<FoundRepository, "name" | "id">): Promise<RepositoryState> => {
+    if (current?.id !== id) await save({ name, id, made: true });
+    // README を足す所だけが失敗していることもある
+    if ((await readTree(gh, name)) === null) await addReadme(gh, name);
     return { state: "created", repository: name };
   };
-  if (typeof current === "object") {
-    if (current.created) return { state: "created", repository: current.name };
-    const found = await lookUp(gh, current.name);
-    if (found === "private") return await created(current.name);
-    if (found === "public") throw new DevelopmentError(`${current.name} が公開になっている。GitHub で private に直してもらってから、もう一度実行する`);
+  if (current?.id !== undefined) return await created({ name: current.name, id: current.id });
+  if (current !== undefined) {
+    const found = await findRepository(gh, `repos/${current.name}`);
+    if (found?.visibility === "public") throw new DevelopmentError(`${current.name} が公開になっている。GitHub で private に直してもらってから、もう一度実行する`);
+    if (found !== null) return await created(found);
   }
   for await (const name of freeNames(gh, wanted)) {
-    await save({ name, created: false });
+    await save({ name, made: true });
     const { code, stderr } = await askToCreate(gh, name);
-    if (code === 0) return await created(name);
     // 本人から見えないリポジトリが、同じ名前を使っている
-    if (/already exists/i.test(stderr)) continue;
-    // 作れた後の手順（README など）だけが失敗していることもある
-    return (await lookUp(gh, name)) === "private" ? await created(name) : { state: "not_created", repository: name, reason: firstLine(stderr) };
+    if (code !== 0 && /already exists/i.test(stderr)) continue;
+    // 断られても、作れた後の手順（README など）だけが失敗していることがあるので探す
+    const found = await findRepository(gh, `repos/${name}`);
+    if (found !== null && found.visibility !== "public") return await created(found);
+    if (code === 0) throw notReadable(name);
+    return { state: "not_created", repository: name, reason: firstLine(stderr) };
   }
   throw new DevelopmentError(`${wanted} に番号を付けても、空いている名前が無い。別の名前を聞く`);
 }
 
-// ---- 移行の記録を使う形。オンボーディングと違い、今あるリポジトリも使う（issues/3476/design.md の「移り始める合図と、移れる条件」） ----
-
-type RecordedRepository = NonNullable<DevelopmentRecord["repository"]>;
+// ---- 会話から移る形。オンボーディングと違い、今あるリポジトリも使う（issues/3476/design.md の「移り始める合図と、移れる条件」） ----
 
 /** undecided はまだ選んでいない。pending は、作るのを頼んだが、できたことをまだ確かめていない */
 type SettledRepository =
@@ -111,11 +110,11 @@ type SettledRepository =
   | { readonly state: "ready"; readonly repository: string; readonly visibility: string; readonly contents: RepositoryContents }
   | { readonly state: "not_created"; readonly repository: string; readonly reason: string };
 
-const foundRepository = z.object({ id: z.int().positive(), name: githubRepo, visibility: githubVisibility, can_push: z.boolean(), default_branch: z.string().min(1) });
+const foundRepository = z.object({ id: z.int().positive(), name: githubRepo, visibility: githubVisibility, can_push: z.boolean(), default_branch: z.string().min(1), created_at: z.iso.datetime() });
 export type FoundRepository = z.infer<typeof foundRepository>;
 
 export async function findRepository(gh: CommandRunner, path: string): Promise<FoundRepository | null> {
-  const found = await readRepository(gh, path, "{id, name: .full_name, visibility, can_push: (.permissions.push // false), default_branch} | tojson");
+  const found = await readRepository(gh, path, "{id, name: .full_name, visibility, can_push: (.permissions.push // false), default_branch, created_at} | tojson");
   return found === null ? null : foundRepository.parse(JSON.parse(found));
 }
 
@@ -167,7 +166,7 @@ async function findOrCreate(asked: string | undefined, wanted: string, { gh, sav
   // 作れた後の手順（README など）だけが失敗していることもあるので、断られても探す
   const made = await findRepository(gh, `repos/${wanted}`);
   if (made !== null) return made;
-  if (code === 0) throw new DevelopmentError(`${wanted} を作ったが、GitHub からまだ読めない。少し待ってから、同じコマンドをもう一度実行する（二重には作らない）`);
+  if (code === 0) throw notReadable(wanted);
   return { refused: firstLine(stderr) };
 }
 

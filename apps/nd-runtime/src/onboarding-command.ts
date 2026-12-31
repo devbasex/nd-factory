@@ -1,22 +1,28 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
+import type { DevelopmentRecord } from "@nd-factory/contracts/development/record";
 import { ONBOARDING_LIMITS, ONBOARDING_MODES, type OnboardingMode, REQUIREMENT_IDS, type RequirementsDraft, SCENARIOS, type ScenarioDefinition, textIn } from "@nd-factory/contracts/onboarding";
-import { createClock } from "@nd-factory/core/clock";
+import { isHandedOver } from "@nd-factory/core/development/next-step";
+import { ONBOARDING_ISSUE, onboardingFiles, onboardingIssueText } from "@nd-factory/core/development/onboarding-content";
+import { newIdempotencyKey, parseId } from "@nd-factory/core/ids";
 import { answersInput, finishInput, finishProbing, nextStep, OnboardingAnswerError, PROBING_ENDS, type ProbingEnd, recordAnswers, startRequirements } from "@nd-factory/core/onboarding-answers";
 import { readRequirementsBody, RequirementsFileError } from "@nd-factory/core/requirements-body";
 import { readRequirementsFile, writeRequirementsFile, type RequirementsFile } from "@nd-factory/core/requirements-file";
 import { z } from "zod";
-import { type CommandRunner, createCommandRunner } from "./command.ts";
-import { SECRETS_DIR } from "./development-api.ts";
+import { apiOf } from "./development-api.ts";
+import { type Call as Outside, callOf, type DevelopmentDeps, nextOf as advance } from "./development-command.ts";
+import { handedOf } from "./development-content.ts";
+import { destinationOf, isPressed, type MachineId, projectsWithMain } from "./development-destination.ts";
 import { DevelopmentError } from "./development-github.ts";
-import { createIssue, issueTextOf, onboardingMark, withHandedIssue } from "./development-issue.ts";
-import { createRepository, LATER, repositoryStatus } from "./development-repository.ts";
-import { startSession } from "./development-session.ts";
+import { withHandedIssue } from "./development-issue.ts";
+import { isHandedBefore, ONBOARDING_CONFIRM_NEXT } from "./development-next.ts";
+import { replaceRecord } from "./development-records.ts";
+import { createRepository, findRepository, type FoundRepository, LATER, repositoryStatus } from "./development-repository.ts";
 import type { Io } from "./io.ts";
 
 // オンボーディングの聞き取りと掘り下げを、ミッションのセッションの AI が requirements.md へ書く口（docs/nd-factory/onboarding.md の「NDF との分担」）。
-// 問いの順・上限・終わり方・Issue とセッションを二重に作らないことを、AI の判断に任せず、ここの規則で守る。定義は nd ランタイムに束ねたシナリオを使う
+// 問いの順・上限・終わり方を、AI の判断に任せず、ここの規則で守る。リポジトリから開発のセッションまでは、開発への移行と同じ記録と印で進める（development-next.ts）。定義は nd ランタイムに束ねたシナリオを使う
 // （コンテナに読むだけで置く /opt/nd-session/onboarding.json と同じもの）
 
 const EXIT_FAILURE = 1;
@@ -25,29 +31,34 @@ const EXIT_USAGE = 2;
 const FILE = "requirements.md";
 const THEME_FILE = "theme.md";
 
-const ONBOARDING_USAGE = `onboarding start <フォルダ> <シナリオ> | next <ファイル> | answer <ファイル> | finish <ファイル> <none|limit|user> | repository <ファイル> [<持ち主>/<名前>|later] | draft <ファイル> | issue <ファイル> | session <ファイル> [<プロジェクトの ID> <PC の ID>] の形で実行してください（--mode standard|beginner・--lang <言語> を付けられる。answer と finish は標準入力に JSON を、draft と issue は 4 つの見出しの文を渡す）`;
+const ONBOARDING_USAGE = `onboarding start <フォルダ> <シナリオ> | next <ファイル> | answer <ファイル> | finish <ファイル> <none|limit|user> | repository <ファイル> [<持ち主>/<名前>|later] | draft <ファイル> | begin <ファイル> [--project <プロジェクトの ID>] [--machine <PC の ID>] の形で実行してください（--mode standard|beginner・--lang <言語> を付けられる。answer と finish は標準入力に JSON を、draft と begin は 4 つの見出しの文を渡す）`;
 
 /** ミッションのセッションのコンテナに置く、シナリオの定義と上限 */
 export const onboardingDefinitions = (): string => `${JSON.stringify({ limits: ONBOARDING_LIMITS, scenarios: SCENARIOS }, null, 2)}\n`;
 
-type Options = { mode: OnboardingMode; lang: string };
+type ProjectId = NonNullable<DevelopmentRecord["project_id"]>;
+/** project と machine は、同じリポジトリのプロジェクトが複数あるときと、ほかの PC で始めるときに選ぶ */
+type Options = { readonly mode: OnboardingMode; readonly lang: string; readonly project?: ProjectId; readonly machine?: MachineId };
 type CommandIo = Pick<Io, "out" | "err" | "stdin" | "env">;
-/** 外へ頼む口。テストは偽のものを渡す */
-type Outside = { readonly gh: CommandRunner; readonly doFetch: typeof fetch };
+
+/** 知らない名前か、値の形が違えば null */
+function optionOf(name: string, value: string): Partial<Options> | null {
+  if (name === "--lang") return { lang: value };
+  const [key, read] =
+    name === "--mode" ? ["mode", ONBOARDING_MODES.find((m) => m === value)] : name === "--project" ? ["project", parseId("prj", value)] : ["machine", parseId("mch", value)];
+  return read == null ? null : { [key as string]: read };
+}
 
 function optionsOf(rest: readonly string[]): { args: string[]; options: Options } | null {
   const args: string[] = [];
-  const options: Options = { mode: "standard", lang: "ja" };
+  let options: Options = { mode: "standard", lang: "ja" };
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i] ?? "";
-    if (arg === "--mode" || arg === "--lang") {
+    if (["--mode", "--lang", "--project", "--machine"].includes(arg)) {
       const value = rest[i + 1];
-      if (value === undefined) return null;
-      if (arg === "--mode") {
-        const mode = ONBOARDING_MODES.find((m) => m === value);
-        if (mode === undefined) return null;
-        options.mode = mode;
-      } else options.lang = value;
+      const read = value === undefined ? null : optionOf(arg, value);
+      if (read === null) return null;
+      options = { ...options, ...read };
       i += 1;
     } else args.push(arg);
   }
@@ -101,19 +112,88 @@ async function jsonIn<T>(schema: z.ZodType<T>, io: CommandIo): Promise<T> {
   return parsed.data;
 }
 
-/** リポジトリの今の状態か、作った結果を出す。値が無ければ読むだけ。later は、まだ作り始めていないときだけ残す */
-async function repositoryOf(path: string, value: string | undefined, options: Options, io: CommandIo, gh: CommandRunner): Promise<void> {
+/** 前の形で requirements.md に残した、作ったものの項目 */
+const formerOf = ({ repository, issue, session }: RequirementsFile["meta"]) => ({ repository: typeof repository === "object" ? repository : undefined, issue, session });
+
+const lostRepository = (name: string): DevelopmentError => new DevelopmentError(`${name} が GitHub で見つからない（消えたか、見る権限が無い）。作り直さずに止める。利用者に確かめてもらう`);
+
+/** 前の形の項目を、移行の記録の形にする */
+async function carried({ repository, issue, session }: ReturnType<typeof formerOf>, gh: Outside["gh"]): Promise<Partial<DevelopmentRecord>> {
+  const found = repository?.created === true ? await findRepository(gh, `repos/${repository.name}`) : null;
+  // 始まったセッションがあれば、リポジトリはもう使わない
+  if (repository?.created === true && found === null && session?.session_id === undefined) throw lostRepository(repository.name);
+  return {
+    ...(repository === undefined ? {} : { repository: { name: found?.name ?? repository.name, ...(found === null ? {} : { id: found.id }), made: true as const } }),
+    ...(issue === undefined ? {} : { issues: [{ file: ONBOARDING_ISSUE, ...issue }] }),
+    ...(session === undefined ? {} : { project_id: session.project_id, session }),
+  };
+}
+
+type Opened = { readonly file: RequirementsFile; readonly scenario: ScenarioDefinition; readonly headings: ReturnType<typeof headingsOf>; readonly folder: string; readonly record: DevelopmentRecord | null };
+
+/**
+ * requirements.md と、その移行の記録を読む。記録のフォルダの名前はテーマのフォルダから決めるので、途中で止まっても同じ記録に戻る。
+ * 前の形の項目があれば、記録が無いときだけ写し、requirements.md から消す
+ */
+async function open(path: string, { lang }: Options, { gh, store, clock }: Outside): Promise<Opened> {
   const file = await readFileOf(path);
   const scenario = scenarioOf(file.meta.scenario);
-  const { repository: current } = file.meta;
-  const saveRepository = async (repository: NonNullable<typeof current>): Promise<void> =>
-    await writeFile(path, writeRequirementsFile({ ...file, meta: { ...file.meta, repository } }, headingsOf(scenario, options.lang)));
-  if (value === LATER) {
-    if (typeof current !== "object") await saveRepository(LATER);
-    io.out(JSON.stringify(typeof current === "object" ? await repositoryStatus(current, scenario, gh) : { state: LATER }));
+  const headings = headingsOf(scenario, lang);
+  const folder = `${basename(dirname(resolve(path)))}-onboarding`;
+  const former = formerOf(file.meta);
+  const record = await (await store.latest()).read(folder);
+  if (Object.values(former).every((value) => value === undefined)) return { file, scenario, headings, folder, record };
+  const kept = record ?? (await startRecord(path, folder, await carried(former, gh), { store, clock }));
+  const { repository: _repository, issue: _issue, session: _session, ...meta } = file.meta;
+  const rest: RequirementsFile = { ...file, meta: file.meta.repository === LATER ? { ...meta, repository: LATER } : meta };
+  await writeFile(path, writeRequirementsFile(rest, headings));
+  return { file: rest, scenario, headings, folder, record: kept };
+}
+
+/** 移行の記録を作る。ほかのセッションが先に作っていれば、それを使う */
+async function startRecord(path: string, folder: string, known: Partial<DevelopmentRecord>, { store, clock }: Pick<Outside, "store" | "clock">): Promise<DevelopmentRecord> {
+  const theme = await readFile(join(dirname(path), THEME_FILE), "utf8").then((written) => parseId("thm", /^id:\s*(\S+)\s*$/m.exec(written)?.[1] ?? ""), () => null);
+  const record: DevelopmentRecord = { key: newIdempotencyKey(clock), theme, from: "onboarding", issues: [], ...known };
+  return await store.update(async (records) => {
+    const existing = await records.read(folder);
+    return existing === null ? { write: { folder, record }, result: record } : { write: null, result: existing };
+  });
+}
+
+/** 作ってあるリポジトリの今の値。まだ無ければ null。消えていれば投げる */
+async function repositoryNow(record: DevelopmentRecord | null, gh: Outside["gh"]): Promise<FoundRepository | null> {
+  if (record?.repository?.id === undefined) return null;
+  const found = await findRepository(gh, `repositories/${record.repository.id}`);
+  if (found === null) throw lostRepository(record.repository.name);
+  return found;
+}
+
+const contentOf = (body: RequirementsFile["body"], headings: Opened["headings"]) => handedOf(onboardingFiles(onboardingIssueText(body, headings)));
+
+/** リポジトリの今の状態か、作った結果を出す。値が無ければ読むだけ。later は、まだ作り始めていないときだけ残す */
+async function repositoryOf(path: string, value: string | undefined, options: Options, outside: Outside): Promise<void> {
+  const { io, gh, store, secrets, doFetch } = outside;
+  const { file, scenario, headings, folder, record } = await open(path, options, outside);
+  const asked = record?.repository;
+  if (value === LATER && asked === undefined) {
+    await writeFile(path, writeRequirementsFile({ ...file, meta: { ...file.meta, repository: LATER } }, headings));
+    io.out(JSON.stringify({ state: LATER }));
     return;
   }
-  io.out(JSON.stringify(value === undefined ? await repositoryStatus(current, scenario, gh) : await createRepository(current, value, gh, saveRepository)));
+  if (value === undefined || value === LATER) {
+    io.out(JSON.stringify(await repositoryStatus(asked, file.meta.repository === LATER, scenario, gh)));
+    return;
+  }
+  // 要件の案を出した後に初めて作るのは、作り始めることなので、本人が「作り始める」を押すまで作らない
+  if (file.meta.state !== "asking" && asked === undefined && !(await isPressed(await apiOf(secrets, doFetch), contentOf(file.body, headings), null)))
+    throw new DevelopmentError(`「作り始める」がまだ押されていない。${ONBOARDING_CONFIRM_NEXT}`);
+  let current = record ?? (await startRecord(path, folder, {}, outside));
+  const save = async (repository: DevelopmentRecord["repository"]): Promise<void> => {
+    const next = { ...current, repository };
+    await replaceRecord(store, { folder, record: current }, next);
+    current = next;
+  };
+  io.out(JSON.stringify(await createRepository(asked, value, gh, save)));
 }
 
 /** 標準入力の 4 つの見出しの文。空なら、ファイルにある今の文 */
@@ -128,80 +208,86 @@ function aiDecidedOf(scenario: ScenarioDefinition, { answers, probes }: Requirem
   return [...asked, ...probes.filter((p) => p.ai).map((p) => `${p.question}: ${p.text}`)];
 }
 
-/** 要件の案を書き、会話のページがカードにする 1 行の JSON を出す */
-async function draftOf(path: string, options: Options, io: CommandIo): Promise<void> {
-  const file = await readFileOf(path);
-  if (file.meta.state !== "reviewing") throw new OnboardingAnswerError(`requirements.md の状態が ${file.meta.state}。要件の案は、onboarding finish の後、作り始める前だけ出せる`);
-  const scenario = scenarioOf(file.meta.scenario);
-  const body = await bodyIn(file, io);
-  const headings = headingsOf(scenario, options.lang);
-  await writeFile(path, writeRequirementsFile({ ...file, body }, headings));
-  const { repository } = file.meta;
+/** 「作り始める」の印を付ける渡す先と、リポジトリの名前。まだ決まっていない所は null */
+async function draftDestination(record: DevelopmentRecord | null, chosen: ProjectId | undefined, { gh, secrets, doFetch }: Outside): Promise<Required<Pick<RequirementsDraft, "repository" | "destination">>> {
+  const repository = await repositoryNow(record, gh);
+  if (repository === null) return { repository: null, destination: null };
+  const api = await apiOf(secrets, doFetch);
+  const wanted = chosen ?? record?.project_id;
+  const found = (await projectsWithMain(api, repository.name)).filter(({ project_id }) => wanted === undefined || project_id === wanted);
+  // 複数あって選んでいなければ、まだ決まっていない
+  const now = found.length === 1 ? await destinationOf(api, found[0]!.project_id, repository.name) : null;
+  return { repository: repository.name, destination: { repository_id: repository.id, visibility: repository.visibility, project: now === null ? null : { project_id: now.project.project_id, team_id: now.team.team_id } } };
+}
+
+/** 会話のページがカードにする、要件の案の 1 行の JSON を出す */
+async function showDraft({ file: { meta, body }, scenario, headings, record }: Opened, options: Options, outside: Outside): Promise<void> {
   const draft: RequirementsDraft = {
     card: "onboarding_requirements",
     headings,
     body: { ...body, first: [...body.first], later: [...body.later] },
-    ai_decided: aiDecidedOf(scenario, file.meta, options.lang),
-    repository: typeof repository === "object" && repository.created ? repository.name : null,
+    ai_decided: aiDecidedOf(scenario, meta, options.lang),
+    ...(await draftDestination(record, options.project, outside)),
   };
-  io.out(JSON.stringify(draft));
+  outside.io.out(JSON.stringify(draft));
 }
 
-/** 作ってあるリポジトリの名前。無ければ投げる */
-function createdRepository({ repository }: RequirementsFile["meta"]): string {
-  if (typeof repository !== "object" || !repository.created) throw new OnboardingAnswerError("リポジトリがまだ無い。先に onboarding repository で作る");
-  return repository.name;
+/** 要件の案を書き、カードにして出す */
+async function draftOf(path: string, options: Options, io: CommandIo, outsideOf: () => Promise<Outside>): Promise<void> {
+  const { meta } = await readFileOf(path);
+  if (meta.state !== "reviewing") throw new OnboardingAnswerError(`requirements.md の状態が ${meta.state}。要件の案は、onboarding finish の後、作り始める前だけ出せる`);
+  const outside = await outsideOf();
+  const opened = await open(path, options, outside);
+  const file = { ...opened.file, body: await bodyIn(opened.file, io) };
+  await writeFile(path, writeRequirementsFile(file, opened.headings));
+  await showDraft({ ...opened, file }, options, outside);
 }
 
-/** 渡された要件から Issue を 1 件作り、theme.md に URL を書いてから、requirements.md を decided にする。もう作ってあれば、その URL を出す */
-async function issueOf(path: string, options: Options, io: CommandIo, gh: CommandRunner): Promise<void> {
-  const file = await readFileOf(path);
-  if (file.meta.state === "decided") {
-    io.out(JSON.stringify({ state: "created", url: file.meta.issue?.url }));
-    return;
-  }
-  if (file.meta.state !== "reviewing") throw new OnboardingAnswerError("聞き取りと掘り下げがまだ済んでいない。onboarding finish で終えてから作り始める");
-  const repository = createdRepository(file.meta);
-  const body = await bodyIn(file, io);
-  if (body.what === "" || body.first.length === 0) throw new OnboardingAnswerError("「作るもの」か、最初に作る範囲が空。利用者に聞いてから作り始める");
-  const headings = headingsOf(scenarioOf(file.meta.scenario), options.lang);
+/**
+ * 本人が「作り始める」を押した要件で、開発のセッションの開始まで進める。人の操作を待つ所で止まり、もう一度実行すると続きから進む。
+ * 押した印が無ければ、外へは何も作らずに、カードを出し直す
+ */
+async function beginOf(path: string, options: Options, io: CommandIo, outsideOf: () => Promise<Outside>): Promise<void> {
+  const { meta } = await readFileOf(path);
+  if (meta.state === "asking") throw new OnboardingAnswerError("聞き取りと掘り下げがまだ済んでいない。onboarding finish で終えてから作り始める");
   const themePath = join(dirname(path), THEME_FILE);
-  const theme = await readFile(themePath, "utf8").catch((error: unknown) => {
+  await readFile(themePath, "utf8").catch((error: unknown) => {
     throw new OnboardingAnswerError(`${themePath} を読めない。Issue の URL を残す所なので、theme.md を書いてから、もう一度実行する`, { cause: error });
   });
-  const clock = createClock();
-  const save = async (meta: Partial<RequirementsFile["meta"]>): Promise<void> => await writeFile(path, writeRequirementsFile({ meta: { ...file.meta, ...meta }, body }, headings));
-  const { key, ...result } = await createIssue(file.meta.issue, { repository, markOf: onboardingMark, textOf: (issueKey) => issueTextOf(body, headings, issueKey) }, gh, clock, async (issue) => await save({ issue }));
-  if (result.state === "created") {
-    await writeFile(themePath, withHandedIssue(theme, result.url, clock.iso().slice(0, 10)));
-    await save({ state: "decided", issue: { key, url: result.url } });
+  const outside = await outsideOf();
+  const { gh, store, clock, secrets, doFetch } = outside;
+  const opened = await open(path, options, outside);
+  const { folder, headings } = opened;
+  const record = opened.record ?? (await startRecord(path, folder, {}, outside));
+  let { file } = opened;
+  if (!isHandedOver(record)) {
+    const body = await bodyIn(file, io);
+    if (body.what === "" || body.first.length === 0) throw new OnboardingAnswerError("「作るもの」か、最初に作る範囲が空。利用者に聞いてから作り始める");
+    file = { ...file, body };
+    await writeFile(path, writeRequirementsFile(file, headings));
+    const content = contentOf(body, headings);
+    if (!isHandedBefore(record) && !(await isPressed(await apiOf(secrets, doFetch), content, await repositoryNow(record, gh)))) {
+      io.out(JSON.stringify({ step: "confirm", by: "person", state: "unconfirmed", next: ONBOARDING_CONFIRM_NEXT }));
+      await showDraft({ ...opened, file, record }, options, outside);
+      return;
+    }
+    // 外へ書くのは、ndf-home の既定のブランチにあるこの文だけにする
+    const written = handedOf(await (await store.latest()).files(folder));
+    if (written.digest !== content.digest) await replaceRecord(store, { folder, record }, record, { [ONBOARDING_ISSUE]: onboardingIssueText(body, headings) });
   }
-  io.out(JSON.stringify(result));
-}
-
-/** 開発のセッションへ最初に送る文。作ったばかりのリポジトリには .ndf/ が無い */
-const firstMessageOf = (url: string): string =>
-  `.ndf/ がまだ無ければ、先に NDF のセットアップをしてください。その後、Issue #${url.split("/").at(-1)}（${url}）を小さな Issue に分け、計画に入れて始めてください。`;
-
-/** 開発のセッションの今の状態を出すか、始める */
-async function sessionOf(path: string, target: { project_id: string; machine_id: string } | null, options: Options, io: CommandIo, doFetch: typeof fetch): Promise<void> {
-  const file = await readFileOf(path);
-  const issueUrl = file.meta.issue?.url;
-  if (issueUrl === undefined) throw new OnboardingAnswerError("Issue がまだ無い。先に onboarding issue で作る");
-  const headings = headingsOf(scenarioOf(file.meta.scenario), options.lang);
-  const { session: _before, ...meta } = file.meta;
-  const state = await startSession(file.meta.session, {
-    repository: createdRepository(file.meta),
-    firstMessage: firstMessageOf(issueUrl),
-    target,
-    retryWith: ({ project_id, machine_id }) => `onboarding session <ファイル> ${project_id} ${machine_id}`,
-  }, {
-    secrets: io.env["ND_SECRETS"] ?? SECRETS_DIR,
-    doFetch,
-    clock: createClock(),
-    save: async (session) => await writeFile(path, writeRequirementsFile({ ...file, meta: { ...meta, ...(session === undefined ? {} : { session }) } }, headings)),
-  });
-  io.out(JSON.stringify(state));
+  const recorded = async (): Promise<DevelopmentRecord | null> => await (await store.latest()).read(folder);
+  let stopped: Awaited<ReturnType<typeof advance>>;
+  try {
+    stopped = await advance(folder, { project: options.project, machine: options.machine }, outside);
+  } finally {
+    // 後の段で止まっても、できた Issue は残す
+    const url = (await recorded())?.issues.find((issue) => issue.file === ONBOARDING_ISSUE)?.url;
+    if (url !== undefined) {
+      await writeFile(themePath, withHandedIssue(await readFile(themePath, "utf8"), url, clock.iso().slice(0, 10)));
+      await writeFile(path, writeRequirementsFile({ ...file, meta: { ...file.meta, state: "decided" } }, headings));
+    }
+  }
+  if (stopped === "confirm") await showDraft({ ...opened, file, record: await recorded() }, options, outside);
 }
 
 async function startOf(folder: string, id: string, options: Options, io: CommandIo): Promise<void> {
@@ -229,7 +315,8 @@ async function finishOf(path: string, end: ProbingEnd, options: Options, io: Com
   await save(path, finishProbing(file, scenario, options.mode, end, await jsonIn(finishInput, io)), scenario, options, io);
 }
 
-type Call = { readonly options: Options; readonly io: CommandIo; readonly outside: Outside };
+/** outside は、外へ頼むコマンドだけが呼ぶ */
+type Call = { readonly options: Options; readonly io: CommandIo; readonly outside: () => Promise<Outside> };
 /** 下位のコマンド。counts は受ける引数の数。run は、数のほかの形が違えば、何もせずに null を返す */
 type Subcommand = { readonly counts: readonly number[]; readonly run: (args: readonly [target: string, ...rest: string[]], call: Call) => Promise<void> | null };
 
@@ -247,17 +334,9 @@ const SUBCOMMANDS: ReadonlyMap<string, Subcommand> = new Map<string, Subcommand>
       },
     },
   ],
-  ["repository", { counts: [1, 2], run: ([path, value], { options, io, outside }) => repositoryOf(path, value, options, io, outside.gh) }],
-  ["draft", { counts: [1], run: ([path], { options, io }) => draftOf(path, options, io) }],
-  ["issue", { counts: [1], run: ([path], { options, io, outside }) => issueOf(path, options, io, outside.gh) }],
-  [
-    "session",
-    {
-      counts: [1, 3],
-      run: ([path, project_id, machine_id], { options, io, outside }) =>
-        sessionOf(path, project_id === undefined || machine_id === undefined ? null : { project_id, machine_id }, options, io, outside.doFetch),
-    },
-  ],
+  ["repository", { counts: [1, 2], run: async ([path, value], { options, outside }) => await repositoryOf(path, value, options, await outside()) }],
+  ["draft", { counts: [1], run: ([path], { options, io, outside }) => draftOf(path, options, io, outside) }],
+  ["begin", { counts: [1], run: ([path], { options, io, outside }) => beginOf(path, options, io, outside) }],
 ]);
 
 async function run(command: string, [target, ...rest]: readonly string[], call: Call): Promise<number> {
@@ -275,14 +354,12 @@ function usage(io: CommandIo): number {
 }
 
 /** `onboarding` のコマンド。規則に外れた答えは書かず、理由を出して 1 で終わる */
-export async function onboardingCommand(rest: readonly string[], io: CommandIo, gh: CommandRunner = createCommandRunner("gh"), given?: typeof fetch): Promise<number> {
-  // eslint-disable-next-line no-restricted-globals -- 1 回だけ送り、再送しない。同じ冪等キーで頼み直すかは development-session.ts が決める
-  const doFetch = given ?? fetch;
+export async function onboardingCommand(rest: readonly string[], io: CommandIo, deps: DevelopmentDeps = {}): Promise<number> {
   const parsed = optionsOf(rest.slice(1));
   const command = rest[0];
   if (parsed === null || command === undefined) return usage(io);
   try {
-    return await run(command, parsed.args, { options: parsed.options, io, outside: { gh, doFetch } });
+    return await run(command, parsed.args, { options: parsed.options, io, outside: async () => await callOf(io, deps) });
   } catch (error) {
     if (error instanceof OnboardingAnswerError || error instanceof DevelopmentError || error instanceof RequirementsFileError) {
       io.err(error.message);
