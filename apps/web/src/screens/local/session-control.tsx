@@ -14,7 +14,8 @@ import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { DockerProblemNote } from "./docker-help.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { isResting, PREP_STEP_LIMITS } from "./machine-rest.ts";
-import { BLOCK_KEYS, machineBlock, startBlock } from "./new-session.ts";
+import { MachineFix } from "./machine-fix.tsx";
+import { BLOCK_KEYS, type MachineBlock, machineBlock, startBlock } from "./new-session.ts";
 import { type SessionFeed, SessionFeedContext } from "./session-feed.ts";
 import { LeftKept } from "./session-left.tsx";
 import { hasQueueRunning, isFrozen } from "./session-list.ts";
@@ -74,11 +75,11 @@ const RESTARTING_KINDS: readonly ControlKind[] = ["stop", "delete"];
 const STOP_FAILED_KINDS: readonly ControlKind[] = ["stop", "delete"];
 
 /** 今の状態で出す操作 */
-function kindsOfContainer(container: Pick<ContainerRow, "state" | "problem" | "restarting" | "consultation" | "pausable">): readonly ControlKind[] {
+function kindsOfContainer(container: Pick<ContainerRow, "state" | "problem" | "restarting" | "consultation" | "pausable" | "pause_outdated">): readonly ControlKind[] {
   const kinds = isRestarting(container) ? RESTARTING_KINDS : container.state === "failed" && container.problem?.code === "stop_failed" ? STOP_FAILED_KINDS : KINDS[container.state];
   // ミッションのセッションには、アカウントのシークレットがすべて渡る。選んで渡す口は出さない
-  // 一時停止は、API が今受けると返したセッションにだけ出す（nd ランタイムが扱えないか、フィーチャートグル session_pause が Off なら返らない）
-  return kinds.filter((kind) => (kind !== "give" || container.consultation === null) && (kind !== "pause" || container.pausable === true));
+  // 一時停止は、API が今受けると返したセッションにだけ出す（フィーチャートグル session_pause が Off なら返らない）。nd ランタイムが古くて扱えないだけなら、押せない理由と次の一手を添えて出す
+  return kinds.filter((kind) => (kind !== "give" || container.consultation === null) && (kind !== "pause" || container.pausable === true || container.pause_outdated === true));
 }
 
 // コンテナは動いているが Claude Code だけが終わったセッションに出す操作
@@ -104,15 +105,22 @@ function progressOf(container: ContainerRow): MessageKey | undefined {
   return PROGRESS[container.state];
 }
 
-/** 押せない理由の文言。null は押せる。チームでの使用を見るのは再開だけにし、席を外れた後も自分のマシンを片付けられるようにする */
-export function controlBlock(kind: ControlKind, { online, machine, teamId }: { online: boolean; machine: MachineRow | null; teamId: string | null }): MessageKey | null {
-  if (!online) return "common.needsConnection";
+type ControlPlace = { online: boolean; machine: MachineRow | null; teamId: string | null };
+
+/** 押せない理由のうち、PC の状態によるもの。チームでの使用を見るのは再開だけにし、席を外れた後も自分のマシンを片付けられるようにする */
+export function controlMachineBlock(kind: ControlKind, { online, machine, teamId }: ControlPlace): MachineBlock | null {
   // 渡したシークレットは行に残り、PC がつながったときに届くので、PC の状態では止めない
-  if (kind === "give") return null;
-  if (machine === null) return BLOCK_KEYS.offline;
+  if (!online || kind === "give") return null;
+  if (machine === null) return "offline";
   // NDF の認証の不足では止めない。再開で足りなければ、準備の段階が失敗として出す
   // 休ませた PC でも、止める・削除する指示は届く
-  const block = kind === "resume" || kind === "restart" || kind === "unpause" ? startBlock(machine, kind === "resume" ? teamId : null, "unknown") : machineBlock(machine, null, "unknown");
+  return kind === "resume" || kind === "restart" || kind === "unpause" ? startBlock(machine, kind === "resume" ? teamId : null, "unknown") : machineBlock(machine, null, "unknown");
+}
+
+/** 押せない理由の文言。null は押せる */
+export function controlBlock(kind: ControlKind, place: ControlPlace): MessageKey | null {
+  if (!place.online) return "common.needsConnection";
+  const block = controlMachineBlock(kind, place);
   return block === null ? null : BLOCK_KEYS[block];
 }
 
@@ -130,6 +138,8 @@ export type SessionControl = {
   giving: boolean;
   giveDialog: ReactNode;
   block: (kind: ControlKind) => MessageKey | null;
+  // PC の状態で押せないときの理由と、その PC。別の PC を選んでいる間の理由は、PC の選択（MovePicker）が出す
+  machineBlock: (kind: ControlKind) => { block: MachineBlock; machine: MachineRow | null } | null;
   // force は強制（強制再起動・強制停止・強制削除。session-restarts.md の「止める前の支度と強制」）
   press: (kind: ControlKind, force?: boolean) => void;
   // 開いている削除の確かめのダイアログ。unsaved は、開いたときに見せた数（送るのもこの数にする）。force は強制削除
@@ -201,6 +211,8 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
     action.run("session_containers.resume", { to_machine_id: machineId }, { ids }, "local.move.sent");
   };
   const target = move?.chosen?.isSource === false ? move.chosen : null;
+  const isOnTarget = (kind: ControlKind) => kind === "resume" && target !== null;
+  const machineBlockOf = (kind: ControlKind) => controlMachineBlock(kind, { online, machine, teamId }) ?? (online && kind === "pause" && container.pause_outdated === true ? "outdated" : null);
 
   return {
     container,
@@ -214,8 +226,13 @@ export function useSessionControl<R extends "R2" | "R17">({ client, io, containe
     giving: give.reading,
     giveDialog: give.dialog,
     block: (kind) => {
-      if (kind !== "resume" || target === null || !online) return controlBlock(kind, { online, machine, teamId });
-      return target.block === null ? null : MOVE_BLOCK_KEYS[target.block];
+      if (!online) return "common.needsConnection";
+      const block = isOnTarget(kind) ? (target?.block ?? null) : machineBlockOf(kind);
+      return block === null ? null : MOVE_BLOCK_KEYS[block];
+    },
+    machineBlock: (kind) => {
+      const block = isOnTarget(kind) ? null : machineBlockOf(kind);
+      return block === null ? null : { block, machine };
     },
     move,
     resumeOn,
@@ -275,6 +292,12 @@ const ICONS: Record<ControlKind, MenuIcon> = { give: "key", restart: "restart", 
 const kindsOf = (control: SessionControl, only: readonly ControlKind[]) => control.kinds.filter((kind) => only.includes(kind));
 const isBusy = (control: SessionControl): boolean => control.action.busy || control.resuming || control.giving;
 
+// 理由と次の一手を出す操作。止める・削除するは、始め直すための一手を要らない
+const FIXED_KINDS: readonly ControlKind[] = ["resume", "restart", "pause", "unpause"];
+
+/** 出している操作のうち、最初の押せない理由。同じ PC の理由なので、次の一手は 1 つだけ出す */
+const fixOf = (control: SessionControl, kinds: readonly ControlKind[]) => kinds.filter((kind) => FIXED_KINDS.includes(kind)).flatMap((kind) => control.machineBlock(kind) ?? [])[0] ?? null;
+
 type ControlItemsProps = {
   control: SessionControl;
   only: readonly ControlKind[];
@@ -287,7 +310,9 @@ type ControlItemsProps = {
 /** 「⋯」の中の、操作の項目。押せない理由は項目ごとに、すぐ下に出す */
 export function ControlItems({ control, only, after, force = false }: ControlItemsProps) {
   const { t } = useI18n();
-  return kindsOf(control, only).map((kind) => {
+  const kinds = kindsOf(control, only);
+  const fix = fixOf(control, kinds);
+  const items = kinds.map((kind) => {
     const block = control.block(kind);
     const forced = force ? FORCE_LABELS[kind] : undefined;
     const note = NOTES[kind];
@@ -310,6 +335,12 @@ export function ControlItems({ control, only, after, force = false }: ControlIte
       </MenuItem>
     );
   });
+  return (
+    <>
+      {items}
+      {fix === null ? null : <MachineFix {...fix} />}
+    </>
+  );
 }
 
 /** 操作の項目だけのまとまり。出す操作が無ければ、まとまりごと出さない。tail は項目の後に置くもの（強制モードのチェック） */
@@ -346,6 +377,7 @@ export function ControlButtons({ control, only }: { control: SessionControl; onl
   const kinds = kindsOf(control, only);
   if (kinds.length === 0) return null;
   const reasons = [...new Set(kinds.flatMap((kind) => control.block(kind) ?? []))];
+  const fix = fixOf(control, kinds);
   return (
     <div className="nd-control-buttons">
       {kinds.map((kind) => (
@@ -366,6 +398,7 @@ export function ControlButtons({ control, only }: { control: SessionControl; onl
           {reasons.map((reason) => t(reason)).join(" ・ ")}
         </span>
       )}
+      {fix === null ? null : <MachineFix {...fix} />}
     </div>
   );
 }

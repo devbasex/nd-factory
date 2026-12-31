@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RouteClient } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { reasonKey } from "../src/i18n/translate.ts";
+import { projectSettingsPath } from "../src/routes/route-table.ts";
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { refusalNextOf, refusalTargetOf } from "../src/screens/shared/refusal-next.ts";
 import { useSettingsAction } from "../src/screens/shared/settings-action.ts";
@@ -219,5 +220,60 @@ describe("操作の共通の送り方で断られたとき", () => {
     await page.refuse("sessions_not_stopped");
     expect(page.host.querySelector('[role="alert"]')?.textContent).toBe(t("errors.reason.sessions_not_stopped"));
     expect(page.next()).toBeNull();
+  });
+});
+
+describe("セッションを指す操作を断られたとき（#3656）", () => {
+  const SESSION = "ses_01935b4e-7c2a-7d10-8f3e-00000000e401";
+  const ids = { machine_id: MACHINE, session_id: SESSION };
+  const HAND = { project_id: PROJECT, repository: "acme/web", private: true, texts: { theme: "請求", mvv: null, issues: [] }, read: "0".repeat(64) };
+  const PRESSES: readonly (readonly [string, string, unknown])[] = [
+    ["再開", "session_containers.resume", {}],
+    ["一時停止", "session_containers.pause", {}],
+    ["実行の続き", "session_runs.continue", { issue: 1, updated_at: "2026-01-02T23:59:00.000Z" }],
+  ];
+
+  function Press({ client, op, values }: { client: RouteClient<"R17">; op: string; values: unknown }) {
+    const action = useSettingsAction(client, io, { returnTo: "/", failed: "local.answer.actionFailed" });
+    return (
+      <>
+        <button onClick={() => action.run(op, values, { ids }, "result.confirmed")}>送る</button>
+        <ActionNotes action={action} online />
+      </>
+    );
+  }
+
+  const press = async (op: string, values: unknown, reason: string) => {
+    const { client, calls } = clientOf({ [op]: () => ({ ok: false, status: 409, reason }) });
+    const feed = { ...NO_FEED, teams: [{ team_id: "team_a", my_role: "owner" }], projects: [{ project_id: PROJECT, team_id: "team_a" }], containers: [{ ...ids, project_id: PROJECT, repository: "acme/web" }] } as unknown as typeof NO_FEED;
+    const { host } = render(
+      <SessionFeedContext value={feed}>
+        <Press client={client as unknown as RouteClient<"R17">} op={op} values={values} />
+      </SessionFeedContext>,
+    );
+    click(buttonNamed(host, "送る"));
+    await settle();
+    return { host, calls, link: host.querySelector<HTMLAnchorElement>('[data-part="refusal-next"] a') };
+  };
+
+  it.each(PRESSES)("%s: 版が古い・つながっていない・未登録のそれぞれで、理由と次の一手を出し、ひとりでに送り直さない", async (_name, op, values) => {
+    for (const [reason, href] of [
+      ["runtime_outdated", `/me/machines?machine=${MACHINE}&item=environment`],
+      ["containers_unavailable", `/me/machines?machine=${MACHINE}&item=environment`],
+      ["github_not_linked", "/me?item=logins"],
+      ["repo_not_in_project", `${projectSettingsPath(PROJECT)}?item=repositories`],
+    ] as const) {
+      const { host, calls, link } = await press(op, values, reason);
+      expect(host.textContent).toContain(t(reasonKey(reason)));
+      expect(link?.getAttribute("href")).toBe(href);
+      expect(calls).toHaveLength(1);
+      unmountAll();
+    }
+  });
+
+  it("引継ぎ（既存のプロジェクトへ伝える）を未登録で断られたら、送信先のプロジェクトの登録へ進む", () => {
+    const target = refusalTargetOf(ids, HAND, { project_id: "prj_work" });
+    expect(refusalNextOf("repo_not_in_project", target)).toEqual({ kind: "register", projectId: PROJECT });
+    expect(refusalNextOf("runtime_outdated", target)).toMatchObject({ kind: "update", href: `/me/machines?machine=${MACHINE}&item=environment` });
   });
 });

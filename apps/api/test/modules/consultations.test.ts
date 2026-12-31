@@ -158,14 +158,32 @@ describe("相談を始める", () => {
     const at = setup();
     at.machine({ runtime_version: "0.7.0", runtime_features: [] });
     expect(await at.consult()).toEqual(refusal(409, "runtime_outdated"));
-    // 差分を送らない版では、人が差分を読めないので始めさせない（#819）
-    at.machine({ runtime_features: ["consultation"] });
-    expect(await at.consult()).toEqual(refusal(409, "runtime_outdated"));
     at.machine();
     const session = (await at.consult()).item["session_id"] as string;
     expect(await at.instructions(false)).toEqual([]);
     await at.change("delete", session);
     expect(await at.instructions(false)).toEqual([expect.not.objectContaining({ consultation: expect.anything() })]);
+  });
+});
+
+describe("差分を送らない前の版（#3656）", () => {
+  it("相談は始められ、止めた後の再開もできる", async () => {
+    const at = setup();
+    at.machine({ runtime_features: ["consultation"] });
+    const session = (await at.consult()).item["session_id"] as string;
+    expect((await at.instructions())[0]).toMatchObject({ kind: "start" });
+    await at.report({ kind: "running" });
+    await at.change("stop", session);
+    await at.report({ kind: "stopped" });
+    expect(await at.change("resume", session)).toMatchObject({ ok: true });
+  });
+
+  it("GitHub への push は runtime_outdated で断り、指示を残さない", async () => {
+    const at = setup();
+    const session = await at.running();
+    at.machine({ runtime_features: ["consultation"] });
+    expect(await at.push(session)).toEqual(refusal(409, "runtime_outdated"));
+    expect(await at.instructions()).toEqual([]);
   });
 });
 

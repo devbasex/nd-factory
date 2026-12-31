@@ -98,6 +98,19 @@ describe("「⋯」からの一時停止と再開", () => {
     expect(head.items()).toEqual(["再起動", "停止", "強制モード"]);
   });
 
+  it("nd ランタイムが古くて一時停止できないだけなら、押せない項目に理由と、新しいタブで開く更新のリンクを添え、押しても送らない（#3656）", async () => {
+    const head = show({ pause_outdated: true });
+    head.openMenu();
+    const pause = head.menuItem("pause")!;
+    expect(pause.getAttribute("aria-disabled")).toBe("true");
+    expect(document.getElementById(pause.getAttribute("aria-describedby")!)!.textContent).toContain("nd ランタイムが古いです");
+    const fix = document.querySelector<HTMLAnchorElement>('[data-machine-fix="outdated"]')!;
+    expect([fix.getAttribute("href"), fix.target]).toEqual([`/me/machines?machine=${IDS.machine_id}&item=environment`, "_blank"]);
+    click(pause);
+    await settle();
+    expect(head.sent()).toEqual([]);
+  });
+
   it("一時停止中は再開と停止だけを並べ、「⋯」からも見出しの右からも、停止中からの再開でなく一時停止からの再開を確かめずに送る", async () => {
     const head = show({ state: "paused", paused_at: AT });
     head.openMenu();
