@@ -28,6 +28,7 @@ import { createDevWatch } from "./run/dev-watch.ts";
 import { createHeartbeat } from "./run/heartbeat.ts";
 import { createInputs } from "./run/inputs.ts";
 import { createLink, EXIT_OUTDATED } from "./run/link.ts";
+import { createRefusedRequests } from "./run/refused-requests.ts";
 import { createLocalEnvKeeper } from "./run/local-envs.ts";
 import { createNotices } from "./run/notices.ts";
 import { createPauses } from "./run/pauses.ts";
@@ -258,7 +259,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
   const updateDue = await updater.begin();
   enter("areas");
 
-  const link = createLink(base, await readSendTimes(dir), (state) => socket.afterOk(state));
+  const link = createLink(base, await readSendTimes(dir), (state) => socket.afterOk(state), (request) => refusedRequests.refused(request));
   const updates = createUpdates(link, updater, updateDue);
   const readings = createReadings(base);
   const dev = await createDevWatch(base, collector, readings, () => sessions.jobs);
@@ -286,6 +287,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
     return state !== null && (state.message === inputId || state.handed === inputId);
   };
   const refusalNotices = createRefusalNotices({ dir, reasons: INTAKE_REASONS, sendToOrganizer, logger: base.logger });
+  const refusedRequests = createRefusedRequests(base, refusalNotices.tell);
   const storage = createStorage(base, {
     rawDocker: rawSessionDocker,
     docker: sessionDocker,
@@ -333,7 +335,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
     inputs.ask,
   );
   const saveSnapshot = createSnapshot(base, link, readings, startedAtIso);
-  const areas: RunArea[] = [polls.area, dev.area, storage.area, stops.area, queues.area, approvals.area, inputs.area, chunks.area, heartbeat.area, updates.area, { heard: (response) => featureFlags.accept(response.feature_flags) }, localEnvs.area];
+  const areas: RunArea[] = [polls.area, dev.area, storage.area, stops.area, queues.area, approvals.area, refusedRequests.area, inputs.area, chunks.area, heartbeat.area, updates.area, { heard: (response) => featureFlags.accept(response.feature_flags) }, localEnvs.area];
   areas.push(...(await createAreas({ base, link, collector, runtimeContainer, containersAllowed, readings, dev, sessions, queues, stops, storage, featureFlags, tellRefusal: refusalNotices.tell })));
   return { base, link, socket, updater, updates, runtimeContainer, dev, notices, storage, stops, polls, inputs, pauses, chunks, heartbeat, areas, steps: stepsOf(areas), saveSnapshot, clockMoved: createClockWatch() };
 }

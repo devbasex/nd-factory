@@ -39,6 +39,7 @@
     "./relay-prompt": "./src/relay-prompt.ts",
     "./local-question": "./src/local-question.ts",
     "./local-session-status": "./src/local-session-status.ts",
+    "./machine-status": "./src/machine-status.ts",
     "./session-carry": "./src/session-carry.ts",
     "./session-commands": "./src/session-commands.ts",
     "./ndf-run": "./src/ndf-run.ts",

@@ -15,6 +15,7 @@ import * as editors from "./parts/editors.ts";
 import * as githubRequests from "./parts/github-requests.ts";
 import * as inputs from "./parts/inputs.ts";
 import * as localEnvs from "./parts/local-envs.ts";
+import * as machineStatus from "./parts/machine-status.ts";
 import * as machines from "./parts/machines.ts";
 import * as missionTokens from "./parts/mission-tokens.ts";
 import * as ndfAuths from "./parts/ndf-auths.ts";
@@ -49,6 +50,7 @@ export const machineRoutes = (deps: LocalDeps) => ({
   ...githubRequests.machineRoutes(deps),
   ...inputs.machineRoutes(deps),
   ...localEnvs.machineRoutes(deps),
+  ...machineStatus.machineRoutes(deps),
   ...missionTokens.machineRoutes(deps),
   ...ndfAuths.machineRoutes(deps),
   ...ndfSettingChanges.machineRoutes(deps),
@@ -81,6 +83,7 @@ export const handlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => 
   ...githubRequests.handlers(deps),
   ...inputs.handlers(deps),
   ...localEnvs.handlers(deps),
+  ...machineStatus.handlers(deps),
   ...machines.handlers(deps),
   ...ndfAuths.handlers(deps),
   ...ndfSettingChanges.handlers(deps),
@@ -110,6 +113,7 @@ export const TARGETLESS_OPERATIONS: readonly string[] = [
   ...githubRequests.TARGETLESS_OPERATIONS,
   ...inputs.TARGETLESS_OPERATIONS,
   ...localEnvs.TARGETLESS_OPERATIONS,
+  ...machineStatus.TARGETLESS_OPERATIONS,
   ...machines.TARGETLESS_OPERATIONS,
   ...ndfAuths.TARGETLESS_OPERATIONS,
   ...ndfSettingChanges.TARGETLESS_OPERATIONS,

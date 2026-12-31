@@ -1198,6 +1198,20 @@
 
 {
 "method": "POST",
+"path": "/v1/machine_status/open",
+"operation": "machine_status.open",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/machine_status/close",
+"operation": "machine_status.close",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/browser_connections/list",
 "operation": "browser_connections.list",
 "endpoint": "user"

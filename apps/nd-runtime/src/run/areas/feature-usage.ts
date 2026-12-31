@@ -1,6 +1,7 @@
 import { featureUsageResponse } from "@nd-factory/contracts/machine-endpoint";
 import { type FeatureUsageAsk, featureUsageAsksOf, type FeatureUsageOutcome, readOutcomeOf, writeFeatureUsageOutcome } from "../../feature-usage.ts";
 import { createWithdrawableQueue } from "../../session-messages.ts";
+import { failedOf } from "../../rejected-requests.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import type { Step } from "../link.ts";
@@ -13,7 +14,7 @@ export function createArea({ base: { log }, link: { exchange, finish }, sessions
     const item = asks.next();
     if (item === null) return {};
     const { data, failed } = await exchange("feature_usage", "feature_usage/get", {}, featureUsageResponse, [item.session_id]);
-    const outcome: FeatureUsageOutcome | null = data !== null ? readOutcomeOf(data) : failed.kind === "rejected" ? { result: "failed", status: failed.status } : null;
+    const outcome: FeatureUsageOutcome | null = data !== null ? readOutcomeOf(data) : failed.kind === "rejected" ? failedOf(failed) : null;
     if (outcome !== null) {
       const place = (await sessions.places()).find((p) => p.container_id === item.session_id);
       if (place !== undefined) await writeFeatureUsageOutcome(sessions.jobs, place.container_id, item.request_id, outcome);

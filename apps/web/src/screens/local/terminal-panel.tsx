@@ -49,6 +49,7 @@ export function TerminalPanel({ client, io, row: { id, number, talk, terminals, 
         block={block}
         isLimited={before === "limit" && raised?.id === id && raised.isLimited}
         machine={machine}
+        projectId={container?.project_id}
         resume={machine === null || container === null ? null : <SideResume client={client} io={io} machine={machine} container={container} talk={currentPlaceIn(feed, talk)} />}
         onReopen={() => terminals.reopen(number)}
       />

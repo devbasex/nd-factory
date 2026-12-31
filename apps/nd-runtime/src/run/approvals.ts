@@ -3,8 +3,9 @@ import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessi
 import { gateOf } from "@nd-factory/contracts/rows/decisions";
 import { createAnswerRunner } from "../approval-answers.ts";
 import { createTriageQueue, outcomeOf, type PlacedTriage, triagesOf } from "../approval-triages.ts";
-import { withEarlierRefusal } from "../approvals-status.ts";
+import { withEarlierRefusal, withRejection } from "../approvals-status.ts";
 import type { RefusalNotices } from "../refusal-notices.ts";
+import { type FailedOutcome, failedOf } from "../rejected-requests.ts";
 import { approvalKey, type Askers, keepWaiting, malformedAsks, sessionApprovalDue, waitingPlaces } from "../session-approvals.ts";
 import { createApprovalIntakes } from "./approval-intakes.ts";
 import type { RunArea } from "./area.ts";
@@ -58,8 +59,8 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   };
   /** オーガナイザーの返し（`nd-approvals answer|escalate|withdraw`。#1385）。コンテナの中のコマンドが結果を待つので、承認の読み取りより短い間隔で見に行く */
   const triages = createTriageQueue();
-  /** サーバーの結果をコンテナへ書き戻す。取り下げは、NDF で質問を取り下げてから書く。終わりは待たず、会話の送信を止めない */
-  const finishTriages = (items: readonly PlacedTriage[], results: readonly ApprovalTriageResult[]): void => {
+  /** サーバーの結果をコンテナへ書き戻す。rejected は、要求ごと断られたときの返し。取り下げは、NDF で質問を取り下げてから書く。終わりは待たず、会話の送信を止めない */
+  const finishTriages = (items: readonly PlacedTriage[], results: readonly ApprovalTriageResult[], rejected?: FailedOutcome): void => {
     void (async () => {
       const running = await runningIds();
       for (const [index, item] of items.entries()) {
@@ -74,7 +75,8 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
         const askLabels = found?.material?.ask?.options.map((o) => o.label) ?? null;
         // 断られた要求の承認に、モックの直し方を添える（#1698・#2560）
         const gate = found === undefined ? null : gateOf(found.step);
-        await jobs.write_triage_outcome({ session_id, request_id: item.request_id, outcome: withEarlierRefusal(await outcomeOf(item, results[index], retract, issue, askLabels, gate), intakes.of(session_id, item.digest)) });
+        const outcome = withEarlierRefusal(await outcomeOf(item, results[index], retract, issue, askLabels, gate), intakes.of(session_id, item.digest));
+        await jobs.write_triage_outcome({ session_id, request_id: item.request_id, outcome: withRejection(outcome, rejected) });
       }
       // 取り下げた質問は、次の読み取りで待ちから消える
       readSoon();
@@ -141,7 +143,7 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
     if (items.length === 0) return {};
     const { data, failed } = await exchange("triages", "approval_triages/create", { triages: items }, approvalTriagesResponse, items.map((t) => t.container_id));
     if (data !== null) finishTriages(items, data.results);
-    else if (failed.kind === "rejected") finishTriages(items, items.map(() => ({ result: "refused" as const, status: failed.status, reason: "item_invalid" as const })));
+    else if (failed.kind === "rejected") finishTriages(items, items.map(() => ({ result: "refused" as const, status: failed.status, reason: "item_invalid" as const })), failedOf(failed));
     if (data !== null || failed.kind === "rejected") triages.settle(items);
     return await finish(failed);
   };

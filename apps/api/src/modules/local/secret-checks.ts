@@ -28,7 +28,7 @@ import { givenSecrets, secretsAfterChange, wantsSecrets } from "./session-secret
 import { failedWith, secretPhrase } from "./setting-plans.ts";
 import { wakeMachines } from "./wake.ts";
 
-// シークレットの接続の確認の依頼と結果（#2186。docs/nd-factory/mission-scenarios.md の「接続の確認」）。値はここを通らない。
+// シークレットの接続の確認の依頼と結果（#2186。docs/nd-factory/mission-scenario-checks.md の「接続の確認」）。値はここを通らない。
 // 依頼は利用者ごとの行に置き、値を置けた本人のセッションのある PC の nd ランタイムへ、1 回だけ渡す
 
 type CreateItem = ItemOf<Extract<(typeof OPERATIONS)[number], { name: "secret_checks.create" }>>;

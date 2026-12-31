@@ -199,6 +199,8 @@ import localEnvsOpen from "@nd-factory/contracts/generated/dummy/local_envs.open
 import localEnvsStart from "@nd-factory/contracts/generated/dummy/local_envs.start.json";
 import localEnvsStop from "@nd-factory/contracts/generated/dummy/local_envs.stop.json";
 import localEnvsRemove from "@nd-factory/contracts/generated/dummy/local_envs.remove.json";
+import machineStatusOpen from "@nd-factory/contracts/generated/dummy/machine_status.open.json";
+import machineStatusClose from "@nd-factory/contracts/generated/dummy/machine_status.close.json";
 import sessionQueuesList from "@nd-factory/contracts/generated/dummy/session_queues.list.json";
 import acceptanceTestsList from "@nd-factory/contracts/generated/dummy/acceptance_tests.list.json";
 import acceptanceTestsStart from "@nd-factory/contracts/generated/dummy/acceptance_tests.start.json";
@@ -429,6 +431,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "local_envs.start": localEnvsStart as DummyDoc,
   "local_envs.stop": localEnvsStop as DummyDoc,
   "local_envs.remove": localEnvsRemove as DummyDoc,
+  "machine_status.open": machineStatusOpen as DummyDoc,
+  "machine_status.close": machineStatusClose as DummyDoc,
   "github_requests.list": githubRequestsList as DummyDoc,
   "github_requests.answer": githubRequestsAnswer as DummyDoc,
   "github_requests.dismiss": githubRequestsDismiss as DummyDoc,

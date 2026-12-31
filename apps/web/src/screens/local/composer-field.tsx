@@ -78,12 +78,13 @@ type FieldProps = {
   online: boolean;
   touch: boolean;
   takesImages: boolean;
+  machineId: string | undefined;
   /** 欄のすぐ下に出す、セッションの状態の 1 行 */
   statusLine: ReactNode;
 };
 
 /** 欄の枠。添えるボタン・文の欄・マイク・送るボタンを並べる */
-function FieldBox({ id, writing, awaitsApproval, working, online, touch, takesImages }: Omit<FieldProps, "statusLine">) {
+function FieldBox({ id, writing, awaitsApproval, working, online, touch }: Omit<FieldProps, "statusLine" | "takesImages" | "machineId">) {
   const { t } = useI18n();
   const { box, draft, attachments, voice, menu, hasCommands, error, sendable } = writing;
   const placeholder = usePlaceholder(working);
@@ -98,7 +99,7 @@ function FieldBox({ id, writing, awaitsApproval, working, online, touch, takesIm
   return (
     <div className="nd-composer-box">
       {menu.list}
-      {takesImages ? <AttachButton add={attachments.add} /> : null}
+      <AttachButton add={attachments.add} />
       <label className="nd-visually-hidden" htmlFor={id}>
         {t("local.message.label")}
       </label>
@@ -133,13 +134,13 @@ function FieldBox({ id, writing, awaitsApproval, working, online, touch, takesIm
 }
 
 /** 送れる会話の欄と、その上に並べる添えた画像と要素 */
-export function ComposerField({ statusLine, ...props }: FieldProps) {
+export function ComposerField({ statusLine, takesImages, machineId, ...props }: FieldProps) {
   const { t } = useI18n();
   const { id, writing, awaitsApproval } = props;
   const { attachments, attached, focusField } = writing;
   return (
     <>
-      <AttachedImages attachments={attachments} />
+      <AttachedImages attachments={attachments} takesImages={takesImages} machineId={machineId} />
       <AttachedElements
         elements={attached.elements}
         remove={(index) => {

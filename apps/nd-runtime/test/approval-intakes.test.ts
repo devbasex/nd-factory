@@ -54,7 +54,7 @@ function setup() {
   const make = () => {
     const exchange = async (kind: string) => {
       if (kind === "approval") state.sent += 1;
-      const answer = kind === "approval" ? state.answer : { results: [state.triage] };
+      const answer = kind === "approval" ? state.answer : "kind" in state.triage ? state.triage : { results: [state.triage] };
       return "kind" in answer ? { data: null, failed: answer } : { data: answer, failed: null };
     };
     const jobs = {
@@ -263,6 +263,14 @@ describe("オーガナイザーの返しの結果", () => {
     const runtime = make();
     await runtime.submit();
     expect(await runtime.triage()).toEqual({ result: "refused", status: 404, reason: "body_invalid", text: expect.stringContaining("承認の資料の形が違います") as string });
+  });
+
+  it("要求ごと断られたら、サーバーの理由と次にすることを返す", async () => {
+    const { state, make } = setup();
+    state.triage = REJECTED;
+    const runtime = make();
+    await runtime.submit();
+    expect(await runtime.triage()).toEqual({ result: "refused", status: 400, reason: "body_invalid", text: expect.stringContaining("内容を直して") as string });
   });
 
   it("断られていない依頼の not_found は、そのまま返す", async () => {

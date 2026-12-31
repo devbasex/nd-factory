@@ -115,25 +115,26 @@ describe("ターミナルを開く入口", () => {
 describe("ターミナルの知らせ", () => {
   const onReopen = vi.fn();
   const drawn = (part: Partial<ComponentProps<typeof TerminalNotice>>) =>
-    render(<TerminalNotice status={{ kind: "open" }} block={null} isLimited={false} machine={null} resume={<button type="button">再開</button>} onReopen={onReopen} {...part} />).host;
+    render(<TerminalNotice status={{ kind: "open" }} block={null} isLimited={false} machine={null} projectId="prj_a" resume={<button type="button">再開</button>} onReopen={onReopen} {...part} />).host;
 
   it("使えている間は何も出さない", () => {
     expect(drawn({}).textContent).toBe("");
   });
 
   it.each([
-    ["stopped", "再開すると開けます", "再開"],
-    ["disconnected", "PC と接続していません", "PC の設定"],
-    ["outdated", "nd ランタイムを更新すると開けます", "更新の手順"],
-    ["dropped", "30 秒たっても戻りません", "接続し直す"],
-    ["failed", "ターミナルを開けませんでした", "もう一度"],
-    ["offline", "オンラインになると開けます", null],
-    ["others", "PC のオーナーだけが開けます", null],
-  ] as const)("開けない理由 %s に、次にすることを多くて 1 つ添える", (block, says, next) => {
+    ["stopped", "再開すると開けます", ["再開"]],
+    ["disconnected", "PC と接続していません", ["PC の設定"]],
+    ["outdated", "nd ランタイムを更新すると開けます", ["更新の手順", "もう一度"]],
+    ["unregistered", "登録していないリポジトリ", ["もう一度"]],
+    ["dropped", "30 秒たっても戻りません", ["接続し直す"]],
+    ["failed", "ターミナルを開けませんでした", ["もう一度"]],
+    ["offline", "オンラインになると開けます", []],
+    ["others", "PC のオーナーだけが開けます", []],
+  ] as const)("開けない理由 %s に、次にすることを添え、自動で開き直さないものには「もう一度」も出す", (block, says, next) => {
     const host = drawn({ status: { kind: "blocked", block }, block });
     expect(host.textContent).toContain(says);
     const actions = [...host.querySelectorAll("button, a")].map((one) => one.textContent);
-    expect(actions).toEqual(next === null ? [] : [expect.stringContaining(next)]);
+    expect(actions).toEqual(next.map((one) => expect.stringContaining(one)));
   });
 
   it.each([

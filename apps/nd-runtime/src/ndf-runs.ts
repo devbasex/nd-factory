@@ -175,7 +175,7 @@ export async function readRunApprovals(ndf: CommandRunner, path: string, signal?
 }
 
 /** `releases` は、人の承認を待つリリースの数。計画が問うもので、ここからは答えを渡せないので、待っている承認にも形に合わない数にも入れない（#3645） */
-type RunWaits = WaitsRead<RunApproval> & { readonly releases: number };
+export type RunWaits = WaitsRead<RunApproval> & { readonly releases: number };
 const isRelease = (item: unknown): boolean => z.looseObject({ kind: z.literal("release") }).safeParse(item).success;
 
 /** セッションのコンテナの中のクローンで、待っている承認と、形に合わず除いた数。読めないか、知らない版なら null。止める合図のほかでは投げない */
@@ -215,7 +215,7 @@ export async function readSupervisorAskings(ndf: CommandRunner, path: string, si
     const output = outputOf(ndfStatusOutput, result.stdout);
     if (output === OUTPUT_BROKEN) return output;
     if (!knowsStatusVersion(NDF_SUPERVISOR_STATUS_VERSIONS, output.metrics.status_version)) return UNKNOWN_VERSION;
-    return { ...waitsOf(output.items.filter((item) => !isAskedElsewhere(item)), "result", "asking", supervisorAskingOf), takesRelease: takesReleaseOf(output, path) };
+    return { ...waitsOf(output.items.filter((item) => !isAskedElsewhere(item)), "result", "asking", supervisorAskingOf), takesRelease: (repoPath) => takesReleaseOf(output, repoPath, path) };
   } catch (error) {
     signal?.throwIfAborted();
     return isErrno(error, "ENOENT") ? NO_ASKINGS : null;
@@ -223,22 +223,22 @@ export async function readSupervisorAskings(ndf: CommandRunner, path: string, si
 }
 
 type SupervisorAsking = { repo: string | null; ask: string | null; approval: SupervisorApproval };
-/** `takesRelease` は、読んだリポジトリのリリースの承認を計画が受け持つか */
-type SupervisorWaits = WaitsRead<SupervisorAsking> & { readonly takesRelease: boolean };
-const NO_ASKINGS: SupervisorWaits = { waits: [], unknown: 0, takesRelease: false };
+/** `takesRelease` は、その場所のリポジトリのリリースの承認を計画が受け持つか */
+type SupervisorWaits = WaitsRead<SupervisorAsking> & { readonly takesRelease: (repoPath: string) => boolean };
+const NO_ASKINGS: SupervisorWaits = { waits: [], unknown: 0, takesRelease: () => false };
 
 /** 計画を回しているプロセスがあり（`runner`）、一時停止していないときの、流しているリポジトリ */
 const runningPlan = z.looseObject({ state: z.literal("running"), runner: z.looseObject({}), repos: z.array(z.unknown()) });
 const releaseAsking = z.looseObject({ kind: z.literal("release"), result: z.literal("asking"), repo: z.string().nullish(), approval: z.unknown().refine((value) => value !== undefined) });
 
 /**
- * `path` のリポジトリのリリースの承認を、計画が受け持つか。もう問うているか、計画が動いていて、問うときを自分で決める（まだ問わない・人が「まだ出さない」と答えた）なら真。
+ * `path` のリポジトリのリリースの承認を、計画が受け持つか。作業場所を持たない行は、計画を読んだ場所（`readAt`）のものとみなす。もう問うているか、計画が動いていて、問うときを自分で決める（まだ問わない・人が「まだ出さない」と答えた）なら真。
  * 出すかどうかの確認だけの行（`approval` が無い）は、リリースの承認を問うていない
  */
-function takesReleaseOf({ items, metrics }: z.infer<typeof ndfStatusOutput>, path: string): boolean {
+function takesReleaseOf({ items, metrics }: z.infer<typeof ndfStatusOutput>, path: string, readAt: string): boolean {
   const asks = items.some((item) => {
     const row = releaseAsking.safeParse(item).data;
-    return row !== undefined && (row.repo ?? path) === path;
+    return row !== undefined && (row.repo ?? readAt) === path;
   });
   return asks || (runningPlan.safeParse(metrics).data?.repos.some((raw) => repoPathOf(raw) === path) ?? false);
 }

@@ -10,7 +10,7 @@ import { purgeMovedProjectSecrets } from "../modules/secrets/purge.ts";
 import type { APIGatewayProxyEventV2, Context } from "aws-lambda";
 import { createScheduledHandler, type ScheduledDeps } from "./scheduled-fn.ts";
 import { carryAccessOf, editorAccessOf, tableNamesOf } from "./api-fn.ts";
-import { closeLinks } from "../modules/local/relay-links.ts";
+import { closeMachineLinks } from "../modules/local/relay-links.ts";
 import { purgeLeftConsultations } from "../modules/local/consultations.ts";
 import { purgeExpiredCarries, removeMachineCarries } from "../modules/local/session-carries.ts";
 
@@ -37,7 +37,7 @@ export function defaultScheduledDeps(env: Readonly<Record<string, string | undef
     buildRetire,
     closeApprovals: (machineId) => closeMachineApprovals(db, machineId, clock.epochMs(), log),
     closeEditors: async (machineId) => {
-      await closeLinks({ access: editorAccessOf(env, client).editors, db, nowMs: clock.epochMs(), log }, machineId, () => true, "machine");
+      await closeMachineLinks({ access: editorAccessOf(env, client).editors, db, nowMs: clock.epochMs(), log }, machineId);
     },
     noticeSilentMachines: (watched, outOfTime) => noticeSilentMachines({ db, clock, log }, watched, outOfTime),
     removeCarries: async (machineId) => {

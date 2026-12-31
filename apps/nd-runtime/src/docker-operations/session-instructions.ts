@@ -5,7 +5,7 @@ import type { AreaOperations, DockerOperationDeps } from "./area.ts";
 import { hostOf } from "./session-host.ts";
 import { ownSessionId } from "./sessions.ts";
 
-// 指示の手順が、`docker` のほかに本体へ頼むもの（docs/nd-factory/detail/session-containers.md の「指示の手順が本体に頼むもの」）。
+// 指示の手順が、`docker` のほかに本体へ頼むもの（docs/nd-factory/detail/session-container-operations.md の「指示の手順が本体に頼むもの」）。
 // サービスとの受け渡し・状態ディレクトリ・証明・フィーチャートグルは本体が持ち、シークレットと証明の値を結果に載せない
 
 const partsOf = ({ sessionParts }: DockerOperationDeps): SessionInstructionParts => sessionParts.instructionParts();

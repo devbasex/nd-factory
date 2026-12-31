@@ -19,7 +19,7 @@ import { createPreparation } from "./preparation.ts";
 import { createStart } from "./start.ts";
 import { createInstructions } from "./instructions.ts";
 
-// 指示の処理の組み立て（docs/nd-factory/detail/session-containers.md の「指示の処理と本体の持ち物の境目」）。
+// 指示の処理の組み立て（docs/nd-factory/detail/session-container-operations.md の「指示の処理と本体の持ち物の境目」）。
 // `docker` を直に打たず、本体の状態ディレクトリにもシークレットの値にも触れない。触れるものは KeptParts で外から受ける
 
 /** 指示の処理が使うもののうち、`docker` を直に打つ見回り・本体の状態ディレクトリ・シークレットの値・ハートビートで届いた設定を持つ部品 */

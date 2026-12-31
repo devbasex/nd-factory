@@ -225,6 +225,6 @@ describe("runCommand: 別のセッションへの指示", () => {
     expect(finished()).toBe(false);
     h.server.unavailable.clear();
     await h.runUntil(finished);
-    expect(await read()).toEqual({ result: "failed", status: 404 });
+    expect(await read()).toEqual({ result: "failed", status: 404, reason: "not_found" });
   });
 });

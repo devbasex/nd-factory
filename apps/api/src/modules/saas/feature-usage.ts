@@ -40,6 +40,8 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   message_history: "unmeasured",
   terminal_panel: ["session_terminals.open"],
   local_environment: ["local_envs.open"],
+  // 開く操作はフロントがひとりでにくり返すので、使った数にならない
+  status_panel: "unmeasured",
   machine_detach: ["machine_detaches.create"],
   session_pause: ["session_containers.pause"],
   plugins: ["plugins.create"],

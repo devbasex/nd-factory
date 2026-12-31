@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SECRET_TOOLS } from "@nd-factory/contracts/secret-tools";
 import { CHECK_TIMEOUT_MS, ndSecretCheckCommand } from "../src/secret-check.ts";
 
-// コンテナの中の `nd-secret-check <ツールの ID>`（docs/nd-factory/mission-scenarios.md の「種類ごとの案内と接続の確認」の表）。
+// コンテナの中の `nd-secret-check <ツールの ID>`（docs/nd-factory/mission-scenario-checks.md の「種類ごとの案内と接続の確認」の表）。
 // 作り物のサーバーと CLI は、応答とエラー出力にいつも値を入れて返す。出力に値が出れば、どのテストも落ちる
 
 const VALUE = "example-token-value-0001";

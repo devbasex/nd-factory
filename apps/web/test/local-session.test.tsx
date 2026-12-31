@@ -1806,6 +1806,17 @@ describe("会話の文", () => {
     expect(host.querySelector('.nd-dock-line[data-part="note"][role="alert"]')?.textContent).not.toBe("");
   });
 
+  it("版が古いと断られたら、文を欄に残し、理由の横に次の一手を出す（#3657）", async () => {
+    const world = worldOf({ main: chunks([human(1)], 1000), createRejected: "runtime_outdated" });
+    const { host } = await openWith(world);
+    typeInto(textarea(host), "届かない文");
+    await press(host, "送る");
+    const link = host.querySelector('.nd-dock-line[data-part="note"] a');
+    expect([link?.textContent, link?.getAttribute("target")]).toEqual(["nd ランタイムを更新する", "_blank"]);
+    expect(textarea(host)?.value).toBe("届かない文");
+    expect(world.calls.filter((c) => c.name === "local_inputs.create")).toHaveLength(1);
+  });
+
   describe("画像を添えて送る（#1045）", () => {
     const openWithImage = async (received: boolean) => {
       vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close: () => {} }));

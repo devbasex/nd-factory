@@ -1,0 +1,6 @@
+{
+  "operations": {
+    "machine_status.open": { "sameTarget": ["machine_id"] },
+    "machine_status.close": { "sameTarget": ["editor_id"] }
+  }
+}

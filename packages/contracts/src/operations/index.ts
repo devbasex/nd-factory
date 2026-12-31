@@ -18,6 +18,7 @@ import { SESSION_MESSAGE_OPERATIONS } from "./session-messages.ts";
 import { SAAS_OPERATIONS } from "./saas.ts";
 import { LOCAL_BROWSER_OPERATIONS, LOCAL_BROWSERS_HIDDEN_FROM_DELEGATION } from "./local-browsers.ts";
 import { LOCAL_ENV_OPERATIONS } from "./local-envs.ts";
+import { MACHINE_STATUS_OPERATIONS } from "./machine-status.ts";
 import { LOCAL_OPERATIONS } from "./local.ts";
 import { MFA_HIDDEN_FROM_DELEGATION, MFA_OPERATIONS } from "./mfa.ts";
 import { MACHINE_ENDPOINT_OPERATIONS } from "./machine-endpoint.ts";
@@ -82,6 +83,7 @@ export const OPERATIONS = [
   ...SESSION_CONTAINER_OPERATIONS,
   ...ACCEPTANCE_TEST_OPERATIONS,
   ...LOCAL_ENV_OPERATIONS,
+  ...MACHINE_STATUS_OPERATIONS,
   ...BROWSER_CONNECTION_OPERATIONS,
   ...GITHUB_REQUEST_OPERATIONS,
   ...SESSION_MESSAGE_OPERATIONS,
