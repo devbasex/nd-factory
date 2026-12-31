@@ -165,6 +165,15 @@
         "late": "This expired or was already answered. If you still need the write, ask again in the conversation",
         "offline": "You can't read the contents or answer while offline"
       },
+      "session": {
+        "stopped": "Session stopped",
+        "paused": "Session paused",
+        "disconnected": "PC not connected",
+        "unknown": "Can't confirm the session's state",
+        "resumeNext": "Continues when you resume",
+        "connectNext": "Continues when the PC connects",
+        "checkedAt": "Last confirmed:"
+      },
       "hold": {
         "waiting": "Waiting for registration",
         "openSettings": "Open repository settings",

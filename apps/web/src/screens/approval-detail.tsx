@@ -8,6 +8,7 @@ import { sessionOfPlace } from "./local/session-place.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { panelOfGate } from "./local/side-panel.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
+import { SessionHaltNote } from "./shared/session-halt.tsx";
 import { approvalKey } from "./frame/bell-items.ts";
 import { useDropMark } from "./shared/detail-marks.ts";
 import { useNoticeRead } from "./shared/notice-read.ts";
@@ -41,7 +42,7 @@ export function ApprovalDetailScreen({ client, io, frame, params }: RouteScreenP
   return (
     <>
       <TopBar title={t("routes.approvalDetail.title")} />
-      {moving ? <Loading /> : <ApprovalBody open={open} io={io} frame={frame} />}
+      {moving ? <Loading /> : <ApprovalBody open={open} io={io} frame={frame} session={<SessionHaltNote client={client} io={io} place={approval?.place ?? null} returnTo={returnTo} />} />}
     </>
   );
 }

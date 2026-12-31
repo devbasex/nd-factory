@@ -280,6 +280,52 @@ describe("一時停止の間に待たせるもの", () => {
     expect(await at.answers()).toMatchObject([{ kind: "approval", container_id: SES, word: "approved" }]);
   });
 
+  // 停止中の回答（#3677）。止めている途中と再開の途中も、コンテナで打てないので渡さない
+  const DIGEST = "a".repeat(64);
+  const WAITING = [{ container_id: SES, repository: "acme/web", digests: [DIGEST] }];
+  /** 承認の依頼を 1 件作り、答える口と行を返す */
+  async function asked() {
+    const at = setup();
+    const material: ApprovalRequest["material"] = { summary: "要求", design_review: null, diff: null, merge: null, unknown_fields: [], truncated: [] };
+    expect(await at.requestApproval({ container_id: SES, repository: "acme/web", issue: 12, pr: null, step: "approve_requirement", what: "絞り込みを作ってよいか", digest: DIGEST, material })).toBe("recorded");
+    const id = String((await at.read(ME, "approvals.list", { state: "waiting" })).items[0]?.["approval_id"]);
+    const approval = () => at.table.rows("decisions").find((r) => r["sk"] === `APPROVAL#${id}`)!;
+    const answer = () => at.call(ME, "approvals.answer", { approval_id: id, version: approval()["version"], material_digest: DIGEST, answer: "approved" });
+    const resume = async () => {
+      expect(await at.operate("resume")).toMatchObject({ ok: true, item: { state: "resuming" } });
+      expect([await at.waits([], [SES]), await at.answers()]).toEqual([{}, []]);
+      expect(await at.report({ kind: "running" })).toEqual(["recorded"]);
+    };
+    return { ...at, approval, answer, resume };
+  }
+
+  it("停止中も承認に答えられ、再開するまで渡さず、再開した後に 1 回だけ渡す", async () => {
+    const at = await asked();
+    await at.operate("stop");
+    await at.beat("stopped");
+    expect(await at.waits([], [SES])).toEqual({});
+    expect(await at.answer()).toMatchObject({ ok: true });
+    expect([await at.waits([], [SES]), await at.answers()]).toEqual([{}, []]);
+    await at.resume();
+    expect(await at.waits(WAITING)).toEqual({ has_approval_answers: true });
+    expect(await at.answers()).toMatchObject([{ kind: "approval", container_id: SES, word: "approved" }]);
+    // 実行が受け取って待たなくなったら、もう渡さない
+    expect(await at.waits([{ ...WAITING[0]!, digests: [] }])).toEqual({});
+    expect([await at.answers(), at.approval()["delivery"]]).toEqual([[], "delivered"]);
+  });
+
+  it("渡している間にセッションが止まって打てなかった答えは、待ちへ戻さず、再開した後に同じ答えを渡す", async () => {
+    const at = await asked();
+    expect(await at.answer()).toMatchObject({ ok: true });
+    const [given] = await at.answers();
+    await at.operate("stop");
+    await at.beat("stopped");
+    expect(await at.answerFailed({ answer_id: given!.answer_id, container_id: SES, repository: "acme/web", issue: 12, digest: DIGEST, state: "failed", reason: "launch_failed", text: null })).toBe("recorded");
+    expect(at.approval()).toMatchObject({ state: "answered", delivery: "pending" });
+    await at.resume();
+    expect(await at.answers()).toMatchObject([{ answer_id: given!.answer_id, word: "approved" }]);
+  });
+
   it("シークレットを受け取って行に残し、一時停止の間は届けず、再開したら届ける", async () => {
     const at = setup({ session: { live_secrets: true } });
     const made = await at.call(ME, "secrets.create", { holder: "user", project_ids: [PRJ], name: "ACME_TOKEN", kind: "env", delivery: "ask", description: "見本の用途", value: "sample-value-1234" });
