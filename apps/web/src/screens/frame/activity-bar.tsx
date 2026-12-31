@@ -4,6 +4,7 @@ import { Icon } from "../../ui/button.tsx";
 import { PANEL_KINDS, SIDE_KINDS, type SideKindId } from "../../ui/panels.ts";
 import { NewSessionDialog, type NewSessionDialogProps } from "../local/new-session-dialog.tsx";
 import { badgeCount, countedItems } from "./bell-items.ts";
+import { useOpenEntry } from "./open-entry.ts";
 import { PanelDockContext } from "./panel-dock.ts";
 import { useShortcut } from "./shortcut.ts";
 import type { SidePane } from "./side-pane.ts";
@@ -14,7 +15,7 @@ export type ActivityBarProps = Pick<NewSessionDialogProps, "feed" | "teamId" | "
   account: (stop: BarStop) => ReactNode;
 };
 
-type Item = SideKindId | "new" | "account";
+type Item = SideKindId | "new" | "status" | "account";
 
 /** 列の中のボタンに付ける属性。タブキーで止まるのを 1 つだけにする */
 export type BarStop = Pick<ComponentProps<"button">, "tabIndex" | "onFocus"> & { "data-activity-item": Item };
@@ -42,7 +43,10 @@ export function ActivityBar({ side, account, ...newSession }: ActivityBarProps) 
     return kind === "approvals" && bell !== null && count !== null ? t("frame.bell.waiting", { count: bell.length }) : null;
   };
   const [creating, setCreating] = useState(false);
-  const [stop, setStop] = useState<Item>(side.kind);
+  const openStatus = useOpenEntry("status");
+  const [focused, setStop] = useState<Item>(side.kind);
+  // トグルが Off になって消えたアイコンには止まれないので、今の中身のアイコンへ戻す
+  const stop = focused === "status" && openStatus === null ? side.kind : focused;
   const shortcut = useShortcut("b", () => {
     // 畳むと消える中身にフォーカスを残さない
     if (document.activeElement?.closest("#side") != null) bar.current?.querySelector<HTMLElement>(`[data-activity-item="${side.kind}"]`)?.focus();
@@ -107,6 +111,13 @@ export function ActivityBar({ side, account, ...newSession }: ActivityBarProps) 
             <path d="M12 5v14M5 12h14" />
           </Icon>
         </button>
+        {openStatus === null ? null : (
+          <button {...itemProps("status", t(PANEL_KINDS.status.title))} onClick={openStatus}>
+            <Icon>
+              <path d="M4 20h16M7 16v-5M12 16V5M17 16V9" />
+            </Icon>
+          </button>
+        )}
         {account(stopProps("account"))}
       </div>
       <NewSessionDialog open={creating} onClose={() => setCreating(false)} {...newSession} />

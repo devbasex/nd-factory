@@ -1,6 +1,6 @@
 import { createContext } from "react";
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
-import { type DetailPanelId, isDetailPanelId, type SessionIds, type SideKindId } from "../../ui/panels.ts";
+import { type DetailPanelId, type EntryKind, isDetailPanelId, type SessionIds, type SideKindId } from "../../ui/panels.ts";
 import { type DockState, initialDockState } from "./dock-state.ts";
 import { pinTab, tabOfTalk } from "./session-tabs.ts";
 import type { SidePane } from "./side-pane.ts";
@@ -20,8 +20,8 @@ export type PanelDock = {
   pinPanel: (id: string) => void;
   // 開いている文書のタブを、前に出さずに URL（to）の版に替える
   retargetDocument: (id: string, to: string) => void;
-  // システムメッセージの履歴を開く。もう開いていれば、そのタブへ移る。配置を描き終える前なら、描き終えてから開く
-  openMessages: () => void;
+  // 自分の入口から開く種類（システムメッセージの履歴・ステータス）のパネルを開く。もう開いていれば、そのタブへ移る。配置を描き終える前なら、描き終えてから開く
+  openEntry: (kind: EntryKind) => void;
   // 承認待ちの詳細を閉じ、依頼でないタブへ移る。固定したタブも、どのペインにあるタブも閉じる。同じペインにほかの依頼の詳細しか残らなければ、
   // 代わりに見えるその詳細の id を返す（URL とフォーカスは移さない）。ほかと、パネルの配置を描いていない幅では null
   closeDetail: (id: DetailPanelId) => DetailPanelId | null;
@@ -61,9 +61,9 @@ export function createPanelDock(): PanelDock & { state: DockState } {
     retargetDocument(id, to) {
       state.api?.getPanel(id)?.api.updateParameters({ to });
     },
-    openMessages() {
-      if (state.api === null) state.opensMessages = true;
-      else state.openMessages(state.api);
+    openEntry(kind) {
+      if (state.api === null) state.opening = kind;
+      else state.openEntry(state.api, kind);
     },
     closeDetail: (id) => (state.api === null ? null : state.closeDetail(state.api, id)),
     openDetails: () => (state.api?.panels ?? []).map(({ id }) => id).filter(isDetailPanelId),

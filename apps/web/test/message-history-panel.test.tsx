@@ -228,7 +228,7 @@ describe("履歴の入口", () => {
     const dock = createPanelDock();
     const wide = open({ dock });
     click(wide.entry());
-    expect(dock.state.opensMessages).toBe(true);
+    expect(dock.state.opening).toBe("messages");
     unmountAll();
     click(open().entry());
     expect(place).toMatchObject({ messages: true });
@@ -246,9 +246,9 @@ describe("履歴の入口", () => {
     expect(idsOf(new Map())).not.toContain("action:messages");
   });
 
-  it.each([true, false])("人のマークのメニューには、求められたときだけ入口を置く（%s）", (hasMessages) => {
-    const { host } = render(<AccountMenu name={null} teams={null} attention={[]} signout={null} hasMessages={hasMessages} />);
+  it.each([{ entries: ["messages"] as const }, { entries: [] }])("人のマークのメニューには、求められたときだけ入口を置く（$entries）", ({ entries }) => {
+    const { host } = render(<AccountMenu name={null} teams={null} attention={[]} signout={null} entries={entries} />);
     click(host.querySelector(".nd-account > button"));
-    expect(host.querySelector('[data-account="messages"]') !== null).toBe(hasMessages);
+    expect(host.querySelector('[data-account="messages"]') !== null).toBe(entries.length > 0);
   });
 });

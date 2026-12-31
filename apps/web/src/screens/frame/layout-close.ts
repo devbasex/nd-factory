@@ -1,6 +1,6 @@
 import type { DockviewApi, IDockviewPanel } from "dockview-react";
 import { useEffect } from "react";
-import { type DetailPanelId, type EditorPanelId, isDetailPanelId, isDockPanelId, isEditorPanelId, isPanelKind, isRoutedKind, isSessionFilesId, isTalkDetailId, isTerminalPanelId, PANEL_KINDS, sessionOfPanel, type TalkTarget } from "../../ui/panels.ts";
+import { type DetailPanelId, type EditorPanelId, isDetailPanelId, isDockPanelId, isEditorPanelId, isEntryKind, isPanelKind, isRoutedKind, isSessionFilesId, isTalkDetailId, isTerminalPanelId, PANEL_KINDS, sessionOfPanel, type TalkTarget } from "../../ui/panels.ts";
 import { closeOpenFile, isRead, openFileAt } from "../local/editor-open-files.ts";
 import { closeTerminalPanel } from "../local/terminal-panels.ts";
 import { BY_FOCUS, idsOfPath, lastDetailTab } from "./dock-places.ts";
@@ -68,7 +68,7 @@ function closeFile(panel: IDockviewPanel, id: EditorPanelId): void {
   closeOpenFile(id);
 }
 
-/** どの URL も指さないパネル（システムメッセージの履歴とターミナル）を外す */
+/** どの URL も指さないパネル（システムメッセージの履歴・ステータス・ターミナル）を外す */
 function closeUnaddressed(api: DockviewApi, panel: IDockviewPanel): void {
   hidePanel(api, panel);
   // 閉じたタブと一緒に消えたフォーカスを、残ったタブへ置く
@@ -130,7 +130,7 @@ export function closePanel(layout: LayoutState, panel: IDockviewPanel): void {
   if (kind === "chat") closeChat(layout, api, panel);
   else if (kind === "document") closeDocument(layout, api, panel);
   else if (isRoutedKind(kind)) onCloseRouted(kind, afterRouted(layout, api));
-  else if (kind === "messages") closeUnaddressed(api, panel);
+  else if (isEntryKind(kind)) closeUnaddressed(api, panel);
   else if (isTerminalPanelId(panel.id)) {
     closeUnaddressed(api, panel);
     closeTerminalPanel(panel.id);

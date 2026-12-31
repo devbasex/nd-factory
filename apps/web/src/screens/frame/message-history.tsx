@@ -1,5 +1,5 @@
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import { type I18n, useI18n } from "../../i18n/context.ts";
 import { formatDate, formatShortDateTime } from "../../i18n/format.ts";
@@ -9,10 +9,10 @@ import { Button, Icon } from "../../ui/button.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { type HistoryRow, historyRowId, isClearable, SystemMessageHistoryContext, useHistoryValue } from "../../ui/system-message-history.ts";
 import { lineText, messageId, type MessageStyle, type MessageTarget, type SettledRequestTarget, SystemMessagesContext, useKnownMessages } from "../../ui/system-messages.ts";
-import { TopBar } from "../../ui/top-bar.tsx";
 import { type SessionFeed, SessionFeedContext } from "../local/session-feed.ts";
 import { containerPath, useSessionName } from "../local/session-nav.tsx";
 import { approvalKey, waitingPath } from "./bell-items.ts";
+import { EntryPage } from "./entry-page.tsx";
 
 // システムメッセージの履歴の一覧（docs/nd-factory/detail/system-messages.md の「システムメッセージの履歴」）。640 px 以上のパネルと、640 px 未満のページが同じ中身を描く
 
@@ -221,19 +221,9 @@ function useTargetNames(feed: SessionFeed, targets: readonly MessageTarget[]): s
 
 /** 640 px 未満で、同じ中身を 1 つで開くページ */
 export function MessageHistoryPage() {
-  const { t } = useI18n();
-  const navigate = useNavigate();
   return (
-    <div className="nd-history-page">
-      <div className="nd-history-head">
-        <Button aria-label={t("common.back")} onClick={() => void navigate(-1)} data-part="history-back">
-          <Icon>
-            <path d="M15 5l-7 7 7 7" />
-          </Icon>
-        </Button>
-        <TopBar title={t("systemMessages.history.title")} />
-      </div>
+    <EntryPage kind="messages">
       <MessageHistory shown />
-    </div>
+    </EntryPage>
   );
 }

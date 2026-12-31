@@ -2,6 +2,7 @@
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountMenu } from "../src/screens/frame/account-menu.tsx";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import { ActivityBar } from "../src/screens/frame/activity-bar.tsx";
 import { createPanelDock, PanelDockContext } from "../src/screens/frame/panel-dock.ts";
 import { useSidePane } from "../src/screens/frame/side-pane.ts";
@@ -67,6 +68,20 @@ describe("アクティビティバー", () => {
     const visited = ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "End", "ArrowDown", "ArrowUp", "Home"].map((name) => (key(name), stops()));
     expect(visited).toEqual([["approvals"], ["workspace"], ["search"], ["documents"], ["new"], ["account"], ["session"], ["account"], ["session"]]);
     expect(document.activeElement).toBe(icon(host, "session"));
+  });
+
+  it("「ステータス」のアイコンに止まっている間にトグルが Off になると、今の中身のアイコンがタブキーで止まる所になる", () => {
+    const node = (on: boolean) => (
+      <FeatureFlagsContext value={new Map([["status_panel", on]])}>
+        <Pane />
+      </FeatureFlagsContext>
+    );
+    const { host, rerender } = render(node(true));
+    const stops = () => [...host.querySelectorAll('[role="toolbar"] [tabindex="0"]')].map((e) => e.getAttribute("data-activity-item"));
+    act(() => icon(host, "status").focus());
+    expect(stops()).toEqual(["status"]);
+    rerender(node(false));
+    expect(stops()).toEqual(["session"]);
   });
 
   it("人のマークから開いたメニューの中で押した矢印では、列のアイコンへ移らない", () => {

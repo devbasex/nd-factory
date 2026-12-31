@@ -44,6 +44,7 @@ import { HostSlot, type PanelHosts } from "./panel-hosts.tsx";
 import { moveToPane } from "./panes.ts";
 import { SessionTabContext } from "./session-tab.ts";
 import { isPreview, isSameTalk, pinTab } from "./session-tabs.ts";
+import { StatusPanel } from "./status-panel.tsx";
 
 // パネルの配置（docs/nd-factory/panel-layout.md）。パネルの配置で描く幅で、サイドバー・チャットのタブ・ページ・文書・進捗・実行の詳細・承認待ちの詳細・エディター・設定を Dockview のパネルに描き、
 // ドラッグ・「⋯」の項目・キーボードで別のペインへ動かす・大きさを変える・閉じる・最大化する（「動かし方」）。ペインは増やさず分けない（panes.ts）。サイドバーは動かさない。配置は端末に覚える（kept-layout.ts）。
@@ -244,8 +245,20 @@ function MessagesSlot({ api }: IDockviewPanelProps) {
   );
 }
 
+/** ステータス。システムメッセージの履歴と同じく、パネルの中に直に描く */
+function StatusSlot({ api }: IDockviewPanelProps) {
+  const { box, onScroll } = useShownBody(api);
+  return (
+    <div className="nd-slot" ref={box} data-panel-host="status" onScrollCapture={onScroll}>
+      <div className="nd-body">
+        <StatusPanel />
+      </div>
+    </div>
+  );
+}
+
 // サイドバーの中身は、サイドバー（side）が描く
-const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, document: DocumentSlot, progress: Slot, scenarios: Slot, run: FramedSlot, test: FramedSlot, waiting: FramedSlot, editor: FramedSlot, terminal: FramedSlot, settings: Slot, help: HelpSlot, messages: MessagesSlot };
+const COMPONENTS: Record<Exclude<PanelKindId, SideKindId>, FunctionComponent<IDockviewPanelProps>> = { side: Slot, chat: ChatSlot, page: Slot, document: DocumentSlot, progress: Slot, scenarios: Slot, run: FramedSlot, test: FramedSlot, waiting: FramedSlot, editor: FramedSlot, terminal: FramedSlot, settings: Slot, help: HelpSlot, messages: MessagesSlot, status: StatusSlot };
 
 // パネルを閉じる操作。種類ごとの閉じ方（横のパネルを閉じる・チャットと文書のタブを外す）へつなぐ
 const CloseContext = createContext<(panel: IDockviewPanel) => void>(() => {});
