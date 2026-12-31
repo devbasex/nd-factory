@@ -36,6 +36,8 @@ const RUNNING: LocalEnv = {
 const STOPPED: LocalEnv = { ...RUNNING, project_id: PROJECT_B, name: "batch", state: "stopped", reason: "last_session", urls: { local: "http://batch.localhost:18082", tailnet: null } };
 const PREPARING: LocalEnv = { ...RUNNING, state: "preparing", memory_mb: null, storage_mb: null, urls: { local: null, tailnet: null }, code_at: null };
 
+// 頼みを受け取れない版の PC
+const RUNTIME_OUTDATED = { code: "runtime_outdated", status: 409, when: "always", ground: "wait" } as const;
 const MACHINE_OFFLINE = { code: "machine_offline", status: 409, when: "always", ground: "wait" } as const;
 const REMOVING = { code: "local_env_removing", status: 409, when: "always", ground: "corruption" } as const;
 
@@ -66,7 +68,7 @@ export const LOCAL_ENV_OPERATIONS = [
     item: target,
     sameTarget: ["machine_id", "project_id"],
     result: requestResult,
-    reasons: [FEATURE_DISABLED, MACHINE_OFFLINE, TEAM_NOT_ENABLED, REMOVING],
+    reasons: [FEATURE_DISABLED, MACHINE_OFFLINE, RUNTIME_OUTDATED, TEAM_NOT_ENABLED, REMOVING],
     examples: { normal: [requested("start")], edge: [requested(null)] },
   }),
   // 止める。データは残る。もう止まっていれば、何も頼まずに成功を返す
@@ -74,7 +76,7 @@ export const LOCAL_ENV_OPERATIONS = [
     item: target,
     sameTarget: ["machine_id", "project_id"],
     result: requestResult,
-    reasons: [FEATURE_DISABLED, MACHINE_OFFLINE, REMOVING],
+    reasons: [FEATURE_DISABLED, MACHINE_OFFLINE, RUNTIME_OUTDATED, REMOVING],
     examples: { normal: [requested("stop")], edge: [requested(null)] },
   }),
   // データも消す。戻せないので、ミッションの証明には閉じ、本人が確定する
@@ -82,7 +84,7 @@ export const LOCAL_ENV_OPERATIONS = [
     item: target,
     sameTarget: ["machine_id", "project_id"],
     result: requestResult,
-    reasons: [FEATURE_DISABLED, MACHINE_OFFLINE],
+    reasons: [FEATURE_DISABLED, MACHINE_OFFLINE, RUNTIME_OUTDATED],
     examples: { normal: [requested("remove")], edge: [] },
   }),
 ] as const;

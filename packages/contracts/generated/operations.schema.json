@@ -41475,6 +41475,35 @@
 },
 "reason": {
 "type": "string",
+"const": "machine_offline"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
 "const": "detach_changes_mismatch"
 },
 "fields": {
@@ -42156,6 +42185,35 @@
 "reason": {
 "type": "string",
 "const": "runtime_update_unavailable"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "runtime_outdated"
 },
 "fields": {
 "type": "array",
@@ -62787,6 +62845,35 @@
 },
 "reason": {
 "type": "string",
+"const": "runtime_outdated"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
 "const": "team_not_enabled"
 },
 "fields": {
@@ -63124,6 +63211,35 @@
 },
 "reason": {
 "type": "string",
+"const": "runtime_outdated"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
 "const": "local_env_removing"
 },
 "fields": {
@@ -63404,6 +63520,35 @@
 "reason": {
 "type": "string",
 "const": "machine_offline"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "runtime_outdated"
 },
 "fields": {
 "type": "array",

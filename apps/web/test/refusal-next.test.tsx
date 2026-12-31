@@ -83,6 +83,7 @@ describe("理由のコードごとの次の一手", () => {
     ["containers_unavailable", "connect", `/me/machines?machine=${MACHINE}&item=environment`],
     ["ndf_setting_not_read", "connect", `/me/machines?machine=${MACHINE}&item=environment`],
     ["session_not_running", "session", "/sessions"],
+    ["local_browser_not_registered", "browser", "/me?item=browsers"],
     ["sub_patrols_unsupported", "session", "/sessions"],
     ["documents_unreadable", "app", "https://github.com/acme/notes/settings/installations"],
     ["github_not_linked", "link", "/me?item=logins"],

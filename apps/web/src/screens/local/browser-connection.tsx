@@ -17,6 +17,7 @@ import { BrowserInstallGuide, BrowserUpdateGuide } from "../shared/browser-insta
 import { ChangeMarksContext, useMarkedReload } from "../shared/change-marks.ts";
 import { usePollHidden, useTicker } from "../shared/poll.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
+import { ReasonStep } from "../shared/refusal-next-step.tsx";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { BrowserChoices } from "./browser-choices.tsx";
@@ -111,19 +112,26 @@ function watchNext(before: Watched | null, row: BrowserConnection): Watched | nu
   return row.state === "closed" && !FINISHED_REASONS.has(row.end_reason) && same.opens >= SURE_READS ? { ...same, losts: same.losts + 1 } : null;
 }
 
-/** この Chrome とつなぐ。つなげなければ、その理由の文言を返す */
-async function connectTo<R extends ConnectionRoute>(client: RouteClient<R>, io: ScreenIo, place: ConnectionPlace, nameOf: (os: string) => string): Promise<MessageKey | null> {
+/** つなげなかった理由の文言と、API が断った理由のコード。ほかの失敗では、コードは null */
+type ConnectFailure = { readonly key: MessageKey; readonly reason: string | null };
+
+/** この Chrome とつなぐ。つなげなければ、その理由を返す */
+async function connectTo<R extends ConnectionRoute>(client: RouteClient<R>, io: ScreenIo, place: ConnectionPlace, nameOf: (os: string) => string): Promise<ConnectFailure | null> {
   try {
     await connectBrowser(client, io, place, nameOf);
     return null;
   } catch (error) {
     const reason = error instanceof ConnectError ? error.reason : null;
-    return reason === null ? "local.browser.failed" : reason === "no_answer" ? "screens.me.browsers.noAnswer" : reasonKey(reason);
+    if (reason === null) return { key: "local.browser.failed", reason };
+    // 拡張機能が答えないのは、API の理由ではない
+    return reason === "no_answer" ? { key: "screens.me.browsers.noAnswer", reason: null } : { key: reasonKey(reason), reason };
   }
 }
 
 type EndToast = {
   title: MessageKey;
+  /** つなぎ直しを API が断った理由。次の一手を添える */
+  refused?: string | null;
   /** 開発者モードの接続だったか。取り出された token への備えも出し、読み終えて閉じるまで残す */
   wasDeveloper: boolean;
   /** 終わりにした接続なので、「再接続」を出さない */
@@ -136,12 +144,12 @@ function useEndToast(client: CardProps["client"], io: ScreenIo) {
   const store = useContext(SystemMessagesContext);
   const idOf = (sessionId: string) => ({ scope: `browser-connection:${sessionId}`, kind: "lost" });
   const close = (sessionId: string): void => store.close(messageId(idOf(sessionId)));
-  const raise = (place: ConnectionPlace, { title, wasDeveloper, isFinished = false }: EndToast): void => {
+  const raise = (place: ConnectionPlace, { title, refused = null, wasDeveloper, isFinished = false }: EndToast): void => {
     const id = idOf(place.session_id);
     const reconnect = async () => {
       const failure = await connectTo(client, io, place, (os) => t("screens.me.browsers.defaultName", { os }));
       if (failure === null) close(place.session_id);
-      else raise(place, { title: failure, wasDeveloper });
+      else raise(place, { title: failure.key, refused: failure.reason, wasDeveloper });
     };
     // 印は毎回替える。同じ端末のほかのタブで見せ終えていても、このページで開いていた会話のことは出す
     store.sync(
@@ -154,7 +162,14 @@ function useEndToast(client: CardProps["client"], io: ScreenIo) {
           title: t(title),
           ...(wasDeveloper ? { text: t(DEVELOPER_ENDED) } : {}),
           record: { title: { key: title }, lines: wasDeveloper ? [{ key: DEVELOPER_ENDED }] : [], targets: [{ machine_id: place.machine_id, session_id: place.session_id }] },
-          ...(isFinished ? {} : { detail: <Reconnect io={io} onPress={reconnect} /> }),
+          ...(isFinished ? {} : {
+                detail: (
+                  <>
+                    {refused === null ? null : <ReasonStep reason={refused} machineId={place.machine_id} />}
+                    <Reconnect io={io} onPress={reconnect} />
+                  </>
+                ),
+              }),
         },
       ],
     );
@@ -270,7 +285,7 @@ export function useSessionConnection<R extends ConnectionRoute>({ client, io, ma
   // 裏でも頼みを待つ。変化の印を使う間は印だけを読み、頼みが増えたときに一覧を読む
   usePollHidden(() => (marks.isInterval(machineId, sessionId) || isTrying ? read.reload() : void marks.readHidden()), automatic.allowed && link === null, HIDDEN_POLL_MS, io);
   const [connecting, setConnecting] = useState(false);
-  const [failure, setFailure] = useState<MessageKey | null>(null);
+  const [failure, setFailure] = useState<ConnectFailure | null>(null);
   const nameOf = (os: string) => t("screens.me.browsers.defaultName", { os });
   // 失敗しても、「接続」を押したときに登録する
   useExtensionAdded(() => void ownBrowser(client, io, nameOf).catch(() => undefined));
@@ -420,14 +435,24 @@ function RequestCard({ target, row, waiting, action, dialog, connecting, failure
       {choices.isOpen ? <BrowserChoices {...target} connectionId={row.connection_id} /> : null}
       {guide.isOpen && !ready ? <BrowserInstallGuide titleKey="local.browser.guideTitle" lastKey="local.browser.guideLast" /> : null}
       {guide.isOpen ? <BrowserUpdateGuide io={io} /> : null}
-      {failure === null ? null : (
-        <p className="nd-error" role="alert">
-          {t(failure)}
-        </p>
-      )}
+      <ConnectFailed failure={failure} machineId={machineId} />
       <ActionNotes action={action} online={online} />
       {dialog}
     </Card>
+  );
+}
+
+/** つなげなかった理由と、次の一手。できるようになったら、もう一度「接続」を押す */
+export function ConnectFailed({ failure, machineId }: { failure: ConnectFailure | null; machineId: string }) {
+  const { t } = useI18n();
+  if (failure === null) return null;
+  return (
+    <>
+      <p className="nd-error" role="alert">
+        {t(failure.key)}
+      </p>
+      {failure.reason === null ? null : <ReasonStep reason={failure.reason} machineId={machineId} />}
+    </>
   );
 }
 

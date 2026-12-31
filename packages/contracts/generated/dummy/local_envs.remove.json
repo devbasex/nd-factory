@@ -47,6 +47,11 @@
 "ok": false,
 "status": 409,
 "reason": "machine_offline"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "runtime_outdated"
 }
 ],
 "byRole": null,

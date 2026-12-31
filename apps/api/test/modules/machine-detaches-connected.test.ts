@@ -129,13 +129,16 @@ describe("始める", () => {
     expect(await at.begin()).toEqual(refused("runtime_outdated"));
     expect(at.row()).toEqual(before);
     expect(await at.view()).toEqual({ supported: false, progress: null });
+    // オフラインになれば、前の版でもできる、サーバーの側だけでの切り離しは通る
+    at.e.clock.ms += 601_000;
+    expect(await at.detachOffline()).toEqual(OK);
   });
 
   it("その間にオフラインになった PC は、登録を解除せずに断る", async () => {
     const at = await choosing();
     at.e.clock.ms += 601_000;
-    expect(await at.begin()).toEqual(refused("state_mismatch"));
-    expect(await at.answer()).toEqual(refused("state_mismatch"));
+    expect(await at.begin()).toEqual(refused("machine_offline"));
+    expect(await at.answer()).toEqual(refused("machine_offline"));
     expect(at.row().state).toBe("online");
     // サーバーの側だけでの切り離しは、今までどおり行える
     expect(await at.detachOffline()).toEqual(OK);

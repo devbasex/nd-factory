@@ -4,8 +4,8 @@ import { machineSettingsPath, projectsPath, routePath } from "../../routes/route
 // できるようになれば通る操作を断られたときの、理由のコードごとの次の一手（docs/nd-factory/refusal-rules.md の「待たせ方」）
 
 // update は nd ランタイムの更新、connect は PC の接続、link は GitHub の連携、register はリポジトリの登録、visibility は公開範囲の確認、
-// app は GitHub App の許可の確認、session は動いているセッションの用意、wait は待てば空く上限で、開く所は無い
-type OpenKind = "update" | "connect" | "link" | "register" | "visibility" | "app" | "session";
+// browser は PC の Chrome の登録、app は GitHub App の許可の確認、session は動いているセッションの用意、wait は待てば空く上限で、開く所は無い
+type OpenKind = "update" | "connect" | "link" | "register" | "visibility" | "app" | "session" | "browser";
 type NextKind = OpenKind | "wait";
 
 const KINDS: Readonly<Record<string, NextKind>> = {
@@ -17,6 +17,7 @@ const KINDS: Readonly<Record<string, NextKind>> = {
   ndf_setting_not_read: "connect",
   session_not_running: "session",
   sub_patrols_unsupported: "session",
+  local_browser_not_registered: "browser",
   github_not_linked: "link",
   repo_not_in_project: "register",
   repository_unregistered: "register",
@@ -50,7 +51,7 @@ export function refusalNextOf(reason: string, { machineId, projectId, repository
     const page = kind === "app" ? "settings/installations" : "settings";
     return { kind, labelKey, href: repository === undefined ? null : `https://github.com/${repository}/${page}`, external: true };
   }
-  const hrefs = { update: machineSettingsPath(machineId), connect: machineSettingsPath(machineId), link: `${routePath("R14")}?item=logins`, register: projectsPath(), session: routePath("R25") };
+  const hrefs = { update: machineSettingsPath(machineId), connect: machineSettingsPath(machineId), link: `${routePath("R14")}?item=logins`, register: projectsPath(), session: routePath("R25"), browser: `${routePath("R14")}?item=browsers` };
   return { kind, labelKey, href: hrefs[kind], external: false };
 }
 
