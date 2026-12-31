@@ -1,4 +1,4 @@
-import type { Capacity } from "@nd-factory/contracts/capacity";
+import { type Capacity, type CapacityCode, capacityFor, type CapacityUnit } from "@nd-factory/contracts/capacity";
 import type { InvitationRow, SeatRow } from "@nd-factory/contracts/rows/teams";
 import type { Id } from "@nd-factory/core/ids";
 
@@ -55,3 +55,6 @@ type Failed = { readonly ok: false; readonly status: number; readonly reason: st
 
 // 要素の失敗の結果（操作の契約の理由のコードをそのまま返す）。待っても通らない上限で断るときは、今の値・上限・減らし方を渡す
 export const failed = (status: number, reason: string, capacity?: Capacity): Failed => ({ ok: false, status, reason, ...(capacity === undefined ? {} : { capacity }) });
+
+/** 待っても通らない上限で断る要素の失敗の結果。減らし方と単位は、契約の表（CAPACITY_RULES）から引く */
+export const failedAtLimit = <C extends CapacityCode>(status: number, code: C, now: number, limit: number, unit?: CapacityUnit<C>): Failed => failed(status, code, capacityFor(code, now, limit, unit));

@@ -4,7 +4,7 @@ import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { getDomain } from "tldts";
 import { load, loadAll, personOf } from "../projects/rows.ts";
-import { failed, pageOf } from "../teams/rules.ts";
+import { failed, failedAtLimit, pageOf } from "../teams/rules.ts";
 
 // 許可されたドメイン（#770）の操作のハンドラー。どれも自分の行だけを読み書きする
 
@@ -36,7 +36,7 @@ const createHandler: Handler = async (raw, ctx) => {
   const rows = await domainsOf(ctx.db, user_id);
   const known = rows.find((d) => d.row.domain === domain);
   if (known !== undefined) return done(view(known.row));
-  if (rows.length >= MAX_DOMAINS) return refused(409, "allowed_domain_limit");
+  if (rows.length >= MAX_DOMAINS) return { result: failedAtLimit(409, "allowed_domain_limit", rows.length, MAX_DOMAINS), writes: [] };
   const row = { version: 1, user_id, domain, created_at: ctx.clock.iso() };
   return done(view(row), [putIfAbsent({ table: "users", item: rowToCreate(allowedDomainCodec, row), onConflict: "rebuild" })]);
 };

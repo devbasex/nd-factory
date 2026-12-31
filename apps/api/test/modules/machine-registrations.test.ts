@@ -300,9 +300,25 @@ describe("登録の確認の断り（現状固定）", () => {
     const { key, issued } = await found(e);
     seedCount(e, 10);
     const response = await confirm(e, issued.code, key, issued.confirm_code);
-    expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([409, "machine_limit_reached"]);
+    expect([response.statusCode, bodyOf(response)]).toMatchObject([409, { reason: "machine_limit_reached", capacity: { now: 10, limit: 10, unit: "items", reduce: "remove" } }]);
     expect(machineRowNow(e, issued.machine_id)).toBeUndefined();
     expect((await stepOf(e, issued.machine_id))["step"]).toBe("found");
+  });
+
+  it("マシンの数が上限なら、登録コードを作らず、今の値・上限・減らし方を付けて断る", async () => {
+    const e = await newEnv();
+    seedCount(e, 10);
+    expect(await machineRegistrationsCreateHandler(e.deps)({ idempotency_key: "0193a1b2-0000-7000-8000-000000000001" }, ctxOf(e))).toEqual({
+      result: { ok: false, status: 409, reason: "machine_limit_reached", capacity: { now: 10, limit: 10, unit: "items", reduce: "remove" } },
+      writes: [],
+    });
+  });
+
+  it("数の行がまだ無いときに並んだ登録が行を作れば、上限に達したとは限らないので、今の値を付けない", async () => {
+    const e = await newEnv();
+    const { key, issued } = await found(e);
+    beforeWrite(e, () => seedCount(e, 1));
+    expect(bodyOf(await confirm(e, issued.code, key, issued.confirm_code))).toEqual({ type: "about:blank", status: 409, reason: "machine_limit_reached" });
   });
 
   it("数を読んだ後に上限へ達しても 409 machine_limit_reached", async () => {
@@ -311,7 +327,7 @@ describe("登録の確認の断り（現状固定）", () => {
     seedCount(e, 9);
     beforeWrite(e, () => seedCount(e, 10));
     const response = await confirm(e, issued.code, key, issued.confirm_code);
-    expect([response.statusCode, bodyOf(response)["reason"]]).toEqual([409, "machine_limit_reached"]);
+    expect([response.statusCode, bodyOf(response)]).toMatchObject([409, { reason: "machine_limit_reached", capacity: { now: 10, limit: 10, unit: "items", reduce: "remove" } }]);
   });
 
   it("止めた端末キーは 409 machine_key_retired", async () => {

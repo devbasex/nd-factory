@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import { HEARTBEAT_REFUSALS_MAX, heartbeatRefusal, type HeartbeatRefusal } from "@nd-factory/contracts/machine-endpoint";
 import type { ReasonDef } from "@nd-factory/contracts/reasons";
 import { refusal } from "@nd-factory/contracts/refusal";
@@ -37,7 +38,7 @@ export const NEXT_TEXTS: Readonly<Record<Refusal["next"], string>> = {
   reduce: "数か量を減らして、出し直してください",
   none: "できることはありません",
 };
-const UNIT_TEXTS: Readonly<Record<"items" | "bytes" | "MB" | "GB", string>> = { items: "件", bytes: " バイト", MB: " MB", GB: " GB" };
+const UNIT_TEXTS: Readonly<Record<Capacity["unit"], string>> = { items: "件", bytes: " バイト", MB: " MB", GB: " GB", percent: "%" };
 
 const detailText = (detail: Refusal["detail"]): string => {
   if (detail === undefined) return "";

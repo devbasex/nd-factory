@@ -1,7 +1,7 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { allowedDomainCodec } from "@nd-factory/contracts/rows/users";
 import { describe, expect, it } from "vitest";
-import { delegation, human, INC, MEMBER, OWNER, refusal, world } from "./world.ts";
+import { delegation, human, INC, MEMBER, OWNER, refusal, refusalAtLimit, world } from "./world.ts";
 
 // 許可されたドメイン（#770）の操作。振り分けと本物のハンドラーを偽の表の上で動かす
 
@@ -61,7 +61,7 @@ describe("allowed_domains", () => {
     const s = setup();
     for (let n = 0; n < 99; n++) s.w.table.seed("users", writeRow(allowedDomainCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, domain: `d${n}.example.com`, created_at: s.w.clock.iso() }));
     expect(await s.add("last.example.com")).toMatchObject({ ok: true });
-    expect(await s.add("more.example.com")).toEqual(refusal(409, "allowed_domain_limit"));
+    expect(await s.add("more.example.com")).toEqual(refusalAtLimit("allowed_domain_limit", { now: 100, limit: 100, unit: "items", reduce: "remove" }));
     expect(await s.list()).toHaveLength(100);
   });
 

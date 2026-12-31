@@ -7,6 +7,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { type Id, newId } from "@nd-factory/core/ids";
 import { checkStepUp, type StepUpPorts } from "@nd-factory/core/step-up";
 import { load, type Loaded } from "../projects/rows.ts";
+import { failedAtLimit } from "../teams/rules.ts";
 import { issueChallenge, openChallenge } from "./challenges.ts";
 import { answerRefused, lastChange, recorded } from "./events.ts";
 import { methodsOf, summaryOf, summaryWrite } from "./method-rows.ts";
@@ -45,7 +46,8 @@ export function createMethodHandlers({ stepUp, passkeys, totp }: MethodDeps) {
     if (verdict.kind === "off") return refuse(UNBUILT);
     if (verdict.kind === "reject" && verdict.reason !== "mfa_not_registered") return refuse(refused(verdict.reason));
     const methods = (await methodsOf(ctx.db, me.userId)).map(({ row }) => row);
-    if (methods.filter(({ credential }) => credential.kind === kind).length >= MFA_METHOD_LIMITS[kind]) return refuse(refused("mfa_method_limit"));
+    const held = methods.filter(({ credential }) => credential.kind === kind).length;
+    if (held >= MFA_METHOD_LIMITS[kind]) return refuse({ result: failedAtLimit(409, "mfa_method_limit", held, MFA_METHOD_LIMITS[kind]), writes: [] });
     return { ok: true, extend: verdict.kind === "confirmed" ? verdict.extend : null, summary, methods };
   }
 

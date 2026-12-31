@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Capacity, capacity } from "../src/capacity.ts";
+import { type Capacity, CAPACITY_RULES, type CapacityCode, capacity, capacityFor } from "../src/capacity.ts";
 import { itemFailure } from "../src/item-failure.ts";
 import { itemReasonsOf, resultSchemaOf } from "../src/operation.ts";
 import { operationByName, OPERATIONS } from "../src/operations/index.ts";
@@ -107,6 +107,22 @@ describe("待っても通らない上限で断るときの、今の値・上限�
     ["減らし方が自由な文", { ...OVER, reduce: "acme を消す" }],
   ])("3 つのどれかが欠けるか、決めた値でなければ受けない: %s", (_label, value) => {
     expect(capacity.safeParse(value).success).toBe(false);
+  });
+
+  // 理由の表から流すので、ground が capacity の理由を足して減らし方と単位を決めないと落ちる。まだ API に断る所の無い理由も含む
+  it("ground が capacity の理由は、どれも減らし方と、今の値・上限の単位が表で決まっている", () => {
+    const codes = new Set([...REQUEST_REASONS, ...ITEM_REASONS, ...OPERATIONS.flatMap((op) => op.reasons)].filter(({ ground }: ReasonDef) => ground === "capacity").map(({ code }) => code));
+    expect(codes).toContain("monthly_cap_reached");
+    expect(Object.keys(CAPACITY_RULES).sort()).toEqual([...codes].sort());
+    for (const [code, { reduce, units }] of Object.entries(CAPACITY_RULES)) {
+      expect(units.length, code).toBeGreaterThan(0);
+      for (const unit of units) expect(capacity.parse(capacityFor(code as CapacityCode, 2, 1, unit as never)), code).toEqual({ now: 2, limit: 1, unit, reduce });
+    }
+  });
+
+  it("単位を渡さなければ、表の初めの単位で出す", () => {
+    expect(capacityFor("plugin_too_large", 3, 2)).toMatchObject({ unit: "bytes" });
+    expect(capacityFor("plugin_too_large", 3, 2, "items")).toMatchObject({ unit: "items" });
   });
 
   it("要求全体の誤りは、値を付けて返せ、読む側に届く", () => {

@@ -75,12 +75,13 @@ describe("GitHub が読ませないとき", () => {
     expect(requests).toEqual([TOKEN, `/repos/${REPO}`, `/repos/${REPO}/readme`]);
   });
 
-  it("利用者の読めるリポジトリが上限を超えれば too_many", async () => {
+  it("利用者の読めるリポジトリが上限を超えれば、前の導入の分も足して、数えた所までの合計だけを返す", async () => {
     const { github } = app({
-      "/user/installations": { body: { total_count: 1, installations: [{ id: 1001, account: { login: "acme" } }] } },
-      "/user/installations/1001/repositories": { body: { total_count: 2, repositories: [] } },
+      "/user/installations": { body: { total_count: 2, installations: [{ id: 1001, account: { login: "acme" } }, { id: 1002, account: { login: "acme-two" } }] } },
+      "/user/installations/1001/repositories": { body: { total_count: 1, repositories: [{ id: 2001, full_name: "acme/web" }] } },
+      "/user/installations/1002/repositories": { body: { total_count: 5, repositories: [] } },
     });
-    expect(await github.installationsOfUser("user-token", undefined, 1)).toBe("too_many");
+    expect(await github.installationsOfUser("user-token", undefined, 3)).toEqual({ atLeast: 6 });
   });
 });
 

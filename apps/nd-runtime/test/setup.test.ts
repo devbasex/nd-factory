@@ -204,6 +204,8 @@ describe("setupCommand", () => {
   it.each([
     ["期限切れの登録", { status: 410, body: { type: "about:blank", status: 410, reason: "registration_closed" } }, "この登録コードは使えません（期限切れか使用済み）。フロントで「再発行」を押し、新しいコマンドを実行してください"],
     ["形の違う応答", { status: 200, body: { result: "unknown" } }, "接続先の応答の形が違います。フロントで登録をやり直してください"],
+    ["PC の数の上限", { status: 409, body: { type: "about:blank", status: 409, reason: "machine_limit_reached", capacity: { now: 10, limit: 10, unit: "items", reduce: "remove" } } }, "登録できる PC の数の上限です（今 10 台、上限 10 台）。使っていない PC の登録をフロントで解除してください"],
+    ["値の無い PC の数の上限", { status: 409, body: { type: "about:blank", status: 409, reason: "machine_limit_reached" } }, "登録できる PC の数の上限です。使っていない PC の登録をフロントで解除してください"],
     ["断られた応答", { status: 200, body: { result: "declined" } }, "接続先の応答の形が違います。フロントで登録をやり直してください"],
   ])("確認の後の %s で止まる", async (_name, confirm, text) => {
     await registrationServer({ confirm });
