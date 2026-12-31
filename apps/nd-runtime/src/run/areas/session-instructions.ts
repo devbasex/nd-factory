@@ -1,14 +1,18 @@
 import { sessionInstructionsResponse, sessionReportsResponse } from "@nd-factory/contracts/machine-endpoint";
 import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { createBrowserLinks } from "../../browser-links.ts";
+import { createDockerEngine } from "../../docker-engine.ts";
 import { createEditorLinks, type EditorLinkDeps } from "../../editor.ts";
+import { createMachineLoad } from "../../machine-load.ts";
+import { createMachineStatusLinks } from "../../machine-status-links.ts";
+import { createMachineStatus } from "../../machine-status.ts";
 import { createSessionTerminals } from "../../session-terminals.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import { isSettled, isUnanswered, type Step } from "../link.ts";
 
-/** セッションのコンテナの指示と知らせ、セッションのエディターと手元の Chrome への接続 */
-export function createArea({ base: { deps, log, now, persist, waker }, link: { exchange, finish, handleFailure }, queues, sessions, stops: { interruptions }, storage, featureFlags }: RunContext): RunArea {
+/** セッションのコンテナの指示と知らせ、セッションのエディター・手元の Chrome・「ステータス」パネルへの接続 */
+export function createArea({ base: { deps, io, log, machineId, now, persist, sleep, waker }, link: { exchange, finish, handleFailure }, collector, queues, sessions, stops: { interruptions }, storage, featureFlags }: RunContext): RunArea {
   const sessionContainers = sessions.manager;
   let sessionInstructionsDue = false;
   /** 一時停止からの再開の指示の世代。動いた知らせが、始めた知らせか再開の知らせかを見分ける */
@@ -38,11 +42,27 @@ export function createArea({ base: { deps, log, now, persist, waker }, link: { e
   };
   const editorLinks = createEditorLinks(linkDeps);
   const browserLinks = createBrowserLinks({ ...linkDeps, now });
+  const machineStatusLinks = createMachineStatusLinks({
+    ...(deps.editorConnect === undefined ? {} : { connect: deps.editorConnect }),
+    log,
+    measure: createMachineStatus({
+      engine: createDockerEngine(sessions.docker),
+      load: createMachineLoad({ platform: io.platform, now, wait: sleep }),
+      platform: io.platform,
+      machineId,
+      collectorName: collector.name,
+      storage: () => storage.report().storage ?? null,
+      containerSizes: storage.containerSizes,
+      runsOf: queues.runningOf,
+      now,
+      log,
+    }),
+  });
 
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
     sessionInstructionsDue = false;
-    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, languages: true, handoffs: true, editors: true, terminals: true, browsers: true, handovers: true, materials: true, forces: true }, sessionInstructionsResponse);
+    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, languages: true, handoffs: true, editors: true, terminals: true, browsers: true, handovers: true, materials: true, forces: true, machine_statuses: true }, sessionInstructionsResponse);
     if (failed !== null) {
       sessionInstructionsDue = isUnanswered(failed);
       return handleFailure(failed);
@@ -53,6 +73,7 @@ export function createArea({ base: { deps, log, now, persist, waker }, link: { e
     terminals.accept(data.terminals ?? []);
     editorLinks.accept(data.editors ?? []);
     browserLinks.accept(data.browsers ?? []);
+    machineStatusLinks.accept(data.machine_statuses ?? []);
     for (const { session_id, generation } of data.instructions.filter((i) => i.kind === "unpause")) unpauses.set(session_id, generation);
     if (sessions.generations.note(data.instructions)) await persist();
     for (const { session_id } of data.instructions.filter((i) => i.kind === "start")) queues.restarted(session_id);
@@ -99,6 +120,7 @@ export function createArea({ base: { deps, log, now, persist, waker }, link: { e
       terminals.closeAll();
       editorLinks.closeAll();
       browserLinks.closeAll();
+      machineStatusLinks.closeAll();
     },
   };
 }

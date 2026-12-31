@@ -20,6 +20,19 @@
         "title": "Handoff documents not saved for other sessions because their repositories are not registered in the project: {{count}}",
         "next": "After the repository is registered, have this session rewrite the handoff document to save a copy"
       },
+      "refusals": {
+        "title": "The server refused something this session sent. The notice in the conversation says what was refused",
+        "at": "{{time}}: {{reason}}",
+        "next": {
+          "fix": "Next: wait for the session to correct it and send it again. If nothing happens, ask it in the conversation",
+          "unblock": "Next: remove what is blocking it. It continues without being sent again",
+          "wait": "Next: wait. It continues on its own",
+          "update": "Next: update the nd runtime on the PC",
+          "register": "Next: register or connect what is needed",
+          "reduce": "Next: ask in the conversation to send it again with a smaller number or size",
+          "none": "Next: there is nothing you can do"
+        }
+      },
       "menuOf": "Actions for {{name}}",
       "group": {
         "view": "View",

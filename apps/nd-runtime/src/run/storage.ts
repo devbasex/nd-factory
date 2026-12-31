@@ -204,6 +204,7 @@ export function createStorage(base: RunBase, storageDeps: StorageDeps) {
     /** 時刻を待たずに空きを測り直す。測れなければ null */
     measure: storage.measureNow,
     sessionBytes: storage.sessionBytes,
+    containerSizes: storage.containerSizes,
     release: (sessionId: string): Promise<void> => cleaner.release(sessionId),
     /** 繰り返しの 1 回ごと。空きを測って渡し、片付けを進める。終わりは待たない */
     tick: (): void => {

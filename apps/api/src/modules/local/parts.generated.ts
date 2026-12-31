@@ -31,6 +31,7 @@ import * as sessionContainers from "./parts/session-containers.ts";
 import * as sessionHandoffs from "./parts/session-handoffs.ts";
 import * as sessionMessages from "./parts/session-messages.ts";
 import * as sessionMoves from "./parts/session-moves.ts";
+import * as sessionRefusals from "./parts/session-refusals.ts";
 import * as sessionSecrets from "./parts/session-secrets.ts";
 import * as settingPlans from "./parts/setting-plans.ts";
 import * as settingsBackups from "./parts/settings-backups.ts";
@@ -65,6 +66,7 @@ export const machineRoutes = (deps: LocalDeps) => ({
   ...sessionHandoffs.machineRoutes(deps),
   ...sessionMessages.machineRoutes(deps),
   ...sessionMoves.machineRoutes(deps),
+  ...sessionRefusals.machineRoutes(deps),
   ...sessionSecrets.machineRoutes(deps),
   ...settingPlans.machineRoutes(deps),
   ...settingsBackups.machineRoutes(deps),
