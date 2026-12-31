@@ -1,8 +1,9 @@
 import type { Capacity } from "@nd-factory/contracts/capacity";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useContext, useRef, useState } from "react";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import type { RouteId } from "../../routes/route-table.ts";
+import { SessionFeedContext } from "../local/session-feed.ts";
 import { type RefusalNext, refusalNextOf, refusalTargetOf } from "./refusal-next.ts";
 import { useWriter } from "./use-writer.ts";
 import type { PressAsk, SubmitContext, UnconfirmedWrite, WriteOutcome } from "./write.ts";
@@ -84,8 +85,10 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
   const [asked, setAsked] = useState<Asked | null>(null);
   const onChecking = useCallback(() => setNote({ key: "screens.decision.states.checking", alert: false }), []);
 
+  // セッションを指す操作は、プロジェクトとリポジトリを送らないので、一覧の行から読む
+  const { containers } = useContext(SessionFeedContext);
   const refusedOf = (reason: string, pressed: Pressed | null): { refused?: Refused } => {
-    const next = pressed === null ? null : refusalNextOf(reason, refusalTargetOf(pressed.ctx.ids, pressed.values, { project_id: routeProjectId }));
+    const next = pressed === null ? null : refusalNextOf(reason, refusalTargetOf(pressed.ctx.ids, pressed.values, containers.find((c) => c.session_id === pressed.ctx.ids?.["session_id"]), { project_id: routeProjectId }));
     return pressed === null || next === null ? {} : { refused: { next, pressed } };
   };
 

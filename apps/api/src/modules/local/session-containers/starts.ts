@@ -110,11 +110,11 @@ export async function addContainer(ctx: HandlerContext, machine: MachineRow, can
   return accepted(row, [putIfAbsent({ table: "local", item: rowToCreate(sessionContainerWriterOf(row), row), onConflict: "fail" }), sessionNumberWrite(machine.user_id, numbered, shortId, "rebuild"), ...can.checks]);
 }
 
-// 相談を始める・再開する・push してよいか。前の版の nd ランタイムは、相談のコンテナに GitHub のログインを渡してしまう。
-// 差分を送らない版では、人が差分を読めず、読んだ差分の元と GitHub の先端を照らさずに push してしまう
+// 相談を始める・再開してよいか。前の版の nd ランタイムは、相談のコンテナに GitHub のログインを渡してしまう。
+// 差分を送らない版でも相談はできるので断らない。書き込みは、差分を照らせる版だけに指示する（consultations.push）
 // 材料を選んだ相談は、写しを作れない版では始めない（選んだ材料が黙って落ちる）
 export function consultationRefused(machine: MachineRow, materials: readonly string[] = []): HandlerOutput | null {
-  if (!supportsFeature(machine, "consultation") || !supportsFeature(machine, "consultation_diff")) return refuse(409, "runtime_outdated");
+  if (!supportsFeature(machine, "consultation")) return refuse(409, "runtime_outdated");
   if (materials.length > 0 && !supportsFeature(machine, "consultation_materials")) return refuse(409, "runtime_outdated");
   return null;
 }

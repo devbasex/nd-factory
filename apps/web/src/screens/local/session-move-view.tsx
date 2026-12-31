@@ -155,8 +155,8 @@ export function MovePicker({ move, disabled }: { move: SessionMove; disabled: bo
         </p>
       )}
       {choices.map(({ machine, isSource, block }) => {
-        const fix = block === null || isSource ? undefined : MOVE_FIXES[block];
-        return fix === undefined ? null : (
+        const fix = block === null || isSource ? null : (MOVE_FIXES[block] ?? null);
+        return fix === null ? null : (
           <Link key={machine.machine_id} className="nd-link-block" data-move-fix={block} to={machineSettingsPath(machine.machine_id, fix.item)}>
             {t(fix.labelKey, { name: machine.name })}
           </Link>

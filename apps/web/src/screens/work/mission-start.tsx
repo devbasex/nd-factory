@@ -7,8 +7,10 @@ import { machineSettingsPath, type RouteId } from "../../routes/route-table.ts";
 import { SelectField } from "../../ui/select-field.tsx";
 import { preparingPath } from "../local/new-session-dialog.tsx";
 import { MISSION_PLACE, useGroupChoice } from "../local/group-choice.tsx";
+import { MachineFix } from "../local/machine-fix.tsx";
 import { BLOCK_KEYS, machineChoices } from "../local/new-session.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
+import { NEW_TAB } from "../shared/refusal-next-step.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
 
@@ -49,7 +51,7 @@ export function useMissionStart<R extends RouteId>(client: RouteClient<R>, io: S
   const machineField =
     choices.length === 0 ? (
       <p className="nd-note" data-part="mission-no-machine">
-        {t("screens.work.mission.noMachine")} <Link to={machineSettingsPath(undefined)}>{t("screens.work.mission.machines")}</Link>
+        {t("screens.work.mission.noMachine")} <Link to={machineSettingsPath(undefined)} {...NEW_TAB}>{t("screens.work.mission.machines")}</Link>
       </p>
     ) : choices.length === 1 && picked !== null ? null : (
       <div data-part="mission-machine">
@@ -61,7 +63,9 @@ export function useMissionStart<R extends RouteId>(client: RouteClient<R>, io: S
         />
         {picked === null ? (
           <p className="nd-note">
-            <Link to={machineSettingsPath(choices[0]?.machine.machine_id)}>{t("screens.work.mission.machines")}</Link>
+            {choices.map((c) => (
+              <MachineFix key={c.machine.machine_id} block={c.block} machine={c.machine} />
+            ))}
           </p>
         ) : null}
       </div>

@@ -4,6 +4,7 @@ import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { ListRow, OpNamed, RouteReply } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { TimeText } from "../../ui/time-text.tsx";
+import { MachineFix } from "./machine-fix.tsx";
 
 // 「新しいセッション」のダイアログの「前のセッションから続ける」（docs/nd-factory/detail/local-conversation.md の「前のセッションから続ける」）。
 // 選んだリポジトリの引継ぎ文書の写しを読み、1 つを選ばせる。本文は読まない。既定は選ばない
@@ -70,13 +71,13 @@ export function useHandoffChoice(client: HandoffsClient, projectId: string | und
   const picked = usable ? (rows.find((r) => keyOf(r) === chosen) ?? null) : null;
   return {
     values: picked === null ? {} : { continue_from: { session_id: picked.session_id, name: picked.name } },
-    part: rows.length === 0 ? null : <HandoffChoices rows={rows} picked={picked} usable={usable} machines={machines} onChoose={setChosen} />,
+    part: rows.length === 0 ? null : <HandoffChoices rows={rows} picked={picked} usable={usable} machine={machine} machines={machines} onChoose={setChosen} />,
   };
 }
 
-type ChoicesProps = { rows: readonly HandoffRow[]; picked: HandoffRow | null; usable: boolean; machines: readonly MachineRow[]; onChoose: (key: string | null) => void };
+type ChoicesProps = { rows: readonly HandoffRow[]; picked: HandoffRow | null; usable: boolean; machine: MachineRow | undefined; machines: readonly MachineRow[]; onChoose: (key: string | null) => void };
 
-function HandoffChoices({ rows, picked, usable, machines, onChoose }: ChoicesProps) {
+function HandoffChoices({ rows, picked, usable, machine, machines, onChoose }: ChoicesProps) {
   const { t } = useI18n();
   const machineOf = (id: string) => machines.find((m) => m.machine_id === id);
   const stops = picked !== null && ACTIVE.has(picked.session_state);
@@ -97,7 +98,7 @@ function HandoffChoices({ rows, picked, usable, machines, onChoose }: ChoicesPro
       ))}
       {usable ? null : (
         <p className="nd-note" data-part="handoff-outdated">
-          {t("local.start.handoff.outdated")}
+          {t("local.start.handoff.outdated")} {machine === undefined ? null : <MachineFix block="outdated" machine={machine} />}
         </p>
       )}
       {stops ? (

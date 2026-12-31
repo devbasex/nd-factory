@@ -28,11 +28,6 @@
         "carryMissing": "再開用のコピーがまだ無いか、期限が切れています",
         "carryNotForMachine": "再開用のコピーを開けません（停止した後に追加した PC など）"
       },
-      "fix": {
-        "auth": "{{name}} を認証する",
-        "update": "{{name}} の nd ランタイムを更新する",
-        "team": "{{name}} の使用するチームを設定する"
-      },
       "arrived": {
         "title": "{{name}} で再開しました",
         "left": "引き継がなかったもの {{count}} 件",

@@ -7,7 +7,8 @@ import { Button } from "../../ui/button.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { preparingPath } from "../local/new-session-dialog.tsx";
-import { controlBlock } from "../local/session-control.tsx";
+import { MachineFix } from "../local/machine-fix.tsx";
+import { controlBlock, controlMachineBlock } from "../local/session-control.tsx";
 import { type SessionFeed, SessionFeedContext } from "../local/session-feed.ts";
 import { containerOfRow, failedStateOf, SESSION_CONTAINER } from "../local/session-list.ts";
 import { useResume } from "../local/session-secrets.tsx";
@@ -149,6 +150,7 @@ function ResumeAsked<R extends HaltRoute>({ client, io, container, returnTo }: O
   const machine = feed.machines.find((m) => m.machine_id === ids.machine_id) ?? null;
   const teamId = feed.projects.find((p) => p.project_id === container.project_id)?.team_id ?? null;
   const block = controlBlock(kind, { online, machine, teamId });
+  const machineBlock = controlMachineBlock(kind, { online, machine, teamId });
   return (
     <>
       <div className="nd-control-buttons">
@@ -163,7 +165,7 @@ function ResumeAsked<R extends HaltRoute>({ client, io, container, returnTo }: O
       </div>
       {block === null ? null : (
         <p className="nd-note" id={note}>
-          {t(block)}
+          {t(block)} <MachineFix block={machineBlock} machine={machine} />
         </p>
       )}
       <ActionNotes action={action} online={online} />
