@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { heartbeatRequest, acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, detachChangesUpdateRequest, registrationDeleteRequest, featureUsageRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionMessageStatusRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { heartbeatRequest, acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, detachChangesUpdateRequest, registrationDeleteRequest, featureUsageRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, inputResultsRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionMessageStatusRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { AuditBrowser, AuditGithub, AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
@@ -13,6 +13,7 @@ import type { CarryAnswer } from "../local/session-carries.ts";
 import { featureUsageForOwner } from "../saas/feature-usage.ts";
 import type { ApprovalMachineRoutes, ResentAudit } from "../decisions/session.ts";
 import { refused, type TriageContext } from "../decisions/triage.ts";
+import { ITEM_INVALID, placeRefused, readBatch } from "./batches.ts";
 import { refusalReply } from "./refusals.ts";
 import type { Id } from "@nd-factory/core/ids";
 import { disconnectedSet, type HeartbeatResult, heartbeatsCreate, shortHeartbeat } from "./heartbeats.ts";
@@ -20,7 +21,7 @@ import { detachReport } from "./machine-detaches.ts";
 import { chooseHeartbeatPath, type CheckedBeat } from "./short-heartbeats.ts";
 import { cutMachine } from "./registry.ts";
 import { judgeRequestRate } from "./limits.ts";
-import { authenticateMachine, commitUnchanged, keptMachineAudit, machineAuditItem, recordRefusal, type MachineAuthChecked, type MachineAuthOk, type MachineEndpointDeps, withMachine } from "./machine-auth.ts";
+import { authenticateMachine, commitUnchanged, keptMachineAudit, type MachineAudit, machineAuditItem, recordRefusal, type MachineAuthChecked, type MachineAuthOk, type MachineEndpointDeps, withMachine } from "./machine-auth.ts";
 import { commitMachineRequest, readMachine, retireAlso, retiredColumns } from "./rows.ts";
 import type { RatePatch } from "./limits.ts";
 import { flushAudits } from "@nd-factory/core/audit-folds";
@@ -276,7 +277,7 @@ type Exchange = {
 type CheckedExchange = Omit<Exchange, "auth"> & { readonly auth: MachineAuthChecked };
 // operation は、要求の操作と別の操作を記録するとき（ハートビートを受けて会話へ自動で対処を頼んだ文など）
 // conversationRole と itemIndex は、バトラーかオーガナイザーが捌いた返しの要素ごとの行。system は、サーバーが自分で行ったこと（前の答えの送り直し）の行
-type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: { readonly projectId: Id<"prj"> }; readonly github: AuditGithub; readonly browser: AuditBrowser; readonly placedPlugins: AuditPlacedPlugins };
+type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: MachineAudit["system"]; readonly github: AuditGithub; readonly browser: AuditBrowser; readonly placedPlugins: AuditPlacedPlugins };
 
 // 要求の照合と記録を writes と 1 回のトランザクションで確定させてから、bodyOf の値に要求の間隔を足して返す。set は、要求の数に重ねてマシンの行に書く列
 async function commitAndReply(
@@ -350,6 +351,35 @@ async function inputsList(exchange: CheckedExchange): Promise<HttpResponse> {
   return replyAfter(exchange, await commitUnchanged(deps, auth, { nowMs, set: rate, rotation: "promote", advanceNonce: true }, ownAudit(), log), async () => listed);
 }
 
+// 束で送る操作の受け口に渡すもの（#3829）。request は形の正しい件だけの要求、reasons は断った件の理由（要求の記録に残す）、
+// reply は通した件の結果の間に断った件の結果を戻した応答、positionOf は request の中の順を、送った並びの位置に直す
+type BatchExchange<Request> = Exchange & { readonly request: Request; readonly reasons: readonly string[]; readonly reply: (results: readonly unknown[]) => Record<string, unknown>; readonly positionOf: (index: number) => number };
+
+// 断った件の返し。新しい形を読めない版には、どの操作でも今読める closed で返す
+const batchAnswer = (runtime: RuntimeFacts): unknown => refusalReply(runtime, "refusal_result", ITEM_INVALID, () => "closed");
+
+// 形の誤った件だけを断り、ほかの件を handle に通す。正しい件が 1 つも無ければ、新しい形を読めない版には、これまでどおり要求ごと断る
+// （closed で返すと、断ったことがその版から出した側へ届かない）
+const batched =
+  <Request>(schema: z.ZodType<Request>, keys: readonly [string, ...string[]], handle: (exchange: BatchExchange<Request>) => Promise<HttpResponse>, answerOf: (runtime: RuntimeFacts) => unknown = batchAnswer) =>
+  async (exchange: Exchange): Promise<HttpResponse> => {
+    const { auth, json, runtime, ownAudit, operation, log } = exchange;
+    const isNew = supportsFeature(runtime, "refusal_result");
+    const batch = readBatch(schema, json, keys);
+    if (batch === null || (batch.request === null && !isNew)) return problem(400, "body_invalid");
+    const bad = batch.refused.get(keys[0]) ?? [];
+    const badPulls = batch.refused.get("pulls") ?? [];
+    const count = bad.length + badPulls.length;
+    if (count > 0) log.warn("束の中の形の誤った件を断った", { machine_id: auth.machineId, operation, reason: ITEM_INVALID.reason, items: count });
+    const reasons = count > 0 ? [ITEM_INVALID.reason] : [];
+    const reply = (results: readonly unknown[]): Record<string, unknown> => ({
+      results: placeRefused(results, bad, answerOf(runtime)),
+      ...(isNew && badPulls.length > 0 ? { refused_pulls: badPulls.map((index) => ({ ...ITEM_INVALID, index })) } : {}),
+    });
+    if (batch.request === null) return commitAndReply(exchange, [...ownAudit({ reasons })], async () => reply([]));
+    return handle({ ...exchange, request: batch.request, reasons, reply, positionOf: (index) => bad.reduce((at, refusedAt) => (refusedAt <= at ? at + 1 : at), index) });
+  };
+
 // 人の文か回答が再開を求めたセッションに、始める指示を出す（#3599・#3834）。知らせは確定しているので、失敗しても投げず、次のハートビートで続ける。stopped は、今止まったと知らされたセッション
 async function resumeWanted({ auth, deps, local, approvals, auditOf, log, nowMs }: Exchange, stopped: readonly string[] = []): Promise<void> {
   try {
@@ -361,18 +391,18 @@ async function resumeWanted({ auth, deps, local, approvals, auditOf, log, nowMs 
 }
 
 // 結果を確定させた後に、届け終えた入力の画像を一時置き場から消す。別のセッションから送った文が渡らなければ、送り元への知らせも同じトランザクションで残す
-async function inputResultsCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, ownAudit, auditOf, log, nowMs } = exchange;
-  const recorded = await local.inputResultsCreate(deps.db, auth.machineId, json, nowMs);
+async function inputResultsCreate(exchange: BatchExchange<z.infer<typeof inputResultsRequest>>): Promise<HttpResponse> {
+  const { auth, request, reasons, reply, deps, local, ownAudit, auditOf, log, nowMs } = exchange;
+  const recorded = await local.inputResultsCreate(deps.db, auth.machineId, request, nowMs);
   if (recorded === null) return problem(400, "body_invalid");
   const starts = await local.acceptanceDeliveredWrites(deps.db, auth.row.user_id as Id<"usr">, recorded.delivered, nowMs);
   const notices = await local.sessionMessageFailedWrites(deps.db, auth.userId, recorded.failed, deps.clock, (targetIds) => auditOf({ operation: "local_inputs.create", targetIds }));
-  return commitAndReply(exchange, [...recorded.writes, ...starts, ...notices.writes, ...ownAudit()], async () => {
+  return commitAndReply(exchange, [...recorded.writes, ...starts, ...notices.writes, ...ownAudit({ reasons })], async () => {
     await Promise.all(notices.machineIds.map((machineId) => local.wakeForInput(deps.db, auth.userId, machineId)));
     if (recorded.hasStopped) await resumeWanted(exchange);
     // 消しそこねても、結果は確定している。残った画像は、置き場のライフサイクルが 1 日の後に消す
     await local.removeInputImages(recorded.ended).catch((error: unknown) => log.warn("届けた画像を一時置き場から消せない", { machine_id: auth.machineId, input_ids: recorded.ended.map(({ input_id }) => input_id), error: error instanceof Error ? error.name : "unknown" }));
-    return { results: recorded.results };
+    return reply(recorded.results);
   });
 }
 
@@ -383,7 +413,7 @@ async function approvalsCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, approvals, ownAudit, auditOf, log, runtime } = exchange;
   const request = approvalRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
-  const resent: ResentAudit = ({ approvalId, projectId, reasons }) => auditOf({ system: { projectId }, targetIds: { approval_id: approvalId }, reasons });
+  const resent: ResentAudit = ({ approvalId, projectId, ownerId, reasons }) => auditOf({ system: { projectId, ownerId }, targetIds: { approval_id: approvalId }, reasons });
   const checked = await approvals.check(deps.db, auth.row, request.data);
   const reasons = checked.answer === null || checked.answer.result === "closed" ? [] : [checked.answer.reason];
   return commitAndReply(exchange, [...ownAudit({ reasons })], async () => {
@@ -399,32 +429,28 @@ async function approvalAnswersList(exchange: Exchange): Promise<HttpResponse> {
   return commitAndReply(exchange, [...ownAudit()], async () => ({ answers: await approvals.answers(deps.db, auth.machineId, { answeredAt: supportsFeature(runtime, "approval_evidence"), revision: supportsFeature(runtime, "ask_revision") }, deps.clock.epochMs(), log) }));
 }
 
-async function approvalAnswerResultsCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, approvals, ownAudit, log, nowMs } = exchange;
-  const request = approvalAnswerResultsRequest.safeParse(json);
-  if (!request.success) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [...ownAudit()], async () => {
+async function approvalAnswerResultsCreate(exchange: BatchExchange<z.infer<typeof approvalAnswerResultsRequest>>): Promise<HttpResponse> {
+  const { auth, request, reasons, reply, deps, approvals, ownAudit, log, nowMs } = exchange;
+  return commitAndReply(exchange, [...ownAudit({ reasons })], async () => {
     const results: ("recorded" | "closed")[] = [];
-    for (const result of request.data.results) results.push(await approvals.answerFailed(deps.db, auth.row.machine_id, result, new Date(nowMs).toISOString(), log));
-    return { results };
+    for (const result of request.results) results.push(await approvals.answerFailed(deps.db, auth.row.machine_id, result, new Date(nowMs).toISOString(), log));
+    return reply(results);
   });
 }
 
 // バトラーかオーガナイザーの返し（#1385・#1445）。承認と同じく、要求の照合と記録を先に確定させ、依頼はその後に 1 件ずつ書く。
 // 当てた返しは、返した者（バトラーかオーガナイザー）を主体に添えて要素ごとに記録に残し、オーガナイザーへ知らせた文は会話の文を作る操作として残す
-async function approvalTriagesCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, approvals, ownAudit, auditOf, log, runtime } = exchange;
-  const request = approvalTriagesRequest.safeParse(json);
-  if (!request.success) return problem(400, "body_invalid");
+async function approvalTriagesCreate(exchange: BatchExchange<z.infer<typeof approvalTriagesRequest>>): Promise<HttpResponse> {
+  const { auth, request, reasons: refusedReasons, reply, positionOf, deps, approvals, ownAudit, auditOf, log, runtime } = exchange;
   const context = {
     clock: deps.clock,
     log,
-    audit: ({ by, targetIds, index, reasons = [] }: Parameters<TriageContext["audit"]>[0]) => auditOf({ ...(by === undefined ? {} : { conversationRole: by }), targetIds, itemIndex: index, reasons }),
+    audit: ({ by, targetIds, index, reasons = [] }: Parameters<TriageContext["audit"]>[0]) => auditOf({ ...(by === undefined ? {} : { conversationRole: by }), targetIds, itemIndex: positionOf(index), reasons }),
     ask: { clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) },
   };
-  return commitAndReply(exchange, [...ownAudit()], async () => {
-    const results = await approvals.triages(deps.db, auth.row, request.data.triages, context);
-    return { results: results.map((one) => (one.result === "held" ? refusalReply(runtime, "approval_refusals", one, () => refused(409, "triage_closed")) : one)) };
+  return commitAndReply(exchange, [...ownAudit({ reasons: refusedReasons })], async () => {
+    const results = await approvals.triages(deps.db, auth.row, request.triages, context);
+    return reply(results.map((one) => (one.result === "held" ? refusalReply(runtime, "approval_refusals", one, () => refused(409, "triage_closed")) : one)));
   });
 }
 
@@ -443,17 +469,15 @@ async function sessionInstructionsList(exchange: Exchange): Promise<HttpResponse
   });
 }
 
-async function sessionReportsCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, ownAudit, auditOf, nowMs, log } = exchange;
-  const reports = sessionReportsRequest.safeParse(json);
-  if (!reports.success) return problem(400, "body_invalid");
+async function sessionReportsCreate(exchange: BatchExchange<z.infer<typeof sessionReportsRequest>>): Promise<HttpResponse> {
+  const { auth, request, reasons, reply, deps, local, ownAudit, auditOf, nowMs, log } = exchange;
   // 後から渡したシークレットを会話へ知らせた文は、会話の文を作る操作として 1 行ずつ残す（ハートビートの自動の依頼と同じ）
   const notice = { userId: auth.userId, clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) };
-  return commitAndReply(exchange, [...ownAudit()], async () => {
-    const results = await local.sessionReportsCreate(deps.db, auth.machineId, reports.data.reports, nowMs, notice, log);
-    const stopped = reports.data.reports.filter(({ kind }) => kind === "stopped").map(({ session_id }) => session_id);
+  return commitAndReply(exchange, [...ownAudit({ reasons })], async () => {
+    const results = await local.sessionReportsCreate(deps.db, auth.machineId, request.reports, nowMs, notice, log);
+    const stopped = request.reports.filter(({ kind }) => kind === "stopped").map(({ session_id }) => session_id);
     if (stopped.length > 0) await resumeWanted(exchange, stopped);
-    return { results };
+    return reply(results);
   });
 }
 
@@ -615,10 +639,9 @@ async function authLoginsList(exchange: Exchange): Promise<HttpResponse> {
   return commitAndReply(exchange, [...ownAudit()], () => local.authLoginsList(deps.db, auth.machineId, nowMs, asked.data.removals === true));
 }
 
-async function authReportsCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, ownAudit, nowMs } = exchange;
-  if (!authReportsRequest.safeParse(json).success) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [...ownAudit()], async () => ({ results: (await local.authReportsCreate(deps.db, auth.machineId, json, nowMs)) ?? [] }));
+async function authReportsCreate(exchange: BatchExchange<z.infer<typeof authReportsRequest>>): Promise<HttpResponse> {
+  const { auth, request, reasons, reply, deps, local, ownAudit, nowMs } = exchange;
+  return commitAndReply(exchange, [...ownAudit({ reasons })], async () => reply((await local.authReportsCreate(deps.db, auth.machineId, request, nowMs)) ?? []));
 }
 
 // PC の認証情報を探す依頼の受け渡しと、候補の受け取り。要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く。
@@ -629,11 +652,9 @@ async function secretScansList(exchange: Exchange): Promise<HttpResponse> {
   return commitAndReply(exchange, [...ownAudit()], () => local.secretScansList(deps.db, auth.machineId, nowMs));
 }
 
-async function secretScanResultsCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, ownAudit, nowMs } = exchange;
-  const request = secretScanResultsRequest.safeParse(json);
-  if (!request.success) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [...ownAudit({ targetIds: { scan_ids: request.data.scans.map((scan) => scan.scan_id) } })], async () => ({ results: await local.secretScansUpdate(deps.db, auth.machineId, request.data, nowMs) }));
+async function secretScanResultsCreate(exchange: BatchExchange<z.infer<typeof secretScanResultsRequest>>): Promise<HttpResponse> {
+  const { auth, request, reasons, reply, deps, local, ownAudit, nowMs } = exchange;
+  return commitAndReply(exchange, [...ownAudit({ targetIds: { scan_ids: request.scans.map((scan) => scan.scan_id) }, reasons })], async () => reply(await local.secretScansUpdate(deps.db, auth.machineId, request, nowMs)));
 }
 
 // 「ndf-home」のセッションの中のコマンドが探した候補と、AI が書いた案の受け取り（secret-transfer.md の「相談しながら送る」）。要求の照合と記録を先に確定させ、
@@ -849,11 +870,9 @@ async function ndfSettingsList(exchange: Exchange): Promise<HttpResponse> {
   return commitAndReply(exchange, [...ownAudit()], () => local.ndfSettingsForMachine(deps.db, auth.row, nowMs));
 }
 
-async function ndfSettingResultsCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, ownAudit, nowMs } = exchange;
-  const results = ndfSettingResultsRequest.safeParse(json);
-  if (!results.success) return problem(400, "body_invalid");
-  return commitAndReply(exchange, [...ownAudit()], async () => ({ results: await local.ndfSettingResultsCreate(deps.db, auth.row, results.data, nowMs) }));
+async function ndfSettingResultsCreate(exchange: BatchExchange<z.infer<typeof ndfSettingResultsRequest>>): Promise<HttpResponse> {
+  const { auth, request, reasons, reply, deps, local, ownAudit, nowMs } = exchange;
+  return commitAndReply(exchange, [...ownAudit({ reasons })], async () => reply(await local.ndfSettingResultsCreate(deps.db, auth.row, request, nowMs)));
 }
 
 // nd ランタイムの更新の受け渡し。知らせた段階を行に残し、入れる版と、今入れるかを返す。最小の版より古い nd ランタイムは
@@ -921,13 +940,14 @@ async function registrationDelete(exchange: Exchange): Promise<HttpResponse> {
 const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpResponse>> = new Map([
   [CHUNK_OPERATION, chunksCreate],
   [INPUTS_OPERATION, inputsList],
-  [INPUT_RESULTS_OPERATION, inputResultsCreate],
+  [INPUT_RESULTS_OPERATION, batched(inputResultsRequest, ["results"], inputResultsCreate)],
   [APPROVALS_OPERATION, approvalsCreate],
   [ANSWERS_OPERATION, approvalAnswersList],
-  [ANSWER_RESULTS_OPERATION, approvalAnswerResultsCreate],
-  [TRIAGES_OPERATION, approvalTriagesCreate],
+  [ANSWER_RESULTS_OPERATION, batched(approvalAnswerResultsRequest, ["results"], approvalAnswerResultsCreate)],
+  // 捌く返しは、断った件の形を前の版も読める
+  [TRIAGES_OPERATION, batched(approvalTriagesRequest, ["triages"], approvalTriagesCreate, () => refused(400, "item_invalid"))],
   [SESSION_INSTRUCTIONS_OPERATION, sessionInstructionsList],
-  [SESSION_REPORTS_OPERATION, sessionReportsCreate],
+  [SESSION_REPORTS_OPERATION, batched(sessionReportsRequest, ["reports"], sessionReportsCreate)],
   [SESSION_SECRETS_OPERATION, sealedExchange],
   [CLOUD_TOKENS_OPERATION, sealedExchange],
   [MISSION_TOKENS_OPERATION, sealedWhenOn("mission_token")],
@@ -943,13 +963,13 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [RECEIVING_KEYS_CREATE_OPERATION, receivingKeysCreate],
   [RECEIVING_KEYS_LIST_OPERATION, receivingKeysList],
   [AUTH_LOGINS_OPERATION, authLoginsList],
-  [AUTH_REPORTS_OPERATION, authReportsCreate],
+  [AUTH_REPORTS_OPERATION, batched(authReportsRequest, ["reports"], authReportsCreate)],
   [RUNTIME_UPDATES_OPERATION, runtimeUpdatesCreate],
   [NDF_SETTING_REPORTS_OPERATION, ndfSettingReportsCreate],
   [NDF_SETTINGS_OPERATION, ndfSettingsList],
-  [NDF_SETTING_RESULTS_OPERATION, ndfSettingResultsCreate],
+  [NDF_SETTING_RESULTS_OPERATION, batched(ndfSettingResultsRequest, ["results", "pulls"], ndfSettingResultsCreate)],
   [SECRET_SCANS_OPERATION, secretScansList],
-  [SECRET_SCAN_RESULTS_OPERATION, secretScanResultsCreate],
+  [SECRET_SCAN_RESULTS_OPERATION, batched(secretScanResultsRequest, ["scans"], secretScanResultsCreate)],
   [SECRET_TRANSFERS_OPERATION, secretTransfersList],
   [SECRET_TRANSFER_DELIVER_OPERATION, secretTransferDeliver],
   [SECRET_TRANSFER_PLANS_OPERATION, secretTransferPlansCreate],

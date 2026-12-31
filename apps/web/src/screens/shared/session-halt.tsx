@@ -23,6 +23,9 @@ type ContainerRow = ListRow<"session_containers.list">;
 /** 依頼を出したセッションの置き場。PC を登録した本人にだけ返るので、ほかの人の依頼では null */
 export type AskedFrom = { readonly machine_id: string; readonly container_id: string } | null;
 
+/** 依頼を出したセッション。name は会話の行から読めた名前で、答えを渡せる会話が無ければ null */
+export type AskedSession = { readonly place: AskedFrom; readonly name: string | null };
+
 /** 動いていないわけ。unknown は、今の状態を確かめられない（checkedAt は PC から最後に知らせが届いた時刻） */
 type SessionHalt =
   | { readonly kind: "stopped" | "paused"; readonly container: ContainerRow }
@@ -110,6 +113,40 @@ export function SessionHaltNote<R extends HaltRoute>({ client, io, place, return
         </>
       )}
       {halt.kind === "stopped" || halt.kind === "paused" ? <ResumeAsked client={client} io={io} container={halt.container} returnTo={returnTo} /> : null}
+    </div>
+  );
+}
+
+/** 1 枚のカードにまとめた依頼を出したセッションごとの状態と、続ける手段。セッションが 1 つなら、名前を添えずに出す。どれも動いている間は何も出さない（#3803） */
+export function SessionHaltNotes<R extends HaltRoute>({ sessions, ...rest }: Omit<HaltProps<R>, "place"> & { sessions: readonly AskedSession[] }) {
+  const { t } = useI18n();
+  const feed = useContext(SessionFeedContext);
+  const online = rest.io.online();
+  // 同じセッションが同じ承認を 2 件出していても、1 つと数える
+  const asked = [...new Map(sessions.flatMap(({ place, name }) => (place === null ? [] : [[JSON.stringify([place.machine_id, place.container_id]), { place, name }] as const])))];
+  if (asked.length <= 1) return <SessionHaltNote {...rest} place={asked[0]?.[1].place ?? null} />;
+  const halted = asked.flatMap(([key, { place, name }]) => {
+    const halt = sessionHaltOf(place, feed, online);
+    return halt === null ? [] : [{ key, place, kind: halt.kind, name: containerOfRow(place, feed.containers)?.name ?? name ?? place.container_id }];
+  });
+  if (halted.length === 0) return null;
+  // 状態を確かめられないセッションは、止まっていると決めつけず、数に入れない
+  const count = halted.filter(({ kind }) => kind !== "unknown").length;
+  return (
+    <div className="nd-halted-sessions">
+      {count === 0 ? null : (
+        <p className="nd-note" data-part="halted-count">
+          {t("screens.approvals.session.haltedCount", { count })}
+        </p>
+      )}
+      <ul>
+        {halted.map(({ key, place, name }) => (
+          <li key={key} aria-label={name}>
+            <span data-part="session-name">{name}</span>
+            <SessionHaltNote {...rest} place={place} />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

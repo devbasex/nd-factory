@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { SECRET_CANDIDATES_MAX, secretCandidate } from "../../secret-sources.ts";
 import { ownedBy } from "../marks.ts";
-import { requestIntervalSeconds } from "./shared.ts";
+import { batchItemResult, requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#1505");
 
@@ -28,4 +28,4 @@ export const secretScanResultsRequest = z
   .refine((v) => new Set(v.scans.map((scan) => scan.scan_id)).size === v.scans.length, { message: "scan_id が重なる" });
 export type SecretScanResultsRequest = z.infer<typeof secretScanResultsRequest>;
 // closed は、期限を過ぎたか、もう候補を受けた依頼
-export const secretScanResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(SECRET_SCAN_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+export const secretScanResultsResponse = z.strictObject({ results: z.array(batchItemResult).max(SECRET_SCAN_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });

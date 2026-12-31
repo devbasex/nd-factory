@@ -44,7 +44,7 @@ describe("要求の列から、出した側の会話まで", () => {
 
   /** 応答だけが偽物の、要求の列と知らせる部品。make を呼び直すと、起き直した後になる */
   function setup() {
-    const state = { answer: refusedBy(400, "body_invalid") as { status: number; body: unknown }, isOpen: true, told: [] as { id: string; text: string }[], oks: 0 };
+    const state = { answer: refusedBy(400, "body_invalid") as { status: number; body: unknown }, isOpen: true, told: [] as { id: string; text: string }[], logs: [] as unknown[], oks: 0 };
     const make = () => {
       const tells: Promise<unknown>[] = [];
       const notices = createRefusalNotices({
@@ -58,7 +58,7 @@ describe("要求の列から、出した側の会話まで", () => {
       });
       const fetchStub = async () => new Response(JSON.stringify(state.answer.body), { status: state.answer.status });
       const ctx = { dir, version: "0.1.0", signer: loadSigner("file", dir), fetch: fetchStub, sleep: async () => undefined };
-      const base = { dir, ctx, now: () => 1_000, log: () => undefined, io: { err: () => undefined }, signal: undefined } as unknown as RunBase;
+      const base = { dir, ctx, now: () => 1_000, log: (...line: unknown[]) => state.logs.push(line), io: { err: () => undefined }, signal: undefined } as unknown as RunBase;
       const requests = createRefusedRequests(base, async (notice: RefusalNotice) => {
         const done = notices.tell(notice);
         tells.push(done);
@@ -73,7 +73,7 @@ describe("要求の列から、出した側の会話まで", () => {
       };
       return {
         link,
-        send: async (route: MachineRoute, body: unknown = bodyOf(route), sessions: readonly string[] = [SES]) => {
+        send: async (route: MachineRoute, body: unknown = bodyOf(route), sessions: readonly (string | null)[] = [SES]) => {
           const answer = await link.exchange("heartbeat", route, body, z.unknown(), sessions);
           await link.finish(answer.failed);
           await settle();
@@ -152,6 +152,44 @@ describe("要求の列から、出した側の会話まで", () => {
     for (const offset of [0, 1, 2]) await send("local_messages/create", { chunks: [{ offset }] });
     for (const held of ["in_progress", "typing"]) await send("local_input_results/create", { results: [{ input_id: INPUT, state: "pending", held }] });
     expect(state.told).toHaveLength(2);
+  });
+
+  describe("束の 1 件だけが断られる（#3829）", () => {
+    const REFUSED = { result: "refused", reason: "item_invalid", next: "none" };
+    const THIRD = "ses_01890a5d-ac96-774b-bcce-0000000000a3";
+    const OTHER_INPUT = "inp_01890a5d-ac96-774b-bcce-0000000000b2";
+    const BATCHES: readonly (readonly [MachineRoute, string, readonly unknown[]])[] = [
+      ["local_input_results/create", "results", [INPUT, OTHER_INPUT].map((input_id) => ({ input_id, state: "delivered" }))],
+      ["approval_answer_results/create", "results", [SES, OTHER].map((container_id) => ({ container_id, state: "failed" }))],
+      ["session_reports/create", "reports", [SES, OTHER].map((session_id) => ({ session_id, kind: "stopped" }))],
+    ];
+
+    it.each(BATCHES)("%s: 断られた件を出した側の会話にだけ、理由が 1 回届く。送り直しと起き直しの後も増えない", async (route, key, items) => {
+      const { state, make } = setup();
+      state.answer = { status: 200, body: { results: ["recorded", REFUSED] } };
+      const runtime = make();
+      const body = { [key]: items };
+      expect((await runtime.send(route, body, [SES, OTHER])).failed).toBeNull();
+      await runtime.send(route, body, [SES, OTHER]);
+      await make().send(route, body, [SES, OTHER]);
+      expect(state.told.map(({ id }) => id)).toEqual([OTHER]);
+      expect(state.told[0]!.text).toMatch(/断られました。理由のコードは item_invalid。次にすること: \S+/);
+    });
+
+    it("どのセッションの分か分からない件があっても、ほかの件の知らせ先はずれない", async () => {
+      const { state, make } = setup();
+      state.answer = { status: 200, body: { results: [REFUSED, "closed", REFUSED] } };
+      await make().send("local_input_results/create", { results: ["a", "b", "c"].map((input_id) => ({ input_id, state: "pending" })) }, [null, OTHER, THIRD]);
+      expect(state.told.map(({ id }) => id)).toEqual([THIRD]);
+    });
+
+    it("出した側のセッションが無い操作は、会話へ知らせず、断られた件をログに残す", async () => {
+      const { state, make } = setup();
+      state.answer = { status: 200, body: { results: ["recorded"], refused_pulls: [{ ...REFUSED, index: 0 }] } };
+      await make().send("ndf_setting_results/create", { results: [{}], pulls: [{}] }, []);
+      expect(state.told).toEqual([]);
+      expect(state.logs).toEqual([["item_refused", { operation: "ndf_setting_results/create", reason: "item_invalid" }]]);
+    });
   });
 
   it("会話へ置けなかった知らせは、セッションが動いているときのハートビートの後に届く", async () => {

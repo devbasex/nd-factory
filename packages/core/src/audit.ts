@@ -56,6 +56,8 @@ export type AuditEntry = {
   readonly targetIds: Readonly<Record<string, unknown>>;
   // 主体がそのプロジェクトを見られたときだけ
   readonly projectId: Id<"prj"> | null;
+  // 持ち主本人にだけ見せる対象の、その持ち主。持つ行はプロジェクトの区切りに置かない
+  readonly ownerId?: Id<"usr">;
   readonly result: AuditResult;
   // 要素の番号。要約の行は null
   readonly itemIndex: number | null;
@@ -81,8 +83,8 @@ export type AuditEntry = {
   readonly saas?: readonly AuditSaasChange[];
 };
 
-// 決まった事実の列。持つ記録は、どの要求でも残す。AuditEntry に省ける列を足すと、ここに書くまで型検査が落ちる
-type AuditFact = { [K in keyof AuditEntry]-?: Record<never, never> extends Pick<AuditEntry, K> ? K : never }[keyof AuditEntry];
+// 決まった事実の列。持つ記録は、どの要求でも残す（ownerId は置き場を決めるだけで、事実ではない）。AuditEntry に省ける列を足すと、ここに書くまで型検査が落ちる
+type AuditFact = { [K in Exclude<keyof AuditEntry, "ownerId">]-?: Record<never, never> extends Pick<AuditEntry, K> ? K : never }[Exclude<keyof AuditEntry, "ownerId">];
 const AUDIT_FACTS = Object.keys({
   setting: true, settings: true, github: true, browser: true, contextExtension: true, connector: true, placedPlugins: true, plugin: true, mfa: true, feature: true, saas: true,
 } satisfies Record<AuditFact, true>) as readonly AuditFact[];
@@ -208,6 +210,7 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     operation: entry.operation ?? "",
     target_ids: targetIdsOf(entry, op),
     ...(entry.projectId === null ? {} : { project_id: entry.projectId }),
+    ...(entry.ownerId === undefined ? {} : { owner_id: entry.ownerId }),
     ...(entry.itemIndex === null ? {} : { item_index: entry.itemIndex }),
     ...(entry.setting === undefined ? {} : { setting: entry.setting }),
     ...(entry.settings === undefined ? {} : { settings: entry.settings }),

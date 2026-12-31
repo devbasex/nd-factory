@@ -163,8 +163,8 @@ input.nd-head-name {
   .nd-queue-band[data-empty="false"] {
     flex-wrap: nowrap;
   }
-  /* 今の工程の幅を残す。中断・順番待ち・前工程待ちの件数は、実行中・回答待ち・失敗の件数があればパネルで読む。中断があれば、順番待ちと前工程待ちもパネルで読む */
-  .nd-queue-band[data-empty="false"] > :is(strong, :is([data-group="running"], [data-group="answer"], [data-group="failed"]) ~ [data-group="paused"], :is([data-group="running"], [data-group="answer"], [data-group="failed"], [data-group="paused"]) ~ :is([data-group="waiting"], [data-group="blocked"])) {
+  /* 今の工程の幅を残す。再開の順番待ち・中断・順番待ち・前工程待ちの件数は、実行中・回答待ち・失敗の件数があればパネルで読む。再開の順番待ちか中断があれば、順番待ちと前工程待ちもパネルで読む */
+  .nd-queue-band[data-empty="false"] > :is(strong, :is([data-group="running"], [data-group="answer"], [data-group="failed"]) ~ :is([data-group="resuming"], [data-group="paused"]), :is([data-group="running"], [data-group="answer"], [data-group="failed"], [data-group="resuming"], [data-group="paused"]) ~ :is([data-group="waiting"], [data-group="blocked"])) {
     display: none;
   }
 }

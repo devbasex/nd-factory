@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, type Location, useLocation, useNavigate } from "react-router";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { type I18n, useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
@@ -9,13 +9,13 @@ import { SessionFeedContext } from "../local/session-feed.ts";
 import { sessionPath } from "../local/session-nav.tsx";
 import { answerDrafts, answerWordKey } from "../shared/approval-answer.tsx";
 import type { Approval } from "../shared/approval-material.tsx";
-import { type DetailMark, DetailMarksContext } from "../shared/detail-marks.ts";
+import { type DetailMark, type DetailMarks, DetailMarksContext } from "../shared/detail-marks.ts";
 import { useVisibleReload } from "../shared/visible-reload.ts";
 import { AnsweredContext, entriesOf, type Entry, entryTitle, isAnsweredIn } from "../waiting-list.tsx";
 import { approvalIdOf, waitingPath } from "./bell-items.ts";
 import { itemOf } from "./dock-places.ts";
 import { focusMain } from "./focus-main.ts";
-import { PanelDockContext } from "./panel-dock.ts";
+import { type PanelDock, PanelDockContext } from "./panel-dock.ts";
 
 // 承認待ち・問い合わせの一覧から消えた依頼の詳細を閉じ、題と結果をシステムメッセージに出す見張り（docs/nd-factory/panel-layout-waiting.md の「回答した後」）。
 // 枠に 1 つ置き、一覧と同じ値を見る。一覧に並んでいた行が消えたときだけ動くので、もう済んだ依頼を通知や履歴から開いた詳細は閉じない
@@ -121,6 +121,29 @@ function messageOf({ entry, title, lines, notes }: Closed, i18n: I18n): SystemMe
   };
 }
 
+/** 開いている詳細の行の鍵 */
+function openRowsOf(dock: PanelDock | null, here: Location): ReadonlySet<string> {
+  if (dock !== null) return new Set(dock.openDetails().map(itemOfDetail));
+  const shown = itemOf(here);
+  return new Set(shown === null ? [] : [shown]);
+}
+
+/** 前の一覧の行のうち、一覧から消え、詳細が開いているもの */
+function leftRowsOf(before: ReadonlyMap<string, Listed>, listed: ReadonlyMap<string, Listed>, open: ReadonlySet<string>, marks: DetailMarks, answered: ReadonlyMap<string, string>): (readonly [string, Gone])[] {
+  return [...before].flatMap(([key, row]) => {
+    if (listed.has(key) || !open.has(key)) return [];
+    const isOwn = row.group.some((each) => isAnsweredHere(marks.of(each))) || (row.entry.approval === null && isAnsweredIn(answered, row.entry));
+    return [[key, { ...row, isOwn, approval: null, asked: null }] as const];
+  });
+}
+
+/** 詳細を閉じ、システムメッセージに出す中身を返す。書きかけの文が残っていれば閉じない。close は、代わりにほかの依頼の詳細が見えたら真を返す */
+function closeSettled({ entry, approval }: Gone, own: DetailMark, group: readonly DetailMark[], lines: readonly MessageLine[], i18n: I18n, owner: string | null, close: (key: string) => boolean): Closed {
+  const title = own.title ?? entryTitle(entry, new Map(), i18n);
+  if (hasDraft(group, approval, owner)) return { entry, title, lines, notes: [{ key: "systemMessages.settledRequest.kept" }] };
+  return { entry, title, lines, notes: close(entry.key) ? [{ key: "systemMessages.settledRequest.othersShown" }] : [] };
+}
+
 /** 描くものは無い */
 export function SettledDetails({ client, io }: { client: RouteClient<"R6">; io: ScreenIo }) {
   const i18n = useI18n();
@@ -145,8 +168,12 @@ export function SettledDetails({ client, io }: { client: RouteClient<"R6">; io: 
   // 開いている詳細が先に読んだ結果を使う
   useEffect(() => marks.subscribe(() => void (gone.current.size > 0 && redraw())), [marks]);
 
-  const readResult = async (found: Gone, approvalId: string) => {
-    const reply = await client.call("approvals.get", [{ approval_id: approvalId as never }]).catch(() => null);
+  /** 依頼の結果を読む。1 つの回に 1 度だけ */
+  const readResult = async (found: Gone) => {
+    const asking = found.entry.approval;
+    if (asking === null || found.asked === round) return;
+    found.asked = round;
+    const reply = await client.call("approvals.get", [{ approval_id: asking.id as never }]).catch(() => null);
     const result = reply?.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
     if (result?.ok !== true) return;
     const approval = result.item as Approval;
@@ -166,13 +193,8 @@ export function SettledDetails({ client, io }: { client: RouteClient<"R6">; io: 
   // 一覧の行が消えるのと同じ描き直しで閉じる
   useLayoutEffect(() => {
     if (listed === null || !io.online() || dock?.bound() === false) return;
-    const shown = itemOf(here);
-    const open = new Set(dock === null ? (shown === null ? [] : [shown]) : dock.openDetails().map(itemOfDetail));
-    for (const [key, row] of before.current) {
-      if (listed.has(key) || !open.has(key)) continue;
-      const isOwn = row.group.some((each) => isAnsweredHere(marks.of(each))) || (row.entry.approval === null && isAnsweredIn(answered, row.entry));
-      gone.current.set(key, { ...row, isOwn, approval: null, asked: null });
-    }
+    const open = openRowsOf(dock, here);
+    for (const [key, row] of leftRowsOf(before.current, listed, open, marks, answered)) gone.current.set(key, row);
     before.current = listed;
     const closed: Closed[] = [];
     for (const [key, found] of gone.current) {
@@ -187,19 +209,11 @@ export function SettledDetails({ client, io }: { client: RouteClient<"R6">; io: 
       found.approval ??= own.settled;
       const lines = outcomeOf(found, own, isFresh, io.clock.epochMs());
       if (lines === null) {
-        const { approval } = found.entry;
-        if (approval !== null && found.asked !== round) {
-          found.asked = round;
-          void readResult(found, approval.id);
-        }
+        void readResult(found);
         continue;
       }
       gone.current.delete(key);
-      const title = own.title ?? entryTitle(found.entry, new Map(), i18n);
-      const isKept = hasDraft(group, found.approval, io.auth.current()?.userId ?? null);
-      const showsOther = !isKept && close(key);
-      const notes: MessageLine[] = [...(isKept ? [{ key: "systemMessages.settledRequest.kept" as const }] : []), ...(showsOther ? [{ key: "systemMessages.settledRequest.othersShown" as const }] : [])];
-      closed.push({ entry: found.entry, title, lines, notes });
+      closed.push(closeSettled(found, own, group, lines, i18n, io.auth.current()?.userId ?? null, close));
     }
     if (closed.length === 0) return;
     const fresh = closed.map((one) => messageOf(one, i18n));

@@ -131,7 +131,8 @@ const auditRow = z.strictObject({
   occurred_at: at,
   actor,
   entry,
-  operation: z.string().regex(/^[a-z_]+\.[a-z_]+$/),
+  // 手元のマシンの操作の名前は、machine.approvals.create のように点を 2 つ持つ
+  operation: z.string().regex(/^[a-z_]+(?:\.[a-z_]+)+$/),
   target: z.string().min(1).max(128).nullable(),
   // 開発者モードの印。読む人が自分の記録を読むときだけ返す（ほかの人には、開発者モードがあることを見せない）
   developer_mode: developerMarkKind.nullable(),

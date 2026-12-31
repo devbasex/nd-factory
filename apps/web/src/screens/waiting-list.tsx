@@ -24,7 +24,7 @@ import { isInputRefused } from "./shared/dev-container-input.tsx";
 import { SearchLink, usePlace } from "./shared/place.tsx";
 import type { ProjectsCheck, ReadSpec, ReadState } from "./shared/read.ts";
 import { useScreenRead, valueOf } from "./shared/read.ts";
-import { type AskedFrom, SessionHaltNote } from "./shared/session-halt.tsx";
+import { type AskedSession, SessionHaltNotes } from "./shared/session-halt.tsx";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useWriter } from "./shared/use-writer.ts";
@@ -95,8 +95,8 @@ export type Entry = {
   organizer: string | null;
   // 自分の PC で待っているもの。ほかの人の PC のものと、会話に結び付かない承認は null
   item: BellItem | null;
-  // 依頼を出したセッションの置き場。承認・質問・検証依頼のほかと、ほかの人の PC のものは null（#3677）
-  askedFrom: AskedFrom;
+  // 依頼を出したセッション。まとめた行では、まとめた依頼の分も並べる。承認・質問・検証依頼のほかと、ほかの人の PC のものは、置き場が null（#3677・#3803）
+  askedBy: readonly AskedSession[];
 };
 
 const BLOCK_KEYS = {
@@ -131,14 +131,14 @@ const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
   approval: { id: row.approval_id, projectId: row.project_id },
   organizer: row.organizer_title,
   item,
-  askedFrom: row.place,
+  askedBy: [{ place: row.place, name: item?.session ?? null }],
 });
 
 const isRun = (about: BellItem["about"]) => about.type === "failure" || about.type === "interrupted";
 
 function entryOfItem(item: BellItem, containerProject: (containerId: string | undefined) => string | null): Entry {
   const { about } = item;
-  const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item, unconfirmed: null, twins: [], askedFrom: about.type === "approval" ? about.askedFrom : about.type === "question" ? item.place : null };
+  const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item, unconfirmed: null, twins: [], askedBy: [{ place: about.type === "approval" ? about.askedFrom : about.type === "question" ? item.place : null, name: item.session }] };
   if (about.type === "approval") {
     const { gate, issues, projectId, approvalId, version, estimate, reasked, hold = null, sameKey } = about;
     return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, estimate, reasked, hold, sameKey, mark: String(version), approval: { id: approvalId, projectId } };
@@ -189,7 +189,7 @@ export function entriesOf(approvals: readonly ApprovalRow[], items: readonly Bel
   const sorted = [...rows, ...items.filter((item) => !listed.has(item.key) && !unconfirmedKeys.has(item.key)).map((item) => entryOfItem(item, containerProject))].sort(bySince);
   // 答えた行を外す前にまとめる。後にすると、答えた直後に、まとめた残りの依頼が別の行として出る
   const actionable = foldSame(sorted, (entry) => entry.sameKey)
-    .map(({ first, others }): Entry => ({ ...first, twins: others.map((entry) => entry.key) }))
+    .map(({ first, others }): Entry => ({ ...first, twins: others.map((entry) => entry.key), askedBy: [first, ...others].flatMap((entry) => entry.askedBy) }))
     .filter((entry) => entry.kind === "question" && entry.approval === null ? true : !isAnsweredIn(answered, entry));
   // 置き場は、PC を登録した本人にだけ返る。ほかの人の PC で待つ承認は、読めるが答えられないので、件数に数えず別の節に出す
   const owned = new Set(approvals.filter((r) => r.place !== null).map((r) => approvalKey(r.approval_id)));
@@ -487,7 +487,7 @@ export function useWaitingList({ client, io, projects, keep }: WaitingListInput)
         pending={entry.approval !== null && pending.has(entry.approval.id)}
         answered={isAnsweredIn(answered, entry)}
         nowMs={io.clock.epochMs()}
-        halt={<SessionHaltNote client={client} io={io} place={entry.askedFrom} returnTo="/approvals" />}
+        halt={<SessionHaltNotes client={client} io={io} sessions={entry.askedBy} returnTo="/approvals" />}
         to={hrefOf(entry.key)}
         current={entry.key === selectedKey}
         onOpen={() => {

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { containerId, INPUT_IMAGES_MAX, inputAnswers, inputFailure, inputImageFacts, inputOrigin, inputQuestionId, reportedInputCause, reportedInputHeld, sessionNumber, wrapperId } from "../../rows/local.ts";
 import { ownedBy, PERIODIC } from "../marks.ts";
-import { requestIntervalSeconds } from "./shared.ts";
+import { batchItemResult, requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#400");
 
@@ -63,4 +63,4 @@ export type InputResult = z.infer<typeof inputResult>;
 export const inputResultsRequest = z.strictObject({ results: z.array(inputResult).min(1).max(INPUT_BATCH_MAX) });
 
 // 結果ごとの扱い。closed は今の状態と合わない（取り下げた・期限で消えた）もので、nd ランタイムはその入力を渡さずに捨てる
-export const inputResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(INPUT_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+export const inputResultsResponse = z.strictObject({ results: z.array(batchItemResult).max(INPUT_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });

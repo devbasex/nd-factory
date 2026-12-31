@@ -8,7 +8,7 @@ import { pluginCodec, userCodec } from "@nd-factory/contracts/rows/users";
 import { createClock } from "@nd-factory/core/clock";
 import { verifyResponse } from "@nd-factory/core/response-signature";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { makeInstallation } from "../../../../packages/core/test/fakes/response-keys.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { API_URL, HEARTBEAT_PATH, MCH as HARNESS_MCH, nextJti, NOW, OWNER as HARNESS_OWNER } from "./machine-harness.ts";
@@ -289,6 +289,39 @@ describe("PC の操作の途中", () => {
       expect((await pc.beat()).body["detach_wanted"]).toBeDefined();
       expect(pc.isShort()).toBe(false);
     }
+  });
+
+  // 現状固定（#3816）。失敗した切り離しは指示を渡さないが、行に残る間は短い道に戻らない
+  it("失敗した切り離しが残る PC の回は、渡す指示が無くても、どれも全部を読む", async () => {
+    const w = world();
+    const pc = await pcOf(w, { on: true });
+    await pc.quiet();
+    expect(await w.call(ME, "machine_detaches.create", { machine_id: MCH, removal_kind: "no_longer_used", connected: { step: "start" } })).toMatchObject({ ok: true });
+    const { detach_id } = (await pc.beat()).body["detach_wanted"] as { detach_id: string };
+    expect((await pc.request("detach_changes/update", { detach_id, phase: "failed", problem: "docker_unavailable" })).body["result"]).toBe("recorded");
+    for (let n = 0; n < 4; n += 1) {
+      expect((await pc.beat()).body["detach_wanted"]).toBeUndefined();
+      expect(pc.isShort()).toBe(false);
+    }
+  });
+
+  // 現状固定（#3816）
+  it("応答に載せる値を読めなかった回の次は、同じ報告でも全部を読み、読めたら短い道に戻る", async () => {
+    const w = world();
+    const pc = await pcOf(w, { on: true });
+    pc.flag("guide.beginner_mode", true);
+    await pc.quiet();
+    const { get } = w.db;
+    const broken = vi.spyOn(w.db, "get").mockImplementation(async (table, key, ...rest) => {
+      if (table === "users" && (key as { sk?: string }).sk === "USER") throw new Error("読めない");
+      return get(table, key, ...rest);
+    });
+    expect((await pc.beat({}, 60_000)).body["guide_mode"]).toBeUndefined();
+    broken.mockRestore();
+    expect((await pc.beat()).body["guide_mode"]).toBeDefined();
+    expect(pc.isShort()).toBe(false);
+    await pc.beat();
+    expect(pc.isShort()).toBe(true);
   });
 });
 

@@ -17,7 +17,7 @@ export function HeldRows({ count, children }: { count: number; children: ReactNo
 }
 
 /** 見出しの下に添える 1 行。見出しだけでは、だれが何をするのか分からない種類の行があるときに置く */
-const GROUP_NOTES: Readonly<Partial<Record<QueueCard, MessageKey>>> = { ci_merge: "local.queue.groupNote.ci_merge" };
+const GROUP_NOTES: Readonly<Partial<Record<QueueCard, MessageKey>>> = { ci_merge: "local.queue.groupNote.ci_merge", resuming: "local.queue.groupNote.resuming" };
 
 /** 見出しと件数だけを出して、閉じて始めるカード。マージ後の確認は、何日も残りうるので閉じて始める */
 const CLOSED_CARDS: ReadonlySet<QueueCard> = new Set<QueueCard>(["verify", ...STATE_CARDS]);

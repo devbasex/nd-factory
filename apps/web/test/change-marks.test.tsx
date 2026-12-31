@@ -5,6 +5,7 @@ import { FEATURE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
+import { RESPONSE_TIMEOUT_MS } from "../src/offline/deadline.ts";
 import { type SessionApprovals, useSessionApprovals } from "../src/screens/local/approval-panel.tsx";
 import { type SessionFeed, SessionFeedContext, useSessionFeed } from "../src/screens/local/session-feed.ts";
 import { RunTalkBody } from "../src/screens/local/run-talks.tsx";
@@ -442,6 +443,151 @@ describe("見えていないページ", () => {
 });
 
 // サーバーは、読まれてから 60 秒の間だけ、開いている実行の続きを PC に送らせる
+// 現状固定。#3816 で createChangeMarks を分ける前の振る舞いを、部品だけを動かして確かめる
+describe("印を読む部品だけを動かす", () => {
+  type Answer = { state?: "marked"; numbers?: Record<string, number>; status?: number; isDown?: boolean; isRemoved?: boolean };
+  const markOf = ({ numbers }: Answer) => ({ ok: true, item: { machine_id: PC1, state: "marked", last_heartbeat_at: iso(START), numbers: { approvals: 1 }, next_triage_due_at: null, conversations: Object.entries(numbers ?? {}).map(([container_id, number]) => ({ container_id, number })), sessions: [] } });
+
+  /** 答えを差し替えられる API につないだ部品。番号は conversations の行の名前で見る */
+  function bare(first: Answer) {
+    const api = { answer: first, gate: Promise.resolve(), calls: 0 };
+    const call = async () => {
+      api.calls += 1;
+      const { answer } = api;
+      await api.gate;
+      if (answer.isDown) throw new Error("down");
+      if (answer.status !== undefined) return { kind: "response", status: answer.status, date: null, result: { ok: false, status: answer.status, reason: "unavailable" } };
+      return { kind: "response", status: 200, date: null, result: { ok: true, results: [answer.isRemoved ? { ok: false, status: 404, reason: "not_found" } : markOf(answer)] } };
+    };
+    const marks = createChangeMarks({ client: { call } as never, clock: io.clock, online: () => isOnline });
+    marks.setMachines([PC1]);
+    marks.setOn(true);
+    const woken: (readonly string[] | null)[] = [];
+    const follow = (over: Partial<Parameters<typeof marks.follow>[0]> = {}) =>
+      marks.follow({ machineId: PC1, numbersOf: ({ conversations }) => Object.fromEntries(conversations.map(({ container_id, number }) => [container_id, String(number)])), wake: (names) => void woken.push(names), ...over });
+    return { api, marks, woken, follow };
+  }
+
+  it("番号が消えたら 2 回起こして忘れ、同じ番号でまた現れたら起こす", async () => {
+    const { api, marks, woken, follow } = bare({ numbers: { a: 1 } });
+    follow();
+    const stop = marks.start();
+    await advance(10 * second);
+    expect(woken).toEqual([["a"]]);
+    api.answer = { numbers: {} };
+    await advance(15 * second);
+    expect(woken).toEqual([["a"], ["a"], ["a"]]);
+    api.answer = { numbers: { a: 1 } };
+    await advance(15 * second);
+    expect(woken).toHaveLength(5);
+    stop();
+  });
+
+  it("間を空けて読む番号は、1 回分待ち、前に読んでから決めた長さがたつまで起こさない", async () => {
+    const { api, marks, woken, follow } = bare({ numbers: { a: 1 } });
+    const stop = marks.start();
+    await advance(1 * second);
+    follow({ rules: { a: { gapMs: 30 * second } } });
+    api.answer = { numbers: { a: 2 } };
+    await advance(29 * second);
+    expect(woken).toEqual([]);
+    await advance(3 * second);
+    expect(woken).toEqual([["a"]]);
+    stop();
+  });
+
+  it.each([
+    ["答えが 401", { status: 401 }, [null]],
+    ["答えが 503", { status: 503 }, []],
+    ["つながらない", { isDown: true }, []],
+  ] as const)("%sなら読めない時刻を残し、401 のときだけすぐすべてを起こす。読めたら時刻を消す", async (_name, answer, expected) => {
+    const { api, marks, woken, follow } = bare({});
+    follow();
+    const stop = marks.start();
+    await advance(1 * second);
+    expect(marks.failingSince()).toBeNull();
+    api.answer = answer;
+    await advance(5 * second);
+    expect(marks.failingSince()).not.toBeNull();
+    expect(woken).toEqual(expected);
+    api.answer = {};
+    await advance(5 * second);
+    expect(marks.failingSince()).toBeNull();
+    stop();
+  });
+
+  it("裏の読みが失敗したら、裏でも起こすものだけをすべて起こす。401 でもほかは起こさない", async () => {
+    const { marks, woken, follow } = bare({ status: 401 });
+    follow({ isHiddenToo: true });
+    follow({ wake: () => void woken.push(["ほか"]) });
+    await marks.readHidden();
+    expect(woken).toEqual([null]);
+  });
+
+  it("裏の読みで印の無い PC になったら、番号を忘れる", async () => {
+    const { api, marks, woken, follow } = bare({ numbers: { a: 1 } });
+    follow({ isHiddenToo: true, rules: { a: { recheck: false } } });
+    await marks.readHidden();
+    expect(woken).toEqual([["a"]]);
+    api.answer = { isRemoved: true };
+    await marks.readHidden();
+    expect(marks.isInterval(PC1)).toBe(true);
+    expect(marks.markOf(PC1)).toMatchObject({ state: "unmarked", sessions: [] });
+    api.answer = { numbers: { a: 1 } };
+    await marks.readHidden();
+    expect(woken).toEqual([["a"], ["a"]]);
+  });
+
+  it("見切った読み出しの答えが後から届いても使わない", async () => {
+    const { api, marks, follow } = bare({ numbers: { a: 1 } });
+    let arrive = () => {};
+    api.gate = new Promise<void>((resolve) => (arrive = resolve));
+    follow();
+    const stop = marks.start();
+    await advance(RESPONSE_TIMEOUT_MS + second);
+    expect(api.calls).toBe(1);
+    Object.assign(api, { answer: { numbers: { b: 2 } }, gate: Promise.resolve() });
+    show("hidden");
+    show("visible");
+    await advance(0);
+    expect(api.calls).toBe(2);
+    arrive();
+    await advance(0);
+    expect(marks.markOf(PC1)?.conversations).toEqual([{ container_id: "b", number: 2 }]);
+    stop();
+  });
+
+  it("Off にすると、読んだ印・読めない時刻・見ている番号を忘れ、知らせる", async () => {
+    const { marks, woken, follow } = bare({ numbers: { a: 1 } });
+    follow({ isHiddenToo: true, rules: { a: { recheck: false } } });
+    await marks.readHidden();
+    const told = vi.fn();
+    const leave = marks.subscribe(told);
+    expect(marks.approvals()).toBe(`${PC1}:1+0`);
+    marks.setOn(true);
+    expect(told).not.toHaveBeenCalled();
+    marks.setOn(false);
+    expect(told).toHaveBeenCalledTimes(1);
+    expect([marks.markOf(PC1), marks.failingSince(), marks.approvals(), marks.beats(), marks.isInterval()]).toEqual([null, null, null, "", true]);
+    leave();
+    marks.setOn(true);
+    await marks.readHidden();
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(woken).toEqual([["a"], ["a"]]);
+  });
+
+  it("一覧から外れた PC の印は、見ている読み出しがある間だけ残す", async () => {
+    const { marks, follow } = bare({ numbers: { a: 1 } });
+    await marks.readHidden();
+    const leave = follow();
+    marks.setMachines([]);
+    expect(marks.markOf(PC1)).not.toBeNull();
+    leave();
+    marks.setMachines([]);
+    expect(marks.markOf(PC1)).toBeNull();
+  });
+});
+
 describe("開いている実行", () => {
   const TALK = "0b6c1f0e-1d2a-4c3b-9e8f-7a6b5c4d3e2f";
   const queueOf = (endedAt: string | null) =>

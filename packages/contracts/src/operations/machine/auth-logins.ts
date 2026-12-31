@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { authLoginPhase, authLoginProblem, authPublicKey, authUrl, authUserCode, imageBuildSteps, NDF_AUTHS_MAX, ndfAccountName, ndfAuthKind, ndfAuthStatus, sealedCode } from "../../rows/local.ts";
 import { ownedBy, PERIODIC } from "../marks.ts";
-import { requestIntervalSeconds } from "./shared.ts";
+import { batchItemResult, requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#626");
 
@@ -41,4 +41,4 @@ export type AuthReport = z.infer<typeof authReport>;
 export const authReportsRequest = z
   .strictObject({ reports: z.array(authReport).max(NDF_AUTHS_MAX), statuses: z.array(ndfAuthStatus).max(NDF_AUTHS_MAX).optional() })
   .refine((v) => v.reports.length > 0 || v.statuses !== undefined, { message: "reports か statuses のどちらかを載せる" });
-export const authReportsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(NDF_AUTHS_MAX), request_interval_seconds: requestIntervalSeconds });
+export const authReportsResponse = z.strictObject({ results: z.array(batchItemResult).max(NDF_AUTHS_MAX), request_interval_seconds: requestIntervalSeconds });

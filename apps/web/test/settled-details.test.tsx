@@ -137,6 +137,19 @@ describe("この端末で回答したとき", () => {
     await settle(() => expect(one('.nd-panels [data-panel-host="chat"]').contains(document.activeElement)).toBe(true));
   });
 
+  // 現状固定（#3816）
+  it("同じペインにほかの依頼の詳細しか残らなければ、見えているのが別の依頼だと添える", async () => {
+    await openList(answeringWorld());
+    await doublePress(row(keyOf("question")));
+    await reads(TITLES.question);
+    await choose(kindTab("waiting"), "move-to-sub");
+    await choose(kindTab("progress"), "move-to-main");
+    await openRow(keyOf("approval"), MERGE_TITLE);
+    await answers.approval();
+    await settle(() => expect(tabs()).toEqual([keyOf("question")]));
+    await toastSays(MERGE_TITLE, "この端末から回答しました", "今見えているのは、まだ回答していない別の依頼です");
+  });
+
   it("送信に失敗したら閉じず、一覧にも残す", async () => {
     const world = twoSessions();
     world.replies["approvals.answer"] = { ok: false, status: 409, reason: "version_mismatch" };

@@ -24,6 +24,8 @@ export const refusal = z.strictObject({
 
 // 待たせている結果だけの形
 export const heldRefusal = refusal.extend({ result: z.literal("held") });
+// 断った結果だけの形
+export const refusedRefusal = refusal.extend({ result: z.literal("refused") });
 
 type RefusalForm = z.infer<typeof refusal>;
 

@@ -227,6 +227,8 @@ export const RUNTIME_LOG_LINES = {
   // 断られたことの、出した側の会話への知らせ
   refusal_marks_unreadable: { kind: "session", scope: "none" },
   refusal_unreadable: { kind: "session", scope: "session", shown: ["session_id"] },
+  // 束で送った要求のうち、API が形の誤りで断った 1 件。特定のセッションの分でなければ、session_id は無い
+  item_refused: { kind: "session", scope: "session", shown: ["session_id", "operation", "reason"], sessionOptional: true },
   refusal_undelivered: { kind: "session", scope: "session", shown: ["session_id"] },
 } as const satisfies Record<string, RuntimeLogLine>;
 

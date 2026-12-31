@@ -52,6 +52,7 @@ const STATUS_TEXTS: Readonly<Record<QueueGroup, StatusText>> = {
   paused: pausedText,
   running: runningText,
   ci_merge: runningText,
+  resuming: labelText,
   elsewhere: elsewhereText,
   waiting: waitingText,
   answered: waitingText,
@@ -65,6 +66,10 @@ const STATUS_TEXTS: Readonly<Record<QueueGroup, StatusText>> = {
   other: labelText,
   done: labelText,
 };
+
+/** 同時実行の数と上限。進捗のパネルの頭と、会話の見出しの下の帯で同じ文にする（#3842）。上限を返さない前の NDF では数だけ */
+export const slotsText = ({ running, limit }: { running: number; limit: number | null }, t: Translator): string =>
+  limit === null ? t("local.queue.slotsNoLimit", { running }) : t("local.queue.slots", { running, limit });
 
 /** 行の今の状態 */
 export function useStatus(): (entry: QueueEntry) => string {

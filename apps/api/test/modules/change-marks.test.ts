@@ -1,15 +1,20 @@
+import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
 import { STATUS_BATCH_MAX } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { machineCountCodec } from "@nd-factory/contracts/rows/local";
 import { machineMarkCodec, sessionMarkCodec } from "@nd-factory/contracts/rows/local/change-marks";
 import { withMarks } from "@nd-factory/core/change-marks";
-import { TRANSACT_MAX_ITEMS } from "@nd-factory/core/conditional-write";
+import { TRANSACT_MAX_ITEMS, type TransactItem } from "@nd-factory/core/conditional-write";
 import { createHash } from "node:crypto";
 import { createClock } from "@nd-factory/core/clock";
 import { createLogger } from "@nd-factory/core/log";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { purgeMachine } from "../../src/entries/scheduled-fn.ts";
-import { bodyOf, type Env, heartbeatBody, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
+import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
+import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
+import { createMachineHandler } from "../../src/modules/machines/index.ts";
+import { ANY } from "../../src/modules/machines/machine-form.ts";
+import { bodyOf, type Env, heartbeatBody, machineRowNow, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
 import { human, INC, MCH as WORLD_MCH, OWNER as WORLD_OWNER, world } from "./world.ts";
 
 // PC の要求が進める変化の印（docs/nd-factory/change-marks.md の「保存する行」「印を進める場所」）。
@@ -88,6 +93,24 @@ describe("ハートビートと変化の印", () => {
       expect(e.table.row("local", { pk: PK, sk: `STATUS#${id}#talk-0` })).toBeDefined();
       expect(e.table.row("local", { pk: PK, sk: `MARK#${id}` })).toMatchObject({ usage: 1 });
     }
+  });
+
+  // 現状固定（#3816）。会話と状態だけでは 1 つに収まるので、一緒に書く知らせの行を足して 2 つに分ける
+  it("先に確定する分の条件が外れたら 409 にし、残りの分を書かず、PC の行を変えない", async () => {
+    const ids = Array.from({ length: 50 }, (_, n) => `dev-${n}`);
+    const e = await newEnv();
+    const told = Array.from({ length: 20 }, (_, n): TransactItem => ({ table: "local", op: "delete", key: { pk: PK, sk: `TOLD#${n}` }, condition: ANY, onConflict: "fail" }));
+    const approvals = { ...createApprovalMachineRoutes({ github: null }), malformedAsks: async () => ({ set: {}, writes: told }) };
+    const report = heartbeatBody({ sessions: ids.map((id) => talk(id, NOW)), statuses: ids.slice(0, STATUS_BATCH_MAX).map((id) => status(id, 10)) });
+    const { token, nonce } = await register(e, {});
+    const before = machineRowNow(e);
+    const conflict = new TransactionCanceledException({ $metadata: {}, message: "外れた", CancellationReasons: [{ Code: "ConditionalCheckFailed" }] });
+    const write = vi.spyOn(e.deps.db, "transactWrite").mockRejectedValueOnce(conflict);
+    const handler = createMachineHandler(e.deps, createLocalMachineRoutes(e.localDeps), approvals);
+    const response = await send({ ...e, handler }, { path: "/v1/machine/heartbeats/create", body: report, token, nonce });
+    expect(response.statusCode).toBe(409);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(machineRowNow(e)).toEqual(before);
   });
 });
 

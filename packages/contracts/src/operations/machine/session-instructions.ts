@@ -7,7 +7,7 @@ import { TERMINALS_PER_SESSION } from "../../rows/local/session-terminals.ts";
 import { commitSha, conversationLanguage, githubRepo } from "../../values.ts";
 import { ownedBy, PERIODIC } from "../marks.ts";
 import { BROWSER_CONNECTIONS_MAX, browserConnectionInstruction } from "./browser-connections.ts";
-import { containerIdent, EDITOR_TICKET_PATTERN, requestIntervalSeconds } from "./shared.ts";
+import { batchItemResult, containerIdent, EDITOR_TICKET_PATTERN, requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#617");
 
@@ -122,4 +122,4 @@ export const sessionReport = z.discriminatedUnion("kind", [
 export type SessionReport = z.infer<typeof sessionReport>;
 export const sessionReportsRequest = z.strictObject({ reports: z.array(sessionReport).min(1).max(SESSION_CONTAINERS_MAX) });
 // closed は、前の世代の指示か、もう無いセッションの知らせ。何も変えない
-export const sessionReportsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(SESSION_CONTAINERS_MAX), request_interval_seconds: requestIntervalSeconds });
+export const sessionReportsResponse = z.strictObject({ results: z.array(batchItemResult).max(SESSION_CONTAINERS_MAX), request_interval_seconds: requestIntervalSeconds });

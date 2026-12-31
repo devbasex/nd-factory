@@ -20,9 +20,9 @@ export type Seat = { readonly teamId: TeamId; readonly role: SeatRole };
 // チームに今割り当てたプロジェクト（本体を強い整合で読み直した値）
 export type TeamProject = { readonly projectId: ProjectId; readonly teamId: TeamId };
 
-// 要素の対象。project は対象のプロジェクトの行を強い整合で読んだ値で、teamId は今の割り当てのチーム（永久にアーカイブしたら null）
+// 要素の対象。ownerId は、持ち主本人にだけ見せる対象の持ち主（本人のほかには、読み手が null を返す）。project は対象のプロジェクトの行を強い整合で読んだ値で、teamId は今の割り当てのチーム（永久にアーカイブしたら null）
 export type Target =
-  | { readonly kind: "project"; readonly projectId: ProjectId; readonly teamId: TeamId | null }
+  | { readonly kind: "project"; readonly projectId: ProjectId; readonly teamId: TeamId | null; readonly ownerId?: Id<"usr"> }
   | { readonly kind: "team"; readonly teamId: TeamId }
   | { readonly kind: "user"; readonly userId: Id<"usr"> }
   // 今ある対象を指さない要素（作る操作・見える集まりで引く一覧）
@@ -59,7 +59,7 @@ export type ScopeReader = {
 export type ItemDenyReason = "not_found" | "role_insufficient" | "human_only" | typeof FEATURE_DISABLED.code;
 
 export type ItemAuthz =
-  | { readonly decision: "allow"; readonly projectId: ProjectId | null; readonly role: SeatRole | null }
+  | { readonly decision: "allow"; readonly projectId: ProjectId | null; readonly role: SeatRole | null; readonly ownerId?: Id<"usr"> }
   | { readonly decision: "deny"; readonly status: 404 | 403; readonly reason: ItemDenyReason };
 
 export type AuthzDecision = { readonly reject: "scope_insufficient" | StepUpReject } | { readonly items: readonly ItemAuthz[] };
@@ -249,7 +249,7 @@ async function itemAuthz(principal: Principal, viewOnce: () => Promise<View>, op
   if (op.humanOnly === "per_item" && principal.kind === "delegation" && !delegationMayConfirm(stage) && (await scope.isHumanOnlyItem(op, item))) return HUMAN_ONLY;
   if (op.missionClosed?.when === "per_item" && principal.kind === "mission" && (await scope.isMissionClosedItem(op, item, principal.userId))) return HUMAN_ONLY;
   if (op.ownerOnly && seen.role !== "owner") return ROLE_INSUFFICIENT;
-  return { decision: "allow", projectId: seen.projectId, role: seen.role };
+  return { decision: "allow", projectId: seen.projectId, role: seen.role, ...(target.kind === "project" && target.ownerId !== undefined ? { ownerId: target.ownerId } : {}) };
 }
 
 const isAllowed = (authz: ItemAuthz): boolean => authz.decision === "allow";

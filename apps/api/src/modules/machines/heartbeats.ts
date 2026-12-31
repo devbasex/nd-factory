@@ -382,62 +382,63 @@ export async function shortHeartbeat(checked: CheckedBeat, { check, interval, be
   };
 }
 
-/** 短い道でないハートビート。報告を書き、応答に載せる値を読む。セッションのコンテナの行は、初めの 1 度だけ読む */
-export async function heartbeatsCreate(auth: MachineAuthOk, request: HeartbeatRequest, path: Exclude<HeartbeatPath, { kind: "short" }>, endpoint: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes, context: HeartbeatContext): Promise<HeartbeatResult> {
-  const { row } = auth;
-  const deps: MachineEndpointDeps = { ...endpoint, db: containersOnce(endpoint.db) };
-  const nowMs = deps.clock.epochMs();
-  // 済まなかった段があれば、次の回も全部を読んで続ける
+type LongPath = Exclude<HeartbeatPath, { kind: "short" }>;
+type Planned = Awaited<ReturnType<typeof plannedWrites>>;
+
+// 記録を確定した後の段を動かす口と、済まなかった段の名前。済まなかった段があれば、次の回も全部を読んで続ける
+function settling({ log }: HeartbeatContext, machineId: string): { readonly settle: Settle; readonly failures: readonly string[] } {
   const failures: string[] = [];
   const settle: Settle = (message, fallback, work) =>
-    afterCommit(context.log, auth.machineId, message, fallback, async () => {
+    afterCommit(log, machineId, message, fallback, async () => {
       failures.push(message);
       const done = await work();
       failures.splice(failures.indexOf(message), 1);
       return done;
     });
-  const beat: Beat = { auth, request, deps, local, context, nowMs, settle };
-  const first = row.state === "pending";
-  const { token, newSha256 } = newToken(auth);
-  const planned = await plannedWrites(beat, approvals, first);
+  return { settle, failures };
+}
+
+// 要求の照合と報告を確定する
+async function commitPlanned({ auth, deps, context, nowMs }: Beat, planned: Planned, first: boolean, newSha256: string): ReturnType<typeof commitMachineRequest> {
   // 会話と状態の行が 1 つのトランザクションに収まらなければ、あふれた分を先に確定する。後の確定が外れても、次のハートビートが同じ中身を書き直す。
   // 後に確定すると、ここで失敗した状態の行が、変わったときにしか届かないので失われる
   const [together = [], ...earlier] = transactionsOf(planned.conversations, MACHINE_ITEMS + withMarks(planned.also).length);
-  for (const group of earlier) if (!(await writeAtomically(deps.db, group, context.log)).ok) return { kind: "conflict" };
-  const outcome = await commitMachineRequest(
+  for (const group of earlier) if (!(await writeAtomically(deps.db, group, context.log)).ok) return "conflict";
+  return commitMachineRequest(
     deps.db,
-    row,
+    auth.row,
     auth.accept,
     { nowMs, expectState: first ? "pending" : "online", moves: auth.moves, set: planned.set, remove: planned.remove, rotation: "replace", newSha256, advanceNonce: true, marks: [{ machine_id: auth.machineId, forgets_beat: true }] },
     [...together, ...planned.also],
     context.log,
   );
-  if (outcome === "conflict") return { kind: "conflict" };
-  if (outcome === "invalid") return { kind: "invalid" };
+}
 
-  // 要求の照合と記録が確定した後に、承認の依頼ごとの別のトランザクションで書く。失敗しても差し替えた token は返す
-  // （同じ一覧が次のハートビートでもう一度来るので、そこから続く）
-  const { notified } = planned;
-  if (notified !== null) await settle("案内している会話のマシンを起こせない", undefined, () => local.wakeForInput(deps.db, auth.userId, notified));
-  const approvalsReply: ApprovalsHeartbeat = await settle("承認の依頼を書けない", {}, () =>
-    approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log, ask: { clock: deps.clock, audit: context.askAudit }, tellsHeld: supportsFeature(context.runtime, "approval_refusals") }),
-  );
-  const sessions = await settleSessions(beat);
-  await settleQueues(beat);
-  const toggled = await settleToggled(beat);
-  await listSessions(beat);
-
-  // PC の変化の印の、動いているセッションのチームと捌く期限を合わせる。上の段でセッションの状態と依頼を書いた後に行う
-  const mark = await settle("変化の印を合わせられない", null, () => approvals.settleMark(deps.db, auth.machineId, settledDisconnections(row, nowMs), nowMs));
-  // ここから先は、応答に載せる値を読むだけの段である。上の段が頼みを書いていれば asks が進んでいるので、報告を書く道でも読む
-  const isUnasked = mark !== null && (mark.asks ?? 0) === path.base?.asks;
-  const asked = path.kind === "report" && isUnasked ? NO_ASKS : await askReads(beat, toggled, path.kind === "full" && path.hasNoInputs === true && isUnasked);
-  // 一時停止の間は読まず、載せない
-  const activeReply = request.paused ? {} : await activeReads(beat);
+// 持ち主に効くフィーチャートグルと、進め方
+async function ownerReads({ auth, deps, settle }: Beat) {
   // 持ち主に効くフィーチャートグル（#1750）。一時停止の間も載せる。値を読めないときは、評価が Off を返す
   const featureFlags = deps.featureFlags === undefined ? null : await deps.featureFlags.valuesFor(auth.userId);
   const isBeginnerModeOn = featureFlags?.some(({ name, on }) => name === "guide.beginner_mode" && on) === true;
   const guideMode = featureFlags === null ? null : await settle("進め方を読めない", null, () => guideModeOfUser(deps.db, auth.userId, isBeginnerModeOn));
+  return { featureFlags, guideMode };
+}
+
+type Settled = {
+  readonly planned: Planned;
+  readonly first: boolean;
+  readonly token: string;
+  readonly approvalsReply: ApprovalsHeartbeat;
+  readonly sessions: Awaited<ReturnType<typeof settleSessions>>;
+  readonly asked: Awaited<ReturnType<typeof askReads>>;
+};
+
+// 応答に載せる値の残りを読み、応答を組む。短い道の控えに残す値も返す
+async function replyOf(beat: Beat, { planned, first, token, approvalsReply, sessions, asked }: Settled) {
+  const { auth, request, deps, local, context, nowMs } = beat;
+  const { row } = auth;
+  // 一時停止の間は読まず、載せない
+  const activeReply = request.paused ? {} : await activeReads(beat);
+  const { featureFlags, guideMode } = await ownerReads(beat);
   const wanted = await wantedReads(beat, planned.isUndone);
   const concurrency = { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null };
   const body = {
@@ -479,11 +480,48 @@ export async function heartbeatsCreate(auth: MachineAuthOk, request: HeartbeatRe
     ...listed("dev_containers_wanted", planned.devRequests),
     ...flagged("has_runtime_update", runtimeUpdateWanted(row, context.runtime, deps, nowMs) !== null),
   };
-  const { base } = path;
-  // 切り離しの途中と、受け取るものが残っている回では控えを残さず、次の回も全部を読む
-  if (base !== null && mark !== null && failures.length === 0 && row.detach === undefined && isSettled(body)) {
-    const settled = { ...base, ...(guideMode === null ? {} : { guide_mode: guideMode }), concurrency };
-    await settle("短い道の控えを書けない", undefined, async () => void (await writeOne(deps.db, settledBeatWrite(mark, settled))));
-  }
-  return { kind: "ok", body };
+  return { body, guideMode, concurrency };
+}
+
+// 次の回を短い道で返すための控えを書く。切り離しの途中と、受け取るものが残っている回では控えを残さず、次の回も全部を読む
+async function keepSettled({ auth, deps, settle }: Beat, base: LongPath["base"], mark: Awaited<ReturnType<ApprovalMachineRoutes["settleMark"]>> | null, failures: readonly string[], { body, guideMode, concurrency }: Awaited<ReturnType<typeof replyOf>>): Promise<void> {
+  if (base === null || mark === null || failures.length > 0 || auth.row.detach !== undefined || !isSettled(body)) return;
+  const settled = { ...base, ...(guideMode === null ? {} : { guide_mode: guideMode }), concurrency };
+  await settle("短い道の控えを書けない", undefined, async () => void (await writeOne(deps.db, settledBeatWrite(mark, settled))));
+}
+
+/** 短い道でないハートビート。報告を書き、応答に載せる値を読む。セッションのコンテナの行は、初めの 1 度だけ読む */
+export async function heartbeatsCreate(auth: MachineAuthOk, request: HeartbeatRequest, path: LongPath, endpoint: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes, context: HeartbeatContext): Promise<HeartbeatResult> {
+  const { row } = auth;
+  const deps: MachineEndpointDeps = { ...endpoint, db: containersOnce(endpoint.db) };
+  const nowMs = deps.clock.epochMs();
+  const { settle, failures } = settling(context, auth.machineId);
+  const beat: Beat = { auth, request, deps, local, context, nowMs, settle };
+  const first = row.state === "pending";
+  const { token, newSha256 } = newToken(auth);
+  const planned = await plannedWrites(beat, approvals, first);
+  const outcome = await commitPlanned(beat, planned, first, newSha256);
+  if (outcome === "conflict") return { kind: "conflict" };
+  if (outcome === "invalid") return { kind: "invalid" };
+
+  // 要求の照合と記録が確定した後に、承認の依頼ごとの別のトランザクションで書く。失敗しても差し替えた token は返す
+  // （同じ一覧が次のハートビートでもう一度来るので、そこから続く）
+  const { notified } = planned;
+  if (notified !== null) await settle("案内している会話のマシンを起こせない", undefined, () => local.wakeForInput(deps.db, auth.userId, notified));
+  const approvalsReply: ApprovalsHeartbeat = await settle("承認の依頼を書けない", {}, () =>
+    approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log, ask: { clock: deps.clock, audit: context.askAudit }, tellsHeld: supportsFeature(context.runtime, "approval_refusals") }),
+  );
+  const sessions = await settleSessions(beat);
+  await settleQueues(beat);
+  const toggled = await settleToggled(beat);
+  await listSessions(beat);
+
+  // PC の変化の印の、動いているセッションのチームと捌く期限を合わせる。上の段でセッションの状態と依頼を書いた後に行う
+  const mark = await settle("変化の印を合わせられない", null, () => approvals.settleMark(deps.db, auth.machineId, settledDisconnections(row, nowMs), nowMs));
+  // ここから先は、応答に載せる値を読むだけの段である。上の段が頼みを書いていれば asks が進んでいるので、報告を書く道でも読む
+  const isUnasked = mark !== null && (mark.asks ?? 0) === path.base?.asks;
+  const asked = path.kind === "report" && isUnasked ? NO_ASKS : await askReads(beat, toggled, path.kind === "full" && path.hasNoInputs === true && isUnasked);
+  const reply = await replyOf(beat, { planned, first, token, approvalsReply, sessions, asked });
+  await keepSettled(beat, path.base, mark, failures, reply);
+  return { kind: "ok", body: reply.body };
 }
