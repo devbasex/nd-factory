@@ -1,15 +1,24 @@
-import { execFileSync } from "node:child_process";
+import type * as childProcess from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { EditorFileEvent } from "@nd-factory/core/editor-files";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type CommandRunner, createCommandRunner } from "../src/command.ts";
 import { createEditorFiles, type EditorFiles, editorFilesCommand } from "../src/editor-files.ts";
 
 // エディターのファイルの操作の、コンテナの中の側（session-editor.md の「軽いエディターに替える」の「決めたこと」）。
 // 本物の git の作業場所を一時の置き場に作り、作業場所の外（リンクの先・.git の中）を断ること、要約値が合うときだけ書くこと、検索と変わった知らせを確かめる
+
+// 本物の子プロセスを起こしたまま、起こした子を見られるようにする
+vi.mock("node:child_process", async (importOriginal) => {
+  const real = await importOriginal<typeof childProcess>();
+  return { ...real, spawn: vi.fn(real.spawn) };
+});
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -222,6 +231,153 @@ describe("サブリポジトリ", () => {
     await multi.handle({ op: "watch", paths: ["src/lib.ts", "/acme/api/src/lib.ts"] });
     await writeFile(join(api, "src/lib.ts"), "changed by ai\n");
     await vi.waitFor(() => expect(events).toEqual([{ event: "changed", path: "/acme/api/src/lib.ts", sha256: sha("changed by ai\n") }]), { timeout: 5_000, interval: 10 });
+  });
+});
+
+describe("中身の検索を途中で止める", () => {
+  const git = createCommandRunner("git");
+  /** 開けるまで待たせる門 */
+  const gate = (): { readonly promise: Promise<void>; readonly resolve: () => void } => {
+    let resolve = (): void => undefined;
+    const promise = new Promise<void>((open) => (resolve = open));
+    return { promise, resolve: () => resolve() };
+  };
+  /** 起こした子プロセスが、終わりを待たずに止められたか */
+  const signalsOf = async (children: readonly ChildProcess[]): Promise<(string | null)[]> =>
+    await Promise.all(children.map(async (child) => {
+      if (child.exitCode === null && child.signalCode === null) await once(child, "exit");
+      return child.signalCode;
+    }));
+  const spawned = (): ChildProcess[] => vi.mocked(spawn).mock.results.map((one) => one.value as ChildProcess);
+  beforeEach(() => void vi.mocked(spawn).mockClear());
+
+  it("秘密を含みうるファイルの一致が先に多く並んでも、残りの一致の先頭から 200 件を返し、そろったら git を止めて続きを読まない", async () => {
+    const tail = "x".repeat(300);
+    await writeFile(join(root, ".env"), `common ${tail}\n`.repeat(300));
+    await writeFile(join(root, "a.txt"), `skip\nCommon ${tail}\n`.repeat(150));
+    await writeFile(join(root, "b.txt"), `common ${tail}\n`.repeat(2_500));
+    let lines = 0;
+    let stdout: string | null = null;
+    const counting: CommandRunner = async (args, opts) => {
+      const result = await git(args, {
+        ...opts,
+        takeStdout: (chunk) => {
+          lines += chunk.toString("latin1").split("\n").length - 1;
+          return opts?.takeStdout?.(chunk) ?? true;
+        },
+      });
+      stdout = result.stdout;
+      return result;
+    };
+    const one = await createEditorFiles(root, { emit: () => undefined, git: counting });
+    expect(await one.handle({ op: "grep", query: "common" })).toEqual({
+      ok: true,
+      matches: [
+        ...Array.from({ length: 150 }, (_, index) => ({ path: "a.txt", line: index * 2 + 2, text: `Common ${tail}` })),
+        ...Array.from({ length: 50 }, (_, index) => ({ path: "b.txt", line: index + 1, text: `common ${tail}` })),
+      ],
+    });
+    expect(await signalsOf(spawned())).toEqual(["SIGKILL"]);
+    // 秘密を含みうるファイルの 300 行と返す 200 行に、同じかたまりで届いた分（64 KiB まで）だけが加わる
+    expect(lines).toBeLessThan(500 + 65_536 / tail.length);
+    expect(stdout).toBe("");
+  });
+
+  it("200 件に満たない一致は、git の並びのまますべて返す", async () => {
+    await writeFile(join(root, "a.txt"), "one\nNeedle\t二つ目\n\nneedle の終わり");
+    expect(await files.handle({ op: "grep", query: "needle" })).toEqual({
+      ok: true,
+      matches: [
+        { path: "a.txt", line: 2, text: "Needle\t二つ目" },
+        { path: "a.txt", line: 4, text: "needle の終わり" },
+        { path: "notes.txt", line: 1, text: "a needle line" },
+        { path: "src/lib.ts", line: 1, text: "export const needle = 1;" },
+      ],
+    });
+  });
+
+  it("長い行は先頭の 400 字で返し、その行より後の一致も返す", async () => {
+    const long = `needle ${"漢字と😀".repeat(50_000)}`;
+    await writeFile(join(root, "a.txt"), `${long}\nneedle after\n`);
+    const reply = await files.handle({ op: "grep", query: "needle" });
+    expect("matches" in reply ? reply.matches.slice(0, 3) : []).toEqual([
+      { path: "a.txt", line: 1, text: long.slice(0, 400) },
+      { path: "a.txt", line: 2, text: "needle after" },
+      { path: "notes.txt", line: 1, text: "a needle line" },
+    ]);
+  });
+
+  it("長い行の上限を超えた分は溜めない。1 つの文字列に収まらない長さの行でも答える", async () => {
+    // V8 の文字列の上限（約 5.4 億字）を超えるまで流すので、溜めていれば投げて failed になる
+    const chunk = Buffer.alloc(4 * 1024 * 1024, "x");
+    const endless: CommandRunner = async (_args, opts) => {
+      opts?.takeStdout?.(Buffer.from("a.txt\0" + "1\0needle"));
+      for (let sent = 0; sent < 2 ** 29; sent += chunk.length) opts?.takeStdout?.(chunk);
+      opts?.takeStdout?.(Buffer.from("\na.txt\0" + "2\0needle after\n"));
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    const one = await createEditorFiles(root, { emit: () => undefined, git: endless });
+    expect(await one.handle({ op: "grep", query: "needle" })).toEqual({
+      ok: true,
+      matches: [{ path: "a.txt", line: 1, text: `needle${"x".repeat(394)}` }, { path: "a.txt", line: 2, text: "needle after" }],
+    });
+  });
+
+  describe("次の中身の検索が来たとき", () => {
+    const roots = ["demo", "api"];
+    const repositories = async () => roots.map((name) => ({ repo: `acme/${name}`, root: join(place, name) }));
+    beforeEach(async () => {
+      await mkdir(join(place, "api"));
+      await writeFile(join(place, "api/lib.ts"), "needle\n");
+      execFileSync("git", ["init", "-q", join(place, "api")]);
+      vi.mocked(spawn).mockClear();
+    });
+
+    it("前の検索をすべてのリポジトリで止めて failed で答え、次の検索は単独のときと同じに返る。名前の検索は止めない", async () => {
+      const alone = await (await createEditorFiles(root, { emit: () => undefined, repositories })).handle({ op: "grep", query: "needle" });
+      vi.mocked(spawn).mockClear();
+      const allRunning = gate();
+      const release = gate();
+      const sleep = createCommandRunner("sleep");
+      let running = 0;
+      const slow: CommandRunner = async (args, opts) => {
+        if (args.includes("ls-files")) await release.promise;
+        if (!args.includes("slow-word")) return await git(args, opts);
+        const result = sleep(["600"], opts);
+        running += 1;
+        if (running === roots.length) allRunning.resolve();
+        return await result;
+      };
+      const one = await createEditorFiles(root, { emit: () => undefined, git: slow, repositories });
+      const found = one.handle({ op: "find", query: "lib" });
+      const before = one.handle({ op: "grep", query: "slow-word" });
+      await allRunning.promise;
+      const stopped = spawned();
+      const next = one.handle({ op: "grep", query: "needle" });
+      expect(await before).toEqual({ ok: false, error: "failed" });
+      expect(await signalsOf(stopped)).toEqual(["SIGKILL", "SIGKILL"]);
+      expect(await next).toEqual(alone);
+      release.resolve();
+      expect(await found).toMatchObject({ ok: true, paths: ["src/lib.ts", "/acme/api/lib.ts"] });
+    });
+
+    it("前の検索の準備が後の検索より遅れても、止まるのは前の検索である", async () => {
+      const ready = gate();
+      let asked = 0;
+      const one = await createEditorFiles(root, {
+        emit: () => undefined,
+        repositories: async () => {
+          asked += 1;
+          if (asked === 1) await ready.promise;
+          return await repositories();
+        },
+      });
+      const before = one.handle({ op: "grep", query: "needle" });
+      const next = one.handle({ op: "grep", query: "needle" });
+      ready.resolve();
+      expect(await before).toEqual({ ok: false, error: "failed" });
+      expect(await next).toMatchObject({ ok: true });
+    });
   });
 });
 
