@@ -70,13 +70,14 @@ describe.each([["PC", 1280], ["スマートフォン", 360]])("%s の幅", (_nam
     for (const text of ["replace_content", "1 行目\n2 行目", "設計", "公開", "3", "false"]) expect(one('[data-part="contents"]', detail()).textContent).toContain(text);
   });
 
-  it.each([["行う", "approve", "に「行う」と回答しました"], ["行わない", "decline", "何も送信しません"]])("「%s」と答えると、一覧と件数から外れ、答えたことが出る", async (label, answer, notice) => {
+  it.each([["行う", "approve", "「行う」と回答しました。送信は、この後に AI が行います"], ["行わない", "decline", "何も送信しません"]])("「%s」と答えると、一覧と件数から外れて詳細が閉じ、答えたことがシステムメッセージに出る", async (label, answer, notice) => {
     const world = confirming();
     await openWorld(PAGE, world);
     await settle(() => expect(bellCount()).toBe(String(OPEN.length + 1)));
     await settle(() => void button(label, detail()));
     await press(() => button(label, detail()), ["click"]);
-    await settle(() => expect(textOf(one('[data-part="answered-notice"]'))).toContain(notice));
+    await settle(() => expect(textOf(one(`.nd-toast[data-message="${KEY}"]`))).toContain(notice));
+    expect(all('[data-part="detail"]')).toEqual([]);
     expect(callsOf(world, "connector_confirmations.answer").map((c) => c.item)).toEqual([{ confirmation_id: ID, answer }]);
     await settle(() => expect(bellCount()).toBe(String(OPEN.length)));
     expect(all(`[data-row="${KEY}"]`)).toEqual([]);

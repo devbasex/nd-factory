@@ -23,6 +23,19 @@
       "late": "The restart has already started. Not extended",
       "failed": "Couldn't send. Press again"
     },
+    "settledRequest": {
+      "answeredHere": "You answered this on this device",
+      "handledHere": "You handled this on this device",
+      "answeredElsewhere": "Answered on another device",
+      "canceled": "The request was withdrawn",
+      "expired": "The request expired",
+      "ended": "No longer waiting for you. It was handled on another device or in the conversation, or withdrawn",
+      "option": "Selected option: {{option}}",
+      "kept": "The details stay open because they contain your unfinished draft",
+      "othersShown": "What you see now is a different request that you have not answered yet",
+      "connectorApproved": "You allowed this. The AI sends it next. If the conversation has stopped, tell it to continue",
+      "connectorDeclined": "You declined this. Nothing is sent"
+    },
     "history": {
       "title": "System message history",
       "open": "Open system message history",

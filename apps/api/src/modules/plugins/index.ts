@@ -13,6 +13,7 @@ import { failed, pageOf } from "../teams/rules.ts";
 import { type Caller, callerOf, isListed, isOwnerOnly, oneByOne, usedIn } from "./caller.ts";
 import { type CatalogCopies, type CatalogEntry, type CopiedEntry, copiedManifests, matches, readThroughCopy } from "./catalog.ts";
 import { connectorEntries } from "./catalog-connectors.ts";
+import { registryEntries } from "./catalog-mcp-registry.ts";
 import { OFFICIAL_REPOSITORY, officialEntries } from "./catalog-official.ts";
 import { type FoundPlugin, type ListedManifests, readFolders, readPlugin } from "./contents.ts";
 import { latestShas } from "./latest.ts";
@@ -23,8 +24,9 @@ import { unplacedReasonsOf } from "./unplaced.ts";
 // アカウントに入れたプラグインと Skill の選択の操作（docs/nd-factory/plugins.md の「API と記録」）。どれも本人の行だけを読み書きする。
 // リポジトリの名前と、見えないプロジェクトがあることは、断る理由にもログにも出さない
 
-// copies は検索の元の写しの置き場。環境変数の無い設置では持たず、公式の一覧は読めない
-type PluginModuleDeps = { readonly flags: Pick<FeatureFlags, "isOn" | "valuesFor">; readonly github: GithubApp | null; readonly copies?: CatalogCopies; readonly log: Logger };
+// copies は検索の元の写しの置き場。環境変数の無い設置では持たず、公式の一覧は読めない。
+// startRegistryFetch は MCP Registry を取得する関数を起こす
+type PluginModuleDeps = { readonly flags: Pick<FeatureFlags, "isOn" | "valuesFor">; readonly github: GithubApp | null; readonly copies?: CatalogCopies; readonly startRegistryFetch?: () => Promise<void>; readonly log: Logger };
 type ProjectIds = readonly Id<"prj">[];
 
 const refused = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
@@ -106,9 +108,9 @@ const catalogHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => 
 };
 
 // 検索の元ごとに、読んで同じ形の一覧にする部品。読めず、前の写しも無ければ null
-const CATALOG_SOURCES: Readonly<Record<CatalogEntry["source"], (deps: PluginModuleDeps, ctx: HandlerContext) => Promise<readonly CopiedEntry[] | null>>> = {
-  connectors: async ({ flags }, ctx) => connectorEntries(await flags.valuesFor(personOf(ctx))),
-  official: async ({ github, copies, log }, ctx) => {
+const CATALOG_SOURCES = {
+  connectors: async ({ flags }: PluginModuleDeps, ctx: HandlerContext) => connectorEntries(await flags.valuesFor(personOf(ctx))),
+  official: async ({ github, copies, log }: PluginModuleDeps, ctx: HandlerContext) => {
     if (github === null || copies === undefined) return null;
     return readThroughCopy({ copies, log, nowMs: ctx.clock.epochMs() }, "official", async () => {
       const { shown } = await callerOf(ctx);
@@ -117,15 +119,18 @@ const CATALOG_SOURCES: Readonly<Record<CatalogEntry["source"], (deps: PluginModu
       return officialEntries(reader);
     });
   },
-};
+  mcp_registry: async ({ copies, startRegistryFetch, log }: PluginModuleDeps, ctx: HandlerContext) =>
+    copies === undefined || startRegistryFetch === undefined ? null : registryEntries({ copies, log, nowMs: ctx.clock.epochMs(), startFetch: startRegistryFetch }),
+} satisfies Record<CatalogEntry["source"], (deps: PluginModuleDeps, ctx: HandlerContext) => Promise<Iterable<CopiedEntry> | AsyncIterable<CopiedEntry> | null>>;
 
 type Search = { readonly source: CatalogEntry["source"]; readonly query?: string; readonly kind?: CatalogEntry["kind"]; readonly limit?: number; readonly cursor?: string };
 
 const searchHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => {
   const { source, query = "", kind, ...paging } = raw as Search;
-  const entries = await CATALOG_SOURCES[source](deps, ctx);
+  const entries: Iterable<CopiedEntry> | AsyncIterable<CopiedEntry> | null = await CATALOG_SOURCES[source](deps, ctx);
   if (entries === null) return refused(503, "catalog_unavailable");
-  const found = entries.filter((entry) => (kind === undefined || entry.kind === kind) && matches(entry, query)).map(({ manifest: _manifest, ...entry }) => entry);
+  const found: CatalogEntry[] = [];
+  for await (const { manifest: _manifest, ...entry } of entries) if ((kind === undefined || entry.kind === kind) && matches(entry, query)) found.push(entry);
   return { result: { ok: true, ...pageOf(found, (entry) => entry.name, paging) }, writes: [] };
 };
 

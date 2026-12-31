@@ -284,3 +284,11 @@ describe("追加のページの検索", () => {
     expect(sent).toEqual([]);
   });
 });
+
+it("公式の一覧だけを探し、MCP Registry からは読まない。URL でつなぐものは出さず、追加もできない（#3753）", async () => {
+  const page = open({ official: { ok: true, items: [entry(1)], next_cursor: null } });
+  await until(() => expect(page.host.textContent).toContain("listed-1"));
+  typeInto(page.host.querySelector('input[type="search"]'), "weather");
+  expect(page.sent.filter(({ name }) => name === "plugin_catalog.list").map(({ item }) => item["source"])).toEqual(["official"]);
+  expect(page.sent.some(({ name }) => name === "plugins.create")).toBe(false);
+});

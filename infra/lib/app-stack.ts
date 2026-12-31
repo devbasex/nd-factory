@@ -40,7 +40,7 @@ import {
   UserPoolIdentityProviderOidc,
 } from "aws-cdk-lib/aws-cognito";
 import { AttributeType, Billing, TableV2 } from "aws-cdk-lib/aws-dynamodb";
-import { PolicyStatement } from "aws-cdk-lib/aws-iam";
+import { ArnPrincipal, PolicyStatement } from "aws-cdk-lib/aws-iam";
 import { type IKey, Key, KeySpec, KeyUsage } from "aws-cdk-lib/aws-kms";
 import { FilterCriteria, FilterRule, type IFunction, StartingPosition } from "aws-cdk-lib/aws-lambda";
 import { AaaaRecord, ARecord, HostedZone, type IHostedZone, RecordTarget } from "aws-cdk-lib/aws-route53";
@@ -107,6 +107,7 @@ const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn
 const MIGRATE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/migrate-fn.ts", import.meta.url));
 const CENSUS_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/census-fn.ts", import.meta.url));
 const WEB_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/web-purge-fn.ts", import.meta.url));
+const REGISTRY_FETCH_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/registry-fetch-fn.ts", import.meta.url));
 const FEATURE_USAGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/feature-usage-fn.ts", import.meta.url));
 const NOTIFY_DIGEST_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-digest-fn.ts", import.meta.url));
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
@@ -602,11 +603,7 @@ export class AppStack extends Stack {
       const actions = fn === apiFunction ? ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"] : ["s3:DeleteObject"];
       fn.addToRolePolicy(new PolicyStatement({ actions, resources: [sessionCarries.arnForObjects("*")] }));
     }
-    const pluginCatalog = this.addPluginCatalog();
-    userFunction.addEnvironment(API_ENV_NAMES.pluginCatalogBucket, pluginCatalog.bucketName);
-    // プラグインの検索の元の写し: api-fn が読む・置き換える。一覧の権限は、まだ無い写しを 403 でなく 404 で見分けるために持つ
-    userFunction.addToRolePolicy(new PolicyStatement({ actions: ["s3:PutObject", "s3:GetObject"], resources: [pluginCatalog.arnForObjects("*")] }));
-    userFunction.addToRolePolicy(new PolicyStatement({ actions: ["s3:ListBucket"], resources: [pluginCatalog.bucketArn] }));
+    this.addPluginCatalog(names, userFunction);
     for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
     // チケットを出す api-fn とマシンの API の関数、切る定期ジョブの関数に、チケットの表の読み書きと中継の接続の管理を許す
     this.addEditorRelay({ names, webOrigin: props.webOrigin }, [userFunction, apiFunction, purgeFunction]);
@@ -989,16 +986,35 @@ export class AppStack extends Stack {
     });
   }
 
-  // プラグインの検索の元の写しの置き場（docs/nd-factory/plugin-catalog.md）。元ごとに 1 つの JSON を api-fn が置き換え続けるので、
+  // プラグインの検索の元の写しの置き場と、MCP Registry を取得する関数（docs/nd-factory/plugin-catalog.md）。決まった数のファイルを置き換え続けるので、
   // 消す規則を持たない。公開の一覧の写しで、失っても次の検索で取り直せる
-  private addPluginCatalog(): Bucket {
-    return new Bucket(this, "PluginCatalogBucket", {
+  private addPluginCatalog(names: AppResourceNames, userFunction: NodejsFunction): void {
+    const bucket = new Bucket(this, "PluginCatalogBucket", {
       blockPublicAccess: BlockPublicAccess.BLOCK_ALL,
       encryption: BucketEncryption.S3_MANAGED,
       enforceSSL: true,
       versioned: false,
       removalPolicy: RemovalPolicy.RETAIN,
     });
+    // MCP Registry は全部を読むのに数分かかり、api-fn の期限に収まらない。api-fn が起こし、時間切れの前に読めた分を置いて終わる。
+    // 続きは、1 時間を過ぎた後の検索が起こした次の回が読むので、Lambda に繰り返させない
+    const registryFetch = nodeFunction(this, "RegistryFetchFunction", {
+      functionName: names.registryFetchFunction,
+      entry: REGISTRY_FETCH_ENTRY,
+      timeout: Duration.minutes(15),
+      // 全部の写し（約 18 MB）を読んで重ね、書き直す
+      memorySize: 1024,
+      retryAttempts: 0,
+    });
+    for (const fn of [userFunction, registryFetch]) {
+      fn.addEnvironment(API_ENV_NAMES.pluginCatalogBucket, bucket.bucketName);
+      // 読む・置き換える。一覧の権限は、まだ無い写しを 403 でなく 404 で見分けるために持つ
+      fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:PutObject", "s3:GetObject"], resources: [bucket.arnForObjects("*")] }));
+      fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:ListBucket"], resources: [bucket.bucketArn] }));
+    }
+    userFunction.addEnvironment(API_ENV_NAMES.registryFetchFunctionName, registryFetch.functionName);
+    // 呼ぶ許可は、呼ばれる側に置く。api-fn のロールの方針は、管理ポリシーに分かれない大きさに収める（#590）
+    registryFetch.addPermission("StartFromApi", { principal: new ArnPrincipal(userFunction.role!.roleArn), action: "lambda:InvokeFunction" });
   }
 
   // フロントの配信の資源（置き場・OAC・書き換えの関数・ディストリビューション）を作る。domain があれば、

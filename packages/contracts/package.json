@@ -83,7 +83,8 @@
     "./wording": "./src/wording.ts",
     "./document-outline": "./src/document-outline.ts",
     "./image-type": "./src/image-type.ts",
-    "./onboarding": "./src/onboarding.ts"
+    "./onboarding": "./src/onboarding.ts",
+    "./development/*": "./src/development/*.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p ."

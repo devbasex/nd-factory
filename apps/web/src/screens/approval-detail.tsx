@@ -8,6 +8,8 @@ import { sessionOfPlace } from "./local/session-place.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { panelOfGate } from "./local/side-panel.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
+import { approvalKey } from "./frame/bell-items.ts";
+import { useDropMark } from "./shared/detail-marks.ts";
 import { useNoticeRead } from "./shared/notice-read.ts";
 import { usePlace } from "./shared/place.tsx";
 
@@ -22,6 +24,7 @@ export function ApprovalDetailScreen({ client, io, frame, params }: RouteScreenP
   const feed = useContext(SessionFeedContext);
   const open = useApproval({ client, io, approvalId: params["approvalId"] ?? "", projectId: params["projectId"] ?? "", returnTo });
   const { approval } = open;
+  useDropMark(approvalKey(params["approvalId"] ?? ""));
   // ここで読み始めたら、後から会話が見つかっても移さない。書いている途中の理由を消すためである
   const stays = useRef(false);
   let moving = false;

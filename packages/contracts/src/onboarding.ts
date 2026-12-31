@@ -3,7 +3,7 @@ import limitsData from "../data/onboarding-limits.json" with { type: "json" };
 import browserGame from "../data/scenarios/browser-game.json" with { type: "json" };
 import free from "../data/scenarios/free.json" with { type: "json" };
 import phoneGame from "../data/scenarios/phone-game.json" with { type: "json" };
-import { idOf } from "./ids.ts";
+import { askedIssue, startedSession } from "./development/record.ts";
 import { githubRepo } from "./values.ts";
 
 // オンボーディングのシナリオの定義と、途中の状態（requirements.md の先頭の YAML）の形（docs/nd-factory/onboarding.md の
@@ -129,18 +129,6 @@ const probeAnswer = z.strictObject({ viewpoint: z.enum(PROBE_VIEWPOINTS), questi
 const repository = z.union([z.literal("later"), z.strictObject({ name: githubRepo, created: z.boolean() })]);
 
 /**
- * 最初の Issue。key は Issue の文の終わりに残す印で、GitHub へ頼む前に決める。応答が無くても、この印でできていないかを確かめ、二重に作らない。
- * url は、できたことを確かめてから入る
- */
-const issue = z.strictObject({ key: z.uuid(), url: z.url({ protocol: /^https$/ }).optional() });
-
-/**
- * 始めた開発のセッション。key は作成を頼む冪等キーで、頼む前に決める。session_id が無い間は、始まったかをまだ確かめていない。
- * 断られたら消し、次は新しい key で頼む（サーバーは、同じ key には前の断りを返す）
- */
-const startedSession = z.strictObject({ key: z.uuid(), project_id: idOf("prj"), machine_id: idOf("mch"), session_id: idOf("ses").optional() });
-
-/**
  * requirements.md の先頭の YAML。シナリオの ID と始めた版・問いの ID ごとの答え・掘り下げ・状態。
  * どこまで進んだかは持たず、答えの無い最初の問いで決める（Value 10）
  */
@@ -151,7 +139,7 @@ export const requirementsMeta = z.strictObject({
   answers: z.record(slug, answer),
   probes: z.array(probeAnswer),
   repository: repository.optional(),
-  issue: issue.optional(),
+  issue: askedIssue.optional(),
   session: startedSession.optional(),
 });
 export type RequirementsMeta = z.infer<typeof requirementsMeta>;

@@ -6,4 +6,4 @@ import type { CatalogEntry } from "./catalog.ts";
 
 /** 本人に出せるコネクタ */
 export const connectorEntries = (flags: readonly EvaluatedFlag[]): readonly CatalogEntry[] =>
-  connectorsOn(new Map(flags.map((flag) => [flag.name, flag.on]))).map(({ id, name, use }) => ({ source: "connectors", name: id, title: name, description: use, kind: "connector", place: null }));
+  connectorsOn(new Map(flags.map((flag) => [flag.name, flag.on]))).map(({ id, name, use }) => ({ source: "connectors", name: id, title: name, description: use, kind: "connector", place: null, url: null }));

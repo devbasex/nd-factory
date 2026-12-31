@@ -33,8 +33,11 @@ const widthOf = (page: Page) => page.viewportSize()!.width;
 const main = (page: Page) => page.locator("main");
 const button = (page: Page, name: string) => main(page).getByRole("button", { name, exact: true });
 const queueRow = (page: Page, id: string) => waitingList(page).locator(`[data-row="${id}"]`).getByRole("link");
-// 一覧で答えると、回答済みの知らせが出る（640 px 以上では答えた行に留まり、640 px 未満では次の行へ進む）。承認の詳細（R6）では、その場に答えが出る
-const answered = (page: Page) => main(page).locator('[data-answered], [data-part="answered-notice"]').first();
+// 一覧から開いた詳細で答えると、詳細が閉じて、結果がシステムメッセージに出る
+const answerMessage = (page: Page) => page.locator('[data-part="toasts"]').getByText("この端末から回答しました");
+// 承認の詳細（R6）を直に開いて答えたときの終わり。見本のサーバーは答えた後も同じ一覧を返すので、640 px 未満では閉じずに、その場に答えが出る。
+// 本物の一覧で閉じることは、単体テスト（test/settled-details.test.tsx）が確かめる
+const answeredDirectly = (page: Page) => answerMessage(page).or(main(page).locator("[data-answered]")).first();
 
 type Run = ReturnType<typeof countActions> & { setting: NetworkSetting; startedAt: number; after?: () => Promise<void> };
 
@@ -115,12 +118,12 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
   },
   "S3 承認": async (page) => {
     await openQueue(page);
-    return approveFromQueue(page, await begin(page, answered(page)));
+    return approveFromQueue(page, await begin(page, answerMessage(page)));
   },
   // 見本の承認は設計の承認なので、承認しない答えのボタンは「変更要求」になる。押す手数は「却下」と同じ（#2697）
   "S3 却下": async (page) => {
     await openQueue(page);
-    const run = await begin(page, answered(page));
+    const run = await begin(page, answerMessage(page));
     await run.tap(queueRow(page, APPROVAL));
     await run.tap(button(page, "変更要求"));
     await main(page).getByLabel("直す所", { exact: true }).fill("作り物の直す所");
@@ -129,14 +132,14 @@ const FLOWS: Record<BudgetSceneName, (page: Page) => Promise<Run>> = {
   },
   // 通知を押す 1 手で承認の詳細を開き、会話を通らない
   "S5 通知から承認": async (page) => {
-    const run = await begin(page, answered(page));
+    const run = await begin(page, answeredDirectly(page));
     await run.open(APPROVAL_URL, { external: true });
     await run.tap(button(page, "承認"));
     return run;
   },
   // Slack はプロジェクトを指す URL を運ばないので、「承認待ち・問い合わせ」を開いてから行を押す
   "S5 Slack から承認": async (page) => {
-    const run = await begin(page, answered(page));
+    const run = await begin(page, answerMessage(page));
     await run.open(QUEUE, { external: true });
     return approveFromQueue(page, run);
   },

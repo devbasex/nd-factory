@@ -71,6 +71,7 @@ const userOnly: readonly string[] = [
   API_ENV_NAMES.connectorFunctionName,
   // プラグインの検索の元の写しの置き場（#2963）
   API_ENV_NAMES.pluginCatalogBucket,
+  API_ENV_NAMES.registryFetchFunctionName,
 ];
 
 export const MACHINE_API_ENV = { required, optional, unread, userOnly };

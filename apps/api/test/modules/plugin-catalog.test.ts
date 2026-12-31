@@ -62,7 +62,7 @@ function setup({ on = [] as string[] } = {}) {
 describe("公式の一覧", () => {
   it("足せるものだけを、入れる所（リポジトリ・パス・SHA）と一緒に、名前の順に返す", async () => {
     const at = setup();
-    const entry = (name: string, place: object, title: string, description: string) => ({ source: "official", name, title: { en: title, ja: null }, description: { en: description, ja: null }, kind: "plugin", place });
+    const entry = (name: string, place: object, title: string, description: string) => ({ source: "official", name, title: { en: title, ja: null }, description: { en: description, ja: null }, kind: "plugin", place, url: null });
     expect(await at.search()).toEqual({
       ok: true,
       items: [
@@ -139,6 +139,15 @@ describe("公式の一覧", () => {
     expect(await at.names()).toHaveLength(LISTED.length);
   });
 
+  it("前の版が置いた、url の無い写しを読める", async () => {
+    const at = setup();
+    await at.search();
+    const { text, tag } = at.copies.texts.get("official")!;
+    at.copies.texts.set("official", { text: text.replaceAll(',"url":null', ""), tag });
+    expect((await at.search()).items).toMatchObject(LISTED.map(() => ({ url: null })));
+    expect(at.hub.fetches).toBe(1);
+  });
+
   it("検索の語を、操作の記録にもログにも残さない", async () => {
     const at = setup();
     await at.search({ query: "acme-private-word" });
@@ -164,7 +173,7 @@ describe("取得を待つ長さ", () => {
     vi.useFakeTimers();
     const copies = memoryCopies();
     const log = createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {});
-    const entry = { source: "official", name: "kept", title: { en: "kept", ja: null }, description: { en: "", ja: null }, kind: "plugin", place: null } as const;
+    const entry = { source: "official", name: "kept", title: { en: "kept", ja: null }, description: { en: "", ja: null }, kind: "plugin", place: null, url: null } as const;
     await readThroughCopy({ copies, log, nowMs: 0 }, "official", async () => [entry]);
     const answer = readThroughCopy({ copies, log, nowMs: FETCH_INTERVAL_MS }, "official", () => new Promise(() => {}));
     await vi.advanceTimersByTimeAsync(9000);
@@ -189,6 +198,16 @@ describe("createCatalogCopies", () => {
     expect(await store.replace("official", "{}", "v1")).toBe("v2");
     await store.replace("official", "{}", null);
     expect(sent).toMatchObject([{ Key: "official.json" }, { Key: "official.json", IfMatch: "v1" }, { IfNoneMatch: "*" }]);
+  });
+
+  it("1 行ずつ読むときは、流れの切れ目が行や文字の途中でも、元の行に戻す", async () => {
+    const bytes = Buffer.from("一行目\n{\"name\":\"二\"}\n三");
+    const { store } = storeOf(() => ({ ETag: "v1", Body: (async function* () { for (let at = 0; at < bytes.length; at += 4) yield bytes.subarray(at, at + 4); })() }));
+    const { lines, tag } = (await store.readLines("mcp_registry"))!;
+    const read: string[] = [];
+    for await (const line of lines) read.push(line);
+    expect(read).toEqual(["一行目", '{"name":"二"}', "三"]);
+    expect(tag).toBe("v1");
   });
 
   it("写しが無いときと、条件が外れたときは null にし、ほかの失敗は投げる", async () => {

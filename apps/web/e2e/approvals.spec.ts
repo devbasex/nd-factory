@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
   await resetDevice(page);
 });
 
-test("自分の答えを待つものが先に並び、行を押すと同じページで材料が開き、「承認」の 1 手で答え済みになる", async ({ page }) => {
+test("自分の答えを待つものが先に並び、行を押すと同じページで材料が開き、「承認」の 1 手で答え済みになって、材料が閉じる", async ({ page }) => {
   await page.goto(`${DUMMY}/approvals`);
   const list = waitingList(page);
   await expect(list.locator('[data-section="waiting"] [data-row]').first()).toBeVisible();
@@ -35,7 +35,8 @@ test("自分の答えを待つものが先に並び、行を押すと同じペ�
   await button(page, "承認").click();
   // 確認のダイアログを出さない
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.locator('main [data-part="answered-notice"]')).toContainText("回答済み");
+  await expect(page.locator('[data-part="toasts"]')).toContainText("この端末から回答しました");
+  await expect(page.locator('[data-part="detail"]')).toHaveCount(0);
   await expect(list.locator(`[data-row="${APPROVAL}"]`)).toHaveCount(0);
 });
 

@@ -12,7 +12,7 @@ import { approvalIdOf } from "./frame/bell-items.ts";
 import { DetailTabContext } from "./frame/detail-tab.ts";
 import type { AskedQuestion } from "./local/chunks.ts";
 import { SessionFeedContext } from "./local/session-feed.ts";
-import { DetailMarksContext } from "./shared/detail-marks.ts";
+import { DetailMarksContext, useDropMark } from "./shared/detail-marks.ts";
 import { KeptText } from "./shared/kept-text.tsx";
 import { useNoticeRead } from "./shared/notice-read.ts";
 import { BackLink, usePlace } from "./shared/place.tsx";
@@ -55,11 +55,13 @@ type Notice = { text: string; at: string };
 /** 答えた行の扱い。知らせを出し、答えた標準の質問を残し、一覧を読み直す */
 function useSettled({ read, feed, answered, setAnswered, textOf }: WaitingListState, detail: RefObject<HTMLElement | null>) {
   const { t } = useI18n();
+  const marks = useContext(DetailMarksContext);
   // 答えた標準の質問。質問が閉じて一覧から消えても、送った答えを出し続ける（承認は useWaitingList が残す）
   const [sent, setSent] = useState<Entry | null>(null);
   // 答えた知らせ。at は知らせを出す行で、ほかの行か一覧へ移ったら出さない
   const [notice, setNotice] = useState<Notice | null>(null);
   const settle = (entry: Entry, message: MessageKey) => {
+    marks.noted(entry.key, message);
     setAnswered(new Map(answered).set(entry.key, entry.mark));
     read.reload();
     feed.reload();
@@ -151,7 +153,10 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
   const unlisted = useUnlisted(list, selected, paned);
   useTabNotice(selectedTitle, unlisted, everShown);
   const marks = useContext(DetailMarksContext);
-  useEffect(() => (selectedKey === null ? undefined : () => marks.drop(selectedKey)), [marks, selectedKey]);
+  useDropMark(selectedKey);
+  useEffect(() => {
+    if (selectedKey !== null && selectedTitle !== null) marks.named(selectedKey, selectedTitle);
+  }, [marks, selectedKey, selectedTitle]);
 
   const back = paned ? null : <BackLink to={{ pathname, search: hrefOf(null) }} text={t("screens.approvals.detail.backShort")} label={t("screens.approvals.detail.back")} />;
   const stateBody = unlisted.id === null ? list.stateBody(selectedKey === null) : null;
