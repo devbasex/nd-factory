@@ -149,13 +149,13 @@ describe("手元のマシンの操作の表の行", () => {
     expect(ok(item, { ...input, agent_id: "a1b2c3d4e5f6a7b8c" })).toBe(true);
   });
 
-  it("local_sessions.list は container_id と session_id を両方か、どちらも渡さない", () => {
+  it("local_sessions.list は session_id を container_id と一緒にだけ受ける", () => {
     const item = (operationByName("local_sessions.list") as OperationDef).item as z.ZodType;
     expect(ok(item, {})).toBe(true);
     expect(ok(item, { machine_id: MCH })).toBe(true);
     expect(ok(item, { container_id: "dev-0", session_id: "wrapper-1" })).toBe(true);
     expect(ok(item, { session_id: "wrapper-1" })).toBe(false);
-    expect(ok(item, { container_id: "dev-0" })).toBe(false);
+    expect(ok(item, { machine_id: MCH, container_id: "dev-0", state: "active" })).toBe(true);
   });
 
   it("local_sessions.list の行は、本体とサブエージェントの会話の見本が形に合う", () => {

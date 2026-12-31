@@ -1,9 +1,11 @@
 import type { QueueTalk, SessionQueue } from "@nd-factory/contracts/rows/local";
-import { useCallback, useMemo, useState } from "react";
+import { createClock } from "@nd-factory/core/clock";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
 import { TimeText } from "../../ui/time-text.tsx";
+import { ChangeMarksContext, createMarkGate, sessionNumbers, WHOLE } from "../shared/change-marks.ts";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { unitsOf } from "./chunks.ts";
 import type { ImageLoader } from "./image-view.tsx";
@@ -19,6 +21,8 @@ type MessageRow = ListRow<"local_messages.list">;
 
 /** 会話ログを読み直す間隔（ミリ秒）。nd ランタイムが会話ログを読み直す間隔と同じ */
 const TALK_POLL_MS = 2_000;
+/** 開いていることを nd ランタイムへ伝え続ける間隔。サーバーは、読まれてから 60 秒の間だけ、続きを送るよう頼む（apps/api の run-talks.ts） */
+const VIEWED_MS = 30_000;
 
 // 実行の会話には画像を添えて送る道が無いので、画像は読まない
 const NO_IMAGES: ImageLoader = { load: () => Promise.reject(new Error("no images")) };
@@ -152,7 +156,7 @@ function reasonOf(talk: QueueTalk, halted: boolean, hasRows: boolean, nowMs: num
 }
 
 /**
- * 実行の会話の履歴のパネルの中身。2 秒ごとに続きを読む。読むたびに、nd ランタイムにその会話ログの続きを送らせる（サーバーが残す）。
+ * 実行の会話の履歴のパネルの中身。2 秒ごと（変化の印を使う間は、本文が届いたとき）に続きを読む。読むたびに、nd ランタイムにその会話ログの続きを送らせる（サーバーが残す）。
  * place はセッションのコンテナ、halted はセッションが止まっているか（マシンにつながらない）
  */
 export function RunTalkBody({ client, place, queue, talk: talkId, search, halted, nowMs }: { client: RouteClient<"R17">; place: { machine_id: string; session_id: string } | null; queue: SessionQueue | null; talk: string | null; search: string; halted: boolean; nowMs: number }) {
@@ -160,8 +164,31 @@ export function RunTalkBody({ client, place, queue, talk: talkId, search, halted
   const found = findTalk(queue, talkId);
   const [rows, setRows] = useState<readonly TalkRow[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const read = useCallback(async (_resumed: boolean, signal: AbortSignal) => {
+  const marks = useContext(ChangeMarksContext);
+  const now = useRef(() => {});
+  const isLive = !halted && found?.talk.ended_at === null;
+  // 終わっていない会話は、読んだことがサーバーに残る間に、もう一度読む
+  const due = useRef<() => readonly string[]>(() => []);
+  const askedAt = useRef(0);
+  const [clock] = useState(createClock);
+  useEffect(() => {
+    due.current = () => (place === null || marks.isInterval(place.machine_id) || (isLive && clock.epochMs() - askedAt.current >= VIEWED_MS) ? [WHOLE] : []);
+  });
+  const [gate] = useState(() => createMarkGate(marks, clock, () => due.current()));
+  const machineId = place?.machine_id;
+  const sessionId = place?.session_id;
+  useEffect(() => {
+    if (machineId === undefined || sessionId === undefined || talkId === null) return;
+    gate.ask(null);
+    const wake = () => {
+      gate.ask(null);
+      now.current();
+    };
+    return marks.follow({ machineId, containerId: sessionId, isConversation: true, numbersOf: (mark) => sessionNumbers(mark, sessionId, ["talk"]), rules: { talk: { recheck: false } }, wake });
+  }, [marks, gate, machineId, sessionId, talkId]);
+  const read = gate.wrap(async (_names, _resumed, signal) => {
     if (place === null || talkId === null) return;
+    askedAt.current = clock.epochMs();
     const reply = await client.call("run_talk_messages.list", [{ machine_id: place.machine_id as never, session_id: place.session_id as never, talk: talkId, ...(cursor === null ? {} : { cursor }) }]);
     signal.throwIfAborted();
     if (reply.kind !== "response" || !reply.result.ok) throw new Error("read");
@@ -170,10 +197,12 @@ export function RunTalkBody({ client, place, queue, talk: talkId, search, halted
     const items = first.items as readonly TalkRow[];
     const last = items.at(-1);
     if (last === undefined) return;
+    // 1 ページで終わらなければ、続きを次の回に読む
+    if (first.next_cursor !== null) gate.ask(null);
     setRows((prev) => [...prev, ...items.filter((item) => !prev.some((p) => p.offset === item.offset))]);
     setCursor(first.next_cursor ?? String(last.offset + last.length));
-  }, [client, place, talkId, cursor]);
-  useForegroundPolling(read, TALK_POLL_MS);
+  });
+  useForegroundPolling(read, TALK_POLL_MS, false, now);
   const units = useMemo(() => (talkId === null ? [] : unitsOf(rows.map((row) => asMessage(talkId, row)))), [rows, talkId]);
   const run = runSearchOf(search);
   // どの実行の会話かが URL にあれば、開いた詳細へ戻る

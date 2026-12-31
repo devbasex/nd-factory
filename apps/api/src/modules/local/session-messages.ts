@@ -2,7 +2,8 @@ import type { SessionMessageRefusal, SessionMessageRequest, SessionMessageRespon
 import { isPausedContainer, localInputCodec, type LocalInputRow, type MachineRow, type SessionContainerRow, shortSessionId } from "@nd-factory/contracts/rows/local";
 import { isSelf } from "@nd-factory/core/auth";
 import type { Clock } from "@nd-factory/core/clock";
-import { putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { marksOf } from "@nd-factory/core/change-marks";
+import { type MarkChange, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
@@ -75,7 +76,9 @@ export async function sessionMessageCreate(db: Db, machine: MachineRow, request:
     created_at: clock.iso(),
     ...expiryOf({ question_id: null, from_session }, nowMs, isPausedContainer(container) ? PAUSED_INPUT_TTL_SECONDS : INPUT_TTL_SECONDS),
   });
-  return { result: { result: "accepted", input_id }, to, writes: [putIfAbsent({ table: "local", item: row, onConflict: "fail" })] };
+  // 文の行は送り先のセッションにあるので、送り元の会話の「送った文」が気づけるよう、送り元の変化の印も進める
+  const marks: MarkChange[] = [...marksOf("local_input", { machine_id: container.machine_id, container_id: conversation.container_id }), { machine_id: machine.machine_id, container_id: source.session_id, session: ["inputs"] }];
+  return { result: { result: "accepted", input_id }, to, writes: [{ ...putIfAbsent({ table: "local", item: row, onConflict: "fail" }), marks }] };
 }
 
 /** 送り先のセッションの今の番号と名前。消えたか、持ち主の席が無いチームのものなら null */

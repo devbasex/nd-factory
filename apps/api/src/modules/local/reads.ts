@@ -146,7 +146,7 @@ async function livePlacesOf(db: Db, machine: Machine, consistent: boolean, nowMs
 }
 
 // 読める持ち主のマシンの手元の会話を返す。入力の machine_id があればそのマシンだけ、container_id と session_id があればその本体と
-// 下のサブエージェントの会話だけ、どちらも無ければ本体だけを返す。state があれば、置き場が止まっていない（active）か止まった（ended）会話だけを返す。マシンごとの行の数に上限があるので（1 台 50 本とサブエージェントの会話 200 本）、
+// 下のサブエージェントの会話だけ、container_id だけならその置き場の本体だけ、どちらも無ければ本体だけを返す。state があれば、置き場が止まっていない（active）か止まった（ended）会話だけを返す。マシンごとの行の数に上限があるので（1 台 50 本とサブエージェントの会話 200 本）、
 // ページ送りは持たず、limit と cursor は読まない（next_cursor は常に null）。
 // TTL を過ぎてまだ消えていない行と、バトラーの会話（人が話す会話でない）は出さない
 export function localSessionsListHandler(deps: LocalDeps): Handler {
@@ -157,7 +157,7 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
     const state = textOf(body["state"]);
     const isPointed = containerId !== null && sessionId !== null;
     // 読む量が桁で違うので、診断の関数が分けて数えられるよう残す（docs/nd-factory/detail/cost.md の「読み取りの量の見張り」）
-    noteReading(isPointed ? "conversation" : (state ?? "all"));
+    noteReading(isPointed ? "conversation" : containerId !== null ? "session" : (state ?? "all"));
     const owner = readerOf(ctx.principal);
     if (owner === null) return EMPTY_LIST;
     const nowMs = ctx.clock.epochMs();
@@ -169,7 +169,7 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
     for (const machine of machines) {
       const machineId = machine.machine_id as Id<"mch">;
       const live = state === null ? null : await livePlacesOf(ctx.db, machine, isPointed, nowMs);
-      const isShown = (container: string): boolean => !hidden.has(container) && (live === null || live.has(container) === (state === "active"));
+      const isShown = (container: string): boolean => (containerId === null || container === containerId) && !hidden.has(container) && (live === null || live.has(container) === (state === "active"));
       const rows = (await (isPointed ? pointedRowsOf(ctx.db, machineId, containerId, sessionId, isShown, nowMs) : state === "active" && live !== null ? readLiveSessions(ctx.db, machineId, [...live].filter(isShown), machine.sessions_listed === true) : readSessions(ctx.db, machineId, isShown))).filter((row) => isListedConversation(row) && !isExpired(row.expire_at, nowMs));
       const bodies = rows.filter((row) => row.agent_id === undefined);
       const statuses = await readStatuses(ctx.db, machineId, state === "active" && !isPointed ? withShownStatus(bodies) : bodies, nowMs);

@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, detachChangesUpdateRequest, registrationDeleteRequest, featureUsageRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionMessageStatusRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { heartbeatRequest, acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, detachChangesUpdateRequest, registrationDeleteRequest, featureUsageRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionMessageStatusRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { AuditBrowser, AuditGithub, AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
@@ -12,9 +12,12 @@ import type { LocalMachineRoutes } from "../local/index.ts";
 import type { CarryAnswer } from "../local/session-carries.ts";
 import { featureUsageForOwner } from "../saas/feature-usage.ts";
 import type { ApprovalMachineRoutes, ResentAudit } from "../decisions/session.ts";
+import { refused, type TriageContext } from "../decisions/triage.ts";
+import { refusalReply } from "./refusals.ts";
 import type { Id } from "@nd-factory/core/ids";
-import { disconnectedSet, heartbeatsCreate } from "./heartbeats.ts";
+import { disconnectedSet, type HeartbeatResult, heartbeatsCreate, shortHeartbeat } from "./heartbeats.ts";
 import { detachReport } from "./machine-detaches.ts";
+import { chooseHeartbeatPath, type CheckedBeat } from "./short-heartbeats.ts";
 import { cutMachine } from "./registry.ts";
 import { judgeRequestRate } from "./limits.ts";
 import { authenticateMachine, commitUnchanged, keptMachineAudit, machineAuditItem, recordRefusal, type MachineAuthChecked, type MachineAuthOk, type MachineEndpointDeps, withMachine } from "./machine-auth.ts";
@@ -178,7 +181,7 @@ function unauthorized(refused: Exclude<Awaited<ReturnType<typeof authenticateMac
 async function handle(event: HttpEvent, deps: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes, log: Logger): Promise<HttpResponse> {
   const requestId = event.requestContext.requestId;
   const operation = operationByRoute(event.rawPath)?.name;
-  if (operation === undefined || !(isRegistration(operation) || EXCHANGES.has(operation))) return problem(404, null);
+  if (operation === undefined || !(isRegistration(operation) || operation === HEARTBEAT_OPERATION || EXCHANGES.has(operation))) return problem(404, null);
   if (event.requestContext.http.method.toUpperCase() !== "POST") return problem(405, null);
 
   // 版は token と proof より先に見る。古い nd ランタイムの要求は読まずに 426 を返し、何も書かない
@@ -245,10 +248,11 @@ async function acceptedRequest(requestId: string, request: AuthenticatedInput, a
   const given = { operation, auth, json, deps, local: request.local, approvals: request.approvals, runtime: request.runtime, rate: rate.patch, ownAudit, auditOf, log, nowMs };
   // 最も多い、マシンの値を使わない要求では、マシンの行を読まない
   if (operation === INPUTS_OPERATION) return inputsList(given);
+  if (operation === HEARTBEAT_OPERATION) return heartbeatExchange(given);
   const loaded = await withMachine(auth, deps, log);
   if (loaded === null) return problem(401, "machine_deleted");
-  const exchange = EXCHANGES.get(operation) ?? heartbeatExchange;
-  return exchange({ ...given, auth: loaded });
+  const exchange = EXCHANGES.get(operation);
+  return exchange === undefined ? problem(404, null) : exchange({ ...given, auth: loaded });
 }
 
 // 照合を終えた 1 つの要求と、その処理に要るもの
@@ -294,10 +298,23 @@ async function replyAfter({ auth, deps, local, nowMs }: CheckedExchange, outcome
   return reply(200, { ...body, request_interval_seconds: interval }, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
 }
 
-async function heartbeatExchange({ auth, json, deps, local, approvals, runtime, rate, ownAudit, auditOf, log }: Exchange): Promise<HttpResponse> {
+// 変わっていない回は、マシンの行を読まずに短い道で終える
+async function heartbeatExchange(exchange: CheckedExchange): Promise<HttpResponse> {
+  const { auth, json, deps, log } = exchange;
+  const { data: request } = heartbeatRequest.safeParse(json);
+  if (request === undefined) return problem(400, "body_invalid");
+  const checked: CheckedBeat = { ...exchange, request };
+  const path = await chooseHeartbeatPath(checked);
+  if (path.kind === "short") return heartbeatReply(exchange, await shortHeartbeat(checked, path));
+  const loaded = await withMachine(auth, deps, log);
+  if (loaded === null) return problem(401, "machine_deleted");
+  const { local, approvals, runtime, rate, ownAudit, auditOf } = exchange;
   // キューの失敗を会話へ自動で頼んだ文と、案内した PC がつながった知らせは、会話の文を作る操作（入口は手元のマシン）として 1 行ずつ残す（#1084）
   const askAudit = (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds });
-  const result = await heartbeatsCreate(auth, json, deps, local, approvals, { runtime, rate, ownAudit, askAudit, log });
+  return heartbeatReply(exchange, await heartbeatsCreate(loaded, request, path, deps, local, approvals, { runtime, rate, ownAudit, askAudit, log }));
+}
+
+function heartbeatReply({ auth, deps }: CheckedExchange, result: HeartbeatResult): HttpResponse | Promise<HttpResponse> {
   if (result.kind === "invalid") return problem(400, "body_invalid");
   // 受けたことは「手元のマシンの要求を終えた」の行が表すので、ここではログを足さない（docs/nd-factory/detail/cost.md の「ログの量」）
   if (result.kind === "ok") return reply(200, result.body, { [DPOP_NONCE_HEADER]: auth.accept.nextServerNonce });
@@ -359,13 +376,20 @@ async function inputResultsCreate(exchange: Exchange): Promise<HttpResponse> {
 }
 
 // 承認資料と答えの受け渡し。要求の照合と記録を先に確定させ、依頼はその後に 1 つずつ別のトランザクションで書く。
-// 途中で投げたら 503 にし、マシンが同じ要求を送り直す。同じ問いへ前の答えを送り直したら、主体 system の行を依頼と同じトランザクションで残す
+// 途中で投げたら 503 にし、マシンが同じ要求を送り直す。同じ問いへ前の答えを送り直したら、主体 system の行を依頼と同じトランザクションで残す。
+// 待たせたか断ったら、理由のコードを要求の記録（プロジェクトでなくマシンの持ち主の記録）に残す（リポジトリの名前は書かない）。前の版には、今読める形で返す
 async function approvalsCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, approvals, ownAudit, auditOf, log } = exchange;
+  const { auth, json, deps, approvals, ownAudit, auditOf, log, runtime } = exchange;
   const request = approvalRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
   const resent: ResentAudit = ({ approvalId, projectId, reasons }) => auditOf({ system: { projectId }, targetIds: { approval_id: approvalId }, reasons });
-  return commitAndReply(exchange, [...ownAudit()], async () => ({ result: await approvals.create(deps.db, auth.row, request.data, deps.clock, log, resent) }));
+  const checked = await approvals.check(deps.db, auth.row, request.data);
+  const reasons = checked.answer === null || checked.answer.result === "closed" ? [] : [checked.answer.reason];
+  return commitAndReply(exchange, [...ownAudit({ reasons })], async () => {
+    const created = await approvals.create(deps.db, auth.row, request.data, checked, { clock: deps.clock, log, resent });
+    // 待たせている依頼は残っているので、前の版は受けたものとして待ち続けてよい
+    return created === "recorded" ? { result: created } : refusalReply(runtime, "approval_refusals", created, ({ result }) => ({ result: result === "held" ? "recorded" : "closed" }));
+  });
 }
 
 async function approvalAnswersList(exchange: Exchange): Promise<HttpResponse> {
@@ -388,16 +412,19 @@ async function approvalAnswerResultsCreate(exchange: Exchange): Promise<HttpResp
 // バトラーかオーガナイザーの返し（#1385・#1445）。承認と同じく、要求の照合と記録を先に確定させ、依頼はその後に 1 件ずつ書く。
 // 当てた返しは、返した者（バトラーかオーガナイザー）を主体に添えて要素ごとに記録に残し、オーガナイザーへ知らせた文は会話の文を作る操作として残す
 async function approvalTriagesCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, approvals, ownAudit, auditOf, log } = exchange;
+  const { auth, json, deps, approvals, ownAudit, auditOf, log, runtime } = exchange;
   const request = approvalTriagesRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
   const context = {
     clock: deps.clock,
     log,
-    audit: ({ by, targetIds, index }: { readonly by: "organizer" | "butler"; readonly targetIds: Readonly<Record<string, string>>; readonly index: number }) => auditOf({ conversationRole: by, targetIds, itemIndex: index }),
+    audit: ({ by, targetIds, index, reasons = [] }: Parameters<TriageContext["audit"]>[0]) => auditOf({ ...(by === undefined ? {} : { conversationRole: by }), targetIds, itemIndex: index, reasons }),
     ask: { clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) },
   };
-  return commitAndReply(exchange, [...ownAudit()], async () => ({ results: await approvals.triages(deps.db, auth.row, request.data.triages, context) }));
+  return commitAndReply(exchange, [...ownAudit()], async () => {
+    const results = await approvals.triages(deps.db, auth.row, request.data.triages, context);
+    return { results: results.map((one) => (one.result === "held" ? refusalReply(runtime, "approval_refusals", one, () => refused(409, "triage_closed")) : one)) };
+  });
 }
 
 // セッションのコンテナの指示と知らせの受け渡し。承認と同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く
@@ -886,7 +913,6 @@ async function registrationDelete(exchange: Exchange): Promise<HttpResponse> {
 
 // token と proof で照合した後の、操作ごとの処理
 const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpResponse>> = new Map([
-  [HEARTBEAT_OPERATION, heartbeatExchange],
   [CHUNK_OPERATION, chunksCreate],
   [INPUTS_OPERATION, inputsList],
   [INPUT_RESULTS_OPERATION, inputResultsCreate],

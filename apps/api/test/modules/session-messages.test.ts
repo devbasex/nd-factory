@@ -64,6 +64,16 @@ describe("別のセッションへ指示を送る", () => {
     expect(at.inputs()).toEqual([expect.objectContaining({ machine_id: MCH, container_id: DEV, session_id: "organizer-1", answers: [TEXT], origin: "session_message", from_session: { session_id: MISSION, short_id: 1, request_id: uuid(100) }, state: "pending" })]);
   });
 
+  it("文を残すと、送り先のほか、送り元の会話の「送った文」も気づけるよう、両方のセッションの印の番号 inputs を進める（#3577）", async () => {
+    const at = await setup();
+    const inputsOf = (session: string) => at.e.table.row("local", { pk: `MACHINE#${MCH}`, sk: `MARK#${session}` })?.["inputs"];
+    const before = [inputsOf(MISSION), inputsOf(DEV)];
+    expect(await at.post()).toMatchObject({ result: "accepted" });
+    expect([inputsOf(MISSION), inputsOf(DEV)]).not.toContain(undefined);
+    expect(inputsOf(MISSION)).not.toBe(before[0]);
+    expect(inputsOf(DEV)).not.toBe(before[1]);
+  });
+
   it("開発のセッションからミッションのセッションへも、送り元の付いた文を送れる。問いへの答えにも命令にもならない（#2426）", async () => {
     const at = await setup();
     expect(await at.post({ session_id: DEV, to_short_id: 1, to_name: "相談", text: "はい" })).toMatchObject({ result: "accepted" });

@@ -1,8 +1,9 @@
 import { CONTAINER_ID_PATTERN } from "@nd-factory/contracts/rows/local";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
-import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Dispatch, type RefObject, type SetStateAction, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ListRow, ScreenIo } from "../../app/operations.ts";
 import { type UseTranscript, useTranscript } from "../../transcript/use-transcript.ts";
+import { type ChangeMarks, ChangeMarksContext, createMarkGate, sessionNumbers, USAGE_GAP_MS, WHOLE } from "../shared/change-marks.ts";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { lastBranchOf, toChunk } from "./chunks.ts";
 import { conversationKey } from "./kept-draft.ts";
@@ -57,6 +58,8 @@ type Position = {
   linked: boolean;
   // 末尾に付いている間に、上限で落とした新しい側を読み直したこと。その後の自動の読み足しは、また新しい側を落とす
   refilled: boolean;
+  // 新しい側に、まだ読んでいないページが残っていること
+  behind: boolean;
 };
 
 /** 会話 1 つの読み出しの部品が分け合うもの。status の外は、会話を開いている間は作り直さない */
@@ -101,7 +104,7 @@ function useTalkBase(client: LocalClient, io: ScreenIo, place: TalkPlace, transc
   latest.current = transcript;
   const device = useRef(io.device);
   device.current = io.device;
-  const position = useRef<Position>({ epoch: -1, loaded: false, restorable: true, newest: null, tip: conversationKey(place), gone: !exists, linked: false, refilled: false });
+  const position = useRef<Position>({ epoch: -1, loaded: false, restorable: true, newest: null, tip: conversationKey(place), gone: !exists, linked: false, refilled: false, behind: false });
   const atEnd = useRef(true);
   const [watch] = useState(createBodyWatch);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
@@ -201,6 +204,7 @@ function useLatestPages({ reader, cache, latest, position, atEnd, watch, markGon
     const reload = await latest.current.append(page.items.map(toChunk), true);
     position.current.loaded = reload.length === 0;
     position.current.newest = newestOf(page.items);
+    position.current.behind = false;
     setOlderMore(page.next !== null);
   }, [cache, latest, markGone, position, reader, setOlderMore, watch]);
 
@@ -213,6 +217,7 @@ function useLatestPages({ reader, cache, latest, position, atEnd, watch, markGon
       position.current.newest = from - 1;
       position.current.refilled = true;
     }
+    position.current.behind = true;
     for (let guard = 0; guard < 20; guard += 1) {
       const cursor = position.current.newest;
       const page = cursor === null ? await reader.older(null) : await reader.newer(cursor);
@@ -236,7 +241,10 @@ function useLatestPages({ reader, cache, latest, position, atEnd, watch, markGon
           return;
         }
       }
-      if (page.next === null) return;
+      if (page.next === null) {
+        position.current.behind = false;
+        return;
+      }
     }
   }, [atEnd, cache, latest, loadLatest, markGone, position, reader, watch]);
   return { loadLatest, readNewer };
@@ -301,10 +309,11 @@ function useSentInputs(client: LocalClient, reader: ChainReader) {
     signal?.throwIfAborted();
     const pages = recent.map((_, i) => pageOf<LocalInput>(reply, i));
     // 前の会話の行は、保存の期限を過ぎて無いことがある
-    if (pages.at(-1)?.kind !== "ok" || pages.some((page) => page.kind === "error")) return;
+    if (pages.at(-1)?.kind !== "ok" || pages.some((page) => page.kind === "error")) return false;
     const items = pages.flatMap((page) => (page.kind === "ok" ? page.items : []));
     delivering.current = items.some((input) => input.state === "pending" || input.state === "claimed");
     setInputs(items);
+    return true;
   }, [client, reader]);
   return { inputs, readInputs, delivering };
 }
@@ -345,10 +354,17 @@ type ReadParts = {
   sent: ReturnType<typeof useSentInputs>;
   restore: (signal?: AbortSignal) => Promise<void>;
   pages: ReturnType<typeof useLatestPages>;
+  marks: ChangeMarks;
+  // 枠の一覧の PC の行。変化の印を使う間は、会話の側で PC の一覧を読まない
+  feedMachine: MachineRow | null;
 };
 
+/** 1 回に読むもの。変化の印の番号の名前（talk は本文、inputs は送った文、row は会話の行）で指す */
+type Names = ReadonlySet<string>;
+const ROW = "row";
+
 /** 1 回の読み直し。会話の行・送った文・マシンの状態を読んでから、会話を末尾まで読む。readFor は、最後に読めたときの端末のキャッシュで、まだ読めていなければ undefined */
-function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null, { base, talkRows, sent, restore, pages }: ReadParts) {
+function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null, { base, talkRows, sent, restore, pages, marks, feedMachine }: ReadParts) {
   const { reader, cache, latest, device, position, watch, serial, markGone, setStatus, syncEpoch } = base;
   const { setMachine, setSession, knownAgents, addAgents } = talkRows;
   const { readInputs, delivering } = sent;
@@ -357,9 +373,15 @@ function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null,
   const [readFor, setReadFor] = useState<ScreenIo["device"] | undefined>(undefined);
   const linkedRows = useRef(rows);
   linkedRows.current = rows;
-  const read = useCallback(async (_resumed?: boolean, signal?: AbortSignal) => {
+  const listedMachine = useRef(feedMachine);
+  listedMachine.current = feedMachine;
+  // 最後に読めた会話の行。本文だけを読む回が使う
+  const lastRow = useRef<SessionRow | null>(null);
+  const read = useCallback(async (names: Names, signal?: AbortSignal): Promise<readonly string[]> => {
     const pos = position.current;
-    if (pos.gone) return;
+    const left: string[] = [];
+    if (pos.gone) return left;
+    const has = (name: string): boolean => names.has(WHOLE) || names.has(name) || lastRow.current === null;
     await restore(signal);
     const kept = device.current;
     await cache.prepare(kept);
@@ -367,38 +389,99 @@ function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null,
     // 読む間に一覧が届いても、この回は同じつながりで読む
     const known = linkedRows.current;
     linkRows(reader, pos, known);
-    const { body, agents } = await readSessionRows(client, reader, knownAgents.current);
+    const isRowRead = has(ROW);
+    const { body, agents } = isRowRead ? await readSessionRows(client, reader, knownAgents.current) : { body: lastRow.current ?? undefined, agents: null };
     signal?.throwIfAborted();
     if (body === undefined) {
       markGone();
-      return;
+      return left;
     }
+    lastRow.current = body;
     // 枠の一覧より先に読んだ会話も、続きの会話なら区切りから出す
     if ((known ?? []).length === 0) reader.update([body]);
     setSession(body);
-    if (delivering.current || (body.open_questions ?? []).length > 0) await readInputs(signal);
+    const isInterval = marks.isInterval(body.machine_id);
+    if (isInterval ? delivering.current || (body.open_questions ?? []).length > 0 : has("inputs")) {
+      if (!(await readInputs(signal))) left.push("inputs");
+    }
     // マシンの状態（つながっていない）は添え書きのために読む。読めなくても会話は読む
-    const found = await readMachineOf(client, body);
+    const found = (isInterval ? null : listedMachine.current) ?? (isRowRead ? await readMachineOf(client, body) : null);
     signal?.throwIfAborted();
-    setMachine(found);
-    addAgents(agents);
-    await serial(async () => {
+    if (found !== null || isRowRead) setMachine(found);
+    if (agents !== null) addAgents(agents);
+    if (has("talk")) await serial(async () => {
       syncEpoch();
       try {
         if (!pos.loaded) await loadLatest(signal);
         else await readNewer(signal);
       } finally {
-        watch.check({ lastReceived: body.last_chunk_at, newest: pos.newest, trimmed: latest.current.trimmedAfter !== null });
+        if (isRowRead) watch.check({ lastReceived: body.last_chunk_at, newest: pos.newest, trimmed: latest.current.trimmedAfter !== null });
       }
     }, signal);
     signal?.throwIfAborted();
-    if (pos.gone) return;
+    if (pos.gone) return left;
     setStatus("ready");
     if (!body.status?.workspace?.branch) setBranch((prev) => lastBranchOf(cache.tail().items.slice(-BRANCH_CHUNKS)) ?? prev);
     cache.commit({ machine: found, session: body, agents: [...knownAgents.current.values()].flat() } satisfies SessionRows);
     setReadFor(kept);
-  }, [addAgents, cache, client, delivering, device, knownAgents, latest, loadLatest, markGone, position, readInputs, readNewer, reader, restore, serial, setMachine, setSession, setStatus, syncEpoch, watch]);
+    return left;
+  }, [addAgents, cache, client, delivering, device, knownAgents, latest, loadLatest, markGone, marks, position, readInputs, readNewer, reader, restore, serial, setMachine, setSession, setStatus, syncEpoch, watch]);
   return { read, branch, readFor };
+}
+
+/**
+ * 変化の印で、読むものがある回だけ読む（docs/nd-factory/change-marks.md の「フロントの読み直し」）。印を使えない PC では、今の間隔ですべてを読む。
+ * 本文が届いたら本文だけを読むので、新しい文が出るまでの往復は、印と本文の 2 回になる
+ */
+function useMarkedTalk({ latest, position, atEnd }: TalkBase, io: ScreenIo, marks: ChangeMarks, place: TalkPlace, rows: readonly SessionRow[] | null, read: (names: Names, signal?: AbortSignal) => Promise<readonly string[]>, readFor: ScreenIo["device"] | undefined) {
+  const { machine_id: machineId, container_id: containerId } = place;
+  const now = useRef(() => {});
+  const always = useRef<() => readonly string[]>(() => []);
+  useEffect(() => {
+    always.current = () => {
+      if (marks.isInterval(machineId)) return [WHOLE];
+      const { loaded, epoch, behind } = position.current;
+      const { trimmedAfter } = latest.current;
+      // 本文を途中まで読んだか、Worker を作り直したか、新しい側の行を落とした後に末尾へ戻ったら、番号が進まなくても続きを読む
+      const isTalkLeft = trimmedAfter !== null ? atEnd.current : behind || !loaded || epoch !== latest.current.epoch;
+      // 端末のデータが後から開いたら、読めた分を置く
+      return [...(isTalkLeft ? ["talk"] : []), ...(readFor !== io.device ? [ROW] : [])];
+    };
+  });
+  const [gate] = useState(() => createMarkGate(marks, io.clock, () => always.current()));
+  useEffect(
+    () =>
+      marks.follow({
+        machineId,
+        containerId,
+        isConversation: true,
+        numbersOf(mark) {
+          const numbers = sessionNumbers(mark, containerId, ["talk", "usage", "inputs"]);
+          return numbers === null ? null : { ...numbers, [ROW]: String(mark.conversations.find(({ container_id }) => container_id === containerId)?.number ?? "none") };
+        },
+        rules: { talk: { recheck: false }, usage: { recheck: false, gapMs: USAGE_GAP_MS }, [ROW]: { recheck: false } },
+        wake(names) {
+          gate.ask(names === null ? null : names.map((name) => (name === "usage" ? ROW : name)));
+          now.current();
+        },
+      }),
+    [marks, gate, machineId, containerId],
+  );
+  // 中継が会話を切り替えたら、続きの会話を読む
+  const chain = rows === null ? null : rows.map(conversationKey).join(" ");
+  const linked = useRef(chain);
+  useEffect(() => {
+    if (linked.current === chain) return;
+    linked.current = chain;
+    if (marks.isInterval(machineId)) return;
+    gate.ask([ROW, "talk"]);
+    now.current();
+  }, [marks, machineId, gate, chain]);
+  const gated = gate.wrap(async (names, _resumed, signal) => {
+    const left = await read(names, signal);
+    if (left.length > 0) gate.ask(left);
+  });
+  return { gated, now };
 }
 
 /** 端末のキャッシュの、読み出しの外で起きる読み書き */
@@ -425,7 +508,7 @@ function useKeptCache(cache: SessionCache, device: ScreenIo["device"], exists: b
 
 // rows は、枠の一覧で 1 本につながっている会話の行（古い順。無ければ空）。一覧をまだ読めていなければ null
 // docked は、会話の横のパネルにこの会話の中身を出しているか。会話を 1 度も読めていないとパネルに何も出せないので、会話のタブが見えていなくても 1 回は読む（端末のキャッシュが後から開いたら、置くためにもう 1 回）。
-export function useLocalSession(client: LocalClient, io: ScreenIo, place: TalkPlace, rows: readonly SessionRow[] | null, docked: boolean): TalkRead {
+export function useLocalSession(client: LocalClient, io: ScreenIo, place: TalkPlace, rows: readonly SessionRow[] | null, docked: boolean, feedMachine: MachineRow | null = null): TalkRead {
   const transcript = useTranscript(`${place.machine_id}/${place.container_id}/${place.session_id}`);
   // コンテナの ID の形でない URL（PC のシェルの会話を扱っていたころの host など）は、読まずに「見つかりません」にする
   const exists = CONTAINER_ID_PATTERN.test(place.container_id);
@@ -437,14 +520,19 @@ export function useLocalSession(client: LocalClient, io: ScreenIo, place: TalkPl
   const pages = useLatestPages(base, setOlderMore);
   const more = useMorePages(base, pages.loadLatest, setOlderMore);
   const sent = useSentInputs(client, reader);
-  const { read, branch, readFor } = useTalkReading(client, rows, { base, talkRows, sent, restore, pages });
-  const polling = useForegroundPolling(read, POLL_MS, docked && readFor !== io.device);
+  const marks = useContext(ChangeMarksContext);
+  const { read, branch, readFor } = useTalkReading(client, rows, { base, talkRows, sent, restore, pages, marks, feedMachine });
+  const { gated, now } = useMarkedTalk(base, io, marks, place, rows, read, readFor);
+  const polling = useForegroundPolling(gated, POLL_MS, docked && readFor !== io.device, now);
+  const retry = useCallback(async () => void (await read(new Set([WHOLE]))), [read]);
   useKeptCache(base.cache, io.device, exists, restore);
 
-  const { machine, session, agents } = talkRows;
-  const { inputs, readInputs } = sent;
+  const { session, agents } = talkRows;
+  const machine = (marks.isInterval(place.machine_id) ? null : feedMachine) ?? talkRows.machine;
+  const { inputs } = sent;
+  const readInputs = useCallback(async () => void (await sent.readInputs()), [sent.readInputs]);
   // 読んだ分より前に、切り替わる前の会話がある
   const olderConversation = reader.hasBefore(transcript.oldestSeq);
   // 端末の写しを先に出した間は、つながりを受けるまで古い分があると言わない。頼んでも空が返り、流れは同じ並びでもう一度は頼まない
-  return { transcript, machine, session, branch, inputs, readInputs, agents, status, olderMore: reader.isLinked(transcript.oldestSeq) && (olderMore || olderConversation), cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, atEnd: base.atEnd, ...more, retry: read };
+  return { transcript, machine, session, branch, inputs, readInputs, agents, status, olderMore: reader.isLinked(transcript.oldestSeq) && (olderMore || olderConversation), cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, atEnd: base.atEnd, ...more, retry };
 }

@@ -32,6 +32,7 @@ import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
 import { readDefinitions } from "./ndf-settings.ts";
 import { duePulls, isExpiredPull, pullCreateHandler, pullResultsCreate, pullsForMachine, readPulls, withdrawnPull } from "./ndf-setting-pulls.ts";
+import { ownerAsks } from "./owner-asks.ts";
 import { ANY, patchedRow } from "./rows.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -160,7 +161,7 @@ async function changeOnUser(deps: LocalDeps, given: Given): Promise<HandlerOutpu
   if (Buffer.byteLength(JSON.stringify(next)) > USER_VALUES_MAX_BYTES) return refuse(409, "ndf_setting_invalid");
   const version = (settings?.version ?? 0) + 1;
   const row = rowToCreate(ndfUserSettingsCodec, { version, user_id: userId, values: next, updated_at: new Date(nowMs).toISOString() });
-  const write: TransactItem = { ...putIfAbsent({ table: "local", item: row, onConflict: "rebuild" }), condition: settings === null ? cond.notExists("pk") : cond.eq("version", settings.version) };
+  const write: TransactItem = { ...putIfAbsent({ table: "local", item: row, onConflict: "rebuild" }), condition: settings === null ? cond.notExists("pk") : cond.eq("version", settings.version), marks: await ownerAsks(ctx.db, userId) };
   return done(given, addChange(given, { machine_id: null, expected: item.expected, state: "applied", settings_version: version }), [write], () => wakeMachines(deps, ctx.db, userId, { type: "settings" }));
 }
 

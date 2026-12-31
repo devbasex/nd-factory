@@ -14,7 +14,8 @@ import { StatusBadge } from "../../ui/status-badge.tsx";
 import { messageId, SystemMessagesContext } from "../../ui/system-messages.ts";
 import { useMedia } from "../documents/media.ts";
 import { BrowserInstallGuide, BrowserUpdateGuide } from "../shared/browser-install-guide.tsx";
-import { usePollHidden, usePollWhile } from "../shared/poll.ts";
+import { ChangeMarksContext, useMarkedReload } from "../shared/change-marks.ts";
+import { usePollHidden, useTicker } from "../shared/poll.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
@@ -194,10 +195,13 @@ function useAutomatic<R extends ConnectionRoute>(client: RouteClient<R>, io: Scr
   /** 本人が「すべてのサイト」を許し済みか。拡張機能に聞く前は null */
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const isLinked = link !== null && link.scope !== null;
+  // 変化の印を使う間は、頼みが増えないと一覧を読み直さないので、許し済みと分かるまで、読み直しの代わりの間隔で聞く
+  const marks = useContext(ChangeMarksContext);
+  const asks = useTicker(POLL_MS, canHold && allowed !== true && !marks.isInterval());
   useEffect(() => {
     // 許した後に開いた窓やほかのページで許すこともあるので、許し済みと分かるまで、読み直すたびに聞く
     if (canHold && allowed !== true) void askAllowed().then((answer) => setAllowed(answer === true));
-  }, [canHold, allowed, isLinked, rows]);
+  }, [canHold, allowed, isLinked, rows, asks]);
   /** 本人が押さないとつながらないと分かった接続 */
   const [manual, setManual] = useState<ConnectionId | null>(null);
   if (link !== null && link.connection_id === manual) setManual(null);
@@ -229,6 +233,20 @@ function useAutomatic<R extends ConnectionRoute>(client: RouteClient<R>, io: Scr
   return { allowed: canHold && allowed === true, connecting: wanted !== null && wanted.connection_id !== manual, reconnecting: reconnecting() };
 }
 
+/**
+ * 読み直しを続ける接続か。つながっている接続が切れたことは、一覧を読んだときに中継との接続から分かり、変化の印の番号は先に進まない。
+ * 切れた後は、途中で切れたとみなせる回数だけ続けて読む
+ */
+function useUnsettled(latest: BrowserConnection | undefined): () => boolean {
+  const watched = useRef({ challenge: "", readsLeft: 0 });
+  useEffect(() => {
+    const { challenge, readsLeft } = watched.current;
+    if (latest?.state === "open") watched.current = { challenge: latest.challenge, readsLeft: RESUME_READS };
+    else watched.current = { challenge, readsLeft: latest?.state === "closed" && latest.challenge === challenge && !FINISHED_REASONS.has(latest.end_reason) ? readsLeft - 1 : 0 };
+  }, [latest]);
+  return () => watched.current.readsLeft > 0;
+}
+
 /** 1 つのセッションの接続を読み続け、出すものと、つなぐ操作を返す。会話のカードと、接続専用のページ（browser-page.tsx）が使う */
 export function useSessionConnection<R extends ConnectionRoute>({ client, io, machineId, sessionId, returnTo }: ConnectionTarget<R>) {
   const { t } = useI18n();
@@ -242,12 +260,15 @@ export function useSessionConnection<R extends ConnectionRoute>({ client, io, ma
     [machineId, sessionId, returnTo],
   );
   const read = useScreenRead(spec, client, io);
-  usePollWhile(read.reload, true, POLL_MS, io);
   const link = useBrowserLink();
   const end = useLastEnd();
   const rows = valueOf(read);
   const automatic = useAutomatic(client, io, rows, link, end);
-  usePollHidden(read.reload, automatic.allowed && link === null, HIDDEN_POLL_MS, io);
+  const isUnsettled = useUnsettled(rows?.[0]);
+  const isTrying = automatic.connecting || automatic.reconnecting === "trying";
+  const marks = useMarkedReload(read, { machineId, containerId: sessionId, number: "cards", isHiddenToo: true }, POLL_MS, io, () => isTrying || isUnsettled());
+  // 裏でも頼みを待つ。変化の印を使う間は印だけを読み、頼みが増えたときに一覧を読む
+  usePollHidden(() => (marks.isInterval(machineId) || isTrying ? read.reload() : void marks.readHidden()), automatic.allowed && link === null, HIDDEN_POLL_MS, io);
   const [connecting, setConnecting] = useState(false);
   const [failure, setFailure] = useState<MessageKey | null>(null);
   const nameOf = (os: string) => t("screens.me.browsers.defaultName", { os });

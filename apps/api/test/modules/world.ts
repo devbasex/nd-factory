@@ -204,11 +204,11 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
   // 待っている承認を載せたハートビート（要求の照合が済んだ後の部分）。sessions は、Docker にあるコンテナ
   // オーガナイザーの会話へ頼んだことを残す操作の記録の行（#1385）
   const askAudit = (targetIds: Readonly<Record<string, unknown>>) => machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "local_inputs.create", status: 200, reasons: [], outcome: "ok", targetIds });
-  const waits = (waiting: readonly WaitingPlace[], sessions: readonly string[] = waiting.map((p) => p.container_id), machineId: Id<"mch"> = MCH) =>
-    approvalMachineRoutes.heartbeat(machineDb, { machineId, waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), now: new Date(now.ms).toISOString(), log, ask: { clock, audit: askAudit } });
+  const waits = (waiting: readonly WaitingPlace[], sessions: readonly string[] = waiting.map((p) => p.container_id), machineId: Id<"mch"> = MCH, tellsHeld = false) =>
+    approvalMachineRoutes.heartbeat(machineDb, { machineId, waiting, containers: sessions.map((s) => ({ session_id: s as Id<"ses">, state: "running" as const })), now: new Date(now.ms).toISOString(), log, ask: { clock, audit: askAudit }, tellsHeld });
   // バトラーかオーガナイザーの返し（コンテナの中の `nd-approvals answer|escalate|withdraw`）。返しごとに、返した者を主体に添えて記録に残す
-  const triageAudit = ({ by, targetIds, index }: { readonly by: "organizer" | "butler"; readonly targetIds: Readonly<Record<string, string>>; readonly index: number }) =>
-    machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approval_triages.create", status: 200, reasons: [], outcome: "ok", targetIds, conversationRole: by, itemIndex: index });
+  const triageAudit = ({ by, targetIds, index, reasons = [] }: Parameters<Parameters<typeof approvalMachineRoutes.triages>[3]["audit"]>[0]) =>
+    machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approval_triages.create", status: 200, reasons, outcome: "ok", targetIds, ...(by === undefined ? {} : { conversationRole: by }), itemIndex: index });
   const triages = (items: readonly ApprovalTriage[], machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) =>
     approvalMachineRoutes.triages(machineDb, { machine_id: machineId, user_id }, items, { clock, log, audit: triageAudit, ask: { clock, audit: askAudit } });
   const answers = (answeredAt = false, revision = false) => approvalMachineRoutes.answers(machineDb, MCH, { answeredAt, revision }, now.ms, log);
@@ -217,7 +217,10 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
   // 同じ問いへ前の答えを送り直したことを、主体 system で残す操作の記録の行
   const resentAudit = ({ approvalId, projectId, reasons }: { readonly approvalId: string; readonly projectId: Id<"prj">; readonly reasons: readonly string[] }) =>
     machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approvals.create", status: 200, reasons, outcome: "ok", targetIds: { approval_id: approvalId }, system: { projectId } });
-  const requestApproval = (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => approvalMachineRoutes.create(machineDb, { machine_id: machineId, user_id }, request, clock, log, resentAudit);
+  const requestApproval = async (request: ApprovalRequest, machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) => {
+    const machine = { machine_id: machineId, user_id };
+    return approvalMachineRoutes.create(machineDb, machine, request, await approvalMachineRoutes.check(machineDb, machine, request), { clock, log, resent: resentAudit });
+  };
   const unseat = (team_id: string, user_id: string) => db.transactWrite([{ op: "delete", table: "teams", key: { pk: `TEAM#${team_id}`, sk: `SEAT#${user_id}` }, condition: { kind: "exists", path: "pk" } } as never]);
   /** 検証環境を 1 つ置き、それを指す要素を返す */
   const localEnv = (over: Partial<LocalEnvRow> = {}) => {

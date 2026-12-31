@@ -1,11 +1,10 @@
-import { heartbeatRequest, type HeartbeatPlace } from "@nd-factory/contracts/machine-endpoint";
+import type { HeartbeatPlace, HeartbeatRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import { machineKey, PLACES_MAX, type PlaceEntry } from "@nd-factory/contracts/rows/local";
 import { machineTerminals } from "@nd-factory/contracts/rows/local/session-terminals";
 import { settledDisconnections } from "@nd-factory/contracts/triage-window";
-import { transactionsOf, withMarks } from "@nd-factory/core/change-marks";
+import { settledBeatWrite, transactionsOf, withMarks } from "@nd-factory/core/change-marks";
 import { cond, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
-import type { Db } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import type { LocalMachineRoutes } from "../local/index.ts";
@@ -13,15 +12,17 @@ import type { AskAudit } from "../local/queue-asks.ts";
 import { languageOf } from "../notices/deliver.ts";
 import { guideModeOfUser } from "../users/profile.ts";
 import type { ApprovalMachineRoutes, ApprovalsHeartbeat } from "../decisions/session.ts";
-import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
+import type { MachineAuthChecked, MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
+import { containersOnce } from "./containers-once.ts";
 import { supportsFeature } from "./features.ts";
 import type { RuntimeFacts } from "./features.ts";
 import { detachWantedFor, dropDetachChanges, isDetachOver } from "./detach-rows.ts";
 import { stopColumns, stopOrderFor } from "./machine-stops.ts";
 import { acknowledgedLevelOf, storageHeartbeat } from "./storage-alerts.ts";
 import { connectedNotice } from "./registrations.ts";
+import { type CheckedBeat, commitShort, type HeartbeatPath, isSettled } from "./short-heartbeats.ts";
 import { finishedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 
 // ハートビート（エンドポイント machine の machine.heartbeats.create）。照合の書き込みに、状態・版・最後のハートビートの時刻・キーの保存先・収集コンテナの状態・
@@ -63,7 +64,7 @@ export function mergePlaces(prev: readonly PlaceEntry[], reported: readonly Hear
 
 export type HeartbeatResult =
   | { readonly kind: "ok"; readonly body: Record<string, unknown> }
-  // 本文の形が違う（一時停止の間に sessions を持つなど）
+  // 書いた後のマシンの行が、行の形に合わない
   | { readonly kind: "invalid" }
   // 書き込みの条件に外れた。呼び手が行を読み直して 401 か 409 にする
   | { readonly kind: "conflict" };
@@ -95,8 +96,6 @@ const flagged = (key: string, on: boolean): Record<string, true> => (on ? { [key
 const given = (key: string, value: unknown): Record<string, unknown> => (value === null ? {} : { [key]: value });
 // 応答に、空でないときだけ載せる一覧
 const listed = (key: string, items: readonly unknown[]): Record<string, unknown> => (items.length === 0 ? {} : { [key]: items });
-
-type HeartbeatRequest = ReturnType<typeof heartbeatRequest.parse>;
 
 type Settle = <T>(message: string, fallback: T, work: () => Promise<T>) => Promise<T>;
 
@@ -149,21 +148,6 @@ function machineSet({ auth, request, context, nowMs }: Beat, devRequests: Return
   if (finished !== null) set["runtime_update"] = finished;
   if (devRequests.length < (auth.row.dev_container_requests?.length ?? 0)) set["dev_container_requests"] = devRequests;
   return set;
-}
-
-/** 応答に載せる値を読む段だけで使う Db。この段は書かないので、セッションのコンテナの行（1 回 約 20 単位）を 1 度だけ読む（#2950） */
-function containersOnce(db: Db): Db {
-  const read = new Map<string, ReturnType<Db["query"]>>();
-  return {
-    ...db,
-    query: (table, keyCond, opts) => {
-      if (table !== "local" || keyCond.sort?.op !== "begins_with" || keyCond.sort.value !== "CONTAINER#") return db.query(table, keyCond, opts);
-      const key = JSON.stringify([keyCond, opts]);
-      const page = read.get(key) ?? db.query(table, keyCond, opts);
-      read.set(key, page);
-      return page;
-    },
-  };
 }
 
 // 前からある会話の行を一覧の索引に載せ、済んだらマシンの行に印を付ける。印の付いた後は何も読まない
@@ -294,50 +278,35 @@ async function settleQueues({ auth, request, deps, local, context, nowMs, settle
   await settle("計画に入れる頼みの結果を書けない", undefined, () => local.queueAddResults(deps.db, auth.machineId, request.queue_add_results ?? [], nowMs));
 }
 
-// フィーチャートグルが On で、nd ランタイムも扱える機能の、報告の書き込みと、渡す答え・頼み
+// フィーチャートグルが On で、nd ランタイムも扱える機能の、報告の書き込み。頼みを読む機能を返す
 async function settleToggled({ auth, request, deps, local, context, nowMs, settle }: Beat) {
   // nd ランタイムが使える機能として知らせ、同じ名前のフィーチャートグルが持ち主に On か
   const isServed = async (name: "context_extension" | "local_environment"): Promise<boolean> => supportsFeature(context.runtime, name) && (await deps.featureFlags?.isOn(name, auth.userId)) === true;
   // 会話の量の上限の延長（#2333）。前の版の nd ランタイムとトグルが Off の間は、受けず、渡さない。結果は一時停止の間も受ける
   const isExtendable = await isServed("context_extension");
   if (isExtendable) await settle("延長の待ちを書けない", undefined, () => local.contextExtensionsHeartbeat(deps.db, auth.machineId, request.context_extensions ?? [], request.context_extension_results ?? [], nowMs));
-  // 読めなければ載せず、次のハートビートで渡す
-  const extensionAnswers = isExtendable && !request.paused ? await settle("延長の答えを読めない", [], () => local.contextExtensionAnswers(deps.db, auth.machineId, nowMs)) : [];
   // ローカル検証環境（#2947）。扱えない版とトグルが Off の間は、受けず、渡さない。状態と結果は一時停止の間も受ける
   const hasLocalEnvs = await isServed("local_environment");
   if (hasLocalEnvs) await settle("ローカル検証環境の状態を書けない", undefined, () => local.localEnvsHeartbeat(deps.db, auth.row, request.local_envs ?? [], request.local_env_results ?? [], nowMs));
-  const localEnvsWanted = hasLocalEnvs && !request.paused ? await settle("ローカル検証環境への頼みを読めない", [], () => local.localEnvsWanted(deps.db, auth.row)) : [];
-  return { extensionAnswers, localEnvsWanted };
+  return { isExtendable, hasLocalEnvs };
 }
 
-// nd ランタイムへ渡す指示と頼み。読めなければ、その欄だけを載せない
-async function wantedReads({ auth, request, deps, local, context, nowMs, settle }: Beat, isUndone: boolean) {
+// PC への頼みの行を読む。どの行の書き込みも印の番号 asks を進めるので、進んでいなければ呼び手が読まない
+async function askReads({ auth, request, deps, local, context, nowMs, settle }: Beat, { isExtendable, hasLocalEnvs }: Awaited<ReturnType<typeof settleToggled>>) {
   const { row } = auth;
+  // 読めなければ載せず、次のハートビートで渡す
+  const extensionAnswers = isExtendable && !request.paused ? await settle("延長の答えを読めない", [], () => local.contextExtensionAnswers(deps.db, auth.machineId, nowMs)) : [];
+  const localEnvsWanted = hasLocalEnvs && !request.paused ? await settle("ローカル検証環境への頼みを読めない", [], () => local.localEnvsWanted(deps.db, row)) : [];
   // 設定の控えを書かせるか（#2119）。一時停止の間は読まない。読めなければ載せず、次のハートビートで知らせる
   const hasSettingsBackup = !request.paused && (await settle("設定の控えの状態を読めない", false, () => local.settingsBackupWanted(deps.db, row, nowMs)));
   // この PC で今打てる接続の確認があるか（#2186）。前の版と一時停止の間は読まず、読めなければ載せない
   const hasSecretChecks = !request.paused && supportsFeature(context.runtime, "secret_check") && (await settle("接続の確認の依頼を読めない", false, () => local.hasSecretChecks(deps.db, row, nowMs)));
-  // 持ち主のユーザーのスコープに書く NDF のフラグ（#1701）。一時停止の間は渡さず、読めなければ項目ごと載せない（空を渡すと、決めた値を消してしまう）
-  const ndfFeatures = request.paused ? null : await settle("NDF のフラグを読めない", null, () => local.ndfFlagsForMachine(deps.db, row));
-  // PC の OS の通知の文に使う、持ち主の言語。読めなければ載せず、nd ランタイムが次のハートビートで求め直す
-  const language = request.owner_wanted === undefined ? null : await settle("持ち主の言語を読めない", null, async () => ((await languageOf(deps.db, auth.userId))?.startsWith("en") === true ? "en" : "ja"));
   // 一時停止の間は渡さない。読めなければ載せず、次のハートビートで渡す
   const ordersWanted = request.paused ? [] : await settle("順番待ちの並び順の指示を読めない", [], () => local.queueOrdersWanted(deps.db, auth.machineId));
   // 計画に無い自分の Issue / チケット（#2275）。扱えない前の版には渡さない
   const ownAsks = request.paused || !supportsFeature(context.runtime, "own_issues") ? { reads: [], adds: [] } : await settle("計画に無い自分の Issue の頼みを読めない", { reads: [], adds: [] }, () => local.ownIssuesAsks(deps.db, auth.machineId, nowMs));
-  // 受け入れテストの一覧のうち、送ってほしいもの（#2520）。一時停止の間は載らない（要求の形が断る）
-  const testsWanted = await settle("受け入れテストの見出しを読めない", [], () => local.acceptanceTestsWanted(deps.db, row, request.acceptance_tests ?? [], nowMs));
-
-  // 読めなければ載せず、次のハートビートで渡す
-  const detachWanted = isUndone ? null : await settle("切り離しの指示を読めない", null, () => detachWantedFor(deps.db, row));
-  return { hasSettingsBackup, hasSecretChecks, ndfFeatures, language, ordersWanted, ownAsks, testsWanted, detachWanted };
-}
-
-// 次に送るまでの間隔と、応答の印のもと。どれかを読めなければ、応答を返さない
-async function markReads({ auth, request, deps, local, nowMs }: Beat) {
-  const { row } = auth;
-  const [interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests] = await Promise.all([
-    local.intervalFor(deps.db, auth.userId, nowMs),
+  // どれかを読めなければ、応答を返さない
+  const [hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests] = await Promise.all([
     local.hasInputs(deps.db, auth.machineId, nowMs),
     local.hasAuthLogins(deps.db, auth.machineId, nowMs),
     local.ndfSettingsViewed(deps.db, auth.machineId, nowMs),
@@ -349,21 +318,85 @@ async function markReads({ auth, request, deps, local, nowMs }: Beat) {
     local.hasSecretTransfers(deps.db, auth.machineId, nowMs),
     local.hasGithubRequests(deps.db, row, nowMs),
   ]);
-  return { interval, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests };
+  return { extensionAnswers, localEnvsWanted, hasSettingsBackup, hasSecretChecks, ordersWanted, ownAsks, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests };
 }
 
-export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes, context: HeartbeatContext): Promise<HeartbeatResult> {
-  const parsed = heartbeatRequest.safeParse(body);
-  if (!parsed.success) return { kind: "invalid" };
-  const request = parsed.data;
+// 渡す頼みが無い回の askReads の値
+const NO_ASKS: Awaited<ReturnType<typeof askReads>> = {
+  extensionAnswers: [],
+  localEnvsWanted: [],
+  hasSettingsBackup: false,
+  hasSecretChecks: false,
+  ordersWanted: [],
+  ownAsks: { reads: [], adds: [] },
+  hasInputs: false,
+  hasAuthLogins: false,
+  settingsViewed: null,
+  queueViewed: null,
+  talkViewed: null,
+  hasNdfChanges: false,
+  hasSecretScans: false,
+  hasSecretTransfers: false,
+  hasGithubRequests: false,
+};
+
+// 報告かマシンの行から決まる、渡す指示と値。読めなければ、その欄だけを載せない
+async function wantedReads({ auth, request, deps, local, nowMs, settle }: Beat, isUndone: boolean) {
   const { row } = auth;
+  // 持ち主のユーザーのスコープに書く NDF のフラグ（#1701）。一時停止の間は渡さず、読めなければ項目ごと載せない（空を渡すと、決めた値を消してしまう）
+  const ndfFeatures = request.paused ? null : await settle("NDF のフラグを読めない", null, () => local.ndfFlagsForMachine(deps.db, row));
+  // PC の OS の通知の文に使う、持ち主の言語。読めなければ載せず、nd ランタイムが次のハートビートで求め直す
+  const language = request.owner_wanted === undefined ? null : await settle("持ち主の言語を読めない", null, async () => ((await languageOf(deps.db, auth.userId))?.startsWith("en") === true ? "en" : "ja"));
+  // 受け入れテストの一覧のうち、送ってほしいもの（#2520）。一時停止の間は載らない（要求の形が断る）
+  const testsWanted = await settle("受け入れテストの見出しを読めない", [], () => local.acceptanceTestsWanted(deps.db, row, request.acceptance_tests ?? [], nowMs));
+
+  // 読めなければ載せず、次のハートビートで渡す
+  const detachWanted = isUndone ? null : await settle("切り離しの指示を読めない", null, () => detachWantedFor(deps.db, row));
+  return { ndfFeatures, language, testsWanted, detachWanted };
+}
+
+// ハートビートの応答が渡す、差し替えた token
+function newToken({ userId, machineId }: MachineAuthChecked): { readonly token: string; readonly newSha256: string } {
+  const secret = newTokenSecret();
+  return { token: `ndfm_${userId}.${machineId}.${secret}`, newSha256: sha256Hex(secret) };
+}
+
+/** 短い道のハートビート。応答に載せるのは、どの回にも載せる値だけ（feature_flags を省くと、nd ランタイムはどれも Off と読む） */
+export async function shortHeartbeat(checked: CheckedBeat, { check, interval, beat }: Extract<HeartbeatPath, { kind: "short" }>): Promise<HeartbeatResult> {
+  const { auth, deps } = checked;
+  const { token, newSha256 } = newToken(auth);
+  if ((await commitShort(checked, check, newSha256)) === "conflict") return { kind: "conflict" };
+  const { guide_mode, concurrency } = beat;
+  return {
+    kind: "ok",
+    body: {
+      request_interval_seconds: interval,
+      token,
+      ...given("socket_url", deps.socketUrl),
+      ...given("feature_flags", (await deps.featureFlags?.valuesFor(auth.userId)) ?? null),
+      ...given("guide_mode", guide_mode ?? null),
+      concurrency,
+    },
+  };
+}
+
+/** 短い道でないハートビート。報告を書き、応答に載せる値を読む。セッションのコンテナの行は、初めの 1 度だけ読む */
+export async function heartbeatsCreate(auth: MachineAuthOk, request: HeartbeatRequest, path: Exclude<HeartbeatPath, { kind: "short" }>, endpoint: MachineEndpointDeps, local: LocalMachineRoutes, approvals: ApprovalMachineRoutes, context: HeartbeatContext): Promise<HeartbeatResult> {
+  const { row } = auth;
+  const deps: MachineEndpointDeps = { ...endpoint, db: containersOnce(endpoint.db) };
   const nowMs = deps.clock.epochMs();
-  const settle: Settle = (message, fallback, work) => afterCommit(context.log, auth.machineId, message, fallback, work);
+  // 済まなかった段があれば、次の回も全部を読んで続ける
+  const failures: string[] = [];
+  const settle: Settle = (message, fallback, work) =>
+    afterCommit(context.log, auth.machineId, message, fallback, async () => {
+      failures.push(message);
+      const done = await work();
+      failures.splice(failures.indexOf(message), 1);
+      return done;
+    });
   const beat: Beat = { auth, request, deps, local, context, nowMs, settle };
   const first = row.state === "pending";
-  const secret = newTokenSecret();
-  const token = `ndfm_${auth.userId}.${auth.machineId}.${secret}`;
-
+  const { token, newSha256 } = newToken(auth);
   const planned = await plannedWrites(beat, approvals, first);
   // 会話と状態の行が 1 つのトランザクションに収まらなければ、あふれた分を先に確定する。後の確定が外れても、次のハートビートが同じ中身を書き直す。
   // 後に確定すると、ここで失敗した状態の行が、変わったときにしか届かないので失われる
@@ -373,7 +406,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
     deps.db,
     row,
     auth.accept,
-    { nowMs, expectState: first ? "pending" : "online", moves: auth.moves, set: planned.set, remove: planned.remove, rotation: "replace", newSha256: sha256Hex(secret), advanceNonce: true },
+    { nowMs, expectState: first ? "pending" : "online", moves: auth.moves, set: planned.set, remove: planned.remove, rotation: "replace", newSha256, advanceNonce: true, marks: [{ machine_id: auth.machineId, forgets_beat: true }] },
     [...together, ...planned.also],
     context.log,
   );
@@ -385,65 +418,70 @@ export async function heartbeatsCreate(auth: MachineAuthOk, body: unknown, deps:
   const { notified } = planned;
   if (notified !== null) await settle("案内している会話のマシンを起こせない", undefined, () => local.wakeForInput(deps.db, auth.userId, notified));
   const approvalsReply: ApprovalsHeartbeat = await settle("承認の依頼を書けない", {}, () =>
-    approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log, ask: { clock: deps.clock, audit: context.askAudit } }),
+    approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log, ask: { clock: deps.clock, audit: context.askAudit }, tellsHeld: supportsFeature(context.runtime, "approval_refusals") }),
   );
   const sessions = await settleSessions(beat);
   await settleQueues(beat);
   const toggled = await settleToggled(beat);
   await listSessions(beat);
 
-  // ここから先は、応答に載せる値を読むだけの段である
-  const reading: Beat = { ...beat, deps: { ...deps, db: containersOnce(deps.db) } };
   // PC の変化の印の、動いているセッションのチームと捌く期限を合わせる。上の段でセッションの状態と依頼を書いた後に行う
-  await settle("変化の印を合わせられない", undefined, () => approvals.settleMark(reading.deps.db, auth.machineId, settledDisconnections(row, nowMs), nowMs));
+  const mark = await settle("変化の印を合わせられない", null, () => approvals.settleMark(deps.db, auth.machineId, settledDisconnections(row, nowMs), nowMs));
+  // ここから先は、応答に載せる値を読むだけの段である。上の段が頼みを書いていれば asks が進んでいるので、報告を書く道でも読む
+  const hasNoAsks = path.kind === "report" && mark !== null && (mark.asks ?? 0) === path.base.asks;
+  const asked = hasNoAsks ? NO_ASKS : await askReads(beat, toggled);
   // 一時停止の間は読まず、載せない
-  const activeReply = request.paused ? {} : await activeReads(reading);
+  const activeReply = request.paused ? {} : await activeReads(beat);
   // 持ち主に効くフィーチャートグル（#1750）。一時停止の間も載せる。値を読めないときは、評価が Off を返す
   const featureFlags = deps.featureFlags === undefined ? null : await deps.featureFlags.valuesFor(auth.userId);
   const isBeginnerModeOn = featureFlags?.some(({ name, on }) => name === "guide.beginner_mode" && on) === true;
   const guideMode = featureFlags === null ? null : await settle("進め方を読めない", null, () => guideModeOfUser(deps.db, auth.userId, isBeginnerModeOn));
-  const wanted = await wantedReads(reading, planned.isUndone);
-  const marks = await markReads(reading);
-  return {
-    kind: "ok",
-    body: {
-      request_interval_seconds: marks.interval,
-      token,
-      ...given("socket_url", deps.socketUrl),
-      ...(first && row.owner_name !== undefined ? { owner_name: row.owner_name } : {}),
-      ...flagged("has_inputs", marks.hasInputs),
-      ...approvalsReply,
-      ...flagged("has_session_instructions", sessions.hasSessionInstructions),
-      ...given("stop_seen", sessions.stopSeen),
-      ...given("stop_wanted", stopOrderFor(row, request.stop_taken, supportsFeature(context.runtime, "machine_quit"))),
-      ...given("detach_wanted", wanted.detachWanted),
-      ...flagged("has_auth_logins", marks.hasAuthLogins),
-      ...given("ndf_settings_viewed", marks.settingsViewed),
-      ...given("queue_run_viewed", marks.queueViewed),
-      ...given("run_talk_viewed", marks.talkViewed),
-      ...listed("queue_orders_wanted", wanted.ordersWanted),
-      ...listed("own_issues_wanted", wanted.ownAsks.reads),
-      ...listed("queue_adds_wanted", wanted.ownAsks.adds),
-      ...listed("acceptance_tests_wanted", wanted.testsWanted),
-      ...listed("context_extension_answers", toggled.extensionAnswers),
-      ...listed("local_envs_wanted", toggled.localEnvsWanted),
-      ...listed("resumes_settled", sessions.resumesSettled),
-      ...flagged("has_ndf_setting_changes", marks.hasNdfChanges),
-      ...flagged("has_secret_scans", marks.hasSecretScans),
-      ...flagged("has_github_requests", marks.hasGithubRequests),
-      ...flagged("has_secret_transfers", marks.hasSecretTransfers),
-      ...flagged("has_secret_checks", wanted.hasSecretChecks),
-      ...flagged("has_settings_backup", wanted.hasSettingsBackup),
-      ...activeReply,
-      ...flagged("storage_log_seen", request.storage_log !== undefined),
-      ...given("storage_acknowledged", acknowledgedLevelOf(row, planned.storageSet)),
-      ...given("owner", wanted.language === null ? null : { language: wanted.language, machine_name: row.name }),
-      ...given("feature_flags", featureFlags),
-      ...given("ndf_features", wanted.ndfFeatures),
-      ...given("guide_mode", guideMode),
-      concurrency: { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null },
-      ...listed("dev_containers_wanted", planned.devRequests),
-      ...flagged("has_runtime_update", runtimeUpdateWanted(row, context.runtime, deps, nowMs) !== null),
-    },
+  const wanted = await wantedReads(beat, planned.isUndone);
+  const concurrency = { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null };
+  const body = {
+    request_interval_seconds: await local.intervalFor(deps.db, auth.userId, nowMs),
+    token,
+    ...given("socket_url", deps.socketUrl),
+    ...(first && row.owner_name !== undefined ? { owner_name: row.owner_name } : {}),
+    ...flagged("has_inputs", asked.hasInputs),
+    ...approvalsReply,
+    ...flagged("has_session_instructions", sessions.hasSessionInstructions),
+    ...given("stop_seen", sessions.stopSeen),
+    ...given("stop_wanted", stopOrderFor(row, request.stop_taken, supportsFeature(context.runtime, "machine_quit"))),
+    ...given("detach_wanted", wanted.detachWanted),
+    ...flagged("has_auth_logins", asked.hasAuthLogins),
+    ...given("ndf_settings_viewed", asked.settingsViewed),
+    ...given("queue_run_viewed", asked.queueViewed),
+    ...given("run_talk_viewed", asked.talkViewed),
+    ...listed("queue_orders_wanted", asked.ordersWanted),
+    ...listed("own_issues_wanted", asked.ownAsks.reads),
+    ...listed("queue_adds_wanted", asked.ownAsks.adds),
+    ...listed("acceptance_tests_wanted", wanted.testsWanted),
+    ...listed("context_extension_answers", asked.extensionAnswers),
+    ...listed("local_envs_wanted", asked.localEnvsWanted),
+    ...listed("resumes_settled", sessions.resumesSettled),
+    ...flagged("has_ndf_setting_changes", asked.hasNdfChanges),
+    ...flagged("has_secret_scans", asked.hasSecretScans),
+    ...flagged("has_github_requests", asked.hasGithubRequests),
+    ...flagged("has_secret_transfers", asked.hasSecretTransfers),
+    ...flagged("has_secret_checks", asked.hasSecretChecks),
+    ...flagged("has_settings_backup", asked.hasSettingsBackup),
+    ...activeReply,
+    ...flagged("storage_log_seen", request.storage_log !== undefined),
+    ...given("storage_acknowledged", acknowledgedLevelOf(row, planned.storageSet)),
+    ...given("owner", wanted.language === null ? null : { language: wanted.language, machine_name: row.name }),
+    ...given("feature_flags", featureFlags),
+    ...given("ndf_features", wanted.ndfFeatures),
+    ...given("guide_mode", guideMode),
+    concurrency,
+    ...listed("dev_containers_wanted", planned.devRequests),
+    ...flagged("has_runtime_update", runtimeUpdateWanted(row, context.runtime, deps, nowMs) !== null),
   };
+  const { base } = path;
+  // 切り離しの途中と、受け取るものが残っている回では控えを残さず、次の回も全部を読む
+  if (base !== null && mark !== null && failures.length === 0 && row.detach === undefined && isSettled(body)) {
+    const settled = { ...base, ...(guideMode === null ? {} : { guide_mode: guideMode }), concurrency };
+    await settle("短い道の控えを書けない", undefined, async () => void (await writeOne(deps.db, settledBeatWrite(mark, settled))));
+  }
+  return { kind: "ok", body };
 }
