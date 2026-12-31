@@ -1,5 +1,6 @@
 import { type ConnectionAnswer, connectionRequest, type ExtensionAnswer, type ExtensionReload, type ExtensionRequest } from "@nd-factory/contracts/browser-extension";
 import { addedChanged, disconnect, isConnected, pageClosed, receive, settled, watchConnection } from "./connection.ts";
+import { readCookies } from "./cookies.ts";
 import { publicKey, signConnection } from "./keys.ts";
 import { addedOrigins, originOf, originPattern, singleOrigins } from "./origin.ts";
 import { forget, isAllowed } from "./ranges.ts";
@@ -55,16 +56,17 @@ async function reload(): Promise<ExtensionReload["when"]> {
 }
 
 /** 足したオリジンのページの求めに答える */
-async function answerTo(request: ExtensionRequest, origin: string | undefined): Promise<ExtensionAnswer | undefined> {
+async function answerTo(request: ExtensionRequest, { origin, tab }: chrome.runtime.MessageSender): Promise<ExtensionAnswer | undefined> {
   if (origin === undefined || !(await isAdded(origin))) return undefined;
   if (request.type === "nd-extension:allowed-request") return { type: "nd-extension:allowed", all_sites: await isAllowed(origin) };
   if (request.type === "nd-extension:reload-request") return { type: "nd-extension:reload", when: await reload() };
+  if (request.type === "nd-extension:cookies-request") return await readCookies(request.connector, tab?.id);
   return { type: "nd-extension:public-key", public_key: await publicKey() };
 }
 
 // 送ってくるのは page.ts だけである。ほかの拡張機能とページからは、ここに届かない
-chrome.runtime.onMessage.addListener((request: ExtensionRequest, { origin }, answer) => {
-  answerTo(request, origin).then(answer, (error: unknown) => {
+chrome.runtime.onMessage.addListener((request: ExtensionRequest, sender, answer) => {
+  answerTo(request, sender).then(answer, (error: unknown) => {
     answer();
     // Chrome の拡張機能のエラーの一覧に残す
     throw error;

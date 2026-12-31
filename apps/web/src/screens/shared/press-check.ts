@@ -150,6 +150,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "connections.create": REPEATABLE,
   // 戻りは 1 回しか受け取らず、2 回目は断られる
   "connections.complete": REPEATABLE,
+  // 同じ種類は 1 つなので、2 回目は断られるか、同じ接続の Cookie を上書きする
+  "connections.login": REPEATABLE,
   // もう切断していれば、2 回目は断られる
   "connections.delete": REPEATABLE,
   "organizers.close": REPEATABLE,

@@ -9,7 +9,7 @@ const serviceCookie = z.object({
   name: z.string().min(1),
   value: z.string(),
   domain: z.string().min(1),
-  path: z.string().startsWith("/"),
+  path: z.string().regex(/^\//),
   expires: z.number(),
   httpOnly: z.boolean(),
   secure: z.boolean(),
@@ -24,8 +24,9 @@ export type ServiceCookie = z.infer<typeof serviceCookie>;
 export function cookiesOf(origin: string, cookies: readonly ServiceCookie[]): ServiceCookie[] {
   const { hostname } = new URL(origin);
   return cookies.filter(({ domain }) => {
-    const host = domain.replace(/^\./, "").toLowerCase();
-    return hostname === host || hostname.endsWith(`.${host}`);
+    const host = domain.toLowerCase();
+    // 先頭の点は、下のホストへも送られる印。無ければ、そのホストだけへ送られる
+    return host.startsWith(".") ? `.${hostname}`.endsWith(host) : hostname === host;
   });
 }
 

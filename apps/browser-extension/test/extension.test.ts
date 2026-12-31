@@ -239,6 +239,22 @@ describe("差し込むスクリプト", () => {
     expect(asked).toBe(1);
   });
 
+  it("Cookie の求めは、本人がページを押した直後だけ運ぶ", async () => {
+    const asked: unknown[] = [];
+    const activation = { isActive: false };
+    vi.stubGlobal("navigator", { userActivation: activation });
+    vi.resetModules();
+    vi.stubGlobal("chrome", { runtime: { id: "extension", getManifest: () => manifest, sendMessage: (request: unknown) => Promise.resolve(void asked.push(request)) } });
+    await import("../src/page.ts");
+    const request = { type: "nd-extension:cookies-request", connector: "notion" };
+    const post = () => window.dispatchEvent(new MessageEvent("message", { source: window, data: request }));
+    post();
+    expect(asked).toEqual([]);
+    activation.isActive = true;
+    post();
+    expect(asked).toEqual([request]);
+  });
+
   it.each([
     { name: "ストアから入れたもの", update_url: "https://clients2.google.com/service/update2/crx", store: true },
     { name: "フォルダーから読み込んだもの", update_url: undefined, store: false },

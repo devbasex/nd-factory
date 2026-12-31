@@ -21,6 +21,16 @@
       "connectIn": "Connects to the account group \"{{group}}\".",
       "reconnect": "Reconnect",
       "reconnectOf": "Reconnect {{name}}",
+      "login": {
+        "before": "Sign in to {{name}} in this Chrome first, then click Connect. The extension passes only the sign-in (cookies) for {{host}}, and nd-factory keeps it encrypted.",
+        "again": "Sign in again",
+        "againOf": "Sign in to {{name}} again",
+        "reauth": "Your sign-in has expired. Sign in to {{name}} in this Chrome, then click \"Sign in again\". It cannot be used until then.",
+        "missing": "{{name}} is not connected. This Chrome does not have the extension, or this nd-factory has not been added to it. Follow the guide under \"Chrome on your PC\" in the settings, then try again",
+        "outdated": "{{name}} is not connected. The Chrome extension needs an update. Open chrome://extensions, turn on \"Developer mode\", and click \"Update\". If you loaded it from a folder, follow the guide under \"Chrome on your PC\" in the settings. Then reload this page",
+        "failed": "Could not receive the sign-in for {{name}}. If the AI is operating this tab or DevTools is open, close it, then try again",
+        "empty": "{{name}} is not connected. Sign in to {{name}} in this Chrome, then try again"
+      },
       "disconnect": "Disconnect",
       "disconnectOf": "Disconnect {{name}}",
       "leaving": "Opening the {{name}} permission page",

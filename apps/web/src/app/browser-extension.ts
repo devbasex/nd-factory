@@ -1,4 +1,5 @@
-import { type ConnectionAnswer, connectionAnswer, type ConnectionRequest, extensionAllowed, extensionAnswer, extensionReload, type ExtensionReload, type ExtensionRequest } from "@nd-factory/contracts/browser-extension";
+import { type ConnectionAnswer, connectionAnswer, type ConnectionRequest, extensionAllowed, extensionAnswer, extensionCookies, extensionReload, type ExtensionReload, type ExtensionRequest } from "@nd-factory/contracts/browser-extension";
+import type { ServiceCookie } from "@nd-factory/contracts/connector-login";
 import { useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react";
 import { version as latest } from "virtual:nd-browser-extension";
 import { browserEnvironment, isAppleBrowser } from "./browser-environment.ts";
@@ -69,7 +70,7 @@ function listen(receive: (data: unknown) => void): () => void {
 }
 
 /** 頼みを 1 つ送り、`pick` が値を返す答えを待つ。答えが無ければ null。同じ答えが 2 回届いても、初めの 1 回だけを使う */
-function ask<T extends string>(request: ExtensionRequest | ConnectionRequest, pick: (data: unknown) => T | null): Promise<T | null> {
+function ask<T extends string | object>(request: ExtensionRequest | ConnectionRequest, pick: (data: unknown) => T | null): Promise<T | null> {
   return new Promise((resolve) => {
     const finish = (value: T | null) => {
       clearTimeout(timer);
@@ -99,6 +100,20 @@ export const askAllowed = async (): Promise<boolean | null> => {
   });
   return answer === null ? null : answer === "yes";
 };
+
+/** missing は拡張機能が無いか、この nd-factory を足していない。outdated は、Cookie の頼みかその種類を知らない前の版 */
+export type CookiesRefusal = "missing" | "outdated" | "failed";
+
+/** ログインの型の種類の、サービスの Cookie を求める。拡張機能は、本人がこのページを押した直後にだけ答えるので、押した処理の中で待たずに呼ぶ */
+export async function askCookies(connector: string): Promise<readonly ServiceCookie[] | CookiesRefusal> {
+  if (installed() === null) return "missing";
+  const answer = await ask({ type: "nd-extension:cookies-request", connector }, (data) => {
+    const read = extensionCookies.safeParse(data).data;
+    return read?.connector === connector ? read : null;
+  });
+  if (answer === null || answer.outcome === "unknown") return "outdated";
+  return answer.outcome === "read" ? answer.cookies : "failed";
+}
 
 type ConnectionId = ConnectionRequest["connection_id"];
 

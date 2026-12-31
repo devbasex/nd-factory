@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { serviceCookies } from "../connector-login.ts";
 import { CONNECTOR_RETURN_PATH } from "../connectors.ts";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
@@ -7,7 +8,7 @@ import { heldAccountGroupRef } from "../rows/account-groups.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { connectorConnectionRow, connectorId, customConnectorUrl } from "../rows/connectors.ts";
 import { at, version } from "./fields.ts";
-import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
+import { IDEMPOTENT, missionClosed, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, one, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 import { TEAM_A } from "./team-scope.ts";
@@ -74,6 +75,8 @@ const FLOW_STATE = uuid(0xfbf0);
 const SCOPE = { code: "scope_insufficient", status: 403, when: "always", ground: "identity", keepsAccess: true } as const;
 // 同じアカウントグループに、同じ種類の接続がある
 const TAKEN = { code: "connection_taken", status: 409, when: "always", ground: "corruption" } as const;
+// アカウントグループが 2 つ以上の人が、入れる先を指していない
+const GROUP_REQUIRED = { code: "account_group_required", status: 400, when: "always", ground: "corruption" } as const;
 // チームのオーナーが、まだアプリを登録していない
 const APP_MISSING = { code: "connector_app_missing", status: 409, when: "always", ground: "corruption" } as const;
 // 相手のサービスが答えない
@@ -83,6 +86,8 @@ const UNREACHABLE = { code: "connector_unreachable", status: 503, when: "always"
 const URL_UNSUPPORTED = { code: "connector_url_unsupported", status: 409, when: "always", ground: "corruption" } as const;
 
 const target = { connection_id: idOf("cnn") };
+// 本人のログインを預ける操作は、ミッションの証明にも開かない
+const PERSON_ONLY = missionClosed("/me?item=plugins");
 const AUDITED = { auditKeys: ["connection_id", "account_group"] } as const;
 // 1 回に入れるか外すプロジェクトの数の上限
 const projectIds = z.array(idOf("prj")).min(1).max(100);
@@ -102,7 +107,7 @@ export const CONNECTION_OPERATIONS = [
         list([connection(1, { account_group: null, project_ids: [PROJECT_A], future_projects: null, owner_only: true })]),
         list([connection(1, { connector: "custom_a1", host: "mcp.example.com" })]),
       ],
-      after: { "connections.complete": CREATED, "connections.update": CHANGED },
+      after: { "connections.complete": CREATED, "connections.login": CREATED, "connections.update": CHANGED },
     },
   }),
   // つなぐか、つなぎ直すのを始め、相手の許可のページの URL を返す。接続の行は、connections.complete まで増えも変わりもしない。
@@ -114,7 +119,7 @@ export const CONNECTION_OPERATIONS = [
   write("connections.create", ["F2"], "manage", { ...IDEMPOTENT, ...AUDITED }, {
     item: z.strictObject({ connector: connectorId.optional(), url: customConnectorUrl.optional(), account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), team_id: idOf("team").optional(), project_ids: projectIds.optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
-    reasons: [FEATURE_DISABLED, SCOPE, { code: "account_group_required", status: 400, when: "always", ground: "corruption" }, TAKEN, APP_MISSING, URL_UNSUPPORTED, UNREACHABLE],
+    reasons: [FEATURE_DISABLED, SCOPE, GROUP_REQUIRED, TAKEN, APP_MISSING, URL_UNSUPPORTED, UNREACHABLE],
     // state は、相手がブラウザーを戻すときに付けて返す値。expires_at を過ぎた戻りは受け取らない
     result: okItem(z.strictObject({ state: uuidValue, authorize_url: z.url({ protocol: /^https$/ }), expires_at: at })),
     examples: {
@@ -142,6 +147,17 @@ export const CONNECTION_OPERATIONS = [
       TAKEN,
       UNREACHABLE,
     ],
+    result: okItem(changedRow),
+    after: [{ read: "connections.list", target: "result.item.connection_id" }],
+    examples: { normal: CREATED.map(changed), edge: [] },
+  }),
+  // ログインの型の種類を、本人の Chrome から受け取ったサービスの Cookie でつなぐ。つなぎ直す（再ログイン）ときは connection_id を指し、アカウントグループは今のまま。
+  // 種類の宣言のオリジンへ送られる Cookie だけを、暗号化して保存する。呼べるのは本人だけ
+  human("connections.login", ["F2"], "connections.list", { ...IDEMPOTENT, ...AUDITED, ...PERSON_ONLY, secretInput: true }, {
+    item: z.strictObject({ connector: connectorId, cookies: serviceCookies, account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), idempotency_key: uuidValue }),
+    sameTarget: ["connector", "account_group", "connection_id"],
+    secretFields: ["cookies"],
+    reasons: [FEATURE_DISABLED, GROUP_REQUIRED, TAKEN],
     result: okItem(changedRow),
     after: [{ read: "connections.list", target: "result.item.connection_id" }],
     examples: { normal: CREATED.map(changed), edge: [] },

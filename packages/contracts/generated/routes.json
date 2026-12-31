@@ -232,6 +232,13 @@
 
 {
 "method": "POST",
+"path": "/v1/connections/login",
+"operation": "connections.login",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/connections/update",
 "operation": "connections.update",
 "endpoint": "user"

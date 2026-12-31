@@ -617,6 +617,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       webOrigin: endpoint.webOrigin ?? "",
       privateRepositories: createPrivateRepositoriesCheck(github, log),
       seal: connectorCipher.seal,
+      sealCookies: connectorCipher.sealCookies,
       disconnect: createDisconnector(env[API_ENV.connectorFunctionName]),
       exchangeTeamCode: createCodeExchanger(env[API_ENV.connectorFunctionName]),
       revokeTeamTokens: createTokenRevoker(env[API_ENV.connectorFunctionName]),
