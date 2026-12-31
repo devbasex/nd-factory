@@ -175,6 +175,8 @@ export const settingsSchema = z.strictObject({
   domain: webDomain.optional(),
   // 無ければクラウドの 1 時間の証明（OIDC の連携）を使わない
   cloud_federation: cloudFederation.optional(),
+  // true のときだけ、ログインの型のコネクタが使うブラウザーの関数とイメージを作る（docs/nd-factory/connector-connections.md の「ブラウザーの関数」）
+  connector_browser: z.boolean("true か false にする").optional(),
   pipeline: z
     .strictObject({
       repository: z.string().regex(REPOSITORY_SHAPE, "<組織>/<名前> の形にする"),

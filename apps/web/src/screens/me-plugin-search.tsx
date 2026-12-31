@@ -9,9 +9,9 @@ import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { fold, includesWords, wordsOf } from "./frame/search-candidates.ts";
-import { ConnectorNotes, ConnectorOffer, type Connectors, ConnectorsUnread } from "./me-connectors.tsx";
+import { ConnectorNotes, ConnectorOffer, type Connectors, ConnectorsUnread, isAddMark, registryMark } from "./me-connectors.tsx";
 import { isSkillOnly, placeText, type PluginAdding, PluginAddingAsk, PluginOffer, refusedKey, useInView, usePluginAdding } from "./me-plugin-offer.tsx";
-import { type Entry, type Folder, type Place, placeKey, type PluginFolders, useOfficialList, usePluginFolders } from "./me-plugin-reads.ts";
+import { type Entry, type Folder, type Place, placeKey, type PluginFolders, type RegistrySearch, useOfficialList, usePluginFolders, useRegistrySearch } from "./me-plugin-reads.ts";
 
 // 追加のページの検索と、まとまりの一覧（docs/nd-factory/plugins.md の「検索して追加するページ」）
 
@@ -20,19 +20,22 @@ type Plugin = ListRow<"plugins.list">;
 const KINDS = ["all", "connectors", "skills"] as const;
 export type PluginKind = (typeof KINDS)[number];
 
-const GROUPS = ["connectors", "official", "own"] as const;
+const GROUPS = ["connectors", "official", "own", "registry"] as const;
 type GroupId = (typeof GROUPS)[number];
 // GitHub のリポジトリから入れるもののまとまり
-type PlacedId = Exclude<GroupId, "connectors">;
+type PlacedId = Exclude<GroupId, "connectors" | "registry">;
 const PLACED = ["official", "own"] as const satisfies readonly PlacedId[];
 const GROUP_TITLES: Readonly<Record<GroupId, MessageKey>> = {
   connectors: "screens.plugins.connectors",
   official: "screens.plugins.add.official",
   own: "screens.plugins.add.own",
+  registry: "screens.plugins.add.registry",
 };
 // 切り替えごとに出すまとまり
-const SHOWN: Readonly<Record<PluginKind, readonly GroupId[]>> = { all: GROUPS, connectors: ["connectors"], skills: ["official", "own"] };
+const SHOWN: Readonly<Record<PluginKind, readonly GroupId[]>> = { all: GROUPS, connectors: ["connectors", "registry"], skills: ["official", "own"] };
 
+// 検索の語の長さの上限（操作の上限）
+const QUERY_MAX = 200;
 // 検索していない間に、まとまりごとに出す数
 const FEW = 2;
 
@@ -158,6 +161,9 @@ export function PluginSearch({ client, io, plugins, connectors }: Props) {
   const onAll = (id: GroupId) => setOpened((now) => new Set([...now, id]));
 
   const isIdle = wordsOf(find).length === 0;
+  // MCP Registry は件数が多いので、語で探したときだけ出す
+  const canSearchRegistry = connectors?.canAddCustom === true && !isIdle && SHOWN[kind].includes("registry");
+  const registry = useRegistrySearch(client, io, canSearchRegistry ? find.trim().slice(0, QUERY_MAX) : null);
   const isFew = (id: GroupId) => isIdle && !opened.has(id);
   const placed = usePlacedGroups({ client, io, plugins }, { find, kind, isFew });
   const { groups, refused, isLoading } = placed;
@@ -165,7 +171,8 @@ export function PluginSearch({ client, io, plugins, connectors }: Props) {
   const tools = secretToolsFor(find);
   const byValue = tools.length === 0 ? null : <ValueOffers names={[...new Set(tools.map(({ name }) => name[locale]))]} hasFederation={tools.some(({ id }) => WITH_FEDERATION.has(id))} />;
   const isValueFirst = !tools.some(({ id }) => TOOL_FIRST.has(id));
-  const isNothing = online && !isLoading && refused === null && [tools, types, groups].every(({ length }) => length === 0);
+  const isRead = !isLoading && refused === null && !registry.isLoading && registry.refused === null;
+  const isNothing = online && isRead && [tools, types, groups, registry.entries].every(({ length }) => length === 0);
 
   return (
     <>
@@ -179,6 +186,7 @@ export function PluginSearch({ client, io, plugins, connectors }: Props) {
       {groups.map((group) => (
         <PlacedGroup key={group.id} {...{ group, placed, adding, online, onAll }} />
       ))}
+      {connectors === null ? null : <RegistryGroup {...{ registry, connectors, online, onAll }} />}
       {isValueFirst ? null : byValue}
       {isNothing ? (
         <p role="status" data-part="nothing">
@@ -230,13 +238,69 @@ function ConnectorGroup({ types, connectors, isFew, online, onAll }: { types: re
     <OfferGroup id="connectors" hasMore={isFew && types.length > FEW} onAll={onAll}>
       {connectors.group === undefined ? null : <p data-part="connect-in">{t("screens.connectors.connectIn", { group: connectors.group.name })}</p>}
       <ConnectorsUnread {...{ connectors, online }} />
-      {types.some(({ id }) => id === connectors.at) ? null : <ConnectorNotes {...{ connectors, online }} />}
+      {types.some(({ id }) => id === connectors.at) || isAddMark(connectors.at) ? null : <ConnectorNotes {...{ connectors, online }} />}
       <ul className="nd-plugin-rows">
         {types.slice(0, isFew ? FEW : Infinity).map((type) => (
           <ConnectorOffer key={type.id} {...{ type, connectors, online }} />
         ))}
       </ul>
     </OfferGroup>
+  );
+}
+
+/** MCP Registry のうち、語に当たったもの */
+function RegistryGroup({ registry: { entries, refused, isLoading, more, again }, connectors, online, onAll }: { registry: RegistrySearch; connectors: Connectors; online: boolean; onAll: OnAll }) {
+  const { t } = useI18n();
+  if (entries.length === 0 && refused === null && !isLoading) return null;
+  return (
+    <OfferGroup id="registry" hasMore={false} onAll={onAll}>
+      <p className="nd-note">{t("screens.plugins.add.registryNote")}</p>
+      {connectors.group === undefined ? null : <p data-part="connect-in">{t("screens.connectors.connectIn", { group: connectors.group.name })}</p>}
+      <ul className="nd-plugin-rows">
+        {entries.map((entry) => (
+          <RegistryOffer key={entry.name} {...{ entry, connectors, online }} />
+        ))}
+      </ul>
+      {isLoading ? <p role="status">{t("common.loading")}</p> : null}
+      {refused === null ? null : (
+        <div role="alert" data-part="registry-unread">
+          <p>{t(refused === "catalog_unavailable" ? "screens.plugins.add.registryUnread" : refusedKey(refused))}</p>
+          <Button needsConnection={!online} onClick={again}>
+            {t("screens.plugins.readAgain")}
+          </Button>
+        </div>
+      )}
+      {more === null ? null : (
+        <Button needsConnection={!online} onClick={more}>
+          {t("screens.plugins.add.registryMore")}
+        </Button>
+      )}
+    </OfferGroup>
+  );
+}
+
+function RegistryOffer({ entry: { name, title, description, url }, connectors, online }: { entry: Entry; connectors: Connectors; online: boolean }) {
+  const { t, locale } = useI18n();
+  if (url === null) return null;
+  const shown = title[locale] ?? title.en;
+  const use = description[locale] ?? description.en;
+  const mark = registryMark(name);
+  return (
+    <li data-offer={name}>
+      <div className="nd-plugin-offer">
+        <div>
+          <strong>{shown}</strong> <span className="nd-badge">{t("screens.plugins.kind.connector")}</span>
+          {use === "" ? null : <p data-part="description">{use}</p>}
+          <p className="nd-note" data-part="from">
+            {t("screens.plugins.add.registryFrom", { name, host: new URL(url).host })}
+          </p>
+        </div>
+        <Button variant="primary" aria-label={t("screens.connectors.connectOf", { name: shown })} needsConnection={!online} busy={connectors.action.busy} onClick={() => connectors.connectUrl(url, mark)}>
+          {t("screens.connectors.connect")}
+        </Button>
+      </div>
+      {connectors.at === mark ? <ConnectorNotes {...{ connectors, online }} /> : null}
+    </li>
   );
 }
 

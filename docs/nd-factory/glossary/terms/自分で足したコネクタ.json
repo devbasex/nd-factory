@@ -1,6 +1,6 @@
 {
   "term": "自分で足したコネクタ",
   "context": "project",
-  "meaning": "利用者が URL を入れて足した、nd-factory が審査していないコネクタ。用意した種類と違い、宣言は接続の行が持つ。中継は、公開のアドレスだけへ送る守りを通し、どの道具も書く道具として扱う。フィーチャートグル `connectors.custom`（既定は Off）の下に置く",
+  "meaning": "利用者が URL を入れて足した、nd-factory が審査していないコネクタ。用意した種類と違い、宣言は接続の行が持つ。中継は、公開のアドレスだけへ送る守りを通し、どの道具も書く道具として扱う。フィーチャートグル `connectors.custom`（既定は On）の下に置く",
   "source": "docs/nd-factory/connector-connections.md"
 }

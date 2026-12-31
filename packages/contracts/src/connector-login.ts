@@ -30,7 +30,7 @@ export function cookiesOf(origin: string, cookies: readonly ServiceCookie[]): Se
   });
 }
 
-/** 中継が渡す、道具の呼び出し 1 回。arguments が道具の引数の形に合うかは、関数が手順の前に照らす */
+/** 中継が渡す、道具の呼び出し 1 回。arguments が道具の引数の形に合うことは、中継が関数を呼ぶ前に確かめている */
 export const connectorBrowserRequest = z.strictObject({ connector: connectorId, tool: z.string().min(1), arguments: z.record(z.string(), z.unknown()), cookies: serviceCookies });
 export type ConnectorBrowserRequest = z.infer<typeof connectorBrowserRequest>;
 

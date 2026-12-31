@@ -9,6 +9,7 @@ import {
   appResourceNames,
   cdkRoleArn,
   deployRoleName,
+  imageRepositoryName,
   installationPrefixes,
   launchDeclaredParameterName,
   pipelineResourceNames,
@@ -26,8 +27,8 @@ export type BootstrapInput = {
   partition: string;
   account: string;
   region: string;
-  // domain があれば、証明書とフロントのドメイン名のレコードの権限を足す。無ければ方針は変わらない
-  settings: Pick<Settings, "prefix" | "environment" | "domain">;
+  // domain があれば証明書とフロントのドメイン名のレコードの権限を、connector_browser が true ならイメージから関数を作る権限を足す。無ければ方針は変わらない
+  settings: Pick<Settings, "prefix" | "environment" | "domain" | "connector_browser">;
   // 反映のプロジェクトのロールのほかに、反映と公開のロールを引き受けてよい主体
   directRoleArns: string[];
 };
@@ -197,6 +198,19 @@ function domainExecutionStatements(input: BootstrapInput): Statement[] {
     { Effect: "Allow", Action: ["route53:GetHostedZone", "route53:ListResourceRecordSets"], Resource: shapes.hostedZone },
     { Effect: "Allow", Action: "route53:GetChange", Resource: shapes.change },
     { Effect: "Allow", Action: "acm:DescribeCertificate", Resource: shapes.certificate },
+  ];
+}
+
+// 実行のロールが、アプリ専用の置き場のイメージから関数を作るのに使う操作（設定の connector_browser）。Lambda は、関数を作る主体に
+// イメージの読み取りと、置き場の方針の読み書きを求める（https://docs.aws.amazon.com/lambda/latest/dg/images-create.html ）
+function imageExecutionStatements({ partition, account, region, settings }: BootstrapInput): Statement[] {
+  if (!settings.connector_browser) return [];
+  return [
+    {
+      Effect: "Allow",
+      Action: ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:GetRepositoryPolicy", "ecr:SetRepositoryPolicy"],
+      Resource: `arn:${partition}:ecr:${region}:${account}:repository/${imageRepositoryName({ account, region }, settings)}`,
+    },
   ];
 }
 
@@ -411,7 +425,7 @@ export function appExecutionPolicy(input: BootstrapInput): PolicyDocument {
   };
 }
 
-// 2 つ目の実行の管理ポリシー。手元のオーガナイザーの資源と、設定の domain のレコードの許可だけを持ち（1 つ目は
+// 2 つ目の実行の管理ポリシー。手元のオーガナイザーの資源と、設定の domain のレコードと connector_browser のイメージの許可だけを持ち（1 つ目は
 // 上限の 6,144 文字に近く、domain の文が入らない）、拒否の文は実行の管理ポリシー（appExecutionPolicy）に
 // 任せる（同じロールに付くので、拒否はどちらの許可にも当たる）。鍵の利用の許可の作成は、この設置のタグの鍵に、
 // AWS のサービス（DynamoDB）が資源のために作る場合だけ許す。DynamoDB は表を作るとき、呼んだ主体が鍵で暗号化と復号を
@@ -439,6 +453,7 @@ export function appLocalExecutionPolicy(input: BootstrapInput): PolicyDocument {
         Condition: { StringEquals: { "iam:PassedToService": LOCAL_PASSED_TO_SERVICES } },
       },
       ...domainExecutionStatements(input),
+      ...imageExecutionStatements(input),
     ],
   };
 }

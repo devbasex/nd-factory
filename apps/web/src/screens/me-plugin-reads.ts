@@ -85,6 +85,63 @@ export function useOfficialList(client: RouteClient<"R14">, io: ScreenIo): { off
   return { official, again };
 }
 
+// MCP Registry の 1 回に読む件数と、文字を打ち終えたとみなす間。検索のたびに API が大きな写しを読むので、1 文字ごとには送らない
+const REGISTRY_ROWS = 20;
+const TYPING_MS = 300;
+
+type Registry = { query: string; entries: readonly Entry[]; cursor: string | null; refused: string | null };
+export type RegistrySearch = {
+  entries: readonly Entry[];
+  refused: string | null;
+  isLoading: boolean;
+  /** 続きを読む。無ければ null */
+  more: (() => void) | null;
+  again: () => void;
+};
+
+/** MCP Registry を語で探す。query が null の間は読まない */
+export function useRegistrySearch(client: RouteClient<"R14">, io: ScreenIo, query: string | null): RegistrySearch {
+  const [found, setFound] = useState<Registry | null>(null);
+  const [isAdding, setIsAdding] = useState(false);
+  const [round, setRound] = useState(0);
+  const online = io.online();
+  const read = (text: string, cursor: string | null) => ask(client, io, "plugin_catalog.list", { source: "mcp_registry", query: text, limit: REGISTRY_ROWS, ...(cursor === null ? {} : { cursor }) });
+  useEffect(() => {
+    if (query === null || !online) return;
+    let isLatest = true;
+    const timer = setTimeout(() => {
+      void read(query, null).then((page) => {
+        if (isLatest) setFound("refused" in page ? { query, entries: [], cursor: null, refused: page.refused } : { query, entries: page.items, cursor: page.next_cursor, refused: null });
+      });
+    }, TYPING_MS);
+    return () => {
+      isLatest = false;
+      clearTimeout(timer);
+    };
+  }, [query, online, round]);
+  // 前の語の結果は出さない
+  const now = found !== null && found.query === query ? found : null;
+  const more = async ({ query: text, cursor }: Registry) => {
+    setIsAdding(true);
+    const page = await read(text, cursor);
+    setIsAdding(false);
+    setFound((latest) => {
+      if (latest === null || latest.query !== text || latest.cursor !== cursor) return latest;
+      return "refused" in page ? { ...latest, refused: page.refused } : { ...latest, entries: [...latest.entries, ...page.items], cursor: page.next_cursor };
+    });
+  };
+  return {
+    entries: now?.entries ?? [],
+    refused: now?.refused ?? null,
+    isLoading: query !== null && online && (now === null || isAdding),
+    more: now === null || now.cursor === null || now.refused !== null || isAdding ? null : () => void more(now),
+    again: () => {
+      setFound(null);
+      setRound((count) => count + 1);
+    },
+  };
+}
+
 /** 同じプラグインかを見分ける鍵。GitHub は、リポジトリの名前の大文字と小文字を分けない */
 export const placeKey = ({ repository, path }: Pick<Place, "repository" | "path">): string => `${repository.toLowerCase()}/${path}`;
 

@@ -136,6 +136,13 @@ describe("読む道具", () => {
 });
 
 describe("読めないとき", () => {
+  it("引数の形に合わない値は、ブラウザーを動かさずに断る", async () => {
+    const w = await setup();
+    expect(await w.call({ connector: "notion", tool: "list-records", arguments: { month: 12 } })).toEqual({ isError: true, text: expect.stringContaining("do not match the input_schema") });
+    expect(w.service.calls).toEqual([]);
+    expect(w.rows("TURN#")).toEqual([]);
+  });
+
   it("ログインが切れたら「再ログイン」を返し、つなぎ直すまでブラウザーを動かさない", async () => {
     const w = await setup();
     w.service.valid = "session-secret-other";

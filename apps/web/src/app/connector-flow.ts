@@ -12,8 +12,8 @@ export const CONNECTOR_FLOW_KEY = "nd.connector";
 const returned = z.union([z.strictObject({ state: z.string(), code: z.string(), iss: z.string().optional() }), z.strictObject({ failed: z.enum(["refused", "lost"]) })]);
 export type ConnectorReturn = z.infer<typeof returned>;
 
-// group は、始めたときに選んでいたアカウントグループ。戻った後に同じものを選んだ状態にする
-const flow = z.strictObject({ connector: z.string(), state: z.string(), group: accountGroupRef.optional(), returned: returned.optional() });
+// group は、始めたときに選んでいたアカウントグループ。戻った後に同じものを選んだ状態にする。host は、自分で足したコネクタの相手のホスト
+const flow = z.strictObject({ connector: z.string(), host: z.string().optional(), state: z.string(), group: accountGroupRef.optional(), returned: returned.optional() });
 type ConnectorFlow = z.infer<typeof flow>;
 type FlowStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -31,7 +31,7 @@ function readFlow(storage: FlowStorage): ConnectorFlow | null {
 }
 
 /** 相手の許可のページへ移る直前に呼ぶ */
-export function saveConnectorFlow(storage: FlowStorage, started: { connector: string; state: string; group?: AccountGroupRef }): void {
+export function saveConnectorFlow(storage: FlowStorage, started: { connector: string; host?: string; state: string; group?: AccountGroupRef }): void {
   storage.setItem(CONNECTOR_FLOW_KEY, JSON.stringify(started satisfies ConnectorFlow));
 }
 
@@ -53,10 +53,10 @@ export function returnedGroup(storage: FlowStorage): AccountGroupRef | null {
   return now?.returned === undefined ? null : (now.group ?? null);
 }
 
-/** 戻りを 1 度だけ受け取る。認可コードは 1 回しか使えないため、渡したら消す。connector は始めた種類で、分からなければ null */
-export function takeConnectorReturn(storage: FlowStorage): { readonly connector: string | null; readonly returned: ConnectorReturn } | null {
+/** 戻りを 1 度だけ受け取る。認可コードは 1 回しか使えないため、渡したら消す。connector は始めた種類で、自分で足したコネクタか、分からなければ null。host は、自分で足したコネクタだけが持つ */
+export function takeConnectorReturn(storage: FlowStorage): { readonly connector: string | null; readonly host?: string | undefined; readonly returned: ConnectorReturn } | null {
   const now = readFlow(storage);
   if (now?.returned === undefined) return null;
   forgetConnectorFlow(storage);
-  return { connector: CONNECTORS.some(({ id }) => id === now.connector) ? now.connector : null, returned: now.returned };
+  return { connector: CONNECTORS.some(({ id }) => id === now.connector) ? now.connector : null, host: now.host, returned: now.returned };
 }
