@@ -19,7 +19,9 @@ export function usableConnection({ connector, connection, stopped, turnedOff }: 
   if (stopped) return failure("refused", `${name} is stopped by the team. The team owner can allow it again.`);
   if (turnedOff === true) return failure("refused", `${name} is turned off by the user. Ask the user to turn it on at ${settingsUrl}`);
   if (connection === null) return failure("refused", `${name} is not connected. Ask the user to connect it at ${settingsUrl}`);
-  return connection.state === "reauth_required" ? failure("reauth_required", reauthText(connector, settingsUrl)) : connection;
+  if (connection.state === "reauth_required") return failure("reauth_required", reauthText(connector, settingsUrl));
+  // 道具が 1 つも無いのは、自分で足して、まだ本人が道具を認めていないコネクタだけ
+  return connector.tools.length === 0 ? failure("refused", `The user has not accepted any tool of ${name} yet, so none can be used.`) : connection;
 }
 
 export const accessOf = ({ connector }: ConnectorGrant, tool: string): ConnectorTool["access"] | undefined => connectorToolOf(connector, tool)?.access;
