@@ -1,4 +1,4 @@
-import { importSettingChange, sessionSettingChange, settingChange, settingPlanCodec, type SettingPlanChange, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
+import { developmentSettingChange, importSettingChange, sessionSettingChange, settingChange, settingPlanCodec, type SettingPlanChange, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { githubInstallationCodec } from "@nd-factory/contracts/rows/projects";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { describe, expect, it } from "vitest";
@@ -169,6 +169,7 @@ describe("確定は、本人の操作だけで起きる（I47）", () => {
     const confirmed = ["project_transfer", "project_transfer_accept", "project_archive", "invitation_create", "shared_document_place", "work_repository_create", "work_repository_update", "work_repository_delete", "account_delete", "team_delete", "machine_delete", "session_delete", "secret_share"];
     // シークレットは、値の欄の無い secret_entry・secret_share と、移す先の欄の無い secret_move だけがある（packages/contracts/test/secret-entry.test.ts）
     expect(kindsOf(sessionSettingChange)).toEqual(["project_create", "repository_add", ...confirmed, "secret_entry", "secret_move"].toSorted());
+    expect(kindsOf(developmentSettingChange)).toEqual(["project_create", "repository_add", "session_create"]);
     // 取り込みの案は、PC とセッションを指す種類と PC から転送を持たない
     const imported = ["team_create", "team_rename", "project_create", "project_rename", "account", "ndf_user_setting", "notification_target", "solo_team_create", "repository_add"];
     expect(kindsOf(importSettingChange)).toEqual([...imported, "shared_document_place"].toSorted());

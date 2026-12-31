@@ -183,9 +183,11 @@ function TailCards({ talk, onDeleted }: { talk: Talk; onDeleted: (() => void) | 
   if (container === null) return null;
   const source = { client, io, machineId: place.opened.machine_id, sessionId: place.opened.container_id };
   const isMission = container.consultation?.mission === true;
+  // 開発のセッションの AI も、自分のプロジェクトに関わる設定の案を出せる。テーマの相談は出せない（#3673）
+  const isPlanning = isMission || container.consultation == null;
   return (
     <>
-      {isMission ? <SettingPlans {...source} frame={frame} ready={frame.deviceOpening !== true} kept={writing.kept} onShown={cards.setPlanKey} onDeleted={onDeleted} /> : null}
+      {isPlanning ? <SettingPlans {...source} frame={frame} ready={frame.deviceOpening !== true} kept={writing.kept} onShown={cards.setPlanKey} onDeleted={onDeleted} /> : null}
       {/* 書き込み先の許可と公開へ出す文のカード。ミッションのセッションだけにある（#1597） */}
       {isMission ? <GithubRequests {...source} returnTo={returnTo} /> : null}
       {/* 別のセッションへ送った指示。開発のセッションからも、ミッションのセッションへ送れる（#2426） */}

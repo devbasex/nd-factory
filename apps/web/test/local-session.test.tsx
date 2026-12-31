@@ -2619,6 +2619,14 @@ describe("LocalSession の現状固定（#2848）", () => {
     expect(calls.leave).toHaveBeenCalledWith(PATH, null);
   });
 
+  it("開発のセッションの会話にも、AI が出した設定の案のカードを出す（#3673）", async () => {
+    const change = { kind: "repository_add", project_id: "prj_1", github_repo: "acme/docs" };
+    const plan = { plan_id: "spl_1", machine_id: MACHINE, session_id: SES, direct: false, created_at: "2026-01-02T00:00:00.000Z", expires_at: "2099-01-01T00:00:00.000Z", changes: [{ change, before: {}, names: { team: null, project: "acme-web", machine: null }, state: "open" }] };
+    const replies = { "session_queues.list": none, "github_requests.list": none, "session_messages.list": none, "setting_plans.list": async () => ({ ok: true, items: [plan], next_cursor: null }) };
+    const { host } = await show({ world: { replies } });
+    expect(text(host.querySelector('[data-part="setting-plans"]') as HTMLElement)).toContain("プロジェクト「acme-web」にリポジトリ acme/docs を追加");
+  });
+
   it("シナリオのパネルは、フィーチャートグルが On のミッションの会話だけに出す。作業中は始められない理由を出す", async () => {
     const mission = { containers: [containerRow({ consultation: { mission: true } })] };
     const off = await show({ feed: mission, at: `${PATH}?panel=scenarios` });

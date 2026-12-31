@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { ndfAccountName, ndfAuthKind, ndfAuthState, wrapperId } from "../../rows/local.ts";
-import { sessionSettingChange, SETTING_PLAN_CHANGES_MAX, settingPlanChange } from "../../rows/local/setting-proposals.ts";
+import { proposedSettingChange, SETTING_PLAN_CHANGES_MAX, settingPlanChange } from "../../rows/local/setting-proposals.ts";
 import { secretDelivery, secretKind, secretName } from "../../rows/secrets.ts";
 import { colorTheme, conversationLanguage, githubRepo, timeZone } from "../../values.ts";
 import { ownedBy } from "../marks.ts";
@@ -11,14 +11,14 @@ import { requestIntervalSeconds } from "./shared.ts";
 const { self } = ownedBy("#1598");
 
 export const SETTING_PROPOSALS_OPERATIONS = [
-  // ミッションのセッションが、今の設定を読むか、AI が書いた設定の案を出す。どのセッションのどの案かだけを操作の記録に残し、中身は残さない
+  // セッションが、今の設定を読むか（ミッションのセッションだけ）、AI が書いた設定の案を出す。どのセッションのどの案かだけを操作の記録に残し、中身は残さない
   self("machine", "machine.setting_plans.create", "write", { auditKeys: ["machine_id", "session_id", "plan_id"] }),
 ] as const;
 
 // ---- 設定の案（#1598。docs/nd-factory/detail/api.md の「設定の案」） ----
 
-// ミッションのセッションが出す案。changes が空なら、今の設定を読むだけ
-export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), changes: z.array(sessionSettingChange).max(SETTING_PLAN_CHANGES_MAX) });
+// ミッションのセッションか開発のセッションが出す案。changes が空なら、今の設定を読むだけ（ミッションのセッションだけ）
+export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), changes: z.array(proposedSettingChange).max(SETTING_PLAN_CHANGES_MAX) });
 export type SettingPlanRequest = z.infer<typeof settingPlanRequest>;
 // 今の設定。持ち主本人が見られるものだけ。plans は、このセッションの期限の内の案と、変更ごとの状態（新しい順）
 // 省ける項目は、機能 current_settings を知らせた nd ランタイムにだけ載せる値で、載せるときはどれも載せる（ミッションシナリオの手順書が使う。#2183）。
@@ -68,8 +68,8 @@ const currentSettings = z.strictObject({
   plans: z.array(z.strictObject({ plan_id: idOf("spl"), direct: z.boolean(), changes: z.array(z.strictObject({ kind: z.string(), state: settingPlanChange.shape.state })) })),
 });
 export type CurrentSettings = z.infer<typeof currentSettings>;
-// planned は案を残した（フロントでの確定を待つ）。refused の reason は断った理由（not_mission と、
-// 変更ごとの操作の理由）で、index は断った変更の番号（案の全体なら null）
+// planned は案を残した（フロントでの確定を待つ）。refused の reason は断った理由（not_mission・starts_directly・
+// not_in_development・not_own_project と、変更ごとの操作の理由）で、index は断った変更の番号（案の全体なら null）
 export const settingPlanResponse = z.strictObject({
   result: z.discriminatedUnion("result", [
     z.strictObject({ result: z.literal("settings"), settings: currentSettings }),
