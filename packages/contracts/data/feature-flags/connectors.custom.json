@@ -1,0 +1,10 @@
+{
+  "order": 290,
+  "description": "自分で URL を入れて足したコネクタ（docs/nd-factory/plugins.md の「URL を自分で足すコネクタの守り」）のトグル。審査していない相手への送信を止められるよう、片付けない。全体のトグル connectors が On になるまでは、On でも出ない",
+  "descriptionKey": "feature_flag.connectors_custom",
+  "defaultValue": false,
+  "offReason": "足す操作とページができるまで使えない",
+  "kind": "ops",
+  "removeBy": null,
+  "issue": "#2965"
+}

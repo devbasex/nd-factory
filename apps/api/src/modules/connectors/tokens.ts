@@ -103,7 +103,8 @@ export function createTokenSource(deps: TokenDeps): ConnectorTokenSource {
       seen.push(tokens);
       const leftMs = value.token_expires_at === undefined ? Number.POSITIVE_INFINITY : Date.parse(value.token_expires_at) - clock.epochMs();
       if (rejected === null ? leftMs > REFRESH_BEFORE_MS : tokens.access_token !== rejected) return tokens;
-      const { refresh_token } = tokens;
+      // 更新の URL を持たない相手（自分で足したコネクタ）には、更新用の token があっても送る先が無い
+      const refresh_token = hasEndpoint(connector, "refresh") || hasEndpoint(connector, "token") ? tokens.refresh_token : undefined;
       if (refresh_token === undefined && rejected === null && leftMs > 0) return tokens;
 
       // 印を見る前に接続を読み直す。先に更新して断られた呼び出しがあれば、同じ token をもう送らない

@@ -5,7 +5,7 @@ import { KMSClient } from "@aws-sdk/client-kms";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- GitHub App の秘密鍵の読み手へ渡す Secrets Manager のクライアントを作る（横断の部品に Secrets Manager の呼び出しは無い）
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { CONNECTORS } from "@nd-factory/contracts/connectors";
+import { CONNECTORS, customConnectorOf, isCustomConnector } from "@nd-factory/contracts/connectors";
 import { appendAudit } from "@nd-factory/core/audit";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { createDb, type Db, dynamoDocumentClient } from "@nd-factory/core/db";
@@ -23,7 +23,7 @@ import { purgeConnectors } from "../modules/connectors/purge.ts";
 import { disconnect, type DisconnectTarget, type Removal } from "../modules/connectors/removal.ts";
 import { createConnectorRelay } from "../modules/connectors/relay.ts";
 import { createConnectorStore } from "../modules/connectors/store.ts";
-import { type ConnectorCaller, readConnectorCaller, readUsableConnector } from "../modules/local/connector-proofs.ts";
+import { type ConnectorCaller, readConnectorCaller, readCustomConnectors, readUsableConnector } from "../modules/local/connector-proofs.ts";
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
 import { type FeatureFlags, featureFlagsOf } from "../modules/saas/flags.ts";
 import { createPrivateRepositoriesCheck, isOpenProject, type PrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
@@ -48,7 +48,7 @@ export type OpenArgumentsEvent = { readonly open_arguments: ConfirmationRef };
 /** api-fn が、チームのアプリで受けた認可コードの交換を頼むときに渡す入力。始めた本人と席は、api-fn が先に確かめる */
 export type ExchangeEvent = { readonly exchange_code: TeamCode };
 
-export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "wait" | "browser"> & {
+export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "customFetch" | "wait" | "browser"> & {
   readonly db: Db;
   readonly flags: FeatureFlags;
   readonly cipher: ConnectorCipher;
@@ -62,7 +62,8 @@ export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "wait" | "brows
 /** 種類 1 つの今の状態。トグルが Off の種類は、在ることも知らせないよう null にする */
 async function grantOf({ db, flags }: ConnectorFnDeps, caller: ConnectorCaller, connector: ConnectorGrant["connector"], isOpen: () => Promise<boolean>): Promise<ConnectorGrant | null> {
   const usable = await readUsableConnector(db, flags, caller, connector.id, isOpen);
-  if (usable.ok) return { connector, connection: usable.connection, access: usable.access, stopped: false };
+  // 自分で足したコネクタは、使う接続の行が宣言を持つ
+  if (usable.ok) return { connector: customConnectorOf(usable.connection) ?? connector, connection: usable.connection, access: usable.access, stopped: false };
   switch (usable.refusal) {
     case "disabled":
       return null;
@@ -71,9 +72,11 @@ async function grantOf({ db, flags }: ConnectorFnDeps, caller: ConnectorCaller, 
     case "turned_off":
       return { connector, connection: null, access: "read", stopped: false, turnedOff: true };
     case "not_connected":
+      // 自分で足したコネクタでは、ほかのアカウントグループのもの。在ることも知らせない
+      if (isCustomConnector(connector)) return null;
       return { connector, connection: null, access: "read", stopped: false };
     case "reauth_required":
-      return { connector, connection: usable.connection, access: "read", stopped: false };
+      return { connector: customConnectorOf(usable.connection) ?? connector, connection: usable.connection, access: "read", stopped: false };
   }
 }
 
@@ -83,7 +86,8 @@ async function admit(deps: ConnectorFnDeps, proof: string): Promise<Admission | 
   // 種類ごとに読み直さない
   let open: Promise<boolean> | undefined;
   const isOpen = () => (open ??= isOpenProject(deps.db, deps.privateRepositories(), caller.projectId));
-  const grants = await Promise.all(CONNECTORS.map((connector) => grantOf(deps, caller, connector, isOpen)));
+  const custom = await readCustomConnectors(deps.db, deps.flags, caller);
+  const grants = await Promise.all([...CONNECTORS, ...custom].map((connector) => grantOf(deps, caller, connector, isOpen)));
   return { userId: caller.userId, sessionId: caller.sessionId, projectId: caller.projectId, grants: grants.filter((grant) => grant !== null) };
 }
 
@@ -151,6 +155,7 @@ export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: Lam
       clock: ready.clock,
       log,
       ...(ready.fetch === undefined ? {} : { fetch: ready.fetch }),
+      ...(ready.customFetch === undefined ? {} : { customFetch: ready.customFetch }),
       browser: ready.browser,
       ...(ready.wait === undefined ? {} : { wait: ready.wait }),
     });
