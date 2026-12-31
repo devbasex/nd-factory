@@ -27,13 +27,13 @@ import { type MoveField, SecretMoveField } from "./secret-move-field.tsx";
 import { SecretShareNote, type ShareTarget } from "./secret-share-note.tsx";
 import { UnsavedCounts } from "./unsaved-counts.tsx";
 
-// ミッションのセッションで AI が書いた設定の案（docs/nd-factory/detail/api.md の「設定の案」）。会話の末尾に出し、人が直して選んだ変更だけを確定する。
-// 案にするのは、割り当てと見られる範囲を変える変更と、消すと戻せない変更と、シークレットの届く先を広げる変更だけ（docs/nd-factory/mission-setting-plans.md）。案を読んだだけでは何も変わらない。
+// ミッションのセッションか開発のセッションで AI が書いた設定の案（docs/nd-factory/detail/api.md の「設定の案」）。会話の末尾に出し、人が直して選んだ変更だけを確定する。
+// 案にするのは、割り当てと見られる範囲を変える変更と、消すと戻せない変更と、シークレットの届く先を広げる変更と、開発のセッションからのセッションの開始だけ（docs/nd-factory/mission-setting-plans.md）。案を読んだだけでは何も変わらない。
 // PC から転送の案は件数だけを出し、中身を読んで確定するのは「シークレット」のページ（secret-transfer.tsx）で行う
 
 type Plan = ListRow<"setting_plans.list">;
 type PlanChange = Plan["changes"][number];
-type Change = Extract<PlanChange["change"], { kind: Exclude<SessionSettingChange, SecretEntryChange>["kind"] }>;
+type Change = Extract<PlanChange["change"], { kind: Exclude<SessionSettingChange, SecretEntryChange>["kind"] | "session_create" }>;
 /** 案の変更 1 件と、案の中の番号。moveTo は、シークレットを移す先に本人が選んだアカウントグループ */
 type Entry = PlanChange & { readonly index: number; readonly change: Change; readonly moveTo?: HeldAccountGroupRef | undefined };
 /** シークレットを渡す変更の、確かめるものの欄。すべて読めたかを onRead で受ける */
@@ -55,13 +55,12 @@ const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], 
   account: "hidden",
   machine_team: "hidden",
   machine_concurrency: "hidden",
-  session_create: "hidden",
   ndf_user_setting: "hidden",
   notification_target: "hidden",
   solo_team_create: "hidden",
 };
-// 前に書いた案の、同じ案で作るチームを指すプロジェクトの作成は、確定できないので出さない
-const isConfirmedHere = (change: PlanChange["change"]): change is Change => !(change.kind in NOT_CONFIRMED_HERE) && !("team_change" in change);
+// 前に書いた案の、同じ案で作るチームかプロジェクトを指すものは、確定できないので出さない
+const isConfirmedHere = (change: PlanChange["change"]): change is Change => !(change.kind in NOT_CONFIRMED_HERE) && !("team_change" in change) && !("project_change" in change);
 
 const entriesOf = (plan: Plan): Entry[] => plan.changes.flatMap((entry, index) => (isConfirmedHere(entry.change) ? [{ ...entry, change: entry.change, index }] : []));
 const isOpen = (plan: Plan): boolean => !plan.direct && plan.changes.some(({ change, state }) => state === "open" && (isConfirmedHere(change) || NOT_CONFIRMED_HERE[change.kind] === "count"));
@@ -358,6 +357,7 @@ function OpenPlan({ plan, online, busy, linked, kept, teams, projectTeams, conne
             <ChangedValues entry={entry} />
             <LostNote entry={entry} />
             <ReadersNote entry={entry} />
+            <SessionNote entry={entry} />
             <ShareNote entry={entry} field={shareField} onRead={onShareRead} />
             {isSelected ? <NameField change={change} saved={plan.changes[index]!.change} onChange={(name) => setEdits({ ...edits, names: { ...edits.names, [index]: name } })} /> : null}
             {isSelected && change.kind === "project_create" ? (
@@ -438,6 +438,8 @@ const TITLES: { readonly [K in DescribedChange["kind"]]: (t: I18n["t"], change: 
   machine_delete: (t, { removal_kind }, { machine }) => t("local.settingPlans.changes.machine_delete", { machine, reason: t(`screens.me.machines.removalKinds.${removal_kind}`) }),
   secret_move: (t, _, { before, unknown }) => t("local.settingPlans.changes.secret_move", { name: String(before.name ?? unknown) }),
   secret_share: (t, { name }, { project, toProject }) => t("local.settingPlans.changes.secret_share", { name, project, to: toProject }),
+  session_create: (t, { name, repository, branch }, { project, machine }) =>
+    branch === undefined ? t("local.settingPlans.changes.session_create", { project, name, machine, repository }) : t("local.settingPlans.changes.session_create_branch", { project, name, machine, repository, branch }),
   session_delete: (t, _, { session, machine }) => t("local.settingPlans.changes.session_delete", { session, machine }),
 };
 
@@ -483,6 +485,19 @@ function ReadersNote({ entry: { change, names, state } }: { entry: Entry }) {
   const { t } = useI18n();
   if (state !== "open" || change.kind !== "repository_add") return null;
   return <p className="nd-note">{t("local.settingPlans.readers", { project: names.project ?? t("local.settingPlans.unknown"), repository: change.github_repo })}</p>;
+}
+
+/** 確定の前に読む、始めたセッションへ送る文の全文と、渡るもの */
+function SessionNote({ entry: { change, state } }: { entry: Entry }) {
+  const { t } = useI18n();
+  if (state !== "open" || change.kind !== "session_create") return null;
+  return (
+    <div data-part="first-message">
+      <p className="nd-note">{t("local.settingPlans.firstMessage")}</p>
+      <p className="nd-setting-message">{change.first_message}</p>
+      <p className="nd-note">{t("local.settingPlans.sessionNote")}</p>
+    </div>
+  );
 }
 
 /** 確定の前に読む、渡すシークレットと、渡し先で使える人と、渡るとどうなるか */

@@ -105,7 +105,7 @@ describe("コンテナの中の nd-settings", () => {
       { kind: "account", color_theme: "dark-modern" },
       { kind: "machine_team", machine_id: MACHINE, team_id: TEAM, use: "on" },
       { kind: "machine_concurrency", machine_id: MACHINE, container: 4, machine: null },
-      { kind: "session_create", project_id: "prj_01890a5d-ac96-774b-bcce-000000000007", machine_id: MACHINE, repository: "acme/docs", name: "手引き", first_message: "README を読んでください。" },
+      { kind: "session_create", machine_id: MACHINE, repository: "acme/docs", name: "手引き", first_message: "README を読んでください。" },
     ];
     for (const change of changes) {
       const refused = await command(["plan", "--file", await planFile({ changes: [change] })], { result: "planned", plan_id: PLAN });
@@ -123,9 +123,25 @@ describe("コンテナの中の nd-settings", () => {
     await rm(plansDir(), { recursive: true });
     // ミッションのセッションでないセッションからは、読み出しも断られ、その理由が出る
     const elsewhere = await command(["show"], { result: "refused", reason: "not_mission", index: null });
-    expect([elsewhere.code, elsewhere.out, elsewhere.err]).toEqual([1, "", expect.stringContaining("ミッションのセッションではない")]);
+    expect([elsewhere.code, elsewhere.out, elsewhere.err]).toEqual([1, "", expect.stringMatching(/ミッションのセッションだけで使えます。.*nd-settings plan の project_create・repository_add・session_create/)]);
     await rm(plansDir(), { recursive: true });
     expect((await command(["show"])).code).toBe(1);
+  });
+
+  it("開発のセッションの案は、プロジェクトと PC を書かずに送れる。断られたら、理由と次にすることを出す", async () => {
+    const changes = [
+      { kind: "repository_add", github_repo: "acme/docs" },
+      { kind: "session_create", repository: "acme/docs", name: "手引き", first_message: "README を読んでください。" },
+    ];
+    const file = await planFile({ changes });
+    const planned = await command(["plan", "--file", file], { result: "planned", plan_id: PLAN });
+    expect([planned.code, planned.err, planned.seen]).toEqual([0, "", [{ request_id: expect.any(String), changes }]]);
+    expect(planned.out).toContain("確定するまで何も変わりません");
+    for (const [reason, next] of [["not_in_development", "フロントの「設定」を案内"], ["not_own_project", "利用者が作成を確定した後に案を出し直して"], ["starts_directly", "直に始めてください"], ["repo_not_in_project", "先に repository_add の案"]] as const) {
+      await rm(plansDir(), { recursive: true });
+      const refused = await command(["plan", "--file", file], { result: "refused", reason, index: 1 });
+      expect([refused.code, refused.out, refused.err], reason).toEqual([1, "", expect.stringMatching(new RegExp(`^changes\\[1\\]: .*${next}`))]);
+    }
   });
 
   it("秘密の形の文字が案の値か項目の名前にあっても、断らずに依頼を書く（#2823）", async () => {

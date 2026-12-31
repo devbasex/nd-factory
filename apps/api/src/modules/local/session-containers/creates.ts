@@ -6,6 +6,7 @@ import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { supportsFeature } from "../../machines/features.ts";
 import type { LocalDeps } from "../deps.ts";
+import { areRepositoriesDeferred } from "../../operate.ts";
 import { ownMachine } from "../inputs.ts";
 import { chooseClouds } from "../session-clouds.ts";
 import { chooseSecrets } from "../session-secrets.ts";
@@ -23,7 +24,10 @@ type CreateItem = { readonly project_id: string; readonly machine_id: string; re
 // 始めたミッションのセッション。本人が始めたか、どのセッションの AI か分からなければ、残さない
 const originMission = (principal: Principal): Pick<SessionContainerRow, "mission_session_id"> => (principal.kind === "mission" && principal.sessionId !== null ? { mission_session_id: principal.sessionId } : {});
 
-const createHandler = (deps: LocalDeps): Handler => async (raw, ctx) => {
+const createHandler = (given: LocalDeps): Handler => async (raw, ctx) => {
+  // 設定の案を受けるときは、非公開かを GitHub に聞かない。渡すシークレットとクラウドは、確定のときに決まる
+  const { isPrivateRepository: _, ...unasked } = given;
+  const deps: LocalDeps = areRepositoriesDeferred(ctx) ? unasked : given;
   const item = raw as CreateItem;
   const machine = await ownMachine(ctx, item.machine_id);
   if (machine === null) return NOT_FOUND;

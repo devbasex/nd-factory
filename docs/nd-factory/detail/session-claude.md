@@ -136,7 +136,9 @@ covers:
 
 ミッションのセッションと開発のセッションには、別のセッションへ文を送る打ち方と、[渡ったかの確かめ方](session-messages.md#渡ったかの確かめ方)（`message_guide`）も足す。送ってよいときの条件を書かない理由は [別のセッションへ指示を送る](session-messages.md#決めたこと) にある。
 
-同じ 2 つのセッションに、フロントの「問題を伝える」から届いた文の扱い（`tell_problem_report`）も足す。中身と、起票の前に検査するコマンド `nd-report-issue` は [問題を伝える](../problem-report.md#伝わった後) にある。見分ける 1 行目と状態の行の頭は `packages/contracts/src/problem-report.ts` が持ち、案内の文と同じことをテストで見る。
+開発のセッションには、[設定の案](../mission-setting-plans.md#開発のセッションから出す案) の出し方（`tell_settings`）も足す。ミッションのセッションには、相談の案内が伝える。
+
+ミッションのセッションと開発のセッションに、フロントの「問題を伝える」から届いた文の扱い（`tell_problem_report`）も足す。中身と、起票の前に検査するコマンド `nd-report-issue` は [問題を伝える](../problem-report.md#伝わった後) にある。見分ける 1 行目と状態の行の頭は `packages/contracts/src/problem-report.ts` が持ち、案内の文と同じことをテストで見る。
 
 nd ランタイムのログと状態を読む `nd-diagnose` の案内（`tell_diagnose`）も、同じ 2 つのセッションに足す。打ち方と、nd ランタイムが原因かもしれない問題では頼まれなくても使うことを伝える。中身は [nd ランタイムのログと状態](../runtime-log-reading.md#コマンド) にある。
 

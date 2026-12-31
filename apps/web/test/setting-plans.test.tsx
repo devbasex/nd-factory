@@ -85,6 +85,16 @@ describe("カードに出す変更", () => {
     expect(applied()).toEqual([expect.objectContaining({ plan_id: PLAN, index: former.length, change: INVITE })]);
   });
 
+  it("セッションの開始の案は、始める所と、始めた後に送る文の全文を読んでから確定する", async () => {
+    const change = { kind: "session_create", project_id: WORK, machine_id: MACHINE, repository: "acme/docs", name: "手引き", first_message: "README を読んで、\n手引きを書いてください。" };
+    const { host, applied } = await open([entry(change, {}, { project: "acme-web", machine: "acme-pc" })]);
+    expect(titles(host)).toEqual(["プロジェクト「acme-web」のセッション「手引き」を PC「acme-pc」で開始（acme/docs）"]);
+    expect(host.querySelector('[data-part="first-message"]')?.textContent).toContain(change.first_message);
+    expect(applied()).toEqual([]);
+    await confirm(host, 1);
+    expect(applied()).toEqual([expect.objectContaining({ plan_id: PLAN, index: 0, change })]);
+  });
+
   it("PC から転送の案は件数だけを出し、登録先の置き場ごとの「シークレット」のページへ送る。会話からは確定できない", async () => {
     const target = (over: Row): Row => ({ candidate: 0, holder: "user", team_id: null, name: "ACME_API_TOKEN", project_ids: [], delivery: "ask", replace: false, note: "", ...over });
     const { host } = await open([entry({ kind: "secret_transfer", machine_id: MACHINE, scan_id: id("scn", "e901"), entries: [target({}), target({ candidate: 1, holder: "team", team_id: TEAM })] })]);
