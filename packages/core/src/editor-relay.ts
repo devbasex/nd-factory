@@ -32,9 +32,10 @@ export type RelayItem = { readonly channel: number; readonly kind: number; reado
  * 別の PC で再開したときに引き継がなかったものの一覧（carry）の形は、contracts の session-carry.ts にある。
  * ターミナルパネルの入出力（terminal）の形は terminal-relay.ts にある。
  * browserStream は、手元の Chrome の接続が途切れをまたいで続きを合わせる通で、形は contracts の browser-extension.ts にある。
+ * 「ステータス」パネルの頼みと測った値（status）の形は、contracts の machine-status.ts にある。
  * 1〜7 は code-server の形で使っていた番号で、前の版の相手と取り違えないよう使い回さない
  */
-export const RELAY_KINDS = { files: 8, terminal: 9, browser: 10, carry: 11, browserStream: 12 } as const;
+export const RELAY_KINDS = { files: 8, terminal: 9, browser: 10, carry: 11, browserStream: 12, status: 13 } as const;
 
 /**
  * 開くファイルと行。path はリポジトリの作業場所からの相対の path、repo はそのリポジトリ（owner/name。無ければセッションの主リポジトリ）、issue は実行の作業場所（`.worktrees/run/<番号>/`）を先に探す Issue の番号。

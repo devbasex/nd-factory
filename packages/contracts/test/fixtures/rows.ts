@@ -108,6 +108,7 @@ import { missionTokenKey, missionTokenRow } from "../../src/rows/local/mission-t
 import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving-keys.ts";
 import { sessionCarryKey, sessionCarryRow } from "../../src/rows/local/session-carries.ts";
 import { localEnvKey, localEnvRow } from "../../src/rows/local/local-envs.ts";
+import { machineStatusLinkKey, machineStatusLinkRow } from "../../src/rows/local/machine-status-links.ts";
 import { sessionTerminalKey, sessionTerminalRow } from "../../src/rows/local/session-terminals.ts";
 import { developmentConfirmationKey, developmentConfirmationRow } from "../../src/development/confirmation.ts";
 import { settingPlanKey, settingPlanRow } from "../../src/rows/local/setting-proposals.ts";
@@ -687,6 +688,23 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       editor_id: id("edt", 1),
       session_id: id("ses", 1),
       team_id: id("team", 1),
+      cognito_sub: "11111111-2222-3333-4444-555555555555",
+      login_session_id: "origin-jti-1",
+      runtime_ticket: "pending",
+      created_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  machine_status_link: {
+    schema: machineStatusLinkRow,
+    keyOf: machineStatusLinkKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      editor_id: id("edt", 1),
       cognito_sub: "11111111-2222-3333-4444-555555555555",
       login_session_id: "origin-jti-1",
       runtime_ticket: "pending",
