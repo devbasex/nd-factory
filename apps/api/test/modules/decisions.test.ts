@@ -817,6 +817,35 @@ describe("セッションの承認", () => {
       expect(await detail(w, id)).toMatchObject({ state: "canceled", unconfirmed: null });
     });
 
+    describe("読めなかったリポジトリを名前で絞れる一覧（#3868）", () => {
+      const narrowed = (w: World, repositories: string[], container_id: typeof SES = SES) => w.waits([partial()], undefined, undefined, undefined, [{ container_id, repositories }]);
+
+      it("読めたリポジトリの、一覧に無い承認は取り消す", async () => {
+        const { w, id } = await made();
+        await narrowed(w, ["acme/old"]);
+        expect(await detail(w, id)).toMatchObject({ state: "canceled", unconfirmed: null });
+      });
+
+      it("前の一覧で確かめられない依頼になっていた承認も、読めたリポジトリのものなら取り消す", async () => {
+        const { w, id } = await made();
+        await w.waits([partial()]);
+        await narrowed(w, ["acme/old"]);
+        expect(await detail(w, id)).toMatchObject({ state: "canceled" });
+      });
+
+      it("読めなかったリポジトリの承認は、名前の大文字と小文字が違っても、確かめられない依頼として残す", async () => {
+        const { w, id } = await made();
+        await narrowed(w, ["acme/old", "Acme/Web"]);
+        expect(await detail(w, id)).toMatchObject({ state: "waiting", unconfirmed: UNREAD });
+      });
+
+      it("ほかのセッションの名前では絞らない", async () => {
+        const { w, id } = await made();
+        await narrowed(w, ["acme/old"], "ses_01890a5d-ac96-774b-bcce-0000000000ff" as typeof SES);
+        expect(await detail(w, id)).toMatchObject({ state: "waiting", unconfirmed: UNREAD });
+      });
+    });
+
     it("答えた後の承認は、全部ではない一覧に無くても、答えを渡し続ける", async () => {
       const { w, id } = await made();
       expect(await answerTo(w, id, { answer: "approved" })).toMatchObject({ ok: true });

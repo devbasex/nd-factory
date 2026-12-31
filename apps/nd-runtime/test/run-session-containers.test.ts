@@ -291,6 +291,33 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.invalid).toBe(0);
   });
 
+  it("読めなかったクローンのリポジトリの名前をハートビートに載せ、変わらない間は送り直さない（#3868）", async () => {
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const server = h.server;
+    const docker = fakeDocker();
+    const container = sessionNames(SES, MACHINE_ID).container;
+    docker.containers.set(container, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session", "dev.nd-factory.session": SES }, args: [] });
+    const runner: CommandRunner = async (args, opts) => {
+      const command = args[0] === "exec" ? insideOf(args.slice(args.indexOf(container) + 1)) : [];
+      const isOld = args.includes("/work/old");
+      if (command[0] === "sh") return ok(command.some((word) => word.includes("/work/*/.git")) ? "/work/web\n/work/old\n" : "web");
+      if (command[0] === "git") return ok(`https://github.com/acme/${isOld ? "old" : "web"}.git\n`);
+      if (command[0] !== "ndf") return docker.runner(args, opts);
+      if (isOld) return { code: 1, stdout: "", stderr: "" };
+      return ok(JSON.stringify({ items: [], metrics: { status_version: 1, ask_version: 1 } }));
+    };
+    await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(runner, {}, join(h.dir, "nd-runtime.mjs")) });
+    const last = () => server.heartbeats.at(-1);
+    await h.runUntil(() => last()?.approvals_unread_repositories !== undefined);
+    expect(last()?.approvals_unread_repositories).toEqual([{ container_id: SES, repositories: ["acme/old"] }]);
+    expect(last()?.approvals_waiting).toEqual([{ container_id: SES, repository: "acme/web", digests: [], complete: false, unread: [{ reason: "output_broken", count: 1 }] }]);
+    const sent = server.heartbeats.length;
+    await h.runFor(130_000, 10_000);
+    expect(server.heartbeats.length - sent).toBeLessThanOrEqual(3);
+    expect(server.invalid).toBe(0);
+  });
+
   it("コンテナの中の実行が待つ承認を、要約値で知らせ、求められた資料を 1 回送り、答えをコンテナの中で打つ", async () => {
     h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
     const server = h.server;

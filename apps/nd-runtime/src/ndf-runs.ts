@@ -141,14 +141,19 @@ export async function readPlanFacts(ndf: CommandRunner, path: string, nowMs: num
 /** 打った結果と、0 でない終了コードで終わったときの NDF の原因の種類（読めなければ null） */
 type RanNdf = { state: Exclude<NdfCommandResult["state"], "refused">; text: string | null; kind: string | null };
 
+/** `ndf` が終了コードを返さなかったときの、人へ見せる理由の文 */
+function notRunText(error: unknown): string {
+  if (isErrno(error, "ETIMEDOUT")) return "ndf が時間内に戻らなかった";
+  return isErrno(error, "ENOENT") ? "ndf が見つからない" : "ndf を起動できなかった";
+}
+
 async function runNdf(ndf: CommandRunner, path: string, args: readonly string[], signal?: AbortSignal): Promise<RanNdf> {
   let result: CommandResult;
   try {
     result = await ndf(args, { cwd: path, timeoutMs: ANSWER_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
   } catch (error) {
     signal?.throwIfAborted();
-    if (isErrno(error, "ETIMEDOUT")) return { state: "unknown", text: "ndf が時間内に戻らなかった", kind: null };
-    return { state: "failed", text: isErrno(error, "ENOENT") ? "ndf が見つからない" : "ndf を起動できなかった", kind: null };
+    return { state: isErrno(error, "ETIMEDOUT") ? "unknown" : "failed", text: notRunText(error), kind: null };
   }
   if (result.code === 0) return { state: "ok", text: null, kind: null };
   const { kind, text } = failureOf(result);
@@ -178,16 +183,30 @@ export async function readRunApprovals(ndf: CommandRunner, path: string, signal?
 export type RunWaits = WaitsRead<RunApproval> & { readonly releases: number };
 const isRelease = (item: unknown): boolean => z.looseObject({ kind: z.literal("release") }).safeParse(item).success;
 
+/** `waits` は readRunWaits の値。待ちを読めなければ、`why` に人へ見せる理由の文を持つ */
+type RunWaitsRead = { readonly waits: RunWaits; readonly why: null } | { readonly waits: typeof OUTPUT_BROKEN | null; readonly why: string };
+
+/** readRunWaits と同じく読み、読めなかった理由の文を添える */
+export async function readRunWaitsOr(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<RunWaitsRead> {
+  let result: CommandResult;
+  try {
+    result = await ndf(NDF_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) });
+  } catch (error) {
+    signal?.throwIfAborted();
+    return { waits: null, why: notRunText(error) };
+  }
+  signal?.throwIfAborted();
+  if (result.code !== 0) return { waits: null, why: failureOf(result).text };
+  const output = outputOf(ndfStatusOutput, result.stdout);
+  if (output === OUTPUT_BROKEN) return { waits: output, why: "ndf の出力が壊れている" };
+  if (!knowsStatusVersion(NDF_RUN_STATUS_VERSIONS, output.metrics.status_version)) return { waits: null, why: "ndf run --status の形の版を読めない。NDF か nd ランタイムの更新が要る" };
+  const releases = waitsOf(output.items.filter(isRelease), "result", "waiting", (item) => item).waits.length;
+  return { waits: { ...waitsOf(output.items.filter((item) => !isRelease(item)), "result", "waiting", runApprovalOf), releases }, why: null };
+}
+
 /** セッションのコンテナの中のクローンで、待っている承認と、形に合わず除いた数。読めないか、知らない版なら null。止める合図のほかでは投げない */
 export async function readRunWaits(ndf: CommandRunner, path: string, signal?: AbortSignal): Promise<RunWaits | typeof OUTPUT_BROKEN | null> {
-  const result = await ndf(NDF_STATUS_ARGS, { cwd: path, timeoutMs: RUNS_TIMEOUT_MS, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
-  signal?.throwIfAborted();
-  if (result?.code !== 0) return null;
-  const output = outputOf(ndfStatusOutput, result.stdout);
-  if (output === OUTPUT_BROKEN) return output;
-  if (!knowsStatusVersion(NDF_RUN_STATUS_VERSIONS, output.metrics.status_version)) return null;
-  const releases = waitsOf(output.items.filter(isRelease), "result", "waiting", (item) => item).waits.length;
-  return { ...waitsOf(output.items.filter((item) => !isRelease(item)), "result", "waiting", runApprovalOf), releases };
+  return (await readRunWaitsOr(ndf, path, signal)).waits;
 }
 
 /**

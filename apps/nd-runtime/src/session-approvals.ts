@@ -1,11 +1,11 @@
-import { type ApprovalRequest, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalRequest, UNREAD_REPOSITORIES_MAX, type UnreadRepositories, WAITING_APPROVALS_MAX, type WaitingPlace, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import { type ApprovalIssuer, UNREAD_REASONS, type UnreadWaiting } from "@nd-factory/contracts/rows/decisions";
 import { MALFORMED_ASKS_MAX, type MalformedAsk } from "@nd-factory/contracts/rows/local/malformed-asks";
 import type { PlaceApproval, PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import { createClock } from "@nd-factory/core/clock";
 import { retractAsk } from "./approval-triages.ts";
 import type { CommandRunner } from "./command.ts";
-import { githubRepoOf, OUTPUT_BROKEN, readRunWaits, readSupervisorAskings, type RunWaits, UNKNOWN_VERSION } from "./ndf-runs.ts";
+import { githubRepoOf, OUTPUT_BROKEN, readRunWaits, readRunWaitsOr, readSupervisorAskings, type RunWaits, UNKNOWN_VERSION } from "./ndf-runs.ts";
 import { type AskApproval, readAsks } from "./session-asks.ts";
 import { trackerOfProject } from "./session-queues.ts";
 
@@ -132,24 +132,38 @@ const unreadOf = (counts: UnreadCounts): UnreadWaiting[] =>
 
 /** 主リポジトリでないクローンの場所と、そこで `ndf run` が待つもの。`ndf run --status` を読めなければ null */
 type OtherRuns = ReadonlyMap<string, RunWaits | null>;
+/** `ndf run --status` を読めなかった、主リポジトリでないクローン。`repository` は `origin` の指すリポジトリで、分からなければ null。`why` は人へ見せる理由の文 */
+type UnreadClone = { readonly path: string; readonly repository: string | null; readonly why: string };
 
 /** 主リポジトリでないクローンごとに `ndf run --status` を読む。計画を通さず直に打った実行は、そのクローンの中でしか読めない（#3821）。クローンの一覧を読めなければ null */
-async function readOtherRuns(place: SessionPlace, mainPath: string, signal?: AbortSignal): Promise<OtherRuns | null> {
+async function readOtherRuns(place: SessionPlace, mainPath: string, signal?: AbortSignal): Promise<{ runs: OtherRuns; unread: UnreadClone[] } | null> {
   const paths = await otherClones(place, mainPath, signal);
   if (paths === null) return null;
   const reads = paths.map(async (path) => {
-    const runs = await readRunWaits(place.run("ndf"), path, signal);
-    return [path, runs === OUTPUT_BROKEN ? null : runs] as const;
+    const { waits, why } = await readRunWaitsOr(place.run("ndf"), path, signal);
+    if (why === null) return { path, runs: waits, unread: [] };
+    return { path, runs: null, unread: [{ path, repository: await githubRepoOf(place.run("git"), path, signal), why }] };
   });
-  return new Map(await Promise.all(reads));
+  const clones = await Promise.all(reads);
+  return { runs: new Map(clones.map(({ path, runs }) => [path, runs])), unread: clones.flatMap(({ unread }) => unread) };
 }
 
 /** コンテナ 1 つで、主リポジトリのクローンの `ndf run`・スーパーバイザー・`ndf ask` と、ほかのクローンの `ndf run` が待つものを並べて読む */
 async function readWaiting(place: SessionPlace, path: string, signal?: AbortSignal) {
   const ndf = place.run("ndf");
   const status = place.status ?? ndf;
-  const [runs, askings, asks, otherRuns] = await Promise.all([readRunWaits(status, path, signal), readSupervisorAskings(status, path, signal), readAsks(ndf, path, signal), readOtherRuns(place, path, signal)]);
-  return { runs, askings, asks, otherRuns };
+  const [runs, askings, asks, others] = await Promise.all([readRunWaits(status, path, signal), readSupervisorAskings(status, path, signal), readAsks(ndf, path, signal), readOtherRuns(place, path, signal)]);
+  return { runs, askings, asks, otherRuns: others?.runs ?? null, unreadClones: others?.unread ?? [] };
+}
+
+/** 読めなかったクローンのリポジトリの名前。無いか、名前の分からないクローンがあるか、送る上限を超えれば undefined（どのリポジトリが読めていないかを言い切れない） */
+function repositoriesOf(clones: readonly UnreadClone[]): string[] | undefined {
+  const names = new Set<string>();
+  for (const { repository } of clones) {
+    if (repository === null) return undefined;
+    names.add(repository);
+  }
+  return names.size === 0 || names.size > UNREAD_REPOSITORIES_MAX ? undefined : [...names];
 }
 
 /** 同じリポジトリの同じ Issue を `ndf run` と計画の両方が待てば、`ndf run` の 1 件だけにする。スーパーバイザーも同じ承認を問うためである。同じリポジトリのクローンが 2 つあっても 1 件にする */
@@ -172,8 +186,8 @@ export async function readSessionApprovals(places: readonly SessionPlace[], sign
 /** 承認を読めなかったコンテナと、その理由。`version` は `ndf supervisor --status` の形の版を知らない（NDF か nd ランタイムの更新が要る。#1608） */
 export type UnreadPlace = { container_id: WaitingPlace["container_id"]; reason: "version" | "failed" };
 
-/** readSessionApprovals と同じく読み、読めなかったコンテナ（クローンの無いコンテナは除く）を理由とともに添える */
-export async function readSessionApprovalsOr(places: readonly SessionPlace[], signal?: AbortSignal, open: OpenIssues = new Map(), nowMs: number = createClock().epochMs()): Promise<{ places: PlaceApprovals[]; unread: UnreadPlace[] }> {
+/** readSessionApprovals と同じく読み、読めなかったコンテナ（クローンの無いコンテナは除く）と、載せたコンテナの中の読めなかったクローンを、理由とともに添える */
+export async function readSessionApprovalsOr(places: readonly SessionPlace[], signal?: AbortSignal, open: OpenIssues = new Map(), nowMs: number = createClock().epochMs()): Promise<{ places: PlaceApprovals[]; unread: UnreadPlace[]; unreadClones: UnreadClone[] }> {
   // コンテナごとの `ndf` は、合わせて数秒かかる。コンテナの数だけ遅れないよう並べて読む
   const clones = (
     await Promise.all(
@@ -185,7 +199,8 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
   ).flat();
   const out: PlaceApprovals[] = [];
   const unread: UnreadPlace[] = [];
-  for (const { place, clone, runs, askings, asks, otherRuns } of clones) {
+  const allUnreadClones: UnreadClone[] = [];
+  for (const { place, clone, runs, askings, asks, otherRuns, unreadClones } of clones) {
     if (runs === null || askings === null || askings === UNKNOWN_VERSION || asks === null) {
       // 待っている承認が無いと読まない。送らなければ、サーバーは前の依頼を保つ
       unread.push({ container_id: place.container_id, reason: askings === UNKNOWN_VERSION ? "version" : "failed" });
@@ -198,7 +213,6 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
     const releaseUnknown = runs === OUTPUT_BROKEN ? 0 : unknownReleases(clone.path, runs);
     const readOthers = [...(otherRuns ?? [])].flatMap(([path, read]) => (read === null ? [] : [{ path, read }]));
     const otherUnknown = readOthers.reduce((sum, { path, read }) => sum + read.unknown + unknownReleases(path, read), 0);
-    const otherUnread = otherRuns === null ? 1 : otherRuns.size - readOthers.length;
     const otherWaits = readOthers.flatMap(({ path, read }) => read.waits.map((approval) => ({ repo: path, approval: { ...approval, source: "run" as const } })));
     // 計画の行が `ndf ask` の質問を指すときは、質問が人に問うただ 1 つの元なので、計画の行を出さない。回答の後も、質問が残る間は出さない
     // `ndf run` か質問の出力が壊れていて、同じものを問うか分からない計画の行も、二重に問わないよう出さない（壊れたことは unread で知らせる）
@@ -219,19 +233,24 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
     }
     const subs = await subApprovals(place, clone.path, [...otherWaits, ...askedElsewhere, ...questions], signal);
     const { repository } = clone;
+    // 読めなかったクローンのほかに、載せられなかったもの。どのリポジトリのものか分からないので、1 つでもあれば名前で絞らない
+    const missing = {
+      ...subs.unread,
+      output_broken: [runs, askings, asks].filter((read) => read === OUTPUT_BROKEN).length + (otherRuns === null ? 1 : 0),
+      item_unknown: runUnknown + releaseUnknown + otherUnknown + planUnknown + (asks === OUTPUT_BROKEN ? 0 : asks.unknown),
+    };
+    const unreadNames = unreadOf(missing).length === 0 ? repositoriesOf(unreadClones) : undefined;
+    allUnreadClones.push(...unreadClones);
     out.push({
       container_id: place.container_id,
       repository,
       approvals: onePerIssue([...main.map((approval) => ({ ...approval, repository, ...tracker })), ...subs.approvals]),
-      unread: unreadOf({
-        ...subs.unread,
-        output_broken: [runs, askings, asks].filter((read) => read === OUTPUT_BROKEN).length + otherUnread,
-        item_unknown: runUnknown + releaseUnknown + otherUnknown + planUnknown + (asks === OUTPUT_BROKEN ? 0 : asks.unknown),
-      }),
+      unread: unreadOf({ ...missing, output_broken: missing.output_broken + unreadClones.length }),
+      ...(unreadNames === undefined ? {} : { unread_repositories: unreadNames }),
       ...(asks === OUTPUT_BROKEN || asks.malformed.length === 0 ? {} : { malformed: asks.malformed }),
     });
   }
-  return { places: out, unread };
+  return { places: out, unread, unreadClones: allUnreadClones };
 }
 
 /**
@@ -266,6 +285,10 @@ export const waitingPlaces = (places: readonly PlaceApprovals[]): WaitingPlace[]
     const missing = [...unread, ...unreadOf({ limit_exceeded: approvals.length - WAITING_APPROVALS_MAX })];
     return { container_id, repository, digests: approvals.slice(0, WAITING_APPROVALS_MAX).map(({ digest }) => digest), complete: missing.length === 0, ...(missing.length === 0 ? {} : { unread: missing }) };
   });
+
+/** ハートビートに載せる、読めなかったリポジトリを名前で絞れるコンテナ（#3868）。上限で切ったコンテナは、切った分のリポジトリを言わないので載せない */
+export const unreadRepositories = (places: readonly PlaceApprovals[]): UnreadRepositories[] =>
+  places.flatMap(({ container_id, approvals, unread_repositories: repositories }) => (repositories === undefined || approvals.length > WAITING_APPROVALS_MAX ? [] : [{ container_id, repositories }]));
 
 /** ハートビートに載せる、形に合わない質問と検証依頼。上限を超えた分は、先のものが直ってから載る */
 export const malformedAsks = (places: readonly PlaceApprovals[]): MalformedAsk[] =>

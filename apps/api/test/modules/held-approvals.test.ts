@@ -315,6 +315,20 @@ describe("エンドポイント machine の版ごとの応答と記録", () => {
   });
 
   it.each([
+    ["読めなかったリポジトリの名前を載せた", { approvals_unread_repositories: [{ container_id: SES, repositories: ["acme/old"] }] }, "canceled"],
+    ["名前を載せない前の版の", {}, "waiting"],
+  ])("%sハートビートで、一部だけ読めた一覧に無い依頼は %s になる（#3868）", async (_name, over, state) => {
+    const e = await newEnv();
+    seedSession(e);
+    const first = await register(e);
+    const created = await send(e, { path: "/v1/machine/approvals/create", token: first.token, nonce: first.nonce, body: requestOf() });
+    const waiting = { ...place([]), complete: false, unread: [{ reason: "output_broken", count: 1 }] };
+    const beat = await send(e, { token: first.token, nonce: created.headers["DPoP-Nonce"] ?? "", body: heartbeatBody({ approvals_waiting: [waiting], ...over }) });
+    expect(beat.statusCode).toBe(200);
+    expect(e.table.rows("decisions").filter((row) => row["material_digest"] === DIGEST).map((row) => row["state"])).toEqual([state]);
+  });
+
+  it.each([
     [NEW, [{ container_id: SES, digest: DIGEST, reason: HELD.reason, next: HELD.next }]],
     [undefined, undefined],
   ])("ハートビートの approvals_held（知らせた機能: %s）", async (features, expected) => {

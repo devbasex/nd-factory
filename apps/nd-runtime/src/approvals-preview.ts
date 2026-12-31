@@ -143,7 +143,7 @@ export async function ndApprovalsCommand(args: readonly string[], io: Io, run: S
     io.err(USAGE);
     return 2;
   }
-  const { places, unread } = await readSessionApprovalsOr([{ container_id: THIS_CONTAINER, run }]);
+  const { places, unread, unreadClones } = await readSessionApprovalsOr([{ container_id: THIS_CONTAINER, run }]);
   if (unread.some(({ reason }) => reason === "version")) {
     // 0 行とは言わない。承認を待っていても、この版の形を読めない（#1608）
     io.err("承認の行を読めませんでした（0 行とは限りません）。ndf supervisor --status の形の版（metrics.status_version）を、この nd ランタイムは読めません。NDF か nd ランタイムを更新してください");
@@ -160,5 +160,7 @@ export async function ndApprovalsCommand(args: readonly string[], io: Io, run: S
   const missing = places.flatMap((place) => place.unread);
   if (missing.length === 0) return 0;
   io.err(`承認の行を全部は読めませんでした（上の行のほかにも待っているかもしれません）。${missing.map(({ reason, count }) => `${UNREAD_NAMES[reason]}: ${count} 件`).join("、")}`);
+  // 直す所を人が探さずに済むよう、読めなかったクローンの場所と理由を 1 行ずつ出す（#3868）
+  for (const { path, repository, why } of unreadClones) io.err(`読めなかったクローン: ${path}（${repository ?? "リポジトリの名前は分からない"}）: ${why.replace(/\s+/g, " ").trim()}`);
   return 1;
 }

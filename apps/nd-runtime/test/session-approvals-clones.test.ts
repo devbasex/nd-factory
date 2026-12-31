@@ -7,7 +7,7 @@ import { createAnswerRunner } from "../src/approval-answers.ts";
 import { ndApprovalsCommand } from "../src/approvals-preview.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
-import { readSessionApprovals, sessionApprovalDue, type SessionPlace, waitingPlaces } from "../src/session-approvals.ts";
+import { readSessionApprovals, sessionApprovalDue, type SessionPlace, unreadRepositories, waitingPlaces } from "../src/session-approvals.ts";
 import { localJobs } from "./fixtures/session-jobs.ts";
 
 // 主リポジトリでないクローンで、計画を通さず直に打った `ndf run` が待つ承認（#3821）
@@ -120,6 +120,28 @@ describe("ほかのクローンの一部を読めない回", () => {
     expect(waitingPlaces(places)).toMatchObject([{ complete: false, unread: [{ reason, count: 1 }] }]);
   });
 
+  it.each([
+    ["失敗", FAILED],
+    ["壊れた出力", ok("{")],
+  ])("読めないクローンの origin が分かれば、そのリポジトリの名前だけを添える: %s（#3868）", async (_name, broken) => {
+    const names = unreadRepositories(await read({ clones: { [MAIN]: web([run("#7", "d")]), [OTHER]: sandbox(broken), "/work/sandbox": sandbox(broken), [READ]: readable } }));
+    expect(names).toEqual([{ container_id: SESSION, repositories: ["acme/sandbox"] }]);
+    expect(heartbeatRequest.shape.approvals_unread_repositories.safeParse(names).error).toBeUndefined();
+  });
+
+  it.each<[string, Container]>([
+    ["名前の分からないクローンも読めない", { clones: { [MAIN]: web(), [OTHER]: sandbox(FAILED), "/work/scratch": { origin: null, runs: FAILED } } }],
+    ["主リポジトリの出力が壊れている", { clones: { [MAIN]: web(ok("{")), [OTHER]: sandbox(FAILED) } }],
+    ["読めたクローンに形に合わない項目がある", { clones: { [MAIN]: web(), [OTHER]: sandbox(FAILED), [READ]: { origin: "acme/api", runs: [{ ...run("#5"), name: "5" }] } } }],
+    ["クローンの一覧を読めない", { clones: { [MAIN]: web(), [OTHER]: sandbox(FAILED) }, list: FAILED }],
+    ["送る上限を超えた", { clones: { [MAIN]: web(Array.from({ length: 51 }, (_, i) => run(`#${i + 100}`))), [OTHER]: sandbox(FAILED) } }],
+    ["全部を読めた", { clones: { [MAIN]: web(), [READ]: readable } }],
+  ])("どのリポジトリが読めていないかを言い切れないか、全部を読めていれば、名前を添えない: %s（#3868）", async (name, container) => {
+    const places = await read(container);
+    expect(unreadRepositories(places)).toEqual([]);
+    expect(waitingPlaces(places)[0]?.complete).toBe(name === "全部を読めた");
+  });
+
   it("クローンの一覧を読めなければ、主リポジトリの承認だけを、全部は読めなかったとして送る", async () => {
     const places = await read({ clones: { [MAIN]: web([run("#7", "d")]), [OTHER]: sandbox([run("#61")]) }, list: FAILED });
     expect(rowsOf(places)).toEqual([["acme/web", 7, "run"]]);
@@ -135,6 +157,17 @@ describe("ほかのクローンの一部を読めない回", () => {
     const io = { home: "/nonexistent", out: () => undefined, err: (line: string) => err.push(line) } as unknown as Io;
     expect(await ndApprovalsCommand([], io, containerOf({ clones: { [MAIN]: web(), [OTHER]: sandbox(FAILED) } }).place.run)).toBe(1);
     expect(err.join("\n")).toContain("ndf を読めない");
+  });
+
+  it("nd-approvals は、読めなかったクローンの場所と、ndf が返した理由を、クローンごとに 1 行で出す（#3868）", async () => {
+    const err: string[] = [];
+    const io = { home: "/nonexistent", out: () => undefined, err: (line: string) => err.push(line) } as unknown as Io;
+    const stopped: CommandResult = { code: 1, stdout: JSON.stringify({ status: "stopped", summary: "止まった", cause: { kind: "config", detail: "無くした項目が残る: .ndf/project.json の x\nndf settings migrate を打つ" } }), stderr: "" };
+    await ndApprovalsCommand([], io, containerOf({ clones: { [MAIN]: web(), [OTHER]: sandbox(stopped), "/work/scratch": { origin: null, runs: FAILED } } }).place.run);
+    const lines = err.filter((line) => line.includes("/work/"));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(/\/work\/sandbox-copy.*acme\/sandbox.*無くした項目が残る: \.ndf\/project\.json の x ndf settings migrate を打つ$/);
+    expect(lines[1]).toMatch(/\/work\/scratch.*終了コード 1/);
   });
 });
 

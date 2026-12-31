@@ -289,6 +289,6 @@ describe("承認に付けるチケットの管理先（#2359）", () => {
   });
 
   it("主リポジトリの設定を読むコマンドを打てなければ、GitHub と取り違えず、そのコンテナを読めなかったものにする", async () => {
-    expect(await read({ [CLONE]: null, [TOOLS]: "" })).toEqual({ places: [], unread: [{ container_id: SESSION, reason: "failed" }] });
+    expect(await read({ [CLONE]: null, [TOOLS]: "" })).toEqual({ places: [], unread: [{ container_id: SESSION, reason: "failed" }], unreadClones: [] });
   });
 });
