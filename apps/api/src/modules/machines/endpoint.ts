@@ -19,6 +19,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { disconnectedSet, type HeartbeatResult, heartbeatsCreate, shortHeartbeat } from "./heartbeats.ts";
 import { detachReport } from "./machine-detaches.ts";
 import { chooseHeartbeatPath, type CheckedBeat } from "./short-heartbeats.ts";
+import { withTopRemaining } from "./storage-alerts.ts";
 import { cutMachine } from "./registry.ts";
 import { judgeRequestRate } from "./limits.ts";
 import { authenticateMachine, commitUnchanged, keptMachineAudit, type MachineAudit, machineAuditItem, recordRefusal, type MachineAuthChecked, type MachineAuthOk, type MachineEndpointDeps, withMachine } from "./machine-auth.ts";
@@ -302,8 +303,9 @@ async function replyAfter({ auth, deps, local, log, nowMs }: CheckedExchange, ou
 // 変わっていない回は、マシンの行を読まずに短い道で終える
 async function heartbeatExchange(exchange: CheckedExchange): Promise<HttpResponse> {
   const { auth, json, deps, log } = exchange;
-  const { data: request } = heartbeatRequest.safeParse(json);
-  if (request === undefined) return problem(400, "body_invalid");
+  const { data } = heartbeatRequest.safeParse(json);
+  if (data === undefined) return problem(400, "body_invalid");
+  const request = withTopRemaining(data);
   const checked: CheckedBeat = { ...exchange, request };
   const path = await chooseHeartbeatPath(checked);
   if (path.kind === "short") return heartbeatReply(exchange, await shortHeartbeat(checked, path));

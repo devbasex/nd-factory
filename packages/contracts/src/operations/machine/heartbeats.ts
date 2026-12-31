@@ -108,6 +108,8 @@ export const heartbeatRequest = z
     // PC 本体のストレージ（disk-space.md）。まだ測っていなければ載せない。一時停止の間も載せる。この項目を知らない前の版は載せず、
     // この項目を知らない前の版の API は読み飛ばす（形が z.object なので、知らない項目で断らない）
     storage: machineStorage.optional(),
+    // storage の top に入れなかった残りの数（#3688）。reserve_missing と同じ理由で外に置く。API が storage の top_remaining に入れて、マシンの行に書く
+    storage_top_remaining: z.int().min(0).optional(),
     // 予備タンクを作れていない（disk-space.md の「予備タンクが無い間」）。起動の直後の、まだ確かめていない間は載せない。storage の中に足すと、
     // 前の版の API が要求ごと断る（machineStorage は知らない項目を断る）ので、外に置く
     reserve_missing: z.literal(true).optional(),

@@ -32,6 +32,9 @@ export const machineStorage = z.strictObject({
   forecast_seconds: z.int().min(0).nullable(),
   // 最後に測った内訳の、大きい順の上位。まだ測っていなければ空
   top: z.array(storageItem).max(STORAGE_TOP_MAX),
+  // 内訳のうち top に入れなかった残りの数。切っていなければ 0。数えない前の版の nd ランタイムの報告には無い。
+  // ハートビートの要求では、外の storage_top_remaining に載せる
+  top_remaining: z.int().min(0).optional(),
   measured_at: utcDateTime,
 });
 export type MachineStorage = z.infer<typeof machineStorage>;

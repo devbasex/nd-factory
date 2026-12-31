@@ -1,8 +1,11 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { STORAGE_HISTORY_PLACES } from "@nd-factory/contracts/storage-alerts";
 import type { MachineStorage, OsNoticeResult } from "@nd-factory/contracts/rows/local";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { stateDir } from "../src/state.ts";
+import { historyFile } from "../src/storage.ts";
 import { createStorageNotifier, type StorageFacts } from "../src/storage-notices.ts";
 
 // PC の側のストレージの通知（#1763。docs/nd-factory/disk-space.md の「知らせ方」「PC の OS の通知」）。
@@ -68,6 +71,21 @@ describe("PC の OS の通知", () => {
       { type: "os_notice", at: new Date(T0 + 11 * MIN).toISOString(), notice: "stop", result: "shown" },
       { type: "os_notice", at: new Date(T0 + 41 * MIN).toISOString(), notice: "stop", result: "shown" },
     ]);
+  });
+
+  it("報告で切った残りの数を、全部を見る場所と一緒に文に出し、残りの数の無い報告では出さない（#3688）", async () => {
+    const s = setup();
+    const notifier = s.make();
+    await notifier.tick(facts("attention"));
+    await notifier.tick(facts("stop", { report: { ...report("stop"), top_remaining: 6 } }));
+    expect(s.shown[0]?.body).not.toContain("ほか");
+    expect(s.shown[1]?.body).toContain("、ほか 6 件。");
+    expect(s.shown[1]?.body).toContain(STORAGE_HISTORY_PLACES.linux);
+  });
+
+  it("文に書く記録の置き場は、推移の記録を書く場所と同じ", () => {
+    const place = (platform: NodeJS.Platform) => `${dirname(historyFile(stateDir(platform, {}, "~"), "2026-12-21"))}/`;
+    expect(STORAGE_HISTORY_PLACES).toEqual({ linux: place("linux"), mac: place("darwin") });
   });
 
   it("持ち主がサービスで確認したら繰り返さず、段階が上がればまた出す", async () => {

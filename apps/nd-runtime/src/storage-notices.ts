@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import { type MachineStorage, type OsNoticeResult, storageAlert, type StorageAlertLevel, type StorageNoticeKind, type StorageStage } from "@nd-factory/contracts/rows/local";
-import { STORAGE_NOTICE_TOP_MAX } from "@nd-factory/contracts/rows/notices";
-import { acknowledgeStorageAlert, nextStorageAlert, storageAlertLevelOf, storageNoticeText } from "@nd-factory/contracts/storage-alerts";
+import { acknowledgeStorageAlert, nextStorageAlert, storageAlertLevelOf, storageNoticeText, storageNoticeTop } from "@nd-factory/contracts/storage-alerts";
 import { z } from "zod";
 import type { LogWriter } from "./logs.ts";
 import type { OsNotifier } from "./os-notice.ts";
@@ -79,7 +78,7 @@ export function createStorageNotifier(deps: StorageNotifierDeps): StorageNotifie
       machine_name: state.machine_name ?? deps.hostname().slice(0, 64),
       free_bytes: report?.free_bytes ?? null,
       forecast_seconds: report?.forecast_seconds ?? null,
-      top: report?.top.slice(0, STORAGE_NOTICE_TOP_MAX) ?? [],
+      ...storageNoticeTop(report),
     };
     const { title, body } = storageNoticeText(facts, state.language ?? "ja");
     const result: OsNoticeResult = deps.show === null ? "unavailable" : await deps.show(title, body).catch((): OsNoticeResult => "failed");

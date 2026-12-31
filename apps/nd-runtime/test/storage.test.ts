@@ -221,19 +221,19 @@ describe("計測と推移の記録", () => {
     const { monitor } = monitorOf(fake);
     await monitor.tick();
     // 1 時間前の内訳が無い間は、今の量の多いもの（nd-factory の外も内訳の 1 つ）
-    expect(monitor.causes()).toEqual([
+    expect(monitor.causes()).toEqual({ items: [
       { name: "outside", bytes: 360 * GB - 27_460_000_000 },
       { name: "docker:Build Cache", bytes: 15_460_000_000 },
       { name: "docker:Images", bytes: 12 * GB },
-    ]);
+    ], remaining: 0 });
     fake.now = T0 + 60 * MIN;
     fake.df = [JSON.stringify({ Type: "Images", Size: "13GB" }), JSON.stringify({ Type: "Build Cache", Size: "21.46GB" })].join("\n");
     await monitor.tick();
-    expect(monitor.causes()).toEqual([
+    expect(monitor.causes()).toEqual({ items: [
       { name: "docker:Build Cache", bytes: 6 * GB },
       { name: "docker:Images", bytes: 1 * GB },
-    ]);
-    const line = { type: "decision", at: new Date(fake.now).toISOString(), by: "session", session_id: "ses_x", kind: "worktree", name: "/work/a/.worktrees/run/1", bytes: GB, operation: "kept", outcome: "recorded", reason: "作業中", causes: monitor.causes() } as const;
+    ], remaining: 0 });
+    const line = { type: "decision", at: new Date(fake.now).toISOString(), by: "session", session_id: "ses_x", kind: "worktree", name: "/work/a/.worktrees/run/1", bytes: GB, operation: "kept", outcome: "recorded", reason: "作業中", causes: monitor.causes().items } as const;
     await monitor.record(line);
     expect((await history()).at(-1)).toEqual(line);
   });
@@ -621,8 +621,11 @@ describe("内訳・ハートビート・NDF への受け渡し", () => {
         // 大きい順では 5 件に入らなくても、PC の Docker のビルドキャッシュの量はいつも載せる（#2042）
         { name: "docker:Build Cache", bytes: 2 * GB },
       ],
+      // 推移の記録の内訳は 15 件で、上位の 5 件のほかを残りと数える（#3688）
+      top_remaining: 10,
       measured_at: new Date(T0).toISOString(),
     });
+    expect(monitor.causes()).toMatchObject({ items: [{ name: "outside" }, { name: "docker:Local Volumes" }, { name: "nd:volumes" }], remaining: 12 });
   });
 
   it("NDF へ渡す PC 本体の空きは、測ってから 15 分の間だけ出す", async () => {

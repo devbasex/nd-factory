@@ -1,6 +1,6 @@
-import type { StorageAlert, StorageAlertLevel, StorageNoticeKind, StorageStage } from "./rows/local.ts";
+import type { MachineStorage, StorageAlert, StorageAlertLevel, StorageNoticeKind, StorageStage } from "./rows/local.ts";
 import { STORAGE_ALERT_LEVELS } from "./rows/local.ts";
-import type { StorageNoticeFacts } from "./rows/notices.ts";
+import { STORAGE_NOTICE_TOP_MAX, type StorageNoticeFacts } from "./rows/notices.ts";
 
 // 所有PC のストレージの通知（docs/nd-factory/disk-space.md の「知らせ方」）。いつ知らせるかと、知らせの文を決める。
 // 同じ出し方を、サーバー（帯・Web Push・Slack）と nd ランタイム（PC の OS の通知）の両方が使う。読み書きはしない
@@ -42,6 +42,16 @@ export function nextStorageAlert(prev: StorageAlert | null, level: StorageAlertL
 /** 確認された段階が今の知らせに届いていれば、繰り返しを止める */
 export function acknowledgeStorageAlert(prev: StorageAlert, level: StorageAlertLevel, nowMs: number): StorageAlert {
   return prev.acknowledged_at !== null || rank(level) < rank(prev.level) ? prev : { ...prev, acknowledged_at: new Date(nowMs).toISOString() };
+}
+
+/** 内訳の全部が残る、推移の記録の置き場（nd ランタイムの状態ディレクトリの storage/）。最新の記録の breakdown の行が、最後に測った内訳の全部である */
+export const STORAGE_HISTORY_PLACES = { linux: "~/.local/state/nd-runtime/storage/", mac: "~/Library/Application Support/nd-runtime/storage/" } as const;
+
+/** 通知に載せる内訳の上位と、載せない残りの数。残りの数が無い報告（前の版の nd ランタイム）では、報告で切った数が分からないので数えない */
+export function storageNoticeTop(storage: Pick<MachineStorage, "top" | "top_remaining"> | null): Pick<StorageNoticeFacts, "top" | "top_remaining"> {
+  if (storage === null) return { top: [] };
+  const top = storage.top.slice(0, STORAGE_NOTICE_TOP_MAX);
+  return { top, ...(storage.top_remaining === undefined ? {} : { top_remaining: storage.top_remaining + storage.top.length - top.length }) };
 }
 
 // ---- 知らせの文 ----
@@ -89,7 +99,9 @@ type Words = {
   readonly silent: (free: string | null) => string;
   readonly free: (free: string) => string;
   readonly forecast: (hours: number) => string;
-  readonly top: (items: readonly string[]) => string;
+  readonly top: (items: readonly string[], remaining: number) => string;
+  /** 内訳の全部を見る方法。残りがあるときだけ、文の終わりに書く */
+  readonly all: string;
   readonly item: Readonly<Record<StorageItemKind, string>>;
   readonly action: Readonly<Record<StorageAction, string>>;
   readonly end: string;
@@ -110,7 +122,8 @@ const WORDS: Readonly<Record<Language, Words>> = {
     silent: (free) => `${free === null ? "" : `最後の空きは ${free} GB でした。`}通信の切断か、ストレージ不足で止まったおそれがあります`,
     free: (free) => `空き ${free} GB`,
     forecast: (hours) => `約 ${hours} 時間以内に新しい作業が止まる見込みです`,
-    top: (items) => `多く使っているもの: ${items.join("、")}`,
+    top: (items, remaining) => `多く使っているもの: ${items.join("、")}${remaining === 0 ? "" : `、ほか ${remaining} 件`}`,
+    all: `内訳の全部は、PC の ${STORAGE_HISTORY_PLACES.linux}（macOS は ${STORAGE_HISTORY_PLACES.mac}）にある最新の記録の breakdown の行で見られます`,
     item: {
       outside: "nd-factory の外",
       docker_images: "Docker のイメージ",
@@ -145,7 +158,8 @@ const WORDS: Readonly<Record<Language, Words>> = {
     silent: (free) => `${free === null ? "" : `The last known free space was ${free} GB. `}The connection may have dropped, or the PC may have run out of storage`,
     free: (free) => `${free} GB free`,
     forecast: (hours) => `New work is expected to stop within about ${hours} ${hours === 1 ? "hour" : "hours"}`,
-    top: (items) => `Largest: ${items.join(", ")}`,
+    top: (items, remaining) => `Largest: ${items.join(", ")}${remaining === 0 ? "" : `, and ${remaining} more`}`,
+    all: `For the full breakdown, see the breakdown line in the newest file in ${STORAGE_HISTORY_PLACES.linux} on the PC (${STORAGE_HISTORY_PLACES.mac} on macOS)`,
     item: {
       outside: "outside nd-factory",
       docker_images: "Docker images",
@@ -173,14 +187,16 @@ export function storageNoticeText(facts: StorageNoticeFacts, language: Language)
   const words = WORDS[language];
   const free = facts.free_bytes === null ? null : storageGigabytes(facts.free_bytes);
   const items = facts.top.map((item) => `${words.item[storageItemKind(item.name)]} ${storageGigabytes(item.bytes)} GB`);
+  const remaining = facts.top_remaining ?? 0;
   const measured = facts.notice !== "docker_stopped" && facts.notice !== "silent";
   const parts = [
     words.head[facts.notice],
     ...(facts.notice === "silent" ? [words.silent(free)] : []),
     ...(measured && free !== null ? [words.free(free)] : []),
     ...(measured && facts.forecast_seconds !== null && facts.forecast_seconds > 0 ? [words.forecast(forecastHours(facts.forecast_seconds))] : []),
-    ...(measured && items.length > 0 ? [words.top(items)] : []),
+    ...(measured && items.length > 0 ? [words.top(items, remaining)] : []),
     words.action[storageActionOf(facts.notice, facts.top)],
+    ...(measured && items.length > 0 && remaining > 0 ? [words.all] : []),
   ];
   return { title: words.title(facts.machine_name), body: parts.map((part) => `${part}${words.end}`).join("").trim() };
 }

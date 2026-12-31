@@ -34,6 +34,7 @@ const PARTS: Readonly<Record<keyof HeartbeatRequest, PartKind>> = {
   approvals_unread_repositories: "standing",
   containers: "standing",
   storage: "standing",
+  storage_top_remaining: "standing",
   reserve_missing: "standing",
   storage_unmeasured: "standing",
   node_switch_problem: "standing",

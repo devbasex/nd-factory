@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { agentMarkOf } from "@nd-factory/contracts/hook-notice";
 import type { StorageStage } from "@nd-factory/contracts/rows/local";
+import { STORAGE_HISTORY_PLACES } from "@nd-factory/contracts/storage-alerts";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
@@ -157,16 +158,25 @@ function candidateLine(c: StorageCandidate): string {
   return `- ${c.id} ${KIND_TEXT[c.kind]} ${c.name}${c.branch === undefined || c.branch === "" ? "" : `（ブランチ ${c.branch}）`}: ${facts.join("・")}`;
 }
 
-/** 増えた原因の行（多い順に 3 つまで） */
-const causesText = (causes: readonly Cause[]): string => (causes.length === 0 ? "内訳はまだ測れていません" : causes.map((c) => `${c.name} ${bytesText(c.bytes)}`).join("・"));
+const ALL_CAUSES = `内訳の全部は、PC の ${STORAGE_HISTORY_PLACES.linux}（macOS は ${STORAGE_HISTORY_PLACES.mac}）にある最新の記録の breakdown の行`;
+/** 増えた原因の行（多い順の上位と、残りの数） */
+const causesText = ({ items, remaining }: CauseList): string => {
+  if (items.length === 0) return "内訳はまだ測れていません";
+  const top = items.map((c) => `${c.name} ${bytesText(c.bytes)}`).join("・");
+  return remaining === 0 ? top : `${top}・ほか ${remaining} 件（${ALL_CAUSES}）`;
+};
+
+/** 候補の全部を見る方法。セッションのコンテナの中で打つ */
+const ALL_CANDIDATES = "作業場所はクローンごとの git worktree list、コンテナは docker ps --all、ビルドキャッシュは docker system df";
 
 /** 動いているセッションのオーガナイザーへの依頼の文 */
-function askText(stage: StorageStage, causes: readonly Cause[], candidates: readonly StorageCandidate[]): string {
+function askText(stage: StorageStage, causes: CauseList, candidates: readonly StorageCandidate[], remaining: number): string {
   return [
     agentMarkOf("ストレージの片付け"),
     `この PC のストレージの空きが減っています（段階: ${STAGE_TEXT[stage]}）。増えたもの: ${causesText(causes)}。`,
     "このセッションの次のものを、消してよいか確かめ、消せるものは消してください。未コミットか未 push の変更があるもの・使っているプロセスがあるもの・ndf run が流しているもの・作業中のものは消さず、残す理由を返してください。",
     ...candidates.map(candidateLine),
+    ...(remaining === 0 ? [] : [`候補はほかに ${remaining} 件あります。上の候補が決まると、続きを次の依頼に載せます。全部は、${ALL_CANDIDATES} で見られます。`]),
     "終えたら 1 件ずつ、nd-storage removed <候補> --reason <理由> か nd-storage kept <候補> --reason <理由> で返してください。",
     `${ASK_WAIT_MS / MINUTE_MS} 分のうちに返事が無い候補は、nd-factory の片付けの判断に回します。`,
   ].join("\n");
@@ -175,7 +185,7 @@ function askText(stage: StorageStage, causes: readonly Cause[], candidates: read
 const STAGE_TEXT: Readonly<Record<StorageStage, string>> = { normal: "平常", attention: "注意", throttle: "抑制", stop: "停止" };
 
 /** 判断のコンテナの AI への指示と事実。事実は量・名前・Issue・時刻だけである */
-function judgePrompt(stage: StorageStage, causes: readonly Cause[], candidates: readonly StorageCandidate[], running: ReadonlySet<string>): string {
+function judgePrompt(stage: StorageStage, causes: CauseList, candidates: readonly StorageCandidate[], remaining: number, running: ReadonlySet<string>): string {
   const facts = candidates.map((c) => ({
     candidate: c.id,
     kind: c.kind,
@@ -194,12 +204,16 @@ function judgePrompt(stage: StorageStage, causes: readonly Cause[], candidates: 
     "あなたは PC のストレージの片付けを判断する。ツールは使えない。下の候補ごとに、operations に挙げた操作から 1 つを選ぶ。",
     "迷うものは消さず ask_user を選ぶ。どの操作にも理由を 1 文で添える。出力は次の形の JSON だけにし、ほかの文を書かない。",
     '{"decisions":[{"candidate":"<候補>","operation":"<操作>","reason":"<理由>"}]}',
-    JSON.stringify({ stage, causes, candidates: facts }),
+    ...(causes.remaining === 0 ? [] : [`causes に載せていないものが、ほかに ${causes.remaining} 件ある。${ALL_CAUSES} にある。`]),
+    ...(remaining === 0 ? [] : [`candidates に載せていない候補が、ほかに ${remaining} 件ある。下の候補が決まると、続きを次の判断に載せる。全部は、セッションのコンテナの中の、${ALL_CANDIDATES} で見られる。`]),
+    JSON.stringify({ stage, causes: causes.items, candidates: facts }),
   ].join("\n");
 }
 
 /** 増えた原因。内訳の名前と、1 時間に増えた量（測れていなければ今の量） */
-export type Cause = { readonly name: string; readonly bytes: number };
+type Cause = { readonly name: string; readonly bytes: number };
+/** 増えた原因の上位と、上位に入れなかった残りの数 */
+export type CauseList = { readonly items: readonly Cause[]; readonly remaining: number };
 
 /** 推移の記録に残す、片付けの判断の 1 件 */
 export type StorageDecisionLine = {
@@ -239,7 +253,7 @@ export type StorageAsksDeps = {
   /** 推移の記録から、指定の時刻より後の片付けの判断の行を読む */
   decisions: (sinceMs: number) => Promise<readonly unknown[]>;
   /** 増えた原因 */
-  causes: () => readonly Cause[];
+  causes: () => CauseList;
 };
 
 /** 推移の記録の行のうち、候補が決まったもの（セッションの返事と、判断のコンテナの答え） */
@@ -278,7 +292,7 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
 
   const at = (): string => new Date(deps.now()).toISOString();
   const record = async (line: Omit<StorageDecisionLine, "type" | "at" | "causes">): Promise<void> => {
-    const full: StorageDecisionLine = { type: "decision", at: at(), causes: deps.causes(), ...line };
+    const full: StorageDecisionLine = { type: "decision", at: at(), causes: deps.causes().items, ...line };
     deps.logger.info("storage_decision", { by: full.by, session_id: full.session_id ?? "", kind: full.kind ?? "", operation: full.operation, outcome: full.outcome });
     await deps.record(full).catch(() => deps.logger.warn("storage_decision_not_recorded", { operation: full.operation }));
   };
@@ -296,8 +310,8 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
   };
   const target = (c: StorageCandidate) => ({ session_id: c.session_id, kind: c.kind, name: c.name, bytes: c.bytes });
 
-  const judgeNow = async (stage: StorageStage, candidates: readonly StorageCandidate[], runningIds: ReadonlySet<string>): Promise<void> => {
-    const stdout = await deps.judge(judgePrompt(stage, deps.causes(), candidates, runningIds)).catch(() => null);
+  const judgeNow = async (stage: StorageStage, candidates: readonly StorageCandidate[], remaining: number, runningIds: ReadonlySet<string>): Promise<void> => {
+    const stdout = await deps.judge(judgePrompt(stage, deps.causes(), candidates, remaining, runningIds)).catch(() => null);
     const parsed = stdout === null ? null : parseJudgeAnswer(stdout, candidates, runningIds);
     if (parsed === null) {
       // AI が使えないときは何も消さず、次の判断の時刻まで待つ。スクリプトの片付け・抑制・停止は別に働く
@@ -317,44 +331,49 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
       const outcome = operation === "ask_user" || operation === "keep" ? "recorded" : await deps.execute(candidate, operation).catch((): ActionOutcome => "failed");
       await record({ by: "judge", ...target(candidate), operation, outcome, reason });
     }
-    for (const [sessionId, list] of sends) await askSession(stage, sessionId, list);
+    for (const [sessionId, list] of sends) await askSession(stage, sessionId, list, 0);
   };
 
-  const askSession = async (stage: StorageStage, sessionId: string, list: readonly StorageCandidate[]): Promise<void> => {
+  const askSession = async (stage: StorageStage, sessionId: string, list: readonly StorageCandidate[], remaining: number): Promise<void> => {
     if (list.length === 0) return;
     const nowMs = deps.now();
     // 置けなくても、頼んだ時刻から数えて返事を待つ。会話が受けられないままなら、30 分の後に判断に回る
-    const placed = await deps.send(sessionId, askText(stage, deps.causes(), list)).catch(() => false);
+    const placed = await deps.send(sessionId, askText(stage, deps.causes(), list, remaining)).catch(() => false);
     for (const c of list) {
       asked.set(c.id, { candidate: c, askedAtMs: nowMs });
       await record({ by: "runtime", ...target(c), operation: "ask_session", outcome: placed ? "asked" : "failed", reason: placed ? "session_running" : "message_not_placed" });
     }
   };
 
-  /** セッションごとに候補を集め、動いているセッションには頼み、判断に回す候補を返す */
-  const collect = async (stage: StorageStage, sessions: readonly SessionState[], nowMs: number): Promise<StorageCandidate[]> => {
+  /** セッションごとに候補を集め、動いているセッションには頼み、判断に回す候補と、上限で切って載せない候補の数を返す */
+  const collect = async (stage: StorageStage, sessions: readonly SessionState[], nowMs: number): Promise<{ toJudge: StorageCandidate[]; remaining: number }> => {
     const toJudge: StorageCandidate[] = [];
+    let remaining = 0;
+    const isAsked = (c: StorageCandidate): boolean => asked.has(c.id);
+    const isOverdue = (c: StorageCandidate): boolean => nowMs - (asked.get(c.id)?.askedAtMs ?? nowMs) >= ASK_WAIT_MS;
     for (const session of sessions) {
       // 一時停止のセッションは、再開するまで候補を集めず、頼まず、判断にも回さない
       if (session.state === "paused") continue;
-      const found = ((await deps.facts(session).catch(() => null)) ?? []).filter((c) => !isSettled(c.id, nowMs)).slice(0, CANDIDATES_MAX);
+      const open = ((await deps.facts(session).catch(() => null)) ?? []).filter((c) => !isSettled(c.id, nowMs));
+      const found = open.slice(0, CANDIDATES_MAX);
+      const rest = open.slice(CANDIDATES_MAX);
       if (session.state === "running") {
         await askSession(
           stage,
           session.session_id,
-          found.filter((c) => !asked.has(c.id)),
+          found.filter((c) => !isAsked(c)),
+          rest.filter((c) => !isAsked(c)).length,
         );
-        for (const c of found) {
-          const a = asked.get(c.id);
-          if (a !== undefined && nowMs - a.askedAtMs >= ASK_WAIT_MS) toJudge.push(c);
-        }
+        toJudge.push(...found.filter(isOverdue));
+        remaining += rest.filter(isOverdue).length;
       } else {
         // 止まっているセッションは起こさない。目印の無いコンテナと未保存の変更がある作業場所は、そのセッションが動いたときに頼む
         for (const c of found) asked.delete(c.id);
         toJudge.push(...found.filter((c) => !isProtected(c)));
+        remaining += rest.filter((c) => !isProtected(c)).length;
       }
     }
-    return toJudge;
+    return { toJudge, remaining };
   };
 
   return {
@@ -374,10 +393,11 @@ export function createStorageAsks(deps: StorageAsksDeps): StorageAsks {
         await loadSettled(nowMs);
         const sessions = await deps.sessions();
         const runningIds = new Set(sessions.filter((s) => s.state === "running").map((s) => s.session_id));
-        const toJudge = await collect(stage, sessions, nowMs);
+        const { toJudge, remaining } = await collect(stage, sessions, nowMs);
         if (toJudge.length > 0 && (lastJudgeAtMs === null || nowMs - lastJudgeAtMs >= JUDGE_EVERY_MS)) {
           lastJudgeAtMs = nowMs;
-          await judgeNow(stage, toJudge.slice(0, CANDIDATES_MAX), runningIds);
+          const judged = toJudge.slice(0, CANDIDATES_MAX);
+          await judgeNow(stage, judged, remaining + toJudge.length - judged.length, runningIds);
         }
       } catch {
         deps.logger.warn("storage_asks_failed", { target: "sessions" });

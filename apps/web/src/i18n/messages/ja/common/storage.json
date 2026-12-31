@@ -50,6 +50,7 @@
     "freeOf": "空き {{free}} GB / 全体 {{total}} GB",
     "measuredAt": "{{time}} に測りました",
     "top": "多く使っているもの",
+    "topAll": "全部は、PC の {{linux}}（macOS は {{mac}}）にある最新の記録の breakdown の行で見られます。",
     "item": "{{name}}: {{size}} GB",
     "items": {
       "outside": "nd-factory の外",
