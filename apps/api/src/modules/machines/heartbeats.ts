@@ -237,11 +237,11 @@ async function plannedWrites(beat: Beat, approvals: ApprovalMachineRoutes, first
 }
 
 // セッションのコンテナ・手元の Chrome・再開を、報告に合わせる。nd ランタイムに指示を読ませるかと、受けた再開・休ませた PC の世代を返す
-async function settleSessions({ auth, request, deps, local, nowMs, settle }: Beat) {
+async function settleSessions({ auth, request, deps, local, context, nowMs, settle }: Beat) {
   const { row } = auth;
   const hasContainerInstructions = await settle("セッションのコンテナの状態を書けない", false, async () => {
-    // 人の文が再開を求めたセッション（#3599）。送信の一時停止の間は始めない
-    const resumeWanted = request.paused ? undefined : () => local.wantedResumes({ db: deps.db, clock: deps.clock }, auth, request.containers?.sessions !== undefined);
+    // 人の文か回答が再開を求めたセッション（#3599・#3834）。送信の一時停止の間は始めない
+    const resumeWanted = request.paused ? undefined : () => local.wantedResumes({ db: deps.db, clock: deps.clock }, auth, request.containers?.sessions !== undefined, context.askAudit);
     const has = await local.containersHeartbeat(deps.db, auth, request.containers?.sessions, nowMs, resumeWanted);
     // 席を外れた人のターミナルを閉じた後に、終わったものを片付け、渡していないターミナルの指示があるかを見る
     const hasTerminals = request.terminals !== undefined && (await local.settleTerminals(deps.db, auth.machineId, request.terminals.ids));

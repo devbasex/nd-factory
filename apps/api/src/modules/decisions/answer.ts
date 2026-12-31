@@ -6,6 +6,7 @@ import { developerMarkOf } from "@nd-factory/core/auth";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
+import type { AnswerResume } from "../local/session-containers/message-resumes.ts";
 import { canSee } from "../notices/create.ts";
 import { type Loaded, personOf } from "../projects/rows.ts";
 import { failed } from "../teams/rules.ts";
@@ -111,8 +112,11 @@ async function answerFieldsOf(ctx: HandlerContext, item: Item, owner: Id<"usr">,
   };
 }
 
+/** 本人が自分で確定した答えか。バトラー・オーガナイザー・送り直し（system）と、開発者モードの接続の AI が答えたものは当たらない */
+export const isOwnAnswer = ({ answered_by, developer_mode }: Pick<AnswerRow, "answered_by" | "developer_mode">): boolean => answered_by.kind === "human" && developer_mode === undefined;
+
 export const approvalsAnswerHandler =
-  (): Handler =>
+  (answerResume: AnswerResume): Handler =>
   async (raw, ctx) => {
     const item = raw as Item;
     const found = await answerableOf(ctx, item);
@@ -123,13 +127,18 @@ export const approvalsAnswerHandler =
     // 始めた受け入れテストの答えには、代えたことを添える。「後で」（できない）なら始めた記録を消し、まだ始めていない状態へ戻す
     const start = await startOf(ctx.db, approval.row, ctx.clock.epochMs());
     const answer = await answerFieldsOf(ctx, item, owner, start, now);
+    const { origin } = approval.row;
+    // 止まっているセッションなら、答えと同じトランザクションで再開を指示するか、再開を求める印を残す（#3834）
+    const resume = origin === undefined || !isOwnAnswer(answer) ? { writes: [] } : await answerResume(ctx, origin, now);
     return {
+      ...(resume.afterCommit === undefined ? {} : { afterCommit: resume.afterCommit }),
       result: { ok: true, item: { approval_id: item.approval_id, state: "answered", version: approval.row.version + 1 } },
       writes: [
         ...(await answeredWrites(ctx.db, open, approval, answer)),
         // 読んだ直後に登録が外れたら確定せず、読み直して待たせる
         ...(registration === undefined ? [] : [checkIfVersion({ table: "projects", key: repositoryKey(registration.row), expect: registration.stored, onConflict: "rebuild" })]),
         ...(start === null || item.answer !== "cannot" ? [] : [deleteIfVersion({ table: "local", key: acceptanceStartKey(start.row), expect: start.stored, onConflict: "rebuild" })]),
+        ...resume.writes,
       ],
     };
   };

@@ -2037,7 +2037,7 @@ describe("答えを受けるかの確かめと、答えに残す欄", () => {
 
   it("認可が通した後に依頼を読めなければ、404 で断る", async () => {
     const ctx = { authz: { projectId: null } } as unknown as HandlerContext;
-    expect(await approvalsAnswerHandler()({ approval_id: "apr_none", answer: "approved" }, ctx)).toEqual({ result: refusal(404, "not_found"), writes: [] });
+    expect(await approvalsAnswerHandler(async () => ({ writes: [] }))({ approval_id: "apr_none", answer: "approved" }, ctx)).toEqual({ result: refusal(404, "not_found"), writes: [] });
   });
 
   it("前の依頼の取り消しが届く前でも、出し直された承認への答えは受けない", async () => {

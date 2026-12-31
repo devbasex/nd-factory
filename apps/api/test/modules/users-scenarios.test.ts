@@ -212,7 +212,7 @@ function world(logins: readonly LoginSpec[] = [X, Y]) {
         link,
         log,
       },
-      { github: null, visibleProjects: async () => [] },
+      { github: null, visibleProjects: async () => [], answerResume: async () => ({ writes: [] }) },
       { send: async () => "unreachable", flags: { isOn: async () => true }, secrets: { put: async () => {}, remove: async () => {} }, secretPrefix: "" },
       { encrypt: async () => ({ ciphertext: new Uint8Array([1]) }), isPrivateRepository: async () => false },
     ),

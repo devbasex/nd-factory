@@ -48319,6 +48319,11 @@
 "const": true
 },
 
+"resume_wanted": {
+"type": "boolean",
+"const": true
+},
+
 "standby_at": {
 "type": "string",
 "format": "date-time",
