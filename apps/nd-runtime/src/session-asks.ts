@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { NDF_ASK_LIST_ARGS, ndfAskAnswerArgs } from "@nd-factory/contracts/ndf-run";
 import { type ApprovalMaterial, ASK_ITEMS_MAX, ASK_URL_MAX, type AskMaterial, askMaterial, clipAskExcerpt, VERIFY_STEPS_MAX, verifyMaterial } from "@nd-factory/contracts/rows/decisions";
 import { askQuestionId, MALFORMED_FIELDS_MAX, type MalformedAsk } from "@nd-factory/contracts/rows/local/malformed-asks";
+import { githubRepo } from "@nd-factory/contracts/values";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { type Approval, canonical, cut } from "./approvals.ts";
@@ -65,7 +66,8 @@ const questionSchema = z.looseObject({
   // 持たない前の版の NDF がある。読めない形でも質問は出す
   links: z.array(link).nullish().catch(null),
   // ndf supervisor が着手の条件の decide: から出した質問と、オーガナイザーの受け付けに置いた質問は、どの Issue についてかを持つ
-  decide: z.looseObject({ issue: z.int().min(1) }).nullish().catch(null),
+  // 行の文（condition）と、設計の承認で書けるようになる移す先の設定（settings）は、読めなくても Issue の番号を失わない
+  decide: z.looseObject({ issue: z.int().min(1), condition: z.string().nullish().catch(null), settings: z.looseObject({ rows: z.array(z.looseObject({ repository: githubRepo })) }).nullish().catch(null) }).nullish().catch(null),
   intake: z.looseObject({ issue: z.int().min(1).nullish() }).nullish().catch(null),
   ...askLifecycle,
 });
@@ -197,6 +199,16 @@ function verificationOf(raw: unknown, onMalformed: OnMalformed): AskApproval | n
   };
 }
 
+/** `ndf supervisor` が設計の承認を求めた、着手の条件の行 */
+const DESIGN_LINE = /^decide:\s*設計の承認/;
+
+/** 設計の承認の質問の、Issue の番号と機能を移す先のリポジトリ。ほかの質問は null。移す先が上限を超えれば、一部だけを承認の記録にしないよう空にする */
+function designOf(decide: z.infer<typeof questionSchema>["decide"]): AskMaterial["design"] | null {
+  if (decide == null || !DESIGN_LINE.test(decide.condition ?? "")) return null;
+  const targets = [...new Set((decide.settings?.rows ?? []).map(({ repository }) => repository))];
+  return { issue: decide.issue, targets: targets.length > ASK_ITEMS_MAX ? [] : targets };
+}
+
 /** 回答を待つ質問か検証依頼 1 つの依頼の材料。読めない形なら onMalformed に知らせて null */
 export function askOf(raw: unknown, onMalformed: OnMalformed = () => undefined): AskApproval | null {
   if (isObject(raw) && raw["kind"] === "verification") return verificationOf(raw, onMalformed);
@@ -219,6 +231,7 @@ export function askOf(raw: unknown, onMalformed: OnMalformed = () => undefined):
     return null;
   };
   type Evidence = AskMaterial["evidence"][number];
+  const design = designOf(read.decide);
   const material = askMaterial.safeParse({
     question_id: read.id,
     source: line("source", q.source, 100),
@@ -262,6 +275,7 @@ export function askOf(raw: unknown, onMalformed: OnMalformed = () => undefined):
     reversible: orNull("reversible", q.reversible),
     asked_at: new Date(read.asked_at).toISOString(),
     ...(read.revision == null ? {} : { revision: read.revision }),
+    ...(design === null ? {} : { design }),
   });
   if (!material.success) {
     tellMalformed(raw, "ask", material.error, onMalformed);

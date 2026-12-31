@@ -63,6 +63,7 @@ const USAGE = `使い方:
       移しの ID は nd-settings show に出ない（nd-factory の API の project_transfers.list が返す）
       project_create を割り当てるチームは、利用者がカードで選ぶ。案に team_id を書いても使われない。チームの作成からセッションの開始までを頼まれたら、チームを API で直に作ってから project_create の案を出し、利用者が確定してから、API でセッションを始める
       project_create のリポジトリを GitHub App で登録できるかは、利用者が確定するときに確かめる。リポジトリがまだ無いか GitHub App から見えなければ、カードに、GitHub で作るボタンと GitHub App に接続するボタンが出る
+      機能を別のリポジトリへ移すためのプロジェクトは、先に下の projects/create を試し、403 human_only で断られたら project_create の案を出す
       案は何も変えない。利用者が、この会話の「設定の案」を読んで確定したときだけ変わる
   nd-settings add-pc --os macos | linux | wsl
       利用者の PC を 1 台追加する手順と、登録のページを開くリンクを出す。--os は追加する PC の OS（Windows は wsl）で、先に利用者に聞く
@@ -70,6 +71,7 @@ API で直に変える設定（利用者の確定を待たない。本文は要�
   curl -sS -H @/run/nd-secrets/mission/header -H 'content-type: application/json' -d '[<要素>]' "$(cat /run/nd-secrets/mission/api)/v1/<経路>"
         teams/create                {"name": <名前>, "idempotency_key": <UUID>}
         teams/update                {"team_id": <ID>, "name": <名前>, "version": <版>}
+        projects/create             {"team_id": <ID>, "name": <名前>, "primary_repository": "owner/name", "sub_repositories"?: ["owner/name"], "split_approval_id": <承認の ID>, "idempotency_key": <UUID>}
         projects/update             {"project_id": <ID>, "name": <名前>, "version": <版>}
         users/update                {"display_name": <名前>, "locale": "ja" | "en", "time_zone": <IANA の名前>, "conversation_language"?: <言語>, "color_theme"?: <配色テーマ>, "version": <版>}
         machine_teams/update        {"machine_id": <ID>, "team_id": <ID>, "use": "on" | "off_keep" | "off_stop"}
@@ -77,6 +79,7 @@ API で直に変える設定（利用者の確定を待たない。本文は要�
         session_containers/create   {"project_id": <ID>, "machine_id": <ID>, "repository": "owner/name", "branch"?: <ブランチ>, "name": <セッションの名前>, "first_message": <最初の文>, "idempotency_key": <UUID>}
         secrets/create              {<置き場>, "name": <環境変数の名前>, "kind": "env" | "file", "delivery": "always" | "ask", "tool"?: <ツールの ID>, "description"?: <用途>, "value": <値>, "idempotency_key": <UUID>}
         secrets/update              {<置き場>, "secret_id": <ID>, "kind": "env" | "file", "value": <値>, "version": <版>}
+      projects/create が通るのは、機能を別のリポジトリへ移す範囲を利用者が承認していて、移す元のプロジェクトと同じチームに、承認した設計書の「移す先の設定」にあるリポジトリだけで作るときに限る。split_approval_id は、その設計の承認の ID で、approvals/list（{"state": "answered"}）で読む。作ると、この会話に知らせが届く
       secrets/update の account_group に渡せるのは、account_groups/list（{}）が返す、このセッションのものだけで、ほかへ移すには secret_move の案を出す（{"holder": "user", "secret_id": <ID>, "account_group": <値>, "version": <版>}）
       secrets の <置き場> は、secrets/create では secret_entry の place の中の項目をそのまま並べ、secrets/update では "holder" と、project か team ならその ID だけを書く。tool が無ければ description が要る
       secrets/create が name_taken で断られたら登録済みなので、secrets/list（{"holder": "user"} など）で secret_id と version を読み、secrets/update で値を入れ替える

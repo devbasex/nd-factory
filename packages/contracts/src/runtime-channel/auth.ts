@@ -16,8 +16,8 @@ const authStep = z.strictObject({ problem: authLoginProblem.nullable(), trouble:
 export type AuthStep = z.infer<typeof authStep>;
 
 export const JOBS = {
-  // hook が写した引継ぎ文書を読む。too_large は、大きさか数の上限で写さなかった数。まだ無いか読めなければ null
-  read_handoffs: { params: z.strictObject(session), result: z.strictObject({ handoffs: z.array(sessionHandoffDocument).max(SESSION_HANDOFFS_MAX), too_large: z.int().min(0) }).nullable() },
+  // hook が写した引継ぎ文書を読む。too_large は、大きさか数の上限で写さなかった数。complete は、一覧が全部でない（写さなかったものか、読めないものがある）ときだけ false。まだ無いか読めなければ null
+  read_handoffs: { params: z.strictObject(session), result: z.strictObject({ handoffs: z.array(sessionHandoffDocument).max(SESSION_HANDOFFS_MAX), too_large: z.int().min(0), complete: z.literal(false).optional() }).nullable() },
   // 共有文書の置き場と `nd-doc` を置く。place が null なら消す。できたら真
   // 結果は置く手順の終了コード（0 なら置けた）。断られたか、終わらなければ null
   place_documents: { params: z.strictObject({ ...session, place: sharedDocumentPlace.nullable() }), result: z.int().nullable() },

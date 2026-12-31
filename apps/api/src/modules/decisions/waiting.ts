@@ -51,12 +51,18 @@ export async function approvalsOf(db: Db, projectId: string): Promise<ApprovalRo
   return out;
 }
 
-/** 人が承認と答えた依頼の、その答え。却下・取り消し・人でない者の答えと、まだ答えていない依頼は null */
-export async function humanApprovalOf(db: Db, row: ApprovalRow): Promise<AnswerRow | null> {
+/** 人が答えた依頼の、その答え。取り消し・人でない者の答えと、まだ答えていない依頼は null */
+export async function humanAnswerOf(db: Db, row: ApprovalRow): Promise<AnswerRow | null> {
   const { project_id, approval_id, answer_id } = row;
   if (row.state !== "answered" || answer_id === undefined) return null;
   const answer = await load(db, answerCodec, answerKey({ project_id, parent_id: approval_id, answer_id }), "decisions");
-  return answer?.row.word === "approved" && answer.row.answered_by.kind === "human" ? answer.row : null;
+  return answer?.row.answered_by.kind === "human" ? answer.row : null;
+}
+
+/** 人が承認と答えた依頼の、その答え。却下・取り消し・人でない者の答えと、まだ答えていない依頼は null */
+export async function humanApprovalOf(db: Db, row: ApprovalRow): Promise<AnswerRow | null> {
+  const answer = await humanAnswerOf(db, row);
+  return answer?.word === "approved" ? answer : null;
 }
 
 /** その依頼の待ちの印か。同じセッションの同じ資料の印でも、出し直した別の依頼を指していれば違う */

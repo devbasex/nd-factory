@@ -129,7 +129,7 @@ const doAll = async (from: SessionJobs) => ({
   emptied: await from.renew_cloud_tokens({ session_id, tokens: "none" }),
 });
 const EXPECTED = {
-  handoffs: { handoffs: [{ ...NOTE.handoffs[0], sha256: sha256Hex("本文\n") }], too_large: 1 },
+  handoffs: { handoffs: [{ ...NOTE.handoffs[0], sha256: sha256Hex("本文\n") }], too_large: 1, complete: false },
   noHandoffs: null,
   placed: 0,
   removed: 0,

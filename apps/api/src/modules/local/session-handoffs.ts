@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import type { sessionHandoffGetRequest, SessionHandoffDocument, sessionHandoffsRequest } from "@nd-factory/contracts/machine-endpoint";
+import { REPOSITORY_UNREGISTERED } from "@nd-factory/contracts/reasons";
+import type { refusal } from "@nd-factory/contracts/refusal";
 import { type ContinueFrom, type MachineRow, SESSION_HANDOFFS_LIST_MAX, type SessionContainerRow, sessionContainerCodec, sessionContainerKey, sessionHandoffCodec, sessionHandoffKey, sessionHandoffPrefix, type SessionHandoffRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -12,6 +14,7 @@ import { seatOf } from "../teams/seats-of.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 import { ANY, isMovedAway } from "./rows.ts";
+import { patched, write } from "./session-containers/rows.ts";
 
 // 前のセッションから続ける（#1162。docs/nd-factory/detail/session-handoffs.md の「前のセッションから続ける」）。
 // 引継ぎ文書の写しを、持ち主だけが読める行に、セッションと文書ごとに最新の 1 つ持つ。正本はコンテナの中の文書のままで、
@@ -24,12 +27,6 @@ const sameRepository = (a: string, b: string): boolean => a.toLowerCase() === b.
 /** セッション 1 つの写し。期限を過ぎてまだ消えていない行は除く */
 async function readHandoffs(db: Db, machineId: string, sessionId: string, nowMs: number): Promise<SessionHandoffRow[]> {
   return (await loadAll<SessionHandoffRow>(db, sessionHandoffCodec, `MACHINE#${machineId}`, sessionHandoffPrefix(sessionId), "local")).map((l) => l.row).filter((row) => row.expire_at * 1000 > nowMs);
-}
-
-/** セッションを削除するときに、そのセッションの写しを消す書き込み */
-export async function handoffDeletes(db: Db, machineId: string, sessionId: string): Promise<TransactItem[]> {
-  const rows = await loadAll<SessionHandoffRow>(db, sessionHandoffCodec, `MACHINE#${machineId}`, sessionHandoffPrefix(sessionId), "local");
-  return rows.map(({ row }) => ({ table: "local", op: "delete", key: sessionHandoffKey(row), condition: ANY, onConflict: "fail" }));
 }
 
 // テーマの相談（ミッションのセッションでない相談）か。引継ぎ文書を持たない
@@ -101,29 +98,39 @@ export const sessionHandoffsListHandler: Handler = async (raw, ctx) => {
 
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
 
+/** 受けた結果。reduced は、登録していないリポジトリの文書（unregistered はその名前）の写しを残さなかった */
+type HandoffsOutcome = { readonly result: "recorded" | "closed" } | (z.infer<typeof refusal> & { readonly result: "reduced"; readonly unregistered: readonly string[] });
+
 const sha256Of = (body: string): string => createHash("sha256").update(body, "utf8").digest("hex");
 
 /** 送られた写しの形の照らし。名前が重なるか、本文と SHA-256 が合わなければ false */
 export const handoffsConsistent = (handoffs: readonly SessionHandoffDocument[]): boolean => new Set(handoffs.map((h) => h.name)).size === handoffs.length && handoffs.every((h) => sha256Of(h.body) === h.sha256);
 
 /**
- * セッション 1 つの写しを、送られた一覧で今の全部にする。同じ SHA-256 のものは書かず、無くなった名前の写しは消す。
- * このマシンに無いセッションとテーマの相談の写しは受けない（closed）。プロジェクトに登録していないリポジトリの文書は捨てる
+ * セッション 1 つの写しを、送られた一覧にそろえる。同じ SHA-256 のものは書かず、無くなった名前の写しは消す。全部でない印（complete が false）の一覧では、載っていない写しを残す。
+ * このマシンに無いセッションとテーマの相談の写しは受けない（closed）。プロジェクトに登録していないリポジトリの文書は書かず、その数をセッションの行に残し、数と理由と名前を返す
  */
-export async function sessionHandoffsCreate(db: Db, machineId: Id<"mch">, request: z.infer<typeof sessionHandoffsRequest>, nowMs: number): Promise<"recorded" | "closed"> {
+export async function sessionHandoffsCreate(db: Db, machineId: Id<"mch">, request: z.infer<typeof sessionHandoffsRequest>, nowMs: number): Promise<HandoffsOutcome> {
   const session = (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: request.session_id }), "local"))?.row;
-  if (session === undefined || isThemeTalk(session) || session.state === "deleting") return "closed";
+  if (session === undefined || isThemeTalk(session) || session.state === "deleting") return { result: "closed" };
   const registered = (await repositoriesOf(db, session.project_id)).map((r) => r.row.github_repo);
-  const sent = request.handoffs.filter((h) => registered.some((repo) => sameRepository(repo, h.repository)));
+  const isRegistered = (h: SessionHandoffDocument): boolean => registered.some((repo) => sameRepository(repo, h.repository));
+  const sent = request.handoffs.filter(isRegistered);
+  const unregistered = request.handoffs.filter((h) => !isRegistered(h)).map((h) => h.name);
   const before = await loadAll<SessionHandoffRow>(db, sessionHandoffCodec, `MACHINE#${machineId}`, sessionHandoffPrefix(session.session_id), "local");
   const received_at = new Date(nowMs).toISOString();
   const puts = sent
     .filter((h) => !before.some(({ row }) => row.name === h.name && row.sha256 === h.sha256 && sameRepository(row.repository, h.repository)))
     .map((h): TransactItem => ({ ...putIfAbsent({ table: "local", item: rowToCreate(sessionHandoffCodec, { version: 1, machine_id: machineId, session_id: session.session_id, ...h, received_at, expire_at: Math.floor(nowMs / 1000) + HANDOFF_RETENTION_SECONDS }), onConflict: "fail" }), condition: ANY }));
-  const deletes = before.filter(({ row }) => !sent.some((h) => h.name === row.name)).map(({ row }): TransactItem => ({ table: "local", op: "delete", key: sessionHandoffKey(row), condition: ANY, onConflict: "fail" }));
+  const deletes = (request.complete === false ? [] : before).filter(({ row }) => !sent.some((h) => h.name === row.name)).map(({ row }): TransactItem => ({ table: "local", op: "delete", key: sessionHandoffKey(row), condition: ANY, onConflict: "fail" }));
   // 1 行ずつ書く。本文が大きく、まとめるとトランザクションの大きさの上限に当たりうる。途中で外れたら、マシンが同じ要求を送り直す
   for (const item of [...puts, ...deletes]) if (!(await writeOne(db, item)).ok) throw new Error("引継ぎ文書の写しの書き込みが外れた");
-  return "recorded";
+  const count = unregistered.length === 0 ? undefined : unregistered.length;
+  if (session.handoffs_unregistered !== count) {
+    const item = count === undefined ? patched(session, {}, received_at, ["handoffs_unregistered"]) : patched(session, { handoffs_unregistered: count }, received_at);
+    if (!(await write(db, item))) throw new Error("写しを残さなかった引継ぎ文書の数の書き込みが外れた");
+  }
+  return count === undefined ? { result: "recorded" } : { result: "reduced", reason: REPOSITORY_UNREGISTERED.code, next: "register", detail: { remaining: count }, unregistered };
 }
 
 export type HandedHandoff = { readonly handoff: { readonly repository: string; readonly name: string; readonly body: string; readonly sha256: string }; readonly fromSessionId: string } | null;
