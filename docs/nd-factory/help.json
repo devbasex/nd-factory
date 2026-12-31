@@ -759,6 +759,17 @@
       ]
     },
     {
+      "title": "検証用のリポジトリに、AI の書き込みを許す",
+      "summary": "取り込んだ後の確かめで、AI が試しに書き込んでよいリポジトリを決める",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sandbox-repository.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/verify_plan.py",
+        "plugins/ndf/src/ndf/domains/queue/verify_run.py"
+      ]
+    },
+    {
       "title": "動いている機能を、別のリポジトリに分ける",
       "summary": "もう動いている機能を別のリポジトリに移すように AI に頼み、進みを確かめ、承認に答える",
       "section": "開発の手順",
@@ -872,6 +883,16 @@
       "covers": [
         "plugins/ndf/src/ndf/domains/settings/scopes.py",
         "plugins/ndf/src/ndf/domains/settings/write.py"
+      ]
+    },
+    {
+      "title": "無くなった設定（authors・go_label）が残っているとき",
+      "summary": "今は使われない設定をプロジェクトから消して、エラーやお知らせが出ないようにする",
+      "section": "うまくいかないとき",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/removed-settings.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/release/ndf_settings.py"
       ]
     },
     {

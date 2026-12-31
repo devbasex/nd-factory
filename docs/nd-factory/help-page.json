@@ -637,6 +637,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sandbox-repository.md",
+      "id": "ndf-sandbox-repository",
+      "audience": "user",
+      "en": {
+        "title": "Let the AI write to a test repository",
+        "summary": "Choose the repositories the AI may write to when it checks merged changes"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/repository-split.md",
       "id": "ndf-repository-split",
       "audience": "user",
@@ -728,6 +738,16 @@
       "en": {
         "title": "When a settings command shows an error",
         "summary": "Fix the errors for an unknown key or a protected key yourself"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/removed-settings.md",
+      "id": "ndf-removed-settings",
+      "audience": "user",
+      "en": {
+        "title": "When removed settings (authors, go_label) remain",
+        "summary": "Delete settings that are no longer used so the error or notice stops"
       }
     },
     {
