@@ -1,0 +1,6 @@
+{
+  "term": "確認のカード",
+  "context": "project",
+  "meaning": "開発への移行で、渡すもの・読める人・渡さないものの一覧を会話の中に出すカード。本人が「この内容で渡す」を押すと、渡してよい印が付く",
+  "source": "docs/nd-factory/detail/development-start.md"
+}

@@ -9,7 +9,7 @@ import { sha256Hex } from "./tail.ts";
 
 // 断られた・待たされた・減らされたことを、出した側の会話へ 1 回だけ知らせる（docs/nd-factory/refusal-rules.md の「理由を出す相手」）。
 // 知らせた印（中身の要約値と理由）を状態ディレクトリに残すので、起き直した後に同じものを送り直しても、もう知らせない。
-// 操作をつなぐのは #3542 の直す順の 4 からで、まだどこからも呼ばない
+// 承認を送る操作（run/approvals.ts）が使う。ほかの操作をつなぐのは #3542 の直す順の 4 から
 
 type Refusal = z.infer<typeof refusal>;
 
@@ -25,7 +25,7 @@ const RESULT_TEXTS: Readonly<Record<Refusal["result"], string>> = {
   held: "まだ通らず、待っています",
   reduced: "一部だけが通りました",
 };
-const NEXT_TEXTS: Readonly<Record<Refusal["next"], string>> = {
+export const NEXT_TEXTS: Readonly<Record<Refusal["next"], string>> = {
   fix: "内容を直して、出し直してください",
   unblock: "妨げを取り除くと続くので、出し直さないでください",
   wait: "待てば続くので、出し直さないでください",

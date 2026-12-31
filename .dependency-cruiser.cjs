@@ -48,10 +48,10 @@ module.exports = {
     },
     {
       name: "web-uses-browser-core-only",
-      comment: "フロントと拡張機能が使う横断の部品は、ブラウザーで動く clock・ids・redact・log・sealed-code・ndf-setting・editor-relay・editor-files・terminal-relay・browser-relay・handover-check・session-dockerfile・requirements-body・sub-patrols だけ",
+      comment: "フロントと拡張機能が使う横断の部品は、ブラウザーで動く clock・ids・redact・log・sealed-code・ndf-setting・editor-relay・editor-files・terminal-relay・browser-relay・handover-check・session-dockerfile・requirements-body・sub-patrols・development/content-digest だけ",
       severity: "error",
       from: { path: "^apps/(web|browser-extension)/" },
-      to: { path: "^packages/core/src/", pathNot: "^packages/core/src/(clock|ids|redact|log|sealed-code|ndf-setting|editor-relay|editor-files|terminal-relay|browser-relay|handover-check|session-dockerfile|requirements-body|sub-patrols)([./]|$)" },
+      to: { path: "^packages/core/src/", pathNot: "^packages/core/src/(clock|ids|redact|log|sealed-code|ndf-setting|editor-relay|editor-files|terminal-relay|browser-relay|handover-check|session-dockerfile|requirements-body|sub-patrols|development/content-digest)([./]|$)" },
     },
     {
       name: "infra-depends-on-contracts-only",

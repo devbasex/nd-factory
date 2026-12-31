@@ -109,6 +109,7 @@ import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving
 import { sessionCarryKey, sessionCarryRow } from "../../src/rows/local/session-carries.ts";
 import { localEnvKey, localEnvRow } from "../../src/rows/local/local-envs.ts";
 import { sessionTerminalKey, sessionTerminalRow } from "../../src/rows/local/session-terminals.ts";
+import { developmentConfirmationKey, developmentConfirmationRow } from "../../src/development/confirmation.ts";
 import { settingPlanKey, settingPlanRow } from "../../src/rows/local/setting-proposals.ts";
 import { settingsBackupKey, settingsBackupRow } from "../../src/rows/local/settings-backups.ts";
 import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
@@ -963,6 +964,21 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       result: "connected",
       created_at: AT,
       updated_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  development_confirmation: {
+    schema: developmentConfirmationRow,
+    keyOf: developmentConfirmationKey,
+    overwrite: false,
+    sample: {
+      schema_version: 1,
+      incarnation: INC,
+      user_id: id("usr", 9),
+      confirmation_id: id("dcf", 9),
+      digest: "a".repeat(64),
+      destination: { repository_id: 1001, visibility: "private", project_id: id("prj", 9), team_id: id("team", 9) },
+      created_at: AT,
       expire_at: 1_900_000_000,
     },
   },
