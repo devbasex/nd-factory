@@ -10,6 +10,7 @@ import { load, type Loaded, repositoriesOf, workProjectOf } from "../projects/ro
 import { type BackupFileText, buildSettingsBackup, type SkippedSetting } from "../projects/settings-backup.ts";
 import { currentRepository } from "../projects/work-repository.ts";
 import { isWorkRepositoryPrivate } from "./consultations.ts";
+import { ownerAsks } from "./owner-asks.ts";
 
 // 設定の控えを書く指示と、中身の受け渡し（docs/nd-factory/detail/settings-backup.md の「控えの状態」）。
 // 書くのは持ち主の PC の nd ランタイムで、ここは状態の行だけを書く（止めた控えを本人が選ぶ操作は ../projects/settings-backup-choose.ts）。トグル settings_backup を見るのは呼び手
@@ -26,7 +27,9 @@ const loadState = (db: Db, userId: string): Promise<Loaded<SettingsBackupRow> | 
 // 読んだ行を書き換える。並んだ書き込みに負けたら偽
 async function save(db: Db, read: Loaded<SettingsBackupRow>, patch: Partial<SettingsBackupRow>, nowMs: number): Promise<boolean> {
   const next = { ...read.row, ...patch, updated_at: new Date(nowMs).toISOString() };
-  return (await writeAtomically(db, [replaceRead({ table: "local", codec: settingsBackupCodec, read, next, onConflict: "fail" })])).ok;
+  // まだどの PC にも渡していない控えになる書き込みだけが、PC の受け取るものを増やす
+  const marks = next.state === "pending" && next.handed === null ? await ownerAsks(db, next.user_id as Id<"usr">) : [];
+  return (await writeAtomically(db, [{ ...replaceRead({ table: "local", codec: settingsBackupCodec, read, next, onConflict: "fail" }), marks }])).ok;
 }
 
 /**
@@ -36,7 +39,7 @@ async function save(db: Db, read: Loaded<SettingsBackupRow>, patch: Partial<Sett
 export async function rewriteStoppedBackup(db: Db, { userId, projectId, commit }: { readonly userId: Id<"usr">; readonly projectId: string; readonly commit: string }, now: string): Promise<TransactItem | null> {
   const read = await loadState(db, userId);
   if (read === null || read.row.project_id !== projectId || read.row.state !== "stopped") return null;
-  return replaceRead({ table: "local", codec: settingsBackupCodec, read, next: { ...read.row, state: "pending", commit, updated_at: now }, onConflict: "state_mismatch" });
+  return { ...replaceRead({ table: "local", codec: settingsBackupCodec, read, next: { ...read.row, state: "pending", commit, updated_at: now }, onConflict: "state_mismatch" }), marks: await ownerAsks(db, userId) };
 }
 
 // 控えを書く ndf-home のプロジェクト。登録していないか、移す途中か、このマシンで使用しないチームのものなら null
@@ -65,7 +68,7 @@ export async function settingsBackupWanted(db: Db, machine: Owned, nowMs: number
   const fresh = { project_id: projectId, state: "pending" as const, digest: null, commit: null, pull_number: null, written_at: null, checked_at: now, handed: null };
   if (read === null) {
     const item = rowToCreate(settingsBackupCodec, { version: 1, user_id: machine.user_id, server_id: newBackupServerId(), ...fresh, updated_at: now });
-    return (await writeAtomically(db, [putIfAbsent({ table: "local", item, onConflict: "fail" })])).ok;
+    return (await writeAtomically(db, [{ ...putIfAbsent({ table: "local", item, onConflict: "fail" }), marks: await ownerAsks(db, machine.user_id as Id<"usr">) }])).ok;
   }
   const { row } = read;
   if (row.project_id !== projectId) return save(db, read, fresh, nowMs);

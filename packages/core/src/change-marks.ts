@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { isContainerActive, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
-import { conversationColumn, type MachineMarkRow, type MachineNumber, machineMarkCodec, machineMarkKey, sessionMarkCodec, sessionMarkKey, type SessionNumber } from "@nd-factory/contracts/rows/local/change-marks";
+import { conversationColumn, type MachineMarkRow, type MachineNumber, machineMarkCodec, machineMarkKey, sessionMarkCodec, sessionMarkKey, type SessionNumber, type SettledBeat } from "@nd-factory/contracts/rows/local/change-marks";
 import { TABLES } from "@nd-factory/contracts/tables";
 import { v4 } from "uuid";
 import { cond, type MarkChange, TRANSACT_MAX_ITEMS, type TransactItem, type UpdateAction, WriteSpecError } from "./conditional-write.ts";
@@ -26,7 +26,7 @@ export type MarkRule =
       readonly expires?: true;
     };
 
-const OWNER = "利用者の区切りにあり、どの PC に渡るかを行から決められない";
+const OWNER = "利用者の区切りにあり、どの PC に渡るかを行から決められない。書き手が、持ち主のどの PC の asks も進める";
 const PROJECT = "プロジェクトの区切りにあり、どの PC の依頼かを行の鍵から決められない";
 const PURGE = "片付けの印";
 const PROOF = "要求の照合だけに使う";
@@ -58,7 +58,7 @@ export const MARK_RULES: Readonly<Record<string, MarkRule>> = {
   session_terminal: { machine: ["asks"] },
   session_carry: { machine: ["containers", "asks"] },
   session_handoff: { none: NOT_LISTED },
-  session_number: { none: OWNER },
+  session_number: { none: "数えるだけで、PC に渡さない" },
   local_session: { conversation: true, container: "key" },
   session_commands: { conversation: true, container: "key" },
   session_position: { none: WITH_CHUNK },
@@ -82,7 +82,7 @@ export const MARK_RULES: Readonly<Record<string, MarkRule>> = {
   ndf_view: { machine: ["asks"] },
   ndf_change: { machine: ["asks"] },
   ndf_pull: { machine: ["asks"] },
-  ndf_user_settings: { none: OWNER },
+  ndf_user_settings: { writer: OWNER },
   ndf_user_receipt: { none: "PC が受け取った印" },
   ndf_values: { none: NOT_LISTED },
   ndf_schema: { none: NOT_LISTED },
@@ -90,9 +90,9 @@ export const MARK_RULES: Readonly<Record<string, MarkRule>> = {
   auth_states: { none: NOT_LISTED },
   secret_scan: { machine: ["asks"] },
   secret_transfer: { machine: ["asks"] },
-  secret_check: { none: OWNER },
-  settings_backup: { none: OWNER },
-  mission_token: { none: OWNER },
+  secret_check: { writer: OWNER },
+  settings_backup: { writer: OWNER },
+  mission_token: { none: "PC が自分の要求の応答で受け取り、ハートビートでは渡さない" },
   dev_containers: { none: NOT_LISTED },
   runs: { none: "書く所がもう無い" },
   // 記録と片付け
@@ -179,13 +179,14 @@ type MachinePlan = {
   userId: string | undefined;
   heartbeatAt: string | undefined;
   nextTriageDueAt: string | null | undefined;
+  forgetsBeat: boolean;
   readonly numbers: Set<MachineNumber>;
   readonly conversations: Map<string, "advance" | "stop">;
   readonly sessions: Map<string, SessionPlan>;
   isDeleted: boolean;
 };
 
-const newMachinePlan = (): MachinePlan => ({ userId: undefined, heartbeatAt: undefined, nextTriageDueAt: undefined, numbers: new Set(), conversations: new Map(), sessions: new Map(), isDeleted: false });
+const newMachinePlan = (): MachinePlan => ({ userId: undefined, heartbeatAt: undefined, nextTriageDueAt: undefined, forgetsBeat: false, numbers: new Set(), conversations: new Map(), sessions: new Map(), isDeleted: false });
 
 function sessionPlanOf({ sessions }: MachinePlan, containerId: string): SessionPlan {
   const plan = sessions.get(containerId) ?? { numbers: new Set(), expireAt: undefined, isDeleted: false };
@@ -194,8 +195,9 @@ function sessionPlanOf({ sessions }: MachinePlan, containerId: string): SessionP
 }
 
 // 進める番号を重ねる。expireAt は、会話の行と同じ期限を持つ行の期限
-function addChange(plan: MachinePlan, { machine = [], container_id, session = [], conversation, next_triage_due_at }: MarkChange, expireAt: number | undefined): void {
+function addChange(plan: MachinePlan, { machine = [], container_id, session = [], conversation, next_triage_due_at, forgets_beat }: MarkChange, expireAt: number | undefined): void {
   if (next_triage_due_at !== undefined) plan.nextTriageDueAt = next_triage_due_at;
+  if (forgets_beat === true) plan.forgetsBeat = true;
   for (const number of machine) plan.numbers.add(number);
   if (container_id === undefined) return;
   if (conversation !== undefined && plan.conversations.get(container_id) !== "stop") plan.conversations.set(container_id, conversation);
@@ -239,7 +241,7 @@ const shared = (schemaVersion: number, machineId: string, { userId }: MachinePla
 function machineMarkWrites(machineId: `mch_${string}`, plan: MachinePlan): TransactItem[] {
   const key = machineMarkKey({ machine_id: machineId });
   if (plan.isDeleted) return [remove(key)];
-  if (plan.numbers.size + plan.conversations.size === 0 && plan.heartbeatAt === undefined && plan.nextTriageDueAt === undefined) return [];
+  if (plan.numbers.size + plan.conversations.size === 0 && plan.heartbeatAt === undefined && plan.nextTriageDueAt === undefined && !plan.forgetsBeat) return [];
   const conversations = [...plan.conversations].map(([containerId, change]): UpdateAction => {
     const path = conversationColumn(containerId);
     // 列を外してから足し直しても前と同じ番号に戻らないよう、増え続ける行の版から数える
@@ -247,7 +249,8 @@ function machineMarkWrites(machineId: `mch_${string}`, plan: MachinePlan): Trans
   });
   const heartbeat = plan.heartbeatAt === undefined ? [] : [set("last_heartbeat_at", plan.heartbeatAt)];
   const due = plan.nextTriageDueAt === undefined ? [] : [set("next_triage_due_at", plan.nextTriageDueAt)];
-  return [upsert(key, [...shared(machineMarkCodec.writeVersion, machineId, plan), ...[...plan.numbers].map(advance), ...conversations, ...heartbeat, ...due])];
+  const forgotten: UpdateAction[] = plan.forgetsBeat ? [{ kind: "remove", path: "settled_beat" }] : [];
+  return [upsert(key, [...shared(machineMarkCodec.writeVersion, machineId, plan), ...[...plan.numbers].map(advance), ...conversations, ...heartbeat, ...due, ...forgotten])];
 }
 
 function sessionMarkWrites(machineId: `mch_${string}`, plan: MachinePlan): TransactItem[] {
@@ -286,6 +289,16 @@ export function withMarks(items: readonly TransactItem[]): readonly TransactItem
   return marks.length === 0 ? items : [...items, ...marks];
 }
 
+// PC の印に持つ値だけを書き換える。番号は進めない。読んだ後に印が進んでいれば外れる
+const markValuesWrite = (mark: MachineMarkRow, values: Partial<MachineMarkRow>): TransactItem => ({
+  ...upsert(machineMarkKey(mark), [...Object.entries(values).map(([path, value]) => set(path, value)), advance("version")]),
+  condition: cond.and(cond.eq("version", mark.version), cond.eq("incarnation", mark.incarnation)),
+  onConflict: "rebuild",
+});
+
+/** ハートビートの短い道の控えを書く。mark は、受け取るものを読む前に読んだ印 */
+export const settledBeatWrite = (mark: MachineMarkRow, settled_beat: SettledBeat): TransactItem => markValuesWrite(mark, { settled_beat });
+
 /**
  * PC の印に持つ事実（動いているセッションのチームと、最も早い捌く期限）を、今の値に合わせる書き込み。同じなら null。番号は進めない。
  * mark を読んだ後に印が進んでいれば外れるので、事実は mark より後に読む
@@ -293,8 +306,7 @@ export function withMarks(items: readonly TransactItem[]): readonly TransactItem
 export function markFactsWrite(mark: MachineMarkRow, facts: Required<Pick<MachineMarkRow, "running_team_ids" | "next_triage_due_at">>): TransactItem | null {
   const { running_team_ids, next_triage_due_at } = mark;
   if (isDeepStrictEqual({ running_team_ids, next_triage_due_at }, facts)) return null;
-  const update = [...Object.entries(facts).map(([path, value]) => set(path, value)), advance("version")];
-  return { ...upsert(machineMarkKey(mark), update), condition: cond.and(cond.eq("version", mark.version), cond.eq("incarnation", mark.incarnation)), onConflict: "rebuild" };
+  return markValuesWrite(mark, facts);
 }
 
 /**
