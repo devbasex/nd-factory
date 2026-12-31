@@ -67,6 +67,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_envs.remove",
   "machine_status.open",
   "machine_status.close",
+  "machine_status.read",
   "acceptance_tests.list",
   "acceptance_tests.start",
   "browser_connections.list",

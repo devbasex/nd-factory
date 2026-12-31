@@ -180,12 +180,17 @@ describe("1 回分の測定", () => {
       memory: MEMORY,
       swap: SWAP,
       storage: { stage: "attention", free_bytes: 5, total_bytes: 9, measured_at: STORAGE.measured_at },
-      other_containers: { nd_factory: 3, others: 1 },
+      other_containers: { nd_factory: 3, others: 1, foreign_sessions: 1 },
       sessions: [
         { session_id: SES_A, running: true, attached_containers: 1, roles: ROLES, container_sizes: SIZES },
         { session_id: SES_B, running: false, attached_containers: 0 },
       ],
     } satisfies MachineStatus);
+  });
+
+  it("ほかの登録のセッションに付くコンテナが無ければ、その数の欄を省く", async () => {
+    const containers = async () => CONTAINERS.filter(({ id }) => id !== "elsewhere");
+    expect((await machine({ engine: { containers } }).measure()).other_containers).toEqual({ nd_factory: 2, others: 1 });
   });
 
   it("まだ測らない A/B テストの状況とコンテナの中の大きさは、null でも空の並びでもなく、欄を省く", async () => {
@@ -325,7 +330,7 @@ describe("中継での受け答え", () => {
       cpu: { used_percent: 12.5 },
       memory: MEMORY,
       swap: SWAP,
-      other_containers: { nd_factory: 3, others: 1 },
+      other_containers: { nd_factory: 3, others: 1, foreign_sessions: 1 },
       sessions: [{ session_id: SES_A, attached_containers: 1, roles: ROLES }, { session_id: SES_B, running: false }],
     });
     // 読めない頼みは、黙って捨てずに理由だけを残す

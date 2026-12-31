@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { evaluatedFlag, FEATURE_FLAGS_MAX, ndfFlag } from "../../feature-flags.ts";
 import { idOf } from "../../ids.ts";
+import { MACHINE_STATUS_READS_MAX, machineStatus } from "../../machine-status.ts";
 import { auditPlacedPlugins } from "../../rows/audit.ts";
 import { uuid } from "../../rows/common.ts";
 import { collectorState, containerHostState, containerId, DEV_CONTAINERS_MAX, devContainer, devContainerRequest, keyStorage, localRole, localSessionStateShape, machineOwnService, machineStopMark, machineStopOrder, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, OPEN_QUESTIONS_MAX, OWN_ISSUES_READS, PLACES_MAX, placeState, questionId, QUEUE_ADDS_MAX, queueRunTarget, SESSION_CONTAINERS_MAX, sessionQueue, sessionRefusal, STORAGE_LOG_MAX, storageAlertLevel, storageLogLine, talkId, wrapperId } from "../../rows/local.ts";
@@ -134,6 +135,8 @@ export const heartbeatRequest = z
     // 計画に無い自分の Issue / チケットを読んだ結果と、計画に入れる頼みを打った結果（#2275）。2xx を受けるまで載せる。一時停止の間も載せる。この項目を知らない前の版は載せない
     own_issues_results: z.array(ownIssuesResult).max(SESSION_CONTAINERS_MAX * OWN_ISSUES_READS).optional(),
     queue_add_results: z.array(queueAddResult).max(SESSION_CONTAINERS_MAX * QUEUE_ADDS_MAX).optional(),
+    // 応答の machine_status_wanted で頼まれた測定の結果（#3839）。並んだ頼みには、同じ測定の結果を返す。2xx を受けるまで載せる。この項目を知らない前の版は載せない
+    machine_status_result: z.strictObject({ read_ids: z.array(uuid).min(1).max(MACHINE_STATUS_READS_MAX), status: machineStatus }).optional(),
     // 会話の量の上限の延長の待ち（#2333）。始まったときと終わったとき（wait が null）に載せ、待つ間は毎回載せる。載せないセッションは、サーバーが前の値を保つ。
     // この項目を知らない前の版と、一時停止の間は載せない
     context_extensions: z.array(contextExtensionReport).max(SESSION_CONTAINERS_MAX).optional(),
@@ -230,6 +233,8 @@ export const heartbeatResponse = z.object({
   // nd ランタイムは、read_id と add_id を覚え、同じ頼みを 2 回行わない。前の版の nd ランタイムは、知らない項目として読み飛ばす
   own_issues_wanted: z.array(ownIssuesWanted).max(SESSION_CONTAINERS_MAX * OWN_ISSUES_READS).optional(),
   queue_adds_wanted: z.array(queueAddWanted).max(SESSION_CONTAINERS_MAX * QUEUE_ADDS_MAX).optional(),
+  // API と MCP から所有PC を測るよう頼まれた受付の ID（#3839）。使える機能 machine_status_read を知らせた nd ランタイムにだけ、結果を受けるまで毎回載せる
+  machine_status_wanted: z.array(uuid).max(MACHINE_STATUS_READS_MAX).optional(),
   // 要求の acceptance_tests のうち、一覧を送ってほしいもの（要約値か数が違うか、残す期限が近い。#2520）。nd ランタイムは machine.acceptance_tests.create で送る
   acceptance_tests_wanted: z.array(acceptanceWanted).max(SESSION_CONTAINERS_MAX * ACCEPTANCE_REPOSITORIES_MAX).optional(),
   // 延長の待ちへの答えのうち、まだ結果を受けていないもの（#2333）。期限の 60 秒後まで毎回載せる

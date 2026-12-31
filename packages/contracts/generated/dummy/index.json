@@ -172,6 +172,7 @@
 "local_envs.remove": "local_envs.remove.json",
 "machine_status.open": "machine_status.open.json",
 "machine_status.close": "machine_status.close.json",
+"machine_status.read": "machine_status.read.json",
 "browser_connections.list": "browser_connections.list.json",
 "browser_connections.get_session": "browser_connections.get_session.json",
 "browser_connections.open": "browser_connections.open.json",

@@ -1,0 +1,170 @@
+{
+"operation": "machine_status.read",
+"normal": [
+{
+"ok": true,
+"item": {
+"machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+"read_id": "01935b4e-7c2a-7d10-8f3e-000000000092",
+"expires_at": "2026-01-03T00:09:00.000Z",
+"status": {
+"measured_at": "2026-01-02T23:59:00.000Z",
+"cpu": {
+"used_percent": 42.5,
+"cores": 9
+},
+"memory": {
+"available_bytes": 17179869184,
+"total_bytes": 38654705664
+},
+"swap": {
+"used_bytes": 0,
+"total_bytes": 0
+},
+"storage": {
+"stage": "normal",
+"free_bytes": 68719476736,
+"total_bytes": 96636764160,
+"measured_at": "2026-01-02T23:59:00.000Z"
+},
+"containers": {
+"sessions": {
+"running": 1,
+"stopped": 0
+},
+"nd_factory": 2,
+"others": 3
+},
+"roles": {
+"counts": {
+"organizer": {
+"ai": 1,
+"processes": 1
+},
+"butler": {
+"ai": 1,
+"processes": 1
+},
+"referee": {
+"ai": 0,
+"processes": 0
+},
+"worker": {
+"ai": 2,
+"processes": 3
+},
+"other": {
+"ai": 0,
+"processes": 0
+}
+},
+"total": {
+"ai": 4,
+"processes": 5
+},
+"complete": true
+},
+"comparisons": [
+{
+"session_id": "ses_01935b4e-7c2a-7d10-8f3e-000000000091",
+"target": "judge",
+"goal": 120,
+"done": 20,
+"arms": [
+{
+"arm": "fresh_rules",
+"count": 20,
+"failed": 0,
+"stopped": false
+}
+]
+}
+],
+"sessions": [
+{
+"session_id": "ses_01935b4e-7c2a-7d10-8f3e-000000000091",
+"running": true,
+"attached_containers": 1,
+"roles": {
+"organizer": {
+"ai": 1,
+"processes": 1
+},
+"butler": {
+"ai": 1,
+"processes": 1
+},
+"referee": {
+"ai": 0,
+"processes": 0
+},
+"worker": {
+"ai": 2,
+"processes": 3
+},
+"other": {
+"ai": 0,
+"processes": 0
+}
+},
+"container_sizes": {
+"work_bytes": 40802189312,
+"docker_bytes": 22548578304,
+"layer_bytes": 1073741824,
+"measured_at": "2026-01-02T23:59:00.000Z"
+}
+}
+]
+}
+}
+}
+],
+"empty": null,
+"edge": [
+{
+"ok": true,
+"item": {
+"machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+"read_id": "01935b4e-7c2a-7d10-8f3e-000000000092",
+"expires_at": "2026-01-03T00:09:00.000Z",
+"status": null
+}
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "machine_offline"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "runtime_outdated"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

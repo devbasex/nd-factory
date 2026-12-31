@@ -61,6 +61,7 @@ const PARTS: Readonly<Record<keyof HeartbeatRequest, PartKind>> = {
   queue_order_results: "asked",
   own_issues_results: "asked",
   queue_add_results: "asked",
+  machine_status_result: "asked",
   context_extensions: "asked",
   context_extension_results: "asked",
   local_env_results: "asked",

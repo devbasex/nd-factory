@@ -25,7 +25,7 @@ type Marks = Omit<OperationInput<string, PendingShape, PendingShape>, "name" | "
 // 入力欄の形・書いた後の反映先・一覧の行自身の ID の項目・同じ対象の決まり・結果の照会の項目の名前・指紋に入れない項目
 export type OperationShape<I extends z.ZodType = z.ZodType, R extends SuccessEnvelope = SuccessEnvelope> = Pick<
   OperationInput<string, I, R>,
-  "item" | "result" | "reasons" | "examples" | "onceOnly" | "targetId" | "fields" | "after" | "rowId" | "sameTarget" | "resultOnlyField" | "secretFields"
+  "item" | "result" | "reasons" | "examples" | "description_en" | "onceOnly" | "targetId" | "fields" | "after" | "rowId" | "sameTarget" | "resultOnlyField" | "secretFields"
 >;
 
 // 形を渡した行は形の決まった定義に、渡さない行は形の未定の定義になる
