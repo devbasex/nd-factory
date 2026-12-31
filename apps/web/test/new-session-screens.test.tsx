@@ -308,7 +308,7 @@ describe("新しいセッションのダイアログ", () => {
     expect(select.value).toBe("mch_acme-big");
     expect([...select.options].filter((o) => o.disabled).map((o) => o.value)).toEqual(["mch_acme-off", "mch_acme-old"]);
     const reasons = [...host.querySelectorAll("[data-machine-block]")].map((li) => li.textContent);
-    expect(reasons).toEqual(["acme-off: このチームでの使用がオフです", "acme-old: Docker が古いです（26 以降が必要です）"]);
+    expect(reasons).toEqual([expect.stringContaining("acme-off: このチームでの使用がオフです"), expect.stringContaining("acme-old: Docker が古いです（26 以降が必要です）")]);
     expect(host.querySelector('a[href="/projects?team=team_a&new=1"]')).not.toBeNull();
   });
 
@@ -330,7 +330,65 @@ describe("新しいセッションのダイアログ", () => {
   it("選べるマシンが無ければ、マシンの設定へ案内する", async () => {
     const { host } = await show(feedOf({ machines: [machine("acme-pc", { state: "offline" })] as never }));
     expect(host.querySelector('[data-part="no-machines"]')).not.toBeNull();
-    expect(host.querySelector('[data-machine-block="offline"]')?.textContent).toBe("acme-pc: オフライン");
+    expect(host.querySelector('[data-machine-block="offline"]')?.textContent).toContain("acme-pc: オフライン");
+  });
+
+  describe("押した内容を失わせない（#3656）", () => {
+    const confirm = (host: HTMLElement) => [...host.querySelectorAll("button")].find((b) => b.textContent === "開始")!;
+    const refusedBy = async (reason: string) => {
+      const at = await show({ ...feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE })] as never }) });
+      const answer = at.call.getMockImplementation()!;
+      at.call.mockImplementation(async (name, items) => (name === "session_containers.create" ? ({ kind: "response", result: { ok: true, results: [{ ok: false, status: 409, reason }] } } as never) : answer(name, items)));
+      typeInto(at.field("ブランチ"), "feature/login");
+      return at;
+    };
+
+    it.each([
+      ["runtime_outdated", "update"],
+      ["containers_unavailable", "connect"],
+      ["machine_stopped", "connect"],
+      ["github_not_linked", "link"],
+      ["repo_not_in_project", "register"],
+    ])("%s で断られたら、理由と次の一手（%s）を出し、書いた内容を残して、押したときだけ同じ内容をもう一度送る", async (reason, next) => {
+      const { host, field, start, call } = await refusedBy(reason);
+      const sent = () => call.mock.calls.filter(([name]) => name === "session_containers.create").map(([, items]) => items[0]);
+      expect(await start()).toHaveLength(1);
+      expect(host.querySelector('[role="alert"]')?.textContent).not.toBe("");
+      expect(host.querySelector('[data-part="refusal-next"]')?.getAttribute("data-next")).toBe(next);
+      expect(field("ブランチ").value).toBe("feature/login");
+      await act(async () => {});
+      expect(sent()).toHaveLength(1);
+      click(buttonNamed(host, "同じ内容でもう一度"));
+      await settleAll();
+      expect(sent()).toHaveLength(2);
+      expect(sent()[1]).toMatchObject({ repository: "acme/web", branch: "feature/login" });
+    });
+
+    it.each([
+      ["つながっていない", { state: "offline" }, "offline"],
+      ["版が古い", { runtime_outdated: true }, "outdated"],
+    ])("PC が%s間は「開始」を押せず、直すページを新しいタブで開く。使えるようになると、書いた内容のまま押せる", async (_name, over, block) => {
+      const at = (state: Record<string, unknown>) => feedOf({ machines: [machine("acme-pc", { machine_id: MACHINE, ...state })] as never });
+      const { host, field, start, arrive, call } = await show(at(over));
+      typeInto(field("ブランチ"), "feature/login");
+      expect(confirm(host).disabled).toBe(true);
+      const fix = host.querySelector<HTMLAnchorElement>(`[data-machine-fix="${block}"]`)!;
+      expect([fix.getAttribute("href"), fix.target]).toEqual([`/me/machines?machine=${MACHINE}&item=environment`, "_blank"]);
+      await arrive(at({}));
+      expect(call.mock.calls.map(([name]) => name)).not.toContain("session_containers.create");
+      expect(await start()).toEqual([expect.objectContaining({ machine_id: MACHINE, branch: "feature/login" })]);
+    });
+
+    it("別のタブで認証して戻ると、読み直して押せるようになる", async () => {
+      let statuses = READY.slice(0, 1);
+      const { host } = await show(feedOf({ machines: [machine("acme-pc")] as never }), () => statuses);
+      expect(confirm(host).disabled).toBe(true);
+      statuses = READY;
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(confirm(host).disabled).toBe(false);
+    });
   });
 
   it("必須の認証がそろっていないマシンでは始められず、理由と直すページへのリンクを出す", async () => {
@@ -527,7 +585,7 @@ describe("新しいセッションのダイアログ", () => {
     it("引継ぎ文書を扱えない nd ランタイムのマシンでは選べず、更新を案内して、選ばずに始める", async () => {
       const { host, start } = await open(() => [handoff()], { handoff: false });
       expect(host.querySelector<HTMLFieldSetElement>('[data-part="handoffs"]')?.disabled).toBe(true);
-      expect(host.querySelector('[data-part="handoff-outdated"]')).not.toBeNull();
+      expect(host.querySelector('[data-part="handoff-outdated"] [data-machine-fix="outdated"]')).not.toBeNull();
       const [sent] = await start();
       expect(sent).not.toHaveProperty("continue_from");
     });
@@ -774,7 +832,8 @@ describe("開始のページ", () => {
     await settle();
     const suggestion = host.querySelector<HTMLButtonElement>('[data-suggestion="stopped"]')!;
     expect(suggestion.disabled).toBe(true);
-    expect(host.querySelector(`#${CSS.escape(suggestion.getAttribute("aria-describedby")!)}`)?.textContent).toBe("オフライン");
+    expect(host.querySelector(`#${CSS.escape(suggestion.getAttribute("aria-describedby")!)}`)?.textContent).toContain("オフライン");
+    expect(host.querySelector('[data-part="resume-block"] [data-machine-fix="offline"]')?.getAttribute("href")).toBe(`/me/machines?machine=${MACHINE}&item=environment`);
     expect(host.textContent).toContain("停止中のセッションがあります");
     expect(host.textContent).not.toContain("中断した");
   });

@@ -48180,6 +48180,11 @@
 "const": true
 },
 
+"pause_outdated": {
+"type": "boolean",
+"const": true
+},
+
 "force": {
 "type": "boolean",
 "const": true

@@ -71,6 +71,30 @@ export const BLOCK_KEYS: Record<MachineBlock, MessageKey> = {
   teamOff: "local.start.block.teamOff",
 };
 
+/** 理由を所有PC の設定で直すときの、リンクの文言と開く項目 */
+export type BlockFix = { readonly labelKey: MessageKey; readonly item: "environment" | "auth" };
+
+const CHECK: BlockFix = { labelKey: "local.start.fix.check", item: "environment" };
+const UPDATE: BlockFix = { labelKey: "local.start.fix.update", item: "environment" };
+
+/** 理由ごとの次の一手。認証を読んでいる途中は、待てば決まるので持たない */
+export const BLOCK_FIXES: Record<MachineBlock, BlockFix | null> = {
+  resting: CHECK,
+  offline: CHECK,
+  pending: CHECK,
+  suspended: CHECK,
+  paused: CHECK,
+  outdated: UPDATE,
+  dockerUnknown: UPDATE,
+  dockerUnavailable: CHECK,
+  dockerTooOld: CHECK,
+  storageReserving: CHECK,
+  dockerNotRestarted: CHECK,
+  authReading: null,
+  authMissing: { labelKey: "local.start.fix.auth", item: "auth" },
+  teamOff: { labelKey: "local.start.fix.team", item: "environment" },
+};
+
 /** 空いているメモリを GB で出す（小数 1 桁）。知らせていなければ null */
 export const freeGb = (machine: MachineRow): string | null => (machine.free_memory_bytes == null ? null : (machine.free_memory_bytes / 1024 ** 3).toFixed(1));
 
