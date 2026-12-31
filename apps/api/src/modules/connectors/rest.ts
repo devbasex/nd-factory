@@ -24,10 +24,15 @@ export class ToolArgumentsError extends Error {
   override name = "ToolArgumentsError";
 }
 
+/** 渡す値が、宣言の引数の形に合うことを確かめる。合わなければ投げる */
+export function checkArguments(inputSchema: Readonly<Record<string, unknown>>, args: ToolArguments): void {
+  const checked = z.fromJSONSchema(inputSchema as Parameters<typeof z.fromJSONSchema>[0]).safeParse(args);
+  if (!checked.success) throw new ToolArgumentsError(z.prettifyError(checked.error));
+}
+
 /** 宣言の URL を、渡す値で埋める。宣言の path から外れる形にはしない */
 export function restUrlOf({ url, input_schema }: ConnectorRestCall, args: ToolArguments): URL {
-  const checked = z.fromJSONSchema(input_schema as Parameters<typeof z.fromJSONSchema>[0]).safeParse(args);
-  if (!checked.success) throw new ToolArgumentsError(z.prettifyError(checked.error));
+  checkArguments(input_schema, args);
   const query = new Map(Object.entries(args).map(([name, value]) => [name, String(value)]));
   const filled = url.replaceAll(/\{(\w+)\}/g, (_, name: string) => {
     const value = query.get(name) ?? "";

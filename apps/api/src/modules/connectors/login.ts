@@ -6,6 +6,7 @@ import { errorNameOf } from "@nd-factory/core/log";
 import type { ToolArguments } from "./cipher.ts";
 import type { ConnectorBrowser, ConnectorRelayDeps } from "./ports.ts";
 import { type Answer, EXTERNAL_NOTE, failure, redactedJson, textOf, UNCERTAIN_TEXT } from "./relay-answers.ts";
+import { checkArguments } from "./rest.ts";
 import { createTokenSource, ReauthRequiredError } from "./tokens.ts";
 
 // ログインの型の道具の呼び出し（docs/nd-factory/connectors.md の「ログインの型」）。本人のログイン（サービスの Cookie）を復号してブラウザーの関数へ渡し、
@@ -45,6 +46,7 @@ export function createLoginCalls(deps: ConnectorRelayDeps) {
   /** 道具を 1 回呼ぶ。ログインが切れていれば、接続を「再認証が要る」にして投げる */
   return async function callTool(browser: ConnectorBrowser, connector: LoginConnector, connection: ConnectorConnectionRow, toolName: string, args: ToolArguments): Promise<Answer> {
     const name = connector.name.en;
+    checkArguments(connector.tools.find((tool) => tool.name === toolName)?.input_schema ?? {}, args);
     const turn = await takeTurn({ holder_id: connection.holder_id, connector: connector.id });
     if (turn === null) return failure("failed", `${name} is busy with another call, so nothing was sent now. Call the tool again later.`);
     // 手順の終わりが分からない間は順番を返さず、印が切れるのを待たせる

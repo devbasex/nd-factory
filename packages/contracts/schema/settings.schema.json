@@ -152,6 +152,9 @@
       ],
       "additionalProperties": false
     },
+    "connector_browser": {
+      "type": "boolean"
+    },
     "pipeline": {
       "type": "object",
       "properties": {

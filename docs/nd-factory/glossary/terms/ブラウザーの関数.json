@@ -1,6 +1,6 @@
 {
   "term": "ブラウザーの関数",
   "context": "project",
-  "meaning": "ログインの型のコネクタで、サーバーの短いブラウザーを動かし、サービスのオリジンの中だけで、決めた手順を 1 回行う関数。コネクタの中継だけが、サービスの Cookie を渡して呼ぶ。関数そのものはまだ無く、中継との要求と答えの形だけがある（`packages/contracts/src/connector-login.ts`）",
+  "meaning": "ログインの型のコネクタで、サーバーの短いブラウザーを動かし、サービスのオリジンの中だけで、決めた手順を 1 回行う関数。コネクタの中継だけが、サービスの Cookie を渡して呼ぶ。設定の `connector_browser` が `true` の設置だけが作る",
   "source": "docs/nd-factory/connector-connections.md"
 }
