@@ -437,7 +437,7 @@ export function relayFits(gate: ApprovalGate, relay: Pick<RelayMaterial, "option
 export const approvalOrigin = z.strictObject({ owner_id: idOf("usr"), machine_id: idOf("mch"), container_id: idOf("ses"), repository: githubRepo });
 
 // 待ちの一覧を全部は読めなかった理由と件数。origin_unreadable はサブリポジトリの `origin`、tracker_unreadable は課題の管理先を今だけ読めない、
-// output_broken は `ndf` の出力が壊れている、item_unknown は形に合わない 1 件を除いた、limit_exceeded は送る上限で切った
+// output_broken は `ndf` の出力が壊れているか、主リポジトリでないクローンの `ndf run --status` を読めない、item_unknown は形に合わない 1 件を除いた、limit_exceeded は送る上限で切った
 export const UNREAD_REASONS = ["origin_unreadable", "tracker_unreadable", "output_broken", "item_unknown", "limit_exceeded"] as const;
 export const unreadWaiting = z.strictObject({ reason: z.enum(UNREAD_REASONS), count: z.int().min(1) });
 export const unreadWaitings = z.array(unreadWaiting).max(UNREAD_REASONS.length);
