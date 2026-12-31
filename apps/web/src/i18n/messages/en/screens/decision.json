@@ -17,6 +17,8 @@
         "delivering": "Your answer was accepted. Passing it to the run",
         "held": "Your answer was accepted. The session is paused. Delivered when you resume",
         "heldStopped": "Your answer was accepted. The session is stopped. Delivered when you resume",
+        "heldResuming": "Your answer was accepted. The session resumes automatically, then your answer is delivered",
+        "heldRefused": "Your answer was accepted. The session could not be resumed automatically. Press \"Resume\" to deliver it",
         "heldDisconnected": "Your answer was accepted. Delivered when the PC connects",
         "checking": "Checking whether it was confirmed",
         "notConfirmed": "Not confirmed. You can press again",

@@ -1,5 +1,5 @@
 {
-  "digest": "c89ef88f3e153102",
+  "digest": "f8d0e2e68502dacf",
   "forms": {
     "db-audit/audit": {"written":"d601816e7f6de9cc","readable":["d601816e7f6de9cc"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -33,7 +33,7 @@
     "db-local/development_confirmation": {"written":"11053bec816c8eaf","readable":["11053bec816c8eaf"]},
     "db-local/github_request": {"written":"587d906ca1d83163","readable":["587d906ca1d83163"]},
     "db-local/local_env": {"written":"abe006f53a7e9c12","readable":["abe006f53a7e9c12"]},
-    "db-local/local_input": {"written":"dab773404edfcbfa","readable":["8c12b7b77b011646","dab773404edfcbfa"]},
+    "db-local/local_input": {"written":"c7d51136cc09943c","readable":["a6f479c5b96ca059","c7d51136cc09943c"]},
     "db-local/local_session": {"written":"65559d892b361188","readable":["65559d892b361188","457d77c65c8bde4e"]},
     "db-local/machine": {"written":"8f5b4e21d51c4eec","readable":["8f5b4e21d51c4eec","37d01ac12b0ee19c"]},
     "db-local/machine_auth": {"written":"7b0fe7d9b9e17e9b","readable":["7b0fe7d9b9e17e9b"]},
@@ -67,7 +67,7 @@
     "db-local/session_branches": {"written":"bbefbf0b4308c8ee","readable":["bbefbf0b4308c8ee"]},
     "db-local/session_carry": {"written":"41d960a4bd1af5ee","readable":["41d960a4bd1af5ee"]},
     "db-local/session_commands": {"written":"c88a190272eac8a9","readable":["c88a190272eac8a9"]},
-    "db-local/session_container": {"written":"add02096659a2bd4","readable":["87372886ca01ac4e","add02096659a2bd4"]},
+    "db-local/session_container": {"written":"6ecc732f4c5a6b8e","readable":["b7e395f636718c88","6ecc732f4c5a6b8e"]},
     "db-local/session_editor": {"written":"29413e84da4fdfd5","readable":["29413e84da4fdfd5"]},
     "db-local/session_handoff": {"written":"ebf943b92e3b437e","readable":["ebf943b92e3b437e"]},
     "db-local/session_mark": {"written":"2ee725dcfa126c10","readable":["2ee725dcfa126c10"]},

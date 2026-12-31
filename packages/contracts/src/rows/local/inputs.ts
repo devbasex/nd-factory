@@ -109,6 +109,8 @@ const localInputColumns = {
   failure: inputFailure.optional(),
   // 渡せなかった別のセッションへの文を、本人が「閉じる」で送り元の会話の末尾から外した（#2721）。送り先の会話の表示には使わない
   dismissed: z.literal(true).optional(),
+  // 問いへの答えのうち、開発者モードの接続の AI が代わりに答えたもの（#3834）。止めたセッションを再開しない。人の答えには無い
+  by_agent: z.literal(true).optional(),
   created_at: utcDateTime,
   // 人が送った会話の文と、別のセッションから届いた文と、問いへの答えにだけ付く、渡す期限（#3599・#3560・#3563）。過ぎた文は、行が消える（expire_at）まで「渡せなかった」として返す。この欄より前に作った行と、ほかの入力には無く、expire_at が渡す期限を兼ねる
   deliver_by: expireAt.optional(),

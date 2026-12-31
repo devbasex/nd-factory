@@ -75,6 +75,8 @@ const sessionContainer = z.strictObject({
   resumed_at: at.optional(),
   // 再起動の途中（停止の後に、サーバーが再開を指示する）。再起動していなければ無い
   restarting: z.literal(true).optional(),
+  // 人の文か回答を受けて、止まった後か PC がつながった後に、サーバーが自動で再開する（#3834）。求めていなければ無い
+  resume_wanted: z.literal(true).optional(),
   // 待機モード（計画の見張りとバトラーを止めて休んでいる）に入った時刻（#1568。session-restarts.md の「待機モード」）。動いていて待機モードにいるときだけある
   standby_at: at.optional(),
   // 一時停止した時刻（docs/nd-factory/session-pause.md）。一時停止の途中と一時停止中だけある

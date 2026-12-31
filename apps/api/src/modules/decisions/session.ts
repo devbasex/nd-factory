@@ -31,6 +31,9 @@ import type { Logger } from "@nd-factory/core/log";
 import { noticeWrites, numberOf } from "../notices/create.ts";
 import type { GithubApp } from "../projects/github-app.ts";
 import { load, type Loaded } from "../projects/rows.ts";
+import { passedAnswerWrites } from "../local/session-containers/answer-marks.ts";
+import { readContainer } from "../local/session-containers/rows.ts";
+import { isOwnAnswer } from "./answer.ts";
 import { answerHeldSessions, isAnswerHeld } from "../local/session-pauses.ts";
 import { type CheckedRequest, checkRequest, type Refusal } from "../machines/refusals.ts";
 import { type AwaitDeps, awaitsPerson, HOLD, type Hold, HOLD_CAUSE, holdOf, notWaitedOf, registeredOf, sharedRepositoryReads } from "./answerable.ts";
@@ -62,6 +65,26 @@ async function answeredDigestWrites(db: Db, open: OpenApprovalRow, approval: App
   return [replaceRead({ table: "local", codec: answeredDigestCodec, read: before, next: { ...before.row, ...row }, onConflict: "rebuild" })];
 }
 
+/** 停止の指示の後に渡った、本人の答えなら、止まった後の再開を求める印を付ける書き込み（#3834） */
+async function passedWrites(db: Db, { origin, project_id, approval_id, answer_id = "" }: ApprovalRow, nowMs: number): Promise<TransactItem[]> {
+  const container = origin === undefined ? null : await readContainer(db, origin.machine_id, origin.container_id);
+  if (container === null) return [];
+  const answer = await load(db, answerCodec, answerKey({ project_id, parent_id: approval_id, answer_id }), "decisions");
+  return answer === null || !isOwnAnswer(answer.row) ? [] : passedAnswerWrites(container, answer.row.answered_at, new Date(nowMs).toISOString());
+}
+
+/**
+ * 渡し始めたまま、届いたかを確かめる前に止まったセッションの答えを、停止の指示の後に渡ったものとして扱う。止まった知らせを行に書いた後に呼ぶ。
+ * 渡っていれば答えた作業が始まり、渡っていなければ再開した後に渡し直す
+ */
+async function answersOnStop(db: Db, machineId: MachineRow["machine_id"], sessionIds: readonly string[], nowMs: number, log: Logger): Promise<void> {
+  for (const { approval } of await openApprovals(db, machineId)) {
+    if (approval === null || approval.row.state !== "answered" || approval.row.delivery !== "delivering" || !sessionIds.includes(approval.row.origin?.container_id ?? "")) continue;
+    const writes = await passedWrites(db, approval.row, nowMs);
+    if (writes.length > 0 && !(await writeAtomically(db, writes, log)).ok) log.warn("回答での再開を求める印を書けない", { machine_id: machineId });
+  }
+}
+
 // 待ちが解けた依頼を閉じる書き込み。答える前なら取り消し、答えた後なら、マシンが受け取っていたときだけ届いたとし、前に答えた問いの索引を書く
 async function closeWrites(db: Db, { open, approval }: Open, reachable: boolean, nowMs: number): Promise<TransactItem[]> {
   const writes: TransactItem[] = [deleteIfVersion({ table: "decisions", key: openApprovalKey(open.row), expect: open.stored, onConflict: "rebuild" })];
@@ -70,7 +93,7 @@ async function closeWrites(db: Db, { open, approval }: Open, reachable: boolean,
     const next: ApprovalRow | null =
       row.state === "waiting" ? { ...row, state: "canceled" } : undelivered(row) ? { ...row, delivery: reachable && row.delivery === "delivering" ? "delivered" : "failed" } : null;
     if (next !== null) writes.push(...(await replaceApprovals(db, [{ read: approval, next }], nowMs)));
-    if (next?.delivery === "delivered") writes.push(...(await answeredDigestWrites(db, open.row, next)));
+    if (next?.delivery === "delivered") writes.push(...(await answeredDigestWrites(db, open.row, next)), ...(await passedWrites(db, next, nowMs)));
   }
   return writes;
 }
@@ -563,6 +586,7 @@ export const createApprovalMachineRoutes = ({ github, ...flags }: { readonly git
   create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, checked: CheckedRequest<AskedFrom>, context: CreateContext) => createApproval({ db, github, ...flags }, machine, request, checked, context),
   answers: (db: Db, machineId: string, readable: ReadableFields, nowMs: number, log: Logger) => approvalAnswers(github, db, machineId, readable, nowMs, log),
   answerFailed,
+  answersOnStop,
   // バトラーかオーガナイザーの返し（#1385・#1445）
   triages: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, items: readonly ApprovalTriage[], context: TriageContext) => triagesNoticed({ db, ...flags }, machine, items, context),
 });

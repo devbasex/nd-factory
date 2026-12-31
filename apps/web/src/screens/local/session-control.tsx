@@ -12,6 +12,7 @@ import { WorkingNote } from "../../ui/working-note.tsx";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { DockerProblemNote } from "./docker-help.tsx";
+import { refusalOf } from "./message-delay.ts";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { isResting, PREP_STEP_LIMITS } from "./machine-rest.ts";
 import { BLOCK_KEYS, machineBlock, startBlock } from "./new-session.ts";
@@ -475,6 +476,7 @@ export function ProgressNotices({ control }: { control: SessionControl }) {
   const { container } = control;
   const progress = progressOf(container);
   const { move } = control;
+  const refusal = refusalOf(container);
   return (
     <>
       {move === null ? null : <MoveNotice move={move} disabled={isBusy(control) || !control.online} onCancel={control.cancelMove} onResume={control.resumeOn} sourceBlocked={move.choices.some((c) => c.isSource && c.block !== null)} />}
@@ -495,6 +497,7 @@ export function ProgressNotices({ control }: { control: SessionControl }) {
       {PROBLEM_STATES.includes(container.state) && container.problem !== null && move?.phase?.kind !== "failed" ? (
         <div role="alert" data-part="control-problem" data-code={container.problem.code}>
           <p>{t(reasonKey(container.problem.code))}</p>
+          {refusal === null ? null : <p>{t(refusal)}</p>}
           {/* 止めるのに失敗したら、次にすることとして、もう一度止めるボタンを添える */}
           {container.problem.code === "stop_failed" ? <ControlButtons control={control} only={["stop"]} /> : null}
         </div>

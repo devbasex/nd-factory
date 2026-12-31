@@ -10,7 +10,7 @@ import { carryMachinesOf, discardCarry } from "../session-carries.ts";
 import { cancelMove, isAwaited, openSourceOf } from "../session-moves.ts";
 import { closeLinks } from "../relay-links.ts";
 import { type Change, changeHandler } from "./changes.ts";
-import { type Patch, STATE_MISMATCH, accepted, instruct, isActive, patched } from "./rows.ts";
+import { type Patch, STATE_MISMATCH, accepted, instruct, isActive, patched, wantedMarks } from "./rows.ts";
 
 // 停止と削除の操作
 
@@ -22,12 +22,15 @@ const stop = (row: SessionContainerRow, now: string, force?: true): HandlerOutpu
   if (row.state === "moved") return accepted(row);
   // 再起動の途中に停止を押したら、止めるだけにして再開しない。取りやめたことは、止まった後も理由として残す
   const cancelled = isRestarting(row) || isRestartCancelled(row) ? { problem: RESTART_CANCELLED } : {};
+  // 止める途中にもう一度押した。前の回答が後から渡っても、再開を求めない（#3834）
+  const declined = row.state === "stopping" && !isRestarting(row) ? { resume_declined_at: now } : {};
   // 支度の途中に強制停止を押したら、強制に切り替える（session-restarts.md の「支度の進みと切り替え」）。再起動の途中なら、再開もしない
-  if (row.state === "stopping" && force === true && row.force !== true) return instruct(row, { state: "stopping", step: "stop", instruction: "stop", force, ...cancelled }, now);
-  // 前に送って待っている文だけでは、もう再開しない（#3599）
-  const wanted = row.resume_wanted_at === undefined ? [] : (["resume_wanted_at"] as const);
+  if (row.state === "stopping" && force === true && row.force !== true) return instruct(row, { state: "stopping", step: "stop", instruction: "stop", force, ...cancelled, ...declined }, now);
+  // 前に送って待っている文と、前の回答だけでは、もう再開しない（#3599・#3834）
+  const wanted = wantedMarks(row);
   if (isRestarting(row)) return accepted(row, [patched(row, cancelled, now, ["restart_at", ...wanted])]);
-  if (row.state === "stopping" || row.state === "stopped") return accepted(row, wanted.length === 0 ? [] : [patched(row, {}, now, wanted)]);
+  if (row.state === "stopping") return accepted(row, [patched(row, declined, now, wanted)]);
+  if (row.state === "stopped") return accepted(row, wanted.length === 0 ? [] : [patched(row, {}, now, wanted)]);
   return instruct(row, { state: "stopping", step: "stop", instruction: "stop", ...forced(force) }, now);
 };
 

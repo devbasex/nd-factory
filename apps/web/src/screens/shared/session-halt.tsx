@@ -6,6 +6,7 @@ import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { refusalOf } from "../local/message-delay.ts";
 import { preparingPath } from "../local/new-session-dialog.tsx";
 import { controlBlock } from "../local/session-control.tsx";
 import { type SessionFeed, SessionFeedContext } from "../local/session-feed.ts";
@@ -55,7 +56,21 @@ function sessionHaltOf(place: AskedFrom, feed: HaltFeed, online: boolean): Sessi
 }
 
 /** 依頼を出したセッションの止まり方を、枠の一覧から読む */
-export const useSessionHalt = (place: AskedFrom, io: ScreenIo): SessionHalt | null => sessionHaltOf(place, useContext(SessionFeedContext), io.online());
+const useSessionHalt = (place: AskedFrom, io: ScreenIo): SessionHalt | null => sessionHaltOf(place, useContext(SessionFeedContext), io.online());
+
+/** 確定した答えを、まだ渡せないわけ。resuming は自動で再開して渡し、refused は自動の再開が断られた（reason は断った理由。分からなければ null） */
+export type AnswerHold = { readonly by: "paused" | "stopped" | "disconnected" | "resuming" } | { readonly by: "refused"; readonly reason: MessageKey | null };
+
+/** 確定した答えを待たせているわけ。渡せるか、今の状態を確かめられなければ null */
+export function useAnswerHold(place: AskedFrom, io: ScreenIo): AnswerHold | null {
+  const { containers } = useContext(SessionFeedContext);
+  const halt = useSessionHalt(place, io);
+  if (halt?.kind === "unknown") return null;
+  const container = place === null ? null : containerOfRow(place, containers);
+  if (halt?.kind !== "paused" && (container?.resume_wanted === true || container?.state === "resuming")) return { by: "resuming" };
+  if (halt?.kind === "stopped" && halt.container.problem?.code === "resume_refused") return { by: "refused", reason: refusalOf(halt.container) };
+  return halt === null ? null : { by: halt.kind };
+}
 
 const BADGES: Record<SessionHalt["kind"], StatusBadgeProps> = {
   stopped: { tone: "stopped", labelKey: "screens.approvals.session.stopped" },

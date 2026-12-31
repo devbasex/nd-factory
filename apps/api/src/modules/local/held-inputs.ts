@@ -16,8 +16,11 @@ type Sent = Pick<LocalInputRow, "question_id" | "interrupt" | "origin" | "from_s
 /** 会話の文か。問いへの答えと、応答の停止は当たらない */
 const isMessage = ({ question_id, interrupt }: Pick<Sent, "question_id" | "interrupt">): boolean => question_id === null && interrupt !== true;
 
-/** 人が送った会話の文か。仕組みが組んだ文と、別のセッションから届いた文は当たらない。止まっているセッションを再開してよいのは、この文だけである */
+/** 人が送った会話の文か。仕組みが組んだ文と、別のセッションから届いた文は当たらない。止まっているセッションを再開してよいのは、この文と人の回答だけである */
 export const isHumanMessage = (row: Sent): boolean => isMessage(row) && row.origin === undefined && row.from_session === undefined;
+
+/** 人が答えた、問いへの答えか。開発者モードの接続の AI が代わりに答えたものは当たらない */
+export const isHumanAnswer = (row: Pick<LocalInputRow, "question_id" | "by_agent">): boolean => row.question_id !== null && row.by_agent === undefined;
 
 /** 入力の行の期限の列。人が送った会話の文と、別のセッションから届いた文と、問いへの答えは、渡す期限（deliver_by）を過ぎても行を残す */
 export function expiryOf(row: Sent, nowMs: number, seconds: number = INPUT_TTL_SECONDS): Pick<LocalInputRow, "deliver_by" | "expire_at"> {
@@ -36,7 +39,7 @@ export function settledInput(row: LocalInputRow, nowMs: number): LocalInputRow {
   return row.state === "claimed" ? { ...row, state: "failed", failure: "unconfirmed" } : row;
 }
 
-type Session = Pick<SessionContainerRow, "session_id" | "state" | "problem" | "resumed_at" | "restart_at" | "resume_wanted_at" | "moving_to">;
+type Session = Pick<SessionContainerRow, "session_id" | "state" | "problem" | "resumed_at" | "restart_at" | "resume_wanted_at" | "resume_answered_at" | "moving_to">;
 
 // nd ランタイムが知らせた理由。最後の再開より前に知らせたものは、もう当たらない
 const reportedOf = ({ held, held_at }: LocalInputRow, session: Session | null): InputHeld | undefined => (held_at !== undefined && held_at > (session?.resumed_at ?? "") ? held : undefined);
@@ -44,6 +47,9 @@ const reportedOf = ({ held, held_at }: LocalInputRow, session: Session | null): 
 /** コンテナは動いているが Claude Code だけが終わったと、nd ランタイムが知らせているか。inputs は同じマシンの入力 */
 export const isClaudeEnded = (session: Session, inputs: readonly LocalInputRow[]): boolean =>
   session.state === "running" && inputs.some((row) => row.container_id === session.session_id && row.state === "pending" && reportedOf(row, session)?.reason === "session_stopped");
+
+/** 人の文か回答が、止まった後か PC がつながった後の再開を求めているか */
+export const isResumeWanted = (session: Pick<SessionContainerRow, "resume_wanted_at" | "resume_answered_at">): boolean => session.resume_wanted_at !== undefined || session.resume_answered_at !== undefined;
 
 /**
  * 渡す前の入力を待たせている理由。問いへの答えには、nd ランタイムが知らせた理由だけを返す（セッションが止まると、問いも閉じる）。session は、文を渡す先のセッション（開発コンテナの会話なら null）。
@@ -62,10 +68,10 @@ export function heldOf(row: LocalInputRow, session: Session | null): InputHeld |
     case "resuming":
       return heldInput("session_resuming");
     case "stopping":
-      return session?.restart_at === undefined && session?.resume_wanted_at === undefined ? undefined : heldInput("session_resuming");
+      return session?.restart_at === undefined && !isResumeWanted(session) ? undefined : heldInput("session_resuming");
     case "stopped":
     case "failed":
-      return session?.resume_wanted_at === undefined && session?.moving_to === undefined ? stopped : undefined;
+      return !isResumeWanted(session) && session?.moving_to === undefined ? stopped : undefined;
     default:
       return undefined;
   }

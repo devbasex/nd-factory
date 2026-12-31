@@ -6,7 +6,7 @@ import { parseBuiltinCommand } from "@nd-factory/contracts/session-commands";
 import { isNoReplyNotice } from "@nd-factory/contracts/triage";
 import { marksOf } from "@nd-factory/core/change-marks";
 import { cond, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
-import { isSelf } from "@nd-factory/core/auth";
+import { developerMarkOf, isSelf } from "@nd-factory/core/auth";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { newId, parseId, type Id } from "@nd-factory/core/ids";
@@ -18,11 +18,12 @@ import { ownerNameColumn, readMachine } from "../machines/rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { hiddenContainers, readContainers } from "./consultations.ts";
 import type { Conversation } from "./conversation-form.ts";
-import { expiryOf, heldOf, INPUT_TTL_SECONDS, isHumanMessage, PAUSED_INPUT_TTL_SECONDS, settledInput } from "./held-inputs.ts";
+import { expiryOf, heldOf, INPUT_TTL_SECONDS, isHumanAnswer, isHumanMessage, isResumeWanted, PAUSED_INPUT_TTL_SECONDS, settledInput } from "./held-inputs.ts";
 import { holdImages, type ImageStore, imagesForInput, imagesForMachine, removeImages } from "./input-images.ts";
 import { missionSender } from "./missions.ts";
 import { activeAge, pausedSessions } from "./session-pauses.ts";
 import { isExpired, isPcConversation, readCommands, readInput, readSession } from "./rows.ts";
+import { passedAnswerWrites } from "./session-containers/answer-marks.ts";
 import { patched, readContainer } from "./session-containers/rows.ts";
 import { readsOwnLocal } from "./visibility.ts";
 import { wakeMachines } from "./wake.ts";
@@ -188,7 +189,7 @@ export function localInputsListHandler(deps: LocalDeps): Handler {
   };
 }
 
-type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt" | "message_id" | "command" | "images" | "origin" | "from_session">;
+type SessionInput = Pick<LocalInputRow, "question_id" | "answers" | "interrupt" | "message_id" | "command" | "images" | "origin" | "from_session" | "by_agent">;
 type Refused = { readonly ok: false; readonly result: HandlerOutput["result"] };
 type OpenSession = { readonly ok: true; readonly machine: MachineRow; readonly session: Conversation };
 const refuse = (status: number, reason: string): Refused => ({ ok: false, result: { ok: false, status, reason } });
@@ -237,7 +238,7 @@ export async function inputWrite(ctx: HandlerContext, { machine, session }: Open
   return { inputId, write: putIfAbsent({ table: "local", item: row, onConflict: "fail" }), isHeld, createdAt };
 }
 
-/** 人の文を残すのと一緒に、止まっているセッションの再開を書く口（session-containers/message-resumes.ts の messageResume）。createdAt は残す文の行の created_at */
+/** 人の文か答えを残すのと一緒に、止まっているセッションの再開を書く口（session-containers/message-resumes.ts の messageResume）。createdAt は残す文の行の created_at */
 export type MessageResume = (deps: LocalDeps, ctx: HandlerContext, machine: MachineRow, sessionId: string, createdAt: string) => Promise<Pick<HandlerOutput, "writes" | "afterCommit">>;
 
 // 文の行と同じトランザクションに足す書き込み。createdAt は文の行の created_at
@@ -285,12 +286,13 @@ const textInputOf = async (ctx: HandlerContext, { questionId, answers, withOrigi
   question_id: questionId,
   answers,
   ...withOrigin,
+  ...(questionId !== null && developerMarkOf(ctx.principal) !== undefined ? { by_agent: true as const } : {}),
   ...(questionId === null && withOrigin.origin === undefined && (await isAllowedCommand(ctx, session, answers)) ? { command: true as const } : {}),
 });
 
-// 人の文なら、止まっているセッションの再開を、文の行と同じトランザクションに足す。一時停止中のセッションと開発コンテナには足らない
-const resumeFor = (resume: MessageResume, deps: LocalDeps, ctx: HandlerContext, { machine, session }: OpenSession, sent: Pick<SessionInput, "question_id" | "origin" | "from_session">): Added | undefined =>
-  isHumanMessage(sent) && isSessionContainer(session.container_id) ? (createdAt) => resume(deps, ctx, machine, session.container_id, createdAt) : undefined;
+// 人の文か、人が答えた問いへの答えなら、止まっているセッションの再開を、文の行と同じトランザクションに足す。一時停止中のセッションと開発コンテナには足らない
+const resumeFor = (resume: MessageResume, deps: LocalDeps, ctx: HandlerContext, { machine, session }: OpenSession, sent: Pick<SessionInput, "question_id" | "origin" | "from_session" | "by_agent">): Added | undefined =>
+  (isHumanMessage(sent) || isHumanAnswer(sent)) && isSessionContainer(session.container_id) ? (createdAt) => resume(deps, ctx, machine, session.container_id, createdAt) : undefined;
 
 // 開いている問いへの答えか、会話の文を作る。問いが開いているかは最後のハートビートの値で見て、渡す時点で手元の側がもう一度確かめる
 export function localInputsCreateHandler(deps: LocalDeps, resume: MessageResume): Handler {
@@ -454,9 +456,21 @@ async function endedResumeWrites(db: Db, machineId: Id<"mch">, containerIds: rea
   const writes = await Promise.all(
     [...new Set(containerIds)].filter(isSessionContainer).map(async (containerId) => {
       const session = await readContainer(db, machineId, containerId);
-      if (session?.state !== "running" || session.instruction !== null || session.resume_wanted_at !== undefined) return [];
+      if (session?.state !== "running" || session.instruction !== null || isResumeWanted(session)) return [];
       const wanting = inputs.find((row) => row.container_id === containerId && row.state === "pending" && isHumanMessage(row) && row.created_at > (session.resumed_at ?? session.created_at));
       return wanting === undefined ? [] : [patched(session, { resume_wanted_at: wanting.created_at }, new Date(nowMs).toISOString())];
+    }),
+  );
+  return writes.flat();
+}
+
+// 停止の指示の後に渡った、問いへの人の答えで、止まった後の再開を求める印を付ける書き込み（#3834）。同じ行を 2 回書かないよう、セッションごとに最後の答えで見る
+async function passedResumeWrites(db: Db, machineId: Id<"mch">, delivered: readonly LocalInputRow[], nowMs: number): Promise<TransactItem[]> {
+  const latest = new Map(delivered.filter((row) => isHumanAnswer(row) && isSessionContainer(row.container_id)).map((row) => [row.container_id, row.created_at]));
+  const writes = await Promise.all(
+    [...latest].map(async ([containerId, answeredAt]) => {
+      const session = await readContainer(db, machineId, containerId);
+      return session === null ? [] : passedAnswerWrites(session, answeredAt, new Date(nowMs).toISOString());
     }),
   );
   return writes.flat();
@@ -488,5 +502,5 @@ export async function inputResultsCreate(db: Db, machineId: Id<"mch">, body: unk
     return "recorded";
   });
   const stopped = reported.flatMap((result, index) => (result.held?.reason === "session_stopped" && results[index] === "recorded" ? (rows[index]?.container_id ?? []) : []));
-  return { writes: [...writes, ...(await endedResumeWrites(db, machineId, stopped, nowMs))], results, ended, delivered, failed, hasStopped: stopped.length > 0 };
+  return { writes: [...writes, ...(await endedResumeWrites(db, machineId, stopped, nowMs)), ...(await passedResumeWrites(db, machineId, delivered, nowMs))], results, ended, delivered, failed, hasStopped: stopped.length > 0 };
 }

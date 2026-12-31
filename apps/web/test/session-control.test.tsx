@@ -59,7 +59,7 @@ describe("停止・再開・削除のボタン", () => {
     expect(restarting.querySelector('[data-part="control-progress"]')!.textContent).toContain("再起動しています");
     // 再起動の停止の後に再開を断られたら、停止中のまま理由を出す
     const refused = show(container({ state: "stopped", problem: { code: "resume_refused", text: "team_not_enabled" } }));
-    expect(refused.querySelector('[data-part="control-problem"]')!.textContent).toContain("再開できませんでした");
+    expect(refused.querySelector('[data-part="control-problem"]')!.textContent).toMatch(/再開できませんでした.*チームがオフです/u);
   });
 
   it("コンテナは動いていても Claude Code だけが終わったセッションには、「再開」を出す（#3634）", () => {
