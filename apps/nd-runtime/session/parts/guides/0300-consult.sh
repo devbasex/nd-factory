@@ -14,6 +14,7 @@ consult_guide() {
 - 開発の承認への答え・プロジェクトの割り当てと見られる範囲の変更・消すと戻せない削除・ログインの作成と接続は、利用者本人が押す操作である。API で呼ぶと 403（human_only）が返り、本人が押すページがあれば、その URL が url に付く。
 EOF
     if [ -n "${2-}" ]; then echo "- このテーマのフォルダは $2 で、theme.md はまだ無い。"; fi
+    development_guide
     if [ -s "$onboarding" ]; then onboarding_guide; fi
     return 0
   fi

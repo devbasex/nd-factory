@@ -15,7 +15,7 @@ export type SnapshotRead =
   | { kind: "none" | "held" | "session" };
 
 // フロントの状態の写しの種類と、その対象の ID（利用者ごとの鍵で分かれるので、対象は 1 つだけ。セッションごとに持つものは、対象を分ける）
-export type ScreenStateKind = "last-conversation" | "selected-team" | "team-places" | "setup-done" | "session-marks" | "system-messages" | "past-sessions" | "feature-flags" | "acceptance-tests";
+export type ScreenStateKind = "last-conversation" | "selected-team" | "team-places" | "setup-done" | "session-marks" | "system-messages" | "past-sessions" | "feature-flags" | "acceptance-tests" | "machine-status";
 export const STATE_TARGET = "self";
 
 type CopiesDeps = { db: DeviceDb; owner: Owner; cache: CacheStore; generation: GenerationStore; log: Pick<Logger, "warn"> };
@@ -51,5 +51,16 @@ export function createDeviceCopies({ db, owner, cache, generation, log }: Copies
     }
   }
 
-  return { readSnapshot, remember };
+  async function forgetOthers(kind: ScreenStateKind, targetIds: readonly string[]): Promise<void> {
+    try {
+      await withAuthzLock("shared", async () => {
+        const guard = await prepareGuard(db, owner, { readAuthz: false });
+        if (guard !== null) await cache.dropOthers(guard, kind, targetIds);
+      });
+    } catch (error) {
+      log.warn("フロントの状態を消せない", { kind, error: errorNameOf(error) });
+    }
+  }
+
+  return { readSnapshot, remember, forgetOthers };
 }

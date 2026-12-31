@@ -48,6 +48,20 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
     });
   });
 
+  it("start: 開発へ移る手順の入口は、手順書を置いたときだけ案内に載せ、外へは gh で直に写さずコマンド development で書くと案内する（#3891）", async () => {
+    const scenarios = join(root, "mission-scenarios");
+    const guide = async () => {
+      const { args } = await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c2", "", `mission/${SES}`], vars: { ND_MISSION_SCENARIOS: scenarios } });
+      return args[args.indexOf("--append-system-prompt") + 1] ?? "";
+    };
+    await mkdir(join(scenarios, "skills", "setup"), { recursive: true });
+    expect(await guide()).not.toMatch(/start-development|nd-runtime\.mjs development/);
+    await mkdir(join(scenarios, "skills", "start-development"));
+    const given = await guide();
+    expect(given).toContain("nd-factory:start-development");
+    expect(given).toMatch(/必ずコマンド node \/opt\/nd-session\/nd-runtime\.mjs development で行う。gh で直に写さない/);
+  });
+
   it("start: 案内がどれだけ長くても、中継へは見分ける行だけを渡す。tmux は約 16 KB を超えるコマンドを断る", async () => {
     await writeFile(join(root, "onboarding.json"), "{}");
     const { given, args } = await spawned({ more: ["thm_01890a5d-ac96-774b-bcce-0000000000c2", "", `mission/${SES}`], vars: { ND_ONBOARDING: join(root, "onboarding.json") } });

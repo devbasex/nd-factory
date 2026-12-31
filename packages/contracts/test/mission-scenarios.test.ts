@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import generatedFiles from "../generated/mission-scenario-files.json" with { type: "json" };
 import { GenerateError } from "../scripts/generate-error.ts";
 import { missionScenarioList, readPluginFiles, secretToolsGuide, secretToolsGuidePath } from "../scripts/mission-scenarios.ts";
+import { DECISIONS_HEADINGS, DRAFT_STATUS, REQUIREMENTS_HEADINGS } from "../src/development/documents.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { secretCheckResult } from "../src/rows/local/secret-checks.ts";
 import { sessionSettingChange, settingChange } from "../src/rows/local/setting-proposals.ts";
@@ -58,9 +59,9 @@ describe("「シークレットの登録とテスト」の手順書", () => {
     body = (await readPluginFiles(DIR))["skills/register-secret/SKILL.md"] ?? "";
   });
 
-  it("一覧の最後に出て、「初期設定」のシークレットの案内から呼ばれる", async () => {
+  it("「初期設定」と「プロジェクトの追加」の後に出て、「初期設定」のシークレットの案内から呼ばれる", async () => {
     const files = await readPluginFiles(DIR);
-    expect(missionScenarioList(files).map(({ id }) => id)).toEqual(["setup", "add-project", "register-secret"]);
+    expect(missionScenarioList(files).map(({ id }) => id)).toEqual(["setup", "add-project", "register-secret", "start-development"]);
     expect(files["skills/setup/SKILL.md"]).toContain("nd-factory:register-secret");
   });
 
@@ -109,6 +110,40 @@ describe("「プロジェクトの追加」の手順書", () => {
   });
 });
 
+describe("「開発を始める」の手順書", () => {
+  let files: Readonly<Record<string, string>>;
+  let body: string;
+  beforeAll(async () => {
+    files = await readPluginFiles(DIR);
+    body = files["skills/start-development/SKILL.md"] ?? "";
+  });
+
+  it("トグル development_start の下で、日本語と英語の名前と説明を持って一覧に出る", () => {
+    expect(missionScenarioList(files).find(({ id }) => id === "start-development")).toMatchObject({ feature: "development_start", name: { ja: "開発を始める", en: "Start development" }, summary: { ja: expect.stringMatching(/./), en: expect.stringMatching(/./) } });
+  });
+
+  it("外へ書くときは、gh で直に写さず、必ずコマンド development を使うと書き、4 つのサブコマンドを順に案内する", () => {
+    expect(body).toMatch(/外へ書くときは、必ずコマンド `development` を使う/);
+    expect(body).toMatch(/`gh` で直に写さない/);
+    const steps = body.slice(body.indexOf("## 1. "));
+    const at = ["start", "repository", "next", "progress"].map((name) => steps.indexOf(`\`development ${name} <`));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  });
+
+  it("人の操作を待つのは、プロジェクトの作成・渡すものの確かめ・Pull Request のマージの 3 つだけで、GitHub App の接続はプロジェクトの作成のカードで行う", () => {
+    const rows = body.slice(body.indexOf("| 待つもの |"), body.indexOf("待つときは")).trim().split("\n").slice(2);
+    expect(rows.map((row) => /project_create.*GitHub App.*接続|この内容で渡す|コードのあるリポジトリか、ブランチの保護.*マージする/.exec(row) !== null)).toEqual([true, true, true]);
+  });
+
+  // 検査が求める見出しと先頭の文が手順書に無いと、AI の書いた文書がいつも 1 回は断られる
+  it("渡す文書の見出しと先頭の文が、検査の求めるものと同じである", () => {
+    for (const locale of ["ja", "en"] as const) {
+      for (const text of [DRAFT_STATUS, ...Object.values(REQUIREMENTS_HEADINGS), ...Object.values(DECISIONS_HEADINGS)]) expect(body).toContain(text[locale]);
+    }
+  });
+});
+
 // 走査そのものは、プロジェクトのセッションの nd-ticket-scan が行う（apps/nd-runtime/test/ticket-scan.test.ts。#2494）
 describe("Redmine の対象のチケットの案内", () => {
   it.each(["setup", "add-project"])("%s は、メインのリポジトリの管理先が Redmine で抽出条件が無いときだけ案内し、GitHub なら何も伝えない", async (id) => {
@@ -153,7 +188,7 @@ describe("missionScenarioList", () => {
   it("フォルダの名前の順でなく order の数の順に並べ、Skill でないファイルは載せない", () => {
     const list = missionScenarioList({ "skills/a/SKILL.md": skill("a", "10"), "skills/b/SKILL.md": skill("b", "2"), "skills/b/notes.md": "控え" });
     expect(list.map(({ id }) => id)).toEqual(["b", "a"]);
-    expect(list[0]).toEqual({ id: "b", name: { ja: "bの名前", en: "Title" }, summary: { ja: "要約", en: "Summary" } });
+    expect(list[0]).toEqual({ id: "b", feature: null, name: { ja: "bの名前", en: "Title" }, summary: { ja: "要約", en: "Summary" } });
   });
 
   it.each([
@@ -161,6 +196,7 @@ describe("missionScenarioList", () => {
     ["YAML として読めない", { "skills/a/SKILL.md": "---\nname: [\n---\n" }],
     ["英語の名前が無い", { "skills/a/SKILL.md": skill("a", "1", "title-en") }],
     ["日本語の説明が無い", { "skills/a/SKILL.md": skill("a", "1", "summary-ja") }],
+    ["トグルの定義が無い", { "skills/a/SKILL.md": skill("a", "1").replace("metadata:", "metadata:\n  feature: no_such_flag") }],
     ["name がフォルダの名前と違う", { "skills/b/SKILL.md": skill("a", "1") }],
     ["order が重なる", { "skills/a/SKILL.md": skill("a", "1"), "skills/b/SKILL.md": skill("b", "1") }],
   ])("%s なら、生成を止める", (_name, files) => {

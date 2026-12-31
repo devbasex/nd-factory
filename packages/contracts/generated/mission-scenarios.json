@@ -1,6 +1,7 @@
 [
 {
 "id": "setup",
+"feature": null,
 "name": {
 "ja": "初期設定",
 "en": "Initial setup"
@@ -12,6 +13,7 @@
 },
 {
 "id": "add-project",
+"feature": null,
 "name": {
 "ja": "プロジェクトの追加",
 "en": "Add a project"
@@ -23,6 +25,7 @@
 },
 {
 "id": "register-secret",
+"feature": null,
 "name": {
 "ja": "シークレットの登録とテスト",
 "en": "Register and test a secret"
@@ -30,6 +33,18 @@
 "summary": {
 "ja": "シークレットを登録し、接続できるかを確認します",
 "en": "Register a secret and check that it connects"
+}
+},
+{
+"id": "start-development",
+"feature": "development_start",
+"name": {
+"ja": "開発を始める",
+"en": "Start development"
+},
+"summary": {
+"ja": "この会話でまとめたことを新しいプロジェクトへ渡し、開発を始めます",
+"en": "Hand what you settled here over to a new project and start building it"
 }
 }
 ]

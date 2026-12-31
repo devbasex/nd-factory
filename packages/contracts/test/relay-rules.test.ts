@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentTargetOf, documentUrl, mockPathsOf, mockProblem, mockTargetOf, type RelayDraft, relayMissing, relayProblems, sentenceCount } from "../src/relay-rules.ts";
+import { documentTargetOf, documentUrl, mockPathsOf, mockProblem, mockTargetOf, RELAY_WRITING_RULES, type RelayDraft, relayMissing, relayProblems, sentenceCount } from "../src/relay-rules.ts";
 import { clipRelayExcerpt, RELAY_EXCERPT_LINES, RELAY_EXCERPT_MAX, relayMaterial } from "../src/rows/decisions.ts";
 
 // 取り次ぎの資料の書き方の決まりと、読む資料の指す先（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）
@@ -153,6 +153,12 @@ describe("書き直しに抜けている項目（#3880）", () => {
   it("元の依頼に承認の対象と資料が無ければ求めない。前提・課題・決めたいことは、空白だけの文も抜けとする", () => {
     expect(relayMissing({ ...HEAD, evidence: [] }, {}, "acme/web")).toEqual([]);
     expect(relayMissing({ ...HEAD, premise: " ", evidence: [] }, null, "acme/web")).toEqual(["前提（premise）"]);
+  });
+});
+
+describe("捌く者へ頼む文の決まり", () => {
+  it("登録していないリポジトリのファイルは evidence に書かず、仕組みが書き足すことを伝える（#3912）", () => {
+    expect(RELAY_WRITING_RULES.filter((rule) => rule.includes("登録していないリポジトリ"))).toEqual([expect.stringMatching(/evidence に書かない.+仕組みが.+書き足す/)]);
   });
 });
 

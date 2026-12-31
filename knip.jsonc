@@ -32,7 +32,8 @@
       // 開いた直後に配色テーマを付けるスクリプトは scripts/theme-boot-plugin.ts がファイルとして読む。
       // 共有文書の枠の中で動く、要素を選ぶ部品は scripts/element-picker-plugin.ts が文字列に束ねる。
       // terminal-display.tsx は、ターミナルパネル（docs/nd-factory/terminal-panel.md の「子の Issue の分け方」の 3。#2978）が使うまでの間だけ書く。
-      "entry": ["src/sw/service-worker.ts!", "src/ui/theme-boot.ts!", "src/screens/documents/element-picker.ts!", "src/screens/local/terminal-display.tsx!"],
+      // screens/status/ の 3 つは、「ステータス」パネルのカード（#3838）が使うまでの間だけ書く。
+      "entry": ["src/sw/service-worker.ts!", "src/ui/theme-boot.ts!", "src/screens/documents/element-picker.ts!", "src/screens/local/terminal-display.tsx!", "src/screens/status/status-watch.ts!", "src/screens/status/status-copies.ts!", "src/screens/status/status-judgement.ts!"],
       "includeEntryExports": true,
       // e2e が中継の代わりのサーバーの証明書を作る、OS の実行ファイル（e2e/support/browser-relay.ts）と、
       // ストアへの提出の token を受け取る、セッションのコンテナの実行ファイル（scripts/chrome-web-store.ts）

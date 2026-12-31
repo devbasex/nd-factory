@@ -44,6 +44,8 @@ export type CacheStore = {
   // 削除の印を、ほかの書き込みと同じトランザクションで書くとき
   prepareGone(guard: Guard, kind: SnapshotKind, targetId: string, goneSeq: number): Promise<Write | null>;
   dropProjects(tx: GuardedTx, projectTags: string[]): Promise<void>;
+  // この種類の写しのうち、対象が targetIds に無いものを消す
+  dropOthers(guard: Guard, kind: SnapshotKind, targetIds: readonly string[]): Promise<void>;
   purgeExpired(): Promise<number>;
   lastReceivedAt(): Promise<number | null>;
 };
@@ -222,7 +224,7 @@ function gonesOf({ db, wallNow, notify }: CacheDeps): Pick<CacheStore, "markGone
 }
 
 // 写しをまとめて消す
-function clearsOf({ db, wallNow, log }: CacheDeps): Pick<CacheStore, "dropAll" | "dropProjects" | "purgeExpired"> {
+function clearsOf({ db, wallNow, log }: CacheDeps): Pick<CacheStore, "dropAll" | "dropProjects" | "dropOthers" | "purgeExpired"> {
   return {
     async dropAll(guard, seen) {
       let changed = false;
@@ -244,6 +246,14 @@ function clearsOf({ db, wallNow, log }: CacheDeps): Pick<CacheStore, "dropAll" |
       for (const tag of projectTags) {
         for (const id of await store.index("projectTags").getAllKeys(tag)) await store.delete(id);
       }
+    },
+
+    async dropOthers(guard, kind, targetIds) {
+      const kept = new Set(await Promise.all(targetIds.map((targetId) => tagOf(guard.keys.tagKey, kind, targetId))));
+      await commitGuarded(guard, async (tx) => {
+        const store = tx.objectStore("snapshots");
+        for (const id of await store.index("kind").getAllKeys(kind)) if (!kept.has(id)) await store.delete(id);
+      });
     },
 
     async purgeExpired() {

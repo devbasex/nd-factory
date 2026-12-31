@@ -20,7 +20,7 @@ import { readSessionNumbers } from "./session-numbers.ts";
 import { clonePathOf, inMissionSession, readSessionProject } from "./session-project.ts";
 
 // 開発への移行を、ミッションのセッションの AI が進める口（issues/3476/design.md の「構成要素」）。
-// 通して使えるまでは、会話の案内にも main.ts の使い方にも載せない。載せるときは、トグル development_start で絞る
+// 会話の案内と手順書は、トグル development_start が On のときだけ出る。オンボーディングも同じ部品を使うので、コマンド自体は絞らない
 
 const EXIT_FAILURE = 1;
 const EXIT_USAGE = 2;

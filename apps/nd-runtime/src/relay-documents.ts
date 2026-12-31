@@ -72,12 +72,18 @@ export function documentResolver(repositories: readonly { readonly github_repo: 
   const placesOf = filePlacesReader({ git: createCommandRunner("git"), gh });
   return {
     mockOf,
-    // セッションに無いリポジトリはクローンが無いので、どれも確かめられない
-    placesOf: async (repo, paths, cited) => (known(repo) === undefined ? new Map() : await placesOf(cloneOf(repo), repo, paths, cited)),
+    // 一覧に無いリポジトリはクローンが無く、確かめようがない。一覧そのものを読めていなければ、登録していないとは言い切らず、確かめられないとする（#3912）
+    placesOf: async (repo, paths, cited) => {
+      if (known(repo) !== undefined) return await placesOf(cloneOf(repo), repo, paths, cited);
+      return new Map(repositories.length === 0 ? [] : paths.map((path) => [path, { kind: "unregistered" }]));
+    },
     primary: repositories.find((r) => r.primary)?.github_repo ?? null,
     contentOf: contentReader({ git, gh, clock: deps.clock ?? createClock(), cloneOf, isRedmine }),
     commitOf: async (repo, target) => {
-      if (known(repo) === undefined) return { problem: `${repo} はこのセッションのリポジトリでないので、あるかを確かめられません。このセッションのリポジトリを指すか、Issue か PR を指してください` };
+      if (known(repo) === undefined) {
+        const removal = target.kind === "file" && repositories.length > 0 ? "。元の依頼の資料なら、evidence から外してください（確かめられなかったことは仕組みが書き足します）" : "";
+        return { problem: `${repo} はこのセッションのリポジトリでないので、あるかを確かめられません。このセッションのリポジトリを指すか、Issue か PR を指してください${removal}` };
+      }
       const dir = cloneOf(repo);
       if (target.kind === "commit") {
         const sha = await shaOf(git, dir, target.sha);

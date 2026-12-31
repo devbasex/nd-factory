@@ -7,10 +7,11 @@ import type { DocumentResolver } from "./relay-documents.ts";
 
 // 元の依頼のファイルのうち、既定のブランチに無いもの（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#3905）。
 // 既定のブランチに無いファイルは読む資料として指せないので、書き直しに求めると、人へ出せないまま期限を過ぎる。
-// 書き直しが指す PR にあるか、どこにも無いと確かめたものだけを、そのことを書いた資料として足す。確かめられなければ足さず、抜けとして断られるままにする
+// 書き直しが指す PR にあるか、どこにも無いと確かめたものだけを、そのことを書いた資料として足す。確かめられなければ足さず、抜けとして断られるままにする。
+// プロジェクトに登録していないリポジトリのファイルは、何度打っても確かめられないので、確かめられなかった資料として足す（#3912）
 
-/** ファイルが今ある所。pull は開いている PR か書き直しが指す PR（cited は指しているか）、nowhere は既定のブランチにも PR にも無い */
-export type FilePlace = { readonly kind: "default_branch" | "nowhere" | "unknown" } | { readonly kind: "pull"; readonly number: number; readonly cited: boolean };
+/** ファイルが今ある所。pull は開いている PR か書き直しが指す PR（cited は指しているか）、nowhere は既定のブランチにも PR にも無い、unregistered はプロジェクトに登録していないリポジトリで確かめようがない */
+export type FilePlace = { readonly kind: "default_branch" | "nowhere" | "unregistered" | "unknown" } | { readonly kind: "pull"; readonly number: number; readonly cited: boolean };
 
 const GIT_TIMEOUT_MS = 60_000;
 /** 開いている PR を読む数の上限と、GitHub が PR 1 つについて返すファイルの数の上限。達したら、全部は読めていない */
@@ -71,19 +72,20 @@ export const filePlacesReader =
   };
 
 /** 足した資料に添える、人の読む文。利用者の言語で書く */
-const NOTES: Readonly<Record<RelayMaterial["language"], { readonly pull: (pull: string) => string; readonly nowhere: string }>> = {
-  ja: { pull: (pull) => `まだ取り込まれていないファイルです。Pull Request ${pull} にあります`, nowhere: "元の依頼が挙げたファイルです。GitHub の既定のブランチにも、開いている Pull Request にも無いため、開けません" },
-  en: { pull: (pull) => `This file is not merged yet. It is in pull request ${pull}`, nowhere: "The original request cited this file, but it is not on the default branch or in any open pull request on GitHub, so it cannot be opened" },
-  "zh-Hans": { pull: (pull) => `该文件尚未合并，位于 Pull Request ${pull}`, nowhere: "这是原请求引用的文件，但它既不在 GitHub 的默认分支上，也不在任何未关闭的 Pull Request 中，因此无法打开" },
-  "zh-Hant": { pull: (pull) => `此檔案尚未合併，位於 Pull Request ${pull}`, nowhere: "這是原請求引用的檔案，但它既不在 GitHub 的預設分支上，也不在任何未關閉的 Pull Request 中，因此無法開啟" },
-  ko: { pull: (pull) => `아직 병합되지 않은 파일입니다. Pull Request ${pull}에 있습니다`, nowhere: "원래 요청이 인용한 파일이지만 GitHub의 기본 브랜치에도, 열려 있는 Pull Request에도 없어 열 수 없습니다" },
-  es: { pull: (pull) => `Este archivo aún no se ha fusionado. Está en la pull request ${pull}`, nowhere: "La solicitud original citaba este archivo, pero no está en la rama predeterminada ni en ninguna pull request abierta de GitHub, así que no se puede abrir" },
-  fr: { pull: (pull) => `Ce fichier n'est pas encore fusionné. Il se trouve dans la pull request ${pull}`, nowhere: "La demande d'origine citait ce fichier, mais il n'est ni sur la branche par défaut ni dans une pull request ouverte sur GitHub ; il ne peut donc pas être ouvert" },
-  de: { pull: (pull) => `Diese Datei ist noch nicht gemergt. Sie liegt im Pull Request ${pull}`, nowhere: "Die ursprüngliche Anfrage nannte diese Datei, sie liegt aber weder im Standard-Branch noch in einem offenen Pull Request auf GitHub und kann daher nicht geöffnet werden" },
+const NOTES: Readonly<Record<RelayMaterial["language"], { readonly pull: (pull: string) => string; readonly nowhere: string; readonly unregistered: (file: string) => string }>> = {
+  ja: { pull: (pull) => `まだ取り込まれていないファイルです。Pull Request ${pull} にあります`, nowhere: "元の依頼が挙げたファイルです。GitHub の既定のブランチにも、開いている Pull Request にも無いため、開けません", unregistered: (file) => `確かめられなかった資料です。元の依頼が挙げた ${file} は、このプロジェクトに登録していないリポジトリのファイルのため、あるかどうかも中身も確かめていません` },
+  en: { pull: (pull) => `This file is not merged yet. It is in pull request ${pull}`, nowhere: "The original request cited this file, but it is not on the default branch or in any open pull request on GitHub, so it cannot be opened", unregistered: (file) => `This document could not be checked. The original request cited ${file}, which is in a repository not registered in this project, so neither its existence nor its contents were checked` },
+  "zh-Hans": { pull: (pull) => `该文件尚未合并，位于 Pull Request ${pull}`, nowhere: "这是原请求引用的文件，但它既不在 GitHub 的默认分支上，也不在任何未关闭的 Pull Request 中，因此无法打开", unregistered: (file) => `这是未能确认的资料。原请求引用的 ${file} 位于未在此项目中注册的仓库，因此未确认它是否存在，也未确认其内容` },
+  "zh-Hant": { pull: (pull) => `此檔案尚未合併，位於 Pull Request ${pull}`, nowhere: "這是原請求引用的檔案，但它既不在 GitHub 的預設分支上，也不在任何未關閉的 Pull Request 中，因此無法開啟", unregistered: (file) => `這是未能確認的資料。原請求引用的 ${file} 位於未在此專案中註冊的儲存庫，因此未確認它是否存在，也未確認其內容` },
+  ko: { pull: (pull) => `아직 병합되지 않은 파일입니다. Pull Request ${pull}에 있습니다`, nowhere: "원래 요청이 인용한 파일이지만 GitHub의 기본 브랜치에도, 열려 있는 Pull Request에도 없어 열 수 없습니다", unregistered: (file) => `확인하지 못한 자료입니다. 원래 요청이 인용한 ${file}은(는) 이 프로젝트에 등록되지 않은 저장소의 파일이므로 존재 여부와 내용을 확인하지 않았습니다` },
+  es: { pull: (pull) => `Este archivo aún no se ha fusionado. Está en la pull request ${pull}`, nowhere: "La solicitud original citaba este archivo, pero no está en la rama predeterminada ni en ninguna pull request abierta de GitHub, así que no se puede abrir", unregistered: (file) => `No se pudo comprobar este documento. La solicitud original citaba ${file}, que está en un repositorio no registrado en este proyecto, así que no se comprobó ni si existe ni su contenido` },
+  fr: { pull: (pull) => `Ce fichier n'est pas encore fusionné. Il se trouve dans la pull request ${pull}`, nowhere: "La demande d'origine citait ce fichier, mais il n'est ni sur la branche par défaut ni dans une pull request ouverte sur GitHub ; il ne peut donc pas être ouvert", unregistered: (file) => `Ce document n'a pas pu être vérifié. La demande d'origine citait ${file}, qui se trouve dans un dépôt non enregistré dans ce projet ; ni son existence ni son contenu n'ont été vérifiés` },
+  de: { pull: (pull) => `Diese Datei ist noch nicht gemergt. Sie liegt im Pull Request ${pull}`, nowhere: "Die ursprüngliche Anfrage nannte diese Datei, sie liegt aber weder im Standard-Branch noch in einem offenen Pull Request auf GitHub und kann daher nicht geöffnet werden", unregistered: (file) => `Dieses Dokument konnte nicht geprüft werden. Die ursprüngliche Anfrage nannte ${file} aus einem Repository, das in diesem Projekt nicht registriert ist; weder Existenz noch Inhalt wurden geprüft` },
 };
 
 /**
- * 書き直し（relay）に無い元の依頼のファイルのうち、既定のブランチに無いと確かめたものを、読む資料の終わりに足す。抜粋は元の依頼のものを残す。
+ * 書き直し（relay）に無い元の依頼のファイルのうち、既定のブランチに無いと確かめたものと、登録していないリポジトリのものを、読む資料の終わりに足す。
+ * 抜粋は元の依頼のものを残す。登録していないリポジトリのものは、見る人が読めるとは限らないので、抜粋も出さない。
  * notes は、足せなかったファイルの、捌く者に見せる直し方。既定のブランチにあるファイルは、抜けとして断られるだけなので書かない
  */
 export async function withAbsentFiles(relay: RelayMaterial, material: Pick<ApprovalMaterial, "ask"> | null, repository: string, { placesOf }: Pick<DocumentResolver, "placesOf">): Promise<{ readonly relay: RelayMaterial; readonly notes: readonly string[] }> {
@@ -112,23 +114,24 @@ export async function withAbsentFiles(relay: RelayMaterial, material: Pick<Appro
         notes.push(`資料「${name}」は既定のブランチに無く、PR ${String(pull)} にあります。その PR を evidence で指してください。ファイルは evidence に書かなくてよい`);
         continue;
       }
-      const { excerpt, clipped } = clipRelayExcerpt(evidence.excerpt);
+      const isUnregistered = place.kind === "unregistered";
+      const { excerpt, clipped } = clipRelayExcerpt(isUnregistered ? "" : evidence.excerpt);
       const text = NOTES[relay.language];
       added.push({
         kind: "file",
         ref: name,
         title: path.length <= RELAY_DOCUMENT_TITLE_MAX ? path : `…${path.slice(1 - RELAY_DOCUMENT_TITLE_MAX)}`,
         command: null,
-        note: pull === null ? text.nowhere : text.pull(pull),
+        note: isUnregistered ? text.unregistered(`${repo}:${path}`) : pull === null ? text.nowhere : text.pull(pull),
         url: place.kind === "pull" ? `https://github.com/${repo}/pull/${String(place.number)}/files` : null,
         content: { kind: "file" },
         excerpt,
-        clipped: evidence.clipped || clipped,
-        redacted: evidence.redacted,
+        clipped: !isUnregistered && (evidence.clipped || clipped),
+        redacted: !isUnregistered && evidence.redacted,
       });
     }
   }
   const over = relay.evidence.length + added.length - RELAY_DOCUMENTS_MAX;
-  if (over > 0) return { relay, notes: [...notes, `元の依頼のファイル ${String(added.length)} 件は既定のブランチに無く、仕組みが資料に書き足しますが、資料は ${String(RELAY_DOCUMENTS_MAX)} 件までです。evidence を ${String(over)} 件減らしてください`] };
+  if (over > 0) return { relay, notes: [...notes, `元の依頼のファイル ${String(added.length)} 件は、既定のブランチに無いか登録していないリポジトリのもので、仕組みが資料に書き足しますが、資料は ${String(RELAY_DOCUMENTS_MAX)} 件までです。evidence を ${String(over)} 件減らしてください`] };
   return { relay: { ...relay, evidence: [...relay.evidence, ...added] }, notes };
 }

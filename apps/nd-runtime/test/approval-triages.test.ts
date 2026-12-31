@@ -183,7 +183,7 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
     const { err } = await command(["escalate", DIGEST]);
     const usage = err.join("\n");
     expect(usage).toContain("decide（決めること。1 文）");
-    for (const part of ["premise（前提", "problem（課題", "to_decide（決めたいこと", "target（承認の対象", "元の依頼にあった承認の対象は target に、資料（ファイル・Issue・PR）は evidence に残す", "そのファイルを持つ PR を evidence で指す", "evidence に書かなくてよい"]) expect(usage).toContain(part);
+    for (const part of ["premise（前提", "problem（課題", "to_decide（決めたいこと", "target（承認の対象", "元の依頼にあった承認の対象は target に、資料（ファイル・Issue・PR）は evidence に残す", "そのファイルを持つ PR を evidence で指す", "evidence に書かなくてよい", "プロジェクトに登録していないリポジトリのファイルも、evidence に書かない"]) expect(usage).toContain(part);
     expect(usage).toContain("points（要点。1〜5 個で 1 つ 1 文）");
     expect(usage).toContain("kind は mock・file・issue・commit のどれか");
     expect(usage).toContain("承認は word に approved・request_changes");
