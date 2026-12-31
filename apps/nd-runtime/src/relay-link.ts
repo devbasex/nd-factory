@@ -2,7 +2,7 @@ import { createRelayEndpoint, EDITOR_TICKET_HEADER, RelayProtocolError, type Rel
 import WebSocket from "ws";
 import type { RuntimeLog } from "./logs.ts";
 
-// 中継（docs/nd-factory/detail/session-editor.md の「中継の運び方」）へ、nd ランタイムの側から 1 本つなぐ。セッションのエディターと、手元の Chrome が使う。
+// 中継（docs/nd-factory/detail/session-editor.md の「中継の運び方」）へ、nd ランタイムの側から 1 本つなぐ。セッションのエディターと、手元の Chrome と、「ステータス」パネルが使う。
 // 起こす合図の WebSocket とは別につなぎ、登録の token を使わないので、要求を 1 本ずつ送る列に入れない。中身は運び方が暗号化するので、中継には暗号文しか見えない。
 // チケット・通の中身・接続の ID はログに出さない。ログは出来事と理由のコードだけにする
 
@@ -29,7 +29,7 @@ export type RelayLink = {
 
 type RelayLinkUse = {
   /** ログの出来事の名前の頭 */
-  readonly name: "editor" | "browser";
+  readonly name: "editor" | "browser" | "machine_status";
   readonly onItems: (items: RelayItem[]) => void;
   /** 切れたか、close を呼んだ。1 回だけ呼ぶ */
   readonly onClosed: () => void;

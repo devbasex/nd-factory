@@ -223,6 +223,12 @@ export const RUNTIME_LOG_LINES = {
   browser_unlinked: { kind: "session", scope: "none" },
   browser_refused: { kind: "session", scope: "none", hidden: ["status"] },
   browser_relay_error: { kind: "session", scope: "none", hidden: ["reason"] },
+  machine_status_linked: { kind: "service", scope: "none" },
+  machine_status_unlinked: { kind: "service", scope: "none" },
+  machine_status_refused: { kind: "service", scope: "none", hidden: ["status"] },
+  machine_status_relay_error: { kind: "service", scope: "none", hidden: ["reason"] },
+  // 「ステータス」パネルの値の一部を測れなくなった。part は測れなかった欄、session_id は役ごとの数を数えられなかったセッション
+  machine_status_unmeasured: { kind: "session", scope: "session", shown: ["session_id", "part", "reason"], sessionOptional: true },
   browser_port_failed: { kind: "session", scope: "none", hidden: ["reason"] },
   // 断られたことの、出した側の会話への知らせ
   refusal_marks_unreadable: { kind: "session", scope: "none" },

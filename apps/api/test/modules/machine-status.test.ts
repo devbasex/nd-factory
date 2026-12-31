@@ -57,8 +57,10 @@ const setup = ({ on = true, features = ["machine_status"], editors = true, machi
     expect(await link(ticket, handed!.ticket)).toEqual([200, 200]);
     return editor_id;
   };
+  /** 片方の接続から、中継へ通を 1 つ送る */
+  const relayed = async (connectionId: string, body: string): Promise<void> => void (await relayHandler({ body, requestContext: context("$default", connectionId) }));
   const closing = { access, db: w.db, nowMs: w.now.ms };
-  return { ...w, store, relay, access, open, close, opened, deliver, rows, link, linked, closing };
+  return { ...w, store, relay, access, open, close, opened, deliver, rows, link, linked, relayed, closing };
 };
 
 beforeEach(() => forgetLinkedForTest());
@@ -134,6 +136,22 @@ describe("nd ランタイムへのチケット", () => {
     at.now.ms += EDITOR_TICKET_TTL_MS;
     expect(await at.deliver()).toEqual([]);
     expect(at.rows()).toEqual([]);
+  });
+});
+
+describe("測定の頼みと答え", () => {
+  it("相手へそのまま渡すだけで、どの表にも書かない", async () => {
+    const at = setup();
+    await at.linked();
+    const stored = () => JSON.stringify([(["local", "audit", "idempotency"] as const).map((table) => at.table.rows(table)), [...at.store.rows]]);
+    const before = stored();
+    for (let turn = 1; turn <= 3; turn += 1) {
+      at.now.ms += 10_000;
+      await at.relayed("browser-conn=", `d${turn}.1.0:QUJD`);
+      await at.relayed("runtime-conn=", `d${turn}.1.0:REVG`);
+    }
+    expect(at.relay.posted.map(({ connectionId }) => connectionId)).toEqual(["runtime-conn=", "browser-conn=", "runtime-conn=", "browser-conn=", "runtime-conn=", "browser-conn="]);
+    expect(stored()).toBe(before);
   });
 });
 
