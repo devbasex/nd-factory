@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { approvalLines, ndApprovalsCommand, OVERLAP_MARK } from "../src/approvals-preview.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
@@ -29,6 +32,8 @@ function inContainer({ runs = [] as unknown[], plans = [] as unknown[], asks = [
   };
   return (command) => (command === "git" ? async () => ({ code: 0, stdout: "git@github.com:acme/web.git\n", stderr: "" }) : command === "sh" ? async () => ({ code: 0, stdout: "web", stderr: "" }) : ndf);
 }
+
+const UNKNOWN_INTAKE = "受付は確かめられません";
 
 function fakeIo() {
   const out: string[] = [];
@@ -96,8 +101,10 @@ describe("nd-approvals", () => {
       // PR を持たない計画の行（#8）は、GitHub に聞かず、何も足さない
       expect(asked).toHaveLength(1);
       expect(asked[0]).toEqual(expect.arrayContaining(["owner=acme", "name=web", "number=31"]));
-      expect(out[1]?.split("\t")).toHaveLength(7);
-      return out[0]?.split("\t")[7];
+      expect(out[1]?.split("\t").slice(7)).toEqual([UNKNOWN_INTAKE]);
+      const added = out[0]?.split("\t").slice(7) ?? [];
+      expect(added.at(-1)).toBe(UNKNOWN_INTAKE);
+      return added.slice(0, -1);
     };
 
     it.each([
@@ -106,12 +113,59 @@ describe("nd-approvals", () => {
       ["承認のチェックのほかに無い", pull("PENDING", {}), "フロントに出ていない: PR に CI のチェックが無い"],
       ["先頭が進んだ", pull("PENDING", { SUCCESS: 18 }, "b".repeat(40)), "フロントに出ていない: PR の先頭が、承認資料の先頭と違う"],
       ["gh で読めない", { code: 1, stdout: "", stderr: "HTTP 401" }, "フロントに出ているか確かめられない: PR を読めない"],
-    ])("理由を行の終わりに出す: %s", async (_name, answer, note) => {
-      expect(await noteOf(answer)).toBe(note);
+    ])("理由を受付の前に出す: %s", async (_name, answer, note) => {
+      expect(await noteOf(answer)).toEqual([note]);
     });
 
     it("承認のチェックだけが待ちなら、フロントに出ているので何も足さない", async () => {
-      expect(await noteOf(pull("PENDING", { SUCCESS: 18, SKIPPED: 2 }))).toBeUndefined();
+      expect(await noteOf(pull("PENDING", { SUCCESS: 18, SKIPPED: 2 }))).toEqual([]);
+    });
+  });
+
+  describe("受付の結果のファイル（#3614）", () => {
+    let home: string;
+    beforeEach(async () => {
+      home = await mkdtemp(join(tmpdir(), "nd-approvals-status-"));
+      await mkdir(join(home, ".config", "nd-relay"), { recursive: true });
+      await writeFile(join(home, ".config", "nd-relay", "container-id"), SESSION);
+      await mkdir(join(home, "relay", SESSION), { recursive: true });
+    });
+    afterEach(async () => {
+      await rm(home, { recursive: true, force: true });
+    });
+    /** ファイルの中身（要約値から作る。null は置かない）ごとの、1 行目の列 */
+    const fieldsWith = async (fileOf: (digest: string) => string | null): Promise<string[]> => {
+      const place = inContainer({ plans: [PLAN] });
+      const [sent] = await readSessionApprovals([{ container_id: SESSION, run: place }]);
+      const digest = sent?.approvals[0]?.digest ?? "";
+      const text = fileOf(digest);
+      if (text !== null) await writeFile(join(home, "relay", SESSION, "approvals-status.json"), text);
+      const { io, out } = fakeIo();
+      expect(await ndApprovalsCommand([], { ...io, home }, place, join(home, "relay"))).toBe(0);
+      const fields = out[0]?.split("\t") ?? [];
+      // 今ある列の順は変わらない
+      expect(fields.slice(0, 6)).toEqual(["計画", "レフェリー", "acme/web", "#8", expect.any(String), digest]);
+      expect(fields).toHaveLength(8);
+      return fields;
+    };
+    const entry = (digest: string, over: object) => JSON.stringify([{ digest, status: "accepted", reason: null, next: null, ...over }]);
+
+    it.each([
+      ["受けられた", {}, "受付済み"],
+      ["まだ送っていない", { status: "pending" }, "送る前"],
+      ["断られた", { status: "refused", reason: "not_found", next: "none" }, "断られました: サーバーに、このセッションの記録がありません。次にすること: できることはありません"],
+      ["待たせている", { status: "held", reason: "repository_unregistered", next: "register" }, "待たせています: リポジトリが未登録です。持ち主が登録すると続きます"],
+    ])("行の末尾に、受付の結果を出す: %s", async (_name, over, expected) => {
+      expect((await fieldsWith((digest) => entry(digest, over))).at(-1)).toBe(expected);
+    });
+
+    it.each([
+      ["無い", () => null],
+      ["JSON でない", () => "{"],
+      ["知らない結果", (digest: string) => entry(digest, { status: "new_status" })],
+      ["その承認が載っていない", () => entry("0".repeat(64), {})],
+    ])("ファイルで確かめられなければ、そう出す: %s", async (_name, fileOf) => {
+      expect((await fieldsWith(fileOf)).at(-1)).toBe(UNKNOWN_INTAKE);
     });
   });
 

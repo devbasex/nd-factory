@@ -49,6 +49,7 @@ export const STATE_FORMS: Readonly<Record<string, z.ZodType>> = {
 
 /** 名前が .json のファイルのうち、番号の対象にしないものと、その理由 */
 export const UNCHECKED_STATE_FILES: Readonly<Record<string, string>> = {
+  "approvals-status.json": "コンテナの中継の置き場にあり、状態ディレクトリに残さない",
   "container.json": "コンテナの中継の置き場にある",
   "handoffs.json": "会話の引き継ぎの置き場にあり、状態ディレクトリに残さない",
   "last-candidates.json": "セッションの間だけの中継の置き場にある",
