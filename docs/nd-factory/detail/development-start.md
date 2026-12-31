@@ -42,12 +42,17 @@ flowchart LR
   DEV --> REC["移行の記録<br/>development-records.ts"]
   DEV --> NEXT["進め方<br/>development-next.ts"]
   DEV --> PROG["進みのカード<br/>development-progress.ts"]
-  NEXT --> ISSUE["Issue<br/>development-issue.ts"]
-  NEXT --> SES["セッション<br/>development-session.ts"]
-  NEXT --> CONTENT["渡すものの読み方と検査<br/>development-content.ts"]
+  NEXT --> OBS["今の状態を読む<br/>development-observe.ts"]
+  NEXT --> STEPS["段ごとにすること<br/>development-steps.ts"]
+  STEPS --> ISSUE["Issue<br/>development-issue.ts"]
+  STEPS --> SES["セッション<br/>development-session.ts"]
+  STEPS --> CONTENT["渡すものの読み方と検査<br/>development-content.ts"]
   NEXT --> DEST["渡す先と PC<br/>development-destination.ts"]
+  OBS --> DEST
+  OBS --> REC
+  OBS --> NDF
   NEXT --> DOCS["文書を入れる<br/>development-documents.ts"]
-  NEXT --> NDF[".ndf/ の Pull Request<br/>development-ndf.ts"]
+  STEPS --> NDF[".ndf/ の Pull Request<br/>development-ndf.ts"]
   DOCS --> GH
   NDF --> GH
   REPO --> GH["本人の gh のログイン"]
@@ -246,7 +251,7 @@ AI がマージするのは、次のすべてを満たすときだけである�
 
 ## 次にすることの規則
 
-`packages/core/src/development/next-step.ts` が、記録の ID と今の状態だけから、次の段と、AI と本人のどちらが動くかを決める。状態を読むのは呼ぶ側（`development-next.ts`）で、読めなかったものを「無い」として渡さない。
+`packages/core/src/development/next-step.ts` が、記録の ID と今の状態だけから、次の段と、AI と本人のどちらが動くかを決める。状態を読むのは呼ぶ側（`development-observe.ts`）で、読めなかったものを「無い」として渡さない。
 
 順は、リポジトリ → プロジェクト → 渡すものの確認 → PC → 文書 → `.ndf/` → Issue → セッションである。
 
