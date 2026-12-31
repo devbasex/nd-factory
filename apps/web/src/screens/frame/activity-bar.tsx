@@ -4,7 +4,7 @@ import { Icon } from "../../ui/button.tsx";
 import { PANEL_KINDS, SIDE_KINDS, type SideKindId } from "../../ui/panels.ts";
 import { NewSessionDialog, type NewSessionDialogProps } from "../local/new-session-dialog.tsx";
 import { badgeCount, countedItems } from "./bell-items.ts";
-import { useOpenEntry } from "./open-entry.ts";
+import { useEntryOpen, useOpenEntry } from "./open-entry.ts";
 import { PanelDockContext } from "./panel-dock.ts";
 import { useShortcut } from "./shortcut.ts";
 import type { SidePane } from "./side-pane.ts";
@@ -44,6 +44,7 @@ export function ActivityBar({ side, account, ...newSession }: ActivityBarProps) 
   };
   const [creating, setCreating] = useState(false);
   const openStatus = useOpenEntry("status");
+  const isStatusOpen = useEntryOpen("status");
   const [focused, setStop] = useState<Item>(side.kind);
   // トグルが Off になって消えたアイコンには止まれないので、今の中身のアイコンへ戻す
   const stop = focused === "status" && openStatus === null ? side.kind : focused;
@@ -112,7 +113,7 @@ export function ActivityBar({ side, account, ...newSession }: ActivityBarProps) 
           </Icon>
         </button>
         {openStatus === null ? null : (
-          <button {...itemProps("status", t(PANEL_KINDS.status.title))} onClick={openStatus}>
+          <button {...itemProps("status", t(PANEL_KINDS.status.title))} aria-pressed={isStatusOpen} onClick={openStatus}>
             <Icon>
               <path d="M4 20h16M7 16v-5M12 16V5M17 16V9" />
             </Icon>

@@ -8,10 +8,15 @@ covers:
   - "apps/web/src/screens/frame/entry-page.tsx"
   - "apps/web/src/screens/frame/open-entry.ts"
   - "apps/web/src/screens/frame/status-panel.tsx"
+  - "apps/web/src/screens/status/machine-card.tsx"
+  - "apps/web/src/screens/status/machine-value.ts"
   - "apps/web/src/screens/status/status-copies.ts"
   - "apps/web/src/screens/status/status-judgement.ts"
   - "apps/web/src/screens/status/status-link.ts"
+  - "apps/web/src/screens/status/status-source.ts"
   - "apps/web/src/screens/status/status-timing.ts"
+  - "apps/web/src/screens/status/status-totals.ts"
+  - "apps/web/src/screens/status/status-view.ts"
   - "apps/web/src/screens/status/status-watch.ts"
   - "packages/contracts/src/machine-status.ts"
   - "packages/contracts/src/operations/machine-status.ts"
@@ -19,14 +24,14 @@ covers:
 
 # 「ステータス」パネルの中継と、測った値の形
 
-ステータスパネル（[モック](../mock/status-panel/README.md)）は、所有PC の重さと、動いているコンテナ・AI の数を見せる。この文書は、nd ランタイムの測り方と、測った値をパネルへ届ける中継と、値の形と、パネルの入口と、フロントの頼み方・残し方・注意と古さの決め方を受け持つ。
+ステータスパネル（[モック](../mock/status-panel/README.md)）は、所有PC の重さと、動いているコンテナ・AI の数を見せる。この文書は、nd ランタイムの測り方と、測った値をパネルへ届ける中継と、値の形と、パネルの入口と、カードの中身と、フロントの頼み方・残し方・注意と古さの決め方を受け持つ。
 
 操作はフィーチャートグル `status_panel` で絞る。既定は Off で、Off の間はどちらの操作も `feature_disabled` で断り、フロントはパネルも入口も出さない。Off にする前に結んだ中継は、15 分の期限で切れる。
 
 まだ無いものは次のとおりである。
 
-- パネルの中身。今は題と空の枠だけである。[測定の頼み](#頼む間隔)・[最後の値の保存](#端末に残す最後の値)・[注意と古さの判定](#注意と古さ) の部品はあるが、フロントのどこからもまだ呼ばない
-- セッションごとの worktree・`.ndf/`・SQLite の大きさと、A/B テストの状況の測定。値の欄を省いて返す
+- セッションごとの worktree・`.ndf/`・SQLite の大きさの測定。nd ランタイムが値の欄を省いて返すので、カードには「まだ測っていません」と出る
+- A/B テストの状況の測定と、カードでの表示
 - 1 回分を読む操作 `machine_status.read` と、委任に見せる範囲の絞り込み
 
 ## パネルの入口
@@ -36,11 +41,42 @@ covers:
 | 640 px 以上 | アクティビティバーの下側、人のマークの上のアイコン | 出現場所の初期値がサブペインのパネル。1 つだけ開き、開いていればそのタブへ移る。640〜1023 px では、会話と同じペインのタブになる |
 | 640 px 未満 | 人のマークのメニューの「ステータス」 | 1 つのページ。上の「戻る」で元のページへ戻る |
 
-見本は、[640 px 以上のパネル](../mock/issue-3838-pc.webp)・[640 px 未満のメニュー](../mock/issue-3838-phone-menu.webp)・[640 px 未満のページ](../mock/issue-3838-phone.webp) にある。
+見本は、[640 px 以上のパネル](../mock/issue-3903-pc.webp)・[640 px 未満のメニュー](../mock/issue-3838-phone-menu.webp)・[640 px 未満のページ](../mock/issue-3903-phone.webp) にある。
 
 - URL は持たない。どの会話・文書を見ていても開け、見ている場所を失わないためである。パネルを選んでも閉じても、URL は前の中身のままにする
+- 640 px 以上では、パネルが開いている間、アイコンに選択中の印を付ける。ほかのタブの後ろにあっても付け、閉じると消す
 - 開いている間にトグルが Off になると、入口を消し、パネルを閉じる。640 px 未満のページは、最初のページの一覧に替わる。覚えた配置に残っていたパネルも、トグルを読み終えたときに外す
 - [システムメッセージの履歴](message-history.md#履歴を見返すパネルとページ)と同じ仕組みで開く。入口を持つ種類を足しても、開く・閉じる・外す処理を種類ごとに書かずに済む。種類とトグルの対応は `ui/panels.ts` の `ENTRY_PANELS`、入口の操作は `screens/frame/open-entry.ts`、ページの枠は `screens/frame/entry-page.tsx` が持つ
+
+## カードの中身
+
+本人の所有PC を、1 台 1 枚のカードで並べる。640 px 以上のパネルと 640 px 未満のページが、同じ部品（`screens/frame/status-panel.tsx` の `StatusPanel`）を描く。
+
+| 欄 | 出すもの |
+| --- | --- |
+| PC 全体 | CPU の稼働率・空きメモリ・Swap・ストレージの空きと段階・セッションのコンテナの数・それ以外のコンテナの数。値に `docker` がある PC では、Docker の空きメモリと Swap も出す |
+| AI とプロセス | 役ごとの AI とプロセスの数。セッションの分を足す |
+| セッションのコンテナごと | 初めは閉じたアコーディオン。閉じた行にも、名前とコンテナ全体の大きさを出す。開くと、内訳と測った時刻が出る |
+
+- **それ以外のコンテナの数**は、どのセッションにも付かないコンテナと、Docker のサイドカーなどセッションに付くコンテナの和である
+- **役の合計**は、動いているセッションだけを足す。数えられないセッションか、`sessions` に載らなかったセッションがあれば「一部のセッションを数えられませんでした」を添え、1 つも数えられなければ「測れませんでした」にする。「そのほか」の行は、その AI が 1 つ以上のときだけ出す
+- **止まっているセッション**では、作業場所の中の大きさ（worktree・`.ndf/`・SQLite）を、前に測った値があるときだけ出す。コンテナを起こさずには測れないためである
+- **OS の名前**は、所有PC の一覧が持つストレージの測り方の種類から決める。WSL2 では、Windows 全体の値でないと分かるように「WSL2 の中の値」と出す
+- **CPU の稼働率**は切り捨てて出す。切り上げると、注意の境に届いていない値が 85% に見えるためである
+- セッションの名前は値に無いので、フロントの一覧から引く
+
+見本は、[大きさをすべて測れたとき](../mock/issue-3903-sizes.webp)・[注意の印と、測れなかった値](../mock/issue-3903-warned.webp)・[値の代わりの文と、古い値](../mock/issue-3903-states.webp) にある。
+
+値の代わりに出すものは次のとおりである。
+
+| 状態 | 出すもの |
+| --- | --- |
+| 最初の答えを待っている | 「取得しています…」。端末に前の値があれば、それを出す |
+| 所有PC かフロントがつながっていない | 端末に残した値と「古い値です」と最後に測った時刻。値が無ければ「まだ受け取っていません」と、次に出る条件 |
+| つながっているのに、中継を開けない | 端末に残した値。[古いとする時間](#注意と古さ)を過ぎてから「古い値です」を付ける。値が無ければ、上の行と同じ |
+| `runtime_outdated` で断られた | 更新すると出ることと、設定の「所有PC」へのリンク。端末に前の値があっても出さない |
+| 所有PC が 1 台も無い | 登録する場所へのリンク |
+| 所有PC の一覧を読めない | 読めなかったこと。「無い」とは言わない |
 
 ## 届け方と、その理由
 
@@ -87,10 +123,12 @@ covers:
 
 | パネルの状態 | 頼む時 |
 | --- | --- |
-| アクティブ（前に出ていて、フォーカスがある） | なったらすぐ 1 回。その後は、答えの `next_after_seconds` ごと |
+| アクティブ（ペインの前に出ていて、フォーカスのあるパネルで、ウィンドウも前にある） | なったらすぐ 1 回。その後は、答えの `next_after_seconds` ごと |
 | 見えているだけ | 前に頼んでから 30 分ごと。まだ頼んでいなければすぐ |
 | 見えていない | 頼まない |
 
+- **つながっていない所有PC には頼まない**。つながったら、間隔を待たずに頼む。送信を一時停止している PC も同じに扱う
+- トグルを読み終えるまでと、Off の間は、カードを出さず、頼まない
 - **答えを受けてから次を頼む**。答えが間隔より遅れたら、頼んだ時から数えた次の区切りまで待つ
 - **中継は頼むときに開く**。15 分の期限で切れたら、次に頼むときに開き直す
 - **アクティブでなくなって 1 分たったら中継を切る**。その後の 30 分ごとの分は、開き直して 1 回だけ受け、すぐ切る。中継は無通信の 10 分で切れるので、つないだままにはできない
@@ -102,7 +140,7 @@ covers:
 最後に受け取った値を、[端末の写し](web-data.md#端末に保存するもの) に所有PC ごとに 1 件だけ、暗号化して上書きする。つながっていない所有PC の値を読めるようにするためである。サーバーには残さない。
 
 - サインアウトで、端末のデータごと消える
-- 登録を解除した所有PC の値は、所有PC の一覧に無いものとして消す（`forgetRemovedStatuses`）。一覧と比べるので、ほかの端末で解除した分も消える
+- 登録を解除した所有PC の値は、所有PC の一覧に無いものとして消す（`useForgetRemovedStatuses`）。一覧と比べるので、ほかの端末で解除した分も消える。パネルを開いていなくても消す
 
 ## 注意と古さ
 
@@ -176,13 +214,7 @@ nd ランタイムは、中継で頼まれたときだけ測る。定期には�
 
 ## テスト
 
-- `apps/web/test/talk-app.test.tsx`: 幅ごとの入口と開き方、「戻る」、トグルが Off のときと既定の値
-- `apps/web/test/side-pane.test.tsx`: トグルが Off になって消えたアイコンから、フォーカスの止まる所を戻すこと
-- `apps/web/test/panel-layout.test.tsx`: 開くペイン、動かした先の記憶、トグルが Off のときに外すこと
-- `apps/api/test/modules/machine-status.test.ts`: 開く・切る操作、断る条件、切れる条件、nd ランタイムへのチケットの受け渡し
-- `apps/nd-runtime/test/machine-status.test.ts`: 役ごとの数え方、測れない欄、重ねないことと間隔、中継での受け答え、引数の中の秘密を出さないこと
-- `apps/nd-runtime/test/run-machine-status.test.ts`: チケットの受け取りと、値を API へ送らないこと
-- `packages/contracts/test/machine-status.test.ts`: 測れない欄・省ける欄と、載せない値
-- `apps/web/test/status-watch.test.ts`: パネルの状態ごとの頼む時、重ねないこと、中継の開き直しと切る時
-- `apps/web/test/status-judgement.test.ts`: 注意の条件と、古さの境
-- `apps/web/test/offline/device-view.test.ts`: 最後の値の暗号化と上書き、サインアウトと登録の解除で消えること
+- フロント（`apps/web/test/`）: カードの中身と印と代わりの文は `status-panel.test.tsx`、入口・配置・640 px 未満のページにつないだ動きは `status-app.test.tsx`・`talk-app.test.tsx`・`side-pane.test.tsx`・`panel-layout.test.tsx`、頼む間隔の場合分けは `status-watch.test.ts`、注意と古さの境は `status-judgement.test.ts`、最後の値の暗号化と消えることは `offline/device-view.test.ts`
+- API: 開く・切る操作と断る条件、チケットの受け渡しは `apps/api/test/modules/machine-status.test.ts`
+- nd ランタイム（`apps/nd-runtime/test/`）: 測り方・数え方と、引数の中の秘密を出さないことは `machine-status.test.ts`、値を API へ送らないことは `run-machine-status.test.ts`
+- 契約: 測れない欄・省ける欄と、載せない値は `packages/contracts/test/machine-status.test.ts`

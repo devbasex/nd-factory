@@ -245,13 +245,25 @@ function MessagesSlot({ api }: IDockviewPanelProps) {
   );
 }
 
+/** フォーカスのあるパネルか */
+function useActive(api: IDockviewPanelProps["api"]): boolean {
+  const [active, setActive] = useState(api.isActive);
+  useEffect(() => {
+    setActive(api.isActive);
+    const changed = api.onDidActiveChange((event) => setActive(event.isActive));
+    return () => changed.dispose();
+  }, [api]);
+  return active;
+}
+
 /** ステータス。システムメッセージの履歴と同じく、パネルの中に直に描く */
 function StatusSlot({ api }: IDockviewPanelProps) {
-  const { box, onScroll } = useShownBody(api);
+  const { shown, box, onScroll } = useShownBody(api);
+  const active = useActive(api);
   return (
     <div className="nd-slot" ref={box} data-panel-host="status" onScrollCapture={onScroll}>
       <div className="nd-body">
-        <StatusPanel />
+        <StatusPanel shown={shown} active={active} />
       </div>
     </div>
   );
