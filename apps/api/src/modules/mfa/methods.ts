@@ -1,0 +1,159 @@
+import type { ItemOf } from "@nd-factory/contracts/operation";
+import type { Operation } from "@nd-factory/contracts/operations";
+import { MFA_METHOD_LIMITS, mfaMethodCodec, mfaMethodKey, type MfaMethodKind, type MfaMethodRow, type MfaSummaryRow } from "@nd-factory/contracts/rows/mfa";
+import { STEP_UP_LIFETIME_MS } from "@nd-factory/contracts/tokens";
+import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { newId } from "@nd-factory/core/ids";
+import { checkStepUp, type StepUpPorts } from "@nd-factory/core/step-up";
+import { load, type Loaded } from "../projects/rows.ts";
+import { issueChallenge, openChallenge } from "./challenges.ts";
+import { answerRefused, lastChange, recorded } from "./events.ts";
+import { methodsOf, summaryOf, summaryWrite } from "./method-rows.ts";
+import type { Passkeys } from "./passkeys.ts";
+import { refusal, refused, UNBUILT } from "./refusal.ts";
+import { confirmationWrite, signInOf } from "./sign-in-rows.ts";
+import { totpVerifier } from "./totp.ts";
+
+// 手段の一覧・追加・名前の変更・削除（docs/nd-factory/mfa.md の「API」）。種類で変わるのは、問いの中身と答えの確かめだけである
+
+type Item<Name extends Operation["name"]> = ItemOf<Extract<Operation, { name: Name }>>;
+type CreateItem = Item<"mfa_methods.create">;
+
+type MethodDeps = { readonly stepUp: StepUpPorts; readonly passkeys: Passkeys };
+
+type Registration = {
+  readonly ok: true;
+  /** 確認済みの人の 2 時間を数え直す。手段が 0 個の人なら null */
+  readonly extend: (() => Promise<boolean>) | null;
+  readonly summary: Loaded<MfaSummaryRow> | null;
+  readonly methods: readonly MfaMethodRow[];
+};
+type Refused = { readonly ok: false; readonly output: HandlerOutput };
+
+const refuse = (output: HandlerOutput): Refused => ({ ok: false, output });
+
+export function createMethodHandlers({ stepUp, passkeys }: MethodDeps) {
+  const shown = ({ method_id, name, created_at, last_used_at, credential }: MfaMethodRow) => ({ method_id, kind: credential.kind, name, created_at, last_used_at, usable: passkeys.isUsable(credential) });
+
+  /** 手段を足してよいか。通すのは、確認済みか、手段が 0 個のときだけ */
+  async function registrationOf(ctx: HandlerContext, kind: MfaMethodKind): Promise<Registration | Refused> {
+    const me = signInOf(ctx);
+    // 判定より先に読む。判定の後に手段が増減すれば、この行の版が変わって書き込みが外れる
+    const summary = await summaryOf(ctx.db, me.userId);
+    const verdict = await checkStepUp(me, stepUp);
+    if (verdict.kind === "off") return refuse(UNBUILT);
+    if (verdict.kind === "reject" && verdict.reason !== "mfa_not_registered") return refuse(refused(verdict.reason));
+    const methods = (await methodsOf(ctx.db, me.userId)).map(({ row }) => row);
+    if (methods.filter(({ credential }) => credential.kind === kind).length >= MFA_METHOD_LIMITS[kind]) return refuse(refused("mfa_method_limit"));
+    return { ok: true, extend: verdict.kind === "confirmed" ? verdict.extend : null, summary, methods };
+  }
+
+  /** 答えを確かめ、手段の行に書く鍵を返す。spend は、問いを使ったことにする件 */
+  async function checkAnswer(ctx: HandlerContext, item: CreateItem, methods: readonly MfaMethodRow[]): Promise<{ readonly ok: true; readonly credential: MfaMethodRow["credential"]; readonly spend: TransactItem } | Refused> {
+    if (item.kind === "passkey") return passkeys.checkNew(ctx, item, methods);
+    const challenge = await openChallenge(ctx, item.challenge_id, "register_totp");
+    if (challenge === null) return refuse(answerRefused());
+    const { secret_ciphertext } = challenge.use;
+    // コードを違えても問いは残す。同じキーで、次のコードを入れ直せる
+    const checked = await totpVerifier.checkNew(ctx, secret_ciphertext, item.code);
+    return checked.ok ? { ok: true, credential: { kind: "totp", secret_ciphertext, last_step: checked.lastStep }, spend: challenge.spend } : checked;
+  }
+
+  const list: Handler = async (_item, ctx) => {
+    const me = signInOf(ctx);
+    const [methods, summary, confirmation] = await Promise.all([methodsOf(ctx.db, me.userId), summaryOf(ctx.db, me.userId), stepUp.confirmationOf(me)]);
+    const untilMs = (confirmation?.lastCriticalAtMs ?? 0) + STEP_UP_LIFETIME_MS;
+    const item = {
+      methods: methods.map(({ row }) => shown(row)).toSorted((a, b) => a.created_at.localeCompare(b.created_at)),
+      recovery_codes_left: summary?.row.recovery_code_hashes.length ?? 0,
+      confirmed_until: untilMs > ctx.clock.epochMs() ? new Date(untilMs).toISOString() : null,
+    };
+    return { result: { ok: true, items: [item], next_cursor: null }, writes: [] };
+  };
+
+  const challenge: Handler = async (raw, ctx) => {
+    const { purpose } = raw as Item<"mfa_challenges.create">;
+    const me = signInOf(ctx);
+    if (purpose === "confirm_passkey") {
+      if (await stepUp.isBrowserConnected(me)) return refused("browser_connected");
+      const methods = (await methodsOf(ctx.db, me.userId)).map(({ row }) => row);
+      if (methods.length === 0) return refused("mfa_not_registered");
+      const options = await passkeys.confirmationOptions(methods);
+      if (options === null) return refused("not_found");
+      const { write, ...issued } = issueChallenge(ctx, { purpose, challenge: options.challenge });
+      return { result: { ok: true, item: { kind: "passkey", ...issued, options_json: JSON.stringify(options) } }, writes: [write] };
+    }
+    const registration = await registrationOf(ctx, purpose === "register_passkey" ? "passkey" : "totp");
+    if (!registration.ok) return registration.output;
+    if (purpose === "register_passkey") {
+      const options = await passkeys.registrationOptions(ctx, registration.methods);
+      const { write, ...issued } = issueChallenge(ctx, { purpose, challenge: options.challenge });
+      return { result: { ok: true, item: { kind: "passkey", ...issued, options_json: JSON.stringify(options) } }, writes: [write] };
+    }
+    const key = await totpVerifier.issue(ctx);
+    if (!key.ok) return key.output;
+    const { write, ...issued } = issueChallenge(ctx, { purpose, secret_ciphertext: key.secretCiphertext });
+    return { result: { ok: true, item: { kind: "totp", ...issued, otpauth_uri: key.otpauthUri } }, writes: [write] };
+  };
+
+  const create: Handler = async (raw, ctx) => {
+    const item = raw as CreateItem;
+    const me = signInOf(ctx);
+    const registration = await registrationOf(ctx, item.kind);
+    if (!registration.ok) return registration.output;
+    const { extend, summary, methods } = registration;
+    if (extend !== null && !(await extend())) return refused("step_up_required");
+    const checked = await checkAnswer(ctx, item, methods);
+    if (!checked.ok) return checked.output;
+
+    const isFirst = extend === null;
+    const at = ctx.clock.iso();
+    const method_id = newId("mfa", ctx.clock);
+    const columns = { user_id: me.userId, method_id, version: 1, name: item.name, created_at: at, last_used_at: null, credential: checked.credential };
+    const writes = [
+      // 最初の登録どうしが重なれば 1 つだけを通し、もう 1 つには追加認証を求める。確認済みの人の追加は、読み直して続ける
+      summaryWrite(me.userId, summary, { method_count: methods.length + 1, last_change: lastChange("method_added", at) }, isFirst ? "state_mismatch" : "rebuild"),
+      checked.spend,
+      putIfAbsent({ table: "users", item: rowToCreate(mfaMethodCodec, columns), onConflict: "fail" }),
+      // 最初の登録は、確かめも済んだことにする
+      ...(isFirst ? [await confirmationWrite(ctx, method_id)] : []),
+    ];
+    const added = { method_id, kind: item.kind, name: item.name, created_at: at, last_used_at: null, usable: true };
+    return recorded(
+      { event: "method_added", kind: item.kind, method_id },
+      // 控えのコードは #3715 が作る。それまでは返さない
+      { result: { ok: true, item: { ...added, recovery_codes: null } }, writes, conflicts: [refusal("step_up_required"), refusal("code_invalid")] },
+    );
+  };
+
+  const update: Handler = async (raw, ctx) => {
+    const { method_id, name } = raw as Item<"mfa_methods.update">;
+    const read = await load(ctx.db, mfaMethodCodec, mfaMethodKey({ user_id: signInOf(ctx).userId, method_id }), "users");
+    if (read === null) return refused("not_found");
+    const next = { ...read.row, name };
+    return { result: { ok: true, item: shown(next) }, writes: [replaceRead({ table: "users", codec: mfaMethodCodec, read, next, onConflict: "rebuild" })] };
+  };
+
+  // 追加認証は、印 stepUp の判定が済ませている
+  const remove: Handler = async (raw, ctx) => {
+    const { method_id } = raw as Item<"mfa_methods.delete">;
+    const { userId } = signInOf(ctx);
+    const summary = await summaryOf(ctx.db, userId);
+    const methods = await methodsOf(ctx.db, userId);
+    const read = methods.find(({ row }) => row.method_id === method_id);
+    if (read === undefined) return refused("not_found");
+    return recorded(
+      { event: "method_deleted", kind: read.row.credential.kind, method_id: read.row.method_id },
+      {
+        result: { ok: true, item: { method_id } },
+        writes: [
+          summaryWrite(userId, summary, { method_count: methods.length - 1, last_change: lastChange("method_deleted", ctx.clock.iso()) }, "rebuild"),
+          deleteIfVersion({ table: "users", key: mfaMethodKey(read.row), expect: read.stored, onConflict: "rebuild" }),
+        ],
+      },
+    );
+  };
+
+  return { list, challenge, create, update, remove };
+}
