@@ -3,7 +3,7 @@ import type * as FlagDefinitionsModule from "../../contracts/src/feature-flags.g
 import { describe, expect, it, vi } from "vitest";
 import { decideFlag, type FlagSettings } from "../src/feature-flags.ts";
 
-// 先に要るトグル（requires）を持つ定義は今は無いので、仕組みを確かめるために、定義の 1 つに足す
+// 先に要るトグル（requires）の仕組みを、今の定義の中身によらず確かめるために、定義の 1 つに足す
 vi.mock("../../contracts/src/feature-flags.generated.ts", async (importOriginal) => {
   const { FLAG_DEFINITIONS } = await importOriginal<typeof FlagDefinitionsModule>();
   return { FLAG_DEFINITIONS: { ...FLAG_DEFINITIONS, "guide.beginner_mode": { ...FLAG_DEFINITIONS["guide.beginner_mode"], requires: "guide.safety_check" } } };
@@ -24,7 +24,7 @@ describe("decideFlag（利用者 → 全体 → 既定値の順）", () => {
   });
 
   it("どの段にも値が無ければ、定義の既定値にする。まだ通して使えないフラグだけが Off", () => {
-    expect(FEATURE_FLAG_NAMES.filter((name) => !decideFlag(name, { user: undefined, team: undefined, global: undefined }))).toEqual(["connectors", "connectors.notion", "local_environment", "session_pause", "problem_report", "guide.beginner_mode", "stopped_session_reading", "mfa", "connectors.hubspot", "development_start", "status_panel", "secret_shares"]);
+    expect(FEATURE_FLAG_NAMES.filter((name) => !decideFlag(name, { user: undefined, team: undefined, global: undefined }))).toEqual(["connectors", "connectors.notion", "local_environment", "session_pause", "problem_report", "guide.beginner_mode", "stopped_session_reading", "mfa", "connectors.hubspot", "status_panel", "secret_shares"]);
   });
 
   it("値を読めなかったとき（null）は、既定値が On でも Off", () => {

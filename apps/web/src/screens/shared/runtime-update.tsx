@@ -10,6 +10,7 @@ import { type MachineNotice, machineNotices } from "../local/machine-notices.ts"
 import { MachineNotices } from "../local/machine-status.tsx";
 import { RestBack } from "./machine-stop.tsx";
 import type { MessageLine, MessageStyle, SystemMessage } from "../../ui/system-messages.ts";
+import { ReasonStep } from "./refusal-next-step.tsx";
 import { useSettingsAction } from "./settings-action.ts";
 import { usePollWhile } from "./poll.ts";
 import { ActionNotes, AskDialog } from "./settings-parts.tsx";
@@ -121,7 +122,13 @@ function RuntimeUpdate<R extends RouteId>({ machine, client, io, returnTo, reloa
 
 function WaitingNote({ machine, state }: { machine: Machine; state: State }) {
   const { t } = useI18n();
-  return isWaiting(machine, state) ? <p className="nd-note">{t("local.runtimeUpdate.offline")}</p> : null;
+  if (!isWaiting(machine, state)) return null;
+  return (
+    <>
+      <p className="nd-note">{t("local.runtimeUpdate.offline")}</p>
+      <ReasonStep reason="machine_offline" machineId={machine.machine_id} />
+    </>
+  );
 }
 
 function ResultNotes({ done, failed, newer, unsupported }: { done: MessageLine | null } & ReturnType<typeof resultLines>) {

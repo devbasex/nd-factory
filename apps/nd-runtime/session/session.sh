@@ -250,6 +250,14 @@ onboarding=${ND_ONBOARDING:-/opt/nd-session/onboarding.json}
 # ミッションシナリオ（設定の手順書）のプラグイン（docs/nd-factory/mission-scenarios.md の「配り方」）。下の mission-scenarios の手順がミッションのセッションにだけ
 # root で置き、`claude` の手順が --plugin-dir で渡す。中の利用者は読むだけ
 scenarios=${ND_MISSION_SCENARIOS:-/opt/nd-session/mission-scenarios}
+# 開発へ移る手順の入口。手順書は、フィーチャートグル development_start が On のときだけ置いてある（docs/nd-factory/detail/development-start.md の「会話からの始め方」）
+development_guide() {
+  [ -d "$scenarios/skills/start-development" ] || return 0
+  cat << EOF
+- 会話でまとめたことの開発を始める（リポジトリ・プロジェクト・Issue を作って移す）ことを利用者が頼んだら、手順は Skill の nd-factory:start-development にある。シナリオを使わずに相談した会話でも同じである。頼まれるまで始めない。
+- 開発へ移るときに外へ書くのは、必ずコマンド node /opt/nd-session/nd-runtime.mjs development で行う。gh で直に写さない。本人が確かめた版だけを渡すことは、このコマンドだけが確かめる。
+EOF
+}
 # オンボーディングの進め方の案内。NDF の Skill theme に、決まった問いの並びと掘り下げの上限を受ける形ができるまで、ここに書く
 onboarding_guide() {
   cat << EOF
@@ -746,6 +754,7 @@ consult_guide() {
 - 開発の承認への答え・プロジェクトの割り当てと見られる範囲の変更・消すと戻せない削除・ログインの作成と接続は、利用者本人が押す操作である。API で呼ぶと 403（human_only）が返り、本人が押すページがあれば、その URL が url に付く。
 EOF
     if [ -n "${2-}" ]; then echo "- このテーマのフォルダは $2 で、theme.md はまだ無い。"; fi
+    development_guide
     if [ -s "$onboarding" ]; then onboarding_guide; fi
     return 0
   fi

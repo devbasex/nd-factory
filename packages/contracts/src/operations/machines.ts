@@ -284,7 +284,8 @@ const AUTO_UPDATE_FIELDS = z.strictObject({ enabled: z.boolean() });
 const SESSION_CARRY_FIELDS = z.strictObject({ enabled: z.boolean() });
 
 // この PC の nd ランタイムの版が、休ませる・戻す・切り離す指示を受けられない
-const STOP_UNSUPPORTED = { code: "runtime_outdated", status: 409, when: "always", ground: "wait" } as const;
+// 機能を知らせない版の PC
+const RUNTIME_OUTDATED = { code: "runtime_outdated", status: 409, when: "always", ground: "wait" } as const;
 
 export const MACHINE_OPERATIONS = [
   read("machines.list", ["F18"], {
@@ -327,7 +328,7 @@ export const MACHINE_OPERATIONS = [
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
   }),
   // PC を切り離す。connected が無ければ、無くした・壊れた PC を、サーバーの側だけで切り離す（docs/nd-factory/pc-stop.md の「無くした・壊れた PC」）。オフラインの PC だけを受け、ほかは state_mismatch。
-  // connected があれば、つながっている PC の切り離しを始めるか、選んだ答えを渡す。オンラインの PC だけを受け、切り離しを受けられない版の PC は runtime_outdated、
+  // connected があれば、つながっている PC の切り離しを始めるか、選んだ答えを渡す。オンラインの PC だけを受け、オフラインの PC は machine_offline、切り離しを受けられない版の PC は runtime_outdated、
   // 答えが最後に届いた一覧の全部にそろわないか、確かめた数が違えば detach_changes_mismatch。登録は、PC が消す前に自分で解除するので、ここでは解除せず、secret_names は空にする
   // 登録の解除は machines.delete と同じ。secret_names は、その PC のセッションに渡したシークレットの名前（値は返さない）。登録を解除した後は読めないので、ここで返す
   humanDetach("machine_detaches.create", ["F18"], "machines.list", { ...IDEMPOTENT, ...missionClosed("/me/machines?machine={machine_id}") }, {
@@ -335,7 +336,7 @@ export const MACHINE_OPERATIONS = [
     item: itemWith(DELETE_FIELDS, { machine_id: idOf("mch"), connected: CONNECTED_DETACH.optional(), idempotency_key: uuidValue }),
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), secret_names: z.array(secretName) })),
-    reasons: [FEATURE_DISABLED, STOP_UNSUPPORTED, { code: "detach_changes_mismatch", when: "always", status: 409, ground: "irreversible" }],
+    reasons: [FEATURE_DISABLED, RUNTIME_OUTDATED, { code: "machine_offline", when: "always", status: 409, ground: "wait" }, { code: "detach_changes_mismatch", when: "always", status: 409, ground: "irreversible" }],
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, secret_names: ["ACME_API_TOKEN"] } }], edge: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, secret_names: [] } }] },
   }),
   // 反映先を持たない。フロントは確定の後に読み直す
@@ -360,8 +361,8 @@ export const MACHINE_OPERATIONS = [
     item: itemWith(NO_FIELDS, { machine_id: idOf("mch") }),
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch"), version: z.string().min(1).max(64) })),
-    // 入れる新しい版が無いか、この PC の版がフロントからの更新を受けられない
-    reasons: [{ code: "runtime_update_unavailable", when: "always", status: 409, ground: "wait" }],
+    // 入れる新しい版が無ければ runtime_update_unavailable、この PC の版がフロントからの更新を受けられなければ runtime_outdated
+    reasons: [{ code: "runtime_update_unavailable", when: "always", status: 409, ground: "wait" }, RUNTIME_OUTDATED],
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id, version: "0.2.2" } }], edge: [] },
   }),
   humanUpdate("machine_auto_update.update", ["F18"], "machines.list", {}, {
@@ -387,7 +388,7 @@ export const MACHINE_OPERATIONS = [
     item: z.strictObject({ machine_id: idOf("mch"), kind: z.enum(["rest", "quit"]).optional(), force: z.boolean(), idempotency_key: uuidValue }),
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch") })),
-    reasons: [STOP_UNSUPPORTED],
+    reasons: [RUNTIME_OUTDATED],
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
   }),
   // 休ませた PC を戻す。generation は、押したときに見えていた印の世代。休ませ終えていないか、最後に届いた写しの世代と違えば state_mismatch
@@ -395,7 +396,7 @@ export const MACHINE_OPERATIONS = [
     item: z.strictObject({ machine_id: idOf("mch"), generation: z.int().min(1), idempotency_key: uuidValue }),
     sameTarget: ["machine_id"],
     result: okItem(z.strictObject({ machine_id: idOf("mch") })),
-    reasons: [STOP_UNSUPPORTED],
+    reasons: [RUNTIME_OUTDATED],
     examples: { normal: [{ ok: true, item: { machine_id: MACHINES[0]!.machine_id } }], edge: [] },
   }),
   // ストレージの通知を確認する（disk-space.md の「知らせ方」）。今の知らせと途絶えの知らせの両方に確認の時刻を書き、繰り返しを止める。

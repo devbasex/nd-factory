@@ -123,6 +123,12 @@
     },
     {
       "rule": "cut",
+      "path": "apps/api/src/modules/local/machine-status-reads.ts",
+      "count": 1,
+      "reason": "nd ランタイムへ 1 回に渡す、測る頼みの数の上限。渡さなかった受付の行は結果の無いまま残り、先の頼みの結果を受けた後のハートビートの応答で渡る（#3839）"
+    },
+    {
+      "rule": "cut",
       "path": "apps/api/src/modules/local/machine-status.ts",
       "count": 1,
       "reason": "nd ランタイムへ 1 回に渡すチケットの数の上限。渡さなかった中継の行は未渡しのまま残り、次のハートビートの応答が指示をもう一度読ませる（#3553）"

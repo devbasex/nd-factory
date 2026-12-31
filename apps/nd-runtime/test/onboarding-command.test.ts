@@ -220,7 +220,7 @@ describe("ミッションのセッションの案内", () => {
     const definitions = join(root, "onboarding.json");
     await writeFile(mission, "mission/ses_1\n");
     if (placed) await writeFile(definitions, onboardingDefinitions());
-    const script = `source <(sed -n '/^onboarding_guide()/,/^}/p;/^consult_guide()/,/^}/p' "${SCRIPT}"); mission="${mission}"; onboarding="${definitions}"; work="${root}"; consult_guide thm_1 no ""`;
+    const script = `source <(sed -n '/^onboarding_guide()/,/^}/p;/^development_guide()/,/^}/p;/^consult_guide()/,/^}/p' "${SCRIPT}"); mission="${mission}"; onboarding="${definitions}"; work="${root}"; consult_guide thm_1 no ""`;
     return await new Promise((resolve, reject) => execFile("bash", ["-c", script], (error, stdout) => (error === null ? resolve(stdout) : reject(error))));
   };
 

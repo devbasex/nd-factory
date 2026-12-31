@@ -1,7 +1,5 @@
-import { readFile } from "node:fs/promises";
 import { developmentConfirmationCard } from "@nd-factory/contracts/development/confirmation";
 import { DECISIONS_HEADINGS, DRAFT_STATUS, REQUIREMENTS_HEADINGS } from "@nd-factory/contracts/development/documents";
-import { FEATURE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import { developmentProgressCard, type DevelopmentProgressKind, isWaitingForPerson } from "@nd-factory/contracts/development/progress";
 import { contentDigest } from "@nd-factory/core/development/content-digest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -619,16 +617,12 @@ describe("進みのカード", () => {
   });
 });
 
-describe("まだ案内しない", () => {
-  it("トグル development_start の既定は Off で、nd ランタイムの使い方と会話の案内に、コマンド development が載っていない", async () => {
-    expect(FEATURE_FLAGS.development_start.defaultValue).toBe(false);
+describe("使い方", () => {
+  it("コマンドを付けずに実行すると、development が、4 つのサブコマンドと使う場所の説明と一緒に載っている", async () => {
     const { io, out, err } = fakeIo({ home: home.root });
     await main([], {}, { io, uid: 1000 });
-    const usage = [...out, ...err].join("\n");
-    expect(usage).toContain("onboarding start");
-    expect(usage).not.toMatch(/^\s+development\b/m);
-    const guides = await readFile(new URL("../session/session.sh", import.meta.url), "utf8");
-    expect(guides).toContain("nd-runtime.mjs onboarding");
-    expect(guides).not.toMatch(/nd-runtime\.mjs development|development (?:start|repository|next|progress)/);
+    const line = [...out, ...err].join("\n").split("\n").find((text) => /^\s+development\b/.test(text));
+    expect(line).toContain("development start|repository|next|progress");
+    expect(line).toContain("ミッションのセッションのコンテナの中で");
   });
 });

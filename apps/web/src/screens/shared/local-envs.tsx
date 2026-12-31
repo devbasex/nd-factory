@@ -11,6 +11,7 @@ import { useRememberedFlag } from "../local/remembered-flag.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { usePollWhile } from "./poll.ts";
 import { type ReadSpec, type ScreenReadView, useScreenRead } from "./read.ts";
+import { ReasonStep } from "./refusal-next-step.tsx";
 import { useSettingsAction } from "./settings-action.ts";
 import { ActionNotes, AskDialog, ReadList } from "./settings-parts.tsx";
 import { useShownReload } from "./visible-reload.ts";
@@ -67,8 +68,12 @@ const REASONS: Record<NonNullable<LocalEnv["reason"]>, MessageKey> = {
   storage: "local.env.reason.storage",
 };
 
-/** PC に頼みが届くか。API は、オフラインと一時停止中の PC への頼みを断る */
-const isReachable = (machine: Machine | null): machine is Machine => machine !== null && machine.state === "online" && machine.paused !== true && !refusesStart(machine);
+type Unreachable = "machine_offline" | "machine_stopped";
+/** PC に頼みが届かない理由。届くなら null。API は、オフラインと一時停止中の PC への頼みを断る */
+function unreachableReason(machine: Machine | null): Unreachable | null {
+  if (machine === null || machine.state !== "online" || machine.paused === true) return "machine_offline";
+  return refusesStart(machine) ? "machine_stopped" : null;
+}
 
 const useMegabytes = (): ((megabytes: number) => string) => {
   const { locale } = useI18n();
@@ -93,14 +98,15 @@ function useOpening<R extends EnvRoute>(client: RouteClient<R>, { machine_id, pr
   const [isHere, setHere] = useRememberedFlag(`nd-local-env-here:${machine_id}`);
   const [isAway, setAway] = useRememberedFlag(`nd-local-env-away:${machine_id}`);
   const [step, setStep] = useState<"ask" | "away" | null>(null);
-  const [failed, setFailed] = useState<MessageKey | null>(null);
+  // reason は、API が断った理由のコード。ほかの失敗では null
+  const [failed, setFailed] = useState<{ key: MessageKey; reason: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const openHere = async () => {
     setStep(null);
     setFailed(null);
     // 応答を待った後では、ブラウザーが新しいタブを止める。押した中で空のタブを開いておき、開く先が分かったら移す
     const tab = window.open("about:blank");
-    if (tab === null) return setFailed("local.env.open.blocked");
+    if (tab === null) return setFailed({ key: "local.env.open.blocked", reason: null });
     setBusy(true);
     const reply = await opener.call("local_envs.open", [{ machine_id, project_id }]).catch(() => null);
     setBusy(false);
@@ -108,7 +114,7 @@ function useOpening<R extends EnvRoute>(client: RouteClient<R>, { machine_id, pr
     const item = result?.ok === true ? result.item : null;
     if (item === null || item.urls.local === null) {
       tab.close();
-      setFailed(result?.ok === false ? reasonKey(result.reason) : "local.env.open.failed");
+      setFailed(result?.ok === false ? { key: reasonKey(result.reason), reason: result.reason } : { key: "local.env.open.failed", reason: null });
       return;
     }
     tab.opener = null;
@@ -144,7 +150,7 @@ function useOpening<R extends EnvRoute>(client: RouteClient<R>, { machine_id, pr
 type Opening = ReturnType<typeof useOpening>;
 
 /** 開く先の答えを聞く欄と、ほかの端末では開けないことと、開けなかった理由 */
-function OpeningNotes({ opening, machineName }: { opening: Opening; machineName: string }) {
+function OpeningNotes({ opening, machineName, machineId }: { opening: Opening; machineName: string; machineId: string }) {
   const { t } = useI18n();
   return (
     <>
@@ -165,9 +171,12 @@ function OpeningNotes({ opening, machineName }: { opening: Opening; machineName:
         </p>
       ) : null}
       {opening.failed === null ? null : (
-        <p className="nd-error" role="alert">
-          {t(opening.failed)}
-        </p>
+        <>
+          <p className="nd-error" role="alert">
+            {t(opening.failed.key)}
+          </p>
+          {opening.failed.reason === null ? null : <ReasonStep reason={opening.failed.reason} machineId={machineId} />}
+        </>
       )}
     </>
   );
@@ -191,8 +200,8 @@ function EnvDetails({ env, opening, machineName }: { env: LocalEnv; opening: Ope
   );
 }
 
-/** 検証環境の題と状態と、そうなっている理由・動かす PC・使っているメモリ。isUnreachable は、フロントはつながっていて PC に届かないとき */
-function EnvFacts({ env, title, machineName, isUnreachable }: { env: LocalEnv; title: string; machineName: string; isUnreachable: boolean }) {
+/** 検証環境の題と状態と、そうなっている理由・動かす PC・使っているメモリ。unreachable は、フロントはつながっていて PC に届かないときの理由 */
+function EnvFacts({ env, title, machineName, unreachable }: { env: LocalEnv; title: string; machineName: string; unreachable: Unreachable | null }) {
   const { t, locale, timeZone } = useI18n();
   const shown = shownOf(env);
   const memory = useMemoryText(env, shown);
@@ -209,10 +218,13 @@ function EnvFacts({ env, title, machineName, isUnreachable }: { env: LocalEnv; t
       {shown === "failed" ? <p data-part="env-reason">{t("local.env.failedHelp")}</p> : null}
       {title === machineName ? null : <p className="nd-note">{t("local.env.machine", { machine: machineName })}</p>}
       {env.code_at === null ? null : <p className="nd-note">{t("local.env.code", { at: at(env.code_at) })}</p>}
-      {isUnreachable ? (
-        <p role="status" data-part="env-offline">
-          {t("local.env.offline", { machine: machineName, at: at(env.reported_at) })}
-        </p>
+      {unreachable !== null ? (
+        <>
+          <p role="status" data-part="env-offline">
+            {unreachable === "machine_offline" ? t("local.env.offline", { machine: machineName, at: at(env.reported_at) }) : t(reasonKey(unreachable))}
+          </p>
+          <ReasonStep reason={unreachable} machineId={env.machine_id} />
+        </>
       ) : null}
       <p data-part="env-memory">{memory}</p>
     </>
@@ -264,16 +276,16 @@ function LocalEnvCard<R extends EnvRoute>({ env, title, client, io, returnTo, re
   const [removing, setRemoving] = useState(false);
   const online = io.online();
   const shown = shownOf(env);
-  const reachable = isReachable(machine);
+  const unreachable = unreachableReason(machine);
   const send = (op: EnvOrder) => action.run(op, {}, { ids: { machine_id: env.machine_id, project_id: env.project_id } }, "local.env.sent");
   return (
     <section className="nd-local-env" aria-label={t("local.env.of", { name: title })} data-env={env.project_id} data-state={shown}>
-      <EnvFacts {...{ env, title, machineName }} isUnreachable={online && !reachable} />
-      <EnvButtons {...{ shown, online, reachable, opening, send }} busy={action.busy} onRemove={() => setRemoving(true)} />
+      <EnvFacts {...{ env, title, machineName }} unreachable={online ? unreachable : null} />
+      <EnvButtons {...{ shown, online, opening, send }} reachable={unreachable === null} busy={action.busy} onRemove={() => setRemoving(true)} />
       {/* 受けた後は状態が変わるので、断られたときと確かめられないときだけ文を出す */}
       {action.note?.alert === true || action.left !== null ? <ActionNotes action={action} online={online} /> : null}
       <AskDialog action={action} />
-      <OpeningNotes opening={opening} machineName={machineName} />
+      <OpeningNotes opening={opening} machineName={machineName} machineId={env.machine_id} />
       {shown === "running" ? <p className="nd-note">{t("local.env.stopsWhen")}</p> : null}
       <EnvDetails env={env} opening={opening} machineName={machineName} />
       <ConfirmDialog

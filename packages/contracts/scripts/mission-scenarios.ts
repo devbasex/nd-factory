@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
+import { type FeatureFlagName, isFeatureFlagName } from "../src/feature-flags.ts";
 import type { SecretTool } from "../src/secret-tools.ts";
 import { GenerateError } from "./generate-error.ts";
 
@@ -10,8 +11,8 @@ import { GenerateError } from "./generate-error.ts";
 
 type Texts = { readonly ja: string; readonly en: string };
 
-/** フロントの一覧の 1 件。並びが出す順 */
-type MissionScenario = { readonly id: string; readonly name: Texts; readonly summary: Texts };
+/** フロントの一覧の 1 件。並びが出す順。feature は、On のときだけ置いて一覧に出すフィーチャートグルで、無ければ null */
+type MissionScenario = { readonly id: string; readonly feature: FeatureFlagName | null; readonly name: Texts; readonly summary: Texts };
 /** プラグインの根からのパスと、ファイルの中身 */
 type PluginFiles = Readonly<Record<string, string>>;
 
@@ -19,7 +20,7 @@ const text = z.string().min(1);
 const frontMatter = z.strictObject({
   name: z.string().regex(/^[a-z][a-z0-9-]*$/),
   description: text,
-  metadata: z.strictObject({ order: z.string().regex(/^[1-9][0-9]*$/), "title-ja": text, "title-en": text, "summary-ja": text, "summary-en": text }),
+  metadata: z.strictObject({ order: z.string().regex(/^[1-9][0-9]*$/), feature: z.string().refine(isFeatureFlagName, "フィーチャートグルの定義に無い").optional(), "title-ja": text, "title-en": text, "summary-ja": text, "summary-en": text }),
 });
 
 const SKILL_PATH = /^skills\/([^/]+)\/SKILL\.md$/;
@@ -49,7 +50,7 @@ export function missionScenarioList(files: PluginFiles): MissionScenario[] {
   if (new Set(orders).size !== orders.length) throw new GenerateError("ミッションシナリオの order が重なる");
   return found
     .sort((a, b) => Number(a.metadata.order) - Number(b.metadata.order))
-    .map(({ name, metadata: m }) => ({ id: name, name: { ja: m["title-ja"], en: m["title-en"] }, summary: { ja: m["summary-ja"], en: m["summary-en"] } }));
+    .map(({ name, metadata: m }) => ({ id: name, feature: m.feature ?? null, name: { ja: m["title-ja"], en: m["title-en"] }, summary: { ja: m["summary-ja"], en: m["summary-en"] } }));
 }
 
 /** プラグインのフォルダのファイルを、パスの順に読む */

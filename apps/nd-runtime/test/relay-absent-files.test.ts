@@ -64,8 +64,8 @@ const relayOf = (pulls: readonly number[], language: RelayMaterial["language"] =
   evidence: pulls.map((number) => ({ kind: "issue", ref: `acme/web#${String(number)}`, title: "PR", command: null, note: "設計", url: `https://github.com/acme/web/issues/${String(number)}`, excerpt: "", clipped: false, redacted: false })),
 });
 
-const check = async (relay: RelayMaterial, original: ReturnType<typeof originalOf>, gh: CommandRunner, clone = "web") => {
-  const resolver = documentResolver([{ github_repo: "acme/web", primary: true }], async () => ({ problem: "使わない" }), { cloneOf: () => join(root, clone), gh });
+const check = async (relay: RelayMaterial, original: ReturnType<typeof originalOf>, gh: CommandRunner, clone = "web", repositories = [{ github_repo: "acme/web", primary: true }]) => {
+  const resolver = documentResolver(repositories, async () => ({ problem: "使わない" }), { cloneOf: () => join(root, clone), gh });
   const { relay: sent, notes } = await withAbsentFiles(relay, original, "acme/web", resolver);
   expect(relayMaterial.safeParse(sent).success).toBe(true);
   return { missing: relayMissing(sent, original, "acme/web"), added: sent.evidence.slice(relay.evidence.length), notes };
@@ -113,5 +113,39 @@ describe("既定のブランチに無い、元の依頼のファイル（#3905�
     const pulls = Object.fromEntries(numbers.map((number) => [number, [added("docs/other.md")]]));
     const found = await check(relayOf(numbers), originalOf("tmp/result.txt"), ghOf(pulls));
     expect(found).toMatchObject({ added: [], notes: [expect.stringContaining("evidence を 1 件減らして")] });
+  });
+});
+
+describe("登録していないリポジトリの、元の依頼のファイル（#3912）", () => {
+  const REF = "other/repo:docs/plan.md:3";
+  /** 呼ばれた引数を残す gh の代わり。どのファイルも PR にあると答える */
+  const watchedGh = () => {
+    const calls: string[] = [];
+    const answer = ghOf({ 12: [added("docs/plan.md")] });
+    const gh: CommandRunner = async (args, options) => {
+      calls.push(args.join(" "));
+      return await answer(args, options);
+    };
+    return { gh, calls };
+  };
+
+  it("抜けにせず、確かめられなかった資料として、元のリポジトリとパスを出す。中身は取りに行かず、元の抜粋も出さない", async () => {
+    const { gh, calls } = watchedGh();
+    // 同じ名前のクローンがあっても読まない
+    const found = await check(relayOf([12]), originalOf(REF), gh);
+    expect(found).toMatchObject({ missing: [], notes: [], added: [{ kind: "file", ref: REF, title: "docs/plan.md", url: null, excerpt: "", clipped: false, redacted: false }] });
+    expect(found.added[0]?.note).toMatch(/確かめられなかった資料.*other\/repo:docs\/plan\.md/);
+    expect(calls).toEqual([]);
+  });
+
+  it.each(["en", "zh-Hans", "zh-Hant", "ko", "es", "fr", "de"] as const)("利用者の言語で、元のリポジトリとパスを出す: %s", async (language) => {
+    const { added: [document] } = await check(relayOf([], language), originalOf(REF), ghOf({}));
+    expect(document?.note).toContain("other/repo:docs/plan.md");
+    expect(document?.note).not.toContain("確かめ");
+  });
+
+  it("リポジトリの一覧を読めていなければ、登録していないとは扱わず、断られるままにする", async () => {
+    const found = await check(relayOf([]), originalOf(REF), ghOf({}), "web", []);
+    expect(found).toMatchObject({ added: [], missing: [`資料「${REF}」（evidence の file）`], notes: [expect.stringContaining("確かめられませんでした")] });
   });
 });

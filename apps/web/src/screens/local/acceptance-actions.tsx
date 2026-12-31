@@ -12,6 +12,7 @@ import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { AnswerPart, useApproval } from "../shared/approval-answer.tsx";
 import { SearchLink, usePlace } from "../shared/place.tsx";
+import { ReasonStep } from "../shared/refusal-next-step.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { TruncatedNote } from "../shared/truncated-note.tsx";
@@ -176,6 +177,7 @@ function Organizer({ client, io, machineId, containerId, container, search, test
       {t(key)}
     </Button>
   );
+  const when = sendingWhen({ container, machine });
   const parts = (): { note: ReactNode; bar: ReactNode } => {
     if (isAsking)
       return {
@@ -200,9 +202,12 @@ function Organizer({ client, io, machineId, containerId, container, search, test
     if (state === "sending" || (state === "dropping" && delivery?.state !== "delivered"))
       return {
         note: (
-          <p role="status">
-            {t(started?.kind === "drop" ? "local.queue.acceptance.action.sendingDrop" : "local.queue.acceptance.action.sending")} {sendingWhen({ container, machine }).map((key) => t(key)).join(" ")}
-          </p>
+          <>
+            <p role="status">
+              {t(started?.kind === "drop" ? "local.queue.acceptance.action.sendingDrop" : "local.queue.acceptance.action.sending")} {when === null ? null : t(when.key)}
+            </p>
+            {when?.reason === undefined ? null : <ReasonStep reason={when.reason} machineId={machineId} />}
+          </>
         ),
         bar: (
           <Button needsConnection={!online} busy={busy} onClick={() => started !== null && action.run("local_inputs.withdraw", {}, { ids: { machine_id: started.machine_id, input_id: started.input_id } }, "local.queue.acceptance.action.withdrawn", awaitList)}>
@@ -235,11 +240,11 @@ function Organizer({ client, io, machineId, containerId, container, search, test
   );
 }
 
-/** 送った文がまだ届かないわけ。応答の途中のほかに分かるものだけを返す */
-function sendingWhen({ container, machine }: { container: ContainerRow | null; machine: ListRow<"machines.list"> | null }): MessageKey[] {
-  if (machine !== null && machine.state !== "online") return ["local.queue.acceptance.action.sendingOffline"];
-  if (machine?.runtime_outdated === true) return ["local.queue.acceptance.action.sendingOutdated"];
-  return isStarting(container) ? ["local.queue.acceptance.action.sendingResume"] : [];
+/** 送った文がまだ届かないわけ。応答の途中のほかに分かるものだけを返す。reason は、次の一手を持つ理由のコード */
+function sendingWhen({ container, machine }: { container: ContainerRow | null; machine: ListRow<"machines.list"> | null }): { key: MessageKey; reason?: string } | null {
+  if (machine !== null && machine.state !== "online") return { key: "local.queue.acceptance.action.sendingOffline", reason: "machine_offline" };
+  if (machine?.runtime_outdated === true) return { key: "local.queue.acceptance.action.sendingOutdated", reason: "runtime_outdated" };
+  return isStarting(container) ? { key: "local.queue.acceptance.action.sendingResume" } : null;
 }
 
 /** 要る環境に合わないか、見分けられないときの問い */

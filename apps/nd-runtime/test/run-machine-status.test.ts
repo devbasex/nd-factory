@@ -46,3 +46,19 @@ it("指示で受けた中継へつなぎ、測った値を中継だけで返す�
   expect(JSON.parse(bodies.find(({ path }) => path.endsWith("/session_instructions/list"))!.text)).toMatchObject({ machine_statuses: true });
   expect(bodies.filter(({ text }) => text.includes("next_after_seconds"))).toEqual([]);
 });
+
+it("ハートビートの応答で頼まれたら 1 回測り、並んだ頼みの全部に、次の間隔を待たずに 1 回だけ返す", { timeout: 30_000 }, async () => {
+  const READS = ["01890a5d-ac96-774b-bcce-0000000000d1", "01890a5d-ac96-774b-bcce-0000000000d2"];
+  await h.cleanup();
+  h = await createStridedHarness({ server: { interval: 60 } });
+  h.server.machineStatusWanted = [...READS];
+  h.start({ sessionDocker: async (args) => ({ code: args[0] === "context" ? 1 : 0, stdout: args[0] === "info" ? "{}" : "", stderr: "" }) });
+  const startedAt = h.clock.now();
+  const results = () => h.server.heartbeats.flatMap(({ machine_status_result: result }) => (result === undefined ? [] : [result]));
+  await h.runUntil(() => results().length > 0);
+  expect(h.clock.now() - startedAt).toBeLessThan(60_000);
+  expect(results()).toMatchObject([{ read_ids: READS, status: { sessions: null, other_containers: null } }]);
+  const count = h.server.heartbeats.length;
+  await h.runUntil(() => h.server.heartbeats.length >= count + 2);
+  expect(results()).toHaveLength(1);
+});
