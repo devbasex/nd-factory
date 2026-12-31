@@ -35,7 +35,7 @@ const REFUSED: Readonly<Partial<Record<string, MessageKey>>> = {
 const rejectedKey = (_status: number, reason: string): MessageKey => REFUSED[reason] ?? reasonKey(reason);
 
 /** 取り消しが相手へ届かなかったときに出す、相手のページで取り消す手順。種類ごとに 1 つ持つ @internal */
-export const REVOKE_STEPS: Readonly<Partial<Record<string, MessageKey>>> = { notion: "screens.connectors.revokeSteps.notion", figma: "screens.connectors.revokeSteps.figma" };
+export const REVOKE_STEPS: Readonly<Partial<Record<string, MessageKey>>> = { notion: "screens.connectors.revokeSteps.notion", figma: "screens.connectors.revokeSteps.figma", hubspot: "screens.connectors.revokeSteps.hubspot" };
 
 /** 本人のチーム。読めていなければ null */
 export type ConnectorTeams = readonly { readonly team_id: string; readonly name: string }[] | null;

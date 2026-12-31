@@ -1,0 +1,10 @@
+{
+  "order": 290,
+  "description": "コネクタの種類ごとのトグル。相手のサービスが仕様か規約を変えたときに止めるので、片付けない",
+  "descriptionKey": "feature_flag.connectors_hubspot",
+  "defaultValue": false,
+  "offReason": "チームのオーナーが自社の HubSpot に作ったアプリで、実物の HubSpot の読み書きと取り消しを確かめるまで出さない",
+  "kind": "ops",
+  "removeBy": null,
+  "issue": "#3738"
+}

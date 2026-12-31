@@ -111,5 +111,25 @@
       }
     ],
     "flag": "connectors.figma"
+  },
+  {
+    "id": "hubspot",
+    "name": { "ja": "HubSpot", "en": "HubSpot" },
+    "use": { "ja": "顧客・会社・取引の読み書き", "en": "Read and write contacts, companies, and deals" },
+    "type": "oauth",
+    "app": "team",
+    "endpoints": [
+      { "use": "mcp", "url": "https://mcp.hubspot.com" },
+      { "use": "token", "url": "https://mcp.hubspot.com/oauth/v3/token" },
+      { "use": "revoke", "url": "https://api.hubapi.com/oauth/2026-09/token/revoke" },
+      { "use": "authorize", "url": "https://mcp.hubspot.com/oauth/authorize/user" }
+    ],
+    "scopes": { "read": [], "write": [] },
+    "tools": [
+      { "name": "search_crm_objects", "access": "read", "label": { "ja": "レコードを検索する", "en": "Search records" } },
+      { "name": "get_crm_objects", "access": "read", "label": { "ja": "レコードを読む", "en": "Read records" } },
+      { "name": "manage_crm_objects", "access": "write", "label": { "ja": "レコードを作成・更新する", "en": "Create or update records" } }
+    ],
+    "flag": "connectors.hubspot"
   }
 ]

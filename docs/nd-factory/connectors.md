@@ -166,12 +166,12 @@ nd ランタイムの `session-connector-proofs.ts` が受け取り、コンテ�
 | `client_auth`（`oauth` だけ） | アプリの ID と秘密の送り方。`basic` か、無ければフォーム |
 | `endpoints`（`oauth` だけ） | 相手の URL の一覧。用途（`mcp`・`token`・`refresh`・`revoke`・`register`・`authorize`）と URL の組で持ち、URL が丸ごと同じときだけ送る。問い合わせの文字列が付いたものも断る。`refresh` は、更新の URL が別の相手だけが持つ。`register` は自動の登録の URL である。`authorize`（許可のページ）は本人のブラウザーが開くもので、サーバーからは送らない |
 | `origin`（`login` だけ） | サービスのオリジン |
-| `scopes`（`oauth` だけ） | 読むだけのときと、書くときに求める権限 |
+| `scopes`（`oauth` だけ） | 読むだけのときと、書くときに求める権限。求める権限を相手が決める種類（HubSpot）では空にし、許可のページの URL に `scope` を付けない |
 | `tools` | 出す道具と、読む・書くの区別と、確認に出す操作の名前（`label`）と、渡す値のうち書く先を指す項目（`target`）。相手の印（`readOnlyHint`）は参考にするだけで、宣言を正とする。宣言に無い道具は出さない。REST API の種類は送り先（`rest`）も、`login` は説明と引数の形も持つ |
 | `flag` | 種類ごとのフィーチャートグル。名前は `connectors.<id>` |
 
 - 種類を出すのは、全体のトグル `connectors` と種類のトグルの両方が On のときだけである（`connectorsOn`）
-- 今あるのは `notion` と `figma` である。写した元は [サービスごとの根拠](connector-services.md#サービスごとの根拠) にある
+- 今あるのは `notion`・`figma`・`hubspot` である。写した元は [サービスごとの根拠](connector-services.md#サービスごとの根拠) にある
 
 ## 書き込みの確認
 
