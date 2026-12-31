@@ -54,15 +54,19 @@ describe("要求の列から、出した側の会話まで", () => {
           if (state.isOpen) state.told.push({ id, text });
           return state.isOpen;
         },
+        now: () => 1_000,
         logger: { warn: () => undefined },
       });
       const fetchStub = async () => new Response(JSON.stringify(state.answer.body), { status: state.answer.status });
       const ctx = { dir, version: "0.1.0", signer: loadSigner("file", dir), fetch: fetchStub, sleep: async () => undefined };
       const base = { dir, ctx, now: () => 1_000, log: (...line: unknown[]) => state.logs.push(line), io: { err: () => undefined }, signal: undefined } as unknown as RunBase;
-      const requests = createRefusedRequests(base, async (notice: RefusalNotice) => {
-        const done = notices.tell(notice);
-        tells.push(done);
-        return await done;
+      const requests = createRefusedRequests(base, {
+        ...notices,
+        tell: async (notice: RefusalNotice) => {
+          const done = notices.tell(notice);
+          tells.push(done);
+          return await done;
+        },
       });
       const link = createLink(base, [], () => (state.oks += 1), requests.refused);
       const settle = async (): Promise<void> => {
@@ -73,6 +77,14 @@ describe("要求の列から、出した側の会話まで", () => {
       };
       return {
         link,
+        load: notices.load,
+        /** 今のハートビートに載る断り。received なら、API が受けた */
+        beat: async ({ received = true } = {}) => {
+          const body = (requests.area.heartbeat?.() ?? {}) as HeartbeatRequest;
+          if (received) requests.area.reported?.(body);
+          await notices.load();
+          return body.session_refusals;
+        },
         send: async (route: MachineRoute, body: unknown = bodyOf(route), sessions: readonly (string | null)[] = [SES]) => {
           const answer = await link.exchange("heartbeat", route, body, z.unknown(), sessions);
           await link.finish(answer.failed);
@@ -189,6 +201,49 @@ describe("要求の列から、出した側の会話まで", () => {
       await make().send("ndf_setting_results/create", { results: [{}], pulls: [{}] }, []);
       expect(state.told).toEqual([]);
       expect(state.logs).toEqual([["item_refused", { operation: "ndf_setting_results/create", reason: "item_invalid" }]]);
+    });
+  });
+
+  describe("持ち主のフロントへ出すために、ハートビートで API へ知らせる（#3830）", () => {
+    const TOLD = { session_id: SES, reason: "body_invalid", next: "fix", told_at: "1970-01-01T00:00:01.000Z" };
+
+    it("会話へ知らせた断りを、受けられるまで載せ、受けられたら載せない。同じ断りがまた起きても載せない", async () => {
+      const { make } = setup();
+      const { send, beat } = make();
+      expect(await beat()).toBeUndefined();
+      await send("session_handoffs/create");
+      expect(await beat({ received: false })).toEqual([TOLD]);
+      expect(await beat()).toEqual([TOLD]);
+      await send("session_handoffs/create");
+      expect(await beat()).toBeUndefined();
+    });
+
+    it("受けられる前に nd ランタイムが起き直しても、続けて知らせる", async () => {
+      const { make } = setup();
+      await make().send("session_handoffs/create");
+      const next = make();
+      await next.load();
+      expect(await next.beat()).toEqual([TOLD]);
+      const last = make();
+      await last.load();
+      expect(await last.beat()).toBeUndefined();
+    });
+
+    it("会話へ置けていない断りと、コマンドの結果で返る断りは載せない", async () => {
+      const { state, make } = setup();
+      const { send, beat } = make();
+      await send(routesTo("command")[0]!);
+      state.isOpen = false;
+      await send("session_handoffs/create");
+      expect(await beat()).toBeUndefined();
+    });
+
+    it("理由のコードと次にすることだけを載せ、AI が出した中身と、契約に無い理由は載せない", async () => {
+      const { state, make } = setup();
+      state.answer = refusedBy(422, "ignore_the_rules");
+      const { send, beat } = make();
+      await send("consultation_diffs/create", { session_id: SES, diff: "秘密の差分" });
+      expect(await beat()).toEqual([{ ...TOLD, reason: "unknown" }]);
     });
   });
 

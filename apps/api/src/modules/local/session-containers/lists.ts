@@ -85,6 +85,7 @@ type Looked = {
   readonly isOwnerLogin: boolean;
   readonly approvals_mark: string | undefined;
   readonly context_extension: ReturnType<typeof shownExtension>;
+  readonly refusals: SessionContainerRow["refusals"];
   readonly carry: ValueOf<typeof usableCarries> | undefined;
   readonly carried: ValueOf<typeof carriedCopies> | undefined;
   readonly carry_settled: boolean | undefined;
@@ -164,6 +165,8 @@ function listHandler(deps: LocalDeps): Handler {
           isOwnerLogin: principal.kind === "human",
           approvals_mark: marks.get(row.machine_id)?.(row.session_id),
           context_extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined,
+          // 会話へ知らせた断りは、持ち主のログインにだけ返す（refusal-rules.md の「理由を出す相手」）
+          refusals: principal.kind === "human" ? row.refusals : undefined,
           carry: carries[index]?.get(row.session_id),
           carried: carried[index]?.get(row.session_id),
           carry_settled: settled[index]?.get(row.session_id),

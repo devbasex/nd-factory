@@ -53,6 +53,7 @@ const PARTS: Readonly<Record<keyof HeartbeatRequest, PartKind>> = {
   dev_containers: "changed",
   placed_plugins: "changed",
   local_envs: "changed",
+  session_refusals: "changed",
   reports: "changed",
   offline_reason: "asked",
   storage_log: "asked",

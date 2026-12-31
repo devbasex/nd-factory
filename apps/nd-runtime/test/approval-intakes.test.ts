@@ -73,6 +73,7 @@ function setup() {
         if (state.isOrganizerOpen) state.told.push(text);
         return state.isOrganizerOpen;
       },
+      now: () => 1_000,
       logger: { warn: () => undefined },
     });
     const base = { dir, log: () => undefined, now: () => 1_000, signal: undefined };
