@@ -31,7 +31,7 @@ import type { Logger } from "@nd-factory/core/log";
 import { noticeWrites, numberOf } from "../notices/create.ts";
 import type { GithubApp } from "../projects/github-app.ts";
 import { load, type Loaded } from "../projects/rows.ts";
-import { pausedSessions } from "../local/session-pauses.ts";
+import { answerHeldSessions, isAnswerHeld } from "../local/session-pauses.ts";
 import { type AwaitDeps, awaitsPerson, notWaitedOf, registeredOf } from "./answerable.ts";
 import { approvalItems, returnedRow } from "./items.ts";
 import { malformedAsksHeartbeat } from "./malformed-asks.ts";
@@ -224,12 +224,12 @@ async function askForTriage(db: Db, kept: readonly Open[], ask: TriageAsk, { mac
   }
 }
 
-/** 渡せる答えがあるか。一時停止したセッションの答えは、再開するまで待たせる */
+/** 渡せる答えがあるか。一時停止か停止したセッションの答えは、再開するまで待たせる */
 async function hasAnswers(db: Db, machineId: Id<"mch">, kept: readonly Open[]): Promise<boolean> {
   const answers = kept.filter(({ approval }) => approval !== null && undelivered(approval.row));
   if (answers.length === 0) return false;
-  const paused = await pausedSessions(db, machineId);
-  return answers.some(({ open }) => !paused.has(open.row.container_id));
+  const held = await answerHeldSessions(db, machineId);
+  return answers.some(({ open }) => !held.has(open.row.container_id));
 }
 
 /** ハートビートに載った、今待っている承認の一覧を当てる。待ちが解けた依頼を閉じ、全部ではない一覧に無い依頼を確かめられない依頼にし、依頼の無い承認の資料を求め、人を待つようになった依頼を知らせる。一覧が無い一時停止の間は、何も変えない */
@@ -449,9 +449,9 @@ async function deliverAnswer(github: Github, db: Db, { row, origin, answered }: 
 /** 確定した答え。待ちが解けるまで、同じ答えを何度でも返す。作れない答えは飛ばし、ほかの答えを止めない（次のハートビートがまた知らせる） */
 async function approvalAnswers(github: Github, db: Db, machineId: string, readable: ReadableFields, nowMs: number, log: Logger): Promise<ApprovalAnswer[]> {
   const failures: { approval_id: string; error: string }[] = [];
-  // 一時停止中のセッションの答えは、行に残したまま、再開してから渡す
-  const paused = await pausedSessions(db, machineId);
-  const open = (await openRows(db, machineId)).filter(({ row }) => !paused.has(row.container_id));
+  // 一時停止中と停止中のセッションの答えは、行に残したまま、再開してから渡す
+  const held = await answerHeldSessions(db, machineId);
+  const open = (await openRows(db, machineId)).filter(({ row }) => !held.has(row.container_id));
   const guarded = async <T>(approval_id: string, work: () => Promise<T | null>): Promise<T | null> => {
     try {
       return await work();
@@ -473,7 +473,7 @@ async function approvalAnswers(github: Github, db: Db, machineId: string, readab
 }
 
 /**
- * 渡せなかった答え。依頼を理由と一緒に待ちへ戻し、もう一度答えられるようにする。
+ * 渡せなかった答え。依頼を理由と一緒に待ちへ戻し、もう一度答えられるようにする。渡す間にセッションが止まって打てなかった答えは戻さず、再開してから渡し直す（#3677）。
  * 前の答えを送り直した依頼は、だれが捌くかを決めずに作ったので（triage が無い）、戻すときにふつうの依頼と同じ決め方で決める。
  * 受け入れテストの検証依頼は送り直さず、作ったときに人へ出すと決めているので、ここでは決め直さない
  */
@@ -481,8 +481,13 @@ async function answerFailed(db: Db, machineId: MachineRow["machine_id"], result:
   const open = await load(db, openApprovalCodec, openApprovalKey({ machine_id: machineId, container_id: result.container_id, digest: result.digest }), "decisions");
   const approval = open === null ? null : await loadApproval(db, open.row.project_id, open.row.approval_id);
   if (approval === null || approval.row.state !== "answered" || approval.row.answer_id !== result.answer_id) return "closed";
-  const container = approval.row.triage === undefined ? await load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: result.container_id }), "local") : null;
-  const triage = container === null ? {} : await triageOnCreate(db, machineId as Id<"mch">, container.row, approval.row.issuer, false, Date.parse(now));
+  const container = await load(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: result.container_id }), "local");
+  if (result.reason === "launch_failed" && container !== null && isAnswerHeld(container.row)) {
+    const waits: ApprovalRow = { ...approval.row, delivery: "pending" };
+    if (!(await writeAtomically(db, await replaceApprovals(db, [{ read: approval, next: waits }], Date.parse(now)), log)).ok) throw new Error("答えを再開まで待たせることを書けない");
+    return "recorded";
+  }
+  const triage = container === null || approval.row.triage !== undefined ? {} : await triageOnCreate(db, machineId as Id<"mch">, container.row, approval.row.issuer, false, Date.parse(now));
   const next: ApprovalRow = { ...returnedRow(approval.row, result, now), ...triage };
   if (!(await writeAtomically(db, await replaceApprovals(db, [{ read: approval, next }], Date.parse(now)), log)).ok) throw new Error("答えを渡せなかったことを書けない");
   return "recorded";

@@ -22,6 +22,7 @@ import { containerOfRow } from "./local/session-list.ts";
 import { sessionPath } from "./local/session-nav.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
 import { approvalTitle } from "./shared/approval-title.ts";
+import { SessionHaltNote } from "./shared/session-halt.tsx";
 import { AskButton } from "./shared/approval-ask.tsx";
 import { DetailMarksContext } from "./shared/detail-marks.ts";
 import { KeptText } from "./shared/kept-text.tsx";
@@ -105,6 +106,7 @@ export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSe
         io={io}
         frame={frame}
         restart={restart}
+        session={<SessionHaltNote client={client} io={io} place={open.approval?.place ?? null} returnTo="/approvals" />}
         extra={<AskButton approval={open.approval} onAsk={ask} />}
         // 一覧の行の詳細では、枠の見出しが依頼のタイトルを出すので、資料の中で繰り返さない（#1488）
         titled={projectId !== undefined}
@@ -173,6 +175,7 @@ function QuestionWaiting({ client, io, detailKey, place, openQuestions, asked, o
   };
   return (
     <>
+      <SessionHaltNote client={client} io={io} place={place} returnTo="/approvals" />
       {asked.length === 0 ? <p className="nd-note">{t(openQuestions.length === 0 ? "screens.approvals.detail.askPreparing" : "screens.approvals.detail.questionLoading")}</p> : null}
       <QuestionAnswersContext value={answers}>
         {asked.map(({ questionId, questions }) => (

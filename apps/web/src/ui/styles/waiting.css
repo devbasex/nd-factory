@@ -49,6 +49,14 @@
   margin-block: 0;
 }
 
+/* 依頼を出したセッションの状態。「再開」のボタンが、状態の行と次の行の境に付かないようにする */
+[data-session-halt] > .nd-control-buttons {
+  margin-block-start: var(--space-2);
+}
+.nd-queue > li > [data-session-halt] {
+  padding-block-end: var(--space-2);
+}
+
 .nd-queue li + li {
   border-block-start: 1px solid var(--color-border);
 }

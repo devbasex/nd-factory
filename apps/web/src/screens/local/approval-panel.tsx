@@ -8,6 +8,7 @@ import { ApprovalBody, useApproval } from "../shared/approval-answer.tsx";
 import { AskButton } from "../shared/approval-ask.tsx";
 import { GATE_KEYS } from "../shared/approval-material.tsx";
 import { approvalTitle } from "../shared/approval-title.ts";
+import { SessionHaltNote } from "../shared/session-halt.tsx";
 import { useDropMark } from "../shared/detail-marks.ts";
 import { useNoticeRead } from "../shared/notice-read.ts";
 import { SearchLink, usePlace } from "../shared/place.tsx";
@@ -101,7 +102,7 @@ function OneApproval({ client, io, frame, approvalId, onAsk, onSettled }: { clie
   const open = useApproval({ client, io, approvalId, returnTo, onSettled });
   const restart = useRestartAsk(client, io, returnTo);
   useDropMark(approvalKey(approvalId));
-  return <ApprovalBody open={open} io={io} frame={frame} restart={restart} extra={<AskButton approval={open.approval} onAsk={onAsk} />} />;
+  return <ApprovalBody open={open} io={io} frame={frame} restart={restart} session={<SessionHaltNote client={client} io={io} place={open.approval?.place ?? null} returnTo={returnTo} />} extra={<AskButton approval={open.approval} onAsk={onAsk} />} />;
 }
 
 function WaitingRows({ rows }: { rows: readonly ApprovalRow[] }) {
