@@ -18,6 +18,15 @@ it("secret_move は、移す先を確定だけが持ち、AI の案と案の行�
   expect([move, { ...move, account_group: "any" }].map((change) => appliedSettingChange.safeParse(change).success)).toEqual([false, true]);
 });
 
+it("secret_share は、元のプロジェクト・名前・渡し先だけを持ち、値の欄を足すと案・案の行・確定のどれでも受けない", () => {
+  const [project_id, to_project_id] = ["prj_01890a5d-ac96-774b-bcce-000000000011", "prj_01890a5d-ac96-774b-bcce-000000000012"];
+  const share = { kind: "secret_share", project_id, name: "ACME_API_KEY", to_project_id };
+  for (const shape of [sessionSettingChange, settingChange, appliedSettingChange]) {
+    expect(shape.safeParse(share).success).toBe(true);
+    for (const more of [{ value: VALUE }, { secret: VALUE }, { name: undefined }, { to_project_id: undefined }]) expect(shape.safeParse({ ...share, ...more }).success, JSON.stringify(more)).toBe(false);
+  }
+});
+
 describe("secret_entry の形", () => {
   it.each(SHAPES)("%s は、値の無いものだけを受ける", (_name, shape, entry) => {
     expect(shape.safeParse(entry).success).toBe(true);

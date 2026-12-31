@@ -25,7 +25,8 @@
         "team_delete": "Delete the team “{{team}}”",
         "machine_delete": "Unregister the PC “{{machine}}” ({{reason}})",
         "session_delete": "Delete the session “{{session}}” on the PC “{{machine}}”",
-        "secret_move": "Move the secret “{{name}}” to the account group you choose"
+        "secret_move": "Move the secret “{{name}}” to the account group you choose",
+        "secret_share": "Share the secret “{{name}}” from the project “{{project}}” with “{{to}}”"
       },
       "lost": {
         "project_archive": "No team will be able to see the project. This cannot be undone.",
@@ -61,7 +62,27 @@
       "moveTo": "Move to",
       "chooseMoveTo": "Choose where to move it",
       "noMoveTo": "You have no other account group, so it cannot be moved.",
-      "moveNote": "Sessions that use the group you choose will be able to use this secret. Values already passed to a session cannot be taken back."
+      "moveNote": "Sessions that use the group you choose will be able to use this secret. Values already passed to a session cannot be taken back.",
+      "share": {
+        "what": "What is shared: {{name}} ({{kind}}, {{delivery}})",
+        "use": "Purpose: {{use}}",
+        "where": "From and to: project “{{from}}” → “{{to}}” (team “{{team}}”)",
+        "people": "People who can use it there ({{count}}):",
+        "person": "{{name}} ({{role}})",
+        "later": "People who join this team later can use it too. The purpose is also visible to the people and AI there.",
+        "effects": "What happens when you share it:",
+        "readable": "AI and code in the sessions of that project can read the value.",
+        "follows": "When you replace the value in the original project, the new value applies there too.",
+        "kept": "Even if you stop sharing it, values already used cannot be taken back.",
+        "unread": "The secret, or the people who can use it there, could not be read. You cannot confirm until they are.",
+        "readAgain": "Read again",
+        "refused": {
+          "name_taken": "Not shared, because that project already has a secret with this name. Keep using that one, or delete it there and then share",
+          "value_required": "This secret has no value yet. Register a value in the settings of the original project, then share it",
+          "role_insufficient": "Only an owner of both teams can share it. Ask someone who owns both teams",
+          "state_mismatch": "Not shared, because the secret or a project changed after the proposal. Ask in the conversation for a new proposal"
+        }
+      }
     }
   }
 }

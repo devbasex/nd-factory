@@ -24,6 +24,7 @@ import type { KeptDrafts } from "./kept-draft.ts";
 import { type LinkedRepositories, PlanGithub, type TeamNeed } from "./plan-github.tsx";
 import { hasSecretEntry, SecretEntryCard } from "./secret-entry.tsx";
 import { type MoveField, SecretMoveField } from "./secret-move-field.tsx";
+import { SecretShareNote, type ShareTarget } from "./secret-share-note.tsx";
 import { UnsavedCounts } from "./unsaved-counts.tsx";
 
 // ミッションのセッションで AI が書いた設定の案（docs/nd-factory/detail/api.md の「設定の案」）。会話の末尾に出し、人が直して選んだ変更だけを確定する。
@@ -35,6 +36,8 @@ type PlanChange = Plan["changes"][number];
 type Change = Extract<PlanChange["change"], { kind: Exclude<SessionSettingChange, SecretEntryChange>["kind"] }>;
 /** 案の変更 1 件と、案の中の番号。moveTo は、シークレットを移す先に本人が選んだアカウントグループ */
 type Entry = PlanChange & { readonly index: number; readonly change: Change; readonly moveTo?: HeldAccountGroupRef | undefined };
+/** シークレットを渡す変更の、確かめるものの欄。すべて読めたかを onRead で受ける */
+type ShareField = { readonly target: ShareTarget; readonly onRead: (isRead: boolean) => void };
 type Values = PlanChange["before"];
 /** 見出しと値の文を持つ変更。会話のカードの種類と、設定の控えの取り込みの案（ndf-home-import.tsx）が使う種類 */
 type Described = Pick<PlanChange, "names" | "before"> & { readonly change: Extract<PlanChange["change"], { kind: Change["kind"] | "team_create" | "team_rename" | "project_rename" | "account" }> };
@@ -86,11 +89,25 @@ type Props = {
   onDeleted?: (() => void) | undefined;
 };
 
+/** シークレットを渡せなかった理由のうち、渡すときの次にすることを書く文。ほかは理由のコードの文を出す */
+const SHARE_REFUSALS: Readonly<Record<string, MessageKey>> = {
+  name_taken: "local.settingPlans.share.refused.name_taken",
+  value_required: "local.settingPlans.share.refused.value_required",
+  role_insufficient: "local.settingPlans.share.refused.role_insufficient",
+  state_mismatch: "local.settingPlans.share.refused.state_mismatch",
+};
+
 /** 選んだ変更を 1 件ずつ、前の確定の後に送る。断られたらそこで止まり、残りは案のまま残る。すべて確定したら onAll を呼ぶ */
 export function applyInOrder(action: SettingsAction, planId: string, chosen: readonly Pick<PlanChange & { index: number }, "index" | "change">[], onAll?: () => void): void {
   const [first, ...rest] = chosen;
   if (first === undefined) return;
-  action.run("setting_plans.apply", { index: first.index, change: first.change }, { ids: { plan_id: planId } }, "local.settingPlans.confirmed", () => (rest.length === 0 ? onAll?.() : applyInOrder(action, planId, rest, onAll)));
+  const onConfirmed = () => (rest.length === 0 ? onAll?.() : applyInOrder(action, planId, rest, onAll));
+  const onRejected = (reason: string): boolean => {
+    const key = first.change.kind === "secret_share" ? SHARE_REFUSALS[reason] : undefined;
+    if (key !== undefined) action.setNote({ key, alert: true });
+    return key !== undefined;
+  };
+  action.run("setting_plans.apply", { index: first.index, change: first.change }, { ids: { plan_id: planId } }, "local.settingPlans.confirmed", onConfirmed, onRejected);
 }
 
 /** 退会を最後に回す。先に確定すると、残りの変更を送れなくなる */
@@ -172,6 +189,7 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
               teams={frame.teams}
               projectTeams={frame.projectTeams}
               connection={(need) => <PlanGithub key={need.teamId} client={client} io={io} need={need} returnTo={pathname} ready={ready} onLinked={onLinked} />}
+              shareField={(field) => <SecretShareNote client={client} io={io} returnTo={pathname} {...field} />}
               moveField={(field) => <SecretMoveField client={client} io={io} returnTo={pathname} {...field} />}
               onConfirm={(chosen) => {
                 const { ordered, leaves } = leavingLast(chosen);
@@ -224,9 +242,10 @@ function needOf(change: Change, projectTeams: FrameState["projectTeams"]): Need 
   return null;
 }
 
-/** 今すぐ確定できるか。リポジトリの要る変更は、すべて許してあるときだけ、シークレットを移すのは、移す先を選んだときだけ */
-function isReady({ change, moveTo }: Entry, linked: LinkedRepositories, projectTeams: FrameState["projectTeams"]): boolean {
+/** 今すぐ確定できるか。リポジトリの要る変更は、すべて許してあるときだけ、シークレットを移すのは、移す先を選んだときだけ、別のプロジェクトへ渡すのは、使える人まで読めたときだけ */
+function isReady({ change, moveTo, index }: Entry, linked: LinkedRepositories, projectTeams: FrameState["projectTeams"], readShares: ReadonlySet<number>): boolean {
   if (change.kind === "secret_move") return moveTo !== undefined;
+  if (change.kind === "secret_share") return readShares.has(index);
   const need = needOf(change, projectTeams);
   if (need === null) return true;
   const allowed = need.teamId === undefined ? undefined : linked.get(need.teamId);
@@ -287,6 +306,19 @@ const editedEntries = (plan: Plan, { names, teams, moves }: Edits, owned: readon
     return { ...entry, change: { ...rest, ...picked, name: names[index] ?? change.name }, names: { ...entry.names, team: team?.name ?? null } };
   });
 
+/** 確かめるものをすべて読めた、シークレットを渡す変更の番号 */
+function useReadShares(): readonly [ReadonlySet<number>, (index: number, isRead: boolean) => void] {
+  const [read, setRead] = useState<ReadonlySet<number>>(new Set());
+  const onRead = useCallback((index: number, isRead: boolean) => {
+    setRead((before) => {
+      if (before.has(index) === isRead) return before;
+      const others = [...before].filter((other) => other !== index);
+      return new Set(isRead ? [...others, index] : others);
+    });
+  }, []);
+  return [read, onRead];
+}
+
 type OpenPlanProps = {
   plan: Plan;
   online: boolean;
@@ -299,18 +331,21 @@ type OpenPlanProps = {
   connection: (need: TeamNeed) => ReactNode;
   // シークレットを移す先を選ぶ欄
   moveField: (field: MoveField) => ReactNode;
+  // シークレットを別のプロジェクトへ渡す前に読むもの
+  shareField: (field: ShareField) => ReactNode;
   onConfirm: (chosen: readonly Pick<Entry, "index" | "change">[]) => void;
 };
 
 /** 確定を待つ案 1 つ。はじめはすべて選んであり、外した変更は確定しない。接続を待つプロジェクトの作成とリポジトリの追加は、そろうまで送らない */
-function OpenPlan({ plan, online, busy, linked, kept, teams, projectTeams, connection, moveField, onConfirm }: OpenPlanProps) {
+function OpenPlan({ plan, online, busy, linked, kept, teams, projectTeams, connection, moveField, shareField, onConfirm }: OpenPlanProps) {
   const { t } = useI18n();
   const [edits, setEdits] = useEdits(kept, plan.plan_id);
+  const [readShares, onShareRead] = useReadShares();
   const owned = ownedOf(teams);
   const entries = editedEntries(plan, edits, owned);
   if (entries.length === 0) return <TransferPlan plan={plan} />;
   const selected = entries.filter(({ index, state }) => state === "open" && !edits.skipped.includes(index));
-  const chosen = selected.filter((entry) => isReady(entry, linked, projectTeams)).map((entry) => ({ index: entry.index, change: sentChange(entry) }));
+  const chosen = selected.filter((entry) => isReady(entry, linked, projectTeams, readShares)).map((entry) => ({ index: entry.index, change: sentChange(entry) }));
   const toggle = (index: number, on: boolean) => setEdits({ ...edits, skipped: on ? edits.skipped.filter((other) => other !== index) : [...edits.skipped, index] });
   return (
     <div data-plan="open">
@@ -323,6 +358,7 @@ function OpenPlan({ plan, online, busy, linked, kept, teams, projectTeams, conne
             <ChangedValues entry={entry} />
             <LostNote entry={entry} />
             <ReadersNote entry={entry} />
+            <ShareNote entry={entry} field={shareField} onRead={onShareRead} />
             {isSelected ? <NameField change={change} saved={plan.changes[index]!.change} onChange={(name) => setEdits({ ...edits, names: { ...edits.names, [index]: name } })} /> : null}
             {isSelected && change.kind === "project_create" ? (
               <TeamField teamId={change.team_id} owned={teams === null ? null : owned} disabled={busy} onChange={(team) => setEdits({ ...edits, teams: { ...edits.teams, [index]: team } })} />
@@ -373,8 +409,8 @@ function TeamField({ teamId, owned, disabled, onChange }: { teamId: string | und
 }
 
 type DescribedChange = Described["change"];
-/** 見出しに入れる値。team・project・machine・session は対象の呼び名、before は変える前の値で、読めなければ unknown の文 */
-type TitleWords = Record<"team" | "project" | "machine" | "session" | "unknown", string> & { readonly before: Values };
+/** 見出しに入れる値。team・project・toProject・machine・session は対象の呼び名、before は変える前の値で、読めなければ unknown の文 */
+type TitleWords = Record<"team" | "project" | "toProject" | "machine" | "session" | "unknown", string> & { readonly before: Values };
 
 /** 変更の種類ごとの見出し。種類が増えたら、型の検査で足りないと分かる */
 const TITLES: { readonly [K in DescribedChange["kind"]]: (t: I18n["t"], change: Extract<DescribedChange, { kind: K }>, words: TitleWords) => string } = {
@@ -401,12 +437,13 @@ const TITLES: { readonly [K in DescribedChange["kind"]]: (t: I18n["t"], change: 
   team_delete: (t, _, { team }) => t("local.settingPlans.changes.team_delete", { team }),
   machine_delete: (t, { removal_kind }, { machine }) => t("local.settingPlans.changes.machine_delete", { machine, reason: t(`screens.me.machines.removalKinds.${removal_kind}`) }),
   secret_move: (t, _, { before, unknown }) => t("local.settingPlans.changes.secret_move", { name: String(before.name ?? unknown) }),
+  secret_share: (t, { name }, { project, toProject }) => t("local.settingPlans.changes.secret_share", { name, project, to: toProject }),
   session_delete: (t, _, { session, machine }) => t("local.settingPlans.changes.session_delete", { session, machine }),
 };
 
 export function titleOf(t: I18n["t"], { change, names, before }: Described): string {
   const unknown = t("local.settingPlans.unknown");
-  const words: TitleWords = { team: names.team ?? unknown, project: names.project ?? unknown, machine: names.machine ?? unknown, session: names.session ?? unknown, unknown, before };
+  const words: TitleWords = { team: names.team ?? unknown, project: names.project ?? unknown, toProject: names.to_project ?? unknown, machine: names.machine ?? unknown, session: names.session ?? unknown, unknown, before };
   // 引いた関数の受ける種類は、引いた鍵と同じである。型の検査はその対応を追えない
   const title = TITLES[change.kind] as (t: I18n["t"], change: DescribedChange, words: TitleWords) => string;
   return title(t, change, words);
@@ -446,6 +483,17 @@ function ReadersNote({ entry: { change, names, state } }: { entry: Entry }) {
   const { t } = useI18n();
   if (state !== "open" || change.kind !== "repository_add") return null;
   return <p className="nd-note">{t("local.settingPlans.readers", { project: names.project ?? t("local.settingPlans.unknown"), repository: change.github_repo })}</p>;
+}
+
+/** 確定の前に読む、渡すシークレットと、渡し先で使える人と、渡るとどうなるか */
+function ShareNote({ entry: { change, before, names, state, index }, field, onRead }: { entry: Entry; field: OpenPlanProps["shareField"]; onRead: (index: number, isRead: boolean) => void }) {
+  const { t } = useI18n();
+  const onShown = useCallback((isRead: boolean) => onRead(index, isRead), [index, onRead]);
+  const { secret_id: secretId, to_team_id: toTeamId } = before;
+  // どちらも案を受けるときにサーバーが必ず残す。無ければ確かめられないので、読めたことにせず確定させない
+  if (state !== "open" || change.kind !== "secret_share" || secretId === undefined || toTeamId === undefined) return null;
+  const unknown = t("local.settingPlans.unknown");
+  return field({ target: { secretId, projectId: change.project_id, toTeamId, from: names.project ?? unknown, to: names.to_project ?? unknown, team: names.team ?? unknown }, onRead: onShown });
 }
 
 /** アカウントの設定 1 つの値を、フロントに出す文にする */

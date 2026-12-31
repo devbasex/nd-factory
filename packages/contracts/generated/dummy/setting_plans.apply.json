@@ -185,6 +185,21 @@
 },
 {
 "ok": false,
+"status": 409,
+"reason": "received_secret"
+},
+{
+"ok": false,
+"status": 400,
+"reason": "value_required"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "too_many_projects"
+},
+{
+"ok": false,
 "status": 404,
 "reason": "feature_disabled"
 },

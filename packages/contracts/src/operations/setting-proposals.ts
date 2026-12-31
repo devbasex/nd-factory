@@ -113,7 +113,11 @@ export const SETTING_PLAN_OPERATIONS = [
       { code: "too_many_teams", status: 409, when: "always", ground: "capacity" },
       { code: "login_delete_in_progress", status: 409, when: "always", ground: "wait" },
       { code: "name_taken", status: 409, when: "always", ground: "corruption" },
-      // シークレットを移すか、PC から転送の登録先のアカウントグループを指すときに、トグル account_groups が Off
+      // シークレットを別のプロジェクトへ渡すとき（secret_shares.create）
+      { code: "received_secret", status: 409, when: "always", ground: "corruption" },
+      { code: "value_required", status: 400, when: "always", ground: "corruption" },
+      { code: "too_many_projects", status: 409, when: "always", ground: "capacity" },
+      // シークレットを移すか、PC から転送の登録先のアカウントグループを指すときに、トグル account_groups が Off。別のプロジェクトへ渡すときに、トグル secret_shares が Off
       FEATURE_DISABLED,
       { code: "not_copyable", status: 400, when: "always", ground: "corruption" },
       { code: "description_required", status: 400, when: "always", ground: "corruption" },

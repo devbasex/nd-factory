@@ -43,6 +43,10 @@ const removalOf = ({ secret_id, name, holder_id }: SecretRow, { row, stored }: L
 /** 元のシークレットの削除と同じトランザクションで、すべての渡しを消す書き込み */
 export const allSharesRemoval = async (db: Db, secret: SecretRow): Promise<TransactItem[]> => (await targetsOf(db, secret.holder_id, secret.secret_id)).flatMap((target) => removalOf(secret, target));
 
+/** プロジェクトのその名前が指すシークレットの ID。渡されたものなら、元のシークレットの ID。無ければ null */
+export const secretIdNamed = async (db: Db, name: Pick<SecretNameRow, "holder_id" | "name" | "team_id">): Promise<SecretNameRow["secret_id"] | null> =>
+  (await load(db, secretNameCodec, secretNameKey(name), "secrets"))?.row.secret_id ?? null;
+
 /** 渡し先のプロジェクトが持つ名前の行が、ほかのプロジェクトから渡されたもののものか */
 export async function isReceivedName(db: Db, name: Pick<SecretNameRow, "holder_id" | "name" | "team_id">): Promise<boolean> {
   const named = await load(db, secretNameCodec, secretNameKey(name), "secrets");
