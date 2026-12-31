@@ -70,7 +70,7 @@ export function SideFiles({ client, io, kind, talk, name, onChoose, onOpenEditor
   if (container === null && feed.kind === "uncached") return <EmptyState kind="offlineNotCached" nextTo={routePath("R14")} />;
   if (container === null || machine === null) {
     const block = SESSION_CONTAINER.test(talk.container_id) ? "others" : "outside";
-    return <EditorBlockNotice block={block} machine={null} resume={null} onRetry={() => {}} />;
+    return <EditorBlockNotice block={block} machine={null} projectId={undefined} resume={null} onRetry={() => {}} />;
   }
   return (
     <SessionSideFiles
@@ -104,7 +104,7 @@ function SessionSideFiles({ client, kind, name, talk, machine, container, resume
   const isBlocked = block !== null && block !== "dropped";
   return (
     <>
-      {block === null ? null : <EditorBlockNotice block={block} machine={machine} resume={resume} onRetry={files.retry} />}
+      {block === null ? null : <EditorBlockNotice block={block} machine={machine} projectId={container.project_id} resume={resume} onRetry={files.retry} />}
       {isBlocked ? null : kind === "search" ? (
         <FileSearch files={files} linked={state.linked} main={main} name={name} onOpen={openFile} />
       ) : hasTree ? (

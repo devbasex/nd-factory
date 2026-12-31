@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey, Translator } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
+import { OpenStep } from "../shared/refusal-next-step.tsx";
 import type { SettingsAction } from "../shared/settings-action.ts";
 import { ContextLimitNotice } from "./context-limit.tsx";
 import { DockLine } from "./dock-line.tsx";
@@ -39,16 +40,22 @@ const settledKey = ({ note }: SettingsAction): MessageKey | null => (note !== nu
 function alertOf(action: SettingsAction, online: boolean, t: Translator): ReactNode {
   const { note, left } = action;
   if (left === null && (note === null || settledKey(action) !== null)) return null;
+  const next = note?.refused?.next ?? null;
   return (
     <DockLine
       part="note"
+      more={next?.kind === "wait" ? <OpenStep next={next} /> : null}
       role={note?.alert === true ? "alert" : "status"}
       actions={
-        left === null ? null : (
-          <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.recheck}>
-            {t("write.resume.recheck")}
-          </Button>
-        )
+        <>
+          {/* 断られた文と答えは欄に戻っているので、もう一度押すのは欄のボタンにする */}
+          {next === null || next.kind === "wait" ? null : <OpenStep next={next} />}
+          {left === null ? null : (
+            <Button variant="primary" needsConnection={!online} disabled={action.busy} onClick={action.recheck}>
+              {t("write.resume.recheck")}
+            </Button>
+          )}
+        </>
       }
     >
       {note === null ? null : t(note.key)}
@@ -84,6 +91,7 @@ function TalkComposer({ talk, state, statusLine, alert, activityLine }: DockProp
       online={talk.online}
       busy={sending.busy}
       takesImages={machine?.input_images === true}
+      machineId={machine?.machine_id}
       send={sending.send}
       sending={sending.sending === null || sending.isListed ? null : { created: sending.sending.inputId !== null, cancel: sending.cancel }}
       withdraw={writing.withdrawMessage}

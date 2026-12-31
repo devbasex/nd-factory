@@ -29,13 +29,17 @@ const ROW_TTL_SECONDS = 3_600;
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
 
-type Opened = { readonly machine: MachineRow; readonly row: SessionContainerRow };
+/** isOutdated は、ミッションのセッションの計画を扱えない前の版の nd ランタイムか */
+type Opened = { readonly machine: MachineRow; readonly row: SessionContainerRow; readonly isOutdated: boolean };
 
-/** 持ち主本人の、計画を持つセッション。ほかの人・委任・テーマの相談と、前の版の nd ランタイムのミッションのセッションには null */
+/** 持ち主本人の、計画を持つセッション。ほかの人・委任・テーマの相談には null */
 async function openedBy(ctx: HandlerContext, item: { readonly machine_id: string; readonly session_id: string }): Promise<Opened | null> {
   const own = isSelf(ctx.principal) ? await ownSession(ctx, item) : null;
   const row = own === null ? null : await readContainer(ctx.db, own.machine.machine_id, own.sessionId);
-  return own === null || row === null || developmentRefused(row, own.machine) !== null ? null : { machine: own.machine, row };
+  if (own === null || row === null) return null;
+  const refusal = developmentRefused(row, own.machine)?.result;
+  const isOutdated = refusal?.ok === false && refusal["reason"] === "runtime_outdated";
+  return refusal !== undefined && !isOutdated ? null : { machine: own.machine, row, isOutdated };
 }
 
 /** nd ランタイムに頼めない理由。頼めれば null */
@@ -91,7 +95,7 @@ const getHandler =
     const users = await linkedGithubUsers(db, principal.userId);
     if (users === null) return unread("not_linked");
     const authored = item.authored === undefined ? {} : { authored: item.authored };
-    if (!supportsFeature(machine, item.authored === true ? "authored_issues" : "own_issues")) return unread("runtime_outdated");
+    if (opened.isOutdated || !supportsFeature(machine, item.authored === true ? "authored_issues" : "own_issues")) return unread("runtime_outdated");
 
     const nowMs = ctx.clock.epochMs();
     const stored = (await load<OwnIssuesRow>(db, ownIssuesCodec, ownIssuesKey({ ...target, ...authored }), "local"))?.row ?? null;
@@ -111,13 +115,13 @@ const getHandler =
 
 type AddItem = Pick<QueueAdd, "github" | "tracker" | "number" | "how"> & { readonly machine_id: string; readonly session_id: string };
 
-/** 落とした位置を受けられない理由。受けられれば null */
-async function placeRefusal(db: Db, row: SessionContainerRow, { github, how }: AddItem, nowMs: number): Promise<HandlerOutput | null> {
-  if (how.kind !== "plan" || how.before === null) return null;
+/** 計画への入れ方。並び順を受けない前の版の NDF では、位置を外して末尾に入れる。落とした位置の行がもう無ければ null */
+async function placedHow(db: Db, row: SessionContainerRow, { github, how }: AddItem, nowMs: number): Promise<AddItem["how"] | null> {
+  if (how.kind !== "plan" || how.before === null) return how;
   const queue = (await readQueue(db, row.machine_id, row.session_id, nowMs))?.queue;
-  if (queue?.order !== true) return refuse(409, "order_unavailable");
+  if (queue?.order !== true) return { kind: "plan", before: null };
   const isShown = queue.items.some((item) => isOrderable(item) && item.github?.toLowerCase() === github.toLowerCase() && item.name === how.before);
-  return isShown ? null : refuse(409, "state_mismatch");
+  return isShown ? how : null;
 }
 
 /** 頼みを足す。上限に達したら、終わったものの古い方から落とす。待っているものだけで上限なら null */
@@ -140,11 +144,11 @@ const addHandler =
     if ("reason" in allowed) return refuse(allowed.status, allowed.reason);
     const blocked = blockedBy(opened, nowMs);
     if (blocked !== null) return refuse(409, blocked === "not_running" ? "state_mismatch" : "containers_unavailable");
-    if (!supportsFeature(machine, "own_issues")) return refuse(409, "runtime_outdated");
+    if (opened.isOutdated || !supportsFeature(machine, "own_issues")) return refuse(409, "runtime_outdated");
     const users = await linkedGithubUsers(db, principal.userId);
     if (users === null) return refuse(409, "github_not_linked");
-    const misplaced = await placeRefusal(db, row, item, nowMs);
-    if (misplaced !== null) return misplaced;
+    const how = await placedHow(db, row, item, nowMs);
+    if (how === null) return refuse(409, "state_mismatch");
 
     const github = allowed.repository.github_repo;
     const adds = row.queue_adds ?? [];
@@ -152,7 +156,7 @@ const addHandler =
     const waiting = adds.find((a) => a.state === "pending" && a.github.toLowerCase() === github.toLowerCase() && a.number === item.number);
     if (waiting !== undefined) return { result: result(waiting.add_id), writes: [] };
     const now = ctx.clock.iso();
-    const add: QueueAdd = { add_id: newIdempotencyKey(ctx.clock), github, tracker: item.tracker, number: item.number, how: item.how, github_user_ids: users, state: "pending", problem: null, at: now };
+    const add: QueueAdd = { add_id: newIdempotencyKey(ctx.clock), github, tracker: item.tracker, number: item.number, how, github_user_ids: users, state: "pending", problem: null, at: now };
     const queue_adds = withAdd(adds, add);
     if (queue_adds === null) return refuse(409, "queue_adds_full");
     return {

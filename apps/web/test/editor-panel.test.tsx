@@ -117,7 +117,7 @@ describe("開けない理由の決め方", () => {
   });
 
   it("開く操作が断った理由を、パネルに出す理由にする", () => {
-    expect(["state_mismatch", "containers_unavailable", "runtime_outdated", "editors_unavailable", "team_not_enabled"].map(blockOfRefusal)).toEqual(["stopped", "disconnected", "outdated", "unavailable", "failed"]);
+    expect(["state_mismatch", "containers_unavailable", "runtime_outdated", "repo_not_in_project", "editors_unavailable", "team_not_enabled"].map(blockOfRefusal)).toEqual(["stopped", "disconnected", "outdated", "unregistered", "unavailable", "failed"]);
     expect(blockOfRefusal(undefined)).toBe("failed");
   });
 
@@ -223,12 +223,27 @@ describe("開けないときの理由と次の操作", () => {
     expect(call).not.toHaveBeenCalled();
   });
 
+  it("リポジトリを登録していなければ、理由と登録へ進む一手を出し、登録した後に「もう一度」で開ける", async () => {
+    const { client, call } = clientWith(refusedWith("repo_not_in_project"), opened());
+    const { host } = show({ client });
+    await flush();
+    expect(blockOf(host)?.dataset["editorBlock"]).toBe("unregistered");
+    expect(blockOf(host)?.textContent).toContain("登録していないリポジトリ");
+    expect(call).toHaveBeenCalledTimes(1);
+    click(buttonNamed(blockOf(host)!, "もう一度"));
+    await flush();
+    expect(blockOf(host)).toBeNull();
+    expect(sockets()).toHaveLength(1);
+  });
+
   it("nd ランタイムがエディターを受けない版なら、理由と更新の手順へのリンクを出す", async () => {
     const { client } = clientWith(refusedWith("runtime_outdated"));
     const { host } = show({ client });
     await flush();
     expect(blockOf(host)?.dataset["editorBlock"]).toBe("outdated");
-    expect(blockOf(host)?.querySelector("a")?.textContent).toBe("更新の手順");
+    // 保存していない編集を失わないよう、新しいタブで開く
+    expect([blockOf(host)?.querySelector("a")?.textContent, blockOf(host)?.querySelector("a")?.getAttribute("target")]).toEqual(["更新の手順", "_blank"]);
+    expect(buttonNamed(blockOf(host)!, "もう一度")).toBeDefined();
     expect(sockets()).toEqual([]);
   });
 
