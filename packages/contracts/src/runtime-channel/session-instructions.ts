@@ -5,7 +5,7 @@ import { handoffName, sessionProblemCode, sessionStep } from "../rows/local.ts";
 import { localEnvName } from "../rows/local/local-envs.ts";
 import { commitSha, githubRepo } from "../values.ts";
 
-// 通り道の形のうち、指示の手順が `docker` のほかに本体へ頼むもの（docs/nd-factory/detail/session-containers.md の「指示の手順が本体に頼むもの」。#3286）。
+// 通り道の形のうち、指示の手順が `docker` のほかに本体へ頼むもの（docs/nd-factory/detail/session-container-operations.md の「指示の手順が本体に頼むもの」。#3286）。
 // サービスとの受け渡し・状態ディレクトリ・証明・フィーチャートグルは本体が持ち、コンテナの部分は名前と引数の決まった頼みだけを出す。
 // シークレットと証明の値は、引数にも結果にも載せない
 

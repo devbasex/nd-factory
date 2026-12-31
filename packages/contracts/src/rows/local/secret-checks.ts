@@ -5,7 +5,7 @@ import { utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
 import { secretKind, secretName, secretToolId } from "../secrets.ts";
 
-// 接続の確認の依頼の行（#2186。docs/nd-factory/mission-scenarios.md の「接続の確認」）
+// 接続の確認の依頼の行（#2186。docs/nd-factory/mission-scenario-checks.md の「接続の確認」）
 
 // 結果の種類。値も、相手の応答も、理由の文も持たない。
 // connected 接続できた・wrong_value 値が違う・expired 期限切れか取り消し・forbidden 権限不足・login_required ログインが必要・

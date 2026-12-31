@@ -4,7 +4,7 @@ import { secretCheckResultRequest } from "@nd-factory/contracts/machine-endpoint
 import type { CommandRunner } from "../src/command.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 
-// ハートビートで知らされた接続の確認の依頼を、依頼のセッションのコンテナで 1 回だけ打ち、結果の種類だけを返す（docs/nd-factory/mission-scenarios.md の「接続の確認」）
+// ハートビートで知らされた接続の確認の依頼を、依頼のセッションのコンテナで 1 回だけ打ち、結果の種類だけを返す（docs/nd-factory/mission-scenario-checks.md の「接続の確認」）
 
 let h: Harness | undefined;
 afterEach(async () => {

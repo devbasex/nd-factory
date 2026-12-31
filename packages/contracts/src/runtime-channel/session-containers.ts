@@ -8,7 +8,7 @@ import { githubRepo } from "../values.ts";
 import { commandOutcome } from "./command.ts";
 import { buildSteps, INSTRUCTION_OPERATIONS } from "./session-instructions.ts";
 
-// 通り道の形のうち、セッションのコンテナの範囲（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」。#2918）。
+// 通り道の形のうち、セッションのコンテナの範囲（docs/nd-factory/detail/session-container-operations.md の「セッションのコンテナの決めた操作」。#2918）。
 // イメージ・マウント・権限・ラベル・置き場のパスは引数に無く、本体のひな形が決める。シークレットと証明の値は、引数にも結果にも載せない
 
 export const JOBS = {} as const;

@@ -13,7 +13,7 @@ import type { Id } from "./ids.ts";
 import { redact } from "./redact.ts";
 import { classifyFailure } from "./retry.ts";
 
-// 操作の記録（docs/nd-factory/detail/api.md の「操作の記録」、I9）。書くかは isAuditKept が決める。追記だけで、許した鍵の ID だけを写し、本文・秘密・個人情報を持たない。
+// 操作の記録（docs/nd-factory/detail/audit-records.md の「操作の記録」、I9）。書くかは isAuditKept が決める。追記だけで、許した鍵の ID だけを写し、本文・秘密・個人情報を持たない。
 // 状態を書く要素の行は auditItem をそのトランザクションへ入れ、状態を書かない要求の行は appendAudit で 1 行追記する。
 // 同じ要求の続きは audit-folds.ts が件数にまとめる
 
@@ -138,7 +138,7 @@ export const AUDIT_RETENTION_DAYS = 90;
 const SECONDS_PER_DAY = 86_400;
 
 // 記録に写す MCP の名乗りの形（英数字で始まり、英数字と . _ - だけの 64 字まで）。名乗りは確かめられない自由な文字列なので、
-// メールアドレス（@）や空白を含む呼び名のような個人情報の入りうる値は写さずに捨てる（docs/nd-factory/detail/api.md の「操作の記録」）
+// メールアドレス（@）や空白を含む呼び名のような個人情報の入りうる値は写さずに捨てる（docs/nd-factory/detail/audit-records.md の「操作の記録」）
 const MCP_CLIENT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 // 主体の種類と、当たる ID と形を縛った MCP の名乗りだけ。委任の範囲と、人が付けた委任のクライアントの名前は写さない

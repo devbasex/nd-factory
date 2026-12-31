@@ -11,7 +11,7 @@ import { DEFAULT_PAGE_LIMIT, failed } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 import { missionNumbersOf, parsed, userOf } from "./rows.ts";
 
-// 操作の記録の読み出し（F20。docs/nd-factory/detail/api.md の「記録の読み出し」）。
+// 操作の記録の読み出し（F20。docs/nd-factory/detail/audit-records.md の「記録の読み出し」）。
 // 読むのは、チームに今割り当てたプロジェクトの区切りだけ。利用者の区切りの行は、どのチームでの操作かを持たないので返さない
 
 type ListItem = {
