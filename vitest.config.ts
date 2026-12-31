@@ -18,8 +18,10 @@ const mockingIn = (include: string, exclude: string[] = []) =>
 const webMocking = mockingIn(WEB_LOGIC);
 const apiMocking = mockingIn(API_UNIT, [API_INTEGRATION]);
 const runtimeMocking = mockingIn(RUNTIME_UNIT, [RUNTIME_INTEGRATION]);
-// 読み込んだモジュールをワーカーの中で使い回す。差し替えたグローバルは、次のテストの前に戻す
-const SHARED = { isolate: false, unstubGlobals: true, unstubEnvs: true, restoreMocks: true };
+// 差し替えたものを次のテストの前に戻す。時間切れで本体の後片付けが動かなくても、後のテストへ漏れない
+const RESTORED = { unstubGlobals: true, unstubEnvs: true, restoreMocks: true };
+// 読み込んだモジュールをワーカーの中で使い回す
+const SHARED = { isolate: false, ...RESTORED };
 
 // ワークスペースごとのテストを 1 回の `vitest run` で打つ。フロントだけ DOM の環境で動かす。
 // 結合のテスト（`*.integration.test.ts`）は実行ファイルを起こすので、vitest.integration.config.ts で別に打つ
@@ -37,7 +39,10 @@ export default defineConfig({
       { test: { name: "api-mocking", include: apiMocking, environment: "node" } },
       { test: { name: "nd-runtime", include: [RUNTIME_UNIT], exclude: [RUNTIME_INTEGRATION, ...runtimeMocking], environment: "node", ...SHARED } },
       { test: { name: "nd-runtime-mocking", include: runtimeMocking, environment: "node" } },
-      { plugins: webPlugins(), test: { name: "web", include: ["apps/web/test/**/*.test.tsx"], environment: "jsdom" } },
+      {
+        plugins: webPlugins(),
+        test: { name: "web", include: ["apps/web/test/**/*.test.tsx"], environment: "jsdom", setupFiles: ["apps/web/test/support/test-end.setup.ts"], ...RESTORED },
+      },
       // 描画をしないテストは、ファイルごとの DOM の準備を省き、モジュールも使い回す。DOM を使うファイルだけが、先頭に `// @vitest-environment jsdom` を書く
       {
         plugins: webPlugins(),
