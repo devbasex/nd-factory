@@ -10,6 +10,7 @@ import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import type { Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
 import { dispatch } from "@nd-factory/core/dispatch";
+import { idEpochMs, newId } from "@nd-factory/core/ids";
 import { createLogger } from "@nd-factory/core/log";
 import type { DynamoDBStreamEvent } from "aws-lambda";
 import { generateVAPIDKeys } from "web-push";
@@ -107,11 +108,11 @@ function setup(realGithub?: GithubApp) {
   return { w, pull, pullReads: () => pullRequest.mock.calls.length, secrets, sent, status, lines, rows, add, slack, deliver, digest, requestApproval, leave };
 }
 
-// 前のテストが進めた時計より先の時刻から始める。ID の単調性の状態はモジュールに 1 つあるため、世界を作り直して時計を戻すと、
+// ID を 1 つ作り、その ID の時刻から始める。ID の単調性の状態はモジュールに 1 つあるため、世界を作り直して時計を戻すと、
 // 通知の ID の時刻だけが前のテストの時刻に残り、本番の 1 つの実行環境では起きない長さだけ発生の時刻より進む
 function setupLater() {
   const s = setup();
-  s.w.now.ms += 30 * 86_400_000;
+  s.w.now.ms = idEpochMs(newId("ntc", s.w.clock));
   return s;
 }
 
