@@ -315,6 +315,40 @@ describe("askOf（質問と検証依頼が同じに持つ欄）", () => {
   }
 });
 
+// 直しの番号（#3581。`ndf ask revise` は同じ ID のまま中身を直し、直した回数を revision で返す）
+describe("直しの番号", () => {
+  const revisionOf = (ask: ReturnType<typeof askOf>) => (ask?.material.ask ?? ask?.material.verify)?.revision;
+
+  for (const [kind, make] of [
+    ["質問", question],
+    ["検証依頼", verification],
+  ] as const) {
+    it.each([0, 2])(`${kind}: 読んだ番号 %i を依頼の資料に持たせる`, (revision) => {
+      expect(revisionOf(askOf(make({ revision })))).toBe(revision);
+    });
+
+    it.each([undefined, null, "x"])(`${kind}: 番号を返さない版か読めない番号（%s）なら、番号の無い依頼を出す`, (revision) => {
+      const ask = askOf(make({ revision }));
+      expect(ask).not.toBeNull();
+      expect(revisionOf(ask)).toBeUndefined();
+    });
+
+    it(`${kind}: 要約値は直すたびに変わり、直していなければ番号を返さない版と同じ`, () => {
+      const digests = [undefined, 0, 1, 2].map((revision) => askOf(make({ revision }))?.digest);
+      expect(digests[1]).toBe(digests[0]);
+      expect(new Set(digests).size).toBe(3);
+    });
+  }
+
+  it("回答に付いた番号を --revision で渡す。0 も渡し、番号の無い回答には付けない", async () => {
+    const calls: string[][] = [];
+    const ndf: CommandRunner = async (args) => (calls.push([...args]), json(0, {}));
+    const answer = { question_id: "0123456789abcdef0123456789abcdef", option: "足す", note: null, by: "acme" };
+    for (const read of [{ revision: 2 }, { revision: 0 }, {}]) await answerAsk(ndf, "/work/web", { ...answer, ...read });
+    expect(calls.map((args) => args.filter((arg) => arg.startsWith("--revision")))).toEqual([["--revision=2"], ["--revision=0"], []]);
+  });
+});
+
 // 形に合わない質問の知らせ（#3490。docs/nd-factory/detail/decisions.md の「形に合わない質問の知らせ」）
 describe("readAsks（形に合わないもの）", () => {
   const read = async (...items: unknown[]) => (await readAsks(async () => json(0, { items }), "/work/web")) as Asks;

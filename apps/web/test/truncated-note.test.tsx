@@ -33,6 +33,22 @@ describe("切った項目の名前", () => {
   });
 });
 
+describe("直しの番号（#3581）", () => {
+  const noteOf = (gate: "ask" | "verify", revision: number | undefined) => {
+    const approval = sampleOf(gate);
+    const material = { ...approval.material![gate]!, revision };
+    return render(<DecisionOutline approval={withMaterial(approval, { [gate]: material })} />).host.querySelector('[data-part="revision"]');
+  };
+
+  it.each(["ask", "verify"] as const)("直した依頼に、何回目の直しの後の内容かを出す（%s）", (gate) => {
+    expect(noteOf(gate, 3)?.textContent).toContain("3 回目の直しの後");
+  });
+
+  it.each([0, undefined])("直していないか、番号の無い依頼には出さない: %s", (revision) => {
+    expect(noteOf("ask", revision)).toBeNull();
+  });
+});
+
 describe("上限で切った一覧の残り（#3566）", () => {
   const shown = (remaining: number | undefined) => render(<RemainingNote remaining={remaining} all={<a href="https://github.com/acme/api">GitHub で全部を見る</a>} />).host;
 

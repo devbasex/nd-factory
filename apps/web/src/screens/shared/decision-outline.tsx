@@ -485,6 +485,8 @@ export function DecisionOutline({
   const outline = outlineOf(approval, t, titled);
   const { relay } = approval;
   const reask = approval.material?.merge?.reask ?? "";
+  // 直していない依頼と、直しの番号を返さない版の NDF の依頼には出さない
+  const revision = (approval.material?.ask ?? approval.material?.verify)?.revision ?? 0;
   const designs = useRef<HTMLHeadingElement>(null);
   const look = lookPointOf(approval, t);
   const recommended = outline.recommendation?.option ?? null;
@@ -500,6 +502,11 @@ export function DecisionOutline({
         )}
         {outline.heading === null ? null : (
           <h2>{plainText(outline.heading)}</h2>
+        )}
+        {revision === 0 ? null : (
+          <p className="nd-note" data-part="revision">
+            {t("local.outline.revision", { number: revision })}
+          </p>
         )}
         {reask === "" ? null : (
           <section data-part="reask">
