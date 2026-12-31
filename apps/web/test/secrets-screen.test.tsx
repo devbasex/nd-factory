@@ -2,6 +2,7 @@ import { secretsNoticeText } from "@nd-factory/contracts/secrets-notice";
 import { type RegisteredTool, SECRET_TOOLS, type SecretTool, toolLabelOf } from "@nd-factory/contracts/secret-tools";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createTranslator, secretToolKey } from "../src/i18n/translate.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
@@ -49,7 +50,7 @@ const FRAME: FrameState = {
 };
 
 // 送られた順に、その操作の応答を 1 つずつ返す。尽きたら最後の応答を返し続ける
-function screen(holder: SecretHolder, rows: Row[][], options: { editable?: boolean; online?: boolean | (() => boolean); frame?: FrameState; ask?: SecretAsk; onList?: (list: readonly unknown[] | null) => void; answer?: unknown | ((item: Row, nth: number) => unknown) } = {}) {
+function screen(holder: SecretHolder, rows: Row[][], options: { editable?: boolean; online?: boolean | (() => boolean); frame?: FrameState; flags?: ReadonlyMap<string, boolean>; ask?: SecretAsk; onList?: (list: readonly unknown[] | null) => void; answer?: unknown | ((item: Row, nth: number) => unknown) } = {}) {
   const calls: { name: string; item: Row }[] = [];
   let reads = 0;
   const answerOf = (item: Row) => (typeof options.answer === "function" ? options.answer(item, calls.filter((c) => c.name !== "secrets.list").length) : (options.answer ?? { ok: true, item: secretRow() }));
@@ -68,7 +69,9 @@ function screen(holder: SecretHolder, rows: Row[][], options: { editable?: boole
     clock: { epochMs: () => NOW } as ScreenIo["clock"],
   };
   const drawn = (ask = options.ask) => (
-    <SecretList client={client} io={io} frame={options.frame ?? FRAME} holder={holder} editable={options.editable ?? true} returnTo="/me" {...(ask === undefined ? {} : { ask })} {...(options.onList === undefined ? {} : { onList: options.onList })} />
+    <FeatureFlagsContext value={options.flags ?? new Map()}>
+      <SecretList client={client} io={io} frame={options.frame ?? FRAME} holder={holder} editable={options.editable ?? true} returnTo="/me" {...(ask === undefined ? {} : { ask })} {...(options.onList === undefined ? {} : { onList: options.onList })} />
+    </FeatureFlagsContext>
   );
   const { host, rerender } = render(drawn());
   return { host, redraw: (ask?: SecretAsk) => rerender(drawn(ask)), called: () => calls.map((c) => c.name), sent: (name: string) => calls.filter((c) => c.name === name).map((c) => c.item) };
@@ -995,5 +998,116 @@ describe("外からの頼みと、読み直し・取りやめ", () => {
     expect(sent("secrets.delete").at(-1)).toEqual({ ...TEAM, ...HOLDER_ID, version: 3 });
     // 送り終わる前に終えると、結果が jsdom の消えた後に届く（#3550）
     await until(() => expect(buttonNamed(host, "新しく送る")).toBeUndefined());
+  });
+});
+
+// 別のプロジェクトへ渡したことの表示と取りやめ（#3674）。docs/nd-factory/detail/secrets.md の「設定のページで見る・取りやめる」
+describe("シークレットの渡し先", () => {
+  const own = (over: Row = {}) => secretRow({ holder_id: PROJECT_A, project_ids: null, ...over });
+  const received = own({ name: "ACME_SHARED_KEY", received: true });
+  const SHARED = { shared: { project_ids: [PROJECT_B], has_unseen: false } };
+  const UNSEEN = { shared: { project_ids: [], has_unseen: true } };
+  const ON = new Map([["secret_shares", true]]);
+  const frameAs = (roleInB: string): FrameState => ({ ...FRAME, teams: [{ team_id: TEAM_A, name: "acme", my_role: "owner" }, { team_id: TEAM_B, name: "acme-lab", my_role: roleInB }] });
+  const FROM_B = { side: "from", project_id: PROJECT_A, ...HOLDER_ID, to_project_id: PROJECT_B };
+  const partOf = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-save-part="projects"]')!;
+  const open = async (host: HTMLElement, name = "ACME_API_KEY") => {
+    await until(() => expect(secretOf(host, name)).not.toBeNull());
+    click(secretOf(host, name)!.querySelector("[data-open]"));
+  };
+
+  it("両方のチームの持ち主が見える渡し先を取りやめると、確かめずに送り、一覧から渡し先が消える", async () => {
+    const { host, sent } = screen(PROJECT, [[own(SHARED)], [own()]], { frame: frameAs("owner"), flags: ON });
+    await open(host);
+    expect(partOf(host).querySelector('[data-part="shared-to"]')!.textContent).toContain("acme-lab");
+    expect(partOf(host).textContent).not.toContain("外でも使われています");
+    click(exact(partOf(host), "取りやめる"));
+    await until(() => expect(partOf(host).querySelector('[data-part="shared-to"]')).toBeNull());
+    expect(dialog(host)).toBeNull();
+    expect(sent("secret_shares.delete")).toEqual([FROM_B]);
+  });
+
+  it.each([
+    ["渡し先のチームの持ち主でない", "member", ON],
+    ["トグル secret_shares が Off", "owner", new Map<string, boolean>()],
+  ])("%s人は渡し直せないので、確かめてから取りやめる", async (_name, role, flags) => {
+    const { host, sent } = screen(PROJECT, [[own(SHARED)], [own()]], { frame: frameAs(role), flags });
+    await open(host);
+    click(exact(partOf(host), "取りやめる"));
+    expect(dialog(host)!.textContent).toContain("acme-lab");
+    expect(sent("secret_shares.delete")).toEqual([]);
+    click(exact(dialog(host)!, "取りやめる"));
+    await until(() => expect(partOf(host).querySelector('[data-part="shared-to"]')).toBeNull());
+    expect(sent("secret_shares.delete")).toEqual([FROM_B]);
+  });
+
+  it("見えない渡し先は外で使われていることだけを出し、確かめてからまとめて取りやめる", async () => {
+    const { host, sent } = screen(PROJECT, [[own(UNSEEN)], [own()]], { frame: frameAs("owner"), flags: ON });
+    await open(host);
+    expect(partOf(host).textContent).toContain("このプロジェクトの外でも使われています");
+    expect(partOf(host).querySelector('[data-part="shared-to"]')).toBeNull();
+    click(exact(partOf(host), "見えない渡し先をすべて取りやめる"));
+    expect(sent("secret_shares.delete")).toEqual([]);
+    click(exact(dialog(host)!, "取りやめる"));
+    await until(() => expect(host.textContent).not.toContain("外でも使われています"));
+    expect(sent("secret_shares.delete")).toEqual([{ side: "from_unseen", project_id: PROJECT_A, ...HOLDER_ID }]);
+  });
+
+  it("渡されたものは、渡されたことと取りやめるだけを持ち主に出し、取りやめると一覧から消える", async () => {
+    const { host, sent } = screen(PROJECT, [[received], []], { frame: frameAs("owner"), flags: ON });
+    await until(() => expect(secretOf(host, "ACME_SHARED_KEY")?.textContent).toContain("ほかのプロジェクトから渡されています"));
+    await open(host, "ACME_SHARED_KEY");
+    const row = secretOf(host, "ACME_SHARED_KEY")!;
+    expect([...row.querySelectorAll("button:not([data-open])")].map((b) => b.textContent)).toEqual(["取りやめる"]);
+    expect(row.querySelectorAll("input:enabled")).toHaveLength(0);
+    click(exact(row, "取りやめる"));
+    click(exact(dialog(host)!, "取りやめる"));
+    await until(() => expect(secretOf(host, "ACME_SHARED_KEY")).toBeNull());
+    expect(sent("secret_shares.delete")).toEqual([{ side: "to", project_id: PROJECT_A, ...HOLDER_ID }]);
+  });
+
+  it("持ち主でない人には、渡し先と渡されたことだけを出し、取りやめるボタンを出さない", async () => {
+    const { host } = screen(PROJECT, [[own({ shared: { project_ids: [PROJECT_B] } }), { ...received, secret_id: "sec_01935b4e-7c2a-7d10-8f3e-00000000f402" }]], { editable: false });
+    await open(host);
+    expect(partOf(host).textContent).toContain("acme-lab");
+    expect(exact(host, "取りやめる")).toBeUndefined();
+    await open(host, "ACME_SHARED_KEY");
+    expect(partOf(host).textContent).toContain("ほかのプロジェクトから渡されています");
+    expect(exact(host, "取りやめる")).toBeUndefined();
+  });
+
+  it("取りやめを断られたら理由を出し、渡し先を残す", async () => {
+    const { host } = screen(PROJECT, [[own(SHARED)]], { frame: frameAs("owner"), flags: ON, answer: { ok: false, status: 403, reason: "role_insufficient" } });
+    await open(host);
+    click(exact(partOf(host), "取りやめる"));
+    await until(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
+    expect(partOf(host).querySelector('[data-part="shared-to"]')).not.toBeNull();
+  });
+
+  it.each([
+    ["見える渡し先", SHARED, "次の渡し先でも使えなくなります: acme-lab", "このプロジェクトの外でも使えなくなります"],
+    ["見えない渡し先", UNSEEN, "このプロジェクトの外でも使えなくなります", "次の渡し先でも"],
+  ])("削除の確認に、使えなくなる%sを出す", async (_name, over, shown, hidden) => {
+    const { host } = screen(PROJECT, [[own(over)]]);
+    await open(host);
+    click(exact(host, "削除"));
+    expect(dialog(host)!.textContent).toContain(shown);
+    expect(dialog(host)!.textContent).not.toContain(hidden);
+  });
+
+  it("渡していないものの削除の確認には、渡し先を出さない", async () => {
+    const { host } = screen(PROJECT, [[own()]]);
+    await open(host);
+    click(exact(host, "削除"));
+    expect(dialog(host)!.querySelector('[data-part="lost-shares"]')).toBeNull();
+  });
+
+  it("渡されたものと同じ名前を登録しようとしたら、理由を出し、値の入れ替えを出さない", async () => {
+    const { host } = screen(PROJECT, [[received]]);
+    await openNew(host);
+    typeInto(field(host, "名前"), "ACME_SHARED_KEY");
+    const taken = host.querySelector('[data-part="taken"]')!;
+    expect(taken.textContent).toContain("ほかのプロジェクトから渡された");
+    expect(taken.querySelector("button")).toBeNull();
   });
 });

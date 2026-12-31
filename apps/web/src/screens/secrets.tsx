@@ -8,6 +8,7 @@ import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { type OpenField, SecretDetail, SecretRow } from "./secret-detail.tsx";
 import { type CreateSecrets, type KeptNew, NewSecret } from "./secret-new.tsx";
 import { headingOf, type Secret, type SecretHolder } from "./secret-parts.tsx";
+import { LostShares, type Unshare, UnshareDialog, useUnshare } from "./secret-shares.tsx";
 import { itemOn } from "./settings/served-items.ts";
 import { usePaneFocus } from "./settings/settings-pane.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
@@ -210,6 +211,8 @@ function useOpenRow({ list, save, action }: Secrets, setFocusAt: (next: FocusAt)
       setOpenId(null);
       setFocusAt({ at: '[data-opens="new"]', lost: true });
     },
+    // 取りやめた渡し先のボタンは消えるので、行へ移る
+    unshared: (id: string) => setFocusAt({ at: `[data-open="${id}"]`, lost: false }),
   };
 }
 type OpenRow = ReturnType<typeof useOpenRow>;
@@ -230,10 +233,10 @@ function useRemoval(holder: SecretHolder, { press, forget }: LastWrite, onRemove
   return { deleting, setDeleting, remove };
 }
 
-type RowsProps = Pick<Props<SecretRoute>, "holder" | "frame" | "editable" | "group"> & { secrets: Secrets; row: OpenRow; onDelete: (secret: Secret) => void };
+type RowsProps = Pick<Props<SecretRoute>, "holder" | "frame" | "editable" | "group"> & { secrets: Secrets; row: OpenRow; onDelete: (secret: Secret) => void; onUnshare: (secret: Secret, unshare: Unshare) => void };
 
 /** 一覧の 1 行と、開いていればその詳細 */
-function SecretItem({ read, holder, frame, editable, group, secrets: { save, action, online }, row, onDelete }: RowsProps & { read: Secret }) {
+function SecretItem({ read, holder, frame, editable, group, secrets: { save, action, online }, row, onDelete, onUnshare }: RowsProps & { read: Secret }) {
   const id = read.secret_id;
   // 送っている変更を重ねて出す
   const secret = save.shown(id) ?? read;
@@ -249,6 +252,7 @@ function SecretItem({ read, holder, frame, editable, group, secrets: { save, act
         kept={keptField?.secretId === id ? { part: keptField.field.part, note: <KeptFieldNote row={row} /> } : null}
         onSaved={row.savedField}
         onDelete={() => onDelete(secret)}
+        onUnshare={(unshare) => onUnshare(secret, unshare)}
         deleting={action.busy}
       />
     </SecretRow>
@@ -363,6 +367,17 @@ export function SecretList<R extends SecretRoute>(props: Props<R>) {
   const box = usePaneFocus(open ? "new" : null);
   const row = useOpenRow(secrets, useFocusAt(box));
   const { deleting, setDeleting, remove } = useRemoval(holder, write, row.removed);
+  const unsharing = useUnshare({
+    projectId: holder.holder === "project" ? holder.project_id : null,
+    frame,
+    isSharingOn: flags.get("secret_shares") === true,
+    press: write.press,
+    onDone: (secret, { side }) => {
+      write.forget();
+      if (side === "to") row.removed();
+      else row.unshared(secret.secret_id);
+    },
+  });
 
   const openNew = () => {
     row.openRow(null);
@@ -410,7 +425,7 @@ export function SecretList<R extends SecretRoute>(props: Props<R>) {
           }}
         />
       ) : (
-        <SecretListBody {...{ holder, frame, editable, group, secrets, row, notes, keptNew }} onNew={openNew} onDelete={setDeleting} />
+        <SecretListBody {...{ holder, frame, editable, group, secrets, row, notes, keptNew }} onNew={openNew} onDelete={setDeleting} onUnshare={unsharing.ask} />
       )}
       <ConfirmDialog
         reason="lost"
@@ -421,7 +436,10 @@ export function SecretList<R extends SecretRoute>(props: Props<R>) {
         danger
         onConfirm={remove}
         onClose={() => setDeleting(null)}
-      />
+      >
+        <LostShares shared={deleting?.shared} frame={frame} />
+      </ConfirmDialog>
+      <UnshareDialog unsharing={unsharing} frame={frame} />
       <WriteDialogs action={action} anew={write.anew} onAnew={write.sendAnew} onClose={() => write.setAnew(false)} />
     </div>
   );
