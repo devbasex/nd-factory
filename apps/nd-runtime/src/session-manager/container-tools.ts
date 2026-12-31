@@ -1,6 +1,6 @@
 import type { SessionCli } from "@nd-factory/contracts/machine-endpoint";
 import type { CommandResult } from "../command.ts";
-import { exitCodeOf, Superseded } from "../session-containers.ts";
+import { cliFailuresOf, exitCodeOf, Superseded } from "../session-containers.ts";
 import { type ManagerDeps, type SessionHost } from "./host.ts";
 import type { ContainerFiles } from "./container-files.ts";
 
@@ -21,7 +21,7 @@ export function createContainerTools(deps: ManagerDeps, { runStep }: SessionHost
       const done = await step().catch(() => null);
       if (signal?.aborted === true) throw new Superseded();
       if (done?.code !== 0) {
-        deps.onProblem(problem, { session_id, ...exitCodeOf(done) });
+        deps.onProblem(problem, { session_id, ...exitCodeOf(done), ...cliFailuresOf(done) });
         return;
       }
     }

@@ -100,7 +100,7 @@ async function placedSecrets(db: Db, row: SessionContainerRow, report: ReportOf<
   const noticed = row.secrets_noticed ?? [];
   const writes: TransactItem[] = [];
   let sent = false;
-  const text = secretsGivenText(given, noticed, report.missing_clis);
+  const text = secretsGivenText(given, noticed, report.missing_clis, report.cli_failures);
   if (notice !== undefined && text !== null) {
     const sessions = await readSessions(db, row.machine_id as Id<"mch">);
     const conversations = (["organizer", "butler"] as const).flatMap((role) => conversationOf(row, sessions, nowMs, role) ?? []);

@@ -40,6 +40,13 @@ describe("シークレットを渡した知らせの文", () => {
     expect(hasNews(notice)).toBe(true);
   });
 
+  it("入れられなかった CLI に、失敗した段と終了コードを添え、読み戻せる。段の分からない CLI は名前だけになる（#3537）", () => {
+    const failures = [{ cli: "aws", step: "signature_verify", exit_code: 1 }];
+    const text = secretsNoticeText([config], ["aws", "gcloud"], failures);
+    expect(text).toContain("`aws`（失敗した段 signature_verify、終了コード 1）・`gcloud` を入れられませんでした。");
+    expect(readSecretsNotice(text)).toEqual({ names: ["AWS_CONFIG_FILE"], missing: ["aws", "gcloud"], failures });
+  });
+
   it("知らせの形でない文は null", () => {
     expect(readSecretsNotice("見本: ほかの文")).toBeNull();
     expect(readSecretsNotice(`見本\n${USAGE}`)).toBeNull();

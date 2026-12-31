@@ -15,20 +15,26 @@ const SECRET_LINE = new RegExp(`^- ([A-Z_][A-Z0-9_]*)（(?:.+。)?(?:${Object.va
 /** 知らせに書くシークレット。値は受け取らない。label はツールの名前と何の値か（secret-tools.ts の toolLabelOf）、again は、同じセッションで前に知らせたもの */
 export type NoticedSecret = { readonly name: string; readonly kind: SecretKind; readonly label?: string | undefined; readonly description?: string | undefined; readonly again: boolean };
 
-/** 知らせのうち人に見せるもの。names は初めて知らせたシークレットの名前、missing は入れられなかったクラウドの CLI の名前 */
-export type SecretsNotice = { readonly names: readonly string[]; readonly missing: readonly string[] };
+/** 入れられなかったクラウドの CLI の、失敗した段（operations/machine/session-instructions.ts の cliStep）と終了コード */
+export type FailedCli = { readonly cli: string; readonly step: string; readonly exit_code: number };
+
+/** 知らせのうち人に見せるもの。names は初めて知らせたシークレットの名前、missing は入れられなかったクラウドの CLI の名前、failures はそのうち失敗した段の分かるもの */
+export type SecretsNotice = { readonly names: readonly string[]; readonly missing: readonly string[]; readonly failures?: readonly FailedCli[] };
+
+const FAILED_CLI = /`([^`]+)`（失敗した段 ([a-z_]+)、終了コード (\d+)）/g;
+const missingOf = (cli: string, failed: FailedCli | undefined): string => `\`${cli}\`${failed === undefined ? "" : `（失敗した段 ${failed.step}、終了コード ${failed.exit_code}）`}`;
 
 const lineOf = ({ name, kind, label, description }: NoticedSecret): string => `- ${name}（${label === undefined ? "" : `${label}。`}${KIND_WORDS[kind]}）${description === undefined ? "" : `: ${description}`}`;
 
 /** 知らせの文を組む。AI には、前に知らせたものも名前・ツール・種類・用途を書く */
-export function secretsNoticeText(secrets: readonly NoticedSecret[], missing: readonly string[]): string {
+export function secretsNoticeText(secrets: readonly NoticedSecret[], missing: readonly string[], failures: readonly FailedCli[] = []): string {
   const again = secrets.filter((secret) => secret.again);
   return [
     HEAD,
     ...secrets.filter((secret) => !secret.again).map(lineOf),
     ...(again.length === 0 ? [] : [AGAIN, ...again.map(lineOf)]),
     USAGE,
-    ...(missing.length === 0 ? [] : [`${missing.map((cli) => `\`${cli}\``).join("・")}${MISSING}`]),
+    ...(missing.length === 0 ? [] : [`${missing.map((cli) => missingOf(cli, failures.find((failed) => failed.cli === cli))).join("・")}${MISSING}`]),
   ].join("\n");
 }
 
@@ -39,9 +45,11 @@ export function readSecretsNotice(text: string): SecretsNotice | null {
   if (lines[0] !== HEAD || usage === -1) return null;
   const again = lines.indexOf(AGAIN);
   const last = lines.slice(usage + 1).find((line) => line.endsWith(MISSING)) ?? "";
+  const failures = [...last.matchAll(FAILED_CLI)].map((match) => ({ cli: match[1]!, step: match[2]!, exit_code: Number(match[3]) }));
   return {
     names: lines.slice(1, again === -1 ? usage : again).flatMap((line) => SECRET_LINE.exec(line)?.[1] ?? []),
     missing: [...last.matchAll(/`([^`]+)`/g)].map((match) => match[1]!),
+    ...(failures.length === 0 ? {} : { failures }),
   };
 }
 
