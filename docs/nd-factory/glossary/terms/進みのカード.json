@@ -1,0 +1,6 @@
+{
+  "term": "進みのカード",
+  "context": "project",
+  "meaning": "開発への移行の、リポジトリ・プロジェクト・渡した文書・`.ndf/`・Issue・セッション・計画の今の状態とリンクを、会話の中に 7 行で出すカード。人の操作を待つ行を先に並べる",
+  "source": "docs/nd-factory/detail/development-start.md"
+}

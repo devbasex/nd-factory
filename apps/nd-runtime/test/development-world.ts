@@ -7,6 +7,7 @@ import type { DevelopmentRecord } from "@nd-factory/contracts/development/record
 import machinesDummy from "@nd-factory/contracts/generated/dummy/machines.list.json" with { type: "json" };
 import secretsDummy from "@nd-factory/contracts/generated/dummy/secrets.list.json" with { type: "json" };
 import sessionsDummy from "@nd-factory/contracts/generated/dummy/session_containers.list.json" with { type: "json" };
+import queuesDummy from "@nd-factory/contracts/generated/dummy/session_queues.list.json" with { type: "json" };
 import { type CommandRunner, createCommandRunner } from "../src/command.ts";
 import { developmentCommand } from "../src/development-command.ts";
 import { blobSha } from "../src/development-records.ts";
@@ -152,6 +153,8 @@ export function createApi() {
     preparation: { state: "pending", number: null } as Preparation | null,
     secrets: [] as Row[],
     startReply: (): "ok" | "lost" | string => "ok",
+    /** 始めたセッションの計画の、項目と実行の結果の語。null は、まだ届いていない */
+    queue: null as { items: string[]; runs: string[]; unread?: true } | null,
   };
   const created: Row[] = [];
   const teamUpdates: Row[] = [];
@@ -194,6 +197,12 @@ export function createApi() {
       return { ok: true, item: { machine_id: machine.machine_id, enabled_team_ids: machine.enabled_team_ids } };
     },
     "session_containers/list": () => list(world.sessions.map((row) => ({ ...sessionsDummy.normal[0]!.items[0], ...row }))),
+    "session_queues/list": (target) => {
+      if (world.queue === null) return list([]);
+      const { queue, ...row } = queuesDummy.normal[0]!.items[0]!;
+      const { items, runs, ...unread } = world.queue;
+      return list([{ ...row, ...target, queue: { ...queue, ...unread, items: items.map((result) => ({ ...queue.items[0], result })), runs: runs.map((result) => ({ ...queue.runs[0], result })) } }]);
+    },
     "session_containers/create": start,
     "session_containers/resume": ({ session_id }) => {
       Object.assign(world.sessions.find((row) => row.session_id === session_id)!, { state: "resuming" });
@@ -276,6 +285,8 @@ export async function createHome() {
     start: async (...more: string[]) => String((await cmd(["start", "sample", ...more])).last?.["folder"]),
     /** GitHub（bare の main）にある記録 */
     recorded: async (folder: string) => JSON.parse(await git("origin.git", "show", `main:developments/${folder}/record.json`)) as DevelopmentRecord,
+    /** GitHub（bare の main）にあるファイルの文 */
+    textOf: async (path: string) => await git("origin.git", "show", `main:${path}`),
     /** 会話の AI が、記録のフォルダのファイルを替えて main へ push する。null は消す */
     put: async (folder: string, files: Readonly<Record<string, string | Uint8Array | null>>) => {
       await git("home", "fetch", "-q", "origin", "main");

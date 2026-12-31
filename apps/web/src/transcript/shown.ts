@@ -1,6 +1,7 @@
 import { hasNews } from "@nd-factory/contracts/secrets-notice";
 import { isAgentCall } from "./fold.ts";
 import { isDevelopmentConfirmationCall } from "./development-confirmation.ts";
+import { isDevelopmentProgressCall } from "./development-progress.ts";
 import { isRequirementsCall } from "./requirements-draft.ts";
 import { isSafetyCall } from "./safety.ts";
 import type { AssistantBlock, AssistantUnit, DisplayUnit, ImageRef } from "./types.ts";
@@ -70,9 +71,9 @@ export function isQuestionCall(block: AssistantBlock): boolean {
   return block.type === "tool_use" && block.name === "AskUserQuestion";
 }
 
-// 1 行にまとめるツールの実行か。サブエージェントと問いと要件の案と渡すものの確認は、自分のカードで出す（守りの検査の結果は、トグルを見て shownUnits が除く）
+// 1 行にまとめるツールの実行か。サブエージェントと問いと要件の案と渡すものの確認と進みは、自分のカードで出す（守りの検査の結果は、トグルを見て shownUnits が除く）
 function isGrouped(block: AssistantBlock): boolean {
-  return block.type === "tool_use" && !isAgentCall(block) && !isQuestionCall(block) && !isRequirementsCall(block) && !isDevelopmentConfirmationCall(block);
+  return block.type === "tool_use" && !isAgentCall(block) && !isQuestionCall(block) && !isRequirementsCall(block) && !isDevelopmentConfirmationCall(block) && !isDevelopmentProgressCall(block);
 }
 
 type Grouped = (block: AssistantBlock) => boolean;

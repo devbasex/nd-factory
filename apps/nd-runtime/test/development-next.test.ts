@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { developmentConfirmationCard } from "@nd-factory/contracts/development/confirmation";
 import { DECISIONS_HEADINGS, DRAFT_STATUS, REQUIREMENTS_HEADINGS } from "@nd-factory/contracts/development/documents";
 import { FEATURE_FLAGS } from "@nd-factory/contracts/feature-flags";
+import { developmentProgressCard, type DevelopmentProgressKind, isWaitingForPerson } from "@nd-factory/contracts/development/progress";
 import { contentDigest } from "@nd-factory/core/development/content-digest";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { NDF_WAIT_MS } from "../src/development-ndf.ts";
@@ -452,6 +453,172 @@ describe("最初の Issue と始めの依頼", () => {
   });
 });
 
+describe("テーマの「渡したもの」", () => {
+  const THEME_PATH = "kakei/theme.md";
+  const THEME_TEXT = "# 家計を見直す\n\n## 渡したもの\n\n- 前のもの\n\n## 次にすること\n\n- 話す\n";
+  const TWO = { ...FILES, "issues/2.md": "# 集計を足す\n\n先に issues/1.md が要る\n" };
+  const theme = async () => await home.textOf(THEME_PATH);
+  const putTheme = async () => await home.put(folder, { [`../../${THEME_PATH}`]: THEME_TEXT });
+  /** 足した行の、日付を除いた文 */
+  const added = async () => (await theme()).split("\n").flatMap((line) => /^- \d{4}-\d{2}-\d{2} (.+)$/.exec(line)?.[1] ?? []);
+  const rowOf = (number: number) => `${NAME} の Issue: https://github.com/${NAME}/issues/${number}`;
+
+  it("日付・リポジトリ・作った Issue の URL を足し、続きを何度進めても二重に足さず、ほかの文は変えない", async () => {
+    await confirmed(repo(), TWO);
+    await putTheme();
+    openNdf();
+    expect((await next()).last).toMatchObject({ step: "session", state: "preparing" });
+    const before = await theme();
+    expect((await added()).toSorted()).toEqual([rowOf(1), rowOf(2)]);
+    expect(before.split("\n").filter((line) => !line.includes(NAME)).join("\n")).toBe(THEME_TEXT);
+    await next();
+    await next();
+    expect(await theme()).toBe(before);
+  });
+
+  it("後の Issue を作れずに止まっても、できた Issue は足し、続きは残りだけを足す", async () => {
+    await confirmed(repo(), TWO);
+    await putTheme();
+    openNdf();
+    github.state.onIssue = (make) => (target().issues.length === 0 ? make() : "GraphQL: refused");
+    expect((await next()).last).toMatchObject({ step: "issues", state: "not_created" });
+    expect(await added()).toEqual([rowOf(1)]);
+    github.state.onIssue = (make) => make();
+    await next();
+    expect((await added()).toSorted()).toEqual([rowOf(1), rowOf(2)]);
+  });
+
+  it("theme.md が無ければ、足していないことを伝えて、移行は続ける", async () => {
+    await confirmed();
+    openNdf();
+    const { lines, last } = await next();
+    expect(lines).toContainEqual({ note: expect.stringContaining("theme.md") });
+    expect(last).toMatchObject({ step: "session", state: "preparing" });
+  });
+});
+
+describe("進みのカード", () => {
+  const progress = async () => {
+    const { last, err } = await home.cmd(["progress", folder], { gh: github.gh, doFetch: api.doFetch });
+    expect(err).toBe("");
+    return developmentProgressCard.parse(last);
+  };
+  const states = async () => Object.fromEntries((await progress()).rows.map(({ kind, state }) => [kind, state])) as Record<DevelopmentProgressKind, string>;
+  const REST = { ndf: "not_started", issues: "not_started", session: "not_started", plan: "not_started" };
+
+  it("始めたばかりから開発が始まるまで、7 行がそれぞれの今の状態になる", async () => {
+    github = createGithub();
+    folder = await home.start("--theme", THEME);
+    expect(await states()).toEqual({ repository: "not_started", project: "not_started", documents: "not_started", ...REST });
+    await home.cmd(["repository", folder, NAME], { gh: github.gh, doFetch: api.doFetch });
+    expect(await states()).toEqual({ repository: "done", project: "create_project", documents: "not_started", ...REST });
+    makeProject();
+    await home.put(folder, FILES);
+    expect(await states()).toEqual({ ...REST, repository: "done", project: "done", documents: "confirm", ndf: "working" });
+    press(await next());
+    expect(await states()).toMatchObject({ documents: "working", ndf: "working", issues: "not_started" });
+    openNdf();
+    expect((await progress()).rows.filter(({ state }) => isWaitingForPerson(state))).toEqual([]);
+    await next();
+    expect(await states()).toEqual({ repository: "done", project: "done", documents: "done", ndf: "done", issues: "done", session: "starting", plan: "unread" });
+    api.world.sessions.at(-1)!.state = "running";
+    for (const [queue, plan] of [
+      [{ items: [], runs: [] }, "not_started"],
+      [{ items: [], runs: [], unread: true as const }, "unread"],
+      [{ items: ["queued"], runs: ["queued"] }, "planned"],
+      [{ items: ["queued"], runs: ["running"] }, "started"],
+    ] as const) {
+      api.world.queue = { ...queue, items: [...queue.items], runs: [...queue.runs] };
+      expect(await states()).toMatchObject({ session: "running", plan });
+    }
+  });
+
+  it("移った後は、作ったものとセッションを開けて、移した時点の版と行き先が ndf-home の記録に残る", async () => {
+    await confirmed();
+    openNdf();
+    await next();
+    const { session_id } = api.world.sessions.at(-1)!;
+    const toSession = { to: "session", machine_id: MACHINE, session_id, text: "sample" };
+    const { rows } = await progress();
+    expect(Object.fromEntries(rows.map(({ kind, links }) => [kind, links]))).toEqual({
+      repository: [{ to: "github", url: `https://github.com/${NAME}`, text: NAME }],
+      project: [{ to: "project", project_id: PROJECT, text: "買い物" }],
+      documents: [{ to: "github", url: `https://github.com/${NAME}/tree/HEAD/docs`, text: "docs/" }],
+      ndf: [{ to: "github", url: `https://github.com/${NAME}/tree/HEAD/.ndf`, text: ".ndf/" }],
+      issues: [{ to: "github", url: `https://github.com/${NAME}/issues/1`, text: "#1" }],
+      session: [toSession],
+      plan: [toSession],
+    });
+    // 後から文書を書き換えても、渡した版は記録のコミットから読める
+    await home.put(folder, { "files/docs/requirements.md": "書き換えた後" });
+    const record = await home.recorded(folder);
+    expect(await home.git("origin.git", "show", `${record.confirmed!.commit}:developments/${folder}/files/docs/requirements.md`)).toBe(REQUIREMENTS);
+    expect(record).toMatchObject({ repository: { name: NAME }, project_id: PROJECT, issues: [{ url: `https://github.com/${NAME}/issues/1` }], session: { session_id } });
+    expect(await states()).toMatchObject({ documents: "done", issues: "done" });
+  });
+
+  it("コードのあるリポジトリでは、文書と .ndf/ の Pull Request のマージを待ち、閉じられた文書は開き直しを待つ", async () => {
+    await confirmed(repo({ paths: ["README.md", "src/index.ts"] }));
+    await next();
+    openNdf();
+    expect((await progress()).rows.filter(({ state }) => state === "merge")).toEqual([
+      { kind: "documents", state: "merge", links: [{ to: "github", url: `https://github.com/${NAME}/pull/100`, text: "#100" }] },
+      { kind: "ndf", state: "merge", links: [{ to: "github", url: `https://github.com/${NAME}/pull/1`, text: "#1" }] },
+    ]);
+    target().pulls[0]!.state = "closed";
+    expect(await states()).toMatchObject({ documents: "reopen" });
+  });
+
+  it("README だけでも、ブランチの保護で AI がマージできなければ、人のマージを待つ。確かめるだけで、マージはしない", async () => {
+    await confirmed();
+    const pull = openNdf({ mergeable_state: "blocked" });
+    expect(await states()).toMatchObject({ ndf: "merge" });
+    pull.mergeable_state = "clean";
+    expect(await states()).toMatchObject({ ndf: "working" });
+    expect(pull.merged).toBe(false);
+  });
+
+  it("確かめた後に文書を直すと、確認を待つ所に戻る", async () => {
+    await confirmed();
+    await next();
+    await home.put(folder, { "files/docs/decisions.md": `${DECISIONS}\n直した\n` });
+    expect(await states()).toMatchObject({ documents: "confirm" });
+  });
+
+  it("複数あるプロジェクト・見えないプロジェクト・止まったか失敗したか消えたセッション・消えたリポジトリを、見分けて出す", async () => {
+    await prepared();
+    api.world.projects.push({ ...api.world.projects.at(-1)!, project_id: PROJECT.replace(/2$/, "3") });
+    expect(await states()).toMatchObject({ project: "choose_project" });
+    api.world.projects.pop();
+    press(await next());
+    api.world.projects.pop();
+    expect(await states()).toMatchObject({ project: "missing", documents: "not_started" });
+    makeProject();
+    openNdf();
+    await next();
+    for (const state of ["stopped", "failed"]) {
+      api.world.sessions.at(-1)!.state = state;
+      expect(await states()).toMatchObject({ session: state });
+    }
+    api.world.sessions.pop();
+    expect(await states()).toMatchObject({ session: "deleted", plan: "not_started" });
+    target().id = 99;
+    expect(await states()).toMatchObject({ repository: "missing" });
+  });
+
+  it("記録も外も変えない。読めなければ、無いとせずに止まる", async () => {
+    await confirmed();
+    openNdf();
+    const now = async () => [await home.git("origin.git", "rev-parse", "main"), github.writes.length];
+    const before = await now();
+    await progress();
+    expect(await now()).toEqual(before);
+    const broken = await home.cmd(["progress", folder], { gh: github.gh, doFetch: async () => await Promise.reject(new TypeError("fetch failed")) });
+    expect(broken).toMatchObject({ code: 1, last: null });
+    expect(await home.cmd(["progress", "2026-01-01-none"], { gh: github.gh, doFetch: api.doFetch })).toMatchObject({ code: 1, last: null });
+  });
+});
+
 describe("まだ案内しない", () => {
   it("トグル development_start の既定は Off で、nd ランタイムの使い方と会話の案内に、コマンド development が載っていない", async () => {
     expect(FEATURE_FLAGS.development_start.defaultValue).toBe(false);
@@ -462,6 +629,6 @@ describe("まだ案内しない", () => {
     expect(usage).not.toMatch(/^\s+development\b/m);
     const guides = await readFile(new URL("../session/session.sh", import.meta.url), "utf8");
     expect(guides).toContain("nd-runtime.mjs onboarding");
-    expect(guides).not.toMatch(/nd-runtime\.mjs development|development (?:start|repository|next)/);
+    expect(guides).not.toMatch(/nd-runtime\.mjs development|development (?:start|repository|next|progress)/);
   });
 });

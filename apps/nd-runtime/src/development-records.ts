@@ -35,12 +35,22 @@ export type FiledRecord = { readonly folder: string; readonly record: Developmen
 /** write は push する記録。null なら何も書かない */
 type Decision<T> = { readonly write: FiledRecord | null; readonly result: T };
 
+/** 1 つのコミットで替える文。files のキーは、リポジトリの根からのパス */
+type Texts = { readonly files: Readonly<Record<string, string>>; readonly message: string };
+
 export type RecordStore = {
   readonly latest: () => Promise<Records>;
   /** 前に取得した既定のブランチのコミットの版 */
   readonly at: (commit: string) => Records;
   /** decide が決めた記録を push し、result を返す。ほかの push とぶつかれば、新しい記録で decide からやり直す。push できなければ投げる */
   readonly update: <T>(decide: (records: Records) => Promise<Decision<T>>) => Promise<T>;
+  /** 既定のブランチの、記録でないファイル 1 つの文を替えて push する。変わらなければ push しない。ファイルが無ければ、何もせずに偽 */
+  readonly edit: (path: string, change: (text: string) => string) => Promise<boolean>;
+};
+
+const textsOf = ({ folder, record, texts = {} }: FiledRecord): Texts => {
+  const files = { "record.json": `${JSON.stringify(developmentRecord.parse(record), null, 2)}\n`, ...texts };
+  return { files: Object.fromEntries(Object.entries(files).map(([name, text]) => [`${DEVELOPMENTS_FOLDER}/${folder}/${name}`, text])), message: `移行の記録を書く: ${folder}` };
 };
 
 /** git の blob の ID */
@@ -119,39 +129,52 @@ export function createRecordStore(dir: string, env: NodeJS.ProcessEnv): RecordSt
     };
   };
 
-  /** 記録と、渡された文だけを替えたコミット。index は一時のものを使う */
-  const commitOn = async (tip: string, { folder, record, texts = {} }: FiledRecord): Promise<string> => {
-    const files = Object.entries({ "record.json": `${JSON.stringify(developmentRecord.parse(record), null, 2)}\n`, ...texts });
+  /** 渡された文だけを替えたコミット。index は一時のものを使う */
+  const commitOn = async (tip: string, { files, message }: Texts): Promise<string> => {
     const temporary = await mkdtemp(join(tmpdir(), "nd-development-"));
     try {
       const staged = gitWith({ GIT_INDEX_FILE: join(temporary, "index") });
       await staged.must(["read-tree", tip]);
-      for (const [name, text] of files) {
+      for (const [path, text] of Object.entries(files)) {
         const blob = (await must(["hash-object", "-w", "--stdin"], text)).trim();
-        await staged.must(["update-index", "--add", "--cacheinfo", `100644,${blob},${DEVELOPMENTS_FOLDER}/${folder}/${name}`]);
+        await staged.must(["update-index", "--add", "--cacheinfo", `100644,${blob},${path}`]);
       }
       const tree = (await staged.must(["write-tree"])).trim();
-      return (await must(["commit-tree", tree, "-p", tip, "-m", `移行の記録を書く: ${folder}`])).trim();
+      return (await must(["commit-tree", tree, "-p", tip, "-m", message])).trim();
     } finally {
       await rm(temporary, { recursive: true, force: true });
     }
   };
 
+  /** decide が決めた文を push する。write が null なら何も書かない。ほかの push とぶつかれば、新しい先頭で decide からやり直す */
+  const pushOn = async <T>(decide: (tip: string) => Promise<{ readonly write: Texts | null; readonly result: T }>): Promise<T> => {
+    for (let tries = 0; tries < PUSH_TRIES; tries += 1) {
+      const { branch, tip } = await fetchTip();
+      const { write, result } = await decide(tip);
+      if (write === null) return result;
+      const pushed = await run(["push", "-q", "origin", `${await commitOn(tip, write)}:${branch}`]);
+      if (pushed.code === 0) return result;
+      // ブランチの保護などで断られたものは、出し直しても通らない
+      if (!/fetch first|non-fast-forward|cannot lock ref/.test(pushed.stderr)) throw new DevelopmentError(`移行の記録を ndf-home へ push できない: ${reasonIn(pushed)}`);
+    }
+    throw new DevelopmentError("移行の記録の push が、ほかの push と続けて重なった。少し待ってから、同じコマンドをもう一度実行する");
+  };
+
   return {
     latest: async () => recordsAt((await fetchTip()).tip),
     at: recordsAt,
-    update: async (decide) => {
-      for (let tries = 0; tries < PUSH_TRIES; tries += 1) {
-        const { branch, tip } = await fetchTip();
+    update: async (decide) =>
+      await pushOn(async (tip) => {
         const { write, result } = await decide(recordsAt(tip));
-        if (write === null) return result;
-        const pushed = await run(["push", "-q", "origin", `${await commitOn(tip, write)}:${branch}`]);
-        if (pushed.code === 0) return result;
-        // ブランチの保護などで断られたものは、出し直しても通らない
-        if (!/fetch first|non-fast-forward|cannot lock ref/.test(pushed.stderr)) throw new DevelopmentError(`移行の記録を ndf-home へ push できない: ${reasonIn(pushed)}`);
-      }
-      throw new DevelopmentError("移行の記録の push が、ほかの push と続けて重なった。少し待ってから、同じコマンドをもう一度実行する");
-    },
+        return { write: write === null ? null : textsOf(write), result };
+      }),
+    edit: async (path, change) =>
+      await pushOn(async (tip) => {
+        if ((await must(["ls-tree", "-z", "--name-only", "--full-tree", tip, "--", path])) === "") return { write: null, result: false };
+        const before = await must(["show", `${tip}:${path}`]);
+        const after = change(before);
+        return { write: after === before ? null : { files: { [path]: after }, message: `${path} を書く` }, result: true };
+      }),
   };
 }
 
