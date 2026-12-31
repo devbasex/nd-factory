@@ -55,11 +55,12 @@ function extension(answer: ExtensionAnswer | null) {
   return asked;
 }
 
-function open({ rows = [], at }: { rows?: Item[]; at?: string } = {}) {
+function open({ rows = [], at, isDown = () => false }: { rows?: Item[]; at?: string; isDown?: () => boolean } = {}) {
   const sent: { name: string; item: Item }[] = [];
   const client = {
     call: async (name: string, [item]: readonly Item[]) => {
       sent.push({ name, item: item! });
+      if (name === "connections.login" && isDown()) return { kind: "response", status: 200, result: { ok: true, results: [{ ok: false, status: 503, reason: "connector_unreachable" }] }, retryAfter: null, date: null, owner: SESSION };
       if (name === "connections.login") rows.splice(0, rows.length, connection("connected"));
       const result = name === "connections.login" ? { ok: true, item: { connection_id: ID, connector: "notion", account_group: "default", state: "connected", enabled: true, version: 1 } } : { ok: true, items: name === "connections.list" ? [...rows] : [], next_cursor: null };
       return { kind: "response", status: 200, result: { ok: true, results: [result] }, retryAfter: null, date: null, owner: SESSION };
@@ -115,6 +116,20 @@ describe("ログインの型の種類", () => {
     await until(() => expect(page.note()).toContain("接続しました"));
     expect(page.logins()).toEqual([{ connector: "notion", cookies: [COOKIE], connection_id: ID, idempotency_key: expect.any(String) }]);
     await until(() => expect(page.host.querySelector('[data-part="reauth"]')).toBeNull());
+  });
+
+  // 現状固定（#3816）
+  it("相手が答えなければ、「確認し直す」で、Chrome に求め直さずに同じログインをもう一度送れる", async () => {
+    const asked = extension(READ);
+    let isDown = true;
+    const page = open({ at: ADD, isDown: () => isDown });
+    await pressConnect(page);
+    await until(() => expect(buttonNamed(page.host, "確認し直す")).toBeDefined());
+    isDown = false;
+    click(buttonNamed(page.host, "確認し直す"));
+    await until(() => expect(page.note()).toContain("作り物の勤怠 に接続しました"));
+    expect(asked).toHaveLength(1);
+    expect(page.logins().map(({ cookies }) => cookies)).toEqual([[COOKIE], [COOKIE]]);
   });
 
   it("頼みを知らない前の版の拡張機能なら、何も送らずに、更新が要ることを出す", async () => {
