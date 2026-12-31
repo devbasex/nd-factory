@@ -15,6 +15,8 @@ export const connectorId = identifier;
 // 道具の読む・書くの区別と、本人が選んだ範囲（write は読むことも含む）
 export const connectorAccess = z.enum(["read", "write"]);
 const toolName = z.string().min(1).max(128);
+// 自分で足したコネクタの道具の名前。相手が決めるので、MCP の仕様の文字だけを受ける
+export const customToolName = toolName.regex(/^[\w.-]+$/);
 
 // 相手の token とアプリの秘密を包むときの文脈（encryption context）。用途・持ち主・種類・行の ID を入れ、別の行へ写した暗号文を復号できなくする。
 // 文脈は CloudTrail に平文で載るので、秘密の値と名前は入れない
@@ -43,10 +45,10 @@ export const customConnectorUrl = z.url({ protocol: /^https$/ }).max(2_048).refi
 // 相手から見つけた許可の先。issuer は戻りの発行元（iss）と照らし、resource は token を使う相手として添える（相手が示さなければ無く、url を使う）
 const customAuthorization = z.strictObject({ issuer: z.string().min(1).max(2_048), resource: z.url().max(2_048).optional(), token_url: customConnectorUrl, revoke_url: customConnectorUrl.optional() });
 // 自分で足したコネクタの宣言。送る先のホストは url から読む。tools は、本人が名前と説明を見て認めた道具で、read は「確認を省く」と本人が選んだもの。
-// 空なら、まだ何も認めていない。道具の名前は相手が決めるので、MCP の仕様の文字だけを受ける
+// 空なら、まだ何も認めていない
 const customConnector = z.strictObject({
   url: customConnectorUrl,
-  tools: z.array(z.strictObject({ name: toolName.regex(/^[\w.-]+$/), access: connectorAccess })).refine((tools) => new Set(tools.map(({ name }) => name)).size === tools.length, { message: "道具の名前が重なる" }),
+  tools: z.array(z.strictObject({ name: customToolName, access: connectorAccess })).refine((tools) => new Set(tools.map(({ name }) => name)).size === tools.length, { message: "道具の名前が重なる" }),
   // 列を足す前の行には無い。無ければ、token の更新も取り消しも送る先が無い
   authorization: customAuthorization.optional(),
 });

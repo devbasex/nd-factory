@@ -4185,6 +4185,17 @@
 "type": "string",
 "pattern": "^[a-z][a-z0-9_]*$"
 },
+"host": {
+"anyOf": [
+{
+"type": "string",
+"minLength": 1
+},
+{
+"type": "null"
+}
+]
+},
 "account_group": {
 "anyOf": [
 {
@@ -4277,6 +4288,7 @@
 "required": [
 "connection_id",
 "connector",
+"host",
 "account_group",
 "state",
 "access",

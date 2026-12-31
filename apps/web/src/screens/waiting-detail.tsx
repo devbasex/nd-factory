@@ -26,7 +26,7 @@ import { AskButton } from "./shared/approval-ask.tsx";
 import { DetailMarksContext } from "./shared/detail-marks.ts";
 import { KeptText } from "./shared/kept-text.tsx";
 import { useRestartAsk } from "./shared/restart-ask.tsx";
-import { ChangeMarksContext, createMarkGate, sessionNumbers, WHOLE } from "./shared/change-marks.ts";
+import { ChangeMarksContext, createMarkGate, sessionNumbers, useIsShown, WHOLE } from "./shared/change-marks.ts";
 import { useForegroundPolling } from "./shared/foreground-polling.ts";
 import { CommandBlock, RunOnMachine } from "./shared/run-on-machine.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
@@ -127,19 +127,21 @@ function QuestionWaiting({ client, io, detailKey, place, openQuestions, asked, o
   }, [client, machine_id, container_id, session_id]);
   const changes = useContext(ChangeMarksContext);
   const now = useRef(() => {});
-  const gate = useMemo(() => createMarkGate(changes, io.clock, () => (changes.isInterval(machine_id) ? [WHOLE] : [])), [changes, io.clock, machine_id]);
+  const gate = useMemo(() => createMarkGate(changes, io.clock, () => (changes.isInterval(machine_id, container_id) ? [WHOLE] : [])), [changes, io.clock, machine_id, container_id]);
+  const isShown = useIsShown();
   useEffect(
     () =>
       changes.follow({
         machineId: machine_id,
         containerId: container_id,
+        isShown,
         numbersOf: (mark) => sessionNumbers(mark, container_id, ["inputs"]),
         wake(names) {
           gate.ask(names);
           now.current();
         },
       }),
-    [changes, gate, machine_id, container_id],
+    [changes, gate, isShown, machine_id, container_id],
   );
   useForegroundPolling(gate.wrap((_names, resumed, signal) => readInputs(resumed, signal)), INPUTS_POLL_MS, false, now);
   const action = useSettingsAction(client, io, { returnTo: "/approvals", failed: "local.answer.actionFailed", reload: () => void readInputs().catch(() => {}) });

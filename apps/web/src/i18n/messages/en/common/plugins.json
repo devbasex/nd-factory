@@ -3,8 +3,10 @@
     "reason": {
       "connection_code_rejected": "The service didn't accept the permission. Connect again",
       "connection_flow_invalid": "Couldn't continue. It took too long, or it was already done. If it isn't connected, connect again",
+      "connection_reauth_required": "The connection to the service has expired. Connect again",
       "connection_taken": "A connector of this type is already connected. Reload the page",
       "connector_unreachable": "The service isn't responding. Wait a while, then try again",
+      "connector_tools_too_large": "The descriptions of the tools you accept are too large in total. Accept only the tools you use",
       "connector_url_unsupported": "This URL can't be connected. Check the URL. Only MCP servers on a public address that support automatic app registration work",
       "connector_app_missing": "This team has not registered an app yet. Ask the team owner to register one under Connectors in the team settings",
       "connector_app_taken": "An app was already registered by another operation. Check what is shown, then replace it if needed",

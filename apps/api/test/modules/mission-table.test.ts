@@ -292,6 +292,8 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["mfa_recovery_codes.create", {}],
   ["mfa_confirmations.create", { kind: "totp", code: "123456" }],
   ["mfa_recoveries.create", { code: "EXAMPLECODE00000" }],
+  ["connection_tools.list", { connection_id: `cnn_${uuid(0x7a)}` }],
+  ["connection_tools.accept", { connection_id: `cnn_${uuid(0x7a)}`, tools: [{ name: "search", digest: "a".repeat(64) }] }],
   ["connector_confirmations.answer", { confirmation_id: `cnf_${uuid(0x77)}`, answer: "approve" }],
   ["session_terminals.open", on(DEV)],
   ["session_terminals.close", on(DEV, { terminal_id: `trm_${uuid(0x75)}` })],

@@ -1,4 +1,5 @@
 import { answerCodec, type AnswerRow, type ApprovalRow, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
+import { repositoryKey, type RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import { acceptanceStartKey } from "@nd-factory/contracts/rows/local/acceptance-tests";
 import { checkIfVersion, deleteIfVersion, putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import { developerMarkOf } from "@nd-factory/core/auth";
@@ -12,7 +13,7 @@ import { displayNameOf } from "../teams/seats.ts";
 import { type AnswerFields, isVerifyWord, validAnswer } from "./answer-rules.ts";
 import { replaceApproval, replaceApprovals } from "./marks.ts";
 import { readMaterial } from "./material.ts";
-import { notWaitedOf } from "./answerable.ts";
+import { HOLD_CAUSE, notWaitedOf, registrationOf } from "./answerable.ts";
 import { isOpenToAnswer, loadApproval, sessionWaits, startOf, waitingApprovals } from "./waiting.ts";
 
 // approvals.answer。答えと依頼を 1 つのトランザクションで確定し、待っている印が残っていることを条件にする。委任は認可が先に拒む（I4）
@@ -63,9 +64,10 @@ async function isAnswerFor(ctx: HandlerContext, { gate, approval_id }: ApprovalR
   return validAnswer(gate, item, needsMaterial ? await readMaterial(ctx.db, approval_id) : {});
 }
 
-type Answerable = { readonly approval: Loaded<ApprovalRow>; readonly open: Loaded<OpenApprovalRow>; readonly owner: Id<"usr"> };
+/** registration は、答えるのに要るリポジトリの登録の行。要らない依頼では undefined */
+type Answerable = { readonly approval: Loaded<ApprovalRow>; readonly open: Loaded<OpenApprovalRow>; readonly owner: Id<"usr">; readonly registration: Loaded<RepositoryRow> | undefined };
 
-/** 答えてよい依頼と、待っている印と、答える人（マシンの持ち主）。答えられなければ refused に断りを返す */
+/** 答えてよい依頼と、待っている印と、答える人（マシンの持ち主）と、答えるのに要る登録の行。答えられなければ refused に断りを返す */
 async function answerableOf(ctx: HandlerContext, item: Item): Promise<Answerable | { readonly refused: HandlerOutput }> {
   const refused = (status: number, reason: string) => ({ refused: refuse(status, reason) });
   const projectId = ctx.authz.projectId;
@@ -82,9 +84,12 @@ async function answerableOf(ctx: HandlerContext, item: Item): Promise<Answerable
   if (!isOpenToAnswer(row) || open === null) return refused(409, "state_mismatch");
   // 同じ承認を同じセッションが後から出し直したら、前の依頼への答えは待つ実行へ届かない（#1181）
   if ((await notWaitedOf(ctx.db, row, await waitingApprovals(ctx.db, row.project_id))) !== null) return refused(409, "state_mismatch");
+  // 登録していないリポジトリは、人が見た中身と本番へ出る中身が同じかを確かめられないので、登録するまで待たせる（#3493）
+  const registration = await registrationOf(ctx.db, row);
+  if (registration === null) return refused(HOLD_CAUSE.reason.status, HOLD_CAUSE.reason.code);
   // 見ていない中身を承認させない（I5）
   if (row.version !== item.version || row.material_digest !== item.material_digest) return refused(409, "version_mismatch");
-  return { approval, open, owner };
+  return { approval, open, owner, registration };
 }
 
 /** 確定する答えの欄。start は始めた受け入れテストの記録 */
@@ -112,7 +117,7 @@ export const approvalsAnswerHandler =
     const item = raw as Item;
     const found = await answerableOf(ctx, item);
     if ("refused" in found) return found.refused;
-    const { approval, open, owner } = found;
+    const { approval, open, owner, registration } = found;
 
     const now = ctx.clock.iso();
     // 始めた受け入れテストの答えには、代えたことを添える。「後で」（できない）なら始めた記録を消し、まだ始めていない状態へ戻す
@@ -122,6 +127,8 @@ export const approvalsAnswerHandler =
       result: { ok: true, item: { approval_id: item.approval_id, state: "answered", version: approval.row.version + 1 } },
       writes: [
         ...(await answeredWrites(ctx.db, open, approval, answer)),
+        // 読んだ直後に登録が外れたら確定せず、読み直して待たせる
+        ...(registration === undefined ? [] : [checkIfVersion({ table: "projects", key: repositoryKey(registration.row), expect: registration.stored, onConflict: "rebuild" })]),
         ...(start === null || item.answer !== "cannot" ? [] : [deleteIfVersion({ table: "local", key: acceptanceStartKey(start.row), expect: start.stored, onConflict: "rebuild" })]),
       ],
     };

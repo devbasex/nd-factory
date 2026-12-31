@@ -1,3 +1,4 @@
+import type { RuntimeFeature } from "@nd-factory/contracts/machine-endpoint";
 import type { refusal, RefusalCause } from "@nd-factory/contracts/refusal";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import type { z } from "zod";
@@ -5,9 +6,9 @@ import { supportsFeature } from "./features.ts";
 
 // nd ランタイムの要求を断った・待たせた・減らした結果の返し方（docs/nd-factory/refusal-rules.md の「理由を出す相手」）。
 // 見る権限をほかの理由より先に確かめる順と、新しい形を読めない版への返し方を、この 1 か所で決める。
-// 操作をつなぐのは #3542 の直す順の 4 からで、まだどの操作も呼ばない
+// 承認を送る操作と捌く返しが使う（#3493）。ほかの操作をつなぐのは #3542 の直す順の 4 から
 
-type Refusal = z.infer<typeof refusal>;
+export type Refusal = z.infer<typeof refusal>;
 type Closed = { readonly result: "closed" };
 
 const CLOSED: Closed = { result: "closed" };
@@ -37,7 +38,7 @@ export async function checkRequest<Found>({ read, canSee, judge }: RequestCheck<
   return { found, answer: { ...cause, reason: cause.reason.code } };
 }
 
-/** nd ランタイムへ返す形。新しい形を読めない版には、その操作で今読める形（`legacyOf`）で返す */
-export function refusalReply<Legacy>(runtime: Pick<MachineRow, "runtime_version" | "runtime_features">, answer: Refusal | Closed, legacyOf: (refusal: Refusal) => Legacy): Refusal | Closed | Legacy {
-  return answer.result === "closed" || supportsFeature(runtime, "refusal_result") ? answer : legacyOf(answer);
+/** nd ランタイムへ返す形。新しい形を読める印（`feature`）を知らせない版には、その操作で今読める形（`legacyOf`）で返す */
+export function refusalReply<Legacy>(runtime: Pick<MachineRow, "runtime_version" | "runtime_features">, feature: RuntimeFeature, answer: Refusal | Closed, legacyOf: (refusal: Refusal) => Legacy): Refusal | Closed | Legacy {
+  return answer.result === "closed" || supportsFeature(runtime, feature) ? answer : legacyOf(answer);
 }

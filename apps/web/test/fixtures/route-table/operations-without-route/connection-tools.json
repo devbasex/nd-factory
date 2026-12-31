@@ -1,0 +1,7 @@
+{
+  "reason": "コネクタの道具を本人が見て認める操作。自分で足したコネクタにはトグル connectors.custom が Off の間は断り、認めるページはまだ無い。ページを作るときに割り当て、ここから外す",
+  "operations": [
+    "connection_tools.list",
+    "connection_tools.accept"
+  ]
+}

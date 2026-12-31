@@ -55,6 +55,7 @@ import { createConnectorAppHandlers } from "../modules/connectors/apps.ts";
 import { createConnectorLimitHandlers } from "../modules/connectors/limits.ts";
 import { createConfirmationHandlers } from "../modules/connectors/confirmations.ts";
 import { createConnectionHandlers } from "../modules/connectors/connections.ts";
+import { createConnectionToolHandlers } from "../modules/connectors/connection-tools.ts";
 import { createMfaHandlers, createStepUpPorts } from "../modules/mfa/index.ts";
 import { createPluginHandlers } from "../modules/plugins/index.ts";
 import { createGithubApp, githubAppConfigOf, secretReader } from "../modules/projects/github-app.ts";
@@ -69,7 +70,7 @@ import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
 import { createUnderstandingHandlers } from "../modules/understandings/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
-import { createArgumentsOpener, createCodeExchanger, createDisconnector, createTokenRevoker } from "./connector-disconnect.ts";
+import { createArgumentsOpener, createCodeExchanger, createDisconnector, createTokenRevoker, createToolsReader } from "./connector-disconnect.ts";
 import { eventInvoker } from "./invoke.ts";
 import { createUserHandlers, type UserModuleConfig, type UserModuleDeps } from "../modules/users/index.ts";
 import { createAuthReaders } from "../modules/users/readers.ts";
@@ -619,6 +620,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       exchangeTeamCode: createCodeExchanger(env[API_ENV.connectorFunctionName]),
       revokeTeamTokens: createTokenRevoker(env[API_ENV.connectorFunctionName]),
     }),
+    ...createConnectionToolHandlers({ flags, clock, log, readTools: createToolsReader(env[API_ENV.connectorFunctionName]) }),
     ...createConfirmationHandlers({ flags, openArguments: createArgumentsOpener(env[API_ENV.connectorFunctionName]) }),
     ...createConnectorAppHandlers({ flags, sealAppSecret: connectorCipher.sealAppSecret }),
     ...createConnectorLimitHandlers({ flags }),

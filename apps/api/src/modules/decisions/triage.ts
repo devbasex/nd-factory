@@ -20,6 +20,7 @@ import { answeredWrites } from "./answer.ts";
 import { validAnswer } from "./answer-rules.ts";
 import { type ApprovalChange, replaceApprovals } from "./marks.ts";
 import { cleanRelay, materialParts, readMaterial } from "./material.ts";
+import { HOLD, holdOf } from "./answerable.ts";
 import { disconnectionsOfRow, isOpenToAnswer, loadApproval } from "./waiting.ts";
 
 // 依頼を先に捌く（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「バトラーに替える」、#1385・#1445）。
@@ -32,12 +33,12 @@ type Triage = Pick<ApprovalRow, "issuer" | "triage" | "triage_until" | "triage_r
 
 /**
  * 依頼を作るときと、送り直した前の答えを渡せずに待ちへ戻すときの、だれが捌くか。ワーカーとレフェリーの依頼は、バトラーがいればバトラー待ち、いなくてオーガナイザーがいればオーガナイザー待ち、
- * どちらもいなければ人へ出す（no_organizer）。受け入れテストの行の ID の付いた検証依頼（acceptanceTest が真）は、だれがいても人へ出す。オーガナイザーかバトラーが出した依頼と、出した者を送らない前の nd ランタイムの依頼は、今のとおり人へ出す（欄を書かない）
+ * どちらもいなければ人へ出す（no_organizer）。人だけが答える依頼（humanOnly が真。受け入れテストの行の ID の付いた検証依頼と、リポジトリの登録を待たせている承認）は、だれがいても人へ出す。オーガナイザーかバトラーが出した依頼と、出した者を送らない前の nd ランタイムの依頼は、今のとおり人へ出す（欄を書かない）
  */
-export async function triageOnCreate(db: Db, machineId: Id<"mch">, container: SessionContainerRow, issuer: ApprovalIssuer | undefined, acceptanceTest: boolean, nowMs: number): Promise<Triage> {
+export async function triageOnCreate(db: Db, machineId: Id<"mch">, container: SessionContainerRow, issuer: ApprovalIssuer | undefined, humanOnly: boolean, nowMs: number): Promise<Triage> {
   if (issuer === undefined) return {};
   if (issuer === "organizer" || issuer === "butler") return { issuer };
-  if (acceptanceTest) return { issuer, triage: "human" };
+  if (humanOnly) return { issuer, triage: "human" };
   const triager = triagerOf(container, await readSessions(db, machineId), nowMs);
   if (triager === null) return { issuer, triage: "human", triage_reason: "no_organizer" };
   return { issuer, triage: triager, triage_until: new Date(nowMs + TRIAGE_WINDOW_MS[triager]).toISOString() };
@@ -157,7 +158,7 @@ export async function reportTimedOut(db: Db, machineId: Id<"mch">, approvals: re
   }
 }
 
-const refused = (status: number, reason: TriageRefusal): ApprovalTriageResult => ({ result: "refused", status, reason });
+export const refused = (status: number, reason: TriageRefusal): ApprovalTriageResult => ({ result: "refused", status, reason });
 const RECORDED: ApprovalTriageResult = { result: "recorded", question_id: null };
 
 /** 返しが指す依頼。そのマシンのそのコンテナの、待っている印の行が指すものだけ（ほかのコンテナの依頼は無いものと同じ） */
@@ -180,8 +181,8 @@ function answerWrites(db: Db, open: Loaded<OpenApprovalRow>, approval: Loaded<Ap
   });
 }
 
-/** 返しを当てたことを残す操作の記録の 1 行。by は返した者、targetIds は捌いた依頼か失敗のセッション、index は要求の中の要素の番号 */
-type TriageAudit = (input: { readonly by: Triager; readonly targetIds: Readonly<Record<string, string>>; readonly index: number }) => TransactItem;
+/** 返しを当てたか待たせたことを残す操作の記録の 1 行。by は返した者（待たせた返しでは決まらないので無い）、reasons は待たせた理由のコード、targetIds は捌いた依頼か失敗のセッション、index は要求の中の要素の番号 */
+type TriageAudit = (input: { readonly by?: Triager; readonly targetIds: Readonly<Record<string, string>>; readonly index: number; readonly reasons?: readonly string[] }) => TransactItem;
 
 /** 返しを当てるのに要るもの。audit は返しごとの操作の記録、ask はオーガナイザーへ知らせる文の時計と記録 */
 export type TriageContext = { readonly clock: Clock; readonly log: Logger; readonly audit: TriageAudit; readonly ask: TriageAsk };
@@ -282,6 +283,11 @@ async function applyOne(db: Db, machine: Pick<MachineRow, "machine_id" | "user_i
   const { row } = found.approval;
   // 応答を失って送り直した返しは、もう当たっていれば受けたと返す
   if (alreadyApplied(item, row)) return plain(RECORDED);
+  // リポジトリの登録を待たせている承認は、だれにも捌かせず、待たせたまま残す
+  if ((await holdOf(db, row)) !== null) {
+    await writeOne(db, audit({ targetIds: { approval_id: row.approval_id }, index, reasons: [HOLD.reason] }), log);
+    return plain(HOLD);
+  }
   if (row.state !== "waiting") return plain(refused(409, "state_mismatch"));
   // 受け入れテストの検証依頼は、はじめから人へ出ている。AI の答えには、捌く期限でなく、人に限ることを理由に返す
   if (item.action === "answer" && row.gate === "verify" && isAcceptanceTest(await readMaterial(db, row.approval_id))) return plain(refused(403, "human_only"));

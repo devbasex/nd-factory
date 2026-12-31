@@ -12,6 +12,8 @@ import type { LocalMachineRoutes } from "../local/index.ts";
 import type { CarryAnswer } from "../local/session-carries.ts";
 import { featureUsageForOwner } from "../saas/feature-usage.ts";
 import type { ApprovalMachineRoutes, ResentAudit } from "../decisions/session.ts";
+import { refused, type TriageContext } from "../decisions/triage.ts";
+import { refusalReply } from "./refusals.ts";
 import type { Id } from "@nd-factory/core/ids";
 import { disconnectedSet, type HeartbeatResult, heartbeatsCreate, shortHeartbeat } from "./heartbeats.ts";
 import { detachReport } from "./machine-detaches.ts";
@@ -374,13 +376,20 @@ async function inputResultsCreate(exchange: Exchange): Promise<HttpResponse> {
 }
 
 // 承認資料と答えの受け渡し。要求の照合と記録を先に確定させ、依頼はその後に 1 つずつ別のトランザクションで書く。
-// 途中で投げたら 503 にし、マシンが同じ要求を送り直す。同じ問いへ前の答えを送り直したら、主体 system の行を依頼と同じトランザクションで残す
+// 途中で投げたら 503 にし、マシンが同じ要求を送り直す。同じ問いへ前の答えを送り直したら、主体 system の行を依頼と同じトランザクションで残す。
+// 待たせたか断ったら、理由のコードを要求の記録（プロジェクトでなくマシンの持ち主の記録）に残す（リポジトリの名前は書かない）。前の版には、今読める形で返す
 async function approvalsCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, approvals, ownAudit, auditOf, log } = exchange;
+  const { auth, json, deps, approvals, ownAudit, auditOf, log, runtime } = exchange;
   const request = approvalRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
   const resent: ResentAudit = ({ approvalId, projectId, reasons }) => auditOf({ system: { projectId }, targetIds: { approval_id: approvalId }, reasons });
-  return commitAndReply(exchange, [...ownAudit()], async () => ({ result: await approvals.create(deps.db, auth.row, request.data, deps.clock, log, resent) }));
+  const checked = await approvals.check(deps.db, auth.row, request.data);
+  const reasons = checked.answer === null || checked.answer.result === "closed" ? [] : [checked.answer.reason];
+  return commitAndReply(exchange, [...ownAudit({ reasons })], async () => {
+    const created = await approvals.create(deps.db, auth.row, request.data, checked, { clock: deps.clock, log, resent });
+    // 待たせている依頼は残っているので、前の版は受けたものとして待ち続けてよい
+    return created === "recorded" ? { result: created } : refusalReply(runtime, "approval_refusals", created, ({ result }) => ({ result: result === "held" ? "recorded" : "closed" }));
+  });
 }
 
 async function approvalAnswersList(exchange: Exchange): Promise<HttpResponse> {
@@ -403,16 +412,19 @@ async function approvalAnswerResultsCreate(exchange: Exchange): Promise<HttpResp
 // バトラーかオーガナイザーの返し（#1385・#1445）。承認と同じく、要求の照合と記録を先に確定させ、依頼はその後に 1 件ずつ書く。
 // 当てた返しは、返した者（バトラーかオーガナイザー）を主体に添えて要素ごとに記録に残し、オーガナイザーへ知らせた文は会話の文を作る操作として残す
 async function approvalTriagesCreate(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, approvals, ownAudit, auditOf, log } = exchange;
+  const { auth, json, deps, approvals, ownAudit, auditOf, log, runtime } = exchange;
   const request = approvalTriagesRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
   const context = {
     clock: deps.clock,
     log,
-    audit: ({ by, targetIds, index }: { readonly by: "organizer" | "butler"; readonly targetIds: Readonly<Record<string, string>>; readonly index: number }) => auditOf({ conversationRole: by, targetIds, itemIndex: index }),
+    audit: ({ by, targetIds, index, reasons = [] }: Parameters<TriageContext["audit"]>[0]) => auditOf({ ...(by === undefined ? {} : { conversationRole: by }), targetIds, itemIndex: index, reasons }),
     ask: { clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) },
   };
-  return commitAndReply(exchange, [...ownAudit()], async () => ({ results: await approvals.triages(deps.db, auth.row, request.data.triages, context) }));
+  return commitAndReply(exchange, [...ownAudit()], async () => {
+    const results = await approvals.triages(deps.db, auth.row, request.data.triages, context);
+    return { results: results.map((one) => (one.result === "held" ? refusalReply(runtime, "approval_refusals", one, () => refused(409, "triage_closed")) : one)) };
+  });
 }
 
 // セッションのコンテナの指示と知らせの受け渡し。承認と同じく、要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く

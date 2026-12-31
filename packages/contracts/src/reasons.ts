@@ -27,6 +27,9 @@ export type ReasonDef = {
 // 理由のコードの形
 export const REASON_CODE = /^[a-z][a-z0-9_]*$/;
 
+// 依頼のリポジトリがプロジェクトに登録されるまで待たせている。承認への回答と、nd ランタイムへの返しが同じものを使う（docs/nd-factory/detail/decisions.md の「登録していないリポジトリの承認」）
+export const REPOSITORY_UNREGISTERED = { code: "repository_unregistered", status: 409, when: "always", ground: "wait" } as const satisfies ReasonDef;
+
 // 要求全体の理由のコード。要素の結果でなく problem+json の本文で返す
 export const REQUEST_REASONS = [
   { code: "body_not_json", status: 400, when: "always", ground: "corruption" },

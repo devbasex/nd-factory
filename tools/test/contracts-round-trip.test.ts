@@ -282,7 +282,7 @@ const LOCAL_BROWSER_OPERATIONS = ["local_browsers.list", "local_browsers.create"
 /** 入れたプラグインの選択の 4 つの操作（#2968） */
 const PLUGIN_OPERATIONS = ["plugin_catalog.get", "plugin_catalog.list", "plugins.list", "plugins.create", "plugins.update", "plugins.delete"];
 /** 接続の 5 つの操作（#3319） */
-const CONNECTION_OPERATIONS = ["connections.list", "connections.create", "connections.complete", "connections.update", "connections.delete"];
+const CONNECTION_OPERATIONS = ["connections.list", "connections.create", "connections.complete", "connections.update", "connections.delete", "connection_tools.list", "connection_tools.accept"];
 /** コネクタの書き込みの確認の 3 つの操作（#2419） */
 const CONNECTOR_CONFIRMATION_OPERATIONS = ["connector_confirmations.list", "connector_confirmations.get", "connector_confirmations.answer"];
 /** チームが登録するコネクタのアプリの 4 つの操作（#3404） */

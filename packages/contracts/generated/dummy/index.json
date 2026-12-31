@@ -34,6 +34,8 @@
 "connections.complete": "connections.complete.json",
 "connections.update": "connections.update.json",
 "connections.delete": "connections.delete.json",
+"connection_tools.list": "connection_tools.list.json",
+"connection_tools.accept": "connection_tools.accept.json",
 "connector_confirmations.list": "connector_confirmations.list.json",
 "connector_confirmations.get": "connector_confirmations.get.json",
 "connector_confirmations.answer": "connector_confirmations.answer.json",

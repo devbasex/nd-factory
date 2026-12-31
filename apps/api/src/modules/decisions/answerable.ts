@@ -1,13 +1,16 @@
 import { isAnswerable } from "@nd-factory/contracts/answerable";
 import { type ApprovalMaterial, type ApprovalRow, isHeld, PULL_TITLE_MAX } from "@nd-factory/contracts/rows/decisions";
+import { REPOSITORY_UNREGISTERED } from "@nd-factory/contracts/reasons";
+import type { RefusalCause } from "@nd-factory/contracts/refusal";
+import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { readMachine } from "../machines/rows.ts";
 import type { GithubApp } from "../projects/github-app.ts";
-import { repositoriesOf } from "../projects/rows.ts";
+import { type Loaded, repositoriesOf } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/flags.ts";
 import { readMaterial } from "./material.ts";
-import { disconnectionsOfRow, isOpenToAnswer, isWaitOf, openRows, sessionWaits, startOf } from "./waiting.ts";
+import { disconnectionsOfRow, isOpenToAnswer, isQuestion, isWaitOf, openRows, sessionWaits, startOf, stateOf } from "./waiting.ts";
 
 // 依頼を人が今答えられるか（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」）。
 // 一覧（approvals.list）・待つ数・詳細・通知が、どれもここを通って同じ判定（contracts の isAnswerable）を使う
@@ -30,14 +33,17 @@ function once<const Ids extends readonly string[], T>(read: (db: Db, ...ids: Ids
   };
 }
 
+/** 登録したリポジトリだけを、プロジェクトごとに 1 度にまとめる読み手。待ちの印は書き込みで変わるので、ハートビートはこちらを使う */
+export const sharedRepositoryReads = (): AwaitReads => ({ sessionWaits, disconnectionsOfRow, repositoriesOf: once((db: Db, projectId: string) => repositoriesOf(db, projectId)) });
+
 /** 1 回の要求の中だけで使う読み手。待ちの印とマシンの行は PC ごと、リポジトリはプロジェクトごとに 1 度だけ読む（どの依頼も、同じ区切りの小さい行を読むため） */
 export function sharedAwaitReads(): AwaitReads {
   const openOf = once((db: Db, machineId: string) => openRows(db, machineId));
   const machineOf = once((db: Db, ownerId: Id<"usr">, machineId: Id<"mch">) => readMachine(db, ownerId, machineId));
   return {
+    ...sharedRepositoryReads(),
     sessionWaits: async (db, row) => (row.origin === undefined ? null : ((await openOf(db, row.origin.machine_id)).find((open) => isWaitOf(open.row, row)) ?? null)),
     disconnectionsOfRow: (db, row, nowMs) => disconnectionsOfRow(db, row, nowMs, machineOf),
-    repositoriesOf: once((db: Db, projectId: string) => repositoriesOf(db, projectId)),
   };
 }
 
@@ -46,6 +52,30 @@ export const repositoryOf = (row: Pick<ApprovalRow, "origin" | "issue">): string
 
 /** プロジェクトに登録したリポジトリのうち、名前（owner/name）が同じもの。大文字と小文字は見分けない */
 export const registeredOf = async (db: Db, projectId: string, name: string, read = repositoriesOf) => (await read(db, projectId)).find((r) => r.row.github_repo.toLowerCase() === name.toLowerCase()) ?? null;
+
+/** リポジトリの登録を待たせる理由と、次にすること */
+export const HOLD_CAUSE = { result: "held", reason: REPOSITORY_UNREGISTERED, next: "register" } as const satisfies RefusalCause;
+export const HOLD = { ...HOLD_CAUSE, reason: REPOSITORY_UNREGISTERED.code } as const;
+export type Hold = typeof HOLD;
+
+/**
+ * 依頼へ答えるのに要る、リポジトリの登録の行。今は登録されていなければ null、登録が要らない依頼では undefined。
+ * 登録が要るのは、登録していないリポジトリで出した（持ち主だけが読める）、待っている承認だけで、質問と検証依頼には要らない（#3493）
+ */
+export async function registrationOf(db: Db, row: ApprovalRow, read = repositoriesOf): Promise<Loaded<RepositoryRow> | null | undefined> {
+  const name = repositoryOf(row);
+  if (row.owner_only !== true || isQuestion(row.gate) || stateOf(row) !== "waiting" || name === undefined) return undefined;
+  return registeredOf(db, row.project_id, name, read);
+}
+
+/** 依頼を待たせているか。行には書かず、読むたびに今の登録から決める。登録すると、出し直さずに回答できるようになる */
+export const holdOf = async (db: Db, row: ApprovalRow, read = repositoriesOf): Promise<Hold | null> => ((await registrationOf(db, row, read)) === null ? HOLD : null);
+
+/** 登録すれば人が答えられるようになる依頼か。登録しても進まない依頼（確かめられない依頼と、出した実行がもう待っていない依頼）は null。waiting は notWaitedOf と同じ */
+export async function actionableHoldOf({ db, reads }: AwaitDeps, row: ApprovalRow, waiting: readonly ApprovalRow[]): Promise<Hold | null> {
+  const hold = isOpenToAnswer(row) ? await holdOf(db, row, reads?.repositoriesOf) : null;
+  return hold === null || (await notWaitedOf(db, row, waiting, reads?.sessionWaits)) !== null ? null : hold;
+}
 
 /** Issue の Pull Request の今の値。要約値に入れないので、読むたびに GitHub へ聞く。読めなければ github は null */
 export async function pullRequestOf(github: Github, db: Db, projectId: string, name: string, number: number, read = repositoriesOf) {
@@ -117,12 +147,12 @@ export async function isHandledElsewhere({ db, flags, reads }: AwaitDeps, row: A
 }
 
 /**
- * GitHub を読まずに分かる分だけで、依頼が人を待っているか。待っていない依頼と、確かめられない依頼と、ほかの所で受け持っている依頼（isHandledElsewhere）は偽。
+ * GitHub を読まずに分かる分だけで、依頼が人の答えを待っているか。待っていない依頼と、確かめられない依頼と、リポジトリの登録を待たせている依頼（holdOf）と、ほかの所で受け持っている依頼（isHandledElsewhere）は偽。
  * PR を持つ依頼が今答えられるか（先頭と CI）は answerableNow が決める。waiting は notWaitedOf と同じ。
  * nowMs は今の時刻で、捌く者を待つ期限と比べる（読むたびに比べるので、期限を過ぎた依頼は見張りなしに人へ出る）
  */
 export async function awaitsPerson(deps: AwaitDeps, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
-  if (!isOpenToAnswer(row)) return false;
+  if (!isOpenToAnswer(row) || (await holdOf(deps.db, row, deps.reads?.repositoriesOf)) !== null) return false;
   return requestAnswerable((await notWaitedOf(deps.db, row, waiting, deps.reads?.sessionWaits)) === null, null, null, null, await isHandledElsewhere(deps, row, nowMs));
 }
 
