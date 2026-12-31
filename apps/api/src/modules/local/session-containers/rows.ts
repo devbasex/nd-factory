@@ -20,15 +20,16 @@ export const accepted = (row: Pick<SessionContainerRow, "session_id" | "state">,
 
 export const readContainer = async (db: Db, machineId: string, sessionId: string): Promise<SessionContainerRow | null> => (await load<SessionContainerRow>(db, sessionContainerCodec, sessionContainerKey({ machine_id: machineId, session_id: sessionId }), "local"))?.row ?? null;
 
-export type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "docker_problem" | "handoffs_unregistered" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "queue_adds" | "resumed_at" | "restart_at" | "fell_at" | "resume_wanted_at" | "resume_answered_at" | "resume_declined_at" | "standby_at" | "paused_at" | "unpaused_at" | "force" | "stop_left" | "stopped_local_env" | "context_extension" | "consultation" | "first_message" | "first_message_from" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
+export type Patch = Partial<Pick<SessionContainerRow, "state" | "step" | "problem" | "unsaved" | "generation" | "instruction" | "confirmed" | "team_id" | "repository_facts" | "secret_ids" | "account_secrets_seen" | "secrets_revision" | "secrets_revised_at" | "secrets_placed" | "secrets_noticed" | "live_secrets" | "project_image" | "docker_problem" | "handoffs_unregistered" | "refusals" | "clouds" | "push" | "handover" | "continued_run" | "dismissed_runs" | "dismissed_items" | "escalated_failures" | "failure_due" | "queue_order" | "queue_adds" | "resumed_at" | "restart_at" | "fell_at" | "resume_wanted_at" | "resume_answered_at" | "resume_declined_at" | "standby_at" | "paused_at" | "unpaused_at" | "force" | "stop_left" | "stopped_local_env" | "context_extension" | "consultation" | "first_message" | "first_message_from" | "moving_to" | "moved_to" | "moved_from" | "carried" | "carry_settled">>;
 
 // 読んだ版を条件に書き換える。並んだ 2 つの指示の片方だけが通る。removes は消す欄
-// 会話が終わる状態になるときは、延長の待ちも消す（一時停止では残す）。再開した後の会話に、前の会話の待ちを見せない
+// 会話が終わる状態になるときは、延長の待ちも消す（一時停止では残す）。再開した後の会話に、前の会話の待ちを見せない。
+// 会話へ知らせた断りは、止まった後も持ち主が読めるように残し、再開を始めるときに消す
 export const patched = (row: SessionContainerRow, patch: Patch, now: string, removes: readonly (keyof Patch)[] = []): TransactItem => ({
   table: "local",
   op: "update",
   key: sessionContainerKey(row),
-  update: [...Object.entries({ ...patch, updated_at: now }).map(([path, value]) => ({ kind: "set" as const, path, value })), ...[...removes, ...(row.context_extension !== undefined && patch.state !== undefined && patch.state !== "running" && !isPausedContainer({ state: patch.state }) ? ["context_extension" as const] : [])].map((path) => ({ kind: "remove" as const, path })), { kind: "increment", path: "version", by: 1 }],
+  update: [...Object.entries({ ...patch, updated_at: now }).map(([path, value]) => ({ kind: "set" as const, path, value })), ...[...removes, ...(row.context_extension !== undefined && patch.state !== undefined && patch.state !== "running" && !isPausedContainer({ state: patch.state }) ? ["context_extension" as const] : []), ...(row.refusals !== undefined && patch.state === "resuming" ? ["refusals" as const] : [])].map((path) => ({ kind: "remove" as const, path })), { kind: "increment", path: "version", by: 1 }],
   condition: cond.and(cond.exists("pk"), cond.eq("version", row.version)),
   onConflict: "state_mismatch",
   ...(patch.state === undefined || patch.state === row.state ? {} : { stateChange: { from: row.state, to: patch.state } }),

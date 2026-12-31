@@ -30,6 +30,7 @@ function setup() {
         if (state.open) sent.push({ sessionId, text });
         return state.open;
       },
+      now: () => 1_000,
       logger: { warn: () => undefined },
     });
   return { sent, state, make };
@@ -65,6 +66,15 @@ describe("知らせる回数", () => {
     state.open = true;
     expect(await notices.tell(notice())).toBe("told");
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe("API へ知らせる断り（#3830）", () => {
+  it.each(["held", "reduced"])("断られたのでない結果（%s）は、会話へ知らせても API へは知らせない", async (result) => {
+    const { make } = setup();
+    const notices = make();
+    expect(await notices.tell(notice({ sessionId: `ses_${SESSION}`, answer: { ...WAITING, result } }))).toBe("told");
+    expect(notices.unreported()).toEqual([]);
   });
 });
 

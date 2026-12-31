@@ -12,6 +12,7 @@ import { firstMessage } from "./conversation-ids.ts";
 import { inputFromSession } from "./inputs.ts";
 import { continueFrom, SESSION_HANDOFFS_MAX } from "./session-handoffs.ts";
 import { sessionNumber } from "./session-numbers.ts";
+import { sessionRefusals } from "./session-refusals.ts";
 import { dockerProblem, projectImageProblem, sessionProblem } from "./session-problems.ts";
 import { localEnvName } from "./local-envs.ts";
 import { QUEUE_ADDS_MAX, queueAdd } from "./own-issues.ts";
@@ -126,6 +127,8 @@ const sessionContainerColumns = {
   docker_problem: dockerProblem.optional(),
   // 最後に届いた引継ぎ文書のうち、プロジェクトに登録していないリポジトリのもので、写しを残さなかった数（session-handoffs.md の「写しの決まり」）。無ければ無い
   handoffs_unregistered: z.int().min(1).max(SESSION_HANDOFFS_MAX).optional(),
+  // 会話へ知らせた、API が断ったこと（#3830）。同じ理由と次にすることは 1 つにまとめ、再開を始めると消す。無ければ無い
+  refusals: sessionRefusals.optional(),
   // このセッションに証明を出すと決めたクラウド（docs/nd-factory/detail/secrets.md の「渡し方」）。無ければ、どの証明も出さない。始める・再開するときに書く
   clouds: z.array(cloudName).max(cloudName.options.length).optional(),
   // マシンがまだ知らせていなければ無い

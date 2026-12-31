@@ -117,6 +117,12 @@
   "allowed": [
     {
       "rule": "cut",
+      "path": "apps/nd-runtime/src/refusal-notices.ts",
+      "count": 1,
+      "reason": "1 回のハートビートに載せる断りの数の上限。載せなかった断りは印に残り、次のハートビートで載る（#3830）"
+    },
+    {
+      "rule": "cut",
       "path": "apps/api/src/modules/local/machine-status.ts",
       "count": 1,
       "reason": "nd ランタイムへ 1 回に渡すチケットの数の上限。渡さなかった中継の行は未渡しのまま残り、次のハートビートの応答が指示をもう一度読ませる（#3553）"
