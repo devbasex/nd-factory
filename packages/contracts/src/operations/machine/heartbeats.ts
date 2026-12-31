@@ -191,7 +191,8 @@ export const heartbeatResponse = z.object({
   has_inputs: z.literal(true).optional(),
   // 依頼をまだ作っていない、セッションの承認
   approvals_wanted: z.array(wantedApproval).max(WAITING_APPROVALS_MAX).optional(),
-  // 今待たせている承認の全部。上限で切ったら、残りの数を approvals_held_remaining に入れる。使える機能 approval_refusals を知らせる版にだけ載せる（#3493）
+  // 今待たせている承認の全部。上限で切ったら、残りの数を approvals_held_remaining に入れる。使える機能 approval_refusals を知らせる版にだけ載せる（#3493）。
+  // 1 件も無いときも空の配列を載せる。nd ランタイムは、載っていない応答を「読めなかった回か前の版」と読み、待たせている承認を受付済みに変えない
   approvals_held: z.array(heldApproval).max(WAITING_APPROVALS_MAX).optional(),
   approvals_held_remaining: z.int().min(1).optional(),
   // まだ渡していない答えがある。nd ランタイムは machine.approval_answers.list を呼ぶ
