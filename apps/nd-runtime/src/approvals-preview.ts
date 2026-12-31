@@ -129,6 +129,17 @@ async function intakesHere(io: Io, relayRoot: string): Promise<ReadonlyMap<strin
   }
 }
 
+/** このコンテナで待っている依頼のうち、要約値が digest のもの。読めないか、もう待っていなければ null @internal */
+export async function originHere(run: SessionPlace["run"], digest: string): Promise<PlaceApproval | null> {
+  try {
+    const { places } = await readSessionApprovalsOr([{ container_id: THIS_CONTAINER, run }]);
+    return places.flatMap(({ approvals }) => approvals).find((row) => row.digest === digest) ?? null;
+  } catch {
+    // 元の依頼を読めないことは、断られたときにコマンドが出す
+    return null;
+  }
+}
+
 const isTriageCommand = (word: string | undefined): word is (typeof TRIAGE_COMMANDS)[number] => (TRIAGE_COMMANDS as readonly (string | undefined)[]).includes(word);
 
 /**
@@ -137,7 +148,7 @@ const isTriageCommand = (word: string | undefined): word is (typeof TRIAGE_COMMA
  */
 export async function ndApprovalsCommand(args: readonly string[], io: Io, run: SessionPlace["run"] = (command) => createCommandRunner(command), relayRoot: string = RELAY_ROOT): Promise<number> {
   const [first, ...rest] = args;
-  if (isTriageCommand(first)) return await ndApprovalsTriageCommand(first, rest, io, { relayRoot });
+  if (isTriageCommand(first)) return await ndApprovalsTriageCommand(first, rest, io, { relayRoot, originOf: async (digest) => await originHere(run, digest) });
   if (first === "stats") return await ndApprovalsStatsCommand(rest, io, run("ndf"));
   if (args.length > 0) {
     io.err(USAGE);

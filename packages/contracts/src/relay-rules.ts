@@ -159,24 +159,45 @@ const GITHUB_REPO_URL = new RegExp(`^https://github\\.com/(${REPO})/`);
 /** owner/name を省いた ref の前に、リポジトリの名前を付けるときの区切り */
 const REPO_SEPARATORS: Readonly<Record<DocumentTarget["kind"], string>> = { issue: "", commit: "@", file: ":" };
 
+/** ファイルの ref の終わりの `#節の見出し`。拡張子の後ろだけを見出しと読む（`notes#1.md` は名前） */
+const FILE_HEADING = /(\.[A-Za-z0-9]+)#[^/]*$/;
+
+/** 資料が指すもの。repo は owner/name、target のファイルのパスは節の見出しを除いたもの */
+export type CitedDocument = { readonly key: string; readonly name: string; readonly repo: string; readonly target: DocumentTarget };
+
 /**
  * 資料が指すもの。key は同じ資料かを比べる値で、行と節の違いは見ない。name は書き直しの ref にそのまま書ける、リポジトリを付けた名前。
  * repository は、owner/name を省いた ref が指すリポジトリ。書き直しの資料として指せない種類（コマンドの出力・リンク）と、読めない ref は null
  */
-function citedOf({ kind, ref, url }: CitedEvidence, repository: string): { readonly key: string; readonly name: string } | null {
-  const target = documentTargetOf(kind, ref);
+export function citedOf({ kind, ref, url }: CitedEvidence, repository: string): CitedDocument | null {
+  const text = kind === "file" ? ref.trim().replace(FILE_HEADING, "$1") : ref.trim();
+  const target = documentTargetOf(kind, text);
   if (target === null) return null;
   const repo = target.repo ?? GITHUB_REPO_URL.exec(url ?? "")?.[1] ?? repository;
   const place = target.kind === "issue" ? String(target.number) : target.kind === "commit" ? target.sha : target.path;
   const prefix = target.repo === null ? `${repo}${REPO_SEPARATORS[target.kind]}` : "";
-  return { key: `${target.kind} ${repo.toLowerCase()} ${place}`, name: `${prefix}${ref.trim()}` };
+  return { key: `${target.kind} ${repo.toLowerCase()} ${place}`, name: `${prefix}${text}`, repo, target };
 }
 
 const isBlank = (text: string | undefined): boolean => text === undefined || text.trim() === "";
 
+type AskedEvidence = NonNullable<ApprovalMaterial["ask"]>["evidence"][number];
+
+/** 元の依頼（material）の資料のうち、書き直しの資料（evidence）に残っていないもの。同じものを指す資料は 1 件にする */
+export function missingDocuments(evidence: readonly CitedEvidence[], material: Pick<ApprovalMaterial, "ask"> | null, repository: string): (CitedDocument & { readonly evidence: AskedEvidence })[] {
+  const kept = new Set(evidence.map((e) => citedOf(e, repository)?.key));
+  const documents = new Map<string, CitedDocument & { readonly evidence: AskedEvidence }>();
+  for (const e of material?.ask?.evidence ?? []) {
+    const cited = citedOf(e, repository);
+    if (cited !== null && !kept.has(cited.key)) documents.set(cited.key, { ...cited, evidence: e });
+  }
+  return [...documents.values()];
+}
+
 /**
  * 取り次ぎの資料（書き直し）に抜けている項目の名前のすべて。前提・課題・決めたいことはいつも要り、承認の対象と資料は、元の依頼（material）にあったものだけが要る。
- * repository は元の依頼のリポジトリ。API が断るのと、nd ランタイムが名前を添えるのに、同じものを使う
+ * repository は元の依頼のリポジトリ。API が断るのと、nd ランタイムが名前を添えるのに、同じものを使う。
+ * 既定のブランチに無いファイルは、`nd-approvals escalate` が送る前に、指せないことを添えた資料として足す（nd ランタイムの relay-absent-files.ts）ので、ここでは抜けにならない（#3905）
  */
 export function relayMissing(
   relay: Pick<RelayMaterial, keyof typeof RELAY_HEAD_NAMES | "target"> & { readonly evidence: readonly CitedEvidence[] },
@@ -185,13 +206,8 @@ export function relayMissing(
 ): string[] {
   const texts = RELAY_HEAD_KEYS.filter((key) => isBlank(relay[key])).map((key) => `${RELAY_HEAD_NAMES[key]}（${key}）`);
   const target = material?.brief?.target !== undefined && isBlank(relay.target?.title) ? ["承認の対象（target）"] : [];
-  const kept = new Set(relay.evidence.map((e) => citedOf(e, repository)?.key));
-  const documents = new Map<string, string>();
-  for (const e of material?.ask?.evidence ?? []) {
-    const cited = citedOf(e, repository);
-    if (cited !== null && !kept.has(cited.key)) documents.set(cited.key, `資料「${cited.name}」（evidence の ${e.kind}）`);
-  }
-  return [...texts, ...target, ...documents.values()];
+  const documents = missingDocuments(relay.evidence, material, repository).map(({ name, evidence }) => `資料「${name}」（evidence の ${evidence.kind}）`);
+  return [...texts, ...target, ...documents];
 }
 
 // ---- 捌く者へ頼む文に載せる書き方の決まり ----
@@ -202,6 +218,7 @@ export const RELAY_WRITING_RULES: readonly string[] = [
   `- decide に決めることを 1 文で、recommendation.reason に推す理由を ${String(RELAY_REASON_SENTENCES)} 文までで、points に要点を ${String(RELAY_POINTS_MAX)} つまで（1 つ 1 文）書く`,
   "- premise に前提（何の話か）、problem に課題（今、何に困っているか）、to_decide に決めたいことを必ず書く",
   "- 元の依頼にあった承認の対象と資料を残す。承認の対象は target に title（あれば version と url）で、資料（ファイル・Issue・PR）は evidence に書く。抜けると断られ、抜けた項目の名前が返る",
+  "- 元の依頼のファイルが既定のブランチに無ければ、そのファイルを持つ PR を evidence で指す。開いている PR のどれにも無ければ、evidence に書かなくてよい。指せなかったことは、仕組みが資料に書き足す",
   "- 選択肢の description には、選ぶと利用者に何が起きるかを書く",
   "- 仕組みの内側の言葉（コマンド・ファイルの名前・内部の状態の名前）は使わないか、利用者の言葉に言い換える。初めて出る語は短く説明する",
   "- 同じことを 2 度書かない。Markdown の記号（` や ** など）は使わない",

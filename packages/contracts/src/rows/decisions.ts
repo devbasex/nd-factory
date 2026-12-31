@@ -376,6 +376,7 @@ export const RELAY_REASON_SENTENCES = 2;
 export const RELAY_POINTS_MAX = 5;
 export const RELAY_POINT_MAX = 150;
 export const RELAY_DESCRIPTION_MAX = 200;
+export const RELAY_DOCUMENTS_MAX = 20;
 export const RELAY_DOCUMENT_TITLE_MAX = 80;
 export const RELAY_DOCUMENT_NOTE_MAX = 120;
 // 読む資料が指せるもの。mock は共有文書に出したモックで、フロントの中で描かれた形で開く（#1698）。ほかは GitHub で開くリンクにできる（コマンドの出力はリンクにできないので指せない）
@@ -443,7 +444,7 @@ export const relayMaterial = z.strictObject({
   options: z.array(relayOption).min(2).max(4),
   recommendation: z.strictObject({ option: z.string().min(1).max(ASK_LABEL_MAX), reason: askText }),
   free_text: z.boolean(),
-  evidence: z.array(relayEvidence).max(20),
+  evidence: z.array(relayEvidence).max(RELAY_DOCUMENTS_MAX),
   no_mock: z.string().min(1).max(RELAY_DOCUMENT_NOTE_MAX).optional(),
 });
 export type RelayMaterial = z.infer<typeof relayMaterial>;
