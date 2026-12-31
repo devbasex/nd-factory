@@ -39,49 +39,59 @@ async function changeOf(owner: KeyRow, store: StoreName, row: Row, convert: (val
   }
 }
 
+// 保存先の行を、書くトランザクションの前に変換しておく。変換の無い保存先は null。写しは読み直せるため変換しない
+async function changesOf(db: DeviceDb, owner: KeyRow, store: StoreName, plan: MigrationPlan): Promise<Change[] | null> {
+  const convert = UNMIGRATED.has(store) || store === "snapshots" ? undefined : plan.convert[store as Converted];
+  if (convert === undefined) return null;
+  const changes: Change[] = [];
+  for (const row of (await db.getAll(store)) as Row[]) changes.push(await changeOf(owner, store, row, convert));
+  return changes;
+}
+
+const openWriting = (db: DeviceDb, stores: ReadonlySet<StoreName>) => db.transaction([...stores], "readwrite");
+type Writing = ReturnType<typeof openWriting>;
+
+// 変換している間に、行が足されも消えも書き換わりもしていないか
+async function isUnchanged(tx: Writing, store: StoreName, changes: readonly Change[]): Promise<boolean> {
+  const now = (await tx.objectStore(store).getAll()) as Row[];
+  const ivs = new Map(now.map((row) => [keyOf(row), row.iv]));
+  return now.length === changes.length && changes.every((c) => sameBytes(ivs.get(c.key) ?? null, c.iv));
+}
+
+async function write(tx: Writing, store: StoreName, { key, next, hold }: Change): Promise<void> {
+  if (hold !== undefined) {
+    await tx.objectStore("held").put({ ...(next as OutboxRow), holdReason: hold });
+    await tx.objectStore("outbox").delete(key);
+  } else if (next === null) {
+    await tx.objectStore(store).delete(key);
+  } else {
+    await tx.objectStore(store).put(next as never);
+  }
+}
+
 // 移し終えたら true。ほかの接続が先に行を書き換えていたら false（読み直してやり直す）
 async function migrateStore(db: DeviceDb, store: StoreName, plan: MigrationPlan): Promise<boolean> {
   const owner = await readOwner(db);
   if (owner === null || owner.migrated[store] >= plan.version) return true;
 
-  const rows = UNMIGRATED.has(store) ? [] : ((await db.getAll(store)) as Row[]);
-  // 写しは読み直せるため移さずに消す
-  const convert = UNMIGRATED.has(store) || store === "snapshots" ? undefined : plan.convert[store as Converted];
-  const changes: Change[] = [];
-  if (convert !== undefined) {
-    for (const row of rows) changes.push(await changeOf(owner, store, row, convert));
-  }
-  // 記録だけが消えて古い写しが残ると照合せずに描くため、記録を移せなければ写しも同じトランザクションで消す
-  const dropSnapshots = store === "snapshots" || (store === "authz" && changes.some((c) => c.next === null));
+  const changes = await changesOf(db, owner, store, plan);
+  // 写しは移さずに消す。記録だけが消えて古い写しが残ると照合せずに描くため、記録を移せなければ写しも同じトランザクションで消す
+  const dropSnapshots = store === "snapshots" || (store === "authz" && changes?.some((c) => c.next === null) === true);
 
   const scope = new Set<StoreName>(["keys", store]);
   if (store === "outbox") scope.add("held");
   if (dropSnapshots) scope.add("snapshots");
-  const tx = db.transaction([...scope], "readwrite");
+  const tx = openWriting(db, scope);
   const current = await tx.objectStore("keys").get("main");
   if (current === undefined || current.migrated[store] >= plan.version) {
     await tx.done;
     return true;
   }
-  if (convert !== undefined) {
-    const now = (await tx.objectStore(store).getAll()) as Row[];
-    const ivs = new Map(now.map((row) => [keyOf(row), row.iv]));
-    const unchanged = now.length === changes.length && changes.every((c) => sameBytes(ivs.get(c.key) ?? null, c.iv));
-    if (!unchanged) {
-      await tx.done;
-      return false;
-    }
-    for (const change of changes) {
-      if (change.hold !== undefined) {
-        await tx.objectStore("held").put({ ...(change.next as OutboxRow), holdReason: change.hold });
-        await tx.objectStore("outbox").delete(change.key);
-      } else if (change.next === null) {
-        await tx.objectStore(store).delete(change.key);
-      } else {
-        await tx.objectStore(store).put(change.next as never);
-      }
-    }
+  if (changes !== null && !(await isUnchanged(tx, store, changes))) {
+    await tx.done;
+    return false;
   }
+  for (const change of changes ?? []) await write(tx, store, change);
   const migrated = { ...current.migrated, [store]: plan.version };
   if (dropSnapshots) {
     await tx.objectStore("snapshots").clear();

@@ -14,7 +14,7 @@ type TotpVerifier = {
   issue(ctx: HandlerContext): Promise<{ readonly ok: true; readonly secretCiphertext: string; readonly otpauthUri: string } | Refused>;
   /** 登録の途中のキーのコードを確かめる。lastStep は、受けたコードの時刻の番号 */
   checkNew(ctx: HandlerContext, secretCiphertext: string, code: string): Promise<{ readonly ok: true; readonly lastStep: number } | Refused>;
-  /** 登録済みの認証アプリのコードを確かめる。writes は、同じコードを 2 回受けないための書き込み */
+  /** 登録済みの認証アプリのコードを確かめる。writes は、同じコードを 2 回受けないための書き込み。手段の行は op が update の件で書く。最後に使った日時と、失敗の数の戻しは呼び手が足す */
   checkRegistered(ctx: HandlerContext, code: string): Promise<{ readonly ok: true; readonly methodId: Id<"mfa">; readonly writes: readonly TransactItem[] } | Refused>;
 };
 

@@ -4,7 +4,7 @@ import { ID_KINDS, UUID_V7_PATTERN } from "@nd-factory/contracts/ids";
 import { REASON_CODE } from "@nd-factory/contracts/reasons";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, type AuditBrowser, type AuditConnector, type AuditContextExtension, type AuditGithub, type AuditPlacedPlugins, type AuditPlugin, type AuditRow, type AuditSaasChange, type AuditSetting } from "@nd-factory/contracts/rows/audit";
+import { auditCodec, type AuditBrowser, type AuditConnector, type AuditContextExtension, type AuditGithub, type AuditMfa, type AuditPlacedPlugins, type AuditPlugin, type AuditRow, type AuditSaasChange, type AuditSetting } from "@nd-factory/contracts/rows/audit";
 import { developerAgentOf, developerMarkOf, isFromTab, type Principal } from "./auth/authenticate.ts";
 import type { Clock } from "./clock.ts";
 import { putIfAbsent, WriteSpecError, writeOne, WriteUnavailableError, type TransactItem } from "./conditional-write.ts";
@@ -73,6 +73,8 @@ export type AuditEntry = {
   readonly placedPlugins?: AuditPlacedPlugins;
   // プラグインを足したか更新した要素だけが持つ
   readonly plugin?: AuditPlugin;
+  // 多要素認証のできごとの要素だけが持つ
+  readonly mfa?: AuditMfa;
   // 専用の操作を持たない機能を使った記録だけが持つ
   readonly feature?: FeatureFlagName;
   // SaaS 管理の変更。持つ行は区切り SAAS に置く
@@ -82,7 +84,7 @@ export type AuditEntry = {
 // 決まった事実の列。持つ記録は、どの要求でも残す。AuditEntry に省ける列を足すと、ここに書くまで型検査が落ちる
 type AuditFact = { [K in keyof AuditEntry]-?: Record<never, never> extends Pick<AuditEntry, K> ? K : never }[keyof AuditEntry];
 const AUDIT_FACTS = Object.keys({
-  setting: true, settings: true, github: true, browser: true, contextExtension: true, connector: true, placedPlugins: true, plugin: true, feature: true, saas: true,
+  setting: true, settings: true, github: true, browser: true, contextExtension: true, connector: true, placedPlugins: true, plugin: true, mfa: true, feature: true, saas: true,
 } satisfies Record<AuditFact, true>) as readonly AuditFact[];
 
 const hasFacts = (entry: AuditEntry): boolean => AUDIT_FACTS.some((fact) => entry[fact] !== undefined);
@@ -216,6 +218,7 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     ...(entry.connector === undefined ? {} : { connector: entry.connector }),
     ...(entry.placedPlugins === undefined ? {} : { placed_plugins: entry.placedPlugins }),
     ...(entry.plugin === undefined ? {} : { plugin: entry.plugin }),
+    ...(entry.mfa === undefined ? {} : { mfa: entry.mfa }),
     ...(entry.feature === undefined ? {} : { feature: entry.feature }),
     ...(entry.saas === undefined || entry.saas.length === 0 ? {} : { saas: entry.saas }),
     result: {

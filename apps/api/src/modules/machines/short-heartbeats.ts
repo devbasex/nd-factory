@@ -93,12 +93,14 @@ const hasChanges = (request: HeartbeatRequest): boolean => hasPart(request, "cha
 
 /**
  * この回の道。short は書くものも渡すものも無い回、report は PC への頼みの行を読まずに報告を書く回、full は全部を読む回。
- * base は、終わりに受け取るものが残っていなければ印に置く控えのもと。null なら置かず、次の回も全部を読む
+ * base は、終わりに受け取るものが残っていなければ印に置く控えのもと。null なら置かず、次の回も全部を読む。
+ * hasNoInputs は、渡す入力が無いと控えから分かる回。60 秒ごとの全部の読みで、配達の済んだ 24 時間分の入力の行を読まずに済ませる。
+ * 入力の行は、どの書き込みも行の種類の決まり（packages/core の MARK_RULES）で asks を進めるので、asks が控えと同じ間は増えない
  */
 export type HeartbeatPath =
   | { readonly kind: "short"; readonly check: SplitCheck; readonly interval: number; readonly beat: SettledBeat }
   | { readonly kind: "report"; readonly base: BeatBase }
-  | { readonly kind: "full"; readonly base: BeatBase | null };
+  | { readonly kind: "full"; readonly base: BeatBase | null; readonly hasNoInputs?: true };
 type BeatBase = Pick<SettledBeat, "report_sha256" | "asks" | "read_at">;
 
 /** 照合を通り、本文の形を確かめたハートビート */
@@ -132,7 +134,7 @@ async function choose(given: CheckedBeat): Promise<HeartbeatPath> {
   // 捌く期限が過ぎた依頼は、全部を読む回が人へ出す
   if (mark.next_triage_due_at != null && Date.parse(mark.next_triage_due_at) <= nowMs) return full;
   const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
-  if (nowMs + interval * 1_000 + JITTER_MS >= Date.parse(beat.read_at) + FULL_READ_MS) return full;
+  if (nowMs + interval * 1_000 + JITTER_MS >= Date.parse(beat.read_at) + FULL_READ_MS) return { ...full, hasNoInputs: true };
   if (beat.report_sha256 !== report_sha256 || hasChanges(request)) return { kind: "report", base: { report_sha256, asks, read_at: beat.read_at } };
   const { check } = auth;
   // 照合の行だけで確かめられない回（止めた直後など）は、PC の行を読む

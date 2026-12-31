@@ -393,6 +393,44 @@ describe("token の更新", () => {
     expect(w.records.at(-1)!.outcome).toBe("reauth_required");
   });
 
+  // 現状固定: 更新用の token か送る先が無い接続の扱い
+  it("期限の無い token は、更新せずに使う", async () => {
+    const w = await world({ value: { token_expires_at: undefined } });
+    expect((await w.search()).isError).toBe(false);
+    expect(w.upstream.refreshes).toEqual([]);
+  });
+
+  it("更新用の token が無ければ、期限までは使い、過ぎたら「再認証が要る」にする", async () => {
+    const w = await world({ expiresInMs: MINUTE, tokens: { access_token: "access-0" } });
+    expect((await w.search()).isError).toBe(false);
+    w.advance(MINUTE);
+    expect(textsOf(await w.search())).toContain(SETTINGS_URL);
+    expect(w.rows.connection!.state).toBe("reauth_required");
+  });
+
+  it("更新用の token が無く、相手が 401 で断れば、期限の前でも「再認証が要る」にする", async () => {
+    const w = await world({ tokens: { access_token: "access-0" } });
+    w.upstream.valid = "revoked";
+    expect(textsOf(await w.search())).toContain(SETTINGS_URL);
+    expect(w.rows.connection!.state).toBe("reauth_required");
+  });
+
+  it("更新の URL を持たない相手には、更新用の token を送らずに「再認証が要る」にする", async () => {
+    const w = await world({ expiresInMs: 0 });
+    const connector = { ...notion, endpoints: notion.endpoints.filter(({ use }) => use !== "token" && use !== "refresh") };
+    const client = await w.session({ admit: async () => ({ userId: HOLDER, sessionId: SESSION, projectId: PROJECT, grants: [{ connector, connection: w.rows.connection, access: "read", stopped: false }] }) as never });
+    expect(textsOf(await w.search(client))).toContain(SETTINGS_URL);
+    expect(w.upstream.refreshes).toEqual([]);
+    expect(w.rows.connection!.state).toBe("reauth_required");
+  });
+
+  it("相手の token の行が無ければ、つなぎ直すよう伝える", async () => {
+    const w = await world();
+    const client = await w.session({ store: { ...w.deps.store, value: async () => null } });
+    expect(textsOf(await w.search(client))).toContain(SETTINGS_URL);
+    expect(w.rows.connection!.state).toBe("connected");
+  });
+
   it("更新した token も 401 なら「再認証が要る」にする", async () => {
     const w = await world();
     w.upstream.answer = () => new Response("denied", { status: 401 });

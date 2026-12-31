@@ -9,6 +9,10 @@ import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "
 
 // 手段の種類。passkey はパスキー、totp は認証アプリ（6 桁のコード）
 export const mfaMethodKind = z.enum(["passkey", "totp"]);
+export type MfaMethodKind = z.infer<typeof mfaMethodKind>;
+
+// 1 人が持てる手段の数（docs/nd-factory/mfa.md の「手段」）
+export const MFA_METHOD_LIMITS: Readonly<Record<MfaMethodKind, number>> = { passkey: 10, totp: 2 };
 
 export const mfaMethodName = z.string().trim().min(1).max(64);
 

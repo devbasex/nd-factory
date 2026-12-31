@@ -120,18 +120,18 @@ describe("手元のマシンの要求 1 回の書き込み単位", () => {
     expect(unitsOf(written)).toBeLessThanOrEqual(4);
   });
 
-  it("中身の変わらないハートビートは 10 単位に、会話 10 本の確かめた時刻を進める回も 30 単位に収まり、マシンの行と送り済みの位置の行を書かない", async () => {
+  it("中身の変わらないハートビートは、短い道の控えを含めて 11 単位に、会話 10 本の確かめた時刻を進める回も 31 単位に収まり、マシンの行と送り済みの位置の行を書かない", async () => {
     const { e, post } = await pc();
     const beat = async (ms: number) => {
       e.clock.ms = NOW + ms;
       return post("heartbeats/create", beatAt(NOW + ms));
     };
     const still = await beat(30_000);
-    expect(kindsOf(still)).toEqual(["MACHINE_AUTH", "MACHINE_PULSE", "MARK", "PROOF"]);
-    expect(unitsOf(still)).toBeLessThanOrEqual(10);
+    expect(kindsOf(still)).toEqual(["MACHINE_AUTH", "MACHINE_PULSE", "MARK", "MARK", "PROOF"]);
+    expect(unitsOf(still)).toBeLessThanOrEqual(11);
     const checked = await beat(MIN);
-    expect(kindsOf(checked)).toEqual(["MACHINE_AUTH", "MACHINE_PULSE", "MARK", "PROOF", ...Array.from({ length: 10 }, () => "SESSION")]);
-    expect(unitsOf(checked)).toBeLessThanOrEqual(30);
+    expect(kindsOf(checked)).toEqual(["MACHINE_AUTH", "MACHINE_PULSE", "MARK", "MARK", "PROOF", ...Array.from({ length: 10 }, () => "SESSION")]);
+    expect(unitsOf(checked)).toBeLessThanOrEqual(31);
   });
 
   it("3 KB の本文 1 つの会話の送信は、末尾が上限の 4 KB でも 30 単位に収まり、マシンの行を書かない", async () => {
@@ -163,7 +163,7 @@ describe("手元のマシンの要求 1 回の書き込み単位", () => {
     e.clock.ms = NOW + 2 * MIN;
     const next = await post("heartbeats/create", beatAt(e.clock.ms));
     expect(kindsOf(next)).not.toContain("MACHINE");
-    expect(unitsOf(next)).toBeLessThanOrEqual(30);
+    expect(unitsOf(next)).toBeLessThanOrEqual(31);
   });
 });
 

@@ -21,7 +21,10 @@ const reasons = [FEATURE_DISABLED];
 const CODE_INVALID = { code: "code_invalid", status: 403, when: "always", ground: "identity", keepsAccess: true } as const satisfies ReasonDef;
 const CODE_LOCKED = { code: "code_locked", status: 403, when: "always", ground: "identity", keepsAccess: true } as const satisfies ReasonDef;
 const STEP_UP_REQUIRED = { code: "step_up_required", status: 403, when: "always", ground: "identity", keepsAccess: true } as const satisfies ReasonDef;
-// 1 人が持てる手段の数の上限（パスキー 10・認証アプリ 2）
+// AI が同じサインインの Chrome を使っている間は、手段の追加と追加認証を断る
+const BROWSER_CONNECTED = { code: "browser_connected", status: 403, when: "always", ground: "identity", keepsAccess: true } as const satisfies ReasonDef;
+const NOT_REGISTERED = { code: "mfa_not_registered", status: 403, when: "always", ground: "identity", keepsAccess: true } as const satisfies ReasonDef;
+// 1 人が持てる手段の数の上限（rows/mfa.ts の MFA_METHOD_LIMITS）
 const METHOD_LIMIT = { code: "mfa_method_limit", status: 409, when: "always", ground: "capacity" } as const satisfies ReasonDef;
 
 const method = z.strictObject({
@@ -79,7 +82,7 @@ export const MFA_OPERATIONS = [
         z.strictObject({ kind: z.literal("totp"), challenge_id: idOf("mfc"), expires_at: at, otpauth_uri: z.string().regex(/^otpauth:\/\/totp\//).nullable() }),
       ]),
     ),
-    reasons: [...reasons, STEP_UP_REQUIRED, METHOD_LIMIT],
+    reasons: [...reasons, BROWSER_CONNECTED, STEP_UP_REQUIRED, NOT_REGISTERED, METHOD_LIMIT],
     examples: {
       normal: [one({ kind: "passkey" as const, challenge_id: CHALLENGE, expires_at: "2026-01-03T00:05:00.000Z", options_json: JSON.stringify({ challenge: "EXAMPLE-challenge" }) })],
       edge: [one({ kind: "totp" as const, challenge_id: CHALLENGE, expires_at: "2026-01-03T00:10:00.000Z", otpauth_uri: "otpauth://totp/nd-factory?secret=EXAMPLE" })],
@@ -95,7 +98,7 @@ export const MFA_OPERATIONS = [
     secretFields: ["response_json", "code"],
     onceOnly: ["item.recovery_codes"],
     result: okItem(z.strictObject({ ...method.shape, recovery_codes: recoveryCodes })),
-    reasons: [...reasons, STEP_UP_REQUIRED, CODE_INVALID, CODE_LOCKED, METHOD_LIMIT],
+    reasons: [...reasons, BROWSER_CONNECTED, STEP_UP_REQUIRED, CODE_INVALID, CODE_LOCKED, METHOD_LIMIT],
     examples: { normal: [one({ ...PASSKEY, recovery_codes: CODES })], edge: [one({ ...TOTP, recovery_codes: null })] },
   }),
   human("mfa_methods.update", ["F1"], "users.get", SELF, {
@@ -130,7 +133,7 @@ export const MFA_OPERATIONS = [
     sameTarget: ["kind"],
     secretFields: ["response_json", "code"],
     result: okItem(z.strictObject({ confirmed_until: at })),
-    reasons: [...reasons, CODE_INVALID, CODE_LOCKED],
+    reasons: [...reasons, BROWSER_CONNECTED, CODE_INVALID, CODE_LOCKED],
     examples: { normal: [one({ confirmed_until: UNTIL })], edge: [] },
   }),
   // 控えのコードを 1 つ使い、手段を登録し直せるようにする。重要な操作は通さない

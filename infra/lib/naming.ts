@@ -107,6 +107,8 @@ export function appResourceNames(s: Naming) {
     // コネクタの中継の関数と、残せない接続を消すスケジュール（docs/nd-factory/connectors.md）
     connectorFunction: resourceName(s, "connector-fn"),
     connectorPurgeSchedule: resourceName(s, "connector-purge"),
+    // ログインの型のコネクタの手順を行うブラウザーの関数（connector-browser.ts）。設定の connector_browser が true のときだけある
+    connectorBrowserFunction: resourceName(s, "connector-browser"),
     // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」）
     migrateFunction: resourceName(s, "row-migrate"),
     // 導入の時の移行を自動で流すスケジュール（docs/nd-factory/detail/saas-admin.md の「導入の時の移行」）
@@ -129,8 +131,9 @@ export function appResourceNames(s: Naming) {
 const CLOUDFRONT_FUNCTION_KEYS: readonly string[] = ["webRewriteFunction", "webMarkFunction"] satisfies (keyof AppResourceNames)[];
 
 // 構造化したログを出すアプリの Lambda の関数。ロググループの名前は関数と同じ（log-groups.ts）
-export function appFunctionNames(s: Naming): string[] {
-  return Object.entries(appResourceNames(s)).flatMap(([key, name]) => (key.endsWith("Function") && !CLOUDFRONT_FUNCTION_KEYS.includes(key) ? [name] : []));
+export function appFunctionNames(s: Naming & Pick<Settings, "connector_browser">): string[] {
+  const absent: readonly string[] = [...CLOUDFRONT_FUNCTION_KEYS, ...(s.connector_browser ? [] : ["connectorBrowserFunction" satisfies keyof AppResourceNames])];
+  return Object.entries(appResourceNames(s)).flatMap(([key, name]) => (key.endsWith("Function") && !absent.includes(key) ? [name] : []));
 }
 
 // db-users の表の構成の ID。#86 が作った。変えると表が作り直され、利用者のログインの結び付けを失う
@@ -157,6 +160,8 @@ export function pipelineResourceNames(s: Naming) {
     deployProject: resourceName(s, "deploy"),
     // セッションのイメージの段のプロジェクト（組み立てが要るかを見る Check と、CPU ごとの組み立てと、まとめて置く Publish と、反映の後に古いイメージを消す Prune）
     imageProjects: { check: resourceName(s, "image-check"), arm64: resourceName(s, "image-arm64"), amd64: resourceName(s, "image-amd64"), publish: resourceName(s, "image-publish"), prune: resourceName(s, "image-prune") },
+    // ブラウザーの関数のイメージを組み立てて置くプロジェクト
+    browserImageProject: resourceName(s, "browser-image"),
     notifyTopic: resourceName(s, "notify"),
     failedRule: resourceName(s, "pipeline-failed"),
     // 失敗が続いたときに「反映が止まっている」を送る関数（deploy-stall.ts）
@@ -199,6 +204,11 @@ export function appBootstrapArns(t: { partition: string; account: string; region
     localExecutionPolicy: policy(names.localExecutionPolicy),
     boundaryPolicy: policy(names.boundaryPolicy),
   };
+}
+
+// アプリ専用の bootstrap が作る、コンテナのイメージの置き場（ECR）の名前。CDK の標準のテンプレートが付ける
+export function imageRepositoryName(t: { account: string; region: string }, s: Naming): string {
+  return `cdk-${appQualifier(s)}-container-assets-${t.account}-${t.region}`;
 }
 
 // 反映のプロジェクトのロールの固定の名前。bootstrap の信頼ポリシーが、パイプラインより先に名前を書けるようにする

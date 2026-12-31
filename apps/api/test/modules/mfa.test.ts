@@ -122,23 +122,16 @@ describe("サインアウト", () => {
   });
 });
 
-describe("処理をまだ作っていない操作", () => {
-  const challenge_id = `mfc_${uuid(0xa2)}`;
+describe("処理をまだ作っていない操作（認証アプリと控えのコード）", () => {
   const idempotency_key = uuid(0xa3);
   it.each([
-    ["mfa_methods.list", {}],
     ["mfa_challenges.create", { purpose: "register_totp", idempotency_key }],
-    ["mfa_methods.create", { kind: "totp", challenge_id, name: "認証アプリ", code: "123456", idempotency_key }],
-    ["mfa_methods.create", { kind: "passkey", challenge_id, name: "Mac の Chrome", response_json: "{}", idempotency_key }],
-    ["mfa_methods.update", { method_id: METHOD, name: "仕事用の Mac" }],
-    ["mfa_methods.delete", { method_id: METHOD }],
     ["mfa_recovery_codes.create", { idempotency_key }],
     ["mfa_confirmations.create", { kind: "totp", code: "123456", idempotency_key }],
-    ["mfa_confirmations.create", { kind: "passkey", challenge_id, response_json: "{}", idempotency_key }],
     ["mfa_recoveries.create", { code: "EXAMPLECODE00000", idempotency_key }],
   ])("%s %o は、トグルが On でも Off でも断り、手段も確認済みも作らない", async (operation, item) => {
     for (const isOn of [true, false]) {
-      const w = setup({ isOn, isConfirmed: operation === "mfa_methods.delete" || operation === "mfa_recovery_codes.create" });
+      const w = setup({ isOn });
       const rows = () => w.table.rows("users").map((row) => row["sk"]).toSorted();
       const before = rows();
       expect(await w.read(ME, operation, item)).toMatchObject({ ok: false, status: 404, reason: "feature_disabled" });

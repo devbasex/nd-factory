@@ -40,29 +40,30 @@ type Request = {
 };
 type Deps = { readonly secrets: string; readonly doFetch: typeof fetch; readonly clock: Clock; readonly save: (session: Session | undefined) => Promise<void> };
 
-/** target が無ければ今の状態を読むだけ。あれば始める。もうあれば始めず、失敗して止まったものは、同じ PC なら同じセッションを始め直す */
-export async function startSession(current: Session | undefined, { repository, firstMessage, target, retryWith }: Request, { secrets, doFetch, clock, save }: Deps): Promise<SessionState> {
-  if (current === undefined && target === null) return { state: "none" };
-  const api = await apiOf(secrets, doFetch);
-  const found = current?.session_id === undefined ? null : await find(api, current);
-  if (target === null) return found ?? { state: "none" };
-  if (current !== undefined && found !== null && "session_id" in found) {
-    if (found.state !== "failed") return found;
-    if (current.machine_id === target.machine_id) {
-      const resumed = await callOne("セッションを始め直せたか分からない", async () => await api.call("session_containers.resume", [{ machine_id: found.machine_id, session_id: found.session_id }]));
-      return resumed.ok ? { state: resumed.item.state, session_id: found.session_id, machine_id: found.machine_id } : { state: "not_started", reason: resumed.reason };
-    }
-  }
-  const waiting = current !== undefined && current.session_id === undefined ? current : null;
-  if (waiting !== null && (waiting.machine_id !== target.machine_id || waiting.project_id !== target.project_id)) {
-    throw new DevelopmentError(`前に頼んだセッションが始まったか分からない。先に ${retryWith(waiting)} で確かめる`);
-  }
-  const { project_id, machine_id } = target;
-  const asked: Session = waiting ?? { project_id, machine_id, key: newIdempotencyKey(clock) };
+/** 前に始めたセッションの答え。失敗して止まったものは、同じ PC なら同じセッションを始め直す。新しく始めるものなら null */
+async function continued(api: Api, current: Session, found: SessionState, target: Target): Promise<SessionState | null> {
+  if (!("session_id" in found)) return null;
+  if (found.state !== "failed") return found;
+  if (current.machine_id !== target.machine_id) return null;
+  const { machine_id, session_id } = found;
+  const resumed = await callOne("セッションを始め直せたか分からない", async () => await api.call("session_containers.resume", [{ machine_id, session_id }]));
+  return resumed.ok ? { state: resumed.item.state, session_id, machine_id } : { state: "not_started", reason: resumed.reason };
+}
+
+/** 始まったか分からないまま残っている頼み。無ければ null。違う相手には、確かめるまで頼めない */
+function waitingFor(current: Session | undefined, target: Target, retryWith: Request["retryWith"]): Session | null {
+  if (current === undefined || current.session_id !== undefined) return null;
+  if (current.machine_id === target.machine_id && current.project_id === target.project_id) return current;
+  throw new DevelopmentError(`前に頼んだセッションが始まったか分からない。先に ${retryWith(current)} で確かめる`);
+}
+
+/** セッションを作る。頼む前にキーを残し、結果が決まったら書き換える */
+async function createOne(api: Api, asked: Session, { repository, firstMessage }: Request, save: Deps["save"]): Promise<SessionState> {
   await save(asked);
+  const { project_id, machine_id, key } = asked;
   const name = (repository.split("/")[1] ?? repository).slice(0, SESSION_NAME_MAX);
   const made = await callOne("セッションが始まったか分からない", async () =>
-    await api.call("session_containers.create", [{ project_id, machine_id, repository, name, first_message: firstMessage, idempotency_key: asked.key }]));
+    await api.call("session_containers.create", [{ project_id, machine_id, repository, name, first_message: firstMessage, idempotency_key: key }]));
   if (made.ok) {
     await save({ ...asked, session_id: made.item.session_id });
     return { state: made.item.state, session_id: made.item.session_id, machine_id };
@@ -70,4 +71,17 @@ export async function startSession(current: Session | undefined, { repository, f
   if (UNSETTLED.has(made.reason)) throw unknown("前に頼んだ作成がまだ終わっていない", made.reason);
   await save(undefined);
   return { state: "not_started", reason: made.reason };
+}
+
+/** target が無ければ今の状態を読むだけ。あれば始める。もうあれば始めず、失敗して止まったものは、同じ PC なら同じセッションを始め直す */
+export async function startSession(current: Session | undefined, request: Request, { secrets, doFetch, clock, save }: Deps): Promise<SessionState> {
+  const { target } = request;
+  if (current === undefined && target === null) return { state: "none" };
+  const api = await apiOf(secrets, doFetch);
+  const found = current?.session_id === undefined ? null : await find(api, current);
+  if (target === null) return found ?? { state: "none" };
+  const kept = current === undefined || found === null ? null : await continued(api, current, found, target);
+  if (kept !== null) return kept;
+  const { project_id, machine_id } = target;
+  return await createOne(api, waitingFor(current, target, request.retryWith) ?? { project_id, machine_id, key: newIdempotencyKey(clock) }, request, save);
 }

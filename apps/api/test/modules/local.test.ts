@@ -1891,6 +1891,9 @@ describe("手元の入力の受け渡し（エンドポイント machine）", ()
     expect((await heartbeat(s))["has_inputs"]).toBeUndefined();
     for (let n = 20; n >= 1; n -= 1) seedInput(s.e, n, n === 1 ? { state: "claimed" } : n === 2 ? { state: "delivered" } : n === 3 ? { state: "withdrawn" } : n === 4 ? { expire_at: Math.floor(mh.NOW / 1000) } : {});
     seedInput(s.e, 30, { machine_id: id("mch", 9) });
+    // 表へ直に置いたので、入力を書く操作が進める PC の印の番号も進める
+    const mark = s.e.table.row("local", { pk: `MACHINE#${mh.MCH}`, sk: "MARK" })!;
+    s.e.table.seed("local", { ...mark, asks: Number(mark["asks"] ?? 0) + 1 } as never);
     const { body, status } = await s.step(INPUTS_PATH, {});
     expect(status).toBe(200);
     const inputs = body["inputs"] as { input_id: string; state: string }[];

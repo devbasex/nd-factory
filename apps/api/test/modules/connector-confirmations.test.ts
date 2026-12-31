@@ -363,6 +363,7 @@ describe("本人が読んで答える", () => {
 
   it("トグルが Off なら、どの操作も 404 feature_disabled で断る", async () => {
     const w = connections({ on: ["connectors"] });
+    w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "connectors.custom", on: false, updated_at: AT }));
     const target = { confirmation_id: `cnf_${uuid(1)}` };
     expect([await w.read(ME, "connector_confirmations.list", {}), await w.read(ME, "connector_confirmations.get", target), await w.read(ME, "connector_confirmations.answer", { ...target, answer: "approve" })]).toEqual([OFF, OFF, OFF]);
   });

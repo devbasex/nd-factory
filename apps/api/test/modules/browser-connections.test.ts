@@ -1122,15 +1122,17 @@ describe("追加認証（docs/nd-factory/mfa.md の「AI からは通せない�
     const base = { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER } as const;
     at.table.seed("saas", writeRow(globalFlagCodec, { ...FLAG_ON, name: "mfa" }));
     at.now.ms += FLAG_CACHE_MS;
-    at.table.seed("users", writeRow(mfaMethodCodec, { ...base, method_id: METHOD, name: "Mac の Chrome", created_at: "2026-12-01T00:00:00.000Z", last_used_at: null, credential: { kind: "totp", secret_ciphertext: "EXAMPLE", last_step: 0 } }));
+    const seedMethod = () => at.table.seed("users", writeRow(mfaMethodCodec, { ...base, method_id: METHOD, name: "Mac の Chrome", created_at: "2026-12-01T00:00:00.000Z", last_used_at: null, credential: { kind: "totp", secret_ciphertext: "EXAMPLE", last_step: 0 } }));
+    seedMethod();
     const confirm = (who: Who) => at.table.seed("users", writeRow(mfaConfirmationCodec, { ...base, ...signInOf(who), method_id: METHOD, last_critical_at: new Date(at.now.ms).toISOString(), expire_at: Math.floor(at.now.ms / 1000) + 7200 }));
     const row = (who: Who) => at.table.row("users", mfaConfirmationKey(signInOf(who)));
     confirm(human(OWNER));
     confirm(OTHER_SIGN_IN);
-    // 重要な操作の中身はまだ無いので、認可が通したかは、2 時間を数え直したかで見る
+    // 重要な操作（手段の削除）。認可が通したかは、2 時間を数え直したかで見て、消した手段は次のために戻す
     const act = async (who: Who = human(OWNER)) => {
       const before = row(who)?.["version"];
       const { reason } = await at.read(who, ...DELETE);
+      seedMethod();
       return row(who)?.["version"] === before ? reason : PASSED;
     };
     return { ...at, confirm, row, act };
@@ -1153,6 +1155,30 @@ describe("追加認証（docs/nd-factory/mfa.md の「AI からは通せない�
     expect(await at.act(OTHER_SIGN_IN)).toBe(PASSED);
     await at.close(connection_id);
     expect(await at.act()).toBe(PASSED);
+  });
+
+  it("つながっている間は、同じサインインの印の無い要求から、手段の追加と追加認証を断り、別のサインインでは断らない", async () => {
+    const at = await confirmed();
+    const connection_id = await at.linked();
+    const challenge_id = `mfc_${uuid(0xa2)}`;
+    const answer = { kind: "passkey", challenge_id, response_json: "{}" };
+    const requests = [
+      ["mfa_challenges.create", { purpose: "register_passkey" }],
+      ["mfa_challenges.create", { purpose: "confirm_passkey" }],
+      ["mfa_methods.create", { ...answer, name: "Mac の Chrome" }],
+      ["mfa_confirmations.create", answer],
+    ] as const;
+    const reasonsOf = async (who: Who) => {
+      const reasons = [];
+      for (const [operation, item] of requests) reasons.push((await at.call(who, operation, item)).reason);
+      return reasons;
+    };
+    expect(await reasonsOf(human(OWNER))).toEqual(requests.map(() => "browser_connected"));
+    expect(await at.call(human(OWNER), "mfa_confirmations.create", answer)).toMatchObject({ status: 403 });
+    // 登録の問いは作れる。パスキーは持たず、問いも無いので、残りは中身で断る
+    expect(await reasonsOf(OTHER_SIGN_IN)).toEqual([undefined, "not_found", "code_invalid", "code_invalid"]);
+    await at.close(connection_id);
+    expect(await reasonsOf(human(OWNER))).not.toContain("browser_connected");
   });
 
   it("つなぐ前の頼みと、途切れて終わった接続では断らない", async () => {

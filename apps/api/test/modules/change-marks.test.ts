@@ -13,7 +13,7 @@ import { bodyOf, type Env, heartbeatBody, MCH, newEnv, NOW, OWNER, register, sen
 import { human, INC, MCH as WORLD_MCH, OWNER as WORLD_OWNER, world } from "./world.ts";
 
 // PC の要求が進める変化の印（docs/nd-factory/change-marks.md の「保存する行」「印を進める場所」）。
-// フィーチャートグル change_marks は、どのテストでも既定の Off のままである
+// フィーチャートグル change_marks によらず進むので、どのテストも切り替えない
 
 const isoOf = (ms: number) => new Date(ms).toISOString();
 const PK = `MACHINE#${MCH}`;

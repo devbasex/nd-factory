@@ -117,6 +117,16 @@ describe("PC への頼み", () => {
     expect((await pc.beat()).body["has_inputs"]).toBe(true);
     expect((await pc.beat()).body["has_inputs"]).toBe(true);
   });
+
+  it("60 秒ごとの全部の読みに当たる回の前に届いた入力も、その回で渡る", async () => {
+    const w = world();
+    session(w);
+    const talk = { container_id: SES, session_id: "organizer-1", name: "acme", role: "organizer", started_at: isoOf(NOW) };
+    const pc = await pcOf(w, { on: true, report: { ...running(SES), sessions: [talk] } });
+    await pc.quiet();
+    expect(await w.call(ME, "local_inputs.create", { machine_id: MCH, container_id: SES, session_id: "organizer-1", question_id: null, answers: ["続けて"] })).toMatchObject({ ok: true });
+    expect((await pc.beat({}, 60_000)).body["has_inputs"]).toBe(true);
+  });
 });
 
 const HOME = id("prj", 0x30);
@@ -283,8 +293,16 @@ describe("PC の操作の途中", () => {
 });
 
 describe("フィーチャートグル change_marks", () => {
-  it("既定は Off で、Off の間は、報告も asks も変わらない回でも全部を読む", async () => {
-    expect(FEATURE_FLAGS.change_marks.defaultValue).toBe(false);
+  it("だれも切り替えていなければ On で、報告も asks も変わらない回は短い道で終わる", async () => {
+    expect(FEATURE_FLAGS.change_marks.defaultValue).toBe(true);
+    const w = world();
+    session(w);
+    const pc = await pcOf(w, { report: running(SES) });
+    await pc.quiet();
+    expect(pc.isShort()).toBe(true);
+  });
+
+  it("Off の間は、報告も asks も変わらない回でも全部を読む", async () => {
     const w = world();
     session(w);
     const pc = await pcOf(w, { on: false, report: running(SES) });
@@ -421,6 +439,18 @@ describe("読む量", () => {
     const [[same, report], [fullSame, fullReport]] = [await units(short), await units(full)] as [[number, number], [number, number]];
     // 直す前のコードをこのデータで数えると、どの回も 209.5 単位（#3578）
     expect({ same, report, fullSame, fullReport }).toEqual({ same: 4.5, report: 60, fullSame: 133.5, fullReport: 133.5 });
+  }, 30_000);
+
+  it("60 秒ごとの全部の読みは、渡すものが無い間、配達の済んだ入力の行を読まない", async () => {
+    const { pc } = await busy(true);
+    await pc.quiet();
+    const inputsRead: boolean[] = [];
+    for (let n = 0; n < 60; n += 1) {
+      await pc.beat();
+      if (!pc.isShort()) inputsRead.push(pc.read().kinds["local INPUT"] !== undefined);
+    }
+    expect(inputsRead.length).toBeGreaterThanOrEqual(2);
+    expect(inputsRead).not.toContain(true);
   }, 30_000);
 
   it.each([true, false])("トグルが %s でも、短い道でない回は、セッションのコンテナの行を 1 度だけ読む", async (on) => {

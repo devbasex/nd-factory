@@ -238,6 +238,10 @@ describe("作り直せるものの片付け", () => {
     await envs.start("shop", given());
     expect(fake.state.volumes.get("nd-env_shop_web_cache_modules")!.bytes).toBe(0);
     expect(fake.state.volumes.get("nd-env_shop_db_data_data")!.bytes).toBe(9 * GB);
+    // 空にした後は、測り直すまで 0 と数え、もう一度は空にしない
+    fake.state.volumes.get("nd-env_shop_web_cache_modules")!.bytes = GB;
+    await envs.start("shop", given());
+    expect(fake.state.volumes.get("nd-env_shop_web_cache_modules")!.bytes).toBe(GB);
   });
 
   it("イメージの合計が 10 GB を超える環境定義は立てず、そのために取ったイメージを残さない", async () => {

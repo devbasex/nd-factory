@@ -2,7 +2,7 @@ import type { Capacity } from "@nd-factory/contracts/capacity";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import type { BodyFault, BodyFaultReason } from "@nd-factory/contracts/request-body";
-import type { AuditBrowser, AuditContextExtension, AuditGithub, AuditPlugin, AuditSaasChange, AuditSetting } from "@nd-factory/contracts/rows/audit";
+import type { AuditBrowser, AuditContextExtension, AuditGithub, AuditMfa, AuditPlugin, AuditSaasChange, AuditSetting } from "@nd-factory/contracts/rows/audit";
 import type { AuditChannel } from "../audit.ts";
 import type { AuthEndpoint, AuthSetup, Principal } from "../auth/authenticate.ts";
 import type { ConfirmationStage, ItemAuthz, ScopeReader } from "../authorize.ts";
@@ -115,6 +115,7 @@ export type WriteConflict = { readonly result: ItemResult } | { readonly existin
 // auditBrowser は、手元の Chrome へつないだ・切ったときのオリジンと理由（#2261）
 // auditContextExtension は、会話の量の上限の延長の、どの待ちに何と答えたか（#2333）
 // auditPlugin は、足したか更新したプラグインのリポジトリ・パスと、前と後の SHA（#2968）
+// auditMfa は、多要素認証のできごと（#3713）。断った要素でも残す（コードを止めたこと）
 // auditFeature は、専用の操作を持たない機能を使ったときの、フィーチャートグルの名前（docs/nd-factory/feature-usage.md）
 export type HandlerOutput = {
   readonly result: ItemResult;
@@ -125,6 +126,7 @@ export type HandlerOutput = {
   readonly auditBrowser?: AuditBrowser;
   readonly auditContextExtension?: AuditContextExtension;
   readonly auditPlugin?: AuditPlugin;
+  readonly auditMfa?: AuditMfa;
   readonly auditFeature?: FeatureFlagName;
   readonly auditSaas?: readonly AuditSaasChange[];
   readonly conflicts?: readonly (WriteConflict | undefined)[];
