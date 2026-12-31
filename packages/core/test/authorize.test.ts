@@ -328,8 +328,8 @@ describe("authorize: ミッションの証明", () => {
   const CLOSED = new Map([...table.matchAll(/^\| `([a-z_.]+)` \| (閉じる|要素ごと) \|/gm)].map((m) => [m[1]!, m[2]!]));
   const HUMAN_ONLY = OPERATIONS.filter((op) => op.humanOnly !== "never");
 
-  it("期待の表は、設計のいつも閉じる 22 個と後から足した 23 個と、要素ごとに決める 5 個を持つ", () => {
-    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(45);
+  it("期待の表は、設計のいつも閉じる 22 個と後から足した 25 個と、要素ごとに決める 5 個を持つ", () => {
+    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(47);
     // 後から足した閉じる操作。AI が開発者モードを入れると、つないだタブの守りを自分で緩められるため（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）
     expect(CLOSED.get("saas_developer_modes.update")).toBe("閉じる");
     // 後から足した閉じる操作。本人が「切断」を押したセッションでもつながるため（docs/nd-factory/detail/browser-choice.md の「守り」）
@@ -351,6 +351,8 @@ describe("authorize: ミッションの証明", () => {
     expect([CLOSED.get("local_envs.open"), CLOSED.get("local_envs.remove")]).toEqual(["閉じる", "閉じる"]);
     // 後から足した閉じる操作。本人の確かめを AI が済ませたり、手段を替えたりできると、確かめの意味が無くなるため（docs/nd-factory/mfa.md の「AI からは通せない」）
     expect([...CLOSED].filter(([name, how]) => name.startsWith("mfa_") && how === "閉じる")).toHaveLength(8);
+    // 後から足した閉じる操作。道具の説明は相手が書いた文で、AI に読ませず、AI に認めさせないため（docs/nd-factory/connector-connections.md の「道具を認める操作」）
+    expect([CLOSED.get("connection_tools.list"), CLOSED.get("connection_tools.accept")]).toEqual(["閉じる", "閉じる"]);
     expect([...CLOSED].flatMap(([name, how]) => (how === "要素ごと" ? [name] : [])).toSorted()).toEqual(["local_inputs.create", "session_containers.delete", "session_editors.close", "session_editors.extend", "session_editors.open"]);
     expect(HUMAN_ONLY.map((op) => op.name)).toEqual(expect.arrayContaining([...CLOSED.keys()]));
   });

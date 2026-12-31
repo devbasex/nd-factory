@@ -167,7 +167,7 @@ export const LOCAL_BROWSER_OPERATIONS: readonly string[] = ["local_browsers.list
 // 同じく api-fn へ経路をつなぐ、入れたプラグインの選択の操作（#2968）と、追加の前に中身を見る操作（#2962）、足すものを探す操作（#2963）
 export const PLUGIN_OPERATIONS: readonly string[] = ["plugin_catalog.get", "plugin_catalog.list", "plugins.list", "plugins.create", "plugins.update", "plugins.delete"];
 // 同じく api-fn へ経路をつなぐ、コネクタの接続の操作（#3319）
-export const CONNECTION_OPERATIONS: readonly string[] = ["connections.list", "connections.create", "connections.complete", "connections.update", "connections.delete"];
+export const CONNECTION_OPERATIONS: readonly string[] = ["connections.list", "connections.create", "connections.complete", "connections.update", "connections.delete", "connection_tools.list", "connection_tools.accept"];
 // 同じく api-fn へ経路をつなぐ、コネクタの書き込みの確認の操作（#2419）
 export const CONNECTOR_CONFIRMATION_OPERATIONS: readonly string[] = ["connector_confirmations.list", "connector_confirmations.get", "connector_confirmations.answer"];
 // 同じく api-fn へ経路をつなぐ、チームが登録するコネクタのアプリの操作（#3404）

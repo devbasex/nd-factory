@@ -16,6 +16,7 @@ import type { LambdaFunctionURLEvent } from "aws-lambda";
 import { type Exchange, exchangeCode } from "../modules/connectors/authorization.ts";
 import { type ConnectorCipher, createConnectorCipher, type ToolArguments } from "../modules/connectors/cipher.ts";
 import { clientOf } from "../modules/connectors/clients.ts";
+import { type ConnectionRef, readToolsOf, type ToolsReading } from "../modules/connectors/connection-tools.ts";
 import type { TeamCode, TeamTokens } from "../modules/connectors/connections.ts";
 import type { ConfirmationRef } from "../modules/connectors/confirmations.ts";
 import type { Admission, ConnectorCallRecord, ConnectorGrant, ConnectorRelayDeps } from "../modules/connectors/ports.ts";
@@ -32,7 +33,7 @@ import { createConnectorBrowser } from "./connector-browser.ts";
 
 // コネクタの中継の関数（Lambda）の起点（docs/nd-factory/connectors.md の「コネクタの中継」）。関数の URL で受け、証明の確かめ・表・鍵・操作の記録を
 // 中継の本体につなぎ、応答を少しずつ流す。相手の token を復号できるのはこの関数だけなので、残せない接続の取り消しと削除（「消し方」）も、
-// 定期のスケジュールに起こされて行う。本人の切断・書き込みの確認が持つ値の読み出し・チームのアプリでの認可コードの交換と、保存しない token の取り消しも、api-fn に呼ばれて行う
+// 定期のスケジュールに起こされて行う。本人の切断・書き込みの確認が持つ値の読み出し・チームのアプリでの認可コードの交換・保存しない token の取り消し・本人に見せる道具の読み出しも、api-fn に呼ばれて行う
 
 const FN = "connector-fn";
 // 接続に取りかかる前に、残り時間がこれより短ければ止めて次の回に回す。取り消しの要求の全体の期限（http-connector-token の 20 秒）より長くする
@@ -49,6 +50,8 @@ export type OpenArgumentsEvent = { readonly open_arguments: ConfirmationRef };
 export type ExchangeEvent = { readonly exchange_code: TeamCode };
 /** api-fn が、チームのアプリで受け取ったが保存しない token の取り消しを頼むときに渡す入力 */
 export type RevokeEvent = { readonly revoke_tokens: TeamTokens };
+/** api-fn が、本人に見せて認めさせる道具を相手から読むときに渡す入力。本人の接続であることは、api-fn が先に確かめる */
+export type ReadToolsEvent = { readonly read_tools: ConnectionRef };
 
 export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "customFetch" | "wait" | "browser"> & {
   readonly db: Db;
@@ -203,6 +206,10 @@ export async function revokeTeamTokens({ db, cipher, clock, logFor, fetch }: Con
   return revokeTokens({ clock, log: logFor(requestId), policy: "http-connector-connect", ...(fetch === undefined ? {} : { fetch }) }, connector, client, tokens);
 }
 
+/** 本人の接続 1 つの相手から、本人に見せる道具を読む */
+export const readConnectionTools = ({ db, cipher, clock, logFor, fetch, customFetch, wait }: ConnectorFnDeps, { read_tools: ref }: ReadToolsEvent, requestId: string): Promise<ToolsReading> =>
+  readToolsOf({ store: createConnectorStore(db), cipher, clock, log: logFor(requestId), ...(fetch === undefined ? {} : { fetch }), ...(customFetch === undefined ? {} : { customFetch }), ...(wait === undefined ? {} : { wait }) }, ref);
+
 function defaultConnectorFnDeps(env: Readonly<Record<string, string | undefined>>): ConnectorFnDeps {
   const webOrigin = env[API_ENV_NAMES.webOrigin];
   const keyId = env[API_ENV_NAMES.connectorsKeyId];
@@ -221,7 +228,7 @@ let ready: ConnectorFnDeps | undefined;
 const deps = (): ConnectorFnDeps => (ready ??= defaultConnectorFnDeps(process.env));
 const handle = createConnectorHandler(deps);
 
-export const handler = awslambda.streamifyResponse<LambdaFunctionURLEvent | PurgeEvent | DisconnectEvent | OpenArgumentsEvent | ExchangeEvent | RevokeEvent>(async (event, stream, context) => {
+export const handler = awslambda.streamifyResponse<LambdaFunctionURLEvent | PurgeEvent | DisconnectEvent | OpenArgumentsEvent | ExchangeEvent | RevokeEvent | ReadToolsEvent>(async (event, stream, context) => {
   if ("disconnect" in event) {
     // 関数の URL への応答でないので、状態とヘッダーを付けずに、結果だけを返す
     stream.end(JSON.stringify(await disconnectConnection(deps(), event, context.awsRequestId)));
@@ -237,6 +244,10 @@ export const handler = awslambda.streamifyResponse<LambdaFunctionURLEvent | Purg
   }
   if ("revoke_tokens" in event) {
     stream.end(JSON.stringify(await revokeTeamTokens(deps(), event, context.awsRequestId)));
+    return;
+  }
+  if ("read_tools" in event) {
+    stream.end(JSON.stringify(await readConnectionTools(deps(), event, context.awsRequestId)));
     return;
   }
   await handle(event, (head) => awslambda.HttpResponseStream.from(stream, head), () => context.getRemainingTimeInMillis());

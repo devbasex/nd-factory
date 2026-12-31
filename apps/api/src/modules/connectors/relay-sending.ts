@@ -24,14 +24,16 @@ export function createRelaySending(deps: ConnectorRelayDeps) {
   /** 1 日に 1 回、相手の一覧を読み直して保存する。読めなければ前の一覧のまま続ける */
   async function withFreshTools(connector: OauthConnector, connection: ConnectorConnectionRow): Promise<ConnectorConnectionRow> {
     if (!toolsAreDue(connector, connection, clock)) return connection;
+    let next = connection;
     try {
       const now = await upstream.listTools(connector, connection);
-      const next = { ...connection, tools: mergeTools(connection.tools ?? [], now), tools_read_at: clock.iso() };
+      next = { ...connection, tools: mergeTools(connection.tools ?? [], now), tools_read_at: clock.iso() };
       return (await store.replaceConnection(connection, next)) ?? next;
     } catch (error) {
       if (error instanceof ReauthRequiredError) throw error;
-      log.warn("コネクタの道具の一覧を読み直せない", { connector: connector.id, error: errorNameOf(error) });
-      return connection;
+      log.warn("コネクタの道具の一覧を読み直せないか、保存できない", { connector: connector.id, error: errorNameOf(error) });
+      // 読めていれば、保存できなくても読んだ一覧で確かめる。大きすぎて保存できない説明に替えた道具を、変わっていないとして通さない
+      return next;
     }
   }
 
