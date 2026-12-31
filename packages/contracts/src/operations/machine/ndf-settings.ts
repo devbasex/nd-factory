@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
+import { refusedRefusal } from "../../refusal.ts";
 import { NDF_PULL_CHANGES_MAX, NDF_SETTING_TEXT_MAX, NDF_SETTING_VALUE_MAX, NDF_SETTINGS_MAX, ndfDefinitions, ndfDockerfileChange, ndfPullOutcome, ndfPullState, ndfRepositoryChange, ndfSettingKey, ndfSettingReading, ndfWrittenSetting, ndfWrittenValue } from "../../rows/local.ts";
 import { subPatrolChange } from "../../rows/local/sub-patrols.ts";
 import { githubRepo } from "../../values.ts";
 import { ownedBy, PERIODIC } from "../marks.ts";
-import { requestIntervalSeconds } from "./shared.ts";
+import { batchItemResult, requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#752");
 
@@ -58,4 +59,5 @@ export const ndfSettingResultsRequest = z
   .strictObject({ results: z.array(ndfChangeResult).max(NDF_CHANGE_BATCH_MAX), user: z.strictObject({ version: z.int().min(1), problem: z.string().max(NDF_SETTING_TEXT_MAX).nullable() }).optional(), pulls: z.array(ndfPullResult).min(1).max(NDF_CHANGE_BATCH_MAX).optional() })
   .refine((v) => v.results.length > 0 || v.user !== undefined || v.pulls !== undefined, { message: "results・user・pulls のどれかを載せる" });
 export type NdfSettingResultsRequest = z.infer<typeof ndfSettingResultsRequest>;
-export const ndfSettingResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(NDF_CHANGE_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+// results は変更の results の順の結果。refused_pulls は、pulls のうち形が誤っていて断った件（index は pulls の何番目か）で、使える機能 refusal_result を知らせる版にだけ、断った件があるときに載せる
+export const ndfSettingResultsResponse = z.strictObject({ results: z.array(batchItemResult).max(NDF_CHANGE_BATCH_MAX), refused_pulls: z.array(refusedRefusal.extend({ index: z.int().nonnegative() })).max(NDF_CHANGE_BATCH_MAX).optional(), request_interval_seconds: requestIntervalSeconds });

@@ -6,7 +6,7 @@ import { substitution } from "../../rows/local/acceptance-environments.ts";
 import { heldRefusal, refusal } from "../../refusal.ts";
 import { githubRepo, issueTracker, utcDateTime } from "../../values.ts";
 import { ownedBy, PERIODIC } from "../marks.ts";
-import { requestIntervalSeconds } from "./shared.ts";
+import { batchItemResult, requestIntervalSeconds } from "./shared.ts";
 
 const { self } = ownedBy("#8");
 
@@ -80,4 +80,4 @@ export const approvalAnswerResult = z.strictObject({ ...answerIdent, state: z.li
 export type ApprovalAnswerResult = z.infer<typeof approvalAnswerResult>;
 export const approvalAnswerResultsRequest = z.strictObject({ results: z.array(approvalAnswerResult).min(1).max(APPROVAL_ANSWERS_MAX) });
 // closed は、もう答えを待っていない依頼の結果。何も変えない
-export const approvalAnswerResultsResponse = z.strictObject({ results: z.array(z.enum(["recorded", "closed"])).max(APPROVAL_ANSWERS_MAX), request_interval_seconds: requestIntervalSeconds });
+export const approvalAnswerResultsResponse = z.strictObject({ results: z.array(batchItemResult).max(APPROVAL_ANSWERS_MAX), request_interval_seconds: requestIntervalSeconds });

@@ -139,6 +139,7 @@ export const RUNTIME_FEATURES = [
   "own_issues",
   "pause",
   "pc_diagnosis",
+  "refusal_result",
   "release_manifest",
   "repository_prepare",
   "repository_settings",
@@ -157,5 +158,4 @@ export const RUNTIME_FEATURES = [
 export type RuntimeFeature =
   | (typeof RUNTIME_FEATURES)[number]
   | "github_check"
-  | "machine_status"
-  | "refusal_result";
+  | "machine_status";

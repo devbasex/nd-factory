@@ -1,11 +1,17 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
+import { refusedRefusal } from "../../refusal.ts";
 import { authPublicKey, sealedSecrets } from "../../rows/local.ts";
 
 // 2 つ以上の領域が使う形だけを置く。領域のファイルは読まない
 
 // 要求の再送の間隔（秒）。フロントを見ている間は 2、見ていなければ 60（設計書の決定 11）
 export const requestIntervalSeconds = z.union([z.literal(2), z.literal(60)]);
+
+// 束で送った要求の、1 件ごとの結果。並びは送った順。closed は、今の状態と合わないか、もう終わっている件。
+// 断った形（形の誤った件）は、使える機能 refusal_result を知らせる版にだけ返し、知らせない版には closed で返す（#3829）
+export const batchItemResult = z.union([z.enum(["recorded", "closed"]), refusedRefusal]);
+export type BatchItemResult = z.infer<typeof batchItemResult>;
 
 export const containerIdent = { session_id: idOf("ses"), generation: z.int().min(1) };
 
