@@ -1,3 +1,4 @@
+import { MFA_CONTEXT } from "@nd-factory/contracts/rows/mfa";
 import { SECRET_CONTEXT } from "@nd-factory/contracts/rows/secrets";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { RemovalPolicy, type Stack } from "aws-cdk-lib";
@@ -8,7 +9,8 @@ import { cdkRoleArn } from "./naming.ts";
 import { ServiceTable } from "./service-table.ts";
 
 // シークレットの保管: 値を暗号化する専用の KMS の鍵と、暗号文を置く表 secrets（docs/nd-factory/detail/secrets.md の「保管」）。
-// 暗号化は登録を受ける api-fn だけ、復号はセッションへ値を渡すマシンの API の関数だけに許し、両方を持つ関数を作らない。
+// シークレットの暗号化は登録を受ける関数だけ、復号はセッションへ値を渡すマシンの API の関数だけに許し、両方を持つ関数を作らない。
+// 同じ鍵で認証アプリのキーも暗号化する。用途が違うので、これを復号できる api-fn も、シークレットは復号できない（docs/nd-factory/mfa.md の「保存する行」）。
 // 定期の処理は表の行を消せるが、鍵を使えない
 
 export type SecretStore = { readonly key: Key; readonly table: ServiceTable };
@@ -56,17 +58,22 @@ export function grantSecretDelivery(fn: IFunction, { key, table }: SecretStore):
   fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [table.table.tableArn] }));
 }
 
+// 多要素認証の操作を受ける関数には、認証アプリのキーの暗号化と復号だけを許す
+export function grantMfaKeys(fn: IFunction, key: Key): void {
+  grantSecretKey(fn, key, ["kms:Encrypt", "kms:Decrypt"], MFA_CONTEXT.purpose);
+}
+
 // 定期の処理には、移したかアーカイブしたプロジェクトの行を探して消すための、表 secrets の読み出しと行の削除だけを許す。鍵は使わせない
 export function grantSecretPurge(fn: IFunction, { table }: SecretStore): void {
   fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Scan", "dynamodb:DeleteItem"], resources: [table.table.tableArn] }));
 }
 
 type SecretKeyAction = "kms:Encrypt" | "kms:GenerateDataKey" | "kms:Decrypt";
-const grantSecretKey = (fn: IFunction, key: Key, actions: readonly SecretKeyAction[]): void =>
+const grantSecretKey = (fn: IFunction, key: Key, actions: readonly SecretKeyAction[], purpose: string = SECRET_CONTEXT.purpose): void =>
   void fn.addToRolePolicy(
     new PolicyStatement({
       actions: [...actions],
       resources: [key.keyArn],
-      conditions: { StringEquals: { "kms:EncryptionContext:purpose": SECRET_CONTEXT.purpose } },
+      conditions: { StringEquals: { "kms:EncryptionContext:purpose": purpose } },
     }),
   );

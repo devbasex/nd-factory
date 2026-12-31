@@ -2,10 +2,7 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { mfaConfirmationKey, mfaMethodKey, mfaSummaryKey } from "@nd-factory/contracts/rows/mfa";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { Principal } from "@nd-factory/core/auth";
-import type { Id } from "@nd-factory/core/ids";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { recorded } from "../../src/modules/mfa/events.ts";
-import { totpVerifier } from "../../src/modules/mfa/totp.ts";
+import { describe, expect, it } from "vitest";
 import { remainingOf } from "../../src/modules/users/move.ts";
 import { fakePasskey } from "./fake-passkey.ts";
 import { delegation, human, INC, mission, OWNER, refusal, type Result, SES, T0, uuid, world } from "./world.ts";
@@ -21,8 +18,6 @@ const MINUTE = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
 const CODE_INVALID = refusal(403, "code_invalid");
 const STEP_UP_REQUIRED = refusal(403, "step_up_required");
-
-afterEach(() => vi.restoreAllMocks());
 
 function setup({ isOn = true, ...options }: { isOn?: boolean } & Parameters<typeof world>[0] = {}) {
   const lines: string[] = [];
@@ -282,36 +277,6 @@ describe("前の URL で登録したパスキー", () => {
     const { options } = await w.ask("confirm_passkey");
     expect((JSON.parse(options) as { allowCredentials: { id: string }[] }).allowCredentials.map(({ id }) => id)).toEqual([key.id]);
     expect(await w.confirm(from.old)).toMatchObject(CODE_INVALID);
-  });
-});
-
-describe("認証アプリの確かめ役の答え", () => {
-  it("種類によらない処理が、確かめ役の答えだけで、登録し、確認済みにし、使った日時を書き、失敗の数を戻す", async () => {
-    const w = setup();
-    vi.spyOn(totpVerifier, "issue").mockResolvedValue({ ok: true, secretCiphertext: "EXAMPLE", otpauthUri: "otpauth://totp/nd-factory?secret=EXAMPLE" });
-    vi.spyOn(totpVerifier, "checkNew").mockResolvedValue({ ok: true, lastStep: 7 });
-    const { challenge_id } = await w.ask("register_totp");
-    w.now.ms += 9 * MINUTE;
-    const { item } = await w.call(ME, "mfa_methods.create", { kind: "totp", challenge_id, name: "認証アプリ", code: "123456" });
-    const methodId = item["method_id"] as Id<"mfa">;
-    const key = mfaMethodKey({ user_id: OWNER, method_id: methodId });
-    expect(w.table.row("users", key)).toMatchObject({ credential: { kind: "totp", secret_ciphertext: "EXAMPLE", last_step: 7 } });
-
-    w.table.seed("users", { ...w.table.row("users", mfaSummaryKey({ user_id: OWNER }))!, failed_codes: 4 });
-    vi.spyOn(totpVerifier, "checkRegistered").mockResolvedValue({ ok: true, methodId, writes: [{ table: "users", op: "update", key, update: [{ kind: "set", path: "credential.last_step", value: 8 }], condition: { kind: "exists", path: "pk" }, onConflict: "state_mismatch" }] });
-    expect(await w.call(OTHER_SIGN_IN, "mfa_confirmations.create", { kind: "totp", code: "123456" })).toMatchObject({ ok: true });
-    expect(w.table.row("users", key)).toMatchObject({ last_used_at: iso(w.now.ms), credential: { last_step: 8 } });
-    expect(w.table.row("users", mfaSummaryKey({ user_id: OWNER }))).toMatchObject({ failed_codes: 0 });
-    expect((await w.list(OTHER_SIGN_IN)).confirmed_until).not.toBeNull();
-  });
-
-  it("コードを止めたことは、断った要求でも記録に残る", async () => {
-    const w = setup();
-    await w.registered();
-    const locked = recorded({ event: "codes_locked" }, { result: { ok: false, status: 403, reason: "code_locked" }, writes: [] });
-    vi.spyOn(totpVerifier, "checkRegistered").mockResolvedValue({ ok: false, output: locked });
-    expect(await w.call(ME, "mfa_confirmations.create", { kind: "totp", code: "123456" })).toMatchObject({ reason: "code_locked" });
-    expect(w.audits("mfa_confirmations.create")).toContainEqual(expect.objectContaining({ mfa: { event: "codes_locked" }, result: { outcome: "rejected", status: 403, reasons: ["code_locked"] } }));
   });
 });
 

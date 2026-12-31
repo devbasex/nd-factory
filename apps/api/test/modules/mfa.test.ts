@@ -122,12 +122,10 @@ describe("サインアウト", () => {
   });
 });
 
-describe("処理をまだ作っていない操作（認証アプリと控えのコード）", () => {
+describe("処理をまだ作っていない操作（控えのコード）", () => {
   const idempotency_key = uuid(0xa3);
   it.each([
-    ["mfa_challenges.create", { purpose: "register_totp", idempotency_key }],
     ["mfa_recovery_codes.create", { idempotency_key }],
-    ["mfa_confirmations.create", { kind: "totp", code: "123456", idempotency_key }],
     ["mfa_recoveries.create", { code: "EXAMPLECODE00000", idempotency_key }],
   ])("%s %o は、トグルが On でも Off でも断り、手段も確認済みも作らない", async (operation, item) => {
     for (const isOn of [true, false]) {

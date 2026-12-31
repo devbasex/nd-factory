@@ -77,7 +77,7 @@ import { contentDigest, releaseDraft, type RuntimeParts } from "./release-draft.
 import { RELEASE_DRAFT_METADATA } from "./release-manifest.ts";
 import { RELEASE_METADATA } from "./runtime-release.ts";
 import { passStableReadsTo } from "./stable-reads.ts";
-import { addSecretStore, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
+import { addSecretStore, grantMfaKeys, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { webConfigOf } from "./web-config.ts";
 import { WEB_MARK_CODE, WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
@@ -235,6 +235,7 @@ export class AppStack extends Stack {
 
     fn.addEnvironment(API_ENV_NAMES.secretsKeyId, secrets.key.keyId);
     grantSecretEncrypt(fn, secrets.key);
+    grantMfaKeys(fn, secrets.key);
     // SaaS 管理ページに出す環境の種類。書いていない設置では持たない（#1752）
     if (s.environment_kind !== undefined) fn.addEnvironment(API_ENV_NAMES.environmentKind, s.environment_kind);
     const senders = this.addNotifyFunction({ names, webOrigin, tables: { notices, projects, teams, users, decisions } });
