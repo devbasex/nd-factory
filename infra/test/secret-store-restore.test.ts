@@ -182,6 +182,20 @@ describe("シークレットを控えから戻すコマンド", () => {
     expect(rowsOf(CURRENT).size).toBe(0);
   });
 
+  it("別のプロジェクトへの渡し（#3674）の行は戻さず、元のシークレットだけを戻す", async () => {
+    const [from, to] = ["prj_00000000-0000-7000-8000-000000000003", "prj_00000000-0000-7000-8000-000000000004"];
+    const at = <R extends object>(row: R, holder: string) => ({ ...row, pk: `HOLDER#${holder}`, holder_id: holder });
+    const shares = [
+      { ...at(base(A), to), sk: `SHARED#${A}`, name: "TOKEN_A", team_id: HOLDER, from_project_id: from, from_team_id: HOLDER, shared_by: USER, shared_at: AT },
+      { ...at(base(A), from), sk: `SHARED_TO#${A}#${to}`, to_project_id: to, to_team_id: HOLDER },
+      { ...at(label(A, "TOKEN_A"), to), sk: `NAME#TOKEN_A#${HOLDER}`, team_id: HOLDER },
+    ];
+    const source = [{ ...at(secret(A, "TOKEN_A"), from), team_id: HOLDER }, at(value(A), from), { ...at(label(A, "TOKEN_A"), from), sk: `NAME#TOKEN_A#${HOLDER}`, team_id: HOLDER }];
+    setTables([...source, ...shares], []);
+    await diffAndCopy();
+    expect(rowsOf(CURRENT)).toEqual(tableOf(source));
+  });
+
   it("失った消した記録は、期限の内のものだけを戻す", async () => {
     setTables([deleted(A, "TOKEN_A"), deleted(B, "TOKEN_B", NOW / 1000 - 1)], []);
     await diffAndCopy();
