@@ -16,8 +16,8 @@ import { handedOf } from "./development-content.ts";
 import { destinationOf, isPressed, type MachineId, projectsWithMain } from "./development-destination.ts";
 import { DevelopmentError } from "./development-github.ts";
 import { withHandedIssue } from "./development-issue.ts";
-import { isHandedBefore, ONBOARDING_CONFIRM_NEXT } from "./development-next.ts";
-import { replaceRecord } from "./development-records.ts";
+import { ONBOARDING_CONFIRM_NEXT } from "./development-next.ts";
+import { isHandedBefore, replaceRecord } from "./development-records.ts";
 import { createRepository, findRepository, type FoundRepository, LATER, repositoryStatus } from "./development-repository.ts";
 import type { Io } from "./io.ts";
 

@@ -1,3 +1,4 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import type { ScreenIo } from "../../app/operations.ts";
 import type { ApiReply, SessionOwner } from "../../offline/api-transport.ts";
 
@@ -8,12 +9,15 @@ import type { ApiReply, SessionOwner } from "../../offline/api-transport.ts";
 export type ReadVerdict =
   | { kind: "rows" | "empty"; results: readonly unknown[] }
   | { kind: "notFound" }
-  // reason は、1 件のアイテムの拒否の理由（API が理由を決めた操作だけが持つ）
-  | { kind: "error"; status: number | null; retryAfter: string | null; date: string | null; reason?: string }
+  // reason は、1 件のアイテムの拒否の理由（API が理由を決めた操作だけが持つ）。capacity は、待っても通らない上限の理由に API が付けたときだけ持つ
+  | { kind: "error"; status: number | null; retryAfter: string | null; date: string | null; reason?: string; capacity?: Capacity }
   | { kind: "auth"; reason: string; owner: SessionOwner }
   | { kind: "aborted" };
 
-export type ItemResult = { ok: true; item?: unknown; items?: unknown[]; next_cursor?: string | null } | { ok: false; status: number; reason: string };
+export type ItemResult = { ok: true; item?: unknown; items?: unknown[]; next_cursor?: string | null } | { ok: false; status: number; reason: string; capacity?: Capacity };
+
+// 待っても通らない上限で断られたときの、今の値・上限・減らし方。API が返したときだけ持つ
+export const capacityOf = ({ capacity }: { capacity?: Capacity }): { capacity?: Capacity } => (capacity === undefined ? {} : { capacity });
 
 // 応答を行あり・空・エラー・見つからない・認証・送っていないに分ける。1 つでもアイテムの 404 があれば見つからない。
 // SaaS 管理ページが利用者を 1 回だけ引く読み出しも、この分け方で読む
@@ -28,7 +32,7 @@ export function classifyRead(reply: ApiReply, verb: "get" | "list"): ReadVerdict
   const items = result.results as readonly ItemResult[];
   if (items.some((item) => !item.ok && item.status === 404)) return { kind: "notFound" };
   const refused = items.find((item) => !item.ok);
-  if (refused !== undefined && !refused.ok) return { kind: "error", status: null, retryAfter: null, date: reply.date, reason: refused.reason };
+  if (refused !== undefined && !refused.ok) return { kind: "error", status: null, retryAfter: null, date: reply.date, reason: refused.reason, ...capacityOf(refused) };
   const empty = verb === "list" && items.every((item) => item.ok && (item.items ?? []).length === 0);
   return { kind: empty ? "empty" : "rows", results: items };
 }

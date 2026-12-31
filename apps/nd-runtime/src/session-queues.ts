@@ -23,7 +23,7 @@ import {
   type TitleMissing,
 } from "@nd-factory/contracts/rows/local";
 import { NDF_UNFINISHED_RESULTS } from "@nd-factory/contracts/ndf-run";
-import { SUB_PATROL_KINDS_MAX, SUB_PATROL_REPOSITORIES_MAX, SUB_PATROL_TRIGGERS_MAX, type SubPatrolTimes } from "@nd-factory/contracts/rows/local/sub-patrols";
+import { SUB_PATROL_KINDS_MAX, SUB_PATROL_REPOSITORIES_MAX, SUB_PATROL_TRIGGERS_MAX, type SubPatrolTimes, type SubProblem, subProblem } from "@nd-factory/contracts/rows/local/sub-patrols";
 import { type IssueTracker, redmineUrl } from "@nd-factory/contracts/values";
 import type { queueFacts, RepoFacts } from "@nd-factory/contracts/runtime-channel/queues";
 import { z } from "zod";
@@ -103,10 +103,10 @@ const PLAN_WAIT_LABELS = ["ndf: waiting", "ndf: watch"];
 /** 止まった実行の Issue の状態と、見つからなかった Issue を読み直すまでの長さ（ミリ秒） */
 const STATES_EVERY_MS = 5 * 60_000;
 /**
- * 主リポジトリの clone の場所の 1 行と、セッションの停止で止めている途中の実行と、止めた実行の記録（session.sh が書く）の末尾。途中の記録は、止めた記録を書いた後に消えるので、先に読む。
+ * 主リポジトリの clone の場所の 1 行と、セッションの停止で止めている途中の実行と、サブリポジトリを取得か計画へ加えられない理由（sub-problems.sh が書く）と、止めた実行の記録（session.sh が書く）の末尾。途中の記録は、止めた記録を書いた後に消えるので、先に読む。
  * 記録が無くても 0 で終わるので、0 でなければコンテナの中で打てていない
  */
-const INTERRUPTED = "printf '{\"main\":\"/work/%s\"}\\n' \"$ND_RELAY_CONTAINER_NAME\"; cat /work/.nd/runs-stopping 2> /dev/null; tail -n 100 /work/.nd/runs-interrupted 2> /dev/null || true";
+const INTERRUPTED = "printf '{\"main\":\"/work/%s\"}\\n' \"$ND_RELAY_CONTAINER_NAME\"; cat /work/.nd/runs-stopping 2> /dev/null; cat /work/.nd/sub-problem-* 2> /dev/null; tail -n 100 /work/.nd/runs-interrupted 2> /dev/null || true";
 
 /**
  * リポジトリの clone の origin を 1 行ずつ出す。読めなければ空の行。パスはセッションのリポジトリの作業場所から読む（NDF の repo は絶対パスだが、
@@ -780,7 +780,9 @@ const settledOf = (state: { readonly settled: boolean | null; readonly held: boo
  * ほかは、再開で始められなかったもの（session.sh の記録）
  */
 type Unstarted = { readonly repo: Repo; readonly issue: number; readonly updated_at: string; readonly problem: string; readonly restart: boolean };
-type StopMarks = { readonly interrupted: (one: RepoRun) => boolean; readonly continueProblem: (one: RepoRun) => string | undefined; readonly unstarted: readonly Unstarted[]; readonly paths: readonly string[] };
+type StopMarks = { readonly interrupted: (one: RepoRun) => boolean; readonly continueProblem: (one: RepoRun) => string | undefined; readonly unstarted: readonly Unstarted[]; readonly paths: readonly string[]; readonly subProblems: readonly SubProblem[] };
+/** session.sh が残した、サブリポジトリの理由の 1 行。時刻は秒までなので、送る形に直す */
+const writtenSubProblem = z.looseObject({ repository: z.string(), code: z.string(), at: z.iso.datetime() }).transform(({ repository, code, at }) => ({ repository, code, at: new Date(at).toISOString() })).pipe(subProblem);
 /** 停止の記録にあるサブリポジトリの作業場所 */
 const stoppedRepo = (path: string): Repo => ({ path, name: repoName(path), unplanned: true });
 
@@ -788,6 +790,7 @@ const stoppedRepo = (path: string): Repo => ({ path, name: repoName(path), unpla
  * interrupted は、セッションの停止で止めた実行か。止めた後の最終更新までは止めたものとし、もう一度動けば最終更新が進むので当たらなくなる。
  * 止めている途中の実行（最終更新がまだ無い）は、いつの最終更新でも止めたものとする。
  * continueProblem は、セッションの再開で続きを始められなかった理由。unstarted は、その理由のある実行（同じ実行は新しい記録だけ）。paths は、記録にあるサブリポジトリの作業場所で、新しい記録のものから並べる。
+ * subProblems は、サブリポジトリを取得か計画へ加えられない理由。
  * 記録の clone の場所（repo）が無い行は前の版の session.sh が残したもので、主リポジトリのものとして読む。コンテナの中で打てなければ null
  */
 async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
@@ -801,6 +804,7 @@ async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
       return [];
     }
   });
+  const subProblems = lines.flatMap((one) => writtenSubProblem.safeParse(one).data ?? []);
   const main = lines.flatMap((one) => z.looseObject({ main: z.string() }).safeParse(one).data?.main ?? [])[0];
   const marks = lines.flatMap((one) => {
     const mark = line.safeParse(one).data;
@@ -813,6 +817,7 @@ async function readStopMarks(exec: Exec): Promise<StopMarks | null> {
     marks.flatMap(({ name, path, until, problem, restart }) => (until !== null && problem !== undefined && /^#[1-9]\d*$/.test(name) ? [[`${path ?? ""}${name}`, { repo: path === null ? MAIN : stoppedRepo(path), issue: Number(name.slice(1)), updated_at: until, problem: safeText(problem, QUEUE_REASON_MAX), restart: restart === true }] as const] : [])),
   );
   return {
+    subProblems,
     unstarted: [...unstarted.values()],
     paths: [...new Set(marks.flatMap(({ path }) => path ?? []).reverse())],
     interrupted: (one) => one.run.result === "stopped_by_user" && marksOf(one).length > 0,
@@ -1070,5 +1075,5 @@ export async function readSessionQueue(
     const read = await readNdfIn(exec, repo, "run", "--report");
     return read.ok ? read.json : null;
   });
-  return sessionQueue.parse({ ...plan, items, ...(unread.length > 0 ? { unread: true } : {}), runs: runs.map((run) => withUnsentWait(run, reads.unsentWaits)), ...(flows.length === 0 ? {} : { delivery_flows: flows }), ...(sub_patrols.length === 0 ? {} : { sub_patrols }) });
+  return sessionQueue.parse({ ...plan, items, ...(unread.length > 0 ? { unread: true } : {}), runs: runs.map((run) => withUnsentWait(run, reads.unsentWaits)), ...(flows.length === 0 ? {} : { delivery_flows: flows }), ...(sub_patrols.length === 0 ? {} : { sub_patrols }), ...(marks.subProblems.length === 0 ? {} : { sub_problems: marks.subProblems }) });
 }

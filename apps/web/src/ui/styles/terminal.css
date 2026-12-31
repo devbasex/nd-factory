@@ -86,7 +86,8 @@
   padding: var(--space-2);
   border-block-start: 1px solid var(--color-border);
 }
-.nd-terminal-notice > p {
+.nd-terminal-notice > p,
+.nd-terminal-notice > [data-part="refusal-capacity"] > p {
   margin: 0;
 }
 /* 端末を描く前は、理由だけを真ん中に出す */

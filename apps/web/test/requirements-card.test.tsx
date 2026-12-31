@@ -101,6 +101,38 @@ describe("要件の案のカード", () => {
     expect(send).toHaveBeenCalledWith(expect.stringMatching(/^要件の案を直してください。\n敵も出したい\n\n## 作るもの\n\n星を集めるゲーム\n/));
   });
 
+  it("「もう少し話す」の送信は、直したいことが空か、見出しと読まれる行があれば使えず、もう一度押すと閉じる", () => {
+    const talked = (body: Partial<RequirementsDraft["body"]>, over: Partial<RequirementsAnswers> = {}) => {
+      const host = draw(block(body), answersOf(over));
+      click(buttonNamed(host, "もう少し話す"));
+      return { host, field: () => host.querySelector<HTMLTextAreaElement>('[data-part="talk"] textarea') };
+    };
+    const open = talked({ what: "" });
+    expect(buttonNamed(open.host, "送信")?.disabled).toBe(true);
+    typeInto(open.field(), "敵も出したい");
+    // 作り始められない案でも、話すことはできる
+    expect(begin(open.host)?.disabled).toBe(true);
+    expect(buttonNamed(open.host, "送信")?.disabled).toBe(false);
+    typeInto(open.field(), "あ".repeat(4_000));
+    expect(open.host.querySelectorAll('[data-part="problem"]')).toHaveLength(2);
+    expect(buttonNamed(open.host, "送信")?.disabled).toBe(true);
+    click(buttonNamed(open.host, "もう少し話す"));
+    expect(open.field()).toBeNull();
+    expect(open.host.querySelectorAll('[data-part="problem"]')).toHaveLength(1);
+
+    for (const { host, field } of [talked({ usage: "遊ぶ\n## 別の見出し" }), talked({}, { busy: true })]) {
+      typeInto(field(), "敵も出したい");
+      expect(buttonNamed(host, "送信")?.disabled).toBe(true);
+      expect(begin(host)?.disabled).toBe(true);
+    }
+  });
+
+  it("AI が決めたことは、あるときだけ並べる", () => {
+    expect(draw(block(), answersOf()).querySelector('[data-part="ai-decided"] li')?.textContent).toBe("主役: 動物");
+    const none: Block = { ...block(), result: { isError: false, parts: [{ type: "text", text: JSON.stringify({ ...DRAFT, ai_decided: [] }) }] } };
+    expect(draw(none, answersOf()).querySelector('[data-part="ai-decided"]')).toBeNull();
+  });
+
   it("前の案・送っている案・送った案では、作り始めるボタンを使えない", () => {
     expect(begin(draw(block(), answersOf({ latest: { id: "toolu_2", answered: false } })))).toBeUndefined();
     expect(begin(draw(block(), answersOf({ latest: { id: "toolu_1", answered: true } })))).toBeUndefined();

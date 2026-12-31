@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey, Translator } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
+import { CapacityNote } from "../shared/capacity-note.tsx";
 import { OpenStep } from "../shared/refusal-next-step.tsx";
 import type { SettingsAction } from "../shared/settings-action.ts";
 import { ContextLimitNotice } from "./context-limit.tsx";
@@ -41,10 +42,17 @@ function alertOf(action: SettingsAction, online: boolean, t: Translator): ReactN
   const { note, left } = action;
   if (left === null && (note === null || settledKey(action) !== null)) return null;
   const next = note?.refused?.next ?? null;
+  const capacity = note?.capacity;
   return (
     <DockLine
       part="note"
-      more={next?.kind === "wait" ? <OpenStep next={next} /> : null}
+      isOpen={capacity !== undefined}
+      more={
+        <>
+          {capacity === undefined ? null : <CapacityNote capacity={capacity} />}
+          {next?.kind === "wait" ? <OpenStep next={next} /> : null}
+        </>
+      }
       role={note?.alert === true ? "alert" : "status"}
       actions={
         <>

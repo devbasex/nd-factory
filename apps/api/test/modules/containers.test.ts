@@ -1394,6 +1394,21 @@ describe("セッションのキュー", () => {
     expect((await read(at, b)).items).toMatchObject([{ session_id: b, queue: { items: [{ name: "#2" }] } }]);
   });
 
+  it("サブリポジトリの理由を最後に届いた値に替え、項目を送らない前の版の nd ランタイムのキューも受ける（#3684）", async () => {
+    const at = setup();
+    const a = (await at.running()) as Id<"ses">;
+    const problem = (repository: string) => ({ repository, code: "clone_failed" as const, at: "2026-01-01T00:00:00.000Z" });
+    const after = async (more: Partial<HeartbeatQueue["queue"]>) => {
+      await queuesHeartbeat(at.db, MCH, [{ session_id: a, queue: { ...queueOf("#1"), ...more } }], at.now.ms);
+      return (await read(at, a)).items[0]!["queue"] as HeartbeatQueue["queue"];
+    };
+    expect((await after({ sub_problems: [problem("acme/docs"), problem("acme/api")] })).sub_problems).toEqual([problem("acme/docs"), problem("acme/api")]);
+    expect((await after({ sub_problems: [problem("acme/api")] })).sub_problems).toEqual([problem("acme/api")]);
+    const old = await after({});
+    expect(old).not.toHaveProperty("sub_problems");
+    expect(old.items).toMatchObject([{ name: "#1" }]);
+  });
+
   it("行の無いセッションのキューは捨て、持ち主でない人には返さない", async () => {
     const at = setup();
     const a = (await at.running()) as Id<"ses">;

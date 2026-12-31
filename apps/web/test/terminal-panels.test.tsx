@@ -9,6 +9,7 @@ import { closeTerminalPanel, openTerminalPanel, useTerminalPanels } from "../src
 import type { FrameSessions } from "../src/ui/frame/frame-chat.tsx";
 import { useOpenTerminal } from "../src/ui/frame/frame-terminals.tsx";
 import type { SessionIds } from "../src/ui/panels.ts";
+import { capacityTextOf, capacityWords, refusedAtLimit } from "./support/capacity.ts";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 
 // 開いているターミナルのタブの一覧と、入口・知らせの出し分け（docs/nd-factory/terminal-panel.md の「開く場所と数」「開けない理由」）
@@ -135,6 +136,18 @@ describe("ターミナルの知らせ", () => {
     expect(host.textContent).toContain(says);
     const actions = [...host.querySelectorAll("button, a")].map((one) => one.textContent);
     expect(actions).toEqual(next.map((one) => expect.stringContaining(one)));
+  });
+
+  it("数の上限で断られ、API が値を返したら、理由の文と一緒に今の値・上限・減らし方を出す。返さなければ理由の文だけを出す", () => {
+    const { capacity } = refusedAtLimit("terminal_limit", 8, 8);
+    const told = drawn({ status: { kind: "blocked", block: "limit", capacity }, block: "limit" });
+    expect(told.textContent).toContain("ターミナルは 8 つまでです");
+    expect(capacityTextOf(told)).toBe(capacityWords(capacity));
+    const bare = drawn({ status: { kind: "blocked", block: "limit" }, block: "limit" });
+    expect(bare.textContent).toContain("ターミナルは 8 つまでです");
+    expect(capacityTextOf(bare)).toBeUndefined();
+    // 断られた後に PC との接続が切れたら、接続の理由だけを出す
+    expect(capacityTextOf(drawn({ status: { kind: "blocked", block: "limit", capacity }, block: "disconnected" }))).toBeUndefined();
   });
 
   it.each([

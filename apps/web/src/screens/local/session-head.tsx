@@ -13,6 +13,7 @@ import { groupNameOf } from "../shared/account-groups.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { GithubDialog, GithubMenuItem } from "./github-requests.tsx";
 import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
+import type { SessionQueue } from "./queue-view.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { ControlButtons, ControlGroup, ControlItems, ControlNotices, ForceMode, type SessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
@@ -62,6 +63,8 @@ type HeadProps = {
   control: SessionControl | null;
   // 操作の進みと理由を、入力欄の上に出しているか（見出しには出さない）
   noticesDocked: boolean;
+  // 最後に読んだセッションのキュー。サブリポジトリを取得か計画へ加えられない理由を出すのに使う
+  queue?: SessionQueue | null;
   // コンテナの一覧を読み直す
   reload: () => void;
   // 進捗を開くボタン
@@ -146,7 +149,7 @@ function ExposedLine({ client, projectId, online }: { client: LocalClient; proje
   );
 }
 
-export function LocalSessionHead({ project = null, client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, detailToggle, onScenarios }: HeadProps) {
+export function LocalSessionHead({ project = null, client, io, machine, session, branch, state, ended, container, control, noticesDocked, queue = null, reload, panelToggle, detailToggle, onScenarios }: HeadProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const feed = useContext(SessionFeedContext);
@@ -242,7 +245,7 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
           {panelToggle}
         </div>
       </div>
-      {control === null ? null : <ControlNotices control={control} docked={noticesDocked} />}
+      {control === null ? null : <ControlNotices control={control} docked={noticesDocked} queue={queue} />}
       {terminal ? <TerminalDialog machine={machine} session={session} container={container} online={io.online()} onClose={() => setTerminal(false)} /> : null}
       {github && githubProps !== null ? <GithubDialog {...githubProps} onClose={() => setGithub(false)} /> : null}
       <PlaceLine project={project} machine={machine} session={session} branch={branch} group={groupNameOf(accountGroups, container?.account_group, t)} folder={data.folder} now={now} />

@@ -197,7 +197,7 @@ export function missingDocuments(evidence: readonly CitedEvidence[], material: P
 /**
  * 取り次ぎの資料（書き直し）に抜けている項目の名前のすべて。前提・課題・決めたいことはいつも要り、承認の対象と資料は、元の依頼（material）にあったものだけが要る。
  * repository は元の依頼のリポジトリ。API が断るのと、nd ランタイムが名前を添えるのに、同じものを使う。
- * 既定のブランチに無いファイルと、登録していないリポジトリのファイル（#3912）は、`nd-approvals escalate` が送る前に、指せないことを添えた資料として足す（nd ランタイムの relay-absent-files.ts）ので、ここでは抜けにならない（#3905）
+ * 既定のブランチに無いファイルと、登録していないリポジトリのファイル（#3912）、確かめられないコミット（#3919）は、`nd-approvals escalate` が送る前に、指せないことを添えた資料として足す（nd ランタイムの relay-absent-files.ts）ので、ここでは抜けにならない（#3905）
  */
 export function relayMissing(
   relay: Pick<RelayMaterial, keyof typeof RELAY_HEAD_NAMES | "target"> & { readonly evidence: readonly CitedEvidence[] },
@@ -217,9 +217,9 @@ export const RELAY_WRITING_RULES: readonly string[] = [
   "人へ出す資料の書き方:",
   `- decide に決めることを 1 文で、recommendation.reason に推す理由を ${String(RELAY_REASON_SENTENCES)} 文までで、points に要点を ${String(RELAY_POINTS_MAX)} つまで（1 つ 1 文）書く`,
   "- premise に前提（何の話か）、problem に課題（今、何に困っているか）、to_decide に決めたいことを必ず書く",
-  "- 元の依頼にあった承認の対象と資料を残す。承認の対象は target に title（あれば version と url）で、資料（ファイル・Issue・PR）は evidence に書く。抜けると断られ、抜けた項目の名前が返る",
+  "- 元の依頼にあった承認の対象と資料を残す。承認の対象は target に title（あれば version と url）で、資料（ファイル・Issue・PR・コミット）は evidence に書く。抜けると断られ、抜けた項目の名前が返る",
   "- 元の依頼のファイルが既定のブランチに無ければ、そのファイルを持つ PR を evidence で指す。開いている PR のどれにも無ければ、evidence に書かなくてよい。指せなかったことは、仕組みが資料に書き足す",
-  "- 元の依頼のファイルが、プロジェクトに登録していないリポジトリのものなら、evidence に書かない。確かめられなかった資料として、仕組みがリポジトリとパスを書き足す",
+  "- 元の依頼のファイルかコミットが、プロジェクトに登録していないリポジトリのものなら、evidence に書かない。見つからないコミットも書かない。確かめられなかった資料として、仕組みがリポジトリと、パスか SHA を書き足す",
   "- 選択肢の description には、選ぶと利用者に何が起きるかを書く",
   "- 仕組みの内側の言葉（コマンド・ファイルの名前・内部の状態の名前）は使わないか、利用者の言葉に言い換える。初めて出る語は短く説明する",
   "- 同じことを 2 度書かない。Markdown の記号（` や ** など）は使わない",

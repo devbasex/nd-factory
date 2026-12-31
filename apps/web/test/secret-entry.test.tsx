@@ -6,6 +6,7 @@ import { keptDrafts } from "../src/screens/local/kept-draft.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { SettingPlans } from "../src/screens/local/setting-plans.tsx";
 import { registeredTool } from "../src/screens/secret-parts.tsx";
+import { capacityTextOf, capacityWords, refusedAtLimit } from "./support/capacity.ts";
 import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 import { installLocks } from "./support/signout-env.ts";
@@ -357,7 +358,19 @@ describe("登録に続く接続の確認", () => {
     await settle();
     expect(writes().map(({ name }) => name)).toEqual(["secrets.create", "setting_plans.apply", "session_secrets.give"]);
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
+    // API が値を返さなければ、理由の文だけを出す
+    expect(capacityTextOf(host)).toBeUndefined();
     expect(buttonOf(host, "接続を確認")).toBeDefined();
+  });
+
+  it("渡せる数の上限で断られ、API が値を返したら、理由の文と一緒に今の値・上限・減らし方を出す", async () => {
+    const reply = refusedAtLimit("too_many_secrets", 65, 64);
+    const { host } = await open({ feed: feedOf(), give: () => reply });
+    typeInto(fieldOf(host, "アクセストークン"), VALUE);
+    click(buttonNamed(host, CHECK_BUTTON));
+    await settle();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("64 件までです");
+    expect(capacityTextOf(host)).toBe(capacityWords(reply.capacity));
   });
 
   it.each([

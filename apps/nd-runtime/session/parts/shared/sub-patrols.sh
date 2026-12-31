@@ -37,10 +37,16 @@ held='' unleft=''
 hold_subs() {
   local main values repo pulls=()
   held=$(project_repos sub) unleft=''
-  if [ -z "$held" ] || ! takes_sub_patrols; then held=''; return 0; fi
+  if [ -z "$held" ] || ! takes_sub_patrols; then held=''; settle_subs; return 0; fi
   main=$(project_repos main)
-  values=$(read_sub_patrols "$(clone_dir "$main")") || { echo "$main の queue.sub_patrols を読めないので、サブリポジトリを計画へ加えません" >&2; return 0; }
+  values=$(read_sub_patrols "$(clone_dir "$main")") || {
+    echo "$main の queue.sub_patrols を読めないので、サブリポジトリを計画へ加えません" >&2
+    settle_subs
+    while IFS= read -r repo; do note_unplanned "$repo" patrols_unread; done <<< "$held"
+    return 0
+  }
   held=$(without_patrol "$values" <<< "$held")
+  settle_subs
   [ -n "$held" ] || return 0
   leave_held
   while IFS= read -r repo; do
@@ -48,16 +54,21 @@ hold_subs() {
   done <<< "$held"
   [ "${#pulls[@]}" = 0 ] || setsid -f bash "$0" sub-patrols-request "$main" "${pulls[@]}" > /dev/null 2>&1 < /dev/null
 }
-# held のうち、計画にあるものを外し、値を待つ印を置く。人が外したもの（外している途中を含む）には置かない
+# held のうち、計画にあるものを外し、値を待つ印と理由を置く。人が外したものには置かない
 leave_held() {
   local supervisor status repo dir mark
   unleft='' supervisor=$(supervisor_name)
-  status=$(ndf "$supervisor" --status 2> /dev/null) || { unleft=yes; return 0; }
+  status=$(ndf "$supervisor" --status 2> /dev/null) || {
+    unleft=yes
+    while IFS= read -r repo; do note_unplanned "$repo" patrol_unset; done <<< "$held"
+    return 0
+  }
   while IFS= read -r repo; do
     dir=$(clone_dir "$repo") mark=$(awaiting_mark "$repo")
     case "$(jq -r --arg d "$dir" '[.metrics.repos[]? | select(.repo == $d)][0] | if . == null then "out" elif .leaving == true then "leaving" else "in" end' <<< "$status")" in
-    in) if (cd "$dir" && ndf "$supervisor" --leave) >> "$work/.nd/join.log" 2>&1 < /dev/null; then touch "$mark"; else unleft=yes; fi ;;
+    in) if (cd "$dir" && ndf "$supervisor" --leave) >> "$work/.nd/join.log" 2>&1 < /dev/null; then touch "$mark"; else unleft=yes; note_unplanned "$repo" leave_failed; continue; fi ;;
     out) [ -e "$work/.nd/planned-${dir##*/}" ] || touch "$mark" ;;
     esac
+    if [ -e "$mark" ]; then note_unplanned "$repo" patrol_unset; else clear_sub "$repo" patrols_unread patrol_unset leave_failed; fi
   done <<< "$held"
 }

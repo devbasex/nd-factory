@@ -42,18 +42,28 @@ flowchart LR
   DEV --> REC["移行の記録<br/>development-records.ts"]
   DEV --> NEXT["進め方<br/>development-next.ts"]
   DEV --> PROG["進みのカード<br/>development-progress.ts"]
-  NEXT --> ISSUE["Issue<br/>development-issue.ts"]
-  NEXT --> SES["セッション<br/>development-session.ts"]
-  NEXT --> CONTENT["渡すものの読み方と検査<br/>development-content.ts"]
+  NEXT --> OBS["今の状態を読む<br/>development-observe.ts"]
+  NEXT --> STEPS["段ごとにすること<br/>development-steps.ts"]
+  STEPS --> ISSUE["Issue<br/>development-issue.ts"]
+  STEPS --> SES["セッション<br/>development-session.ts"]
+  STEPS --> CONTENT["渡すものの読み方と検査<br/>development-content.ts"]
   NEXT --> DEST["渡す先と PC<br/>development-destination.ts"]
+  STEPS --> DEST
+  STEPS --> REC
+  OBS --> DEST
+  OBS --> REC
+  OBS --> DOCS
+  OBS --> NDF
   NEXT --> DOCS["文書を入れる<br/>development-documents.ts"]
-  NEXT --> NDF[".ndf/ の Pull Request<br/>development-ndf.ts"]
+  STEPS --> NDF[".ndf/ の Pull Request<br/>development-ndf.ts"]
   DOCS --> GH
   NDF --> GH
   REPO --> GH["本人の gh のログイン"]
   ISSUE --> GH
   REC --> HOME["ndf-home の既定のブランチ"]
 ```
+
+進め方は、今の状態を読む所・段を選ぶ所・段ごとにすることの 3 つに分ける。状態を読む所は、GitHub とプロジェクト・PC・セッションを変えない。変えるのは移行の記録だけで、読んで分かったプロジェクト・使える印・Pull Request の番号を残す。読む順は段の順と同じで、済んでいない段で読むのをやめる。先の段が決まるまで、後の段は読んでも使えないためである。
 
 [オンボーディングの「作り始める」](../onboarding.md#作り始める) と同じ部品を使う。二重に作らない決まりを、始まりごとに書き分けないためである。始まりは記録の `from` で分かり、`onboarding` のときだけ、次が違う。
 
@@ -246,7 +256,7 @@ AI がマージするのは、次のすべてを満たすときだけである�
 
 ## 次にすることの規則
 
-`packages/core/src/development/next-step.ts` が、記録の ID と今の状態だけから、次の段と、AI と本人のどちらが動くかを決める。状態を読むのは呼ぶ側（`development-next.ts`）で、読めなかったものを「無い」として渡さない。
+`packages/core/src/development/next-step.ts` が、記録の ID と今の状態だけから、次の段と、AI と本人のどちらが動くかを決める。状態を読むのは呼ぶ側（`development-observe.ts`）で、読めなかったものを「無い」として渡さない。
 
 順は、リポジトリ → プロジェクト → 渡すものの確認 → PC → 文書 → `.ndf/` → Issue → セッションである。
 

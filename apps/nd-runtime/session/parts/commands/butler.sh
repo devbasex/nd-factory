@@ -6,8 +6,8 @@ butler)
   [ -e "$consultation" ] || exit 0
   read -r theme _ < "$consultation" || true
   [ -z "$theme" ] || exit 0
-  # 値を待っているサブリポジトリがあれば、5 分ごとに見直す
-  [ -z "$(find "$work/.nd" -maxdepth 1 -name 'awaiting-patrol-*' -mmin +4 -print -quit 2> /dev/null)" ] || setsid -f bash "$0" sub-patrols > /dev/null 2>&1 < /dev/null
+  # 値を待っているか、取得か計画へ加えられない理由の残るサブリポジトリがあれば、5 分ごとに見直す
+  [ -z "$(find "$work/.nd" -maxdepth 1 \( -name 'awaiting-patrol-*' -o -name 'sub-problem-*' \) -mmin +4 -print -quit 2> /dev/null)" ] || setsid -f bash "$0" sub-patrols > /dev/null 2>&1 < /dev/null
   rows=$(ndf relay ls) || fail 14 "ndf relay ls を読めません"
   [ "$(jq -r --arg n "$butler" '.items[] | select(.name == $n) | .running' <<< "$rows")" != true ] || exit 0
   dir=$(jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .cwd // empty' <<< "$rows")

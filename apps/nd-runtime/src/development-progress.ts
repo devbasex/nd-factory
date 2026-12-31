@@ -10,8 +10,7 @@ import { type Destination, destinationOf, machinesOf, projectsWithMain, sessions
 import { enteredState, ownPaths } from "./development-documents.ts";
 import { DevelopmentError, pullUrl } from "./development-github.ts";
 import { mergeableByAi, readNdfPull } from "./development-ndf.ts";
-import { isHandedBefore, isOnboarding, issueNumber, madeUrls } from "./development-next.ts";
-import type { RecordStore } from "./development-records.ts";
+import { isHandedBefore, isOnboarding, issueNumber, madeUrls, type RecordStore } from "./development-records.ts";
 import { contentsIn, findRepository, type FoundRepository, readTree, type RepositoryTree } from "./development-repository.ts";
 
 // 進みのカードの 7 行を、移行の記録・GitHub・API の今の状態から組む（docs/nd-factory/detail/development-start.md の「進みのカード」）。

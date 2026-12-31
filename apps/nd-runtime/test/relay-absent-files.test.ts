@@ -6,8 +6,8 @@ import { relayMissing } from "@nd-factory/contracts/relay-rules";
 import { type ApprovalMaterial, relayMaterial, type RelayMaterial } from "@nd-factory/contracts/rows/decisions";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
-import { withAbsentFiles } from "../src/relay-absent-files.ts";
-import { documentResolver } from "../src/relay-documents.ts";
+import { withAbsentDocuments } from "../src/relay-absent-files.ts";
+import { documentResolver, documentsOf } from "../src/relay-documents.ts";
 
 // 既定のブランチに無い、元の依頼のファイル（#3905）。クローンは一時の場所に本物の git で作り、gh だけを代わりにする。
 // 抜けとして断られるかは、API が使う relayMissing で見る
@@ -48,7 +48,7 @@ const ghOf =
   };
 const added = (filename: string): PullFile => ({ filename, status: "added" });
 
-const originalOf = (ref: string) => ({ ask: { evidence: [{ kind: "file", ref, command: null, note: null, url: null, excerpt: "元の抜粋", clipped: false, redacted: false }] } }) as unknown as Pick<ApprovalMaterial, "ask" | "brief">;
+const originalOf = (ref: string, kind = "file") => ({ ask: { evidence: [{ kind, ref, command: null, note: null, url: null, excerpt: "元の抜粋", clipped: false, redacted: false }] } }) as unknown as Pick<ApprovalMaterial, "ask" | "brief">;
 const relayOf = (pulls: readonly number[], language: RelayMaterial["language"] = "ja"): RelayMaterial => ({
   language,
   title: "設計を決める",
@@ -66,7 +66,7 @@ const relayOf = (pulls: readonly number[], language: RelayMaterial["language"] =
 
 const check = async (relay: RelayMaterial, original: ReturnType<typeof originalOf>, gh: CommandRunner, clone = "web", repositories = [{ github_repo: "acme/web", primary: true }]) => {
   const resolver = documentResolver(repositories, async () => ({ problem: "使わない" }), { cloneOf: () => join(root, clone), gh });
-  const { relay: sent, notes } = await withAbsentFiles(relay, original, "acme/web", resolver);
+  const { relay: sent, notes } = await withAbsentDocuments(relay, original, "acme/web", resolver);
   expect(relayMaterial.safeParse(sent).success).toBe(true);
   return { missing: relayMissing(sent, original, "acme/web"), added: sent.evidence.slice(relay.evidence.length), notes };
 };
@@ -147,5 +147,91 @@ describe("登録していないリポジトリの、元の依頼のファイル�
   it("リポジトリの一覧を読めていなければ、登録していないとは扱わず、断られるままにする", async () => {
     const found = await check(relayOf([]), originalOf(REF), ghOf({}), "web", []);
     expect(found).toMatchObject({ added: [], missing: [`資料「${REF}」（evidence の file）`], notes: [expect.stringContaining("確かめられませんでした")] });
+  });
+});
+
+describe("元の依頼のコミット（#3919）", () => {
+  const ABSENT = "abcdef1";
+  const head = (dir: string): string => git(join(root, dir), "rev-parse", "HEAD");
+
+  it("登録していないリポジトリのコミットは、抜けにせず、確かめられなかった資料として出す。元の抜粋は出さない", async () => {
+    const found = await check(relayOf([]), originalOf(`other/repo@${ABSENT}`, "commit"), ghOf({}));
+    expect(found).toMatchObject({ missing: [], notes: [], added: [{ kind: "commit", ref: `other/repo@${ABSENT}`, title: ABSENT, url: null, excerpt: "" }] });
+    expect(found.added[0]?.note).toMatch(/確かめられなかった資料.*other\/repo@abcdef1.*登録していない/);
+  });
+
+  it.each([ABSENT, "0".repeat(39) + "1"])("登録しているリポジトリに見つからないコミットも、確かめられなかった資料として出し、元の抜粋を残す: %s", async (sha) => {
+    const found = await check(relayOf([]), originalOf(sha, "commit"), ghOf({}));
+    expect(found).toMatchObject({ missing: [], notes: [], added: [{ kind: "commit", ref: `acme/web@${sha}`, url: null, excerpt: "元の抜粋" }] });
+    expect(found.added[0]?.note).toMatch(/確かめられなかった資料.*見つからない/);
+  });
+
+  it.each(["en", "zh-Hans", "zh-Hant", "ko", "es", "fr", "de"] as const)("見つからないことを、利用者の言語で出す: %s", async (language) => {
+    const { added: [document] } = await check(relayOf([], language), originalOf(ABSENT, "commit"), ghOf({}));
+    expect(document?.note).toContain(`acme/web@${ABSENT}`);
+    expect(document?.note).not.toContain("確かめ");
+  });
+
+  it("クローンにあるコミットと、最新にすると見つかるコミットの抜けは、断られるままにする", async () => {
+    await commit("docs/later.md");
+    for (const sha of [head("web"), head("origin").slice(0, 10)]) {
+      expect(await check(relayOf([]), originalOf(sha, "commit"), ghOf({}))).toMatchObject({ added: [], notes: [], missing: [`資料「acme/web@${sha}」（evidence の commit）`] });
+    }
+  });
+
+  it("クローンを読めない・最新にできない・リポジトリの一覧を読めないときは足さず、断られるままにする", async () => {
+    git(root, "clone", "--quiet", join(root, "origin"), "offline");
+    git(join(root, "offline"), "remote", "set-url", "origin", join(root, "gone"));
+    const original = originalOf(ABSENT, "commit");
+    for (const found of [await check(relayOf([]), original, ghOf({}), "none"), await check(relayOf([]), original, ghOf({}), "offline"), await check(relayOf([]), original, ghOf({}), "web", [])]) {
+      expect(found).toMatchObject({ added: [], missing: [`資料「acme/web@${ABSENT}」（evidence の commit）`], notes: [expect.stringContaining("確かめられませんでした")] });
+    }
+  });
+});
+
+describe("指しても外しても断られる資料が無い（#3919）", () => {
+  const LONG = `docs/${"設".repeat(60)}.md`;
+  const gh = ghOf({ 12: [added("docs/new.md")] });
+  beforeAll(async () => {
+    await commit(LONG);
+    await writeFile(join(root, "origin", "docs", "empty.md"), "");
+    await commit("docs/beside-empty.md");
+    git(join(root, "web"), "fetch", "--quiet", "origin");
+  });
+
+  // point は書き直しで指せば、omit は外せば出せる。cite_pull は、外したうえで、そのファイルを持つ PR を指せば出せる
+  it.each<[string, string, string, "point" | "omit" | "cite_pull"]>([
+    ["ファイル", "既定のブランチにある", "docs/design.md", "point"],
+    ["ファイル", "既定のブランチにあり、中身が空", "docs/empty.md", "point"],
+    ["ファイル", "既定のブランチにあり、中身が空で、行を指す", "docs/empty.md:1", "point"],
+    ["ファイル", "既定のブランチにあり、リンクが上限を超える", LONG, "point"],
+    ["ファイル", "開いている PR にある", "docs/new.md", "cite_pull"],
+    ["ファイル", "どこにも無い", "tmp/result.txt", "omit"],
+    ["ファイル", "登録していないリポジトリ", "other/repo:docs/plan.md", "omit"],
+    ["コミット", "クローンにある", "HEAD", "point"],
+    ["コミット", "見つからない", "abcdef1", "omit"],
+    ["コミット", "登録していないリポジトリ", "other/repo@abcdef1", "omit"],
+    ["Issue", "読めない", "#99", "point"],
+    ["Issue", "登録していないリポジトリ", "other/repo#5", "point"],
+    ["PR", "登録しているリポジトリ", "acme/web#13", "point"],
+    ["PR", "登録していないリポジトリ", "other/repo#12", "point"],
+  ])("%s: %s", async (type, _place, written, way) => {
+    const kind = { ファイル: "file", コミット: "commit" }[type] ?? "issue";
+    const ref = written === "HEAD" ? git(join(root, "web"), "rev-parse", "HEAD") : written;
+    const original = originalOf(ref, kind);
+    const resolver = documentResolver([{ github_repo: "acme/web", primary: true }], async () => ({ problem: "使わない" }), { cloneOf: () => join(root, "web"), gh });
+    const pointed = await documentsOf([{ kind, ref, title: "題", note: "説明" }], resolver);
+    const isAccepted = async (relay: RelayMaterial): Promise<boolean> => (await check(relay, original, gh)).missing.length === 0;
+    expect({
+      point: "documents" in pointed && (await isAccepted({ ...relayOf([]), evidence: pointed.documents })),
+      omit: await isAccepted(relayOf([])),
+      cite_pull: await isAccepted(relayOf([12])),
+    }).toEqual({ point: way === "point", omit: way === "omit", cite_pull: way !== "point" });
+  });
+
+  it("空のファイルは抜粋を、リンクが上限を超えるファイルはリンクを持たない", async () => {
+    const resolver = documentResolver([{ github_repo: "acme/web", primary: true }], async () => ({ problem: "使わない" }), { cloneOf: () => join(root, "web"), gh });
+    const found = await documentsOf(["docs/empty.md", LONG].map((ref) => ({ kind: "file", ref, title: "題", note: "説明" })), resolver);
+    expect(found).toMatchObject({ documents: [{ url: expect.stringContaining("docs/empty.md") as string, excerpt: "" }, { url: null, excerpt: "# 設計" }] });
   });
 });
