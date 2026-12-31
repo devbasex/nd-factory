@@ -96,7 +96,7 @@ const fakeIssuesApp = (issues: FakeIssues, assignees: Readonly<Record<number, st
   },
 });
 
-export function world(options: { images?: ImageStore; copies?: CatalogCopies; plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; cognito?: Partial<UserModuleDeps["cognito"]>; connectors?: Omit<ConnectionModuleDeps, "flags" | "webOrigin" | "log" | "clock"> & Pick<ConfirmationModuleDeps, "openArguments">; sealAppSecret?: ConnectorAppModuleDeps["sealAppSecret"]; logSink?: (line: string) => void; stableReads?: number } = {}) {
+export function world(options: { images?: ImageStore; copies?: CatalogCopies; startRegistryFetch?: () => Promise<void>; plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; cognito?: Partial<UserModuleDeps["cognito"]>; connectors?: Omit<ConnectionModuleDeps, "flags" | "webOrigin" | "log" | "clock"> & Pick<ConfirmationModuleDeps, "openArguments">; sealAppSecret?: ConnectorAppModuleDeps["sealAppSecret"]; logSink?: (line: string) => void; stableReads?: number } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -162,7 +162,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; pl
     ...createMachineHandlers({ limits: localLimitsOf({}), downloads: null, release: RELEASE, pointedRelease: null, apiUrl: null, responseChain: null, flags, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }) }),
     ...createAllowedDomainHandlers(),
     ...createLocalBrowserHandlers(flags, (db, userId, localBrowserId) => closeChromeLinks({ access: options.editors, db, nowMs: now.ms }, userId, localBrowserId)),
-    ...createPluginHandlers({ flags, github, log, ...(options.copies === undefined ? {} : { copies: options.copies }) }),
+    ...createPluginHandlers({ flags, github, log, ...(options.copies === undefined ? {} : { copies: options.copies }), ...(options.startRegistryFetch === undefined ? {} : { startRegistryFetch: options.startRegistryFetch }) }),
     ...(options.connectors === undefined ? {} : createConnectionHandlers({ ...options.connectors, flags, webOrigin: "https://app.example.com", log, clock })),
     ...createConfirmationHandlers({ flags, openArguments: options.connectors?.openArguments ?? (async () => null) }),
     ...createConnectorLimitHandlers({ flags }),
@@ -211,7 +211,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; pl
     machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approval_triages.create", status: 200, reasons: [], outcome: "ok", targetIds, conversationRole: by, itemIndex: index });
   const triages = (items: readonly ApprovalTriage[], machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) =>
     approvalMachineRoutes.triages(machineDb, { machine_id: machineId, user_id }, items, { clock, log, audit: triageAudit, ask: { clock, audit: askAudit } });
-  const answers = (withAnsweredAt = false) => approvalMachineRoutes.answers(machineDb, MCH, withAnsweredAt, now.ms, log);
+  const answers = (answeredAt = false, revision = false) => approvalMachineRoutes.answers(machineDb, MCH, { answeredAt, revision }, now.ms, log);
   const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(machineDb, MCH, result, new Date(now.ms).toISOString(), log);
   // 承認資料を送る 1 回
   // 同じ問いへ前の答えを送り直したことを、主体 system で残す操作の記録の行

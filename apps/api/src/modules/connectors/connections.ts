@@ -1,4 +1,4 @@
-import type { Connector, OauthConnector } from "@nd-factory/contracts/connectors";
+import { customConnectorOf, type OauthConnector } from "@nd-factory/contracts/connectors";
 import type { HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorFlowCodec, connectorFlowKey, type ConnectorFlowRow, connectorLimitCodec, connectorLimitKey, connectorValueCodec, connectorValueKey, isChosenProject } from "@nd-factory/contracts/rows/connectors";
@@ -19,8 +19,9 @@ import { readTeam } from "../teams/teams.ts";
 import { readApp } from "./apps.ts";
 import { authorizeUrlOf, type Exchange, exchangeCode, isIssuer, registerClient, type ReturnedCode } from "./authorization.ts";
 import type { ConnectorCipher, ConnectorTokens } from "./cipher.ts";
+import { customIdOf, customUrlOf, discoverCustom } from "./custom.ts";
 import { hasEndpoint, type PeerDeps } from "./endpoints.ts";
-import { type Handle, NOT_FOUND, OFF, refused, whenConnectorsOn } from "./gate.ts";
+import { isOffered, NOT_FOUND, OFF, type Offer, type OfferHandle, refused, whenOffered } from "./gate.ts";
 import { type DisconnectTarget, type Removal, revokeTokens } from "./removal.ts";
 import { expiryOf } from "./tokens.ts";
 
@@ -55,6 +56,7 @@ const SCOPE_INSUFFICIENT = refused(403, "scope_insufficient");
 const TAKEN = refused(409, "connection_taken");
 const APP_MISSING = refused(409, "connector_app_missing");
 const ITEM_INVALID = refused(400, "item_invalid");
+const URL_UNSUPPORTED = refused(409, "connector_url_unsupported");
 const UNREACHABLE = refused(503, "connector_unreachable");
 const FLOW_INVALID = refused(409, "connection_flow_invalid");
 const CODE_REJECTED = refused(409, "connection_code_rejected");
@@ -97,13 +99,13 @@ async function openProjects({ privateRepositories }: ConnectionModuleDeps, db: D
   return new Set(open.flat());
 }
 
-const list = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
+const list = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on) => {
   const { account_group, ...paging } = raw as { readonly account_group?: HeldAccountGroupRef; readonly limit?: number; readonly cursor?: string };
   const { caller, shown } = await readVisible(ctx);
   // 委任には、アカウントグループを分けていることも見せない
   const only = account_group === undefined ? undefined : caller.isDelegated ? null : await groupToList(ctx, account_group);
   if (only === null) return NOT_FOUND;
-  const rows = shown.map(({ row }) => row).filter((row) => on.some(({ id }) => id === row.connector) && (only === undefined || row.account_group === only.column));
+  const rows = shown.map(({ row }) => row).filter((row) => isOffered(on, row.connector) && (only === undefined || row.account_group === only.column));
   const page = pageOf(rows, (row) => row.connection_id, paging);
   // 中継と同じく、公開のリポジトリを含むプロジェクトは、選んだものだけを使うものとして出す
   const unchosen = new Set(page.items.flatMap((row) => usedIn(scopeOf(row), caller).filter((id) => !isChosenProject(row, id))));
@@ -137,7 +139,7 @@ async function enter(ctx: HandlerContext, userId: string, connector: string, wan
   return { ok: true, column: group.column, guards: [serial, ...group.guards] };
 }
 
-type Create = { readonly connector: string; readonly account_group?: HeldAccountGroupRef; readonly connection_id?: string; readonly team_id?: Id<"team"> };
+type Create = { readonly connector?: string; readonly url?: string; readonly account_group?: HeldAccountGroupRef; readonly connection_id?: string; readonly team_id?: Id<"team">; readonly project_ids?: readonly Id<"prj">[] };
 
 type Client = { readonly ok: true; readonly app: ConnectorFlowRow["app"]; readonly clientId: string } | { readonly ok: false; readonly refusal: HandlerOutput };
 
@@ -152,39 +154,77 @@ async function clientToAsk(deps: ConnectionModuleDeps, ctx: HandlerContext, conn
   return { ok: true, app: { kind: "team", team_id: teamId, app_id: registered.row.app_id }, clientId: registered.row.client_id };
 }
 
-const create = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
-  const { connector: id, account_group, connection_id, team_id } = raw as Create;
-  const connector = on.find((one) => one.id === id);
-  if (connector === undefined) return OFF;
+type Asking = { readonly ok: true; readonly connector: OauthConnector; readonly custom?: ConnectorFlowRow["custom"] } | { readonly ok: false; readonly refusal: HandlerOutput };
+
+/** 許可を受ける相手。自分で足したコネクタ（url は、入れた URL）は、始めるたびに許可の先を見つけ直す */
+async function connectorToAsk(deps: ConnectionModuleDeps, on: Offer, id: string, url: string | undefined): Promise<Asking> {
+  if (url === undefined) return { ok: true, connector: on.types.find((one) => one.id === id) as OauthConnector };
+  const found = await discoverCustom(deps, id, url);
+  if (found.kind === "found") return { ok: true, connector: found.connector, custom: found.custom };
+  return { ok: false, refusal: found.kind === "unsupported" ? URL_UNSUPPORTED : UNREACHABLE };
+}
+
+/** 要求の項目の組が、つなぎ方に合わないときの答え。合えば null */
+function refusalToCreate({ connector: given, url, connection_id, team_id, project_ids }: Create, id: string, on: Offer): HandlerOutput | null {
+  if ((given === undefined) === (url === undefined)) return ITEM_INVALID;
+  if (!isOffered(on, id)) return OFF;
+  const type = on.types.find((one) => one.id === id);
+  // 自分で足したコネクタは、足すなら URL を、つなぎ直すなら接続を指す
+  if (type === undefined) return (url === undefined) === (connection_id === undefined) || team_id !== undefined || (url === undefined && project_ids !== undefined) ? ITEM_INVALID : null;
   // ログインの型は、許可のページへ移らず、本人の Chrome から Cookie を受け取るときにつなぐ
-  if (connector.type !== "oauth") throw new Error("ログインの型でつなぐ操作は、まだ作っていない");
+  if (type.type !== "oauth") throw new Error("ログインの型でつなぐ操作は、まだ作っていない");
   // つなぎ直しは、アカウントグループもアプリのチームも変えない
-  if ((team_id !== undefined) !== (connector.app === "team" && connection_id === undefined)) return ITEM_INVALID;
+  return (team_id !== undefined) !== (type.app === "team" && connection_id === undefined) || project_ids !== undefined ? ITEM_INVALID : null;
+}
+
+/** 新しい接続を使うプロジェクト。本人が選ばなければ、公開のリポジトリを含まないもの。使えるものが 1 つも無い委任なら null（つないだ委任からも見えない） */
+async function usageOfNew(deps: ConnectionModuleDeps, db: Db, caller: Caller, chosen: Create["project_ids"]): Promise<Pick<ConnectorFlowRow, "scope" | "chosen_project_ids"> | null> {
+  if (chosen !== undefined) {
+    const project_ids = [...new Set(chosen)];
+    return { scope: { kind: "selected", project_ids }, chosen_project_ids: project_ids };
+  }
+  const open = await openProjects(deps, db, caller.shown);
+  if (!caller.isDelegated) return { scope: { kind: "all", excluded_project_ids: [...open] as Id<"prj">[] } };
+  const project_ids = [...caller.shown].filter((one) => !open.has(one)) as Id<"prj">[];
+  return project_ids.length === 0 ? null : { scope: { kind: "selected", project_ids } };
+}
+
+const create = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on) => {
+  const item = raw as Create;
+  const { account_group, connection_id, team_id, project_ids } = item;
+  let customUrl = item.url === undefined ? undefined : customUrlOf(item.url);
+  const id = customUrl === undefined ? (item.connector ?? "") : customIdOf(customUrl);
+  const refusal = refusalToCreate(item, id, on);
+  if (refusal !== null) return refusal;
+  // 審査していない相手を使うプロジェクトは、本人のログインだけが選ぶ
+  if (project_ids !== undefined && ctx.principal.kind !== "human") return SCOPE_INSUFFICIENT;
   const { caller, shown } = await readVisible(ctx);
+  if (project_ids?.some((one) => !caller.shown.has(one)) === true) return NOT_FOUND;
   if (caller.isDelegated && account_group !== undefined) return NOT_FOUND;
 
   let teamId = team_id;
-  let target: Pick<ConnectorFlowRow, "connection_id" | "reconnects" | "access" | "account_group" | "scope">;
+  let target: Pick<ConnectorFlowRow, "connection_id" | "reconnects" | "access" | "account_group" | "scope" | "chosen_project_ids">;
   if (connection_id !== undefined) {
     if (account_group !== undefined) return ITEM_INVALID;
     const row = shown.find((one) => one.row.connection_id === connection_id && one.row.connector === id)?.row;
     if (row === undefined) return NOT_FOUND;
     if (isOwnerOnly(scopeOf(row), caller)) return SCOPE_INSUFFICIENT;
     if (row.app.kind === "team") teamId = row.app.team_id as Id<"team">;
+    customUrl = row.custom?.url;
     target = { connection_id: row.connection_id, reconnects: true, access: row.access };
   } else {
     if (caller.isDelegated && caller.shown.size === 0) return SCOPE_INSUFFICIENT;
     const place = await enter(ctx, caller.userId, id, account_group);
     if (!place.ok) return place.refusal;
-    const open = await openProjects(deps, ctx.db, caller.shown);
-    const project_ids = [...caller.shown].filter((one) => !open.has(one)) as Id<"prj">[];
-    // 使えるプロジェクトが 1 つも無い接続は、つないだ委任からも見えない
-    if (caller.isDelegated && project_ids.length === 0) return SCOPE_INSUFFICIENT;
-    const scope: PluginScope = caller.isDelegated ? { kind: "selected", project_ids } : { kind: "all", excluded_project_ids: [...open] as Id<"prj">[] };
-    target = { connection_id: newId("cnn", ctx.clock), reconnects: false, access: "read", scope, ...groupColumn(place.column) };
+    const usage = await usageOfNew(deps, ctx.db, caller, project_ids);
+    if (usage === null) return SCOPE_INSUFFICIENT;
+    target = { connection_id: newId("cnn", ctx.clock), reconnects: false, access: "read", ...usage, ...groupColumn(place.column) };
   }
 
   if (teamId !== undefined && !caller.shownTeams.has(teamId)) return NOT_FOUND;
+  const asking = await connectorToAsk(deps, on, id, customUrl);
+  if (!asking.ok) return asking.refusal;
+  const { connector, custom } = asking;
   const client = await clientToAsk(deps, ctx, connector, teamId);
   if (!client.ok) return client.refusal;
   const { app, clientId } = client;
@@ -195,6 +235,7 @@ const create = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
     holder_id: caller.userId,
     connector: id,
     ...target,
+    ...(custom === undefined ? {} : { custom }),
     app,
     code_verifier: newCodeVerifier(),
     expires_at: new Date(expiresAtMs).toISOString(),
@@ -254,7 +295,7 @@ async function placeOf(ctx: HandlerContext, flow: ConnectorFlowRow): Promise<Pla
 }
 
 async function connectionWrites(ctx: HandlerContext, { flow, ciphertext, expiresIn }: Granted, before: Read | null): Promise<{ readonly row: ConnectorConnectionRow | Omit<ConnectorConnectionRow, "incarnation" | "schema_version">; readonly writes: readonly TransactItem[] }> {
-  const { holder_id, connection_id, connector, app, access, scope } = flow;
+  const { holder_id, connection_id, connector, app, access, scope, chosen_project_ids, custom } = flow;
   const now = ctx.clock.iso();
   const read = await load(ctx.db, connectorValueCodec, connectorValueKey({ holder_id, target_id: connection_id }), TABLE);
   const value = { version: 1, target_id: connection_id, holder_id, ciphertext, ...expiryOf(expiresIn, ctx.clock), updated_at: now };
@@ -264,22 +305,30 @@ async function connectionWrites(ctx: HandlerContext, { flow, ciphertext, expires
       ? putIfAbsent({ table: TABLE, item: rowToCreate(connectorValueCodec, value), onConflict: "rebuild" })
       : replaceRead({ table: TABLE, codec: connectorValueCodec, read, next: { ...value, schema_version: read.row.schema_version, incarnation: read.row.incarnation }, onConflict: "rebuild" });
   if (before !== null) {
-    const next: ConnectorConnectionRow = { ...before.row, app, state: "connected", connected_at: now, updated_at: now };
+    const next: ConnectorConnectionRow = { ...before.row, app, state: "connected", ...(custom === undefined || before.row.custom === undefined ? {} : { custom: { ...before.row.custom, ...custom } }), connected_at: now, updated_at: now };
     return { row: next, writes: [replaceRead({ table: TABLE, codec: connectorConnectionWriterOf(next), read: before, next, onConflict: "rebuild" }), valueWrite] };
   }
-  const row = { version: 1, connection_id, holder_id, connector, app, access, state: "connected" as const, ...(scope === undefined ? {} : { scope }), ...groupColumn(flow.account_group), connected_at: now, updated_at: now };
+  const row = {
+    version: 1, connection_id, holder_id, connector, app, access, state: "connected" as const,
+    ...(scope === undefined ? {} : { scope }),
+    ...(chosen_project_ids === undefined ? {} : { chosen_project_ids }),
+    // 本人が名前と説明を見て認めるまで、道具を 1 つも出さない
+    ...(custom === undefined ? {} : { custom: { ...custom, tools: [] } }),
+    ...groupColumn(flow.account_group),
+    connected_at: now, updated_at: now,
+  };
   return { row, writes: [putIfAbsent({ table: TABLE, item: rowToCreate(connectorConnectionWriterOf(row), row), onConflict: "rebuild" }), valueWrite] };
 }
 
 type Complete = { readonly state: string; readonly code: string; readonly iss?: string };
 
 /** 途中の行を消してから、認可コードを token に交換する。戻りは 1 回しか使えない */
-async function exchange(deps: ConnectionModuleDeps, ctx: HandlerContext, on: readonly Connector[], { state, code, iss }: Complete, userId: Id<"usr">): Promise<Granted | HandlerOutput> {
+async function exchange(deps: ConnectionModuleDeps, ctx: HandlerContext, on: Offer, { state, code, iss }: Complete, userId: Id<"usr">): Promise<Granted | HandlerOutput> {
   const read = await load(ctx.db, connectorFlowCodec, connectorFlowKey({ holder_id: userId, state }), TABLE);
   // TTL の削除は遅れるので、期限はこの列で照らす
   if (read === null || Date.parse(read.row.expires_at) <= ctx.clock.epochMs()) return FLOW_INVALID;
   const flow = read.row;
-  const connector = on.find(({ id }) => id === flow.connector);
+  const connector = isOffered(on, flow.connector) ? (customConnectorOf(flow) ?? on.types.find(({ id }) => id === flow.connector)) : undefined;
   if (connector?.type !== "oauth") return OFF;
   if (flow.app.kind === "team" && !(await holdsApp(ctx, flow.connector, flow.app))) return FLOW_INVALID;
   const place = await placeOf(ctx, flow);
@@ -297,7 +346,7 @@ async function exchange(deps: ConnectionModuleDeps, ctx: HandlerContext, on: rea
   return { flow, connector, tokens, ciphertext, expiresIn };
 }
 
-const complete = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
+const complete = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on) => {
   const item = raw as Complete;
   const { userId, isDelegated } = await callerOf(ctx);
   const grants = grantedOf(ctx);
@@ -330,11 +379,14 @@ const pointsAtShown = ({ account_group, add_project_ids: add = [], remove_projec
   !(caller.isDelegated && account_group !== undefined) && [...add, ...remove].every((id) => caller.shown.has(id));
 
 /** 見える接続を変えられないときの答え。変えてよければ null */
-function refusalToUpdate({ version, enabled, access, future_projects }: Update, row: ConnectorConnectionRow, caller: Caller, ctx: HandlerContext, on: readonly Connector[]): HandlerOutput | null {
-  if (!on.some(({ id }) => id === row.connector)) return OFF;
+function refusalToUpdate({ version, enabled, access, future_projects, add_project_ids, remove_project_ids }: Update, row: ConnectorConnectionRow, caller: Caller, ctx: HandlerContext, on: Offer): HandlerOutput | null {
+  if (!isOffered(on, row.connector)) return OFF;
   if (row.version !== version) return refused(409, "version_mismatch");
   // 書く範囲は、確認に答えられる本人のログインだけが選ぶ。委任にもミッションの証明にも変えさせない
   if (access !== undefined && ctx.principal.kind !== "human") return SCOPE_INSUFFICIENT;
+  // 審査していない相手を使うプロジェクトも、本人のログインだけが選ぶ
+  const choosesProjects = [future_projects, add_project_ids, remove_project_ids].some((one) => one !== undefined);
+  if (row.custom !== undefined && choosesProjects && ctx.principal.kind !== "human") return SCOPE_INSUFFICIENT;
   // 「すべて」の形にするのは本人だけ。行の全部に効く変更は、範囲の外にも効くものにはできない
   if (caller.isDelegated && (future_projects !== undefined || (enabled !== undefined && isOwnerOnly(scopeOf(row), caller)))) return SCOPE_INSUFFICIENT;
   return null;
@@ -348,7 +400,7 @@ function usageAfter({ future_projects, add_project_ids: add = [], remove_project
   return { scope, chosen_project_ids: [...new Set([...chosen, ...add])] };
 }
 
-const update: Handle = async (raw, ctx, on) => {
+const update: OfferHandle = async (raw, ctx, on) => {
   const item = raw as Update;
   const { connection_id, version, enabled, access, account_group } = item;
   const { caller, shown } = await readVisible(ctx);
@@ -373,13 +425,13 @@ const update: Handle = async (raw, ctx, on) => {
 // 確かめてから頼むまでに接続の行が変わったら（token の更新の印・道具の一覧の読み直しなど）、確かめ直す回数
 const DELETE_ATTEMPTS = 3;
 
-const remove = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
+const remove = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on) => {
   const { connection_id } = raw as Pick<ConnectorConnectionRow, "connection_id">;
   for (let attempt = 0; attempt < DELETE_ATTEMPTS; attempt += 1) {
     const { caller, shown } = await readVisible(ctx);
     const row = shown.find((one) => one.row.connection_id === connection_id)?.row;
     if (row === undefined) return NOT_FOUND;
-    if (!on.some(({ id }) => id === row.connector)) return OFF;
+    if (!isOffered(on, row.connector)) return OFF;
     if (isOwnerOnly(scopeOf(row), caller)) return SCOPE_INSUFFICIENT;
     const mismatch = refused(409, "state_mismatch");
     if (!(await ctx.checkRequester())) return mismatch;
@@ -391,7 +443,7 @@ const remove = (deps: ConnectionModuleDeps): Handle => async (raw, ctx, on) => {
 };
 
 export function createConnectionHandlers(deps: ConnectionModuleDeps): Readonly<Record<string, Handler>> {
-  const guarded = (handle: Handle): Handler => whenConnectorsOn(deps.flags, handle);
+  const guarded = (handle: OfferHandle): Handler => whenOffered(deps.flags, handle);
   return {
     "connections.list": guarded(list(deps)),
     "connections.create": guarded((item, ctx, on) => whenGroupsOn(deps.flags, (raw, c) => create(deps)(raw, c, on))(item, ctx)),

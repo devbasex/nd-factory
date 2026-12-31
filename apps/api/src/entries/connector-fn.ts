@@ -138,7 +138,7 @@ export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: Lam
     if (!("requestContext" in event)) {
       const log = ready.logFor("-");
       try {
-        await purgeConnectors({ db: ready.db, cipher: ready.cipher, clock: ready.clock, log, ...(ready.fetch === undefined ? {} : { fetch: ready.fetch }) }, () => remainingMs() < PURGE_RESERVE_MS);
+        await purgeConnectors({ db: ready.db, cipher: ready.cipher, clock: ready.clock, log, ...(ready.fetch === undefined ? {} : { fetch: ready.fetch }), ...(ready.customFetch === undefined ? {} : { customFetch: ready.customFetch }) }, () => remainingMs() < PURGE_RESERVE_MS);
       } catch (error) {
         // 投げると、Lambda が例外の文をログに残す。残りは次の回が消す
         log.error("残せないコネクタの行を調べられない", { error: errorNameOf(error) });
@@ -178,8 +178,8 @@ export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: Lam
 }
 
 /** 本人の接続 1 つを、相手へ取り消しを求めてから消す */
-export const disconnectConnection = ({ db, cipher, clock, logFor, fetch }: ConnectorFnDeps, { disconnect: target }: DisconnectEvent, requestId: string): Promise<Removal> =>
-  disconnect({ db, cipher, clock, log: logFor(requestId), policy: "http-connector-connect", ...(fetch === undefined ? {} : { fetch }) }, target);
+export const disconnectConnection = ({ db, cipher, clock, logFor, fetch, customFetch }: ConnectorFnDeps, { disconnect: target }: DisconnectEvent, requestId: string): Promise<Removal> =>
+  disconnect({ db, cipher, clock, log: logFor(requestId), policy: "http-connector-connect", ...(fetch === undefined ? {} : { fetch }), ...(customFetch === undefined ? {} : { customFetch }) }, target);
 
 /** 書き込みの確認が持つ、道具に渡す値。確認が無ければ null */
 export async function openConfirmationArguments({ db, cipher }: Pick<ConnectorFnDeps, "db" | "cipher">, { open_arguments: ref }: OpenArgumentsEvent): Promise<ToolArguments | null> {

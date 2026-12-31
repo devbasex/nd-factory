@@ -66,7 +66,8 @@ const loginConnector = z.strictObject({
 const connector = z.discriminatedUnion("type", [oauthConnector, loginConnector]).refine(({ id, flag }) => flag === `connectors.${id}`, { message: "flag は connectors.<id>" });
 
 export type Connector = z.infer<typeof connector>;
-export type OauthConnector = Extract<Connector, { readonly type: "oauth" }>;
+/** issuer と resource は、自分で足したコネクタが相手から見つけた、許可の発行元と token を使う相手。用意した種類は持たない */
+export type OauthConnector = Extract<Connector, { readonly type: "oauth" }> & { readonly issuer?: string; readonly resource?: string };
 export type LoginConnector = Extract<Connector, { readonly type: "login" }>;
 export type ConnectorTool = z.infer<typeof tool>;
 export type ConnectorRestCall = z.infer<typeof restCall>;
@@ -82,20 +83,28 @@ const CUSTOM_FLAG = "connectors.custom";
 export const customConnectorsOn = (flags: ReadonlyMap<string, boolean>): boolean => flags.get("connectors") === true && flags.get(CUSTOM_FLAG) === true;
 export const isCustomConnector = ({ flag }: Pick<Connector, "flag">): boolean => flag === CUSTOM_FLAG;
 
-/** 自分で足したコネクタの接続を、用意した種類と同じ宣言の形にする。用意した種類の接続なら null。送る先は本人が入れた URL だけで、名前には、そのホストを出す */
-export function customConnectorOf({ connector: id, custom }: Pick<ConnectorConnectionRow, "connector" | "custom">): OauthConnector | null {
+type CustomDeclaration = NonNullable<ConnectorConnectionRow["custom"]>;
+/** 自分で足したコネクタの接続か許可の途中を、用意した種類と同じ宣言の形にする。用意した種類なら null。送る先は、本人が入れた URL と、相手から見つけた許可の先だけで、名前には、本人が入れた URL のホストを出す */
+export function customConnectorOf({ connector: id, custom }: { readonly connector: string; readonly custom?: (Omit<CustomDeclaration, "tools"> & Partial<Pick<CustomDeclaration, "tools">>) | undefined }): OauthConnector | null {
   if (custom === undefined) return null;
+  const { url, tools = [], authorization } = custom;
   const same = (value: string) => ({ ja: value, en: value });
   return {
     id,
-    name: same(new URL(custom.url).hostname),
+    name: same(new URL(url).hostname),
     use: { ja: "自分で追加・未審査", en: "Added by the user, not reviewed by nd-factory" },
     type: "oauth",
     app: "auto",
-    endpoints: [{ use: "mcp", url: custom.url }],
+    endpoints: [
+      { use: "mcp", url },
+      ...(authorization === undefined ? [] : [{ use: "token" as const, url: authorization.token_url }]),
+      ...(authorization?.revoke_url === undefined ? [] : [{ use: "revoke" as const, url: authorization.revoke_url }]),
+    ],
     scopes: { read: [], write: [] },
-    tools: custom.tools.map(({ name, access }) => ({ name, access, label: same(name) })),
+    tools: tools.map(({ name, access }) => ({ name, access, label: same(name) })),
     flag: CUSTOM_FLAG,
+    ...(authorization === undefined ? {} : { issuer: authorization.issuer }),
+    ...(authorization?.resource === undefined ? {} : { resource: authorization.resource }),
   };
 }
 

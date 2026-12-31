@@ -73,7 +73,7 @@ export type ConnectorRelayDeps = {
   readonly log: Logger;
   // 相手への送信。既定は横断の部品の fetchStream
   readonly fetch?: (url: string | URL, init?: RequestInit) => Promise<Response>;
-  // 自分で足したコネクタの相手への送信。既定は、内側のネットワークへ送らない守りつきの fetch（横断の部品の public-fetch）
+  // 自分で足したコネクタの相手への送信。道具の呼び出しも、許可・token・取り消しのやり取りも通る。既定は、内側のネットワークへ送らない守りつきの fetch（横断の部品の public-fetch）
   readonly customFetch?: (url: string | URL, init?: RequestInit) => Promise<Response>;
   // 無ければ、ログインの型は使えないと答える
   readonly browser?: ConnectorBrowser | undefined;

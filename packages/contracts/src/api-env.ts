@@ -35,8 +35,10 @@ export const API_ENV_NAMES = Object.freeze({
   inputImagesBucket: "INPUT_IMAGES_BUCKET",
   // 再開用のコピーの置き場のバケットの名前（docs/nd-factory/session-move.md の「置き場と消える時」）。api-fn・マシンの API の関数・定期ジョブの関数が読む
   sessionCarriesBucket: "SESSION_CARRIES_BUCKET",
-  // プラグインの検索の元の写しの置き場のバケットの名前（docs/nd-factory/plugin-catalog.md）。api-fn だけが読む
+  // プラグインの検索の元の写しの置き場のバケットの名前（docs/nd-factory/plugin-catalog.md）。api-fn と、MCP Registry を取得する関数が読む
   pluginCatalogBucket: "PLUGIN_CATALOG_BUCKET",
+  // MCP Registry を取得する関数の名前。api-fn だけが読み、写しが古いときに起こす
+  registryFetchFunctionName: "REGISTRY_FETCH_FUNCTION_NAME",
   // 配布キーの切り替えの宣言を置くバケットの名前（反映のパイプラインがある設置だけが持つ）。マシンの API の関数だけが読む。
   // 置く所は RESPONSE_CHAIN_OBJECT_KEY（docs/nd-factory/detail/machine-security.md の「配布キーを替える」）
   responseChainBucket: "RESPONSE_CHAIN_BUCKET",

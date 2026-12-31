@@ -25,7 +25,7 @@ const REFRESH_BEFORE_MS = 5 * 60_000;
 const ABANDONED_AFTER_MS = 30_000;
 const WAIT_MS = 250;
 
-type TokenDeps = Pick<ConnectorRelayDeps, "store" | "cipher" | "clock" | "log" | "fetch" | "wait">;
+type TokenDeps = Pick<ConnectorRelayDeps, "store" | "cipher" | "clock" | "log" | "fetch" | "customFetch" | "wait">;
 
 /** 相手の token の応答（認可コードの交換と更新で同じ形） */
 export const tokenResponse = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive().optional() });
@@ -44,7 +44,7 @@ type RefreshOutcome =
 
 async function requestRefresh(deps: TokenDeps, connector: OauthConnector, client: PeerClient, refreshToken: string): Promise<RefreshOutcome> {
   // 使い終えた更新用の token を送り直すと、相手が接続ごと取り消しうるので、冪等でない要求として送る
-  const { status, body } = await postForm(deps, connector, endpointOf(connector, hasEndpoint(connector, "refresh") ? "refresh" : "token"), client, { grant_type: "refresh_token", refresh_token: refreshToken }, false);
+  const { status, body } = await postForm(deps, connector, endpointOf(connector, hasEndpoint(connector, "refresh") ? "refresh" : "token"), client, { grant_type: "refresh_token", refresh_token: refreshToken, ...(connector.resource === undefined ? {} : { resource: connector.resource }) }, false);
   if (status === 429) return { kind: "untouched" };
   if (status === 400 || status === 401 || status === 403) return { kind: "rejected" };
   const response = tokenResponse.safeParse(body);
@@ -103,7 +103,7 @@ export function createTokenSource(deps: TokenDeps): ConnectorTokenSource {
       seen.push(tokens);
       const leftMs = value.token_expires_at === undefined ? Number.POSITIVE_INFINITY : Date.parse(value.token_expires_at) - clock.epochMs();
       if (rejected === null ? leftMs > REFRESH_BEFORE_MS : tokens.access_token !== rejected) return tokens;
-      // 更新の URL を持たない相手（自分で足したコネクタ）には、更新用の token があっても送る先が無い
+      // 更新の URL を持たない相手（許可の先の列を足す前の、自分で足したコネクタ）には、更新用の token があっても送る先が無い
       const refresh_token = hasEndpoint(connector, "refresh") || hasEndpoint(connector, "token") ? tokens.refresh_token : undefined;
       if (refresh_token === undefined && rejected === null && leftMs > 0) return tokens;
 

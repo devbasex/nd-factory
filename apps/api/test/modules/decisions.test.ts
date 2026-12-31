@@ -1176,7 +1176,7 @@ describe("エンドポイント machine の承認資料の経路", () => {
     const origin = { owner_id: OWNER, machine_id: MCH, container_id: SES, repository: "acme/web" };
     e.table.seed("decisions", writeRow(openApprovalCodec, { ...ids, version: 1, machine_id: MCH, container_id: SES, digest: DIGEST, approval_id, project_id: PRJ }));
     e.table.seed("decisions", writeRow(approvalCodec, { ...ids, version: 2, approval_id, project_id: PRJ, origin, gate: "ask", title: "足すか", material_digest: DIGEST, state: "answered", answer_id, delivery: "pending" }));
-    for (const part of materialParts(approval_id, { ...MATERIAL, ask: ASK })) e.table.seed("decisions", writeRow(materialPartCodec, { ...ids, ...part }));
+    for (const part of materialParts(approval_id, { ...MATERIAL, ask: { ...ASK, revision: 1 } })) e.table.seed("decisions", writeRow(materialPartCodec, { ...ids, ...part }));
     e.table.seed("decisions", writeRow(answerCodec, { ...ids, version: 1, answer_id, project_id: PRJ, parent_id: approval_id, word: "reply", option: "足す", material_digest: DIGEST, answered_by: { kind: "human", user_id: OWNER }, answered_by_name: "acme-owner", answered_at: "2026-12-11T03:00:00.000Z" }));
     // マシンの API の関数は利用者の行を GetItem で読める（#1265 の対話の言語）。回答の後に名前を変えても、回答の行の名前を返す
     e.table.seed("users", { ...e.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" }), display_name: "変えた後の名前" });
@@ -1186,6 +1186,10 @@ describe("エンドポイント machine の承認資料の経路", () => {
     // 使える機能 approval_evidence を知らせる nd ランタイムには、答えた時刻を付ける（#2418）
     const timed = await send(e, { path: "/v1/machine/approval_answers/list", body: {}, token, nonce: serverNonceOf(sent), features: "approval_evidence", version: "2026.1225.1200" });
     expect(bodyOf(timed)["answers"]).toEqual([expect.objectContaining({ answer_id, answered_at: "2026-12-11T03:00:00.000Z" })]);
+    // 使える機能 ask_revision を知らせる nd ランタイムにだけ、人が読んだ直しの番号を付ける（#3581）
+    expect((bodyOf(timed)["answers"] as object[])[0]).not.toHaveProperty("revision");
+    const revised = await send(e, { path: "/v1/machine/approval_answers/list", body: {}, token, nonce: serverNonceOf(timed), features: "ask_revision", version: "2026.1225.1200" });
+    expect(bodyOf(revised)["answers"]).toEqual([expect.objectContaining({ answer_id, revision: 1 })]);
   });
 });
 

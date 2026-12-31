@@ -2,7 +2,7 @@ import { z } from "zod";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, okItem, okList } from "../operation.ts";
-import { PLUGIN_CONTENTS_MAX, PLUGIN_FOLDERS_MAX, PLUGIN_PROBLEMS, PLUGIN_UNPLACED_REASONS, type PluginProblem, pluginName, pluginPath } from "../plugins.ts";
+import { PLUGIN_CONTENTS_MAX, PLUGIN_FOLDERS_MAX, PLUGIN_PROBLEMS, PLUGIN_UNPLACED_REASONS, type PluginProblem, mcpServerName, mcpServerUrl, pluginName, pluginPath } from "../plugins.ts";
 import type { ReasonDef } from "../reasons.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { secretName } from "../rows/secrets.ts";
@@ -72,20 +72,24 @@ const catalogItem = z.strictObject({
   omitted: z.number().int().nonnegative(),
 });
 
-// 検索の元（docs/nd-factory/plugin-catalog.md）。connectors は nd-factory が用意したコネクタの宣言、official は Anthropic の公式の一覧
-const catalogSource = z.enum(["connectors", "official"]);
+// 検索の元（docs/nd-factory/plugin-catalog.md）。connectors は nd-factory が用意したコネクタの宣言、official は Anthropic の公式の一覧、
+// mcp_registry は MCP Registry のうち URL でつなぐもの（まだフロントに出さず、足す操作も無い）
+const catalogSource = z.enum(["connectors", "official", "mcp_registry"]);
 // ja が null なら、元に日本語が無い
 const catalogText = z.strictObject({ en: z.string().max(2000), ja: z.string().max(2000).nullable() });
 // 元の中の 1 件。どの元も同じ形にする。名前は、元の中で重ならない
 export const catalogEntry = z.strictObject({
   source: catalogSource,
-  name: pluginName,
+  // mcp_registry は、Registry の名前（<名前空間>/<名前>）のまま
+  name: z.union([pluginName, mcpServerName]),
   title: catalogText,
   // 用途
   description: catalogText,
   kind: z.enum(["connector", "plugin"]),
-  // plugin_catalog.get と plugins.create に渡す所。リポジトリから入れないコネクタは null
+  // plugin_catalog.get と plugins.create に渡す所。リポジトリから入れないものは null
   place: z.strictObject({ repository: githubRepo, path: pluginPath, commit_sha: commitSha }).nullable(),
+  // つなぐ先の URL。mcp_registry だけが持ち、ほかの元は null
+  url: mcpServerUrl.nullable(),
 });
 
 const changedRow = z.strictObject({ plugin_id: idOf("plg"), name: pluginName, commit_sha: commitSha, version });
@@ -176,15 +180,18 @@ export const PLUGIN_OPERATIONS = [
     item: z.strictObject({ source: catalogSource, query: z.string().max(200).optional(), kind: catalogEntry.shape.kind.optional(), ...pageItem }),
     result: okList(catalogEntry),
     rowId: "name",
-    // catalog_unavailable: 公式の一覧を今読めず、前の写しも無い
+    // catalog_unavailable: 公式の一覧か MCP Registry を今読めず、前の写しも無い
     reasons: [FEATURE_DISABLED, { code: "catalog_unavailable", status: 503, when: "always", ground: "wait" }],
     examples: {
       normal: [
         list([
-          { source: "official", name: "deploy-tools", title: { en: "Deploy Tools", ja: null }, description: { en: "Deploy and check a service", ja: null }, kind: "plugin", place: { repository: "acme/skills", path: "deploy", commit_sha: "a".repeat(40) } },
+          { source: "official", name: "deploy-tools", title: { en: "Deploy Tools", ja: null }, description: { en: "Deploy and check a service", ja: null }, kind: "plugin", place: { repository: "acme/skills", path: "deploy", commit_sha: "a".repeat(40) }, url: null },
         ]),
       ],
-      edge: [list([{ source: "connectors", name: "notion", title: { en: "Notion", ja: "Notion" }, description: { en: "Find pages in a sample workspace", ja: "見本のワークスペースのページを探す" }, kind: "connector", place: null }])],
+      edge: [
+        list([{ source: "connectors", name: "notion", title: { en: "Notion", ja: "Notion" }, description: { en: "Find pages in a sample workspace", ja: "見本のワークスペースのページを探す" }, kind: "connector", place: null, url: null }]),
+        list([{ source: "mcp_registry", name: "com.example/weather", title: { en: "Weather", ja: null }, description: { en: "Read a sample forecast", ja: null }, kind: "connector", place: null, url: "https://mcp.example.com/mcp" }]),
+      ],
     },
   }),
   read("plugins.list", ["F2"], {

@@ -20,11 +20,11 @@ import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 export type Confirmation = ListRow<"connector_confirmations.list">;
 type Detail = OneItem<"connector_confirmations.get">;
 
-/** 確認に出す名前。宣言から外れた種類と道具は、ID のまま出す */
-export function confirmationNames({ connector: id, tool: name }: Pick<Confirmation, "connector" | "tool">, locale: "ja" | "en") {
+/** 確認に出す名前。自分で足したコネクタは、送る先のホストを出す。宣言から外れた種類と道具は、ID のまま出す */
+export function confirmationNames({ connector: id, tool: name, host }: Pick<Confirmation, "connector" | "tool" | "host">, locale: "ja" | "en") {
   const connector = CONNECTORS.find((one) => one.id === id);
   const tool = connector === undefined ? null : connectorToolOf(connector, name);
-  return { service: connector?.name[locale] ?? id, operation: tool?.label[locale] ?? name, target: tool?.target };
+  return { service: host ?? connector?.name[locale] ?? id, operation: tool?.label[locale] ?? name, target: tool?.target };
 }
 
 // これより深い入れ子は、JSON の文字のまま出す
@@ -67,7 +67,9 @@ type Props = { client: RouteClient<"R16">; io: ScreenIo; confirmation: Confirmat
 export function ConnectorWaiting({ client, io, confirmation, session, onAnswered }: Props) {
   const { t, locale, timeZone } = useI18n();
   const { accountGroups } = useContext(SessionFeedContext);
-  const { confirmation_id, account_group, expires_at } = confirmation;
+  const { confirmation_id, account_group, expires_at, host } = confirmation;
+  // 前の版の API の応答には host が無い
+  const isCustom = typeof host === "string";
   const spec = useMemo(
     (): ReadSpec<"R16", Detail | null> => ({
       reads: [{ op: "connector_confirmations.get", item: { confirmation_id } }],
@@ -86,12 +88,13 @@ export function ConnectorWaiting({ client, io, confirmation, session, onAnswered
   const answer = (value: "approve" | "decline", message: MessageKey) => action.run("connector_confirmations.answer", { answer: value }, { ids: { confirmation_id } }, message, () => onAnswered(message));
 
   const args = detail === null ? null : (JSON.parse(detail.arguments_json) as Record<string, unknown>);
+  // 自分で足したコネクタは、どの項目が宛先かを宣言に持たない。送る値をすべて中身に出す
   const { [target ?? ""]: place, ...rest } = args ?? {};
   return (
     <>
       <DetailList
         items={[
-          { name: t("screens.approvals.connector.service"), value: service },
+          { name: t(isCustom ? "screens.approvals.connector.host" : "screens.approvals.connector.service"), value: service },
           { name: t("screens.approvals.connector.operation"), value: operation === confirmation.tool ? operation : `${operation} (${confirmation.tool})` },
           ...(group === null ? [] : [{ name: t("screens.accountGroups.select"), value: group }]),
           ...(session === null ? [] : [{ name: t("screens.approvals.detail.session"), value: session }]),
@@ -110,13 +113,15 @@ export function ConnectorWaiting({ client, io, confirmation, session, onAnswered
         <Unread kind={read.kind} onRetry={read.reload} />
       ) : (
         <>
-          <section className="nd-confirm-values" data-part="target">
-            <h3>{t("screens.approvals.connector.target")}</h3>
-            {place === undefined ? <p className="nd-note">{t("screens.approvals.connector.noTarget")}</p> : <ValueView value={place} />}
-          </section>
+          {isCustom ? null : (
+            <section className="nd-confirm-values" data-part="target">
+              <h3>{t("screens.approvals.connector.target")}</h3>
+              {place === undefined ? <p className="nd-note">{t("screens.approvals.connector.noTarget")}</p> : <ValueView value={place} />}
+            </section>
+          )}
           <section className="nd-confirm-values" data-part="contents">
             <h3>{t("screens.approvals.connector.contents")}</h3>
-            <ValueView value={rest} />
+            <ValueView value={isCustom ? args : rest} />
           </section>
           <p className="nd-note">{t("screens.approvals.connector.care", { name: service })}</p>
           <div className="nd-answer-bar">

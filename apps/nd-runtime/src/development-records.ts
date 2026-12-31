@@ -1,0 +1,128 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { developmentRecord, type DevelopmentRecord } from "@nd-factory/contracts/development/record";
+import { z } from "zod";
+import { type CommandResult, createCommandRunner } from "./command.ts";
+import { DevelopmentError } from "./development-github.ts";
+
+// 移行の記録を ndf-home の既定のブランチから読み、そこへ直に push する（issues/3476/design.md の「移行の記録」）。
+// 正は GitHub の側だけに置く。会話の AI が使っている作業場所のブランチ・index・ファイルには触らない
+
+const PLACE = "developments";
+const TIMEOUT_MS = 60_000;
+/** ほかの push とぶつかったときに、読み直して出し直す回数 */
+const PUSH_TRIES = 5;
+
+const pathOf = (folder: string): string => `${PLACE}/${folder}/record.json`;
+
+/** 取得した時点の記録 */
+type Records = {
+  readonly folders: () => Promise<string[]>;
+  /** 無ければ null。形が違えば投げる */
+  readonly read: (folder: string) => Promise<DevelopmentRecord | null>;
+};
+export type FiledRecord = { readonly folder: string; readonly record: DevelopmentRecord };
+/** write は push する記録。null なら何も書かない */
+type Decision<T> = { readonly write: FiledRecord | null; readonly result: T };
+
+export type RecordStore = {
+  readonly latest: () => Promise<Records>;
+  /** decide が決めた記録を push し、result を返す。ほかの push とぶつかれば、新しい記録で decide からやり直す。push できなければ投げる */
+  readonly update: <T>(decide: (records: Records) => Promise<Decision<T>>) => Promise<T>;
+};
+
+const reasonIn = ({ stdout, stderr }: CommandResult): string => `${stdout}\n${stderr}`.trim().slice(-500);
+
+/** dir は ndf-home の clone */
+export function createRecordStore(dir: string, env: NodeJS.ProcessEnv): RecordStore {
+  const gitWith = (more: NodeJS.ProcessEnv) => {
+    // 出力を読んで見分けるので、言語をそろえる。認証を聞く入力では待たない
+    const git = createCommandRunner("git", { ...env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0", ...more });
+    const run = async (args: readonly string[], input?: string): Promise<CommandResult> => {
+      try {
+        return await git(args, { cwd: dir, timeoutMs: TIMEOUT_MS, ...(input === undefined ? {} : { input }) });
+      } catch (error) {
+        throw new DevelopmentError(`ndf-home の git を実行できない（${error instanceof Error ? error.message : String(error)}）`, { cause: error });
+      }
+    };
+    const must = async (args: readonly string[], input?: string): Promise<string> => {
+      const result = await run(args, input);
+      if (result.code !== 0) throw new DevelopmentError(`ndf-home の git ${args[0] ?? ""} が失敗した: ${reasonIn(result)}`);
+      return result.stdout;
+    };
+    return { run, must };
+  };
+  const { run, must } = gitWith({});
+
+  const fetchTip = async (): Promise<{ branch: string; tip: string }> => {
+    const heads = await must(["ls-remote", "--symref", "origin", "HEAD"]);
+    const branch = /^ref: (refs\/heads\/\S+)\tHEAD$/m.exec(heads)?.[1];
+    const tip = /^([0-9a-f]{40})\tHEAD$/m.exec(heads)?.[1];
+    if (branch === undefined || tip === undefined) throw new DevelopmentError("ndf-home の既定のブランチに、コミットがまだ無い");
+    await must(["fetch", "-q", "--no-tags", "--no-write-fetch-head", "origin", branch]);
+    return { branch, tip };
+  };
+
+  const recordsAt = (tip: string): Records => {
+    const files = async (path: string): Promise<string[]> => (await must(["ls-tree", "-r", "-z", "--name-only", "--full-tree", tip, "--", path])).split("\0");
+    return {
+      folders: async () => (await files(`${PLACE}/`)).flatMap((path) => /^developments\/([^/]+)\/record\.json$/.exec(path)?.[1] ?? []),
+      read: async (folder) => {
+        const path = pathOf(folder);
+        if (!(await files(path)).includes(path)) return null;
+        const text = await must(["show", `${tip}:${path}`]);
+        let raw: unknown;
+        try {
+          raw = JSON.parse(text);
+        } catch (error) {
+          throw new DevelopmentError(`ndf-home の ${path} が JSON でない`, { cause: error });
+        }
+        const parsed = developmentRecord.safeParse(raw);
+        if (!parsed.success) throw new DevelopmentError(`ndf-home の ${path} の形が違う: ${z.prettifyError(parsed.error)}`);
+        return parsed.data;
+      },
+    };
+  };
+
+  /** 記録の 1 つのファイルだけを替えたコミット。index は一時のものを使う */
+  const commitOn = async (tip: string, { folder, record }: FiledRecord): Promise<string> => {
+    const blob = (await must(["hash-object", "-w", "--stdin"], `${JSON.stringify(developmentRecord.parse(record), null, 2)}\n`)).trim();
+    const temporary = await mkdtemp(join(tmpdir(), "nd-development-"));
+    try {
+      const staged = gitWith({ GIT_INDEX_FILE: join(temporary, "index") });
+      await staged.must(["read-tree", tip]);
+      await staged.must(["update-index", "--add", "--cacheinfo", `100644,${blob},${pathOf(folder)}`]);
+      const tree = (await staged.must(["write-tree"])).trim();
+      return (await must(["commit-tree", tree, "-p", tip, "-m", `移行の記録を書く: ${folder}`])).trim();
+    } finally {
+      await rm(temporary, { recursive: true, force: true });
+    }
+  };
+
+  return {
+    latest: async () => recordsAt((await fetchTip()).tip),
+    update: async (decide) => {
+      for (let tries = 0; tries < PUSH_TRIES; tries += 1) {
+        const { branch, tip } = await fetchTip();
+        const { write, result } = await decide(recordsAt(tip));
+        if (write === null) return result;
+        const pushed = await run(["push", "-q", "origin", `${await commitOn(tip, write)}:${branch}`]);
+        if (pushed.code === 0) return result;
+        // ブランチの保護などで断られたものは、出し直しても通らない
+        if (!/fetch first|non-fast-forward|cannot lock ref/.test(pushed.stderr)) throw new DevelopmentError(`移行の記録を ndf-home へ push できない: ${reasonIn(pushed)}`);
+      }
+      throw new DevelopmentError("移行の記録の push が、ほかの push と続けて重なった。少し待ってから、同じコマンドをもう一度実行する");
+    },
+  };
+}
+
+/** 読んだときの記録のままなら、next に替えて push する。ほかのセッションが先に変えていたら投げる */
+export async function replaceRecord(store: RecordStore, before: FiledRecord, next: DevelopmentRecord): Promise<void> {
+  const { folder } = before;
+  await store.update(async (records) => {
+    if (!isDeepStrictEqual(await records.read(folder), before.record)) throw new DevelopmentError(`${folder} の移行の記録を、ほかのセッションが先に進めた。同じコマンドをもう一度実行して、新しい記録から続ける`);
+    return { write: { folder, record: next }, result: undefined };
+  });
+}
