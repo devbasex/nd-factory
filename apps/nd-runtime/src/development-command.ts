@@ -12,6 +12,7 @@ import { apiOf, SECRETS_DIR } from "./development-api.ts";
 import { takenRepositories } from "./development-destination.ts";
 import { DevelopmentError } from "./development-github.ts";
 import { advanceDevelopment } from "./development-next.ts";
+import { developmentProgress } from "./development-progress.ts";
 import { createRecordStore, type FiledRecord, type RecordStore, replaceRecord } from "./development-records.ts";
 import { settleRepository } from "./development-repository.ts";
 import type { Io } from "./io.ts";
@@ -24,7 +25,7 @@ import { clonePathOf, inMissionSession, readSessionProject } from "./session-pro
 const EXIT_FAILURE = 1;
 const EXIT_USAGE = 2;
 
-const USAGE = "development start <短い名前> [--theme <テーマの ID>] [--from conversation|onboarding|add_project] [--new] | repository <フォルダ> [<持ち主>/<名前>] | next <フォルダ> [--project <プロジェクトの ID>] [--machine <PC の ID>] の形で実行してください（短い名前は英小文字・数字・ハイフンの 50 文字まで。フォルダは start が出す）";
+const USAGE = "development start <短い名前> [--theme <テーマの ID>] [--from conversation|onboarding|add_project] [--new] | repository <フォルダ> [<持ち主>/<名前>] | next <フォルダ> [--project <プロジェクトの ID>] [--machine <PC の ID>] | progress <フォルダ> の形で実行してください（短い名前は英小文字・数字・ハイフンの 50 文字まで。フォルダは start が出す）";
 
 const SHORT_NAME = /^(?=.{1,50}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -98,6 +99,11 @@ export async function nextOf(folder: string, given: Pick<Parameters<typeof advan
   });
 }
 
+/** 進みのカードを出す。何も書かない */
+async function progressOf(folder: string, { io, gh, clock, store, secrets, doFetch }: Call): Promise<void> {
+  io.out(JSON.stringify(await developmentProgress(folder, { gh, api: await apiOf(secrets, doFetch), store, clock })));
+}
+
 function startIn(name: string, given: { readonly theme?: string | undefined; readonly from: string; readonly new: boolean }): Start | null {
   const from = DEVELOPMENT_ORIGINS.find((origin) => origin === given.from);
   const theme = given.theme === undefined ? null : parseId("thm", given.theme);
@@ -116,6 +122,7 @@ function parse(argv: readonly string[]): ((call: Call) => Promise<void>) | null 
   const [command, target, wanted, ...rest] = parsed.positionals;
   if (target === undefined || rest.length > 0) return null;
   if (command === "repository") return async (call) => await repositoryOf(target, wanted, call);
+  if (command === "progress") return wanted === undefined ? async (call) => await progressOf(target, call) : null;
   if (command === "next") {
     const { project: givenProject, machine: givenMachine } = parsed.values;
     const project = givenProject === undefined ? undefined : parseId("prj", givenProject);

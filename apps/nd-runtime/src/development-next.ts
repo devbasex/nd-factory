@@ -8,10 +8,10 @@ import { type DevelopmentNow, type DevelopmentStep, isHandedOver, nextDevelopmen
 import type { CommandRunner } from "./command.ts";
 import type { Api } from "./development-api.ts";
 import { cardOf, checkHanded, type Handed, handedOf, issueOf, requirementsOf } from "./development-content.ts";
-import { confirmationsOf, type Destination, destinationOf, enableTeam, homeOf, type MachineId, machinesOf, missingOf, onboardingConfirmationsOf, projectsWithMain, sessionsOf } from "./development-destination.ts";
+import { type Destination, destinationOf, enableTeam, homeOf, type MachineId, machinesOf, missingOf, projectsWithMain, sessionsOf, usableConfirmationsOf } from "./development-destination.ts";
 import { enterDocuments, enteredState, ownPaths } from "./development-documents.ts";
 import { DevelopmentError, pullUrl } from "./development-github.ts";
-import { createIssue, issueMark } from "./development-issue.ts";
+import { createIssue, issueMark, withHandedIssue } from "./development-issue.ts";
 import { mergeNdfPull, NDF_POLL_MS, NDF_WAIT_MS, type NdfPull, readNdfPull } from "./development-ndf.ts";
 import { type FiledRecord, type Records, type RecordStore, replaceRecord } from "./development-records.ts";
 import { contentsIn, findRepository, type FoundRepository, readTree, type RepositoryTree } from "./development-repository.ts";
@@ -72,7 +72,9 @@ const REGISTERED_SECRET_NEXT = "登録済みのシークレットの値と同じ
 
 /** 渡すものを本人が確かめる所は要件の案のカードだけなので、確認のカードは出さない */
 export const ONBOARDING_CONFIRM_NEXT = "要件の案のカードの「作り始める」を本人に押してもらい、届いた文を onboarding begin <ファイル> に渡す。会話の文だけでは作り始めない";
-const issueNumber = (url: string): number => Number(url.split("/").at(-1));
+export const issueNumber = (url: string): number => Number(url.split("/").at(-1));
+/** 作ったことを確かめた Issue の URL */
+export const madeUrls = (issues: DevelopmentRecord["issues"]): string[] => issues.flatMap(({ url }) => (url === undefined ? [] : [url]));
 const quoted = (texts: readonly string[]): string => texts.map((text) => `\`${text}\``).join(" と ");
 
 /** 渡した文書の実際の場所。見た目の見本は、フォルダ 1 つで指す */
@@ -86,7 +88,7 @@ const firstMessageOf = (paths: readonly string[], issues: readonly number[], mes
 const onboardingMessageOf = (url: string): string =>
   `.ndf/ がまだ無ければ、先に NDF のセットアップをしてください。その後、Issue #${issueNumber(url)}（${url}）を小さな Issue に分け、計画に入れて始めてください。`;
 
-const isOnboarding = ({ from }: DevelopmentRecord): boolean => from === "onboarding";
+export const isOnboarding = ({ from }: DevelopmentRecord): boolean => from === "onboarding";
 /** 印の仕組みができる前に「作り始める」を押し、Issue までできていたオンボーディング。中身はもう渡っているので、もう一度は聞かない */
 export const isHandedBefore = (record: DevelopmentRecord): boolean => isOnboarding(record) && record.confirmed === undefined && record.issues.some(({ url }) => url !== undefined);
 
@@ -112,9 +114,9 @@ export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<
   };
 
   /** 記録のフォルダの、今の中身と渡す先に付いた印。変わっていれば記録を替え、無ければ null */
-  const confirmedRecord = async (record: DevelopmentRecord, records: Records, handed: Handed, destination: ConfirmedDestination, repository: FoundRepository): Promise<DevelopmentRecord | null> => {
+  const confirmedRecord = async (record: DevelopmentRecord, records: Records, handed: Handed, destination: Destination, repository: FoundRepository): Promise<DevelopmentRecord | null> => {
     if (isHandedBefore(record)) return record;
-    const ids = isOnboarding(record) ? await onboardingConfirmationsOf(api, handed, destination, repository, record.repository?.made === true) : await confirmationsOf(api, handed.digest, destination);
+    const ids = await usableConfirmationsOf(api, record, handed, destination, repository);
     const { confirmed } = record;
     if (confirmed !== undefined && ids.includes(confirmed.confirmation_id)) return record;
     const [confirmation_id] = ids;
@@ -159,8 +161,7 @@ export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<
     if (destination === null) return seen;
     learn({ destination }, { project: "ready" });
 
-    const to: ConfirmedDestination = { repository_id: repository.id, visibility: repository.visibility, project_id: destination.project.project_id, team_id: destination.team.team_id };
-    const confirmed = await confirmedRecord(record, records, handed, to, repository);
+    const confirmed = await confirmedRecord(record, records, handed, destination, repository);
     if (confirmed === null) return seen;
     record = confirmed;
     learn({ record }, { confirmed: true });
@@ -247,6 +248,15 @@ export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<
     return typeof merged === "string" ? "advanced" : { by: "person", state: "merge", url, reason: merged.refused };
   };
 
+  /** テーマの「渡したもの」に、作った Issue を足す。オンボーディングは、onboarding begin が作業場所の theme.md に足す */
+  const noteHanded = async ({ theme, repository, issues }: DevelopmentRecord): Promise<void> => {
+    const { themes } = await homeOf(api, mission.home);
+    const path = themes.find(({ theme_id }) => theme_id === theme)?.path;
+    const date = clock.iso().slice(0, 10);
+    const isNoted = path !== undefined && (await store.edit(path, (before) => madeUrls(issues).reduce((text, url) => withHandedIssue(text, url, date, `${repository!.name} の Issue`), before)));
+    if (!isNoted) out({ note: "テーマの theme.md が ndf-home の既定のブランチに見つからないので、「渡したもの」に Issue の URL を足していない" });
+  };
+
   const makeIssue = async ({ record, handed, repository }: Seen): Promise<Outcome> => {
     const file = handed.issues.find((path) => !record.issues.some((issue) => issue.file === path && issue.url !== undefined))!;
     const numbers = new Map(record.issues.flatMap(({ file: made, url }) => (url === undefined ? [] : [[made, issueNumber(url)] as const])));
@@ -325,8 +335,13 @@ export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<
     }
   };
 
+  let noted = 0;
   for (let steps = 0; steps < STEPS_MAX; steps += 1) {
     const seen = await observe();
+    // 後の段で止まっても、作った Issue は残す。前に足す前に止まっていれば、続きが足す
+    const made = madeUrls(seen.record.issues).length;
+    if (seen.record.theme !== null && !isOnboarding(seen.record) && made > noted) await noteHanded(seen.record);
+    noted = made;
     const step = nextDevelopmentStep(seen.record, seen.now);
     const outcome = await act(step, seen);
     if (outcome === "advanced") continue;

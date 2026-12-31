@@ -173,18 +173,19 @@ export function Files({ row, projectId, chaptersKey = "screens.approvalDetail.de
   );
 }
 
-/** 先に作った設計書とモックの節。設計の承認だけが出し、項目を知らせない前の版の資料では何も出さない */
-export function DesignMaterial({ approval }: { approval: Approval }) {
+/** 先に作った設計書とモックの節。設計の承認だけが出し、項目を知らせない前の版の資料では何も出さない。nested は、ほかの見出しの中に置くか */
+export function DesignMaterial({ approval, nested = false }: { approval: Approval; nested?: boolean }) {
   const { t } = useI18n();
   const place = useReturnPlace<HTMLElement>(approval.approval_id);
   const rows = approval.material?.designs;
   if (approval.gate !== "design" || rows === undefined || rows.length === 0) return null;
   const known = rows.filter((row) => row.state === "known");
   const has = (part: "chapters" | "mocks"): boolean => known.some((row) => row[part].length > 0);
+  const Title = nested ? "h4" : "h3";
   const title = has("chapters") && !has("mocks") ? "onlyChapters" : has("mocks") && !has("chapters") ? "onlyMocks" : "title";
   return (
     <section data-part="designs" {...place}>
-      <h3>{t(`screens.approvalDetail.designs.${title}`)}</h3>
+      <Title>{t(`screens.approvalDetail.designs.${title}`)}</Title>
       {rows.map((row) => (
         <div key={row.pr} data-told={row.state}>
           {row.state === "known" ? (

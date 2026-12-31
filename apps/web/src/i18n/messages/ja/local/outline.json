@@ -2,6 +2,32 @@
   "local": {
     "outline": {
       "decide": "決めること",
+      "head": {
+        "asksFor": "頼んでいること",
+        "asks": {
+          "approval": "承認",
+          "choice": "選択",
+          "work": "作業（操作して確認する）"
+        },
+        "target": "対象",
+        "version": "対象の版",
+        "id": "依頼の ID",
+        "copyId": "依頼の ID {{id}} をコピー",
+        "revisions": "直した経緯",
+        "revisedFields": "変わった項目: {{names}}",
+        "earlier": "前の直しを見る（{{count}} 件）",
+        "premise": "前提",
+        "problem": "課題",
+        "toDecide": "決めたいこと",
+        "background": "背景",
+        "happensNext": "直後に起きること",
+        "afterApproval": "承認した直後: ",
+        "afterAnswer": "回答した直後: ",
+        "findings": "分かったこと・資料",
+        "noFindings": "この依頼には、分かったことと資料がありません",
+        "noAdvice": "推す回答はありません。内容を読んで回答してください。",
+        "noVerifyAdvice": "推す回答はありません。操作して見たとおりに回答してください。"
+      },
       "revision": "{{number}} 回目の直しの後の内容です",
       "recommendation": "推す回答と理由",
       "options": "選ぶとどうなるか",

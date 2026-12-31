@@ -58,11 +58,11 @@ export async function createIssue(
   return found === null ? { state: "not_created", reason, key } : { state: "created", url: found, key };
 }
 
-/** theme.md の「渡したもの」に、日付と Issue の URL を足す。もう書いてあれば変えない。節が無ければ終わりに足す */
-export function withHandedIssue(theme: string, url: string, date: string): string {
+/** theme.md の「渡したもの」に、日付と Issue の URL を足す。label は、URL の前に書く語。もう書いてあれば変えない。節が無ければ終わりに足す */
+export function withHandedIssue(theme: string, url: string, date: string, label = "最初の Issue"): string {
   const lines = theme.split("\n");
   if (lines.some((line) => line.split(/[\s()<>]+/).includes(url))) return theme;
-  const row = `- ${date} 最初の Issue: ${url}`;
+  const row = `- ${date} ${label}: ${url}`;
   const at = lines.findIndex((line) => line.trim() === `## ${HANDED_HEADING}`);
   if (at < 0) return `${theme.trimEnd()}\n\n## ${HANDED_HEADING}\n\n${row}\n`;
   const rest = lines.slice(at + 1).join("\n").trimStart();

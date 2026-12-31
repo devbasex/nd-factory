@@ -3,7 +3,7 @@ import {
   mockTargetOf,
 } from "@nd-factory/contracts/relay-rules";
 import { VERIFY_WORDS } from "@nd-factory/contracts/rows/decisions";
-import { useRef } from "react";
+import { type ReactNode, type RefObject, useRef } from "react";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey, Translator } from "../../i18n/translate.ts";
@@ -24,14 +24,24 @@ import {
 } from "./approval-material.tsx";
 import { approvalTitle } from "./approval-title.ts";
 import { type Ask, AskText, EvidenceLink, NoLinkNote } from "./ask-material.tsx";
+import {
+  type DecisionHead,
+  HeadFacts,
+  headOf,
+  HeadRevisions,
+  nextLabelOf,
+  pointsAfter,
+} from "./decision-head.tsx";
 import { DesignMaterial } from "./design-material.tsx";
 import { DocumentContent, type ShownEvidence } from "./document-content.tsx";
 import { MaterialLink, openableUrl, refHref } from "./material-link.tsx";
 import { asksIssueFix, IssueDesigns, lookPointOf } from "./release-designs.tsx";
+import { HeadTruncatedNote } from "./truncated-note.tsx";
 import { isDoneAsk, verifyWordKeys } from "./verify-material.tsx";
 
 // 承認と問い合わせを、人が上から読むだけで判断できる同じ並びで出す（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）。
 // 並びは、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つ。取り次ぎの資料があればそれから、無ければ元の資料から組む。
+// 依頼の前置き（前提・課題・決めたいこと）を持つものは、並びを替える: 前提・課題・決めたいこと・推す回答と理由・選ぶとどうなるか・分かったこと・資料（#3879）。
 // 元の資料の残り（変わる動作・確認結果・差分など）は、この 5 つと重なるものを除いて後に出す
 
 /** 読む資料 1 件。href は資料の URL、to はこのページの中の行き先。どちらも無ければリンクにせず、content があれば理由と抜粋を出す。
@@ -392,10 +402,13 @@ export function outlineOf(
           options: relay.options,
           documents: relayDocuments(relay, t, repo),
         };
+  // 前置きを持つ依頼では、題の下に小さな欄を置くので、題をいつも先頭に出し、決めたいことを省かない
+  const head = headOf(approval);
   // 見出しは、決めることや枠が出したタイトルと同じ文なら出さない（同じ文を 1 つのページに 2 回出さない）
-  const shown = [body.decide ?? "", ...(titled ? [approval.title] : [])].map(
-    plainText,
-  );
+  const shown = [
+    ...(head === null ? [body.decide ?? ""] : []),
+    ...(titled ? [approval.title] : []),
+  ].map(plainText);
   const found =
     [relay?.title, titled ? undefined : approval.title].find(
       (text) => text !== undefined && !shown.includes(plainText(text)),
@@ -405,6 +418,7 @@ export function outlineOf(
   const heading = marked
     ? approvalTitle({ title: found ?? approval.title, reasked: true }, t)
     : found;
+  if (head !== null) return { ...body, decide: head.toDecide ?? body.decide, points: relay === null ? pointsAfter(head, body.points) : body.points, heading };
   const decide =
     (titled || (marked && found === null)) &&
     body.decide !== null &&
@@ -473,40 +487,232 @@ function RelayFrom({ by }: { by: Approval["relay_by"] }) {
   );
 }
 
-/** 5 つの並び。中身の無い節（推す回答の無い検証依頼・要点や読む資料の無いもの）は節ごと出さない */
-export function DecisionOutline({
-  approval,
-  titled = false,
-}: {
-  approval: Approval;
-  titled?: boolean;
-}) {
+/** 推す回答と理由の文 */
+function Recommendation({ recommendation: { option, reason }, ask }: { recommendation: NonNullable<Outline["recommendation"]>; ask: Ask | null }) {
+  return (
+    <p>
+      {option === null ? null : (
+        <>
+          <strong>{plainText(option)}</strong>{" "}
+        </>
+      )}
+      <Text text={reason} ask={ask} />
+    </p>
+  );
+}
+
+/** 要点の並び。look は、確認する設計のある Issue の数で、押すと designs の見出しへ移る */
+function Points({ points, look, designs, ask }: { points: Outline["points"]; look: string | null; designs: RefObject<HTMLHeadingElement | null>; ask: Ask | null }) {
+  return (
+    <ul>
+      {look === null ? null : (
+        <li>
+          <button
+            type="button"
+            className="nd-design-jump"
+            onClick={() => {
+              designs.current?.scrollIntoView?.();
+              designs.current?.focus({ preventScroll: true });
+            }}
+          >
+            {look}
+          </button>
+        </li>
+      )}
+      {points.map((point, index) => (
+        <li key={index}>
+          <Text text={point} ask={ask} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 選択肢と、選ぶと起きること。isFixed は、説明が決まった文か。決まった文の「#41」は書き方の例で、参照ではないので、リンクにしない */
+function Options({ outline, isFixed, ask }: { outline: Outline; isFixed: boolean; ask: Ask | null }) {
+  return (
+    <ul>
+      {outline.options.map((option) => (
+        <li key={option.label} data-outline-option={option.label}>
+          <strong>{plainText(option.label)}</strong>
+          {option.label === outline.recommendation?.option ? (
+            <>
+              {" "}
+              <StatusBadge tone="done" labelKey="local.ask.recommended" />
+            </>
+          ) : null}
+          <br />
+          {isFixed ? option.description : <Text text={option.description} ask={ask} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Documents({ documents }: { documents: Outline["documents"] }) {
+  return (
+    <ol>
+      {documents.map((document, index) => (
+        <DocumentLine key={index} document={document} />
+      ))}
+    </ol>
+  );
+}
+
+/** 空白の違いを除いて比べる文 */
+const squash = (text: string): string => plainText(text).replace(/\s+/g, "");
+
+/** 前提の中に出す背景。前提が同じ内容を持つなら null */
+const backgroundOf = ({ premise, background }: DecisionHead): string | null => (background === null || squash(premise ?? "").includes(squash(background)) ? null : background);
+
+/** 選ぶとどうなるかの中に出す、直後に起きること。前提と選択肢の説明がもう言っている行を除き、残らなければ null */
+function happensNextOf({ premise, background, happensNext }: DecisionHead, options: Outline["options"]): string | null {
+  const said = new Set([premise ?? "", background ?? "", ...options.flatMap(({ label, description }) => [description, `${label}: ${description}`])].map(squash));
+  const left = (happensNext ?? "").split("\n").filter((line) => !said.has(squash(line)));
+  return left.length === 0 ? null : left.join("\n");
+}
+
+/** 前置きを持つ依頼の 6 つの並び。どの種類の依頼でも見出しと順をそろえるため、推す回答や資料が無くても見出しを出し、無いことを書く */
+function HeadedSections({ approval, head, outline, ask }: { approval: Approval; head: DecisionHead; outline: Outline; ask: Ask | null }) {
+  const { t } = useI18n();
+  const designs = useRef<HTMLHeadingElement>(null);
+  const look = lookPointOf(approval, t);
+  const background = backgroundOf(head);
+  const next = happensNextOf(head, outline.options);
+  const nextLabel = nextLabelOf(approval, head);
+  const hasPoints = outline.points.length > 0 || look !== null;
+  return (
+    <>
+      {head.premise === null && background === null ? null : (
+        <section data-outline="premise">
+          <h3>{t("local.outline.head.premise")}</h3>
+          {[head.premise, background].map((text, index) =>
+            text === null ? null : (
+              <p key={index}>
+                <Text text={text} ask={ask} />
+              </p>
+            ),
+          )}
+        </section>
+      )}
+      {head.problem === null ? null : (
+        <section data-outline="problem">
+          <h3>{t("local.outline.head.problem")}</h3>
+          <p>
+            <Text text={head.problem} ask={ask} />
+          </p>
+        </section>
+      )}
+      <section data-outline="decide">
+        <h3>{t("local.outline.head.toDecide")}</h3>
+        <p>
+          <Text text={outline.decide ?? approval.title} ask={ask} />
+        </p>
+      </section>
+      <section data-outline="recommendation">
+        <h3>{t("local.outline.recommendation")}</h3>
+        {outline.recommendation === null ? <p>{t(head.asksFor === "work" ? "local.outline.head.noVerifyAdvice" : "local.outline.head.noAdvice")}</p> : <Recommendation recommendation={outline.recommendation} ask={ask} />}
+      </section>
+      <section data-outline="options">
+        <h3>{t("local.outline.options")}</h3>
+        <Options outline={outline} isFixed={approval.relay === null && ask === null} ask={ask} />
+        {next === null ? null : (
+          <p className="nd-plain" data-part="happens-next">
+            {nextLabel === null ? null : t(nextLabel)}
+            <Text text={next} ask={ask} />
+          </p>
+        )}
+      </section>
+      <section data-outline="findings">
+        <h3>{t("local.outline.head.findings")}</h3>
+        <DesignMaterial approval={approval} nested />
+        <IssueDesigns key={approval.material_digest} approval={approval} heading={designs} nested />
+        {hasPoints ? <Points points={outline.points} look={look} designs={designs} ask={ask} /> : null}
+        {outline.documents.length === 0 ? null : <Documents documents={outline.documents} />}
+        {hasPoints || outline.documents.length > 0 || approval.material?.designs !== undefined ? null : <p className="nd-note">{t("local.outline.head.noFindings")}</p>}
+      </section>
+      <HeadTruncatedNote names={head.truncated} />
+    </>
+  );
+}
+
+/** 前置きを持たない依頼の 5 つの並び。中身の無い節（推す回答の無い検証依頼・要点や読む資料の無いもの）は節ごと出さない */
+function PlainSections({ approval, outline, ask }: { approval: Approval; outline: Outline; ask: Ask | null }) {
+  const { t } = useI18n();
+  const designs = useRef<HTMLHeadingElement>(null);
+  const look = lookPointOf(approval, t);
+  return (
+    <>
+      {outline.decide === null ? null : (
+        <section data-outline="decide">
+          <h3>{t("local.outline.decide")}</h3>
+          <p>
+            <Text text={outline.decide} ask={ask} />
+          </p>
+        </section>
+      )}
+      {outline.recommendation === null ? null : (
+        <section data-outline="recommendation">
+          <h3>{t("local.outline.recommendation")}</h3>
+          <Recommendation recommendation={outline.recommendation} ask={ask} />
+        </section>
+      )}
+      {outline.points.length === 0 && look === null ? null : (
+        <section data-outline="points">
+          <h3>{t("local.outline.points.title")}</h3>
+          <Points points={outline.points} look={look} designs={designs} ask={ask} />
+        </section>
+      )}
+      <section data-outline="options">
+        <h3>{t("local.outline.options")}</h3>
+        <Options outline={outline} isFixed={approval.relay === null && ask === null} ask={ask} />
+      </section>
+      <DesignMaterial approval={approval} />
+      <IssueDesigns key={approval.material_digest} approval={approval} heading={designs} />
+      {outline.documents.length === 0 ? null : (
+        <section data-outline="documents">
+          <h3>{t("local.outline.documents.title")}</h3>
+          <Documents documents={outline.documents} />
+        </section>
+      )}
+    </>
+  );
+}
+
+/** 先に出す並び。under は、前置きを持つ依頼の、題の下の小さな欄のすぐ下に置くもの（プロジェクトと待機・知らせ） */
+export function DecisionOutline({ approval, titled = false, under }: { approval: Approval; titled?: boolean; under?: ReactNode }) {
   const { t } = useI18n();
   const outline = outlineOf(approval, t, titled);
+  const head = headOf(approval);
   const { relay } = approval;
   const reask = approval.material?.merge?.reask ?? "";
   // 直していない依頼と、直しの番号を返さない版の NDF の依頼には出さない
   const revision = (approval.material?.ask ?? approval.material?.verify)?.revision ?? 0;
-  const designs = useRef<HTMLHeadingElement>(null);
-  const look = lookPointOf(approval, t);
-  const recommended = outline.recommendation?.option ?? null;
   const ask = relay === null ? (approval.material?.ask ?? null) : null;
+  const from = relay === null ? null : <RelayFrom by={approval.relay_by} />;
   return (
     <RefRepoContext value={refRepoOf(approval)}>
       <section
         data-part="outline"
         {...(relay === null ? {} : { "data-relay": "", lang: relay.language })}
       >
-        {relay === null ? null : (
-          <RelayFrom by={approval.relay_by} />
-        )}
+        {head === null ? from : null}
         {outline.heading === null ? null : (
           <h2>{plainText(outline.heading)}</h2>
         )}
-        {revision === 0 ? null : (
-          <p className="nd-note" data-part="revision">
-            {t("local.outline.revision", { number: revision })}
-          </p>
+        {head === null ? (
+          revision === 0 ? null : (
+            <p className="nd-note" data-part="revision">
+              {t("local.outline.revision", { number: revision })}
+            </p>
+          )
+        ) : (
+          <>
+            <HeadFacts head={head} />
+            {under}
+            {from}
+            <HeadRevisions head={head} number={revision} />
+          </>
         )}
         {reask === "" ? null : (
           <section data-part="reask">
@@ -516,84 +722,7 @@ export function DecisionOutline({
             </p>
           </section>
         )}
-        {outline.decide === null ? null : (
-          <section data-outline="decide">
-            <h3>{t("local.outline.decide")}</h3>
-            <p>
-              <Text text={outline.decide} ask={ask} />
-            </p>
-          </section>
-        )}
-        {outline.recommendation === null ? null : (
-          <section data-outline="recommendation">
-            <h3>{t("local.outline.recommendation")}</h3>
-            <p>
-              {recommended === null ? null : (
-                <>
-                  <strong>{plainText(recommended)}</strong>{" "}
-                </>
-              )}
-              <Text text={outline.recommendation.reason} ask={ask} />
-            </p>
-          </section>
-        )}
-        {outline.points.length === 0 && look === null ? null : (
-          <section data-outline="points">
-            <h3>{t("local.outline.points.title")}</h3>
-            <ul>
-              {look === null ? null : (
-                <li>
-                  <button
-                    type="button"
-                    className="nd-design-jump"
-                    onClick={() => {
-                      designs.current?.scrollIntoView?.();
-                      designs.current?.focus({ preventScroll: true });
-                    }}
-                  >
-                    {look}
-                  </button>
-                </li>
-              )}
-              {outline.points.map((point, index) => (
-                <li key={index}>
-                  <Text text={point} ask={ask} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        <section data-outline="options">
-          <h3>{t("local.outline.options")}</h3>
-          <ul>
-            {outline.options.map((option) => (
-              <li key={option.label} data-outline-option={option.label}>
-                <strong>{plainText(option.label)}</strong>
-                {option.label === recommended ? (
-                  <>
-                    {" "}
-                    <StatusBadge tone="done" labelKey="local.ask.recommended" />
-                  </>
-                ) : null}
-                <br />
-                {/* 決まった文の「#41」は書き方の例で、参照ではない。取り次ぎと質問の文だけをリンクにする */}
-                {relay === null && ask === null ? option.description : <Text text={option.description} ask={ask} />}
-              </li>
-            ))}
-          </ul>
-        </section>
-        <DesignMaterial approval={approval} />
-        <IssueDesigns key={approval.material_digest} approval={approval} heading={designs} />
-        {outline.documents.length === 0 ? null : (
-          <section data-outline="documents">
-            <h3>{t("local.outline.documents.title")}</h3>
-            <ol>
-              {outline.documents.map((document, index) => (
-                <DocumentLine key={index} document={document} />
-              ))}
-            </ol>
-          </section>
-        )}
+        {head === null ? <PlainSections approval={approval} outline={outline} ask={ask} /> : <HeadedSections approval={approval} head={head} outline={outline} ask={ask} />}
       </section>
     </RefRepoContext>
   );

@@ -47,7 +47,7 @@ export const approvalTriage = triageShapes({ container_id: idOf("ses") });
 export type ApprovalTriage = z.infer<typeof approvalTriage>;
 export const approvalTriagesRequest = z.strictObject({ triages: z.array(approvalTriage).min(1).max(APPROVAL_TRIAGES_MAX) });
 // 断る理由。not_found はそのコンテナの依頼が無い、state_mismatch はもう待っていない、triage_closed はオーガナイザー待ちでない（期限を過ぎたか人へ出した）、
-// human_only はオーガナイザーが答えられない依頼、cannot_withdraw は取り下げられない依頼、item_invalid は答えか取り次ぎの資料の形が区分に合わない、
+// human_only はオーガナイザーが答えられない依頼、cannot_withdraw は取り下げられない依頼、item_invalid は答えか取り次ぎの資料の形が区分に合わないか、取り次ぎの資料に項目が抜けている、
 // language_mismatch は取り次ぎの資料の言語が利用者の言語と違う
 export const TRIAGE_REFUSALS = ["not_found", "state_mismatch", "triage_closed", "human_only", "cannot_withdraw", "item_invalid", "language_mismatch"] as const;
 export const triageRefusal = z.enum(TRIAGE_REFUSALS);

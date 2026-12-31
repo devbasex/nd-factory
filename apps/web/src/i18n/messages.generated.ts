@@ -36,6 +36,7 @@ import enLocalMessage from "./messages/en/local/message.json";
 import enLocalMove from "./messages/en/local/move.json";
 import enLocalOutline from "./messages/en/local/outline.json";
 import enLocalPanel from "./messages/en/local/panel.json";
+import enLocalProgress from "./messages/en/local/progress.json";
 import enLocalQueue from "./messages/en/local/queue.json";
 import enLocalRender from "./messages/en/local/render.json";
 import enLocalRequirements from "./messages/en/local/requirements.json";
@@ -118,6 +119,7 @@ import jaLocalMessage from "./messages/ja/local/message.json";
 import jaLocalMove from "./messages/ja/local/move.json";
 import jaLocalOutline from "./messages/ja/local/outline.json";
 import jaLocalPanel from "./messages/ja/local/panel.json";
+import jaLocalProgress from "./messages/ja/local/progress.json";
 import jaLocalQueue from "./messages/ja/local/queue.json";
 import jaLocalRender from "./messages/ja/local/render.json";
 import jaLocalRequirements from "./messages/ja/local/requirements.json";
@@ -202,6 +204,7 @@ export const en = {
   ...enLocalMove,
   ...enLocalOutline,
   ...enLocalPanel,
+  ...enLocalProgress,
   ...enLocalQueue,
   ...enLocalRender,
   ...enLocalRequirements,
@@ -318,6 +321,7 @@ export const en = {
     ...enLocalMove["local"],
     ...enLocalOutline["local"],
     ...enLocalPanel["local"],
+    ...enLocalProgress["local"],
     ...enLocalQueue["local"],
     ...enLocalRender["local"],
     ...enLocalRequirements["local"],
@@ -407,6 +411,7 @@ export const ja = {
   ...jaLocalMove,
   ...jaLocalOutline,
   ...jaLocalPanel,
+  ...jaLocalProgress,
   ...jaLocalQueue,
   ...jaLocalRender,
   ...jaLocalRequirements,
@@ -523,6 +528,7 @@ export const ja = {
     ...jaLocalMove["local"],
     ...jaLocalOutline["local"],
     ...jaLocalPanel["local"],
+    ...jaLocalProgress["local"],
     ...jaLocalQueue["local"],
     ...jaLocalRender["local"],
     ...jaLocalRequirements["local"],

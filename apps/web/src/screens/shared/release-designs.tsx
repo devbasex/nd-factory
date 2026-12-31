@@ -136,9 +136,10 @@ function RowBody({ row, approval }: { row: DesignRow; approval: Approval }) {
   );
 }
 
-/** Issue ごとの設計書とモックの節。区分がリリースの承認だけに出す。項目を知らせない前の版の NDF では、対応していないことを出す（変更が無いと読ませない） */
-export function IssueDesigns({ approval, heading }: { approval: Approval; heading: RefObject<HTMLHeadingElement | null> }) {
+/** Issue ごとの設計書とモックの節。区分がリリースの承認だけに出す。項目を知らせない前の版の NDF では、対応していないことを出す（変更が無いと読ませない）。nested は、ほかの見出しの中に置くか */
+export function IssueDesigns({ approval, heading, nested = false }: { approval: Approval; heading: RefObject<HTMLHeadingElement | null>; nested?: boolean }) {
   const { t } = useI18n();
+  const Title = nested ? "h4" : "h3";
   const key = `${approval.approval_id}/${approval.material_digest}`;
   const [folds, fold] = useKeptFolds(key);
   const place = useReturnPlace<HTMLElement>(key);
@@ -148,9 +149,9 @@ export function IssueDesigns({ approval, heading }: { approval: Approval; headin
   const tally = STATES.map(({ state }) => ({ state, count: groups.filter((group) => group.state.state === state).length })).filter(({ count }) => count > 0);
   return (
     <section data-part="issue-designs" {...place}>
-      <h3 ref={heading} tabIndex={-1}>
+      <Title ref={heading} tabIndex={-1}>
         {t("screens.approvalDetail.designs.perIssue")}
-      </h3>
+      </Title>
       {groups.length > 0 ? (
         <p className="nd-note">{tally.map(({ state, count }) => t("screens.approvalDetail.designs.counted", { label: t(`screens.approvalDetail.designs.states.${state}`), count })).join(" / ")}</p>
       ) : (
