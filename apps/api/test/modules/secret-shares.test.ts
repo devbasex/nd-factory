@@ -127,7 +127,9 @@ describe("渡し先のセッションへ渡す（#3674）", () => {
 });
 
 describe("使えなくなった渡しの行を、定期ジョブが消す（#3674）", () => {
-  it.each([...ENDINGS, ["渡し先のプロジェクトの移し", (w: World) => w.project(PRJ, OTHER_TEAM)] as const])("%sの後に、3 つの行をまとめて消す", async (_name, end) => {
+  // 元の削除は渡しの行も消す（secret-share-operations.test.ts）。残るのは、削除が渡しの行を読んだ直後に別の渡しが通ったとき
+  const LEFT_BEHIND = ["渡しを残した元の削除", (w: World) => w.db.transactWrite([{ op: "delete", table: "secrets", key: { pk: `HOLDER#${OTHER_PRJ}`, sk: `SECRET#${w.secret_id}` }, condition: { kind: "exists", path: "pk" } } as never])] as const;
+  it.each([LEFT_BEHIND, ...ENDINGS.slice(1), ["渡し先のプロジェクトの移し", (w: World) => w.project(PRJ, OTHER_TEAM)] as const])("%sの後に、3 つの行をまとめて消す", async (_name, end) => {
     const w = await setup();
     await putShare(w.db, w.share);
     await end(w);
@@ -150,7 +152,7 @@ describe("使えなくなった渡しの行を、定期ジョブが消す（#367
   it("残り時間が足りなければ次の回へ回し、次の回が消す", async () => {
     const w = await setup();
     await putShare(w.db, w.share);
-    await w.removeSource();
+    await w.project(OTHER_PRJ, TEAM);
     // 行を読み終えた後に、残り時間が足りなくなる
     let calls = 0;
     await w.purge(() => (calls += 1) > 1);

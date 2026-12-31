@@ -272,7 +272,7 @@ const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals
 // 通知と通知先の 7 つの操作（#286・#606）
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
 // シークレットの 8 つの操作（#754・#1008・#1440）
-const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
+const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "secret_shares.create", "secret_shares.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
 /** アカウントグループの 4 つの操作（#3253） */
 const ACCOUNT_GROUP_OPERATIONS = ["account_groups.list", "account_groups.create", "account_groups.update", "account_groups.delete"];
 /** 許可されたドメインの 3 つの操作（#770） */

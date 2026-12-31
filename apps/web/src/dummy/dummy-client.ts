@@ -155,6 +155,8 @@ import pluginsList from "@nd-factory/contracts/generated/dummy/plugins.list.json
 import pluginsUpdate from "@nd-factory/contracts/generated/dummy/plugins.update.json";
 import secretsCreate from "@nd-factory/contracts/generated/dummy/secrets.create.json";
 import secretsDelete from "@nd-factory/contracts/generated/dummy/secrets.delete.json";
+import secretSharesCreate from "@nd-factory/contracts/generated/dummy/secret_shares.create.json";
+import secretSharesDelete from "@nd-factory/contracts/generated/dummy/secret_shares.delete.json";
 import secretsList from "@nd-factory/contracts/generated/dummy/secrets.list.json";
 import secretsUpdate from "@nd-factory/contracts/generated/dummy/secrets.update.json";
 import sessionCloudsList from "@nd-factory/contracts/generated/dummy/session_clouds.list.json";
@@ -387,6 +389,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "secrets.create": secretsCreate as DummyDoc,
   "secrets.update": secretsUpdate as DummyDoc,
   "secrets.delete": secretsDelete as DummyDoc,
+  "secret_shares.create": secretSharesCreate as DummyDoc,
+  "secret_shares.delete": secretSharesDelete as DummyDoc,
   "session_clouds.list": sessionCloudsList as DummyDoc,
   "session_handoffs.list": sessionHandoffsList as DummyDoc,
   "session_secrets.list": sessionSecretsList as DummyDoc,

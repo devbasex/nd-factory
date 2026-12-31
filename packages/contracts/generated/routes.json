@@ -1422,6 +1422,20 @@
 
 {
 "method": "POST",
+"path": "/v1/secret_shares/create",
+"operation": "secret_shares.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/secret_shares/delete",
+"operation": "secret_shares.delete",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/session_secrets/list",
 "operation": "session_secrets.list",
 "endpoint": "user"

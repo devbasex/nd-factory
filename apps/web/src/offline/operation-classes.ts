@@ -170,6 +170,8 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "secrets.create": ONLINE,
   "secrets.update": ONLINE,
   "secrets.delete": ONLINE,
+  "secret_shares.create": ONLINE,
+  "secret_shares.delete": ONLINE,
   "spend_caps.update": ONLINE,
   "organizers.create": ONLINE,
   "organizers.close": ONLINE,

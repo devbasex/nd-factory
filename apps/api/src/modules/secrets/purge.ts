@@ -1,10 +1,11 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
-import { secretCodec, secretKey, secretNameKey, type SecretRow, secretShareCodec, secretShareKey, type SecretShareRow, secretShareTargetKey, secretValueKey } from "@nd-factory/contracts/rows/secrets";
-import { cond, deleteIfVersion, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { secretCodec, secretKey, secretNameKey, type SecretRow, secretShareCodec, type SecretShareRow, secretValueKey } from "@nd-factory/contracts/rows/secrets";
+import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import { type Loaded, loadProject, projectUnchanged } from "../projects/rows.ts";
 import { sharedSecretRow } from "./delivery.ts";
+import { ALWAYS, shareRemoval } from "./share-rows.ts";
 
 // 移したかアーカイブしたプロジェクトのシークレットの行を消す定期の処理（docs/nd-factory/detail/secrets.md の「移したかアーカイブしたプロジェクトの行を消す」）。
 // 一覧にも受け渡しにも出ない行（登録したときのチームが、今の割り当てと違う行）を、シークレット 1 件ずつ消す。
@@ -17,8 +18,6 @@ export type PurgeSecretsDeps = { readonly db: Db; readonly log: Logger };
 const SCAN_PAGE = 100;
 // 置き場がプロジェクトの区切りの頭
 const PROJECT_HOLDER = "HOLDER#prj_";
-// 行の有無に依らず通る条件。暗号文の無い（値の無い）シークレットでも、書き込み全体を取り消させない
-const ALWAYS = cond.or(cond.exists("pk"), cond.notExists("pk"));
 
 type ProjectRows = { readonly byProject: ReadonlyMap<string, readonly SecretRow[]>; readonly shares: readonly Loaded<SecretShareRow>[] };
 
@@ -47,20 +46,10 @@ async function projectRows(db: Db, outOfTime: () => boolean): Promise<ProjectRow
   return { byProject, shares };
 }
 
-// シークレット 1 件の行（シークレット・暗号文・名前）を消す書き込み
+// シークレット 1 件の行（シークレット・暗号文・名前）を消す書き込み。暗号文の無い（値の無い）シークレットでも、書き込み全体を取り消させない
 function removal(row: SecretRow): TransactItem[] {
   const named = { holder_id: row.holder_id, secret_id: row.secret_id, name: row.name, ...(row.team_id === undefined ? {} : { team_id: row.team_id }) };
   return [secretKey(named), secretValueKey(named), secretNameKey(named)].map((key): TransactItem => ({ table: "secrets", op: "delete", key, condition: ALWAYS, onConflict: "fail" }));
-}
-
-// 渡し 1 件の行（渡し・渡し先を探す行・渡し先の名前）を消す書き込み。3 つは同じトランザクションで作るので、渡しの行が読んだときのままなら、ほかの 2 つも同じ渡しのもの
-function shareRemoval({ row, stored }: Loaded<SecretShareRow>): TransactItem[] {
-  const { secret_id, holder_id, from_project_id } = row;
-  const rest = [secretShareTargetKey({ holder_id: from_project_id, secret_id, to_project_id: holder_id }), secretNameKey(row)];
-  return [
-    deleteIfVersion({ table: "secrets", key: secretShareKey(row), expect: stored, onConflict: "fail" }),
-    ...rest.map((key): TransactItem => ({ table: "secrets", op: "delete", key, condition: ALWAYS, onConflict: "fail" })),
-  ];
 }
 
 // 渡し 1 件が使えなくなっていれば消す。どちらかのプロジェクトの行が無ければ、割り当てが分からないので消さない。
@@ -68,7 +57,7 @@ function shareRemoval({ row, stored }: Loaded<SecretShareRow>): TransactItem[] {
 async function purgeShare({ db, log }: PurgeSecretsDeps, share: Loaded<SecretShareRow>): Promise<"kept" | "deleted" | "left"> {
   const [from, to] = await Promise.all([loadProject(db, share.row.from_project_id), loadProject(db, share.row.holder_id)]);
   if (from === null || to === null || (await sharedSecretRow(db, share.row, to.row.current_team_id)) !== null) return "kept";
-  const outcome = await writeAtomically(db, [...shareRemoval(share), projectUnchanged(from), projectUnchanged(to)], log);
+  const outcome = await writeAtomically(db, [...shareRemoval(share.row, "share", share.stored, "fail"), projectUnchanged(from), projectUnchanged(to)], log);
   return outcome.ok ? "deleted" : "left";
 }
 

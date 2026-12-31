@@ -34,8 +34,9 @@ import { failed, pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { createAccountGroupHandlers } from "./account-group-handlers.ts";
 import { groupOfCaller, groupToEnter, groupToList, groupToStart, refOf, visibleToCaller, whenGroupsOn } from "./account-group-choices.ts";
-import { accountSecretRows, deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, type SessionSecret, winningSecrets } from "./delivery.ts";
+import { accountSecretRows, deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, receivedSecrets, type SessionSecret, winningSecrets } from "./delivery.ts";
 import type { SealedSecret, SecretEncryptor } from "./encrypt.ts";
+import { allSharesRemoval, createShareHandlers, isReceivedName, type SharedView, sharedViews } from "./shares.ts";
 import { descriptionRefusal, nameRefusal, valueRefusal } from "@nd-factory/contracts/secret-rules";
 import { registeredToolId, toolIdOf, toolOfName } from "@nd-factory/contracts/secret-tools";
 
@@ -57,8 +58,9 @@ type HolderRef = Pick<Extract<CreateItem, { holder: "user" }>, "holder"> | Pick<
 type Holder = ListItem | SecretToEnter | UpdateItem | DeleteItem | HolderRef;
 
 // teamId は、置き場がプロジェクトのときだけ持つ、今の割り当てのチーム。guards は、確定のときも書ける人のままであることの照らし
+// isOwner は、一覧を読むプロジェクトのチームの持ち主か
 // isVisible は、利用者の置き場のとき、呼んだ主体に見せてよい行か（AI には、別のアカウントグループの行を無いものとして扱う）
-type Place = { readonly holderId: string; readonly teamId?: Id<"team">; readonly isVisible?: (row: SecretRow) => boolean; readonly guards: readonly TransactItem[] };
+type Place = { readonly holderId: string; readonly teamId?: Id<"team">; readonly isVisible?: (row: SecretRow) => boolean; readonly isOwner?: boolean; readonly guards: readonly TransactItem[] };
 type Found = { readonly ok: true; readonly place: Place } | { readonly ok: false; readonly refused: HandlerOutput };
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
@@ -72,8 +74,9 @@ async function readablePlace(ctx: HandlerContext, item: ListItem): Promise<Place
   // 利用者の置き場は、委任には見せない
   if (item.holder === "user") return isSelf(ctx.principal) ? await ownPlace(ctx) : null;
   const teamId = (await loadProject(ctx.db, item.project_id))?.row.current_team_id as Id<"team"> | undefined;
-  if (teamId === undefined || (await seatOf(ctx.db, teamId, personOf(ctx))) === null) return null;
-  return { holderId: item.project_id, teamId, guards: [] };
+  const seat = teamId === undefined ? null : await seatOf(ctx.db, teamId, personOf(ctx));
+  if (teamId === undefined || seat === null) return null;
+  return { holderId: item.project_id, teamId, isOwner: seat.row.role === "owner", guards: [] };
 }
 
 // 書く置き場。チームとプロジェクトは持ち主だけ
@@ -131,6 +134,22 @@ const viewOf = (row: SecretRow, selectable: ReadonlySet<string>) => ({
   version: row.version,
 });
 
+type ListedSecret = { readonly row: SecretRow; readonly extra: { readonly shared?: SharedView; readonly received?: true } };
+
+/** プロジェクトの一覧に足す、渡し先と、渡されたもの。渡されたものは渡し先の行に見せ、元のプロジェクト・チーム・人を出さない */
+async function withShares(deps: SecretModuleDeps, ctx: HandlerContext, { holderId, teamId, isOwner }: Place, rows: readonly SecretRow[]): Promise<ListedSecret[]> {
+  if (teamId === undefined) return rows.map((row) => ({ row, extra: {} }));
+  const visible = new Set<string>(await deps.visibleProjects(ctx.principal));
+  const [views, received] = await Promise.all([sharedViews(ctx.db, holderId, visible, isOwner === true && ctx.principal.kind === "human"), receivedSecrets(ctx.db, holderId, teamId)]);
+  return [
+    ...rows.map((row) => {
+      const shared = views.get(row.secret_id);
+      return { row, extra: shared === undefined ? {} : { shared } };
+    }),
+    ...received.map(({ share, row }) => ({ row: { ...row, holder_id: share.holder_id, updated_by: share.shared_by, updated_at: share.shared_at }, extra: { received: true as const } })),
+  ];
+}
+
 const listHandler =
   (deps: SecretModuleDeps): Handler =>
   async (raw, ctx) => {
@@ -140,9 +159,9 @@ const listHandler =
     const only = item.holder === "user" && item.account_group !== undefined ? await groupToList(ctx, item.account_group) : undefined;
     if (only === null) return NOT_FOUND;
     const rows = (await loadAll(ctx.db, secretCodec, secretKey({ holder_id: place.holderId, secret_id: "" }).pk, "SECRET#", "secrets")).map((r) => r.row).filter((row) => belongsTo(place, row) && (only === undefined || row.account_group === only.column));
-    const page = pageOf(rows, (row) => row.name, item);
+    const page = pageOf(await withShares(deps, ctx, place, rows), ({ row }) => row.name, item);
     const selectable = await selectableProjects(deps, ctx, item);
-    return { result: { ok: true, items: page.items.map((row) => viewOf(row, selectable)), next_cursor: page.next_cursor }, writes: [] };
+    return { result: { ok: true, items: page.items.map(({ row, extra }) => ({ ...viewOf(row, selectable), ...extra })), next_cursor: page.next_cursor }, writes: [] };
   };
 
 // 行に置く渡す先。今選べる分だけを送った内容で置き換え、選べないもの（応答に出さない）は残す。
@@ -237,7 +256,7 @@ const createSecret =
     const ref = { holder_id: place.holderId, secret_id: newId("sec", ctx.clock) };
     const team = place.teamId === undefined ? {} : { team_id: place.teamId };
     const name = { ...ref, name: item.name, ...team, ...groupColumn(group.column) };
-    if (await isNameTaken(ctx, name, group.sameName)) return refuse(409, "name_taken");
+    if (await isNameTaken(ctx, name, group.sameName)) return refuse(409, item.holder === "project" && (await isReceivedName(ctx.db, name)) ? "received_secret" : "name_taken");
     const now = ctx.clock.iso();
     const row = {
       ...name,
@@ -340,7 +359,7 @@ const updateSecret =
     return { result: { ok: true, item: viewOf({ ...next, version: read.row.version + 1 }, selectable) }, writes };
   };
 
-// 暗号文も消し、名前・消した人・時刻だけを操作の記録と同じ期間残す
+// 暗号文と、ほかのプロジェクトへの渡しも消し、名前・消した人・時刻だけを操作の記録と同じ期間残す
 const deleteHandler: Handler = async (raw, ctx) => {
   const item = raw as DeleteItem;
   const found = await secretToChange(ctx, item);
@@ -363,6 +382,7 @@ const deleteHandler: Handler = async (raw, ctx) => {
         item: rowToCreate(secretDeletedCodec, { ...named, deleted_by: personOf(ctx), deleted_at: ctx.clock.iso(), expire_at: expireAtSeconds(ctx.clock.epochMs() + AUDIT_RETENTION_DAYS * 86_400_000) }),
         onConflict: "state_mismatch",
       }),
+      ...(place.teamId === undefined ? [] : await allSharesRemoval(ctx.db, read.row)),
       ...place.guards,
     ],
   };
@@ -418,6 +438,7 @@ const givenSecretsHandler: Handler = async (raw, ctx) => {
 export function createSecretHandlers(deps: SecretModuleDeps & { readonly flags: Pick<FeatureFlags, "isOn"> }): Readonly<Record<string, Handler>> {
   return {
     ...createAccountGroupHandlers(deps.flags),
+    ...createShareHandlers(deps),
     "secrets.list": listHandler(deps),
     "secrets.create": whenGroupsOn(deps.flags, createHandler(deps)),
     "secrets.update": whenGroupsOn(deps.flags, (raw, ctx) => updateSecret(deps)(raw as UpdateItem, ctx)),

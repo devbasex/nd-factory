@@ -34800,6 +34800,30 @@
 "type": "integer",
 "minimum": 1,
 "maximum": 9007199254740991
+},
+"shared": {
+"type": "object",
+"properties": {
+"project_ids": {
+"maxItems": 20,
+"type": "array",
+"items": {
+"type": "string",
+"pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"has_unseen": {
+"type": "boolean"
+}
+},
+"required": [
+"project_ids"
+],
+"additionalProperties": false
+},
+"received": {
+"type": "boolean",
+"const": true
 }
 },
 "required": [
