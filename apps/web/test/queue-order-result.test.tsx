@@ -119,6 +119,23 @@ describe("並び順を渡した結果", () => {
     expect(held()).toBeNull();
   });
 
+  it("断られて残した並びは、元の順に戻せる", async () => {
+    const { host, server } = setup("machine");
+    server.refused = "containers_unavailable";
+    click(host.querySelector('[data-entry="web/#13"] .nd-menu-button'));
+    click(host.querySelector('[data-entry="web/#13"] [data-control="order-top"]'));
+    await settle();
+    click(buttonNamed(host, "元の順に戻す"));
+    expect(shown(host)).toEqual(["web/#11", "web/#12", "web/#13"]);
+    expect(host.querySelector('[data-part="order-held"]')).toBeNull();
+  });
+
+  it.each(["not_owner", "offline", "halted"] as const)("持ち主でないか、端末がオフラインか、止まったセッションなら（%s）、動かす手を出さない", (block) => {
+    expect(setup(block).host.querySelector('[data-part="order-handle"]')).toBeNull();
+  });
+});
+
+describe("動かした並びをやめるとき", () => {
   /** #13 を先頭へ動かし、API が受けた（refused があれば断った）所 */
   async function moved(refused: string | null = null) {
     const panel = setup();
@@ -169,20 +186,5 @@ describe("並び順を渡した結果", () => {
     expect(shown(host)).toEqual(BEFORE);
     expect(problem()).toContain("元の順に戻しました");
     clock.mockRestore();
-  });
-
-  it("断られて残した並びは、元の順に戻せる", async () => {
-    const { host, server } = setup("machine");
-    server.refused = "containers_unavailable";
-    click(host.querySelector('[data-entry="web/#13"] .nd-menu-button'));
-    click(host.querySelector('[data-entry="web/#13"] [data-control="order-top"]'));
-    await settle();
-    click(buttonNamed(host, "元の順に戻す"));
-    expect(shown(host)).toEqual(["web/#11", "web/#12", "web/#13"]);
-    expect(host.querySelector('[data-part="order-held"]')).toBeNull();
-  });
-
-  it.each(["not_owner", "offline", "halted"] as const)("持ち主でないか、端末がオフラインか、止まったセッションなら（%s）、動かす手を出さない", (block) => {
-    expect(setup(block).host.querySelector('[data-part="order-handle"]')).toBeNull();
   });
 });
