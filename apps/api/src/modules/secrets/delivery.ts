@@ -1,10 +1,10 @@
-import { secretCodec, secretKey, type SecretRow } from "@nd-factory/contracts/rows/secrets";
+import { secretCodec, secretKey, type SecretRow, secretShareCodec, secretShareKey, type SecretShareRow } from "@nd-factory/contracts/rows/secrets";
 import type { SessionAccountGroup } from "@nd-factory/contracts/rows/account-groups";
 import type { RepositoryRow } from "@nd-factory/contracts/rows/projects";
 import type { Db } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
 import type { GithubApp } from "../projects/github-app.ts";
-import { loadAll, repositoriesOf } from "../projects/rows.ts";
+import { loadAll, loadProject, repositoriesOf } from "../projects/rows.ts";
 import { usableInGroup } from "./account-groups.ts";
 
 // 1 つのセッションに渡せるシークレットの決め方（docs/nd-factory/detail/secrets.md の「渡し方の決まり」）。値は読まない
@@ -65,13 +65,32 @@ export const accountSecretRows = async (db: Db, userId: string, accountGroup: Se
     .flatMap(({ row }) => (row.has_value ? [row] : []))
     .sort((a, b) => (a.secret_id < b.secret_id ? -1 : 1));
 
-/** このセッションに渡してよい行を、優先する置き場（利用者・プロジェクト・チーム）の順に返す。選んでいないプロジェクトの行・別のアカウントグループの行・前のチームが登録した行は含めない */
+/**
+ * 渡しの行が今も使えるなら、元のシークレットの行。使えなければ null（docs/nd-factory/detail/secrets.md の「別のプロジェクトへの渡し」）。使える条件はここだけに置く。
+ * toTeamId は渡し先の今の割り当てのチーム。返す行の置き場は元のプロジェクトなので、渡し先の人への応答に holder_id・team_id・updated_by を出さない。
+ * 元の行は Query で読む。定期ジョブの関数は、表 secrets の GetItem を許されていない
+ */
+export async function sharedSecretRow(db: Db, share: SecretShareRow, toTeamId: string | undefined): Promise<SecretRow | null> {
+  if (share.team_id !== toTeamId) return null;
+  const { pk, sk } = secretKey({ holder_id: share.from_project_id, secret_id: share.secret_id });
+  const [project, [secret]] = await Promise.all([loadProject(db, share.from_project_id), loadAll(db, secretCodec, pk, sk ?? "", "secrets")]);
+  if (secret === undefined || project?.row.current_team_id !== share.from_team_id || secret.row.team_id !== share.from_team_id) return null;
+  return secret.row;
+}
+
+/** ほかのプロジェクトから渡され、今も使えるシークレットの行 */
+export async function receivedSecretRows(db: Db, projectId: string, teamId: string): Promise<SecretRow[]> {
+  const shares = await loadAll(db, secretShareCodec, secretShareKey({ holder_id: projectId, secret_id: "" }).pk, "SHARED#", "secrets");
+  return (await Promise.all(shares.map(({ row }) => sharedSecretRow(db, row, teamId)))).flatMap((row) => (row === null ? [] : [row]));
+}
+
+/** このセッションに渡してよい行を、優先する置き場（利用者・プロジェクト・チーム）の順に返す。選んでいないプロジェクトの行・別のアカウントグループの行・前のチームが登録した行は含めない。ほかのプロジェクトから渡されたものは、プロジェクトのものとして扱う */
 export async function readSessionSecrets(db: Db, { userId, projectId, teamId, accountGroup }: SessionOwner): Promise<SessionSecret[]> {
-  const [user, project, team] = await Promise.all([userId === null ? [] : ownSecretRows(db, userId, accountGroup), secretRowsOf(db, projectId), secretRowsOf(db, teamId)]);
+  const [user, project, received, team] = await Promise.all([userId === null ? [] : ownSecretRows(db, userId, accountGroup), secretRowsOf(db, projectId), receivedSecretRows(db, projectId, teamId), secretRowsOf(db, teamId)]);
   const selected = (row: SecretRow) => row.project_ids?.includes(projectId) === true;
   return [
     ...user.filter(selected).map((row) => ({ holder: "user" as const, row })),
-    ...project.filter((row) => row.team_id === teamId).map((row) => ({ holder: "project" as const, row })),
+    ...[...project.filter((row) => row.team_id === teamId), ...received].map((row) => ({ holder: "project" as const, row })),
     ...team.filter(selected).map((row) => ({ holder: "team" as const, row })),
   ];
 }

@@ -2,7 +2,7 @@
 
 プロジェクトに登録したシークレットを別のプロジェクトで使うには、今は本人が値を探して入れ直す。この設計では、値を写さず、「このプロジェクトでも使ってよい」という記録だけを足す。本人は会話のカードで渡し先と使える人を確かめ、1 回確定する。採らなかった案は[決定の記録](#決定の記録)にある。
 
-nd-factory が回す開発（B）のための製品の機能で、変えるのは nd-factory のコード（A）である。設計だけがあり、まだ作っていない。要求と受け入れ条件は [#3674](https://github.com/devbasex/nd-factory/issues/3674) にある。NDF の側の作業は devbasex/ai-plugins#7711 で行う。
+nd-factory が回す開発（B）のための製品の機能で、変えるのは nd-factory のコード（A）である。渡しの行を読む側と、使えなくなった行の片付けだけを作った。渡す・取りやめる操作とフロントはまだ作っていない。要求と受け入れ条件は [#3674](https://github.com/devbasex/nd-factory/issues/3674) にある。NDF の側の作業は devbasex/ai-plugins#7711 で行う。
 
 この文書では、シークレットを登録したプロジェクトを「元のプロジェクト」、使えるようにした別のプロジェクトを「渡し先」と呼ぶ。
 
@@ -105,7 +105,7 @@ flowchart LR
 2. 元のシークレットの行がある
 3. 元のプロジェクトの今のチームが、渡しの行にある元のチームと、シークレットの行のチームの両方と同じ
 
-元の削除・移し・アーカイブは、行の片付けを待たずに、この条件ですぐ効く。外れた行は、[移したプロジェクトの行を消す](../../docs/nd-factory/detail/secrets.md#移したかアーカイブしたプロジェクトの行を消す)今の定期ジョブ（10 分ごと）が、3 つまとめて消す。
+元の削除・移し・アーカイブは、行の片付けを待たずに、この条件ですぐ効く。外れた行は、[移したプロジェクトの行を消す](../../docs/nd-factory/detail/secrets.md#移したかアーカイブしたプロジェクトの行を消す)今の定期ジョブ（10 分ごと）が、3 つまとめて消す。元か渡し先のプロジェクトの行が無ければ、割り当てが分からないので消さない。
 
 ## 入出力のコントラクト
 
@@ -315,8 +315,8 @@ sequenceDiagram
 
 ## 作る順
 
-1. 行の形・操作の形・トグル（既定 Off）と、渡し先のセッションが読む道・定期ジョブの片付け
-2. 渡す・取りやめる操作と、設定の案 `secret_share`
+1. 行の形と、渡し先のセッションが読む道・定期ジョブの片付け・控えから戻すときに渡しを除くこと（作った）
+2. 操作の形・トグル（既定 Off）・渡す・取りやめる操作と、設定の案 `secret_share`
 3. カード・設定のページ・確認の文。ここで通して使えるので、トグルを On にする
 
 ## どこを変えるか
@@ -330,6 +330,7 @@ sequenceDiagram
 | `apps/api/src/modules/secrets/delivery.ts` | 渡されたものを、渡せるものに足す。使える条件はここに 1 つだけ置く |
 | `apps/api/src/modules/secrets/index.ts`・`purge.ts` | 渡す・取りやめる・一覧・削除・片付け |
 | `apps/api/src/modules/local/setting-plans.ts`・`session-secrets.ts` | 案の受け取りと確定、今の設定と、解除した PC に渡した名前の一覧に渡されたものを含める |
+| `infra/lib/secret-store-restore.ts` | 控えから戻すときに、渡しの行を除く |
 | `apps/nd-runtime/src/setting-plans.ts` | `nd-settings` の使い方と、受ける種類 |
 | `apps/web/src/screens/local/setting-plans.tsx`・`secret-detail.tsx`・`secrets.tsx`・`project-settings.tsx`・`shared/secret-names.tsx` | カード・一覧・取りやめ・確認の文 |
 | `docs/nd-factory/fragments/detail/secrets/`・`docs/nd-factory/mission-setting-plans.md` | 作った動きを今の設計書へ移す |

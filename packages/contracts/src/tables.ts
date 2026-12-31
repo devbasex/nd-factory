@@ -9,7 +9,7 @@ import { allowedDomainCodec, browserPresenceCodec, cognitoSubjectCodec, delegati
 import { CONNECTOR_ROWS } from "./rows/connectors.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
-import { secretCodec, secretDeletedCodec, secretNameCodec, secretValueCodec } from "./rows/secrets.ts";
+import { secretCodec, secretDeletedCodec, secretNameCodec, secretShareCodec, secretShareTargetCodec, secretValueCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
 import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionFormsCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionBranchesCodec, sessionCommandsCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionPositionCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, projectPurgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
@@ -336,6 +336,8 @@ export const TABLES = defineTables([
       { name: "secret_value", skPattern: new RegExp(`^VALUE#${ID}$`), codec: secretValueCodec, writes: "overwrite" },
       { name: "secret_name", skPattern: new RegExp(`^NAME#${ID}(?:#${ID})?$`), codec: secretNameCodec, writes: "append" },
       { name: "secret_deleted", skPattern: new RegExp(`^DELETED#${ID}$`), codec: secretDeletedCodec, writes: "append" },
+      { name: "secret_share", skPattern: new RegExp(`^SHARED#${ID}$`), codec: secretShareCodec, writes: "append" },
+      { name: "secret_share_target", skPattern: new RegExp(`^SHARED_TO#${ID}#${ID}$`), codec: secretShareTargetCodec, writes: "append" },
     ],
   }),
   // その環境を運営するための値（フィーチャートグル。#1750。SaaS オーナー。#1751。開発者モード。#2209）。検証環境と本番環境はスタックが別なので、値は混ざらない

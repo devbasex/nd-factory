@@ -12,7 +12,7 @@ import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
 import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
 import { archivedProjectsMarkKey, archivedProjectsMarkRow, developerModeKey, developerModeRow, globalFlagKey, globalFlagRow, noticeFlagMarkKey, noticeFlagMarkRow, saasOwnerKey, saasOwnerMarkKey, saasOwnerMarkRow, saasOwnerRow, usageDayKey, usageDayRow, userFlagKey, userFlagRow } from "../../src/rows/saas.ts";
-import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
+import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretShareKey, secretShareRow, secretShareTargetKey, secretShareTargetRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
 import {
@@ -1375,6 +1375,8 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
   secret_value: { schema: secretValueRow, keyOf: secretValueKey, overwrite: true, sample: { schema_version: 2, version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, ciphertext: new Uint8Array([1]) } },
   secret_name: { schema: secretNameRow, keyOf: secretNameKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN" } },
   secret_deleted: { schema: secretDeletedRow, keyOf: secretDeletedKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: TEAM, name: "NPM_TOKEN", deleted_by: USR, deleted_at: AT, expire_at: 1795000000 } },
+  secret_share: { schema: secretShareRow, keyOf: secretShareKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: PRJ, team_id: TEAM, name: "NPM_TOKEN", from_project_id: id("prj", 9), from_team_id: id("team", 9), shared_by: USR, shared_at: AT } },
+  secret_share_target: { schema: secretShareTargetRow, keyOf: secretShareTargetKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, secret_id: SEC, holder_id: id("prj", 9), to_project_id: PRJ, to_team_id: TEAM } },
   connector_connection: {
     schema: connectorConnectionRow,
     keyOf: connectorConnectionKey,
