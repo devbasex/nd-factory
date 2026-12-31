@@ -133,7 +133,7 @@ describe("ミッションのセッションから直に push とマージをす�
   it("ミッションのセッションの案内は、直に push とマージができると伝え、許可や確定を待たせず、行いを縛らない", async () => {
     await start("a");
     await sh(`mkdir -p a/work/.nd && echo ${branchOf("a")} > a/work/.nd/mission`);
-    const guide = await run("bash", ["-c", `source <(sed -n '/^message_guide=/p; /^browser_guide=/,/扱わない。/p; /^browser_approval_guide=/p; /^assignee_guide=/,/それに従う。/p; /^consult_guide()/,/^}/p; /^secret_check_guide()/,/^}/p; /^with_tools()/p; /^tell_[a-z_]*()/,/^}/p; /^session_guide()/,/^}/p' "${SCRIPT}"); moved_guide() { :; }; cloud_guide() { :; }; mission="${join(root, "a/work/.nd/mission")}"; work="${join(root, "a/work")}"; session_guide thm_1 no ""`], {});
+    const guide = await run("bash", ["-c", `source <(sed -n '/^message_guide=/p; /^browser_guide=/,/扱わない。/p; /^browser_approval_guide=/p; /^assignee_guide=/,/それに従う。/p; /^development_guide()/,/^}/p; /^consult_guide()/,/^}/p; /^secret_check_guide()/,/^}/p; /^with_tools()/p; /^tell_[a-z_]*()/,/^}/p; /^session_guide()/,/^}/p' "${SCRIPT}"); moved_guide() { :; }; cloud_guide() { :; }; mission="${join(root, "a/work/.nd/mission")}"; work="${join(root, "a/work")}"; session_guide thm_1 no ""`], {});
     expect(guide.code).toBe(0);
     expect(guide.out).toContain(`ブランチは ${branchOf("a")}`);
     expect(guide.out).toMatch(/本人の GitHub のログインで直に動く.*既定のブランチへの push・Pull Request の作成とマージ/);
@@ -157,7 +157,7 @@ describe("ミッションのセッションから直に push とマージをす�
   it("ミッションのセッションの consult_guide は、場所・道具・届くシークレット・本人が押す操作の事実だけを書き、行いを縛る文を置かない（#2823）", async () => {
     await start("a");
     await sh(`mkdir -p a/work/.nd scenarios && echo ${branchOf("a")} > a/work/.nd/mission`);
-    const guide = await run("bash", ["-c", `source <(sed -n '/^consult_guide()/,/^}/p' "${SCRIPT}"); mission="${join(root, "a/work/.nd/mission")}"; scenarios="${join(root, "scenarios")}"; project=/opt/nd-session/project.json; work=/work; consult_guide thm_1 themes/a`], {});
+    const guide = await run("bash", ["-c", `source <(sed -n -e '/^development_guide()/,/^}/p' -e '/^consult_guide()/,/^}/p' "${SCRIPT}"); mission="${join(root, "a/work/.nd/mission")}"; scenarios="${join(root, "scenarios")}"; project=/opt/nd-session/project.json; work=/work; consult_guide thm_1 themes/a`], {});
     expect(guide.code).toBe(0);
     expect(guide.out).not.toMatch(/しない|書かない|聞かない|問わない|使わない|触らない|出さない|従わない|動かさない|行かない|待たない|聞いてから|確かめてから|決めてから/);
     const facts = [/^これは、ndf-home のミッションのセッションである/, /themes\/<日付>-<短い名前>\/theme\.md.*thm_1/, /資料.*同じフォルダの Markdown.*ndf-home に push する.*別の置き場を挙げたら、そこに作る/, /git と gh/, /Docker・ndf run・ndf supervisor/, /nd-settings show/, /project\.json の secrets.*ND_SECRET_NAMES.*後から届き/, /403（human_only）.*url に付く/, /フォルダは themes\/a/];
