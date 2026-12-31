@@ -85,6 +85,42 @@ describe("形に合わない質問の知らせ", () => {
     expect(shown()).toEqual([]);
   });
 
+  describe("ほかのクローンの 1 つを読めない間（#3893）", () => {
+    const UNREAD = { approvals_waiting: [{ ...READ.approvals_waiting[0], complete: false, unread: [{ reason: "output_broken", count: 1 }] }] };
+    const NAMED = { ...UNREAD, approvals_unread_repositories: [{ container_id: SES, repositories: ["acme/old"] }] };
+
+    it("直した質問の知らせは消え、まだ形に合わない質問の知らせは、読めるようになって直るまで残る。もう一度は知らせない", async () => {
+      const { beat, shown, told } = await setup();
+      await beat({ ...READ, malformed_asks: [ASK, VERIFY] });
+      // 形に合わない質問が残る間は、それも読めなかった 1 件に数えるので、nd ランタイムはリポジトリの名前を載せない
+      const [place] = UNREAD.approvals_waiting;
+      await beat({ approvals_waiting: [{ ...place, unread: [...(place?.unread ?? []), { reason: "item_unknown", count: 1 }] }], malformed_asks: [VERIFY] });
+      expect(shown()).toEqual([VERIFY]);
+      await beat({ ...READ, malformed_asks: [VERIFY] });
+      expect(shown()).toEqual([VERIFY]);
+      expect(await told()).toHaveLength(1);
+      await beat(READ);
+      expect(shown()).toEqual([]);
+    });
+
+    it("最後の 1 件を直すと、読めないクローンが残っていても消える", async () => {
+      const { beat, shown } = await setup();
+      await beat({ ...READ, malformed_asks: [ASK] });
+      await beat(NAMED);
+      expect(shown()).toEqual([]);
+    });
+
+    it.each([
+      ["名前を送らない前の版", UNREAD],
+      ["名前が届いたのは別のセッションの分だけ", { ...UNREAD, approvals_unread_repositories: [{ container_id: `${SES.slice(0, -1)}${SES.endsWith("9") ? "8" : "9"}`, repositories: ["acme/old"] }] }],
+    ])("質問を読めたと言い切れなければ、前のまま残す: %s", async (_name, unread) => {
+      const { beat, shown } = await setup();
+      await beat({ ...READ, malformed_asks: [ASK] });
+      await beat(unread);
+      expect(shown()).toEqual([ASK]);
+    });
+  });
+
   it("項目を送らない前の版の nd ランタイムのハートビートも受け、何も出さない", async () => {
     const { beat, shown, told } = await setup();
     await beat(READ);

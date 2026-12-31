@@ -18,10 +18,12 @@ const isSame = (a: Omit<Kept, "told">, b: Omit<Kept, "told">): boolean =>
 /**
  * 今の一覧。質問を読めたセッションの分は届いた一覧に置き換え、直ったものと無くなったものを消す。
  * 読めなかったセッションの分は前のまま残し、コンテナが無くなったと分かった分だけを消す。
- * 出力が壊れていて形に合わない質問が 1 つも届かなければ、直ったのか読めなかったのかが分からないので、読めなかったとする（消すと、読めたときにもう一度知らせる）
+ * 出力が壊れていて形に合わない質問が 1 つも届かなければ、直ったのか読めなかったのかが分からないので、読めなかったとする（消すと、読めたときにもう一度知らせる）。
+ * 読めなかったリポジトリの名前が届いたセッションは、壊れていたのがほかのクローンの `ndf run --status` だけで、コンテナに 1 か所の質問は全部読めている（#3893）
  */
-function mergedAsks(before: readonly Kept[], { approvals_waiting: waiting = [], malformed_asks: found = [], containers }: HeartbeatRequest): Kept[] {
-  const isUnsure = ({ container_id, unread = [] }: (typeof waiting)[number]): boolean => unread.some(({ reason }) => reason === "output_broken") && !found.some((ask) => ask.container_id === container_id);
+function mergedAsks(before: readonly Kept[], { approvals_waiting: waiting = [], malformed_asks: found = [], approvals_unread_repositories: named = [], containers }: HeartbeatRequest): Kept[] {
+  const isUnsure = ({ container_id, unread = [] }: (typeof waiting)[number]): boolean =>
+    unread.some(({ reason }) => reason === "output_broken") && ![...found, ...named].some((one) => one.container_id === container_id);
   const read = new Set(waiting.filter((place) => !isUnsure(place)).map(({ container_id }) => container_id));
   const kept = before.filter(({ container_id }) => !read.has(container_id) && containers?.sessions?.some(({ session_id }) => session_id === container_id) !== false);
   return [...kept, ...found.filter(({ container_id }) => read.has(container_id)).map((ask) => ({ ...ask, told: before.some((b) => b.told && isSame(b, ask)) }))];
