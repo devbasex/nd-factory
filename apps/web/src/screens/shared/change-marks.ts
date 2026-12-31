@@ -3,7 +3,7 @@ import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import type { Clock } from "@nd-factory/core/clock";
 import { createContext, useCallback, useContext, useEffect, useRef } from "react";
 import type { OneItem, RouteClient, ScreenIo } from "../../app/operations.ts";
-import { type ForegroundRead, startForegroundPolling } from "./foreground-polling.ts";
+import { type ForegroundRead, PollingShownContext, startForegroundPolling } from "./foreground-polling.ts";
 import { startEvery, usePollWhile } from "./poll.ts";
 import type { ScreenReadView } from "./read.ts";
 
@@ -23,7 +23,7 @@ export const USAGE_GAP_MS = 30_000;
 export const STATUS_GAP_MS = 60_000;
 /** 期限が過ぎたかを確かめる間隔。通信はしない */
 const STEP_MS = 1_000;
-/** change_marks.get の要素 1 つで指せるセッションの数 */
+/** change_marks.get の要素 1 つで指せるセッションの数。こぼれたセッションは、今の間隔で読み直す（isInterval） */
 const SESSIONS_MAX = 8;
 /** 消えた番号の値 */
 const GONE = "";
@@ -49,6 +49,8 @@ type Follow = {
   readonly containerId?: string;
   /** 会話か実行の会話か。開いている間は印を 2 秒ごとに読む */
   readonly isConversation?: boolean;
+  /** 置いた欄が見えているか。セッションが上限より多いとき、見えているものを先に印へ入れる */
+  readonly isShown?: () => boolean;
   /** 番号によらず読み直す、読んだ中身の期限（サーバーの時刻のミリ秒） */
   readonly dueAt?: () => number | null;
   /** 裏に置いたページでも、readHidden で起こすか */
@@ -69,8 +71,8 @@ export type ChangeMarks = {
   setMachines(ids: readonly string[]): void;
   /** 番号を見始める。やめる関数を返す */
   follow(spec: Follow): () => void;
-  /** その PC の分を、今の間隔で読み直すか。PC を挙げなければ、どの PC も */
-  isInterval(machineId?: string): boolean;
+  /** その PC の分を、今の間隔で読み直すか。PC を挙げなければ、どの PC も。セッションを挙げれば、最後の印にその番号が載っていないときも真 */
+  isInterval(machineId?: string, containerId?: string): boolean;
   /** 印を続けて読めていないなら、読めなくなった時刻。読めていれば null */
   failingSince(): number | null;
   /** 裏に置いたページが 1 回だけ読む。読めなければ、裏でも起こすものをすべて起こす */
@@ -86,6 +88,12 @@ export type ChangeMarks = {
 };
 
 type Deps = { readonly client: Pick<RouteClient<"R2">, "call">; readonly clock: Pick<Clock, "epochMs">; readonly online: () => boolean };
+
+/** セッションを印に入れる順。小さいほど先で、見えている会話を最も先にする */
+const rankOf = ({ isConversation, isShown }: Follow): number => {
+  if (isShown?.() !== true) return 2;
+  return isConversation === true ? 0 : 1;
+};
 
 const isVisible = (): boolean => document.visibilityState === "visible";
 
@@ -107,7 +115,12 @@ export function createChangeMarks({ client, clock, online }: Deps): ChangeMarks 
   let text = "";
 
   const isMissing = (): boolean => missingUntil !== null;
-  const isInterval = (machineId?: string): boolean => !isOn || isMissing() || (machineId !== undefined && marks.get(machineId)?.state === "unmarked");
+  const isInterval = (machineId?: string, containerId?: string): boolean => {
+    if (!isOn || isMissing()) return true;
+    const mark = machineId === undefined ? undefined : marks.get(machineId);
+    if (mark === undefined) return false;
+    return mark.state === "unmarked" || (containerId !== undefined && !mark.sessions.some(({ container_id }) => container_id === containerId));
+  };
   const approvals = (): string | null => {
     const parts = [...marks].flatMap(([id, { numbers }]) => (numbers === undefined ? [] : [`${id}:${numbers.approvals}+${passedDues.get(id)?.count ?? 0}`]));
     return !isOn || parts.length === 0 ? null : parts.sort().join();
@@ -128,7 +141,7 @@ export function createChangeMarks({ client, clock, online }: Deps): ChangeMarks 
   const wakeAll = (now: number): void => {
     wokeAllAt = now;
     freshAt = now;
-    for (const follower of [...followers]) if (!isInterval(follower.spec.machineId)) wakeWhole(follower, now);
+    for (const follower of [...followers]) if (!isInterval(follower.spec.machineId, follower.spec.containerId)) wakeWhole(follower, now);
   };
   // 間を空けて読む番号のうち、時刻の来たもの
   const takeOwed = ({ numbers }: Follower, now: number): string[] =>
@@ -177,10 +190,11 @@ export function createChangeMarks({ client, clock, online }: Deps): ChangeMarks 
   };
   const asked = () => {
     const opened = new Map<string, Set<string>>();
-    for (const { spec } of followers) {
+    for (const { spec } of [...followers].sort((a, b) => rankOf(a.spec) - rankOf(b.spec))) {
       if (spec.containerId === undefined) continue;
       opened.set(spec.machineId, (opened.get(spec.machineId) ?? new Set()).add(spec.containerId));
     }
+    // 1 人が登録できる PC は MAX_ITEMS 台までなので（contracts の max_machines_per_user）、PC はこぼれない
     return [...new Set([...machines, ...opened.keys()])].slice(0, MAX_ITEMS).map((id) => ({
       machine_id: id as MachineMark["machine_id"],
       ...(opened.size === 0 ? {} : { container_ids: [...(opened.get(id) ?? [])].slice(0, SESSIONS_MAX) }),
@@ -244,7 +258,7 @@ export function createChangeMarks({ client, clock, online }: Deps): ChangeMarks 
     announce();
     if (now - wokeAllAt >= BACKSTOP_MS - STEP_MS || now - freshAt >= UNREADABLE_MS) return wakeAll(now);
     for (const follower of [...followers]) {
-      if (isInterval(follower.spec.machineId)) continue;
+      if (isInterval(follower.spec.machineId, follower.spec.containerId)) continue;
       const due = follower.spec.dueAt?.() ?? null;
       if (due !== null && due <= server && due !== follower.firedDue) {
         follower.firedDue = due;
@@ -423,6 +437,16 @@ function useQueuedReload({ reload, reloading }: Pick<ScreenReadView<unknown>, "r
   }, [reload]);
 }
 
+/** 置いた欄が見えているかを、そのつど答える関数。見え方が変わっても作り直さない（作り直すと、見終えた番号を忘れる） */
+export function useIsShown(): () => boolean {
+  const shown = useContext(PollingShownContext);
+  const current = useRef(shown);
+  useEffect(() => {
+    current.current = shown;
+  }, [shown]);
+  return useCallback(() => current.current, []);
+}
+
 type SessionSource = {
   readonly machineId: string;
   readonly containerId: string;
@@ -434,23 +458,25 @@ type SessionSource = {
   readonly isHiddenToo?: boolean;
 };
 
-/** セッション 1 つのカードなどの一覧を、番号が進んだときに読み直す。印を使えない間・読めなかった間・isWatching が真の間は、今の間隔で読み直す */
+/** セッション 1 つのカードなどの一覧を、番号が進んだときに読み直す。印を使えない間・印からこぼれたセッションがある間・読めなかった間・isWatching が真の間は、今の間隔で読み直す */
 export function useMarkedReload(read: ScreenReadView<unknown>, source: SessionSource, intervalMs: number, io: Pick<ScreenIo, "online">, isWatching: () => boolean = () => false): ChangeMarks {
   const marks = useContext(ChangeMarksContext);
   const { machineId, containerId, number, others = [], dueAt = null, isHiddenToo = false } = source;
   const queued = useQueuedReload(read);
+  const isShown = useIsShown();
   const due = useRef(dueAt);
   useEffect(() => {
     due.current = dueAt;
   }, [dueAt]);
-  const places = JSON.stringify([[machineId, containerId], ...others.map(({ machine_id, container_id }) => [machine_id, container_id])].slice(0, SESSIONS_MAX));
+  const places = JSON.stringify([[machineId, containerId], ...others.map(({ machine_id, container_id }) => [machine_id, container_id])]);
   useEffect(() => {
     const stops = (JSON.parse(places) as [string, string][]).map(([machine, container], at) =>
-      marks.follow({ machineId: machine, containerId: container, numbersOf: (mark) => sessionNumbers(mark, container, [number]), wake: () => queued(), isHiddenToo, ...(at === 0 ? { dueAt: () => due.current } : {}) }),
+      marks.follow({ machineId: machine, containerId: container, numbersOf: (mark) => sessionNumbers(mark, container, [number]), wake: () => queued(), isHiddenToo, isShown, ...(at === 0 ? { dueAt: () => due.current } : {}) }),
     );
     return () => stops.forEach((stop) => stop());
-  }, [marks, places, number, isHiddenToo, queued]);
+  }, [marks, places, number, isHiddenToo, isShown, queued]);
   const isFailed = read.kind === "error" || (read.kind === "rows" && read.failedAt !== null);
-  usePollWhile(() => void ((isWatching() || isFailed || marks.isInterval(machineId)) && read.reload()), true, intervalMs, io);
+  const isUnmarked = () => (JSON.parse(places) as [string, string][]).some(([machine, container]) => marks.isInterval(machine, container));
+  usePollWhile(() => void ((isWatching() || isFailed || isUnmarked()) && read.reload()), true, intervalMs, io);
   return marks;
 }
