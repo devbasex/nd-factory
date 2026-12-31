@@ -26,7 +26,7 @@ function noDuplicates(file: string, what: string, values: readonly (string | num
 
 // 再試行の方針。呼び出しの種類ごとのライブラリの設定の形で持ち、待ちの計算はライブラリの組み込みに任せる（決定 13）
 
-export const RETRY_POLICY_NAMES = ["dynamodb", "aws-control", "dynamodb-transaction", "http-github", "http-notify", "http-github-read", "http-connector-token", "http-connector-connect", "connector-disconnect", "connector-browser", "runner-to-api", "http-idp-keys"] as const;
+export const RETRY_POLICY_NAMES = ["dynamodb", "aws-control", "dynamodb-transaction", "http-github", "http-notify", "http-github-read", "http-connector-token", "http-connector-connect", "http-mcp-registry", "connector-disconnect", "connector-browser", "runner-to-api", "http-idp-keys"] as const;
 
 export type RetryPolicyName = (typeof RETRY_POLICY_NAMES)[number];
 
@@ -70,6 +70,8 @@ const retryPolicies = z.strictObject({
   "http-connector-token": httpPolicy,
   // コネクタをつなぐ・切断するときの相手への要求。待つのは API の関数なので、その 10 秒（API_FUNCTION_TIMING）に収める
   "http-connector-connect": httpPolicy,
+  // MCP Registry の一覧の 1 ページを読む要求。待つのは、期限の長い取得の関数だけ
+  "http-mcp-registry": httpPolicy,
   // 切断のために中継の関数を呼ぶ。相手への取り消しを含むので、上の期限より長くし、二重に呼ばない
   "connector-disconnect": awsPolicy,
   // コネクタの中継が、ブラウザーの関数を呼んで答えを待つ。書く手順もあるので、二重に呼ばない

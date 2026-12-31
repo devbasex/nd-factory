@@ -7,6 +7,10 @@ export function memoryCopies(): CatalogCopies & { readonly texts: Map<string, { 
   return {
     texts,
     read: async (source) => texts.get(source) ?? null,
+    readLines: async (source) => {
+      const stored = texts.get(source);
+      return stored === undefined ? null : { lines: (async function* () { yield* stored.text.split("\n"); })(), tag: stored.tag };
+    },
     replace: async (source, text, tag) => {
       if ((texts.get(source)?.tag ?? null) !== tag) return null;
       texts.set(source, { text, tag: `v${(version += 1)}` });

@@ -118,6 +118,8 @@ export function appResourceNames(s: Naming) {
     // フロントの置き場の古い版のファイルを消す関数とスケジュール（docs/nd-factory/detail/app-stack.md の「フロントの古い版のファイルを消す」）
     webPurgeFunction: resourceName(s, "web-purge"),
     webPurgeSchedule: resourceName(s, "web-purge"),
+    // MCP Registry を取得する関数（docs/nd-factory/plugin-catalog.md の「MCP Registry の写し」）
+    registryFetchFunction: resourceName(s, "registry-fetch"),
     opsTopic: resourceName(s, "ops"),
     budget: resourceName(s, "budget"),
   };

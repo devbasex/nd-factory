@@ -235,12 +235,22 @@ describe("AppStack のプラグインの検索の元の写しの置き場", () =
     expect(JSON.stringify(policy.props["PolicyDocument"])).toContain('"aws:SecureTransport":"false"');
   });
 
-  it("api-fn だけが読む・置く・写しの有無を見ることができ、消せない。ほかの関数は触れない", () => {
+  it("api-fn と MCP Registry を取得する関数だけが読む・置く・写しの有無を見ることができ、消せない。ほかの関数は触れない", () => {
     const { id } = catalogBucket();
     const can = (fn: FoundResource, action: string) => statementsFor(built.template, fn, `s3:${action}`).some((st) => JSON.stringify(st["Resource"]).includes(`"${id}"`));
     const actions = ["GetObject", "PutObject", "ListBucket", "DeleteObject"];
-    expect(actions.map((a) => can(apiFunction(built.template), a))).toEqual([true, true, true, false]);
+    for (const fn of [apiFunction(built.template), functionNamed(built.template, "acme-test-registry-fetch")]) expect(actions.map((a) => can(fn, a))).toEqual([true, true, true, false]);
     for (const name of ["acme-test-machine-api", "acme-test-machine-socket", "acme-test-local-purge"]) expect(actions.map((a) => can(functionNamed(built.template, name), a)), name).toEqual([false, false, false, false]);
+  });
+
+  it("MCP Registry を取得する関数は、15 分の期限で、api-fn だけが起こせる。失敗しても Lambda に繰り返させない（#3753）", () => {
+    const api = apiFunction(built.template);
+    const fetcher = functionNamed(built.template, "acme-test-registry-fetch");
+    expect(fetcher.props["Timeout"]).toBe(900);
+    expect(variablesOf(api)["REGISTRY_FETCH_FUNCTION_NAME"]).toEqual({ Ref: fetcher.id });
+    const targets = (type: string) => Object.values(resources(built.template)).filter((r) => r.Type === type && JSON.stringify(r.Properties?.["FunctionName"]).includes(`"${fetcher.id}"`));
+    expect(targets("AWS::Lambda::Permission").map((r) => r.Properties)).toMatchObject([{ Action: "lambda:InvokeFunction", Principal: api.props["Role"] }]);
+    expect(targets("AWS::Lambda::EventInvokeConfig").map((r) => r.Properties)).toMatchObject([{ MaximumRetryAttempts: 0 }]);
   });
 });
 
