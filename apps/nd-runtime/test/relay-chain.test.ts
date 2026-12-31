@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RELAY_PROMPT_MARK } from "@nd-factory/contracts/relay-prompt";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { main } from "../src/main.ts";
+import { hookCommand } from "../src/hook.ts";
 import { CHAIN_MAX, continueChain } from "../src/relay-chain.ts";
 import { processStart } from "../src/processes.ts";
 import { waitForMessage } from "../src/messages.ts";
 import { listSessions, type SessionNotice } from "../src/sessions.ts";
+import { hookPlaces } from "./fixtures/container-files.ts";
 import { fakeIo } from "./support.ts";
 
 // 中継の子の代わりに、このテストのプロセスの子を使う（親が同じなら、同じ中継の子に見える）
@@ -40,7 +41,7 @@ async function hook(event: string, id: string, { pid, relaySession, source = "st
   const env = { CLAUDE_PID: String(pid), CLAUDE_CODE_ENTRYPOINT: entrypoint, ...(relaySession === undefined ? {} : { NDF_RELAY_SESSION: relaySession }), ...extraEnv };
   const fake = fakeIo({ home: root, env, stdin });
   fake.io.scriptPath = join(root, "nd-runtime.mjs");
-  expect(await main(["hook"], env, { io: fake.io, uid: 1000, relayRoot: join(root, "nd-relay") })).toBe(0);
+  expect(await hookCommand(fake.io, join(root, "nd-relay"), undefined, hookPlaces(root))).toBe(0);
   expect(fake.err).toEqual([]);
   return fake.out;
 }
