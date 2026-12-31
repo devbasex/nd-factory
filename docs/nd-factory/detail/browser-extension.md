@@ -169,7 +169,7 @@ covers:
 | 向き | 形 |
 | --- | --- |
 | ページ → 拡張機能 | `{ type: "nd-extension:cookies-request", connector }`。`connector` は種類の ID |
-| 拡張機能 → ページ | `{ type: "nd-extension:cookies", connector, outcome }`。`read` なら `cookies` を持つ。`unknown` は、束ねた一覧に無い種類、`failed` は読めなかった |
+| 拡張機能 → ページ | `{ type: "nd-extension:cookies", connector, outcome }`。`read` なら `cookies` を持つ。`unknown` は、束ねた一覧に無い種類、`failed` は、読めなかったか、預かれる大きさを超えた（一部だけを渡すことはしない） |
 
 | 決まり | 理由 |
 | --- | --- |
