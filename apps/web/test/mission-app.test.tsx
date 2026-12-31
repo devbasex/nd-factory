@@ -87,6 +87,36 @@ describe("ミッションのセッションを始める", () => {
     await settle(() => expect(textOf(one(".nd-sessions"))).toMatch(/来期の方針.*採用の計画|採用の計画.*来期の方針/));
   });
 
+  it.each([
+    ["runtime_outdated", "update"],
+    ["containers_unavailable", "connect"],
+    ["repo_not_in_project", "register"],
+  ])("ダイアログから始めた相談を %s で断られたら、理由と次の一手（%s）を出し、書いた名前を残して、押すまで送り直さない（#3656）", async (reason, next) => {
+    const world = homeWorld();
+    world.replies["session_containers.list"] = listOf([]);
+    world.replies["consultations.create"] = { ok: false, status: 409, reason };
+    await openWorld("/", world, { samples: false });
+    await press(() => button("新しいセッション", one(".nd-sessions")), ["click"]);
+    await press(() => button("ミッションモード（リポジトリ外の作業）", dialog()), ["click"]);
+    await settle(() => expect((field("PC", dialog()) as HTMLSelectElement).value).toBe(MACHINE));
+    await on(() => field("セッションの名前", dialog())).fill("来期の方針");
+    await on(() => button("開始", dialog())).click();
+    await settle(() => expect(one('[data-part="refusal-next"]', dialog()).dataset["next"]).toBe(next));
+    expect((field("セッションの名前", dialog()) as HTMLInputElement).value).toBe("来期の方針");
+    expect(sent(world, "consultations.create")).toHaveLength(1);
+    await on(() => button("同じ内容でもう一度", dialog())).click();
+    await settle(() => expect(sent(world, "consultations.create")).toHaveLength(2));
+    expect(sent(world, "consultations.create")[1]).toMatchObject({ project_id: WORK, name: "来期の方針" });
+  });
+
+  it("使える PC が無いと、テーマのページは始めるボタンを押せなくし、PC ごとの理由と直すページを出す（#3656）", async () => {
+    const world = homeWorld();
+    world.machine = { ...world.machine, state: "offline" };
+    await openWorld(`/p/${WORK}/themes/${DETAIL.theme_id}`, world, { samples: false });
+    await settle(() => expect((one('[data-part="mission-machine"] [data-machine-fix="offline"]') as HTMLAnchorElement).target).toBe("_blank"));
+    expect((button("このテーマで続ける", one("main")) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("テーマのページの「このテーマで続ける」で始めると、会話ができたときに、続きを頼む文が入力欄に入り、送らない", async () => {
     const world = homeWorld();
     world.replies["consultations.create"] = { ok: true, item: { session_id: SESSION, state: "preparing" } };

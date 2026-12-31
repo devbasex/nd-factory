@@ -17,7 +17,8 @@ import { DockerHelp } from "./docker-help.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
 import { type IssueCounts, OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
 import { SessionFeedContext } from "./session-feed.ts";
-import { controlBlock } from "./session-control.tsx";
+import { MachineFix } from "./machine-fix.tsx";
+import { controlBlock, controlMachineBlock } from "./session-control.tsx";
 import { useResume } from "./session-secrets.tsx";
 import { currentConversation } from "./session-list.ts";
 import { SessionCleanupContext } from "./session-cleanup.tsx";
@@ -239,14 +240,12 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
   }
   const { heading, suggestion, params } = found;
   const target = "resume" in suggestion.action ? suggestion.action.resume : null;
-  const block =
-    target === null
-      ? null
-      : controlBlock("resume", {
-          online,
-          machine: feed.machines.find((m) => m.machine_id === target.machine_id) ?? null,
-          teamId: feed.projects.find((p) => p.project_id === target.project_id)?.team_id ?? null,
-        });
+  const place = {
+    online,
+    machine: feed.machines.find((m) => m.machine_id === target?.machine_id) ?? null,
+    teamId: feed.projects.find((p) => p.project_id === target?.project_id)?.team_id ?? null,
+  };
+  const block = target === null ? null : controlBlock("resume", place);
   const press = (chosen: Suggestion["action"]) => {
     if ("prompt" in chosen) onFill(t(chosen.prompt, params));
     else if ("open" in chosen) {
@@ -274,7 +273,7 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
       </button>
       {block === null ? null : (
         <p className="nd-note" id={blockNote} data-part="resume-block">
-          {t(block)}
+          {t(block)} <MachineFix block={controlMachineBlock("resume", place)} machine={place.machine} />
         </p>
       )}
       {situation.kind === "openIssues" && situation.unassigned > 0 ? (

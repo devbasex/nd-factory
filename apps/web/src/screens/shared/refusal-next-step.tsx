@@ -8,6 +8,7 @@ import type { RefusalNext } from "./refusal-next.ts";
 
 // 断られた操作の次の一手を、押した所に出す部品。開く所は新しいタブで開き、このページに入力した内容を残す
 
+/** 入力した内容を残すため、新しいタブで開くリンクの属性 */
 export const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" } as const;
 
 /** リポジトリの登録へ進む一手。登録できるのはチームのオーナーだけなので、オーナーには設定を開くリンクを、ほかの人には頼む文を出す */

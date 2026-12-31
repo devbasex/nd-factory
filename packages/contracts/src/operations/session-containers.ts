@@ -83,6 +83,8 @@ const sessionContainer = z.strictObject({
   paused_at: at.optional(),
   // 今 session_containers.pause を受けるか。持ち主本人が読んだ、動いていて指示の途中でないセッションのうち、nd ランタイムが一時停止を扱え、フィーチャートグル session_pause が On のものだけにある
   pausable: z.literal(true).optional(),
+  // pausable の条件のうち、nd ランタイムが一時停止を扱えないことだけが外れているか。フロントは、押せない一時停止と、更新へ進む一手を出す
+  pause_outdated: z.literal(true).optional(),
   // 強制（支度をせずに止める・消す）で止めているか消している途中。強制でなければ無い。フロントは、無ければ支度の進みから強制に切り替えさせる
   force: z.literal(true).optional(),
   // このセッションに渡すと決めたシークレットの ID（始めるときに選んだものと、後から渡したもの）。渡すものが無ければ無い。フロントの「シークレットを渡す」が、まだ渡していないものを選ばせ、再開のダイアログが初めの選択に使う

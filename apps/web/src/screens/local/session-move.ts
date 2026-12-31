@@ -1,7 +1,7 @@
 import { SESSION_CONTAINERS_MAX, type SessionStep } from "@nd-factory/contracts/rows/local";
 import type { ListRow } from "../../app/operations.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
-import { BLOCK_KEYS, type MachineAuth, type MachineBlock, startBlock } from "./new-session.ts";
+import { BLOCK_FIXES, BLOCK_KEYS, type BlockFix, type MachineAuth, type MachineBlock, startBlock } from "./new-session.ts";
 import { isMovedRow } from "./session-move-chain.ts";
 
 // 停止中のセッションを別の PC で再開するとき（docs/nd-factory/session-move.md の「フロント」）の、フロントを持たない判定。
@@ -21,14 +21,8 @@ export const MOVE_BLOCK_KEYS: Record<MoveBlock, MessageKey> = {
   carryNotForMachine: "local.move.block.carryNotForMachine",
 };
 
-/** 理由を所有PC の設定で直せるときの、リンクの文言と開く項目 */
-export const MOVE_FIXES: Partial<Record<MoveBlock, { readonly labelKey: MessageKey; readonly item: "environment" | "auth" }>> = {
-  authMissing: { labelKey: "local.move.fix.auth", item: "auth" },
-  outdated: { labelKey: "local.move.fix.update", item: "environment" },
-  dockerUnknown: { labelKey: "local.move.fix.update", item: "environment" },
-  moveUnsupported: { labelKey: "local.move.fix.update", item: "environment" },
-  teamOff: { labelKey: "local.move.fix.team", item: "environment" },
-};
+/** 理由ごとの次の一手。直しようの無い理由は持たない */
+export const MOVE_FIXES: Partial<Record<MoveBlock, BlockFix | null>> = { ...BLOCK_FIXES, moveUnsupported: BLOCK_FIXES.outdated };
 
 /** 再開する PC の選択肢。isSource は今セッションのある PC（元の PC） */
 export type MoveChoice = { readonly machine: MachineRow; readonly isSource: boolean; readonly block: MoveBlock | null };

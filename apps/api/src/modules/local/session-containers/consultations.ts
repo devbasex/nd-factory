@@ -94,6 +94,8 @@ const push: Change = async (row, ctx, machine, { commit }) => {
   if (row.consultation === undefined || commit === undefined) return NOT_FOUND;
   if (row.instruction === "push" && row.push?.commit === commit) return accepted(row);
   if (row.state !== "running" || row.instruction !== null) return STATE_MISMATCH;
+  // 差分を送らない版では、人が差分を読めず、読んだ差分の元と GitHub の先端を照らさずに push してしまう
+  if (!supportsFeature(machine, "consultation_diff")) return refuse(409, "runtime_outdated");
   const diff = await readDiff(ctx.db, row.machine_id, row.session_id, ctx.clock.epochMs());
   const changed = diffRefusal(diff, commit);
   if (changed !== null || diff === null) return refuse(409, changed ?? "diff_changed");

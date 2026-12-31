@@ -80,6 +80,7 @@ type ValueOf<F extends (...args: never[]) => Promise<ReadonlyMap<string, unknown
 type Looked = {
   readonly repository_facts: RepositoryFacts | null;
   readonly isPausable: boolean;
+  readonly isPauseOutdated: boolean;
   readonly isLocalEnvOn: boolean;
   readonly isOwnerLogin: boolean;
   readonly approvals_mark: string | undefined;
@@ -90,7 +91,7 @@ type Looked = {
 };
 
 // 一覧に出す 1 行
-function listedRow(row: SessionContainerRow, { repository_facts, isPausable, isLocalEnvOn, isOwnerLogin, ...looked }: Looked) {
+function listedRow(row: SessionContainerRow, { repository_facts, isPausable, isPauseOutdated, isLocalEnvOn, isOwnerLogin, ...looked }: Looked) {
   const { machine_id, session_id, project_id, repository, branch, state, step, problem, unsaved, created_at, updated_at } = row;
   return {
     machine_id,
@@ -109,6 +110,7 @@ function listedRow(row: SessionContainerRow, { repository_facts, isPausable, isL
     ...definedOf(Object.fromEntries(SHOWN_AS_IS.map((key) => [key, row[key]]))),
     ...stateFields(row),
     ...(isPausable ? { pausable: true as const } : {}),
+    ...(isPauseOutdated ? { pause_outdated: true as const } : {}),
     ...givenFields(row),
     ...(isOwnerLogin ? { ...groupFields(row), ...definedOf({ mission_session_id: row.mission_session_id }) } : {}),
     state,
@@ -148,7 +150,7 @@ function listHandler(deps: LocalDeps): Handler {
     const isExtendable = isSelf(principal) && (await deps.flags?.isOn("context_extension", principal.userId)) === true;
     // 一時停止できるかは、操作できる人にだけ返す
     const pausers = new Set(machines.filter((machine) => supportsFeature(machine, "pause")).map(({ machine_id }) => machine_id));
-    const isPauseOn = isSelf(principal) && pausers.size > 0 && (await deps.flags?.isOn("session_pause", principal.userId)) === true;
+    const isPauseOn = isSelf(principal) && rows.some((of) => of.some(canPause)) && (await deps.flags?.isOn("session_pause", principal.userId)) === true;
     // 連れて止めた検証環境の名前は、トグルが On の間だけ返す
     const isLocalEnvOn = rows.some((of) => of.some((row) => row.stopped_local_env !== undefined)) && (await deps.flags?.isOn("local_environment", principal.userId)) === true;
     const items = rows.flatMap((of, index) =>
@@ -156,6 +158,7 @@ function listHandler(deps: LocalDeps): Handler {
         listedRow(row, {
           repository_facts: facts[index]?.(row) ?? null,
           isPausable: isPauseOn && pausers.has(row.machine_id) && canPause(row),
+          isPauseOutdated: isPauseOn && !pausers.has(row.machine_id) && canPause(row),
           isLocalEnvOn,
           // 委任とミッションのセッションの AI には、グループを分けていることも、元のミッションがあることも見せない
           isOwnerLogin: principal.kind === "human",

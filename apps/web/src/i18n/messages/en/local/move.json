@@ -28,11 +28,6 @@
         "carryMissing": "There is no copy for resuming yet, or it has expired",
         "carryNotForMachine": "Cannot open the copy (for example, a PC added after the session stopped)"
       },
-      "fix": {
-        "auth": "Sign in on {{name}}",
-        "update": "Update the nd runtime on {{name}}",
-        "team": "Set the teams {{name}} is used for"
-      },
       "arrived": {
         "title": "Resumed on {{name}}",
         "left": "Items not carried over: {{count}}",
