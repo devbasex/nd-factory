@@ -97,7 +97,7 @@ function openSubagent(
       };
       // 変化の印を使う間は、本文が届いたときと、この流れの行が消えたときだけ読む
       const { machine_id, container_id } = row;
-      const gate = createMarkGate(marks, clock, () => (marks.isInterval(machine_id) || isBehind || epoch !== transcript().epoch ? [WHOLE] : []));
+      const gate = createMarkGate(marks, clock, () => (marks.isInterval(machine_id, container_id) || isBehind || epoch !== transcript().epoch ? [WHOLE] : []));
       const stop = startForegroundPolling(gate.wrap(read), POLL_MS);
       const wake = () => {
         gate.ask(null);

@@ -3,7 +3,7 @@ import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { type Dispatch, type RefObject, type SetStateAction, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ListRow, ScreenIo } from "../../app/operations.ts";
 import { type UseTranscript, useTranscript } from "../../transcript/use-transcript.ts";
-import { type ChangeMarks, ChangeMarksContext, createMarkGate, sessionNumbers, USAGE_GAP_MS, WHOLE } from "../shared/change-marks.ts";
+import { type ChangeMarks, ChangeMarksContext, createMarkGate, sessionNumbers, USAGE_GAP_MS, useIsShown, WHOLE } from "../shared/change-marks.ts";
 import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { lastBranchOf, toChunk } from "./chunks.ts";
 import { conversationKey } from "./kept-draft.ts";
@@ -400,7 +400,7 @@ function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null,
     // 枠の一覧より先に読んだ会話も、続きの会話なら区切りから出す
     if ((known ?? []).length === 0) reader.update([body]);
     setSession(body);
-    const isInterval = marks.isInterval(body.machine_id);
+    const isInterval = marks.isInterval(body.machine_id, body.container_id);
     if (isInterval ? delivering.current || (body.open_questions ?? []).length > 0 : has("inputs")) {
       if (!(await readInputs(signal))) left.push("inputs");
     }
@@ -430,7 +430,7 @@ function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null,
 }
 
 /**
- * 変化の印で、読むものがある回だけ読む（docs/nd-factory/change-marks.md の「フロントの読み直し」）。印を使えない PC では、今の間隔ですべてを読む。
+ * 変化の印で、読むものがある回だけ読む（docs/nd-factory/change-marks.md の「フロントの読み直し」）。印を使えない PC と、印の上限からこぼれた会話では、今の間隔ですべてを読む。
  * 本文が届いたら本文だけを読むので、新しい文が出るまでの往復は、印と本文の 2 回になる
  */
 function useMarkedTalk({ latest, position, atEnd }: TalkBase, io: ScreenIo, marks: ChangeMarks, place: TalkPlace, rows: readonly SessionRow[] | null, read: (names: Names, signal?: AbortSignal) => Promise<readonly string[]>, readFor: ScreenIo["device"] | undefined) {
@@ -439,7 +439,7 @@ function useMarkedTalk({ latest, position, atEnd }: TalkBase, io: ScreenIo, mark
   const always = useRef<() => readonly string[]>(() => []);
   useEffect(() => {
     always.current = () => {
-      if (marks.isInterval(machineId)) return [WHOLE];
+      if (marks.isInterval(machineId, containerId)) return [WHOLE];
       const { loaded, epoch, behind } = position.current;
       const { trimmedAfter } = latest.current;
       // 本文を途中まで読んだか、Worker を作り直したか、新しい側の行を落とした後に末尾へ戻ったら、番号が進まなくても続きを読む
@@ -449,12 +449,14 @@ function useMarkedTalk({ latest, position, atEnd }: TalkBase, io: ScreenIo, mark
     };
   });
   const [gate] = useState(() => createMarkGate(marks, io.clock, () => always.current()));
+  const isShown = useIsShown();
   useEffect(
     () =>
       marks.follow({
         machineId,
         containerId,
         isConversation: true,
+        isShown,
         numbersOf(mark) {
           const numbers = sessionNumbers(mark, containerId, ["talk", "usage", "inputs"]);
           return numbers === null ? null : { ...numbers, [ROW]: String(mark.conversations.find(({ container_id }) => container_id === containerId)?.number ?? "none") };
@@ -465,7 +467,7 @@ function useMarkedTalk({ latest, position, atEnd }: TalkBase, io: ScreenIo, mark
           now.current();
         },
       }),
-    [marks, gate, machineId, containerId],
+    [marks, gate, isShown, machineId, containerId],
   );
   // 中継が会話を切り替えたら、続きの会話を読む
   const chain = rows === null ? null : rows.map(conversationKey).join(" ");
@@ -473,10 +475,10 @@ function useMarkedTalk({ latest, position, atEnd }: TalkBase, io: ScreenIo, mark
   useEffect(() => {
     if (linked.current === chain) return;
     linked.current = chain;
-    if (marks.isInterval(machineId)) return;
+    if (marks.isInterval(machineId, containerId)) return;
     gate.ask([ROW, "talk"]);
     now.current();
-  }, [marks, machineId, gate, chain]);
+  }, [marks, machineId, containerId, gate, chain]);
   const gated = gate.wrap(async (names, _resumed, signal) => {
     const left = await read(names, signal);
     if (left.length > 0) gate.ask(left);
