@@ -9,7 +9,7 @@ import { sha256Hex } from "./tail.ts";
 
 // 断られた・待たされた・減らされたことを、出した側の会話へ 1 回だけ知らせる（docs/nd-factory/refusal-rules.md の「理由を出す相手」）。
 // 知らせた印（中身の要約値と理由）を状態ディレクトリに残すので、起き直した後に同じものを送り直しても、もう知らせない。
-// 承認を送る操作（run/approvals.ts）と、API が断った要求（run/refused-requests.ts）が使う
+// 承認を送る操作（run/approvals.ts）と、引継ぎ文書を送る操作（run/areas/session-handoffs.ts）と、API が断った要求（run/refused-requests.ts）が使う
 
 type Refusal = z.infer<typeof refusal>;
 
@@ -38,7 +38,7 @@ const UNIT_TEXTS: Readonly<Record<"items" | "bytes" | "MB" | "GB", string>> = { 
 
 const detailText = (detail: Refusal["detail"]): string => {
   if (detail === undefined) return "";
-  if ("remaining" in detail) return `。残り ${detail.remaining} 件`;
+  if ("remaining" in detail) return `。通らなかった数は ${detail.remaining} 件`;
   const unit = UNIT_TEXTS[detail.unit];
   return `。今の値 ${detail.now}${unit}、上限 ${detail.limit}${unit}`;
 };
@@ -57,6 +57,8 @@ export type RefusalNotice = {
   readonly content: string;
   /** API の返し */
   readonly answer: unknown;
+  /** 何が起きたかと次にすることの文を、操作に合わせて替える。コードの中の決めた文だけを渡し、受け取った値を混ぜない */
+  readonly wording?: { readonly fact: string; readonly next: string };
 };
 
 /** told は知らせた、already は前に知らせてある、undelivered は会話へ置けなかった（次に送り直したときに知らせる）、unreadable は返しの形が違う */
@@ -90,10 +92,11 @@ export function createRefusalNotices({ dir, reasons, sendToOrganizer, logger }: 
   };
 
   /** 会話へ入れる文。決めた文と、契約にある理由のコードと、数だけから作る */
-  const textOf = ({ target, what }: Pick<RefusalNotice, "target" | "what">, { result, reason, next, detail }: Refusal): string => {
+  const textOf = ({ target, what, wording }: Pick<RefusalNotice, "target" | "what" | "wording">, { result, reason, next, detail }: Refusal): string => {
     const id = typeof target === "number" ? `（#${target}）` : uuid.safeParse(target).success ? `（ID: ${target}）` : "";
     const why = codes.has(reason) ? `理由のコードは ${reason}` : "理由は、この版の nd ランタイムでは読めません";
-    return `nd-factory: このセッション${what === undefined ? "から出したもの" : `の${what}`}${id}は、${RESULT_TEXTS[result]}。${why}${detailText(detail)}。次にすること: ${NEXT_TEXTS[next]}。`;
+    const fact = wording?.fact ?? `このセッション${what === undefined ? "から出したもの" : `の${what}`}${id}は、${RESULT_TEXTS[result]}`;
+    return `nd-factory: ${fact}。${why}${detailText(detail)}。次にすること: ${wording?.next ?? NEXT_TEXTS[next]}。`;
   };
 
   const tell = async ({ sessionId, content, answer, ...subject }: RefusalNotice): Promise<RefusalNoticeOutcome> => {

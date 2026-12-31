@@ -3,14 +3,15 @@ import type { DevelopmentRecord } from "@nd-factory/contracts/development/record
 import type { Clock } from "@nd-factory/core/clock";
 import type { DocumentCheckContext } from "@nd-factory/core/development/document-check";
 import { developmentNeeds } from "@nd-factory/core/development/needs";
+import { issueTitle } from "@nd-factory/core/development/onboarding-content";
 import { type DevelopmentNow, type DevelopmentStep, isHandedOver, nextDevelopmentStep } from "@nd-factory/core/development/next-step";
 import type { CommandRunner } from "./command.ts";
 import type { Api } from "./development-api.ts";
 import { cardOf, checkHanded, type Handed, handedOf, issueOf, requirementsOf } from "./development-content.ts";
-import { confirmationsOf, type Destination, destinationOf, enableTeam, homeOf, type MachineId, machinesOf, missingOf, projectsWithMain, sessionsOf } from "./development-destination.ts";
+import { confirmationsOf, type Destination, destinationOf, enableTeam, homeOf, type MachineId, machinesOf, missingOf, onboardingConfirmationsOf, projectsWithMain, sessionsOf } from "./development-destination.ts";
 import { enterDocuments, enteredState, ownPaths } from "./development-documents.ts";
 import { DevelopmentError, pullUrl } from "./development-github.ts";
-import { createIssue, issueTitle } from "./development-issue.ts";
+import { createIssue, issueMark } from "./development-issue.ts";
 import { mergeNdfPull, NDF_POLL_MS, NDF_WAIT_MS, type NdfPull, readNdfPull } from "./development-ndf.ts";
 import { type FiledRecord, type Records, type RecordStore, replaceRecord } from "./development-records.ts";
 import { contentsIn, findRepository, type FoundRepository, readTree, type RepositoryTree } from "./development-repository.ts";
@@ -69,7 +70,8 @@ type Outcome = "advanced" | DevelopmentConfirmationCard | { readonly by: Develop
 const NOT_REACHED: DevelopmentNow = { repository: "missing", project: "missing", confirmed: false, machine_ready: false, documents: "missing", ndf: "missing", issue_files: [], session_failed: false };
 const REGISTERED_SECRET_NEXT = "登録済みのシークレットの値と同じ文字がある。値がふつうの語や数と同じなら、その行の文を書き換えるか、秘密でなければシークレットの登録から外してもらう。値は会話に書かない";
 
-const markOf = (key: string): string => `<!-- nd-development ${key} -->`;
+/** 渡すものを本人が確かめる所は要件の案のカードだけなので、確認のカードは出さない */
+export const ONBOARDING_CONFIRM_NEXT = "要件の案のカードの「作り始める」を本人に押してもらい、届いた文を onboarding begin <ファイル> に渡す。会話の文だけでは作り始めない";
 const issueNumber = (url: string): number => Number(url.split("/").at(-1));
 const quoted = (texts: readonly string[]): string => texts.map((text) => `\`${text}\``).join(" と ");
 
@@ -80,7 +82,16 @@ const documentPaths = (handed: Handed, folder: string): string[] => [...new Set(
 const firstMessageOf = (paths: readonly string[], issues: readonly number[], message: string | null): string =>
   [`${quoted(paths)} を読んでください。${quoted(issues.map((number) => `#${number}`))} を小さな Issue に分け、計画に入れて始めてください。`, ...(message === null ? [] : [message])].join("\n\n");
 
-export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<void> {
+/** オンボーディングの始めの依頼。渡す文書は無い */
+const onboardingMessageOf = (url: string): string =>
+  `.ndf/ がまだ無ければ、先に NDF のセットアップをしてください。その後、Issue #${issueNumber(url)}（${url}）を小さな Issue に分け、計画に入れて始めてください。`;
+
+const isOnboarding = ({ from }: DevelopmentRecord): boolean => from === "onboarding";
+/** 印の仕組みができる前に「作り始める」を押し、Issue までできていたオンボーディング。中身はもう渡っているので、もう一度は聞かない */
+export const isHandedBefore = (record: DevelopmentRecord): boolean => isOnboarding(record) && record.confirmed === undefined && record.issues.some(({ url }) => url !== undefined);
+
+/** 止まった段を返す */
+export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<DevelopmentStep["step"]> {
   const { gh, api, store, clock, mission, sleep, out } = deps;
   const { folder } = asked;
   /** 文書のフォルダとブランチに使う短い名前（記録のフォルダから日付を除いたもの） */
@@ -101,8 +112,9 @@ export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<
   };
 
   /** 記録のフォルダの、今の中身と渡す先に付いた印。変わっていれば記録を替え、無ければ null */
-  const confirmedRecord = async (record: DevelopmentRecord, records: Records, handed: Handed, destination: ConfirmedDestination): Promise<DevelopmentRecord | null> => {
-    const ids = await confirmationsOf(api, handed.digest, destination);
+  const confirmedRecord = async (record: DevelopmentRecord, records: Records, handed: Handed, destination: ConfirmedDestination, repository: FoundRepository): Promise<DevelopmentRecord | null> => {
+    if (isHandedBefore(record)) return record;
+    const ids = isOnboarding(record) ? await onboardingConfirmationsOf(api, handed, destination, repository, record.repository?.made === true) : await confirmationsOf(api, handed.digest, destination);
     const { confirmed } = record;
     if (confirmed !== undefined && ids.includes(confirmed.confirmation_id)) return record;
     const [confirmation_id] = ids;
@@ -148,7 +160,7 @@ export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<
     learn({ destination }, { project: "ready" });
 
     const to: ConfirmedDestination = { repository_id: repository.id, visibility: repository.visibility, project_id: destination.project.project_id, team_id: destination.team.team_id };
-    const confirmed = await confirmedRecord(record, records, handed, to);
+    const confirmed = await confirmedRecord(record, records, handed, to, repository);
     if (confirmed === null) return seen;
     record = confirmed;
     learn({ record }, { confirmed: true });
@@ -158,11 +170,16 @@ export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<
     const machine = machines.find(({ machine_id }) => machine_id === machineId);
     if (machine === undefined) throw new DevelopmentError(`${machineId} の PC が無い。--machine <PC の ID> で、今ある PC を選ぶ`);
     learn({ machineId }, { machine_ready: machine.enabled_team_ids?.includes(destination.team.team_id) ?? true });
-    if (!seen.now.machine_ready || record.documents === undefined) return seen;
+    if (!seen.now.machine_ready) return seen;
 
-    const documents = await enteredState(gh, repository.name, record.documents);
-    learn({ closedDocuments: documents === "closed" }, { documents: documents === "settled" ? "settled" : "open" });
-    if (documents !== "settled") return seen;
+    // オンボーディングには、渡す文書が無い
+    if (isOnboarding(record)) learn({}, { documents: "settled" });
+    else {
+      if (record.documents === undefined) return seen;
+      const documents = await enteredState(gh, repository.name, record.documents);
+      learn({ closedDocuments: documents === "closed" }, { documents: documents === "settled" ? "settled" : "open" });
+      if (documents !== "settled") return seen;
+    }
 
     const ndf = await readNdfPull({ gh, api, machineIds: machines.map(({ machine_id }) => machine_id), repository: repository.name }, tree, record.ndf_pull);
     if ("number" in ndf && ndf.number !== undefined && record.ndf_pull === undefined) record = await save({ record }, { ndf_pull: ndf.number });
@@ -234,13 +251,13 @@ export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<
     const file = handed.issues.find((path) => !record.issues.some((issue) => issue.file === path && issue.url !== undefined))!;
     const numbers = new Map(record.issues.flatMap(({ file: made, url }) => (url === undefined ? [] : [[made, issueNumber(url)] as const])));
     const { title, body } = issueOf(handed, file, numbers);
-    const documents = documentPaths(handed, record.documents!.folder).map((path) => `- \`${path}\``).join("\n");
-    const textOf = (key: string) => ({ title: issueTitle(title), text: `${body}\n\n## 文書\n\n${documents}\n\n${markOf(key)}\n` });
+    const documents = record.documents === undefined ? "" : `\n\n## 文書\n\n${documentPaths(handed, record.documents.folder).map((path) => `- \`${path}\``).join("\n")}`;
+    const textOf = (key: string) => ({ title: issueTitle(title), text: `${body}${documents}\n\n${issueMark(key)}\n` });
     let current = record;
     const saveIssue = async (issue: { readonly key: string; readonly url?: string }): Promise<void> => {
       current = await save({ record: current }, { issues: [...current.issues.filter((made) => made.file !== file), { file, ...issue }] });
     };
-    const { key, ...result } = await createIssue(record.issues.find((issue) => issue.file === file), { repository: repository!.name, markOf, textOf }, gh, clock, saveIssue);
+    const { key, ...result } = await createIssue(record.issues.find((issue) => issue.file === file), { repository: repository!.name, textOf }, gh, clock, saveIssue);
     if (result.state !== "created") return { by: "ai", ...result };
     await saveIssue({ key, url: result.url });
     return "advanced";
@@ -256,13 +273,14 @@ export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<
     };
     const started = isHandedOver(record) ? record.session! : null;
     if (started !== null && asked.machine !== undefined && asked.machine !== started.machine_id) throw new DevelopmentError("始まったセッションは、同じ PC でだけ始め直せる。ほかの PC へは、セッションの一覧から移してもらう");
-    const numbers = handed.issues.map((path) => issueNumber(record.issues.find(({ file }) => file === path)?.url ?? ""));
+    const urls = handed.issues.map((path) => record.issues.find(({ file }) => file === path)?.url ?? "");
+    const firstMessage = (): string => (isOnboarding(record) ? onboardingMessageOf(urls[0]!) : firstMessageOf(documentPaths(handed, record.documents!.folder), urls.map(issueNumber), handed.message));
     const state = await startSession(record.session, {
       repository: repository?.name ?? record.repository!.name,
       // 始め直すときは送らない
-      firstMessage: started === null ? firstMessageOf(documentPaths(handed, record.documents!.folder), numbers, handed.message) : "",
+      firstMessage: started === null ? firstMessage() : "",
       target: started ?? { project_id: destination!.project.project_id, machine_id: machineId! },
-      retryWith: ({ machine_id }) => `development next ${folder} --machine ${machine_id}`,
+      retryWith: ({ machine_id }) => `${isOnboarding(record) ? "onboarding begin <ファイル>" : `development next ${folder}`} --machine ${machine_id}`,
     }, { ...deps.session, clock, save: saveSession });
     return { by: "ai", ...state };
   };
@@ -272,6 +290,7 @@ export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<
     switch (step) {
       case "repository":
         if (by === "person") return { by, state: "missing", repository: record.repository?.name, reason: "GitHub で見つからない（消えたか、見る権限が無い）。作り直さずに止める" };
+        if (isOnboarding(record)) return { by, state: record.repository === undefined ? "undecided" : "pending", ...(record.repository === undefined ? {} : { repository: record.repository.name }), next: "onboarding repository <ファイル> で、名前を選んでもらうか、作りかけのものを済ませてから、もう一度実行する" };
         return record.repository === undefined
           ? { by, state: "undecided", next: `名前を利用者に選んでもらい、development repository ${folder} <持ち主>/<名前> を実行する` }
           : { by, state: "pending", repository: record.repository.name, next: `development repository ${folder} ${record.repository.name} を実行して、続きを済ませる` };
@@ -283,7 +302,7 @@ export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<
           next: record.project_id === undefined ? "このリポジトリをメインにしたプロジェクトを作る案（nd-settings plan の project_create）を出し、利用者がカードでチームを選んで確定したら、同じコマンドをもう一度実行する" : "記録したプロジェクトが見えないか、このリポジトリがメインでなくなっている。作り直さずに、利用者に確かめてもらう",
         };
       case "confirm":
-        return await askConfirmation(seen);
+        return isOnboarding(record) ? { by, state: "unconfirmed", next: ONBOARDING_CONFIRM_NEXT } : await askConfirmation(seen);
       case "machine":
         await enableTeam(api, machineId!, destination!.team.team_id);
         return "advanced";
@@ -317,7 +336,7 @@ export async function advanceDevelopment(asked: Asked, deps: NextDeps): Promise<
       out({ step: step.step, missing });
       out(outcome);
     } else out({ step: step.step, ...outcome, ...(missing === null ? {} : { missing }) });
-    return;
+    return step.step;
   }
   throw new DevelopmentError("同じ所を繰り返していて進めない。少し待ってから、同じコマンドをもう一度実行する");
 }

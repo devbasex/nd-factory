@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { env } from "node:process";
+import { Readable } from "node:stream";
 import type { DevelopmentRecord } from "@nd-factory/contracts/development/record";
 import machinesDummy from "@nd-factory/contracts/generated/dummy/machines.list.json" with { type: "json" };
 import secretsDummy from "@nd-factory/contracts/generated/dummy/secrets.list.json" with { type: "json" };
@@ -9,6 +10,7 @@ import sessionsDummy from "@nd-factory/contracts/generated/dummy/session_contain
 import { type CommandRunner, createCommandRunner } from "../src/command.ts";
 import { developmentCommand } from "../src/development-command.ts";
 import { blobSha } from "../src/development-records.ts";
+import { onboardingCommand } from "../src/onboarding-command.ts";
 import { gitConfigEnv } from "./support.ts";
 
 // 開発への移行のテストの周り。ndf-home は本物の git と手元の bare のリポジトリで、GitHub と nd-factory の API は、状態を持つ偽物にする
@@ -25,10 +27,10 @@ export const MISSION_TITLE = "秋の企画の相談";
 const ENV = { PATH: env["PATH"], HOME: "/nonexistent", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", ...gitConfigEnv({ "user.name": "acme", "user.email": "ops@example.com", "init.defaultBranch": "main" }) };
 
 export type Pull = { number: number; state: "open" | "closed"; merged: boolean; branch: string; from: string; files: string[]; sha: string; mergeable_state: string; tree?: Map<string, string> };
-export type Repo = { id: number; name: string; visibility: string; can_push: boolean; default_branch: string; files: Map<string, string> | null; isProtected: boolean; pulls: Pull[]; issues: { title: string; text: string }[] };
+export type Repo = { id: number; name: string; visibility: string; can_push: boolean; default_branch: string; created_at: string; files: Map<string, string> | null; isProtected: boolean; pulls: Pull[]; issues: { title: string; text: string }[] };
 export const repo = (over: Partial<Omit<Repo, "files">> & { paths?: string[] | null } = {}): Repo => {
   const { paths = ["README.md"], ...rest } = over;
-  return { id: 7, name: NAME, visibility: "private", can_push: true, default_branch: "main", files: paths === null ? null : new Map(paths.map((path) => [path, "0".repeat(40)])), isProtected: false, pulls: [], issues: [], ...rest };
+  return { id: 7, name: NAME, visibility: "private", can_push: true, default_branch: "main", created_at: "2026-01-01T00:00:00Z", files: paths === null ? null : new Map(paths.map((path) => [path, "0".repeat(40)])), isProtected: false, pulls: [], issues: [], ...rest };
 };
 
 /** GitHub の代わり。create・onWrite が、作成と書き込みの 1 回ごとの起き方を決める（文を返すと断り、投げると応答が無い） */
@@ -78,7 +80,7 @@ export function createGithub(repos: Repo[] = [], create: (make: () => void) => P
   };
 
   const read = (found: Repo, path: string) => {
-    if (path === "") return ok({ id: found.id, name: found.name, visibility: found.visibility, can_push: found.can_push, default_branch: found.default_branch });
+    if (path === "") return ok({ id: found.id, name: found.name, visibility: found.visibility, can_push: found.can_push, default_branch: found.default_branch, created_at: found.created_at });
     if (path.startsWith("git/trees/")) return found.files === null ? fail("gh: Git Repository is empty. (HTTP 409)") : ok({ truncated: false, files: [...found.files].map(([at, sha]) => ({ path: at, sha })) });
     if (path === "commits/HEAD") {
       const sha = newSha(found.files!);
@@ -95,9 +97,11 @@ export function createGithub(repos: Repo[] = [], create: (make: () => void) => P
     const flag = (name: string): string => args[args.indexOf(name) + 1] ?? "";
     if (args[0] === "repo") {
       writes.push({ args: [...args], input: "" });
-      const refused = await create(() => repos.push(repo({ id: repos.length + 1, name: args[2] ?? "", visibility: args.includes("--private") ? "private" : "public" })));
+      const refused = await create(() => repos.push(repo({ id: repos.length + 1, name: args[2] ?? "", visibility: args.includes("--private") ? "private" : "public", created_at: new Date().toISOString() })));
       return typeof refused === "string" ? fail(refused) : ok("");
     }
+    if (args[1] === "user") return { code: 0, stdout: "acme-user\n", stderr: "" };
+    if (args[1]?.startsWith("user/memberships") === true) return { code: 0, stdout: "", stderr: "" };
     if (args[0] === "pr") {
       const prefix = /startswith\("(.*?)"\)/.exec(flag("--jq"))?.[1] ?? "?";
       const numbers = repos.find(({ name }) => name === flag("--repo"))!.pulls.filter(({ branch, from }) => branch.startsWith(prefix) && from === flag("--repo")).map(({ number }) => number);
@@ -114,8 +118,8 @@ export function createGithub(repos: Repo[] = [], create: (make: () => void) => P
     if (found === undefined) return fail("gh: Not Found (HTTP 404)");
     const rest = path.startsWith("repositories/") ? "" : path.slice(`repos/${found.name}/`.length);
     if (path.includes("/issues?")) {
-      const mark = /contains\("(.*?)"\)/.exec(flag("--jq"))?.[1] ?? "印が無い";
-      return { code: 0, stdout: found.issues.flatMap(({ text }, i) => (text.includes(mark) ? [`https://github.com/${found.name}/issues/${i + 1}\n`] : [])).join(""), stderr: "" };
+      const marks = [...flag("--jq").matchAll(/contains\("(.*?)"\)/g)].map(([, mark = "印が無い"]) => mark);
+      return { code: 0, stdout: found.issues.flatMap(({ text }, i) => (marks.some((mark) => text.includes(mark)) ? [`https://github.com/${found.name}/issues/${i + 1}\n`] : [])).join(""), stderr: "" };
     }
     if (!args.includes("-X")) return read(found, rest)!;
     writes.push({ args: [...args], input: opts?.input ?? "" });
@@ -144,7 +148,7 @@ export function createApi() {
     projects: [{ project_id: HOME_PROJECT, team_id: TEAM, name: "ndf-home", shared_document_repository: null as string | null, repositories: [HOME] }],
     machines: [{ machine_id: MACHINE, enabled_team_ids: null as string[] | null }, { machine_id: OTHER_MACHINE, enabled_team_ids: null as string[] | null }],
     sessions: [{ project_id: HOME_PROJECT, machine_id: MACHINE, session_id: id("ses", "c0ff"), short_id: MISSION_NUMBER as number | null, name: MISSION_TITLE, state: "running", repository: HOME }],
-    confirmations: [] as { digest: string; destination: Row | null; valid: boolean; confirmation_id: string }[],
+    confirmations: [] as { digest: string; destination: Row | null; valid: boolean; confirmation_id: string; created_at?: string }[],
     preparation: { state: "pending", number: null } as Preparation | null,
     secrets: [] as Row[],
     startReply: (): "ok" | "lost" | string => "ok",
@@ -181,7 +185,7 @@ export function createApi() {
     },
     "repositories/list": ({ project_id }) => list(world.projects.find((row) => row.project_id === project_id)!.repositories.map((github_repo, i) => ({ repo_id: id("repo", `a10${i}`), project_id, github_repo, primary: i === 0, added_at: at, doc_branch: null, doc_paths: ["docs"] }))),
     "teams/list": () => list([{ team_id: TEAM, name: "acme", my_role: "owner" }, { team_id: OTHER_TEAM, name: "beta", my_role: "owner" }]),
-    "development_confirmations/list": ({ digest }) => list(world.confirmations.filter((row) => row.digest === digest).map((row) => ({ ...row, created_at: at, expires_at: at }))),
+    "development_confirmations/list": ({ digest }) => list(world.confirmations.filter((row) => row.digest === digest).map((row) => ({ created_at: at, ...row, expires_at: at }))),
     "machines/list": () => list(world.machines.map((row) => ({ ...machinesDummy.normal[0]!.items[0], ...row }))),
     "machine_teams/update": (item) => {
       teamUpdates.push(item);
@@ -241,7 +245,7 @@ export async function createHome() {
 
   type Outside = { gh?: CommandRunner; doFetch?: typeof fetch; hasSecrets?: boolean };
   /** コマンドを 1 回実行する。待つ時間は、時計を進めるだけで本当には待たない。onSleep は、待つたびに呼ぶ */
-  const cmd = async (args: readonly string[], { gh = async () => { throw new Error("gh は使わない"); }, doFetch = createApi().doFetch, hasSecrets = false }: Outside = {}, onSleep: () => void = () => undefined) => {
+  const running = async (run: (io: Parameters<typeof onboardingCommand>[1], deps: NonNullable<Parameters<typeof onboardingCommand>[2]>) => Promise<number>, input: string, { gh = async () => { throw new Error("gh は使わない"); }, doFetch = createApi().doFetch, hasSecrets = false }: Outside = {}, onSleep: () => void = () => undefined) => {
     const out: string[] = [];
     const err: string[] = [];
     let nowMs = Date.now();
@@ -251,12 +255,16 @@ export async function createHome() {
       onSleep();
       return await Promise.resolve();
     };
-    const io = { out: (line: string) => void out.push(line), err: (line: string) => void err.push(line), env: { ...ENV, ND_SECRETS: join(root, "secrets") } };
+    const io = { out: (line: string) => void out.push(line), err: (line: string) => void err.push(line), stdin: Readable.from([input]), env: { ...ENV, ND_SECRETS: join(root, "secrets") } };
     const before = nowMs;
-    const code = await developmentCommand(args, io, { gh, doFetch, clock, sleep, home: async () => await Promise.resolve({ repository: HOME, dir: join(root, "home"), hasSecrets, session: MISSION_NUMBER }) });
+    const code = await run(io, { gh, doFetch, clock, sleep, home: async () => await Promise.resolve({ repository: HOME, dir: join(root, "home"), hasSecrets, session: MISSION_NUMBER }) });
     const lines = out.map((line) => JSON.parse(line) as Row);
     return { code, err: err.join("\n"), lines, last: lines.at(-1) ?? null, waitedMs: nowMs - before };
   };
+  type Given = [outside?: Outside, onSleep?: () => void];
+  const cmd = async (args: readonly string[], ...given: Given) => await running(async (io, deps) => await developmentCommand(args, io, deps), "", ...given);
+  /** オンボーディングのコマンド。input は標準入力 */
+  const onboard = async (args: readonly string[], input = "", ...given: Given) => await running(async (io, deps) => await onboardingCommand(args, io, deps), input, ...given);
   const pushed = new Map<string, Uint8Array>();
   return {
     root,
@@ -264,6 +272,7 @@ export async function createHome() {
     /** 会話の AI が push した、記録のフォルダのファイルの今の中身 */
     pushed,
     cmd,
+    onboard,
     start: async (...more: string[]) => String((await cmd(["start", "sample", ...more])).last?.["folder"]),
     /** GitHub（bare の main）にある記録 */
     recorded: async (folder: string) => JSON.parse(await git("origin.git", "show", `main:developments/${folder}/record.json`)) as DevelopmentRecord,

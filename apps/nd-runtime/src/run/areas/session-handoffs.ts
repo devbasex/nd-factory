@@ -1,22 +1,39 @@
 import { sessionHandoffGetResponse, sessionHandoffsResponse } from "@nd-factory/contracts/machine-endpoint";
+import type { RefusalNotice } from "../../refusal-notices.ts";
 import { createHandoffSender } from "../../session-handoffs.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import { isSettled, type SendFailure, type Step } from "../link.ts";
 
 /** 引継ぎ文書。変わった写しを送り、「前のセッションから続ける」で始めるセッションに置く文書を受け取る（session-handoffs.ts） */
-export function createArea({ base: { log }, link, sessions: { handoffReceiver, jobs, manager: sessionContainers } }: RunContext): RunArea {
+/** 登録の無いリポジトリの引継ぎ文書の知らせ。登録しただけでは送り直さないので、書き直すことまで伝える */
+const UNREGISTERED_WORDING = {
+  fact: "このセッションの引継ぎ文書のうち、プロジェクトに登録していないリポジトリのものは、コピーを残していません（ほかのセッションへ引き継げません）",
+  next: "プロジェクトの設定でリポジトリを登録するよう持ち主に頼み、登録された後に引継ぎ文書を書き直してください",
+};
+
+export function createArea({ base: { log }, link, sessions: { handoffReceiver, jobs, manager: sessionContainers }, tellRefusal }: RunContext): RunArea {
   const { exchange, finish } = link;
   const handoffSender = createHandoffSender();
+  /** 会話へまだ置けていない、写しを残さなかった知らせ。セッションごとに最後の 1 つ */
+  const untold = new Map<string, RefusalNotice>();
+
+  /** 知らせを会話へ置く。置けなければ残し、次に読むときにまた試す */
+  const tellUntold = async (): Promise<void> => {
+    for (const [sessionId, notice] of [...untold]) if ((await tellRefusal(notice)) !== "undelivered") untold.delete(sessionId);
+  };
 
   /** 動いているセッションのコンテナの hook が写した引継ぎ文書を、1 つずつ読む。読めなかったセッションは前の値のまま。変わったものがあれば真 */
   const readHandoffs = async (): Promise<boolean> => {
     const sessions = (await sessionContainers.state()).sessions ?? [];
-    handoffSender.keep(new Set(sessions.map((s) => s.session_id)));
+    const sessionIds = new Set(sessions.map((s) => s.session_id));
+    handoffSender.keep(sessionIds);
+    for (const id of [...untold.keys()]) if (!sessionIds.has(id)) untold.delete(id);
+    await tellUntold();
     let changed = false;
     for (const { session_id } of sessions.filter((s) => s.state === "running")) {
       const read = await jobs.read_handoffs({ session_id });
-      if (read === null || !handoffSender.update(session_id, read.handoffs)) continue;
+      if (read === null || !handoffSender.update(session_id, { handoffs: read.handoffs, complete: read.complete })) continue;
       changed = true;
       // 本文と名前は残さない。上限を超えた文書の数だけを残す
       if (read.too_large > 0) log("session_handoff_too_large", { session_id, count: read.too_large });
@@ -41,8 +58,16 @@ export function createArea({ base: { log }, link, sessions: { handoffReceiver, j
   const doSessionHandoffs = async (): Promise<Step> => {
     const request = handoffSender.next();
     if (request === null) return {};
-    const { failed } = await exchange("session_handoffs", "session_handoffs/create", request, sessionHandoffsResponse, [request.session_id]);
+    const { session_id, list } = request;
+    const { data, failed } = await exchange("session_handoffs", "session_handoffs/create", { session_id, handoffs: list.handoffs, ...(list.complete === false ? { complete: false } : {}) }, sessionHandoffsResponse, [session_id]);
     if (isSettled(failed)) handoffSender.sent(request);
+    if (data?.result === "reduced") {
+      const { result, reason, next, detail, unregistered } = data;
+      // 同じ中身かは、残さなかった文書だけで比べる。ほかの文書が変わっても、知らせ直さない
+      const content = JSON.stringify(list.handoffs.filter(({ name }) => unregistered.includes(name)).map(({ repository, name, sha256 }) => [repository, name, sha256]));
+      untold.set(session_id, { sessionId: session_id, target: session_id, content, answer: { result, reason, next, detail }, wording: UNREGISTERED_WORDING });
+      await tellUntold();
+    } else if (data !== null) untold.delete(session_id);
     return await finish(failed);
   };
   return {

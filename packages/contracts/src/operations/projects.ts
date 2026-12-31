@@ -20,9 +20,10 @@ const { human: humanCloud } = ownedBy("#1019");
 // projects.create はプロジェクト・主リポジトリ・メインの控え・サブのリポジトリ（SUB_REPOSITORIES_MAX まで）・割り当て・記録の行・冪等の済みの行の
 // 6 + 10 = 16 件と、リポジトリごとの .ndf/ の用意の行の 1 + 10 = 11 件。repositories.add はリポジトリの行・プロジェクトの行・.ndf/ の用意の行・記録の行・冪等の済みの行の 5 件。
 // どちらも、呼び出し元が今も持ち主であることの席の照らしが 1 件加わる（要素ごとにチームが違うときが最大）。
+// ミッションの証明で作るとき（#3675）は、projects.create に、元のプロジェクトの照らしと会話への知らせの 2 件が加わる。
 // 主体が人のときは要求元の対応の行とセッションの取り消しの行の照らしの 2 件が 1 回だけ入るため、
 // 上限は 100 件から 2 件を残して決める（データの文書の「人の書き込みの要求元の照らし」）。
-// projects.create は 3 × 28 + 2 = 86 件、repositories.add は 16 × 6 + 2 = 98 件
+// projects.create は 3 × 30 + 2 = 92 件、repositories.add は 16 × 6 + 2 = 98 件
 const SUB_REPOSITORIES_MAX = 10;
 const PROJECTS_CREATE_MAX_ITEMS = 3;
 const REPOSITORIES_ADD_MAX_ITEMS = 16;
@@ -372,10 +373,11 @@ export const PROJECT_OPERATIONS = [
       },
     },
   }),
-  human("projects.create", ["F4"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: PROJECTS_CREATE_MAX_ITEMS }, ...missionClosed("/projects?team={team_id}&new=1") }, {
+  // ミッションの証明では、split_approval_id が指す分離の範囲の承認を本人がしてあり、見られる人が元のプロジェクトと変わらない要素だけを通す（#3675。docs/nd-factory/mission-setting-plans.md の「確定のカードを出さずに作るプロジェクト」）
+  human("projects.create", ["F4"], "teams.list", { ...OWNER_ONLY_IDEMPOTENT, allOrNothing: { maxItems: PROJECTS_CREATE_MAX_ITEMS }, auditKeys: ["project_id", "team_id", "split_approval_id"], ...missionClosed("/projects?team={team_id}&new=1", "per_item") }, {
     fields: CREATE_FIELDS,
     reasons: [{ code: "primary_repository_missing", status: 409, when: "always", ground: "corruption" }, PRIMARY_TAKEN, ...REPOSITORY_REASONS],
-    item: itemWith(CREATE_ITEM_FIELDS, { team_id: idOf("team"), idempotency_key: uuidValue }),
+    item: itemWith(CREATE_ITEM_FIELDS, { team_id: idOf("team"), split_approval_id: idOf("apr").optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
     result: okItem(z.strictObject({ project_id: idOf("prj"), team_id: idOf("team") })),
     after: [

@@ -4,6 +4,7 @@ import { developerAgentOf, isSelf, type Principal } from "@nd-factory/core/auth"
 import type { Db } from "@nd-factory/core/db";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import { type Id, newIdempotencyKey, parseId } from "@nd-factory/core/ids";
+import { splitApprovalOf, type SplitProject } from "../decisions/split-approval.ts";
 import { readMachine } from "../machines/rows.ts";
 import { ownSessionOf } from "./consultations.ts";
 import { isMissionRow, readContainer } from "./containers.ts";
@@ -36,6 +37,9 @@ async function ownContainer(db: Db, userId: Id<"usr">, item: { readonly machine_
 export async function isMissionClosedItem(db: Db, name: OperationName, raw: unknown, userId: Id<"usr">): Promise<boolean> {
   const item = raw as { readonly machine_id: string; readonly session_id: string; readonly question_id?: string | null; readonly confirmed?: UnsavedWork };
   switch (name) {
+    // 見られる人の範囲を変える確定は本人だけが行う（P2）。本人が移す範囲を承認していて、見られる人が変わらないものだけを通す
+    case "projects.create":
+      return (await splitApprovalOf(db, userId, raw as SplitProject)) === null;
     // 問いへの答えは、人の答えとして届く
     case "local_inputs.create":
       return item.question_id !== null;

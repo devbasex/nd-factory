@@ -376,10 +376,10 @@ describe("開発のセッションと同じ操作（#2422）", () => {
     const send = async (at: Awaited<ReturnType<typeof begun>>) =>
       await sessionHandoffsCreate(at.db, MCH, { session_id: at.session, handoffs: [{ repository: "acme/ndf-home", name: "ndf-home", purpose: null, written_at: AT, body, sha256: createHash("sha256").update(body, "utf8").digest("hex") }], too_large: 0 } as never, at.now.ms);
     const at = await begun();
-    expect(await send(at)).toBe("recorded");
+    expect(await send(at)).toEqual({ result: "recorded" });
     const listed = async (who: typeof ME) => (await at.read(who, "session_handoffs.list", { project_id: WORK, repository: "acme/ndf-home" })).items.map((item) => item["session_id"]);
     expect(await listed(ME)).toEqual([at.session]);
     expect(await listed(human(MEMBER))).toEqual([]);
-    expect(await send(await begun({ theme: true }))).toBe("closed");
+    expect(await send(await begun({ theme: true }))).toEqual({ result: "closed" });
   });
 });

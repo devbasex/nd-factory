@@ -1,15 +1,21 @@
+import { itemFailureOf } from "@nd-factory/contracts/reasons";
 import { assignmentCodec, projectCodec, type ProjectRow, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
+import { splitApprovalOf } from "../decisions/split-approval.ts";
+import { ownSessionOf } from "../local/consultations.ts";
 import { prepareToCreate } from "../local/ndf-setting-pulls.ts";
 import { activeSessions } from "../local/project-sessions.ts";
+import { askConversationWrites, conversationOf } from "../local/queue-asks.ts";
+import { readSessions } from "../local/rows.ts";
+import { wakeMachines } from "../local/wake.ts";
 import { cloudFederationView } from "./cloud-federation.ts";
 import { failed, pageOf } from "../teams/rules.ts";
 import type { ProjectModuleDeps } from "./index.ts";
 import { type AllowedRepository, allowedRepositories, defersRepositories } from "./installations.ts";
 import { primaryClaim } from "./primary-repository.ts";
-import { distinctNamesOf, loadProject, ownedProject, ownedTeam, reservedReasonOf } from "./rows.ts";
+import { distinctNamesOf, loadProject, ownedProject, ownedTeam, projectUnchanged, reservedReasonOf } from "./rows.ts";
 import { transferViewOf } from "./transfers.ts";
 
 // projects.list・projects.get・projects.create・projects.update
@@ -87,6 +93,35 @@ export async function projectToCreate(deps: ProjectModuleDeps, ctx: HandlerConte
   return { projectId, primaryRepoId: added[0]!.repoId, writes: [create(project), create(assignment), claim, ...added.map(({ write }) => write)] };
 }
 
+type Telling = Pick<HandlerOutput, "afterCommit"> & { readonly writes: TransactItem[] };
+
+/**
+ * ミッションの AI が確定のカードを出さずに作ったことの、本人への知らせ（docs/nd-factory/mission-setting-plans.md の「確定のカードを出さずに作るプロジェクト」）。
+ * 作ったプロジェクトと根拠の承認を、AI のセッションの会話へ出す。元のプロジェクトのチームが変わっていないことも、同じトランザクションで照らす。
+ * 根拠の承認か、知らせる会話が無ければ null
+ */
+async function tellCreated(deps: ProjectModuleDeps, ctx: HandlerContext, item: CreateItem, projectId: Id<"prj">): Promise<Telling | null> {
+  if (ctx.principal.kind !== "mission") return { writes: [] };
+  const { userId, sessionId } = ctx.principal;
+  const found = await splitApprovalOf(ctx.db, userId, item);
+  const container = sessionId === null ? undefined : await ownSessionOf(ctx.db, userId, sessionId);
+  if (found === null || container === undefined) return null;
+  const machineId = container.machine_id as Id<"mch">;
+  const conversation = conversationOf(container, await readSessions(ctx.db, machineId), deps.clock.epochMs());
+  if (conversation === null) return null;
+  const { approval, source } = found;
+  const text = [
+    `プロジェクト「${item.name}」（メインのリポジトリ: ${item.primary_repository ?? ""}）を、確定のカードを出さずに作りました。見られる人は、元のプロジェクト「${source.row.name}」と同じチームです。`,
+    `作ったプロジェクト: ${deps.webOrigin}/p/${projectId}`,
+    `根拠にした、利用者の承認: ${approval.title}（ ${deps.webOrigin}/approvals?item=approval:${approval.approval_id} ）`,
+    "作ったことと根拠の承認を、利用者に伝えてください。",
+  ].join("\n");
+  return {
+    writes: [projectUnchanged(source), ...askConversationWrites({ machineId, conversation, text, clock: deps.clock })],
+    afterCommit: async () => void (await wakeMachines(deps, ctx.db, userId, { type: "input", machineId })),
+  };
+}
+
 export const projectsCreateHandler =
   (deps: ProjectModuleDeps): Handler =>
   async (raw, ctx) => {
@@ -111,7 +146,11 @@ export const projectsCreateHandler =
     }
     const created = await projectToCreate(deps, ctx, { teamId: item.team_id, person: owned.person, name: item.name, repositories: found });
     if (created === null) return refuse(409, "primary_repository_taken");
-    return { result: { ok: true, item: { project_id: created.projectId, team_id: item.team_id } }, writes: [...created.writes, ...found.map(({ name }) => prepareToCreate(deps.clock, { userId: owned.person, projectId: created.projectId, repository: name })), owned.seatCheck] };
+    // 組み直しでは認可が判定し直されないので、根拠の承認も呼ばれるたびに読み直す
+    const told = await tellCreated(deps, ctx, item, created.projectId);
+    if (told === null) return { result: itemFailureOf("human_only"), writes: [] };
+    const prepared = found.map(({ name }) => prepareToCreate(deps.clock, { userId: owned.person, projectId: created.projectId, repository: name }));
+    return { ...told, result: { ok: true, item: { project_id: created.projectId, team_id: item.team_id } }, writes: [...created.writes, ...prepared, owned.seatCheck, ...told.writes] };
   };
 
 export const projectsUpdateHandler =
