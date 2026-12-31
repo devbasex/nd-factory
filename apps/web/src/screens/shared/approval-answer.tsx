@@ -22,7 +22,8 @@ import { UnconfirmedReasons } from "./approval-unconfirmed.tsx";
 import { questionIdOf } from "./approval-ask.tsx";
 import { HoldBadge, HoldNext, holdReasonKey } from "./approval-hold.tsx";
 import { type Approval, CATEGORY_KEYS, GATE_KEYS, issueOf, Material } from "./approval-material.tsx";
-import { type Decision, DecisionStatus, forgetAnswerDraft, KeptAnswerContext, projectNameOf, ReasonField, useAnswerDraft, useDecision, Waiting } from "./decision.tsx";
+import { type Decision, DecisionStatus, forgetAnswerDraft, KeptAnswerContext, projectNameOf, ReasonField, useAnswerDraft, useDecision, Waiting, WaitingFor } from "./decision.tsx";
+import { headOf } from "./decision-head.tsx";
 import { DesignImageContext, type DesignImageLoader, designImageLoader } from "./design-material.tsx";
 import { DetailMarksContext } from "./detail-marks.ts";
 import { DeveloperMark } from "./developer-mark.tsx";
@@ -160,9 +161,30 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
   return { read, approval, decision, loadImage, twins: twins.length };
 }
 
+const repositoriesOf = ({ gate, issues, place }: Approval): string[] => (gate === "issue_request" ? [] : [...new Set([...issues.map((ref) => issueOf(ref).repository), ...(place === null ? [] : [place.repository])])]);
+
+/** 前置きを持つ依頼の、題の下の小さな欄のすぐ下の 1 行。区分は、種類の名前と違うときだけ添える */
+function PlaceLine({ approval, frame, now }: { approval: Approval; frame: FrameState; now: number }) {
+  const { t } = useI18n();
+  const category = APPROVAL_CATEGORIES[approval.gate];
+  const categoryName = category === null ? null : t(CATEGORY_KEYS[category]);
+  const names = [...(categoryName === null || categoryName === t(GATE_KEYS[approval.gate]) ? [] : [categoryName]), projectNameOf(frame, approval.project_id), ...repositoriesOf(approval)];
+  return (
+    <p className="nd-note" data-part="place">
+      {names.join(" · ")}
+      {approval.waiting_since === null ? null : (
+        <>
+          {" · "}
+          <WaitingFor since={approval.waiting_since} now={now} />
+        </>
+      )}
+    </p>
+  );
+}
+
 function Heading({ approval, frame, now }: { approval: Approval; frame: FrameState; now: number }) {
   const { t } = useI18n();
-  const repositories = approval.gate === "issue_request" ? [] : [...new Set([...approval.issues.map((ref) => issueOf(ref).repository), ...(approval.place === null ? [] : [approval.place.repository])])];
+  const repositories = repositoriesOf(approval);
   // 承認の区分（要求の承認・設計の承認・リリースの承認）。区分に当たらない依頼（質問・検証依頼など）は承認と呼ばず、区分の行を出さない
   const category = APPROVAL_CATEGORIES[approval.gate];
   const questionId = questionIdOf(approval);
@@ -454,14 +476,28 @@ export function ApprovalBody({ open, io, frame, extra, titled = false, restart, 
   if (read.kind === "error") return <ErrorNotice code="unavailable" onRetry={read.reload} />;
   if (read.kind === "notFound" || read.kind === "empty" || read.kind === "held") return <EmptyState kind="notFound" nextTo="/" />;
   if (approval === null) return <EmptyState kind="offlineNotCached" nextTo="/" />;
+  const now = io.clock.epochMs();
+  const isHeaded = headOf(approval) !== null;
+  const notice = approval.state === "waiting" || isUndelivered(approval) ? session : null;
   return (
     <>
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
       <div data-state="rows">
-        <Heading approval={approval} frame={frame} now={io.clock.epochMs()} />
-        {approval.state === "waiting" || isUndelivered(approval) ? session : null}
+        {isHeaded ? (
+          // 枠が題を出すときは、種類の印も枠が出している
+          titled ? null : (
+            <p>
+              <StatusBadge tone="waiting" labelKey={GATE_KEYS[approval.gate]} />
+            </p>
+          )
+        ) : (
+          <>
+            <Heading approval={approval} frame={frame} now={now} />
+            {notice}
+          </>
+        )}
         <DesignImageContext value={open.loadImage}>
-          <RelayMaterial approval={approval} titled={titled}>
+          <RelayMaterial approval={approval} titled={titled} under={<><PlaceLine approval={approval} frame={frame} now={now} />{notice}</>}>
             <Material approval={approval} />
           </RelayMaterial>
         </DesignImageContext>
