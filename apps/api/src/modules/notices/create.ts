@@ -31,7 +31,7 @@ async function recipientsOf(db: Db, projectId: string, startedBy: string, ownerO
   return owners.slice(0, OWNERS_MAX).map((s) => s.row.user_id);
 }
 
-type About = { readonly project_id: string } & Pick<NoticeRow, "kind" | "target_id" | "approval" | "owner_only"> & { readonly started_by: string; readonly issues: readonly { readonly issue: string }[] };
+type About = { readonly project_id: string } & Pick<NoticeRow, "kind" | "target_id" | "approval" | "owner_only" | "hold"> & { readonly started_by: string; readonly issues: readonly { readonly issue: string }[] };
 
 // owner/name#番号 の番号
 export const numberOf = (issue: string): number => Number(issue.slice(issue.lastIndexOf("#") + 1));

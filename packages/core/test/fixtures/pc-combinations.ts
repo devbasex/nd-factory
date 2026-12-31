@@ -83,7 +83,7 @@ export const PC_COMBINATIONS: readonly PcCombination[] = [
     sessions(5, `サブリポジトリの \`origin\` か課題の管理先を、今だけ読めない: ${title}`, [session("a", [WEB, API])], [calm("a#12", "a#21"), { trouble: { a: trouble }, kept: ["a#12", "a#21"] }, calm("a#12", "a#21")]),
   ),
   sessions(6, "プロジェクトが別々で、同じリポジトリを使う", [session("a", [WEB]), session("b", [WEB], { project: "another", subs: [] })], [calm("a#12", "b#12")]),
-  sessions(7, "登録していないリポジトリの承認", [session("a", [WEB, { issue: 41, repo: "acme/lost" }], { subs: ["acme/lost"] })], [calm("a#12", "a#41")], { pending: { api: 3493 } }),
+  sessions(7, "登録していないリポジトリの承認", [session("a", [WEB, { issue: 41, repo: "acme/lost" }], { subs: ["acme/lost"] })], [calm("a#12", "a#41")]),
   sessions(8, "片方を一時停止・待機・停止した", [session("a", [WEB, API]), docs()], [calm("a#12", "a#21", "b#31"), { trouble: { b: "stopped" }, kept: ["a#12", "a#21", "b#31"] }]),
   sessions(9, "一覧が送る上限を超える（待ち 51 件・置き場 33 個）: 待ち 51 件", [session("a", OVER)], [calm(...overKeys.slice(1)), calm(...overKeys)]),
   { kind: "places", number: 9, title: "一覧が送る上限を超える（待ち 51 件・置き場 33 個）: 置き場 33 個", count: 33, pending: {} },

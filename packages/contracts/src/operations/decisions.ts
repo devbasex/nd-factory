@@ -5,6 +5,7 @@ import { developerMarkKind } from "../rows/audit.ts";
 import { sha256Hex, STOP_TEXT_MAX, uuid as uuidValue } from "../rows/common.ts";
 import { ANSWER_REASON_MAX, ASK_LABEL_MAX, approvalGate, approvalIssuer, type ApprovalMaterial, approvalMaterial, approvalWord, decisionState, deliveryReason, deliveryState, PULL_TITLE_MAX, PULL_TITLES_MAX, relayMaterial, triageReason, triageState, unreadWaitings, VERIFY_STEPS_MAX } from "../rows/decisions.ts";
 import { containerId } from "../rows/local.ts";
+import { REPOSITORY_UNREGISTERED } from "../reasons.ts";
 import { heldRefusal } from "../refusal.ts";
 import { githubIssueRef, githubRepo, issueTracker } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -640,7 +641,7 @@ export const DECISION_OPERATIONS = [
     // 答えると、マシンの持ち主の権限で続きが動く。repository_unregistered は、依頼のリポジトリがプロジェクトに登録されるまで待たせている
     reasons: [
       { code: "not_machine_owner", status: 403, when: "always", ground: "identity", keepsAccess: true },
-      { code: "repository_unregistered", status: 409, when: "always", ground: "wait" },
+      REPOSITORY_UNREGISTERED,
     ],
     examples: {
       normal: APPROVAL_DETAILS.map((d) => one({ approval_id: d.approval_id, state: "answered", version: 2 })),

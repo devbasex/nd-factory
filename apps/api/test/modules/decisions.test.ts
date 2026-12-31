@@ -498,6 +498,7 @@ describe("過去の設計の承認を読む（#1961）", () => {
 });
 
 describe("セッションの承認", () => {
+  const NOT_FOUND = { result: "refused", reason: "not_found", next: "none" };
   // NDF が新しい項目を知らせる資料
   const TOLD: ApprovalMaterial = {
     ...MATERIAL,
@@ -532,10 +533,9 @@ describe("セッションの承認", () => {
     expect((await w.read(human(OWNER), "waiting_counts.get", {})).item).toEqual({ waiting: 1, stopped: 0 });
   });
 
-  it("知らないコンテナと、プロジェクトに登録していないリポジトリの資料では作らない", async () => {
+  it("知らないコンテナの資料では作らず、断った理由を返す", async () => {
     const w = sessionWorld();
-    expect(await w.requestApproval(merging({ container_id: `ses_${uuid(0x52)}` }))).toBe("closed");
-    expect(await w.requestApproval(merging({ repository: "acme/other" }))).toBe("closed");
+    expect(await w.requestApproval(merging({ container_id: `ses_${uuid(0x52)}` }))).toEqual(NOT_FOUND);
     expect(w.table.rows("decisions")).toEqual([]);
   });
 
@@ -587,13 +587,13 @@ describe("セッションの承認", () => {
 
   it("別のマシンの資料では作らない", async () => {
     const w = sessionWorld();
-    expect(await w.requestApproval(merging(), MEMBER_MCH, MEMBER)).toBe("closed");
+    expect(await w.requestApproval(merging(), MEMBER_MCH, MEMBER)).toEqual(NOT_FOUND);
     expect(w.table.rows("decisions")).toEqual([]);
   });
 
   it("開発コンテナの承認と質問では依頼を作らず、件数にも入れず、知らせも送らない（#952）", async () => {
     const w = sessionWorld();
-    for (const step of ["approve_merge", "ask"]) expect(await w.requestApproval(merging({ container_id: "dev-0", step }))).toBe("closed");
+    for (const step of ["approve_merge", "ask"]) expect(await w.requestApproval(merging({ container_id: "dev-0", step }))).toEqual(NOT_FOUND);
     expect(await listed(w)).toEqual([]);
     expect((await w.read(human(OWNER), "waiting_counts.get", {})).item).toEqual({ waiting: 0, stopped: 0 });
     expect(w.table.rows("notices")).toEqual([]);
