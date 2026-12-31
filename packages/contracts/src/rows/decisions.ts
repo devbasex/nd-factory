@@ -187,6 +187,9 @@ export const askMaterial = z.strictObject({
   asked_at: utcDateTime,
   // 今の中身が、NDF の `ndf ask revise` の何回目の直しの後か（直していなければ 0）。回答に添えて NDF へ返す。返さない版の NDF と、送らない nd ランタイムの依頼は持たない（#3581）
   revision: z.int().min(0).optional(),
+  // 設計の承認の質問だけが持つ。どの Issue の設計かと、設計書の「移す先の設定」にある、機能を移す先のリポジトリ（無ければ空）。
+  // 分離の範囲の承認の記録として、確定のカードを出さずにプロジェクトを作ってよいかを決めるのに使う（#3675）。送らない前の nd ランタイムの依頼と、ほかの質問には無い
+  design: z.strictObject({ issue: z.int().min(1), targets: z.array(githubRepo).max(ASK_ITEMS_MAX) }).optional(),
 });
 export type AskMaterial = z.infer<typeof askMaterial>;
 

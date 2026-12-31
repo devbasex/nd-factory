@@ -19992,6 +19992,10 @@
 "type": "string",
 "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
+"split_approval_id": {
+"type": "string",
+"pattern": "^apr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
 "idempotency_key": {
 "type": "string",
 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -20119,6 +20123,39 @@
 "items": {
 "type": "string"
 }
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "human_only"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+},
+"url": {
+"type": "string",
+"format": "uri"
 }
 },
 "required": [
@@ -34531,6 +34568,29 @@
 "type": "integer",
 "minimum": 0,
 "maximum": 9007199254740991
+},
+"design": {
+"type": "object",
+"properties": {
+"issue": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+},
+"targets": {
+"maxItems": 20,
+"type": "array",
+"items": {
+"type": "string",
+"pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+}
+}
+},
+"required": [
+"issue",
+"targets"
+],
+"additionalProperties": false
 }
 },
 "required": [

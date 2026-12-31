@@ -6,7 +6,7 @@ import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts
 import { type TalkRequest, TalkRequestContext } from "../src/screens/frame/talk-request.ts";
 import { ApprovalPanel } from "../src/screens/local/approval-panel.tsx";
 import { type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
-import type { Approval } from "../src/screens/shared/approval-material.tsx";
+import { type Approval, Material } from "../src/screens/shared/approval-material.tsx";
 import { ApprovalWaiting } from "../src/screens/waiting-detail.tsx";
 import { buttonNamed, click, NOW, render, unmountAll, until } from "./support/render.tsx";
 
@@ -114,5 +114,24 @@ describe("質問の ID", () => {
     await act(async () => click(copy));
     expect(writeText).toHaveBeenCalledWith(id);
     expect(copy?.textContent).toBe("コピーしました");
+  });
+});
+
+describe("承認が、確定のカードを出さずにプロジェクトを作る根拠になること（#3675）", () => {
+  const LABEL = "承認すると、AI が今と同じチームに、確定のカードを出さずにプロジェクトを作成できるリポジトリ";
+  const textOf = (targets: string[] | undefined): string => {
+    const ask = sampleOf("ask");
+    const design = targets === undefined ? {} : { design: { issue: 12, targets } };
+    return render(<Material approval={{ ...ask, material: { ...ask.material!, ask: { ...ask.material!.ask!, ...design } } }} />).host.textContent;
+  };
+
+  it("移す先のリポジトリのある設計の承認では、答える前に、そのリポジトリを出す", () => {
+    const text = textOf(["acme/notify", "acme/notify-ui"]);
+    expect(text).toContain(LABEL);
+    expect(text).toContain("acme/notify, acme/notify-ui");
+  });
+
+  it.each([["移す先の無い設計の承認", []], ["ほかの質問", undefined]])("%s では出さない", (_name, targets) => {
+    expect(textOf(targets)).not.toContain(LABEL);
   });
 });

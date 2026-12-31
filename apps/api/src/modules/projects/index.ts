@@ -7,6 +7,7 @@ import { createByteCache } from "./byte-cache.ts";
 import { issueCandidatesListHandler } from "./candidates.ts";
 import { cloudFederationsUpdateHandler } from "./cloud-federation.ts";
 import { createDocumentHandlers } from "./documents.ts";
+import type { ConnectionApi } from "../local/wake.ts";
 import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
 import type { GithubApp } from "./github-app.ts";
 import { installationsLinkHandler, installationsListHandler, installationsStartHandler, installationsVerifyHandler } from "./installations.ts";
@@ -37,6 +38,8 @@ export type ProjectModuleDeps = {
   // クラウドの 1 時間の証明の発行者の URL。設定のファイルに cloud_federation を書かない設置では無い
   readonly cloudIssuer?: string;
   readonly log?: Logger;
+  // WebSocket の接続への通知（wake）の送り手。無ければ起こさない
+  readonly connections?: ConnectionApi;
 };
 
 export { settleTransfers } from "./transfers.ts";
