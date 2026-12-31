@@ -527,6 +527,12 @@ describe("テーマの一覧", () => {
     expect((await w.read(me, "themes.list", { project_id: project })).items[0]!["folders"]).toEqual([{ path: "research", documents: 2, first: "research/README.md" }]);
   });
 
+  it("開発への移行の記録のフォルダは、Markdown があっても、テーマにしていないフォルダに出さない", async () => {
+    const files = { "developments/2026-01-02-sample/withheld.md": "# 渡さないもの\n", "developments/2026-01-02-sample/files/docs/requirements.md": "# 要求\n", "developments-notes/memo.md": "# メモ\n" };
+    const { w, me, project } = await registered({ files });
+    expect((await w.read(me, "themes.list", { project_id: project })).items[0]!["folders"]).toEqual([{ path: "developments-notes", documents: 1, first: "developments-notes/memo.md" }]);
+  });
+
   it("100 件を超えたテーマは、出していない件数を返す", async () => {
     const files = Object.fromEntries(Array.from({ length: 103 }, (_, n) => [`t${String(n).padStart(3, "0")}/theme.md`, theme(n + 1, `テーマ ${n}`)]));
     const { w, me, project } = await registered({ files });
