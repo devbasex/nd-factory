@@ -27,6 +27,7 @@ import { createTranscriptEngine, type WorkerRequest } from "../src/transcript/en
 import type { WorkerLike } from "../src/transcript/use-transcript.ts";
 import { useTranscript, type UseTranscript } from "../src/transcript/use-transcript.ts";
 import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
+import { capacityTextOf, capacityWords, refusedAtLimit } from "./support/capacity.ts";
 import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
 import { digested } from "./support/screen-io.ts";
 
@@ -1804,6 +1805,17 @@ describe("会話の文", () => {
     expect(textarea(host)?.value).toBe("届かない文");
     expect(rows(host)).toEqual([]);
     expect(host.querySelector('.nd-dock-line[data-part="note"][role="alert"]')?.textContent).not.toBe("");
+  });
+
+  it.each([true, false])("待っても通らない上限で断られたら、入力欄の上の行に理由を出し、API が値を返したときだけ、今の値・上限・減らし方を開いて見せる（値あり: %s）", async (isTold) => {
+    const { capacity, ...bare } = refusedAtLimit("too_many_secrets", 65, 64);
+    const world = worldOf({ main: chunks([human(1)], 1000), replies: { "local_inputs.create": () => (isTold ? { ...bare, capacity } : bare) } });
+    const { host } = await openWith(world);
+    typeInto(textarea(host), "届かない文");
+    await press(host, "送る");
+    const line = host.querySelector('.nd-dock-line[data-part="note"][role="alert"]')!;
+    expect(line.querySelector("summary")?.textContent).toContain("64 件までです");
+    expect([line.querySelector("details")?.open, capacityTextOf(line)]).toEqual(isTold ? [true, capacityWords(capacity)] : [false, undefined]);
   });
 
   it("版が古いと断られたら、文を欄に残し、理由の横に次の一手を出す（#3657）", async () => {

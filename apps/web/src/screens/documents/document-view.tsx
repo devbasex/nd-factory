@@ -6,6 +6,7 @@ import { EmptyState } from "../../ui/empty-state.tsx";
 import { ErrorNotice } from "../../ui/error-notice.tsx";
 import { Loading } from "../../ui/loading.tsx";
 import { PANEL_BODY } from "../../ui/panel-body.ts";
+import { CapacityNote } from "../shared/capacity-note.tsx";
 import type { ScreenReadView } from "../shared/read.ts";
 import type { PickSource } from "./attach-target.ts";
 import { useDocumentLocation } from "./document-url.ts";
@@ -42,7 +43,14 @@ export function useWideBody(place: RefObject<HTMLElement | null>): boolean {
 // 読めていないときの表示。読めていれば null
 export function unread<T>(read: ScreenReadView<T>): ReactNode {
   if (read.kind === "loading") return <Loading />;
-  if (read.kind === "error") return <ErrorNotice code={read.reason ?? "unavailable"} onRetry={read.reload} />;
+  if (read.kind === "error") {
+    return (
+      <>
+        <ErrorNotice code={read.reason ?? "unavailable"} onRetry={read.reload} />
+        {read.capacity === undefined ? null : <CapacityNote capacity={read.capacity} />}
+      </>
+    );
+  }
   if (read.kind === "notFound" || read.kind === "held") return <EmptyState kind="notFound" nextTo={routePath("R2")} />;
   if (read.kind === "offline") return <EmptyState kind="offlineNotCached" nextTo={routePath("R2")} />;
   return null;

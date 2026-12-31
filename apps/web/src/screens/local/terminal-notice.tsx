@@ -4,6 +4,7 @@ import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
+import { CapacityNote } from "../shared/capacity-note.tsx";
 import { BlockNext } from "./editor-block.tsx";
 import type { EditorNext } from "./editor-state.ts";
 import type { TerminalBlock, TerminalStatus } from "./terminal-tabs.ts";
@@ -62,9 +63,12 @@ export function TerminalNotice({ status, block, isLimited, machine, projectId, r
   }
   if (block !== null) {
     const { message, next } = TERMINAL_BLOCKS[block];
+    // つながらないなど、今の状態の理由を先に出すときは、前に断られた上限の値を添えない
+    const capacity = status.kind === "blocked" && status.block === block ? status.capacity : undefined;
     return (
       <div className="nd-terminal-notice" role="status" data-terminal-notice={block}>
         <p>{t(message)}</p>
+        {capacity === undefined ? null : <CapacityNote capacity={capacity} />}
         <BlockNext next={next} machine={machine} projectId={projectId} resume={resume} onRetry={onReopen} />
       </div>
     );

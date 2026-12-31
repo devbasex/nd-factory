@@ -5,6 +5,7 @@ import type { ListRow, RouteClient } from "../src/app/operations.ts";
 import { isProgressDocked, useSessionControl } from "../src/screens/local/session-control.tsx";
 import { LocalSessionHead } from "../src/screens/local/session-head.tsx";
 import { MenuToggle } from "../src/ui/menu.tsx";
+import { capacityTextOf, capacityWords, refusedAtLimit } from "./support/capacity.ts";
 import { click, NOW, render, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 
@@ -369,6 +370,16 @@ describe("動いているセッションへシークレットを渡す（#1440�
     const head = show({ secret_ids: [GIVEN] }, { give: { ok: false, status, reason } });
     await head.pressIn(await openGive(head), "渡す");
     expect(head.host.querySelector('[role="alert"]')?.textContent).toContain(text);
+    // API が値を返さなければ、理由の文だけを出す
+    expect(capacityTextOf(head.host)).toBeUndefined();
+  });
+
+  it("上限で断られ、API が値を返したら、理由の文と一緒に今の値・上限・減らし方を出す", async () => {
+    const reply = refusedAtLimit("too_many_secrets", 65, 64);
+    const head = show({ secret_ids: [GIVEN] }, { give: reply });
+    await head.pressIn(await openGive(head), "渡す");
+    expect(head.host.querySelector('[role="alert"]')?.textContent).toContain("64 件までです");
+    expect(capacityTextOf(head.host)).toBe(capacityWords(reply.capacity));
   });
 });
 

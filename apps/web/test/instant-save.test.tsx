@@ -1,17 +1,23 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import { act, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { type Change, type InstantSave, SaveField, SaveResult, useInstantSave } from "../src/screens/shared/instant-save.tsx";
+import { createI18n } from "../src/i18n/context.ts";
+import { reasonKey } from "../src/i18n/translate.ts";
 import { useScreenRead } from "../src/screens/shared/read.ts";
+import { capacityTextOf, capacityWords, refusedAtLimit } from "./support/capacity.ts";
 import { click, NOW, render, typeInto, unmountAll } from "./support/render.tsx";
 
 // すぐ保存と「元に戻す」の共通の部品。secrets-page.md の「すぐ保存するときの決まり」「元に戻す」と、project-settings.md の「保存と元に戻す」の
 // 決まりの行ごとに確かめる。シークレットの行（版を持つ）と、リポジトリの文書の場所（版を持たない）を変える小さなページで動かす
 
+const { t } = createI18n("ja", "UTC", () => NOW);
+
 type Row = { id: string; always: boolean; text: string; version: number | null };
 type Item = Record<string, unknown>;
-type Answer = "network" | { status: number; reason: string } | "ok";
+type Answer = "network" | { status: number; reason: string; capacity?: Capacity } | "ok";
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const SECRET = "sec_01935b4e-7c2a-7d10-8f3e-00000000f401";
@@ -145,13 +151,14 @@ async function until(check: () => void): Promise<void> {
   check();
 }
 
-async function open(world: ReturnType<typeof server>) {
+async function open(world: ReturnType<typeof server>, guideMode: "standard" | "beginner" = "standard") {
   let save!: InstantSave<Row>;
-  const { host, rerender } = render(<Page world={world} expose={(now) => (save = now)} />);
+  const { host, rerender } = render(<Page world={world} expose={(now) => (save = now)} />, { guideMode } as Parameters<typeof render>[1]);
   const box = () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
   await until(() => expect(box()).not.toBeNull());
   const button = (name: string) => [...host.querySelectorAll("button")].find((one) => one.textContent === name);
   return {
+    host,
     box,
     button,
     result: (part: string) => host.querySelector(`[data-save-part="${part}"] [data-save-result]`),
@@ -212,6 +219,25 @@ describe("すぐ保存", () => {
     await until(() => expect(page.alert()).toContain("保存できませんでした"));
     expect(world.sent).toHaveLength(1);
     expect(page.box().checked).toBe(true);
+  });
+
+  it.each(["standard", "beginner"] as const)("待っても通らない上限で断られ、API が値を返したら、理由の文と一緒に今の値・上限・減らし方を出す（%s）", async (guideMode) => {
+    const world = server();
+    const page = await open(world, guideMode);
+    const reply = refusedAtLimit("too_many_projects", 21, 20);
+    world.answers.push(reply);
+    click(page.box());
+    await until(() => expect(page.alert()).toContain(t(reasonKey("too_many_projects"))));
+    expect(capacityTextOf(page.host)).toBe(capacityWords(reply.capacity));
+  });
+
+  it("待っても通らない上限で断られても、API が値を返さなければ、理由の文だけを出す", async () => {
+    const world = server();
+    const page = await open(world);
+    world.answers.push({ status: 409, reason: "too_many_projects" });
+    click(page.box());
+    await until(() => expect(page.alert()).toContain(t(reasonKey("too_many_projects"))));
+    expect(capacityTextOf(page.host)).toBeUndefined();
   });
 
   it("失敗: 前の状態へ戻し、理由と「もう一度」を role=alert で出す。押すともう一度送り、フォーカスは押した所へ戻る", async () => {

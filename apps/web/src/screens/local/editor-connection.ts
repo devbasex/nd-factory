@@ -228,7 +228,7 @@ function createRelay(place: FilesPlace, { getState, set }: FilesStore, user: Rel
       inTurn(async () => {
         const asked = line.link() === null ? null : line.editorId();
         const opened = await openTerminal(by, place, { terminal_id: terminalId, editor_id: asked });
-        if (typeof opened === "string") return opened;
+        if ("refused" in opened) return opened;
         if (opened.link !== null) {
           client = by;
           adopt(opened.link, isAllowed());

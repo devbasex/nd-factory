@@ -2,7 +2,7 @@ import type { Capacity } from "@nd-factory/contracts/capacity";
 import type { CallOptions, ScreenIo } from "../../app/operations.ts";
 import type { ApiReply } from "../../offline/api-transport.ts";
 import { checkDeadline } from "../../offline/resend-time.ts";
-import { handleAuthReply } from "./reply-verdict.ts";
+import { capacityOf, handleAuthReply } from "./reply-verdict.ts";
 
 // フロントの書き込み（write.ts）が API へ 1 件を送る所と、その応答の分け方
 
@@ -12,9 +12,6 @@ const AUTH_RETRY = 1;
 const TIME_READS = 2;
 
 export type ItemResult = { ok: true; item?: unknown } | { ok: false; status: number; reason: string; capacity?: Capacity };
-
-// 待っても通らない上限で断られたときの、今の値・上限・減らし方。API が返したときだけ持つ
-export const capacityOf = ({ capacity }: { capacity?: Capacity }): { capacity?: Capacity } => (capacity === undefined ? {} : { capacity });
 
 // ---- 応答の分け方 ----
 

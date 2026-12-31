@@ -224,6 +224,7 @@ CSS・図・画像をファイルの中に埋め込んだ HTML だけが、元�
 
 理由の値は操作の定義（`packages/contracts/src/operations/documents.ts`）にある。次の扱いだけは、理由があって決めている。
 
+- 本文が 2 MB を超えて `document_too_large` で断られたときは、理由の文と GitHub で開くリンクを出す。API が今の値・上限・減らし方を返せば、その間に 3 つを出す（[PC](../mock/issue-3921-document.webp)・[スマートフォン](../mock/issue-3921-document-phone.webp)）。どれだけ減らせば開けるかを、文書を直す人が判断できるようにするためである
 - 置き場の外と文書でない形式のパスは、無い文書と同じ `document_not_found` にする。ファイルの有無を、GitHub の権限の無いメンバーに教えないためである
 - GitHub App の権限が足りない・導入が止められた・外されたときは、どれも `documents_unreadable` にし、持ち主に承認と導入を案内する
 
