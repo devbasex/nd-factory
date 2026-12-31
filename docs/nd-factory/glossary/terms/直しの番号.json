@@ -1,0 +1,7 @@
+{
+  "term": "直しの番号",
+  "identifier": "revision",
+  "context": "judgment",
+  "meaning": "`ndf ask` の質問か検証依頼の今の中身が、同じ ID のまま直した（`ndf ask revise`）何回目の後のものか。直していなければ 0。回答に、人が読んだ中身の番号を付けて NDF へ渡す",
+  "source": "docs/nd-factory/detail/decisions.md"
+}

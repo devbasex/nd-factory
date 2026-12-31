@@ -71,3 +71,9 @@ HubSpot の行と、書き込みの確認は次のとおりである。種類の
 | 書き込みの確認。宛先の指定が無いことと、渡す値の全部が出る。渡す値は作り物である | [画像](../../manual/images/connectors-hubspot-confirm.webp) | [画像](issue-3738-confirm-phone.webp) |
 | 切断し、取り消しが届かなかった | [画像](../../manual/images/connectors-hubspot-disconnected.webp) | [画像](issue-3738-disconnected-phone.webp) |
 | 同じ場面の英語の表示 | [画像](issue-3738-disconnected-en-pc.webp) | [画像](issue-3738-disconnected-en-phone.webp) |
+
+自分で足したコネクタの書き込みの確認は次のとおりである。用意した種類のトグルをすべて Off、`connectors` と `connectors.custom` を On にして撮った。
+
+| 場面 | 1280 px | 390 px |
+| --- | --- | --- |
+| 「承認待ち・問い合わせ」で確認を開いた。「サービス」と「宛先」の代わりに「送信先のホスト」が出て、渡す値はすべて「中身」に出る。ホストも値も作り物である | [画像](../../manual/images/connectors-custom-confirm.webp) | [画像](issue-3776-confirm-phone.webp) |
