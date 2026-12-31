@@ -1,9 +1,10 @@
 import { approvalRequest } from "@nd-factory/contracts/machine-endpoint";
+import { ndfAskShowArgs } from "@nd-factory/contracts/ndf-run";
 import { describe, expect, it } from "vitest";
 import { cut } from "../src/approvals.ts";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { OUTPUT_BROKEN } from "../src/ndf-runs.ts";
-import { type Asks, answerAsk, askOf, readAsks } from "../src/session-asks.ts";
+import { type AskApproval, type Asks, answerAsk, askOf, readAsks, tellRevisions } from "../src/session-asks.ts";
 
 // `ndf ask` の質問を読み、依頼の資料にする（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）
 
@@ -395,5 +396,118 @@ describe("readAsks（形に合わないもの）", () => {
     const secret = `ghp_${"A1b2".repeat(9)}`;
     const { malformed } = await read(question({ id: secret, question: secret, findings: secret, options: [{ label: "足す", changes: secret, compare: { [secret]: 1 } }, question().options[1]] }));
     expect(malformed).toEqual([{ question_id: null, kind: "ask", fields: ["id", "findings", "options.compare"] }]);
+  });
+});
+
+describe("依頼の前置き（#3485）", () => {
+  const SECRET = `ghp_${"A1b2".repeat(9)}`;
+  const TEXTS = { premise: "検証環境の話", problem: "e2e の場所が足りない", to_decide: "環境を足すか" };
+  const TARGET = { kind: "github", place: "acme/api#34", title: "検証環境の設計", version: "0123abc", url: "https://github.com/acme/api/issues/34", opened: "confirmed" };
+  const headed = (over: Record<string, unknown> = {}) => question({ short_id: "01234567", asks_for: "choice", target: TARGET, ...TEXTS, background: "環境は 1 つを共有する", happens_next: "環境を作り始める", ...over });
+  const requested = (over: Record<string, unknown> = {}) => {
+    const base = verification();
+    return { ...base, short_id: "fedcba98", request: { ...base.request, ...TEXTS, background: "SSO の話", ...over } };
+  };
+
+  it("質問の項目を届ける", () => {
+    expect(askOf(headed())?.material.brief).toEqual({
+      asks_for: "choice",
+      target: { title: "検証環境の設計", version: "0123abc", url: "https://github.com/acme/api/issues/34" },
+      ...TEXTS,
+      background: "環境は 1 つを共有する",
+      happens_next: "環境を作り始める",
+      short_id: "01234567",
+    });
+  });
+
+  it("承認の依頼は、頼んでいることを承認として届ける", () => {
+    expect(askOf(headed({ asks_for: "approval" }))?.material.brief?.asks_for).toBe("approval");
+  });
+
+  it("検証依頼は、頼んでいることを作業にし、対象を別のリポジトリの Issue の URL も添えて届ける", () => {
+    const target = { ref: "#123", title: "acme/api#7 SSO", version: "0.14.0" };
+    expect(askOf(requested({ target }))?.material.brief).toEqual({ asks_for: "work", target: { title: target.title, version: "0.14.0" }, ...TEXTS, background: "SSO の話", short_id: "fedcba98" });
+    const other = { ref: "acme/api#7", title: "SSO", url: "https://github.com/acme/api/issues/7" };
+    expect(askOf(requested({ target: { ...target, other } }))?.material.brief?.target?.url).toBe(other.url);
+  });
+
+  it.each([
+    ["質問", question],
+    ["検証依頼", verification],
+  ])("%s: 項目を持たない前の版の NDF の依頼は、前置きを持たない", (_kind, make) => {
+    expect(askOf(make())?.material).not.toHaveProperty("brief");
+  });
+
+  it("質問の要約値は、項目が足されても変わらない", () => {
+    expect(askOf(headed())?.digest).toBe(askOf(question())?.digest);
+  });
+
+  it("読めない形の項目だけを省き、依頼は出す", () => {
+    expect(askOf(headed({ asks_for: "other", target: "x", premise: 1, problem: " ", short_id: "短い" }))?.material.brief).toEqual({ to_decide: TEXTS.to_decide, background: "環境は 1 つを共有する", happens_next: "環境を作り始める" });
+  });
+
+  it("伏せ字を通してから上限で切り、切った項目の名前を前置きに持つ", () => {
+    // 秘密が上限をまたぐ。先に切ると、残った切れ端が伏せ字に当たらない
+    const premise = `${"あ".repeat(1_990)} ${SECRET}`;
+    const ask = askOf(headed({ premise, problem: "い".repeat(2_001), target: { ...TARGET, url: `https://example.com/${"a".repeat(500)}` } }));
+    expect(ask?.material.brief).toMatchObject({ problem: "い".repeat(2_000), target: { title: TARGET.title, version: TARGET.version } });
+    expect(ask?.material.brief?.premise).toBe("[redacted]");
+    expect(ask?.material.brief?.target).not.toHaveProperty("url");
+    expect(ask?.material.brief?.truncated?.toSorted()).toEqual(["problem", "target"]);
+    expect(ask?.material.truncated).toEqual([]);
+  });
+
+  describe("直した経緯", () => {
+    // `ndf ask show` の全文（NDF 13.0.1 の brief.full_text の出力の形。中身は作り物）
+    const full = (rows: string) => `# 質問: 足すか\n\n- 依頼の ID: 01234567\n\n## 前提\n\n検証環境の話\n\n## 直した経緯\n\n${rows}\n\n## 状態\n\n- 回答を待っている\n\n回答するときは、読んだ版として \`--revision 2\` を付ける`;
+    const FIRST = "- 1 回目（2026-12-13T15:00:00.123456+00:00、会話 0c1d）: 件数を数え直した\n  - problem（前）: 前の課題\n  - problem（後）: 今の課題\n  - happens_next（前）: 無し\n  - happens_next（後）: 作り始める";
+    const SECOND = `- 2 回目（2026-12-13T16:00:00+00:00）: 選択肢を足した\n鍵は ${SECRET}\n  - options（前）: []\n  - options（後）: []`;
+    const told = async (summary: string | CommandResult, revision = 2) => {
+      const asked = askOf(headed({ revision }))!;
+      const calls: (readonly string[])[] = [];
+      const ndf: CommandRunner = async (args) => {
+        calls.push(args);
+        return typeof summary === "string" ? json(0, { status: "ok", summary, items: [] }) : summary;
+      };
+      const [ask] = await tellRevisions(ndf, "/work/web", [asked]);
+      return { asked, ask: ask as AskApproval, calls };
+    };
+
+    it("直した質問の全文から、時刻・理由・直した項目を古い順に届け、秘密の形を伏せる", async () => {
+      const { ask, calls } = await told(full(`${FIRST}\n${SECOND}`));
+      expect(calls).toEqual([ndfAskShowArgs("0123456789abcdef0123456789abcdef")]);
+      expect(ask.material.brief?.revisions).toEqual([
+        { at: "2026-12-13T15:00:00.123Z", reason: "件数を数え直した", fields: ["problem", "happens_next"] },
+        { at: "2026-12-13T16:00:00.000Z", reason: "[redacted]", fields: ["options"] },
+      ]);
+    });
+
+    it("一覧を読んだ後の直しは入れない", async () => {
+      expect((await told(full(`${FIRST}\n${SECOND}`), 1)).ask.material.brief?.revisions).toHaveLength(1);
+    });
+
+    it("上限を超えた古い直しと長い理由を減らし、減らしたことを残す", async () => {
+      const rows = Array.from({ length: 21 }, (_, i) => `- ${i + 1} 回目（2026-12-13T15:00:00+00:00）: 理由 ${i + 1}${"う".repeat(2_000)}`).join("\n");
+      const brief = (await told(full(rows), 21)).ask.material.brief;
+      expect(brief?.revisions).toHaveLength(20);
+      expect(brief?.revisions?.[0]?.reason).toMatch(/^理由 2う/);
+      expect(brief?.revisions?.[0]?.reason).toHaveLength(2_000);
+      expect(brief?.truncated).toEqual(["revisions"]);
+    });
+
+    it("直していない質問では全文を読まない", async () => {
+      const { ask, asked, calls } = await told(full(FIRST), 0);
+      expect(calls).toEqual([]);
+      expect(ask).toEqual(asked);
+    });
+
+    it.each([
+      ["読めない", { code: 1, stdout: "", stderr: "作り物の失敗" }],
+      ["経緯の章が無い", "# 質問: 足すか"],
+      ["経緯の形が違う", full("- 直した")],
+    ])("%s ときは、経緯の無いまま依頼を出す", async (_name, summary) => {
+      const { ask, asked } = await told(summary);
+      expect(ask).toEqual(asked);
+    });
   });
 });

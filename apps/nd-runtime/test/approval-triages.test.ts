@@ -138,6 +138,8 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
   });
 
   it("取り次ぎの資料の形が違えば送らない（選択肢は 2〜4 個、利用者の言語は決めた名前）", async () => {
+    const head = { premise: "検証環境の話", problem: "場所が足りない", to_decide: "足すか", target: { title: "検証環境の設計", version: "0123abc", url: "https://github.com/acme/web/issues/34" } };
+    expect(await relayOf({ ...RELAY, ...head }, RESOLVER)).toMatchObject({ relay: head });
     expect(await relayOf({ ...RELAY, options: RELAY.options.slice(0, 1) }, RESOLVER)).toEqual({ problems: ["options: 2 個以上"] });
     expect(await relayOf({ ...RELAY, language: "klingon" }, RESOLVER)).toMatchObject({ problems: [expect.stringMatching(/^language: .+ のどれか$/) as string] });
     expect(await relayOf({ ...RELAY, summary: "前の版の要約" }, RESOLVER)).toEqual({ problems: ["資料: 知らない項目 summary があります"] });

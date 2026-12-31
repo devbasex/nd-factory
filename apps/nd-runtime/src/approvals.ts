@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { ApprovalRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { designFinding } from "@nd-factory/contracts/rows/decisions";
-import { type ApprovalMaterial, approvalMaterial, DESIGN_DIFF_MAX, DESIGN_FILES_MAX, MATERIAL_DIFF_MAX, MATERIAL_ITEMS_MAX, MATERIAL_PULLS_MAX, MATERIAL_SUMMARY_MAX } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalMaterial, approvalMaterial, ASK_URL_MAX, BRIEF_TEXTS, DESIGN_DIFF_MAX, DESIGN_FILES_MAX, MATERIAL_DIFF_MAX, MATERIAL_ITEMS_MAX, MATERIAL_PULLS_MAX, MATERIAL_SUMMARY_MAX, type RequestBrief, requestBrief } from "@nd-factory/contracts/rows/decisions";
 import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 
@@ -125,6 +125,70 @@ type ToldName = keyof ReturnType<typeof toldShapes>;
 const TOLD_NAMES = ["behavior_change", "impact", "unverified", "rollback", "change_size", "user_impact", "included_pulls", "level_reason"] as const satisfies readonly ToldName[];
 const VERIFICATION_NAMES = ["criteria", "ci", "review"] as const satisfies readonly ToldName[];
 
+// 依頼の前置き（docs/nd-factory/detail/decisions.md の「依頼の前置き」、#3485）。どの項目も、無いか読めない形なら、その項目だけを省く
+const briefText = z.string().regex(/\S/).nullish().catch(null);
+const briefFields = z.looseObject({
+  asks_for: requestBrief.shape.asks_for.nullish().catch(null),
+  target: z.looseObject({ title: text.regex(/\S/), version: briefText, place: briefText, url: briefText }).nullish().catch(null),
+  premise: briefText,
+  problem: briefText,
+  to_decide: briefText,
+  background: briefText,
+  happens_next: briefText,
+  short_id: requestBrief.shape.short_id.nullish().catch(null),
+});
+
+/** NDF が依頼に足した項目（伏せ字を通したもの）から作る前置き。文の項目も短い ID も無ければ、項目を持たない前の版の依頼なので null */
+export function briefOf(given: Partial<Record<keyof z.infer<typeof briefFields>, unknown>>): RequestBrief | null {
+  const { asks_for, target, short_id, ...read } = briefFields.parse(given);
+  const truncated = new Set<string>();
+  const clip = (name: string, value: string): string => {
+    const out = cut(value, LINE_MAX);
+    if (out.length < value.length) truncated.add(name);
+    return out;
+  };
+  const texts = BRIEF_TEXTS.flatMap((name) => (read[name] == null ? [] : [[name, clip(name, read[name])] as const]));
+  if (texts.length === 0 && short_id == null) return null;
+  // 手元のファイルなど、開く URL の無い対象もある。長すぎる URL は、途中で切ると別の所を指すので載せない
+  const url = [target?.url, target?.place].find((place) => /^https?:\/\//i.test(place ?? ""));
+  if (url != null && url.length > ASK_URL_MAX) truncated.add("target");
+  return {
+    ...(asks_for == null ? {} : { asks_for }),
+    ...(target == null
+      ? {}
+      : { target: { title: clip("target", target.title), ...(target.version == null ? {} : { version: clip("target", target.version) }), ...(url == null || url.length > ASK_URL_MAX ? {} : { url }) } }),
+    ...Object.fromEntries(texts),
+    ...(short_id == null ? {} : { short_id }),
+    ...(truncated.size === 0 ? {} : { truncated: [...truncated] }),
+  };
+}
+
+/** `ndf run` と計画が組む承認の行の前置き（NDF の approval-material.schema.json の brief）。見せる順の見出しと文の並びで、前の形は key を持たない */
+const briefRows = z.array(z.looseObject({ key: z.string().nullish(), name: text, text }));
+/** key を持たない前の形の、見出しから key への対応 */
+const ROW_KEYS: ReadonlyMap<string, string> = new Map([
+  ["頼んでいること", "asks_for"],
+  ["対象", "target"],
+  ["背景", "background"],
+  ["すぐ起きること", "effects"],
+]);
+/** 「頼んでいること」の文から値への対応 */
+const ASKS_FOR: ReadonlyMap<string, RequestBrief["asks_for"]> = new Map([
+  ["承認", "approval"],
+  ["選択", "choice"],
+  ["作業", "work"],
+]);
+/** 「対象」の文（`<題>（バージョン <版>） <開く所>`） */
+const ROW_TARGET = /^(.+)（バージョン ([^（）]+)） (\S+)$/s;
+
+/** 承認の行の並びから作る前置き。推す回答（advice）と分かったこと（facts）は、同じ中身を承認資料のほかの項目が持つので読まない */
+function briefOfRows(rows: z.infer<typeof briefRows>): RequestBrief | null {
+  const by = new Map(rows.map((row) => [row.key ?? ROW_KEYS.get(row.name) ?? row.name, inScreenWords(row.text)]));
+  const target = by.get("target");
+  const [, title = target, version, place] = ROW_TARGET.exec(target ?? "") ?? [];
+  return briefOf({ ...Object.fromEntries(by), asks_for: ASKS_FOR.get(by.get("asks_for") ?? ""), target: { title, version, place }, happens_next: by.get("effects") });
+}
+
 /** 待っている承認の資料。`approval` が読めない形なら null */
 export function approvalOf(issue: number | null, step: string, raw: unknown): Approval | null {
   const approval = z.looseObject({ what: text.min(1) }).safeParse(raw).data;
@@ -209,6 +273,7 @@ export function approvalOf(issue: number | null, step: string, raw: unknown): Ap
     }),
     approved_criteria: list("approved_criteria", MATERIAL_ITEMS_MAX),
   };
+  const brief = read("brief", briefRows, briefOfRows);
   const isMerge = [pulls, head, into, deploys, risks, reask].some((value) => value !== null);
 
   const material = approvalMaterial.safeParse({
@@ -222,6 +287,7 @@ export function approvalOf(issue: number | null, step: string, raw: unknown): Ap
     ...(confirmations === null ? {} : { confirmations }),
     ...(unreleased === null ? {} : { unreleased }),
     ...Object.fromEntries(Object.entries(requirement).filter(([, value]) => value !== null)),
+    ...(brief === null ? {} : { brief }),
     ...told,
     ...(designs === null ? {} : { designs }),
     // 形の違う項目も、知らない項目と同じく名前だけを出す
@@ -283,7 +349,8 @@ function releaseOf(item: unknown): SupervisorApproval | null {
   // 材料を持たない前の版でも、含む PR の番号と題は出している
   const included_pulls = read["included_pulls"] ?? (pulls == null || pulls.length === 0 ? undefined : { state: "known", items: pulls });
   const told = Object.fromEntries(Object.entries({ user_impact, level_reason, included_pulls, rollback, designs }).filter(([, value]) => value !== undefined));
-  const approval = approvalOf(null, RELEASE_STEP, { what: inScreenWords(reason), ...told });
+  // 前置きはほかの項目から組んだ文なので、要約値には入れない
+  const approval = approvalOf(null, RELEASE_STEP, { what: inScreenWords(reason), ...told, ...(read["brief"] == null ? {} : { brief: read["brief"] }) });
   if (approval === null) return null;
   return { ...approval, pr: null, digest: digestOf(null, RELEASE_STEP, { what: reason, level: name, ...told }), reply: releaseReply(name, reason, version), target: null };
 }
