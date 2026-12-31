@@ -1,16 +1,22 @@
-import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { createCollectorContext } from "../src/collect.ts";
+import type { CommandRunner } from "../src/command.ts";
 import { makeContainer } from "./fixtures/collector.ts";
 import { CONTAINER_ID, createHarness, START_MS, type Harness } from "./fixtures/run-harness.ts";
 import { jsonlLine, writeSessionFile } from "./fixtures/sessions.ts";
+import { type FakeSocketServer, startSocketServer } from "./fixtures/websocket.ts";
 
 // ハートビートに載せる手元の様子の現状固定（#3377）。会話・承認・停止から始めるテスト（run.test.ts など）に無い分かれ道
 
 let h: Harness | undefined;
+let ws: FakeSocketServer | undefined;
 afterEach(async () => {
   await h?.cleanup();
+  await ws?.close();
   h = undefined;
+  ws = undefined;
 });
 
 const last = (harness: Harness) => harness.server.heartbeats.at(-1);
@@ -98,5 +104,77 @@ describe("現状固定: ハートビートの sessions", () => {
     const ended = harness.server.heartbeats.flatMap((beat) => beat.sessions).find((s) => s.state?.kind === "ended");
     expect(ended).not.toHaveProperty("open_questions");
     await rm(open);
+  });
+});
+
+describe("手元の様子の読み取りが長いときの、会話の送信（#3520）", { timeout: 60_000 }, () => {
+  const CHUNKS = "local_messages/create";
+  /** ページは変化の印を 2 秒ごとに読むので、5 秒のうち、会話を送るまでに使えるのは 3 秒 */
+  const SEND_WITHIN_MS = 3_000;
+  /** セッションの多い PC で、ハートビートの前の読み取りにかかる長さ */
+  const SLOW_MS = 20_000;
+
+  /** 会話が 1 つある nd ランタイム。ハートビートの前の `docker ps` が `slowMs` かかる */
+  const startTalk = async () => {
+    ws = await startSocketServer();
+    /** 真にすると、サーバーがハートビートを受けるたびに、すぐ次のハートビートを求める */
+    const beating = { again: false };
+    const respondWith = (kind: "heartbeat" | "chunks"): undefined => {
+      if (kind === "heartbeat" && beating.again) ws!.send({ type: "wake" });
+    };
+    const harness = await createHarness({ server: { interval: 2, socketUrl: ws.url, respondWith } });
+    h = harness;
+    const path = join(harness.fake.projects, "-work-app", "talk.jsonl");
+    await writeFile(path, jsonlLine(1));
+    await writeSessionFile(harness.fake.relay, { id: "w-talk", containerId: CONTAINER_ID, role: "organizer", transcriptPath: path });
+    const docker = { slowMs: 0, reads: 0 };
+    const run: CommandRunner = async (args, opts) => {
+      if (docker.slowMs > 0 && args[0] === "ps") {
+        docker.reads += 1;
+        await harness.clock.sleep(docker.slowMs);
+      }
+      return await harness.docker.run(args, opts);
+    };
+    harness.start({ collector: createCollectorContext(run, {}, join(harness.dir, "nd-runtime.mjs")) });
+    const chunks = (): number => harness.server.paths.filter((one) => one.endsWith(CHUNKS)).length;
+    await harness.runUntil(() => chunks() >= 1 && ws!.open() === 1);
+    /** 会話ログに 1 行足し、サーバーが受けるまでの長さを返す */
+    const say = async (): Promise<number> => {
+      const [before, at] = [chunks(), harness.clock.now()];
+      await appendFile(path, jsonlLine(2));
+      await harness.runUntil(() => chunks() > before);
+      return harness.clock.now() - at;
+    };
+    /** フロントが ndf設定の場所を開いた合図。間隔を待たずにハートビートを送る */
+    const askBeat = async (): Promise<void> => await ws!.sendAndWait({ type: "settings" });
+    return { harness, docker, beating, say, askBeat };
+  };
+
+  it("ハートビートの前の読み取りを待つ間も、会話ログに載った答えを 3 秒以内に送り、読み終えたらハートビートを送る", async () => {
+    const { harness, docker, say, askBeat } = await startTalk();
+    docker.slowMs = SLOW_MS;
+    await askBeat();
+    await harness.runUntil(() => docker.reads >= 1);
+    const beaten = harness.server.heartbeats.length;
+    expect(await say()).toBeLessThanOrEqual(SEND_WITHIN_MS);
+    expect(harness.server.heartbeats).toHaveLength(beaten);
+    await harness.runFor(SLOW_MS + 5_000);
+    expect(harness.server.heartbeats).toHaveLength(beaten + 1);
+    expect(last(harness)?.places).toHaveLength(1);
+  });
+
+  it.each([["一瞬で終わる", 0], ["長い", SLOW_MS]])("読み取りが%sハートビートが間を空けずに続いても、どの答えも 3 秒以内に送る", async (_name, slowMs) => {
+    const { harness, docker, beating, say } = await startTalk();
+    docker.slowMs = slowMs;
+    const beaten = harness.server.heartbeats.length;
+    beating.again = true;
+    await ws!.sendAndWait({ type: "wake" });
+    const took: number[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      await harness.runFor(9_000);
+      took.push(await say());
+    }
+    expect(Math.max(...took)).toBeLessThanOrEqual(SEND_WITHIN_MS);
+    expect(harness.server.heartbeats.length - beaten).toBeGreaterThanOrEqual(2);
   });
 });

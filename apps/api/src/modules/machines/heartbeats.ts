@@ -441,7 +441,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, request: HeartbeatRe
   const wanted = await wantedReads(beat, planned.isUndone);
   const concurrency = { container: row.container_concurrency ?? null, machine: row.machine_concurrency ?? null };
   const body = {
-    request_interval_seconds: await local.intervalFor(deps.db, auth.userId, nowMs),
+    request_interval_seconds: await local.intervalFor(deps.db, auth.userId, nowMs, context.log),
     token,
     ...given("socket_url", deps.socketUrl),
     ...(first && row.owner_name !== undefined ? { owner_name: row.owner_name } : {}),

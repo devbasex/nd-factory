@@ -65,6 +65,8 @@ function createProcessChecks(log: RunBase["log"], { collector, readings, isPause
   /** 最後のハートビートの前に、プロセスがあると確かめた会話と、無いと確かめた会話（`processKeyOf`） */
   const aliveProcesses = new Set<string>();
   const goneProcesses = new Set<string>();
+  /** 最後の確かめの対象にした会話（`noticeKey`）。確かめる間に始まった会話は入らない。まだ確かめていなければ null */
+  let checked: ReadonlySet<string> | null = null;
   /** 最後のハートビートの前に、プロセスの有無を確かめられなかった会話（`noticeKey`）と、その理由。同じ理由が続く間は、記録に書き直さない */
   let unchecked: ReadonlyMap<string, UncheckedReason> = new Map();
   /** 終わりの hook が来ないまま、プロセスが無くなった会話か。同じプロセスは戻らないので、一度確かめたら確かめ直さない */
@@ -77,6 +79,7 @@ function createProcessChecks(log: RunBase["log"], { collector, readings, isPause
     const failed = new Map<string, UncheckedReason>();
     aliveProcesses.clear();
     const notices = reportedAll().filter((notice) => !isGone(notice));
+    checked = new Set(notices.map(noticeKey));
     const readStarts = async (containerId: string, pids: readonly number[]): Promise<ReadonlyMap<number, string | null> | UncheckedReason> => {
       const container = readings.containerScan?.containers.find((c) => c.container_id === containerId);
       if (container === undefined) return "place_not_listed";
@@ -110,7 +113,9 @@ function createProcessChecks(log: RunBase["log"], { collector, readings, isPause
     }
     unchecked = failed;
   };
-  return { isGone, isAlive, checkProcesses };
+  /** 最後に確かめた後に見つけた会話か。状態をまだ言えないので、次のハートビートで確かめて知らせる */
+  const isUnchecked = (notice: SessionNotice): boolean => notice.process !== undefined && !isGone(notice) && checked !== null && !checked.has(noticeKey(notice));
+  return { isGone, isAlive, isUnchecked, checkProcesses };
 }
 
 /** 動いているセッションのコンテナが人を待っている様子 */
@@ -177,7 +182,7 @@ function createSessionStates({ openQuestions, asksWaiting }: Questions, processe
   /** 会話の手元の様子。最後に知らせたときから変われば、次の間隔を待たずにハートビートを送る */
   const signatureOf = (notice: SessionNotice): string =>
     isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, notice.workingSince ?? null, notice.background ?? null, openQuestions(notice.containerId, notice.sessionId), asksWaiting(notice)]);
-  const isUnreported = (notice: SessionNotice): boolean => reported.get(noticeKey(notice))?.signature !== signatureOf(notice);
+  const isUnreported = (notice: SessionNotice): boolean => processes.isUnchecked(notice) || reported.get(noticeKey(notice))?.signature !== signatureOf(notice);
   /** 知らせる会話の状態。確かめられない間は、最後に知らせた状態と時刻のままにする。一度も確かめられていなければ、分からない */
   const sessionStateOf = (notice: SessionNotice, at: string): HeartbeatSession["state"] => {
     if (notice.process === undefined) return undefined;

@@ -39,6 +39,10 @@ export type SendView = {
   wakePending: boolean;
   /** 2xx のハートビートでまだ知らせていないセッションファイルか、開いている問いの変化か、変わったセッションのキューか承認待ちがある */
   unreported: boolean;
+  /** ハートビートに載せる手元の様子を、裏で読んでいる。読み終えるまでハートビートを選ばず、会話やほかの種類を先に送る */
+  heartbeatReading: boolean;
+  /** PC が休むか終わる前に届けるハートビートがある。会話の回を待たせて先に送る */
+  heartbeatHurried: boolean;
   /** 会話の量の上限の延長の、まだ知らせていない待ちか結果があるか、答えを受け取りに行く。期限が 3 分なので、ほかのどの要求よりも先にハートビートで送る。会話を送らない設定でも送る */
   contextExtensionsDue?: boolean;
   /** フロントからの入力があると知らされて、まだ受け取っていない */
@@ -207,7 +211,7 @@ const BEFORE_CHUNKS: SendOrder = [
 /** 印で選ぶ送る種類。どれにも、送る手順を持つ領域が要る */
 export const DUE_KINDS: ReadonlySet<RequestKind> = new Set([...BEFORE_CONVERSATIONS, ...BEFORE_CHUNKS].map(([, kind]) => kind));
 
-const openAt = (s: SendView, kind: RequestKind): number => s.backoffs.get(kind)?.untilMs ?? 0;
+const openAt = (s: SendView, kind: RequestKind): number => (kind === "heartbeat" && s.heartbeatReading ? Number.POSITIVE_INFINITY : (s.backoffs.get(kind)?.untilMs ?? 0));
 const isOpen = (s: SendView, kind: RequestKind, nowMs: number): boolean => nowMs >= openAt(s, kind);
 const firstDue = (s: SendView, order: SendOrder, nowMs: number): RequestKind | undefined => order.find(([due, kind]) => s[due] && isOpen(s, kind, nowMs))?.[1];
 /** 前の時刻から `ms` 後（前が無ければ今）。その種類を止めている間は、止め終わるまで延ばす */
@@ -249,12 +253,18 @@ function nextForConversations(s: SendView, nowMs: number, heartbeat: HeartbeatTi
   if (nowMs >= heartbeat.nextAt && !sendable) return go("heartbeat");
   if (storageBlocked) return waitUntil(s, Math.min(s.chunksBlockedUntilMs, heartbeat.nextAt), nowMs);
   const nextRoundAt = nextAt(s, "chunk", s.lastRoundAtMs, s.intervalMs, nowMs);
+  const isRoundDue = nowMs >= nextRoundAt;
+  // 早めに送るハートビートの理由は続くことがある。ハートビートの後に会話の回が来るまでは、期限の来た回を先にする（#3520）
+  if (isRoundDue && !s.heartbeatHurried && !hasRoundSinceHeartbeat(s)) return go("chunk");
   const early = beforeRound(s, nowMs, sendable);
   if (early !== null) return go(early);
-  if (nowMs >= nextRoundAt) return go("chunk");
+  if (isRoundDue) return go("chunk");
   // 送っていないバイト列がある間は、ハートビートを 70 秒まで後に回す（60 秒の時点では、次の回のほうが先に来る）
   return waitUntil(s, Math.min(nextRoundAt, sendable ? heartbeat.latestAt : heartbeat.nextAt, reconnectAt), nowMs);
 }
+
+/** 前のハートビートの後に、会話の回を始めたか */
+const hasRoundSinceHeartbeat = ({ lastRoundAtMs, lastHeartbeatAtMs }: SendView): boolean => lastHeartbeatAtMs === null || (lastRoundAtMs !== null && lastRoundAtMs >= lastHeartbeatAtMs);
 
 /** 次の回の時刻を待たずに送るもの。前の回の続き・起こされた後・まだ知らせていないセッション。無ければ null */
 function beforeRound(s: SendView, nowMs: number, sendable: boolean): "chunk" | "heartbeat" | null {

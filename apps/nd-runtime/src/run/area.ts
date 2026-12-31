@@ -19,6 +19,8 @@ export type RunArea = {
   dueWhilePaused?(): DueFlags;
   /** ハートビートで、次の間隔を待たずに知らせるものがあるか */
   unreported?(): boolean;
+  /** PC が休むか終わる前に、会話の送信より先に届けるハートビートがあるか */
+  isHurried?(): boolean;
   /** ハートビートに足す欄 */
   heartbeat?(): Partial<HeartbeatRequest>;
   /** ハートビートを送る直前。送ると片付く印を下ろす */

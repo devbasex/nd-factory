@@ -118,6 +118,7 @@ export function createStops({ dir, io, log, logger, machineId, now, signal, slee
     area: {
       busy: () => stopOrders.busy(),
       unreported: () => stopDue,
+      isHurried: () => stopDue,
       woken: (type) => {
         if (type === "stop") stopDue = true;
       },

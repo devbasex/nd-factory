@@ -122,7 +122,7 @@ async function isSeated({ auth, deps }: CheckedBeat, mark: MachineMarkRow): Prom
 }
 
 async function choose(given: CheckedBeat): Promise<HeartbeatPath> {
-  const { auth, request, deps, local, runtime, nowMs } = given;
+  const { auth, request, deps, local, runtime, nowMs, log } = given;
   if (request.paused || hasPart(request, "asked") || (await deps.featureFlags?.isOn("change_marks", auth.userId)) !== true) return { kind: "full", base: null };
   // PC の行と頼みの行より先に読む。読んだ後に書かれた頼みは asks が進み、次の回で渡る
   const mark = (await load(deps.db, machineMarkCodec, machineMarkKey({ machine_id: auth.machineId }), "local"))?.row;
@@ -133,7 +133,7 @@ async function choose(given: CheckedBeat): Promise<HeartbeatPath> {
   if (mark === undefined || beat === undefined || beat.asks !== asks) return full;
   // 捌く期限が過ぎた依頼は、全部を読む回が人へ出す
   if (mark.next_triage_due_at != null && Date.parse(mark.next_triage_due_at) <= nowMs) return full;
-  const interval = await local.intervalFor(deps.db, auth.userId, nowMs);
+  const interval = await local.intervalFor(deps.db, auth.userId, nowMs, log);
   if (nowMs + interval * 1_000 + JITTER_MS >= Date.parse(beat.read_at) + FULL_READ_MS) return { ...full, hasNoInputs: true };
   if (beat.report_sha256 !== report_sha256 || hasChanges(request)) return { kind: "report", base: { report_sha256, asks, read_at: beat.read_at } };
   const { check } = auth;
