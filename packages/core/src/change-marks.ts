@@ -92,6 +92,7 @@ export const MARK_RULES: Readonly<Record<string, MarkRule>> = {
   secret_transfer: { machine: ["asks"] },
   secret_check: { none: OWNER },
   settings_backup: { none: OWNER },
+  development_confirmation: { none: "利用者の区切りにあり、PC に渡さない" },
   mission_token: { none: OWNER },
   dev_containers: { none: NOT_LISTED },
   runs: { none: "書く所がもう無い" },

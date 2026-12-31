@@ -298,6 +298,7 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["session_messages.dismiss", { machine_id: MCH, input_id: `inp_${uuid(0x74)}` }],
   ["setting_plans.apply", { plan_id: PLAN, index: 0, change: { kind: "team_delete", team_id: TEAM } }],
   ["setting_plans.import", { commit: "a".repeat(40), items: [{ file: "account", index: 0 }] }],
+  ["development_confirmations.create", { digest: "a".repeat(64), repository_id: null, project_id: null }],
 ];
 
 // 断るかを要素ごとに決める操作と、要求の全体で決める操作の代表。つないだタブの印は AI の主体に替わるだけで、操作ごとの判定は発行した証明と同じ所を通る

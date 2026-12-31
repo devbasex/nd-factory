@@ -1,0 +1,5 @@
+[
+  "development_confirmations.list",
+  "development_confirmations.create",
+  "documents.get"
+]

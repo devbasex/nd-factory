@@ -10,6 +10,7 @@ import * as consultationDiffs from "./parts/consultation-diffs.ts";
 import * as contextExtensions from "./parts/context-extensions.ts";
 import * as conversations from "./parts/conversations.ts";
 import * as devContainers from "./parts/dev-containers.ts";
+import * as developmentConfirmations from "./parts/development-confirmations.ts";
 import * as editors from "./parts/editors.ts";
 import * as githubRequests from "./parts/github-requests.ts";
 import * as inputs from "./parts/inputs.ts";
@@ -75,6 +76,7 @@ export const handlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => 
   ...contextExtensions.handlers(deps),
   ...conversations.handlers(deps),
   ...devContainers.handlers(deps),
+  ...developmentConfirmations.handlers(deps),
   ...editors.handlers(deps),
   ...githubRequests.handlers(deps),
   ...inputs.handlers(deps),
@@ -103,6 +105,7 @@ export const TARGETLESS_OPERATIONS: readonly string[] = [
   ...contextExtensions.TARGETLESS_OPERATIONS,
   ...conversations.TARGETLESS_OPERATIONS,
   ...devContainers.TARGETLESS_OPERATIONS,
+  ...developmentConfirmations.TARGETLESS_OPERATIONS,
   ...editors.TARGETLESS_OPERATIONS,
   ...githubRequests.TARGETLESS_OPERATIONS,
   ...inputs.TARGETLESS_OPERATIONS,
