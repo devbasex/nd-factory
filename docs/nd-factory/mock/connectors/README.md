@@ -77,3 +77,20 @@ HubSpot の行と、書き込みの確認は次のとおりである。種類の
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
 | 「承認待ち・問い合わせ」で確認を開いた。「サービス」と「宛先」の代わりに「送信先のホスト」が出て、渡す値はすべて「中身」に出る。ホストも値も作り物である | [画像](../../manual/images/connectors-custom-confirm.webp) | [画像](issue-3776-confirm-phone.webp) |
+
+### 自分で足したコネクタのページ
+
+`connectors` と `connectors.custom` を On にして撮った。接続先・ツール・文は作り物である。
+
+| 場面 | 1280 px | 390 px |
+| --- | --- | --- |
+| 「追加」のメニューを開いた | [画像](../../manual/images/connectors-url-menu.webp) | [画像](issue-3755-menu-phone.webp) |
+| 「URL でコネクタを追加」を押して、URL を入れた | [画像](../../manual/images/connectors-url-form.webp) | [画像](issue-3755-url-form-phone.webp) |
+| `https` でない URL を入れた。送らずに理由を出す | [画像](issue-3755-url-invalid-pc.webp) | [画像](issue-3755-url-invalid-phone.webp) |
+| サーバーの守りが断った | [画像](../../manual/images/connectors-url-refused.webp) | [画像](issue-3755-url-refused-phone.webp) |
+| 語で探した。「MCP Registry」のまとまりが出る | [画像](../../manual/images/connectors-registry.webp) | [画像](issue-3755-registry-phone.webp) |
+| 許可のページから戻った直後。ツールの一覧が開いている | [画像](issue-3755-connected-pc.webp) | [画像](issue-3755-connected-phone.webp) |
+| ツールの名前と説明。まだ 1 つも認めていない | [画像](../../manual/images/connectors-tools.webp) | [画像](issue-3755-tools-phone.webp) |
+| 確認を省く印を付けて、1 つを認めた | [画像](../../manual/images/connectors-tools-accepted.webp) | [画像](issue-3755-accepted-phone.webp) |
+| 相手が説明を変えたツールがある | [画像](../../manual/images/connectors-tools-changed.webp) | [画像](issue-3755-changed-phone.webp) |
+| 認めるのと同時に、相手が説明を変えた。認めずに読み直す | [画像](issue-3755-mismatch-pc.webp) | [画像](issue-3755-mismatch-phone.webp) |

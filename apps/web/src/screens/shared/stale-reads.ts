@@ -30,6 +30,8 @@ export const STALE_READS = {
   // つなぐと、1 回だけの値も替わる
   "browser_connections.open": ["browser_connections.list", "local_browsers.list"],
   "cloud_federations.update": ["projects.get"],
+  // 認めると、接続の行の版も上がる
+  "connection_tools.accept": ["connection_tools.list", "connections.list"],
   "connections.complete": ["connections.list"],
   // 許可のページの URL を出すだけで、接続の行は戻りを受け取るまで変わらない
   "connections.create": [],

@@ -454,6 +454,7 @@ describe("自分で足したコネクタ（#2965）", () => {
 
   it("専用のトグルが Off なら、在ることも出さず、呼べない", async () => {
     const w = await customWorld(custom("read"), { on: ["connectors"] });
+    w.e.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "connectors.custom", on: false, updated_at: AT }));
     const client = await open(w);
     expect(textsOf(await client.callTool({ name: "connectors_list" }))).toBe("[]");
     expect((await search(client)).isError).toBe(true);

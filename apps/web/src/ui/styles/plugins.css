@@ -77,6 +77,17 @@
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
 }
+/* コネクタのツールの、渡す値の形と、確認を省く選択 */
+.nd-tool-input {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.nd-tool-skip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-target-min);
+}
 /* 使うプロジェクト。1 行に 1 つ */
 .nd-plugin-projects {
   margin: 0;

@@ -1,4 +1,5 @@
 import { type Connector, CONNECTORS } from "@nd-factory/contracts/connectors";
+import { customConnectorUrl } from "@nd-factory/contracts/rows/connectors";
 import { useEffect, useId, useRef, useState } from "react";
 import { type ConnectorReturn, saveConnectorFlow, takeConnectorReturn } from "../app/connector-flow.ts";
 import type { ListRow, OneItem, RouteClient, ScreenIo } from "../app/operations.ts";
@@ -7,6 +8,7 @@ import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
+import { ConnectorTools } from "./me-connector-tools.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
 import { ProjectChoice, projectChange, type UseSpot } from "./me-plugin-more.tsx";
 import { type Change, type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
@@ -15,7 +17,8 @@ import { type SettingsAction, usePressed, useSettingsAction } from "./shared/set
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // 「プラグイン」のページのコネクタ（docs/nd-factory/connector-connections.md の「ページ」）。つないだ種類の行と、追加のページの「つなぐ」、相手の許可のページからの戻りを受け持つ。
-// フィーチャートグル connectors と種類のトグルの両方が On の種類だけを渡す。1 つも無ければ、読みも出しもしない
+// フィーチャートグル connectors と種類のトグルの両方が On の種類だけを渡す。
+// 自分で足したコネクタは、フィーチャートグル connectors.custom も On のときだけ出す。どちらも無ければ、読みも出しもしない
 
 export type Connection = ListRow<"connections.list">;
 
@@ -42,9 +45,25 @@ export type ConnectorTeams = readonly { readonly team_id: string; readonly name:
 
 const typeOf = (connector: string) => CONNECTORS.find(({ id }) => id === connector);
 
-export type Connectors = {
+/** 自分で足したコネクタの行か。相手のホストは、自分で足したものだけが持つ */
+const isCustom = ({ host }: Connection): boolean => typeof host === "string";
+
+// 自分で足す所のうち、結果を出す所の印。種類の ID・接続の ID と重ならない
+const ADD_MARK = "add:";
+export const isAddMark = (at: string | null): boolean => at?.startsWith(ADD_MARK) === true;
+/** URL の欄 */
+export const URL_FORM = `${ADD_MARK}url`;
+/** MCP Registry の行。名前は必ず / を含むので、URL の欄と重ならない */
+export const registryMark = (name: string): string => `${ADD_MARK}${name}`;
+
+export type UsableConnectors = {
   /** 使える種類 */
   types: readonly Connector[];
+  /** 自分で足したコネクタを使えるか */
+  canAddCustom: boolean;
+};
+
+export type Connectors = UsableConnectors & {
   /** 選んでいるアカウントグループの行と「どのグループでも使う」行。読めていなければ null */
   rows: readonly Connection[] | null;
   group: GroupScope | undefined;
@@ -53,8 +72,10 @@ export type Connectors = {
   read: ScreenReadView<unknown>;
   save: InstantSave<Connection>;
   action: SettingsAction;
-  /** 結果を出す行（接続の ID か種類の ID）。行に出さないものは null */
+  /** 結果を出す行（接続の ID・種類の ID・自分で足す所の印）。行に出さないものは null */
   at: string | null;
+  /** 接続したばかりで、ツールを本人に見せる接続の ID。無ければ null */
+  reviewing: string | null;
   nameOf: (connector: string) => string;
   /** その種類が、選んでいるアカウントグループにつながっているか */
   isConnected: (connector: string) => boolean;
@@ -65,13 +86,15 @@ export type Connectors = {
   use: (row: Connection, spot: UseSpot) => void;
   /** つなぐ。teamId は、チームのアプリでつなぐ種類の、アプリを登録したチーム。相手の許可のページへ移る */
   connect: (connector: string, teamId?: string) => void;
+  /** 自分で URL を指して足す。where は、結果を出す所の印。相手の許可のページへ移る */
+  connectUrl: (url: string, where: string) => void;
   /** row のものをつなぎ直す。相手の許可のページへ移る */
   reconnect: (row: Connection) => void;
   disconnect: (row: Connection) => void;
   clear: () => void;
 };
 
-export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: readonly Connector[], group: GroupScope | undefined, teams: ConnectorTeams, ready: boolean): Connectors {
+export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types, canAddCustom }: UsableConnectors, group: GroupScope | undefined, teams: ConnectorTeams, ready: boolean): Connectors {
   const { t, locale } = useI18n();
   const read = useScreenRead(CONNECTIONS, client, io);
   const { reload } = read;
@@ -103,57 +126,73 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: r
     setAt(where);
     go();
   };
-  const nameOf = (connector: string) => typeOf(connector)?.name[locale] ?? connector;
+  const [reviewing, setReviewing] = useState<string | null>(null);
+  // 自分で足したコネクタは、相手のホストを名前にする
+  const nameOf = (connector: string) => typeOf(connector)?.name[locale] ?? listed?.find((row) => row.connector === connector)?.host ?? connector;
 
-  const leave = (where: string, connector: string, target: { connection_id: string } | { account_group?: string; team_id?: string }) =>
+  // 相手の許可のページへ移る。started は、戻ったときに相手の名前を出すための値
+  const leave = (where: string, started: { connector: string; host?: string }, values: { account_group?: string } & ({ connector: string; connection_id?: string; team_id?: string } | { url: string })) =>
     press(where, () =>
-      run("connections.create", { connector, ...target }, { ids: {} }, { key: "screens.connectors.leaving", params: { name: nameOf(connector) } }, (item) => {
+      run("connections.create", values, { ids: {} }, { key: "screens.connectors.leaving", params: { name: started.host ?? nameOf(started.connector) } }, (item) => {
         const { state, authorize_url } = item as OneItem<"connections.create">;
-        saveConnectorFlow(window.sessionStorage, { connector, state, ...(group === undefined ? {} : { group: group.selected }) });
+        saveConnectorFlow(window.sessionStorage, { ...started, state, ...(group === undefined ? {} : { group: group.selected }) });
         window.location.assign(authorize_url);
       }),
     );
-  const connect = (connector: string, teamId?: string) => leave(connector, connector, { ...(group === undefined ? {} : { account_group: group.selected }), ...(teamId === undefined ? {} : { team_id: teamId }) });
-  const reconnect = ({ connection_id, connector }: Connection) => leave(connection_id, connector, { connection_id });
-  const disconnect = ({ connection_id, connector }: Connection) => {
+  const inGroup = group === undefined ? {} : { account_group: group.selected };
+  const connect = (connector: string, teamId?: string) => leave(connector, { connector }, { connector, ...inGroup, ...(teamId === undefined ? {} : { team_id: teamId }) });
+  const connectUrl = (text: string, where: string) => {
+    // 必ず断られる形は、何を直せばよいかを出して送らない。つなぐ先のアドレスは、サーバーが確かめる
+    const url = customConnectorUrl.safeParse(text.trim()).data;
+    if (url === undefined) press(where, () => sent.setNote({ key: "screens.connectors.custom.urlInvalid", alert: true }));
+    else leave(where, { connector: "", host: new URL(url).hostname }, { url, ...inGroup });
+  };
+  const reconnect = ({ connection_id, connector, host }: Connection) => leave(connection_id, { connector, ...(typeof host === "string" ? { host } : {}) }, { connector, connection_id });
+  const disconnect = (row: Connection) => {
+    const { connection_id, connector } = row;
     const name = nameOf(connector);
     press(connection_id, () =>
       run("connections.delete", undefined, { ids: { connection_id } }, { key: "screens.connectors.disconnected", params: { name } }, (item) => {
         // 行は消えるので、結果は一覧の上に出す
         setAt(null);
         if ((item as OneItem<"connections.delete">).revoked) return;
-        const steps = REVOKE_STEPS[connector];
+        const steps = isCustom(row) ? "screens.connectors.custom.revokeSteps" : REVOKE_STEPS[connector];
         sent.setNote({ key: "screens.connectors.notRevoked", alert: true, params: { name, steps: steps === undefined ? "" : t(steps) } });
       }),
     );
   };
-  const receive = (connector: string | null, returned: ConnectorReturn) => {
-    const name = connector === null ? t("screens.plugins.kind.connector") : nameOf(connector);
+  const receive = ({ connector, host, returned }: { connector: string | null; host?: string | undefined; returned: ConnectorReturn }) => {
+    const name = host ?? (connector === null ? t("screens.plugins.kind.connector") : nameOf(connector));
     if ("failed" in returned) {
       setAt(null);
       sent.setNote({ key: returned.failed === "lost" ? "errors.reason.connection_flow_invalid" : "screens.connectors.refused.byService", alert: true, params: { name } });
       return;
     }
-    const done = { key: "screens.connectors.connected", params: { name } } as const;
-    press(null, () => run("connections.complete", returned, { ids: {} }, done));
-    resend.current = () => sent.runAnew("connections.complete", returned, { ids: {} }, done);
+    const done = { key: host === undefined ? "screens.connectors.connected" : "screens.connectors.custom.connected", params: { name } } as const;
+    // 自分で足したコネクタは、本人がツールを見て認めるまで使えないので、すぐに見せる
+    const review = (item: Record<string, unknown>) => {
+      if (host !== undefined) setReviewing(String(item["connection_id"]));
+    };
+    press(null, () => run("connections.complete", returned, { ids: {} }, done, review));
+    resend.current = () => sent.runAnew("connections.complete", returned, { ids: {} }, done, review);
   };
   // 戻りの受け取りは、フロントの送信の口がそろい、つながっている時の 1 度だけ（渡すと消える）
   const canReceive = ready && online;
   useEffect(() => {
     const back = canReceive ? takeConnectorReturn(window.sessionStorage) : null;
-    if (back !== null) receive(back.connector, back.returned);
+    if (back !== null) receive(back);
   }, [canReceive]);
 
   const change = (one: Change<Connection>) => {
     sent.setNote(null);
     save.press(one);
   };
-  const isOn = ({ connector }: Connection) => types.some(({ id }) => id === connector);
+  const isOn = (row: Connection) => (isCustom(row) ? canAddCustom : types.some(({ id }) => id === row.connector));
   const isHere = ({ account_group }: Connection) => group === undefined || account_group === group.selected;
   const rows = listed?.filter((row) => isOn(row) && (isHere(row) || row.account_group === "any")).map((row) => save.shown(row.connection_id) ?? row) ?? null;
   return {
     types,
+    canAddCustom,
     rows,
     group,
     teams,
@@ -161,6 +200,7 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: r
     save,
     action,
     at,
+    reviewing,
     nameOf,
     isConnected: (connector) => rows?.some((row) => row.connector === connector && isHere(row)) === true,
     toggle: (row) => {
@@ -193,6 +233,7 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, types: r
       change(projectChange(row, spot, { target: connection_id, name: nameOf(connector), send: (values, version) => ({ op: "connections.update", values, ids: { connection_id }, check: { version } }) }));
     },
     connect,
+    connectUrl,
     reconnect,
     disconnect,
     clear: () => {
@@ -246,13 +287,23 @@ const STATES: Readonly<Record<"off" | Connection["state"], StatusBadgeProps>> = 
   reauth_required: { tone: "failed", labelKey: "screens.connectors.states.reauth" },
 };
 
+/** 相手からツールを読み、本人が見て認められるか。説明を宣言が持つ種類には無い */
+function hasTools(row: Connection): boolean {
+  const type = typeOf(row.connector);
+  return isCustom(row) || (type?.type === "oauth" && type.endpoints.some(({ use }) => use === "mcp"));
+}
+
 /** つないだコネクタの 1 行 */
-export function ConnectorItem({ row, connectors, projects, online }: { row: Connection; connectors: Connectors; projects: ReadonlyMap<string, string> | null; online: boolean }) {
+export function ConnectorItem({ client, io, row, connectors, projects, online }: { client: RouteClient<"R14">; io: ScreenIo; row: Connection; connectors: Connectors; projects: ReadonlyMap<string, string> | null; online: boolean }) {
   const { t } = useI18n();
   const { save, action, at } = connectors;
   const { connection_id: id, connector, state, enabled, stopped_teams } = row;
   const name = connectors.nameOf(connector);
+  const isReviewing = connectors.reviewing === id;
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (isReviewing) setOpen(true);
+  }, [isReviewing]);
   const more = useId();
   const needsLogin = state === "reauth_required";
   const isBusy = action.busy || ["enabled", "access", "projects"].some((part) => save.saving(id, part));
@@ -273,9 +324,19 @@ export function ConnectorItem({ row, connectors, projects, online }: { row: Conn
             </>
           )}
           {row.account_group === "any" ? <span className="nd-badge">{t("screens.accountGroups.any")}</span> : null}
-          <p className="nd-note">
-            {t("screens.plugins.add.byService")} ・ {t(`screens.connectors.access.${row.access}`)}
-          </p>
+          {isCustom(row) ? (
+            <>
+              {" "}
+              <span className="nd-badge" data-part="unreviewed">
+                {t("screens.connectors.custom.unreviewed")}
+              </span>
+              <p className="nd-note">{t("screens.connectors.custom.onlyAccepted")}</p>
+            </>
+          ) : (
+            <p className="nd-note">
+              {t("screens.plugins.add.byService")} ・ {t(`screens.connectors.access.${row.access}`)}
+            </p>
+          )}
         </div>
         {/* ログインが切れている間は、使うかの切り替えより、つなぎ直すのを前に出す */}
         {needsLogin ? reconnect(true) : <input type="checkbox" role="switch" checked={enabled} disabled={!online || action.busy} aria-label={t("screens.plugins.use", { name })} onChange={() => connectors.toggle(row)} />}
@@ -289,6 +350,7 @@ export function ConnectorItem({ row, connectors, projects, online }: { row: Conn
       {at === id ? <ConnectorNotes {...{ connectors, online }} /> : null}
       {open ? (
         <div id={more} className="nd-plugin-more" data-part="more">
+          {needsLogin || !hasTools(row) ? null : <ConnectorTools {...{ client, io, name }} connectionId={id} isCustom={isCustom(row)} />}
           {/* 書く道具の無い種類では、書く範囲を選ばせない */}
           {typeOf(connector)?.tools.some(({ access }) => access === "write") !== true ? null : (
             <div data-save-part="access">
