@@ -418,7 +418,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, request: HeartbeatRe
   const { notified } = planned;
   if (notified !== null) await settle("案内している会話のマシンを起こせない", undefined, () => local.wakeForInput(deps.db, auth.userId, notified));
   const approvalsReply: ApprovalsHeartbeat = await settle("承認の依頼を書けない", {}, () =>
-    approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log, ask: { clock: deps.clock, audit: context.askAudit } }),
+    approvals.heartbeat(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, containers: request.containers?.sessions, now: new Date(nowMs).toISOString(), log: context.log, ask: { clock: deps.clock, audit: context.askAudit }, tellsHeld: supportsFeature(context.runtime, "approval_refusals") }),
   );
   const sessions = await settleSessions(beat);
   await settleQueues(beat);

@@ -14,6 +14,9 @@ export const loadApproval = (db: Db, projectId: string, approvalId: string) => l
 /** 依頼の今の状態。廃止したスプリントの依頼（origin が無い）は、待っている実行がもう無いので、答える前のものも取り消しとして見せる（#632） */
 export const stateOf = (row: Pick<ApprovalRow, "origin" | "state">): ApprovalRow["state"] => (row.origin === undefined && row.state === "waiting" ? "canceled" : row.state);
 
+/** 承認でない依頼（`ndf ask` の質問と検証依頼）の区分か */
+export const isQuestion = (gate: ApprovalRow["gate"]): boolean => gate === "ask" || gate === "verify";
+
 /** 答えを受けてよい状態か。待っていて、確かめられない依頼でない */
 export const isOpenToAnswer = (row: ApprovalRow): boolean => stateOf(row) === "waiting" && row.unconfirmed === undefined;
 

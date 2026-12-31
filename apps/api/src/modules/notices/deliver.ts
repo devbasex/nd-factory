@@ -5,7 +5,7 @@ import type { Clock } from "@nd-factory/core/clock";
 import { replaceRead, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
-import { answerableNow, notWaitedOf } from "../decisions/answerable.ts";
+import { actionableHoldOf, answerableNow, holdOf, notWaitedOf } from "../decisions/answerable.ts";
 import { loadApproval, stateOf, waitingApprovals } from "../decisions/waiting.ts";
 import type { GithubApp } from "../projects/github-app.ts";
 import { load, loadAll, type Loaded, loadProject, workProjectOf } from "../projects/rows.ts";
@@ -77,15 +77,17 @@ export async function sendTo(deps: DeliverDeps, read: Loaded<DestinationRow>, me
 
 /**
  * 送る直前に、通知の依頼を一覧（approvals.list）と同じ判定で読み直す。ready は一覧に行が出る、later は待っているが今は答えられない（捌いている途中・人が始めた受け入れテスト・CI が動いているなど）、
- * gone は答え済み・取り下げ済み・出し直し済みで、もう出ない。依頼を持たない通知はいつも ready
+ * gone は答え済み・取り下げ済み・出し直し済みで、もう出ない。登録を頼む通知（hold）は、待たせている間だけ ready で、登録が済めば gone。依頼を持たない通知はいつも ready
  */
-export async function readinessOf(deps: Pick<DeliverDeps, "db" | "github" | "clock" | "flags">, notice: Pick<NoticeRow, "project_id" | "target_id">): Promise<"ready" | "later" | "gone"> {
+export async function readinessOf(deps: Pick<DeliverDeps, "db" | "github" | "clock" | "flags">, notice: Pick<NoticeRow, "project_id" | "target_id" | "hold">): Promise<"ready" | "later" | "gone"> {
   const { db, clock } = deps;
   if (!notice.target_id.startsWith("apr_") || notice.project_id === undefined) return "ready";
   const row = (await loadApproval(db, notice.project_id, notice.target_id))?.row;
   if (row === undefined || stateOf(row) !== "waiting") return "gone";
   const waiting = await waitingApprovals(db, row.project_id);
-  if (await answerableNow(deps, row, waiting, clock.epochMs())) return "ready";
+  const isHoldNotice = notice.hold !== undefined;
+  if (isHoldNotice && (await holdOf(db, row)) === null) return "gone";
+  if (isHoldNotice ? (await actionableHoldOf(deps, row, waiting)) !== null : await answerableNow(deps, row, waiting, clock.epochMs())) return "ready";
   return (await notWaitedOf(db, row, waiting)) === null ? "later" : "gone";
 }
 
@@ -111,6 +113,7 @@ export async function noticeMessage(deps: Pick<DeliverDeps, "db" | "webOrigin">,
     issues: hidden ? [] : notice.issue_numbers,
     // 名前と題を載せない通知では、変わる動作の 1 文も載せない
     approval: hidden && notice.approval !== undefined ? { ...notice.approval, behavior: undefined } : notice.approval,
+    hold: notice.hold !== undefined,
     reasked: asked?.reasked === true,
     details: { project, title: hidden ? undefined : notice.issue_title, subject },
   };

@@ -16,6 +16,8 @@ export type Message = {
   readonly issues?: readonly number[] | undefined;
   // 承認の通知の、何を承認するかと CI。前の版の書き手が作った通知には無い
   readonly approval?: NoticeRow["approval"];
+  // リポジトリの登録を頼む通知か（登録するまで承認できない）。1 行目を、今承認できるという文に替える
+  readonly hold?: boolean;
   // 承認を取り直す依頼か。通知の頭に印を付ける。印は中身を伝えないので、題を載せない依頼でも持つ（#3721）
   readonly reasked?: boolean;
   // subject は依頼の題（「承認待ち・問い合わせ」の行の題）。Web Push の通知の題に、どの通知先でも載せる。仕事のリポジトリの依頼では持たない
@@ -86,10 +88,19 @@ const approvalLine: Record<Language, (issues: string, approval: Approval | undef
   },
 };
 
+// 何を承認するかを持たない通知での呼び方
+const UNNAMED_APPROVAL: Record<Language, string> = { ja: "承認", en: "An approval" };
+/** 登録するまで承認できない依頼の 1 行目 */
+const HOLD_LINE: Record<Language, (name: string) => string> = {
+  ja: (name) => `${name}が、リポジトリの登録を待っています。プロジェクトに登録すると進みます`,
+  en: (name) => `${name} is waiting for its repository to be added to the project. Add the repository to continue`,
+};
+const holdLine = (language: Language, issues: string, approval: Approval | undefined, plain: (text: string) => string): string => HOLD_LINE[language](`${gateText(language, approval ?? {}, plain) ?? UNNAMED_APPROVAL[language]}${issues}`);
+
 // sprint_ の 2 つは、廃止したスプリントの通知（#632）。廃止の前にできて、まだ送っていない通知だけが使う
 const TEXT: Record<Language, Record<Message["kind"], (issues: string, message: Message, plain: (text: string) => string) => string>> = {
   ja: {
-    approval: (issues, m, plain) => approvalLine.ja(issues, m.approval, plain),
+    approval: (issues, m, plain) => (m.hold === true ? holdLine("ja", issues, m.approval, plain) : approvalLine.ja(issues, m.approval, plain)),
     question: (issues) => `質問への回答を待っています${issues}`,
     verification: (issues) => `あなたにしかできない確認を頼まれています${issues}。手順を見て結果を回答してください`,
     sprint_finished: (issues) => `スプリントが終わりました${issues}`,
@@ -100,7 +111,7 @@ const TEXT: Record<Language, Record<Message["kind"], (issues: string, message: M
     digest: (_issues, m) => `まとめて答えればよいものが ${String(m.count ?? 0)} 件あります`,
   },
   en: {
-    approval: (issues, m, plain) => approvalLine.en(issues, m.approval, plain),
+    approval: (issues, m, plain) => (m.hold === true ? holdLine("en", issues, m.approval, plain) : approvalLine.en(issues, m.approval, plain)),
     question: (issues) => `A question is waiting for your reply${issues}`,
     verification: (issues) => `You have been asked to check something only you can do${issues}. Follow the steps and report the result`,
     sprint_finished: (issues) => `The sprint has finished${issues}`,
