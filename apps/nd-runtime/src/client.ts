@@ -72,6 +72,10 @@ export type SendResult =
   /** そのほかの拒み（400 など）。送り直さない */
   | { kind: "rejected"; status: number; reason: string; response?: ResponseNote };
 
+export type Rejected = Extract<SendResult, { kind: "rejected" }>;
+/** 要求ごと断られた（`rejected`）ときの処理。結果を返す前に 1 回呼ぶ。止まる・待つ・送り直すは、返した結果から呼び手が決める */
+export type OnRejected = (failed: Rejected) => void;
+
 /** サーバーの値から、リクエストの間隔（秒）を決める。2 秒より短い値と読めない値は 2 秒 */
 export function normalizeInterval(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= MIN_INTERVAL_SECONDS ? value : MIN_INTERVAL_SECONDS;
@@ -186,7 +190,7 @@ async function unauthorized(ctx: ClientContext, state: RuntimeState, got: Receiv
   return retries.proof >= PROOF_RETRY_LIMIT ? await reregister() : null;
 }
 
-export async function sendSigned(route: MachineRoute, body: unknown, ctx: ClientContext): Promise<SendResult> {
+export async function sendSigned(route: MachineRoute, body: unknown, ctx: ClientContext, onRejected?: OnRejected): Promise<SendResult> {
   // 署名つきの要求は転送に従わず、状態ごとに結果を分けて返す（401・426・429 の本文を読む）。横断の部品の `callHttp` は https だけで 429・5xx を自動で繰り返すので通さない
   // eslint-disable-next-line no-restricted-globals -- nd ランタイムの署名つきの要求は自分で再送の方針を持つ
   const doFetch = ctx.fetch ?? fetch;
@@ -209,7 +213,12 @@ export async function sendSigned(route: MachineRoute, body: unknown, ctx: Client
 
     const { refused, signed: isSigned } = await verified(ctx, state, got, now());
     const result = refused ?? (got.status === 401 ? await unauthorized(ctx, state, got, retries, now()) : await settled(ctx, state, got, now()));
-    if (result !== null) return result.kind === "retry" || result.kind === "rejected" ? { ...result, response: noteOf(got, isSigned) } : result;
+    if (result?.kind === "rejected") {
+      const failed = { ...result, response: noteOf(got, isSigned) };
+      onRejected?.(failed);
+      return failed;
+    }
+    if (result !== null) return result.kind === "retry" ? { ...result, response: noteOf(got, isSigned) } : result;
     await pause(Math.max(REQUEST_SPACING_MS - (now() - sentAt), 0));
   }
 }

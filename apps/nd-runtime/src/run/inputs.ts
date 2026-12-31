@@ -78,7 +78,8 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
   /** フロントからの入力を受け取る。前に受け取った分は、サーバーの今の値で置き換える（取り下げた入力は消える） */
   const doInputs = async (): Promise<Step> => {
     received.due = false;
-    const { data, failed } = await exchange("inputs", "local_inputs/list", { messages: true, interrupts: true, origins: true, commands: true, session_messages: true, acceptance_tests: true, message_failures: true }, inputsResponse);
+    // 断られても、ここでは何もしない: 受け取りの要求で失うものは無く、繰り返さないことは下で received.due に残す
+    const { data, failed } = await exchange("inputs", "local_inputs/list", { messages: true, interrupts: true, origins: true, commands: true, session_messages: true, acceptance_tests: true, message_failures: true }, inputsResponse, [], () => undefined);
     if (failed !== null) {
       // 拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
       received.due = failed.kind !== "rejected";
@@ -106,11 +107,11 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
     const results: InputResult[] = inputPlan().results.slice(0, INPUT_BATCH_MAX);
     const containers = new Map<string, string>(received.list.map((i) => [i.input_id, i.container_id]));
     const sessions = results.map(({ input_id }) => containers.get(input_id) ?? null);
-    const { data, failed } = await exchange("results", "local_input_results/create", { results }, inputResultsResponse, sessions);
-    if (data?.results.length !== results.length) {
-      if (failed?.kind === "rejected") received.list = [];
-      return handleFailure(failed ?? UNREADABLE);
-    }
+    const { data, failed } = await exchange("results", "local_input_results/create", { results }, inputResultsResponse, sessions, () => {
+      // 同じ結果を送り直さない。まだ終わっていない入力は、次のハートビートの応答で、また知らされる
+      received.list = [];
+    });
+    if (data?.results.length !== results.length) return handleFailure(failed ?? UNREADABLE);
     const ended = new Set<string>();
     for (const [index, result] of results.entries()) {
       const { input_id, state } = result;

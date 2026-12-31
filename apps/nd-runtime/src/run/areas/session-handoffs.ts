@@ -46,7 +46,8 @@ export function createArea({ base: { log }, link, sessions: { handoffReceiver, j
     link.mark("session_handoff");
     let failed: SendFailure | null = null;
     await handoffReceiver.exchange(async (request) => {
-      const answer = await link.request("session_handoffs/get", request, sessionHandoffGetResponse, [request.session_id]);
+      // 断られても、ここでは何もしない: 会話への知らせは要求の列が出し、もう送らないことは、下で文書が無いと返して伝える
+      const answer = await link.request("session_handoffs/get", request, sessionHandoffGetResponse, [request.session_id], () => undefined);
       failed = answer.failed ?? failed;
       // 拒まれた要求は、送り直しても変わらない
       return answer.failed?.kind === "rejected" ? { handoff: null } : answer.data;
@@ -59,7 +60,8 @@ export function createArea({ base: { log }, link, sessions: { handoffReceiver, j
     const request = handoffSender.next();
     if (request === null) return {};
     const { session_id, list } = request;
-    const { data, failed } = await exchange("session_handoffs", "session_handoffs/create", { session_id, handoffs: list.handoffs, ...(list.complete === false ? { complete: false } : {}) }, sessionHandoffsResponse, [session_id]);
+    // 断られても、ここでは何もしない: 会話への知らせは要求の列が出す。写しは、受けられたときと同じく、下で送り終えたものにする
+    const { data, failed } = await exchange("session_handoffs", "session_handoffs/create", { session_id, handoffs: list.handoffs, ...(list.complete === false ? { complete: false } : {}) }, sessionHandoffsResponse, [session_id], () => undefined);
     if (isSettled(failed)) handoffSender.sent(request);
     if (data?.result === "reduced") {
       const { result, reason, next, detail, unregistered } = data;

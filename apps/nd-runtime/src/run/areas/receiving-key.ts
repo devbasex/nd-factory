@@ -21,7 +21,8 @@ export function createArea({ base: { ctx, dir, initial, machineId }, link: { fin
       // 鍵のファイルを読み書きできない。この種類だけを待たせて試し直し、ほかの要求は止めない
       return handleFailure({ kind: "retry", reason: `receiving_key_${error instanceof Error && "code" in error ? String(error.code) : "error"}` });
     }
-    const { failed } = await request("receiving_keys/create", { signed_key }, receivingKeysCreateResponse);
+    // 断られても、ここでは何もしない: 同じ鍵を送り直しても通らないので、下で送り終えたものにする。起き直すとまた送る
+    const { failed } = await request("receiving_keys/create", { signed_key }, receivingKeysCreateResponse, undefined, () => undefined);
     isDone = isSettled(failed);
     return await finish(failed);
   };
