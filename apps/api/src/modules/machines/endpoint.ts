@@ -380,12 +380,13 @@ const batched =
     return handle({ ...exchange, request: batch.request, reasons, reply, positionOf: (index) => bad.reduce((at, refusedAt) => (refusedAt <= at ? at + 1 : at), index) });
   };
 
-// 人の文が再開を求めたセッションに、始める指示を出す（#3599）。知らせは確定しているので、失敗しても投げず、次のハートビートで続ける
-async function resumeWanted({ auth, deps, local, log }: Exchange): Promise<void> {
+// 人の文か回答が再開を求めたセッションに、始める指示を出す（#3599・#3834）。知らせは確定しているので、失敗しても投げず、次のハートビートで続ける。stopped は、今止まったと知らされたセッション
+async function resumeWanted({ auth, deps, local, approvals, auditOf, log, nowMs }: Exchange, stopped: readonly string[] = []): Promise<void> {
   try {
-    await local.wantedResumes({ db: deps.db, clock: deps.clock }, auth, false);
+    if (stopped.length > 0) await approvals.answersOnStop(deps.db, auth.row.machine_id, stopped, nowMs, log);
+    await local.wantedResumes({ db: deps.db, clock: deps.clock }, auth, false, (targetIds) => auditOf({ operation: "local_inputs.create", targetIds }));
   } catch (error) {
-    log.warn("人の文で再開を指示できない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
+    log.warn("人の文か回答で再開を指示できない", { machine_id: auth.machineId, error: error instanceof Error ? error.name : "unknown" });
   }
 }
 
@@ -474,7 +475,8 @@ async function sessionReportsCreate(exchange: BatchExchange<z.infer<typeof sessi
   const notice = { userId: auth.userId, clock: deps.clock, audit: (targetIds: Readonly<Record<string, unknown>>) => auditOf({ operation: "local_inputs.create", targetIds }) };
   return commitAndReply(exchange, [...ownAudit({ reasons })], async () => {
     const results = await local.sessionReportsCreate(deps.db, auth.machineId, request.reports, nowMs, notice, log);
-    if (request.reports.some(({ kind }) => kind === "stopped")) await resumeWanted(exchange);
+    const stopped = request.reports.filter(({ kind }) => kind === "stopped").map(({ session_id }) => session_id);
+    if (stopped.length > 0) await resumeWanted(exchange, stopped);
     return reply(results);
   });
 }

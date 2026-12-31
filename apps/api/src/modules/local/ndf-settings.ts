@@ -15,6 +15,7 @@ import {
   ndfViewCodec,
   ndfViewKey,
   type NdfViewRow,
+  type NdfWritableScope,
   type PlaceEntry,
   type SessionContainerRow,
   sessionContainerCodec,
@@ -26,6 +27,7 @@ import { putIfAbsent, rowToCreate, type TransactItem, writeOne } from "@nd-facto
 import type { Db } from "@nd-factory/core/db";
 import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
+import { isNdfSettingOpen, type NdfSettingRefusal, ndfSettingRefusal } from "@nd-factory/core/ndf-setting";
 import { readOwnerMachines } from "../machines/rows.ts";
 import { load } from "../projects/rows.ts";
 import type { LocalDeps } from "./index.ts";
@@ -54,6 +56,14 @@ export async function readDefinitions(db: Db, machineId: string, place: string, 
   const values = await readValues(db, machineId, place);
   if (values === null || values.expire_at * 1000 <= nowMs || values.definitions_digest === null) return null;
   return (await readSchema(db, machineId, values.definitions_digest))?.definitions ?? null;
+}
+
+export type NdfWriteRefusal = NdfSettingRefusal | "runtime_outdated";
+
+/** 値を書けない理由。書けるかを知らせない前の nd ランタイムの定義で、更新すれば書けうるキーなら runtime_outdated。書いてよければ null */
+export function ndfWriteRefusal(definition: NdfSettingDefinition | undefined, scope: NdfWritableScope, value: string | null): NdfWriteRefusal | null {
+  if (definition !== undefined && definition.settable === undefined && isNdfSettingOpen({ ...definition, settable: true }, scope)) return "runtime_outdated";
+  return ndfSettingRefusal(definition, scope, value);
 }
 
 // その場所の、最後に届いた値。期限を過ぎたか、まだ届いていなければ空

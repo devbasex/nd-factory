@@ -34,7 +34,7 @@ import { RelayAnswers, RelayMaterial } from "./relay-material.tsx";
 import { asksIssueFix } from "./release-designs.tsx";
 import { isRestartAsk, RestartAnswers, type RestartAsk } from "./restart-ask.tsx";
 import { type AcceptanceAsk, VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers, verifyWordKeys } from "./verify-material.tsx";
-import { useSessionHalt } from "./session-halt.tsx";
+import { type AnswerHold, useAnswerHold } from "./session-halt.tsx";
 import { useShownReload } from "./visible-reload.ts";
 
 // 承認の依頼 1 件を読み、答える。承認の詳細（R6）と、会話の承認カード・承認資料のパネル（R17）が使う
@@ -384,8 +384,8 @@ export function AnswerPart({ open, io, extra, restart, acceptance }: { open: Ope
   const { t } = useI18n();
   const { approval, decision } = open;
   const isPaused = useIsHeld(approval?.place ?? null);
-  const halt = useSessionHalt(approval?.place ?? null, io);
-  const held = isPaused ? "paused" : halt === null || halt.kind === "unknown" ? null : halt.kind;
+  const hold = useAnswerHold(approval?.place ?? null, io);
+  const held: AnswerHold | null = isPaused ? { by: "paused" } : hold;
   const owner = io.auth.current()?.userId ?? null;
   const digest = approval?.material_digest ?? null;
   const settled = approval !== null && approval.state !== "waiting";

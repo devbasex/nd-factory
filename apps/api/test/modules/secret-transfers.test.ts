@@ -2,6 +2,7 @@ import { KMS_DIRECT_MAX_BYTES, SECRET_VALUE_MAX_BYTES } from "@nd-factory/contra
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { accountGroupsCodec, type HeldAccountGroupRef, type SessionAccountGroup } from "@nd-factory/contracts/rows/account-groups";
 import { connectionCodec } from "@nd-factory/contracts/rows/local";
+import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { teamCodec } from "@nd-factory/contracts/rows/teams";
 import type { SecretTransferDeliverRequest } from "@nd-factory/contracts/machine-endpoint";
@@ -73,6 +74,9 @@ const setup = () => {
   return { ...w, scope, logs, encrypted, scanned, confirm, deliver, transfers, userSecrets, audit };
 };
 
+const addRepository = ({ table }: Pick<ReturnType<typeof world>, "table">, project_id: Id<"prj">) =>
+  table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: `repo_${uuid(0x92)}`, project_id, github_repo: "acme/second", installation_id: 1001, primary: true, added_at: new Date(0).toISOString() }));
+
 describe("確定した分だけを登録する（T2）", () => {
   it("確定 → マシンが確定を受け取る → 値を送る → 候補ごとに登録され、フロントが結果を読める", async () => {
     const at = setup();
@@ -132,6 +136,22 @@ describe("確定した分だけを登録する（T2）", () => {
     const at = setup();
     at.machine(MCH2, OWNER);
     expect(await at.confirm([target(0)], human(OWNER), MCH2)).toEqual(refusal(409, "runtime_outdated"));
+  });
+
+  it("渡すプロジェクトにリポジトリを登録していなければ、確定を書かずに断り、登録した後の同じ内容は通る", async () => {
+    const at = setup();
+    const bare = `prj_${uuid(0x91)}` as Id<"prj">;
+    at.project(bare, TEAM);
+    const entries = [target(0, { project_ids: [PRJ, bare] })];
+    expect(await at.confirm(entries)).toEqual(refusal(409, "repo_not_in_project"));
+    expect((await at.transfers()).items).toEqual([]);
+    addRepository(at, bare);
+    expect(await at.confirm(entries)).toMatchObject({ ok: true, item: { state: "confirmed" } });
+  });
+
+  it("見えないプロジェクトにリポジトリが無くても、そのことを知らせない", async () => {
+    const at = setup();
+    expect(await at.confirm([target(0, { project_ids: [OTHER_PRJ] })])).toMatchObject({ ok: true });
   });
 
   it("期限の 10 分を過ぎた確定は渡さず、値を受けず、フロントには expired と出す", async () => {
@@ -397,6 +417,7 @@ describe("ミッションのセッションから、確定を待たずに転送�
   const missionSetup = async (over: { mission?: boolean; direct?: boolean; group?: SessionAccountGroup } = {}) => {
     const at = setup();
     at.project(SECOND_PRJ, TEAM);
+    addRepository(at, SECOND_PRJ);
     const team = (await at.call(human(OWNER), "teams.create", { name: "ndf-home", solo: true })).item["team_id"] as Id<"team">;
     at.session({ team_id: team, ...(over.group === undefined ? {} : { account_group: over.group }), consultation: { theme_id: `thm_${uuid(0x71)}`, web: false, ...(over.mission === false ? {} : { mission: true as const }) } });
     // マシンの API の関数に許した表だけに触れ、値を暗号化しない

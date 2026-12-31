@@ -328,8 +328,8 @@ describe("authorize: ミッションの証明", () => {
   const CLOSED = new Map([...table.matchAll(/^\| `([a-z_.]+)` \| (閉じる|要素ごと) \|/gm)].map((m) => [m[1]!, m[2]!]));
   const HUMAN_ONLY = OPERATIONS.filter((op) => op.humanOnly !== "never");
 
-  it("期待の表は、設計のいつも閉じる 21 個と後から足した 29 個と、要素ごとに決める 6 個を持つ", () => {
-    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(50);
+  it("期待の表は、設計のいつも閉じる 21 個と後から足した 31 個と、要素ごとに決める 6 個を持つ", () => {
+    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(52);
     // 後から足した閉じる操作。本人のログインを預けるもので、本人だけがつなぐため（docs/nd-factory/mission-freedom.md と docs/nd-factory/connectors.md の「ログインの型」）
     expect(CLOSED.get("connections.login")).toBe("閉じる");
     // 後から足した閉じる操作。渡してよいかは、本人が中身と読める人を見て決めるものだから（docs/nd-factory/detail/development-start.md の「渡してよい印」）
@@ -349,6 +349,8 @@ describe("authorize: ミッションの証明", () => {
     // 後から足した閉じる操作。一時停止は持ち主本人のログインだけが行うから（docs/nd-factory/session-pause.md の「サービスの側」）
     expect(CLOSED.get("session_containers.pause")).toBe("閉じる");
     expect(CLOSED.get("session_containers.unpause")).toBe("閉じる");
+    // 後から足した閉じる操作。シークレットを別のプロジェクトへ渡すかは、持ち主本人だけが決めるため（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）
+    for (const name of ["secret_shares.create", "secret_shares.delete"]) expect(CLOSED.get(name)).toBe("閉じる");
     // 後から足した閉じる操作。ターミナルは持ち主本人のログインだけが開くから（docs/nd-factory/terminal-panel.md の「API の操作」）
     expect([CLOSED.get("session_terminals.open"), CLOSED.get("session_terminals.close")]).toEqual(["閉じる", "閉じる"]);
     // 後から足した閉じる操作。合言葉は本人だけが受け取り、消したデータは戻せないから（docs/nd-factory/local-environment.md の「見せる相手の範囲」「持ち主と寿命」）

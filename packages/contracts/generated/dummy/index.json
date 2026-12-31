@@ -202,6 +202,8 @@
 "secrets.create": "secrets.create.json",
 "secrets.update": "secrets.update.json",
 "secrets.delete": "secrets.delete.json",
+"secret_shares.create": "secret_shares.create.json",
+"secret_shares.delete": "secret_shares.delete.json",
 "session_secrets.list": "session_secrets.list.json",
 "session_secrets.give": "session_secrets.give.json",
 "session_clouds.list": "session_clouds.list.json",

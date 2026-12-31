@@ -59,6 +59,7 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   pc_diagnosis_guide: "unmeasured",
   account_groups: ["account_groups.create"],
   mfa: ["mfa_methods.create"],
+  secret_shares: ["secret_shares.create"],
   // 移行を進めるコマンドはコンテナの中で動き、専用の API の操作がまだ無い
   development_start: "unmeasured",
 };

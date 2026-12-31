@@ -1,6 +1,6 @@
-import type { ApprovalMaterial } from "@nd-factory/contracts/rows/decisions";
+import type { ApprovalMaterial, RelayMaterial } from "@nd-factory/contracts/rows/decisions";
 import { describe, expect, it } from "vitest";
-import { cleanMaterial } from "../../src/modules/decisions/material.ts";
+import { cleanMaterial, cleanRelay } from "../../src/modules/decisions/material.ts";
 
 // 承認資料の掃除（docs/nd-factory/detail/decisions.md の「承認資料」）が、項目ごとにどの上限で切り、どの順で並べるか。
 // NOTE: 現状固定。根拠はリファクタリング（#3683）の前の出力で、項目の並びは表へ置く JSON の並びと同じ
@@ -33,6 +33,18 @@ const FULL: ApprovalMaterial = {
   unchanged: [long("unchanged")],
   decisions: [{ decide: long("decide"), recommendation: long("recommend"), reason: long("reason") }],
   approved_criteria: [long("approved")],
+  brief: {
+    asks_for: "approval",
+    target: { title: long("target"), version: long("target_version"), url: "https://github.com/acme/web/pull/7" },
+    premise: long("premise"),
+    problem: long("problem"),
+    to_decide: long("to_decide"),
+    background: long("background"),
+    happens_next: long("happens_next"),
+    short_id: "01234567",
+    revisions: [{ at: "2026-12-13T15:00:00.000Z", reason: long("revised"), fields: ["problem"] }],
+    truncated: ["premise"],
+  },
   behavior_change: { state: "known", before: long("before"), after: long("after") },
   impact: { state: "known", changed: [long("changed")], api: { result: "changed", detail: long("api") }, data: { result: "unchanged", detail: long("data") }, config: { result: "unchecked", detail: long("config") } },
   criteria: { state: "known", items: [{ criterion: long("criterion"), met: true, test: long("test") }] },
@@ -71,6 +83,7 @@ describe("cleanMaterial", () => {
       unchanged ["unchanged:2000"]
       decisions [{"decide":"decide:2000","recommendation":"recommend:2000","reason":"reason:2000"}]
       approved_criteria ["approved:2000"]
+      brief {"asks_for":"approval","target":{"title":"target:2000","version":"target_version:2000","url":"https://github.com/acme/web/pull/7"},"premise":"premise:2000","problem":"problem:2000","to_decide":"to_decide:2000","background":"background:2000","happens_next":"happens_next:2000","short_id":"01234567","revisions":[{"at":"2026-12-13T15:00:00.000Z","reason":"revised:2000","fields":["problem"]}],"truncated":["premise"]}
       behavior_change {"state":"known","before":"before:2000","after":"after:2000"}
       impact {"state":"known","changed":["changed:2000"],"api":{"result":"changed","detail":"api:2000"},"data":{"result":"unchanged","detail":"data:2000"},"config":{"result":"unchecked","detail":"config:2000"}}
       criteria {"state":"known","items":[{"criterion":"criterion:2000","met":true,"test":"test:2000"}]}
@@ -107,6 +120,20 @@ describe("cleanMaterial", () => {
       unknown_fields []
       truncated []"
     `);
+  });
+
+  it("前置きの秘密の形を伏せ、http と https でない URL を外す（#3485）", () => {
+    const secret = `ghp_${"A1b2".repeat(9)}`;
+    const target = { title: "設計", url: "javascript:alert(1)" };
+    expect(cleanMaterial({ ...BARE, brief: { premise: `鍵は ${secret}`, target } }).brief).toEqual({ premise: "[redacted]", target: { title: "設計" } });
+  });
+
+  it("取り次ぎの資料の前提・課題・決めたいこと・対象も、同じく掃除して残す。無ければ足さない（#3485）", () => {
+    const secret = `ghp_${"A1b2".repeat(9)}`;
+    const relay: RelayMaterial = { language: "ja", title: "足すか", options: [{ label: "足す", description: "増える" }, { label: "待つ", description: "遅れる" }], recommendation: { option: "待つ", reason: "足りている" }, free_text: true, evidence: [] };
+    expect(cleanRelay(relay)).toEqual(relay);
+    const head = { premise: `鍵は ${secret}`, problem: long("problem"), to_decide: "足すか", target: { title: "設計", version: "0123abc", url: "javascript:alert(1)" } };
+    expect(lengths(cleanRelay({ ...relay, ...head }))).toEqual({ ...relay, premise: "[redacted]", problem: "problem:2000", to_decide: "足すか", target: { title: "設計", version: "0123abc" } });
   });
 
   it("null の欄は null のまま返す", () => {

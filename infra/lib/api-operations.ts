@@ -159,7 +159,7 @@ export const NOTICE_OPERATIONS: readonly string[] = [
   "notification_targets.delete",
 ];
 // 同じく api-fn へ経路をつなぐ、シークレットの操作（#754）と、動いているセッションへ後から渡す操作（#1440）と、渡すクラウドの一覧（#1008）
-export const SECRET_OPERATIONS: readonly string[] = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
+export const SECRET_OPERATIONS: readonly string[] = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "secret_shares.create", "secret_shares.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
 // 同じく api-fn へ経路をつなぐ、アカウントグループの操作（#3253）
 export const ACCOUNT_GROUP_OPERATIONS: readonly string[] = ["account_groups.list", "account_groups.create", "account_groups.update", "account_groups.delete"];
 // 同じく api-fn へ経路をつなぐ、許可されたドメインの操作（#770）

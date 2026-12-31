@@ -33,13 +33,13 @@ const B = "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01";
 /** 2 つ以上の人がページで選んでいるもの */
 const scope = (selected: GroupScope["selected"], name: string): GroupScope => ({ selected, name, places: [{ value: "default", label: "自社" }, { value: B, label: "取引先 B" }, { value: "any", label: "どのグループでも使う" }] });
 
-type Options = { holder?: Parameters<typeof SecretTransfer>[0]["holder"]; plan?: Row | null; secrets?: Row[]; candidates?: Row[]; transfers?: Row[]; group?: GroupScope };
-async function open({ holder = { holder: "user" }, plan = null, secrets = [], candidates = CANDIDATES, transfers = [], group }: Options = {}) {
+type Options = { holder?: Parameters<typeof SecretTransfer>[0]["holder"]; plan?: Row | null; secrets?: Row[]; candidates?: Row[]; transfers?: Row[]; group?: GroupScope; state?: string; scanState?: string; reply?: () => unknown };
+async function open({ holder = { holder: "user" }, plan = null, secrets = [], candidates = CANDIDATES, transfers = [], group, state = "online", scanState = "scanned", reply = () => ({ ok: true, item: {} }) }: Options = {}) {
   const { client, calls } = clientOf({
-    "secret_scans.list": () => list([{ scan_id: SCAN, machine_id: MACHINE, state: "scanned", candidates, scanned_at: AT, plan, created_at: AT, expires_at: "2099-01-01T00:00:00.000Z" }]),
+    "secret_scans.list": () => list([{ scan_id: SCAN, machine_id: MACHINE, state: scanState, candidates, scanned_at: AT, plan, created_at: AT, expires_at: "2099-01-01T00:00:00.000Z" }]),
     "secret_transfers.list": () => list(transfers),
     "secrets.list": () => list(secrets),
-    "secret_transfers.create": () => ({ ok: true, item: {} }),
+    "secret_transfers.create": reply,
     "setting_plans.apply": () => ({ ok: true, item: {} }),
   });
   let choose: (next: GroupScope | undefined) => void = () => {};
@@ -49,7 +49,7 @@ async function open({ holder = { holder: "user" }, plan = null, secrets = [], ca
     return <SecretTransfer client={client as unknown as RouteClient<"R14">} io={io} frame={FRAME} holder={holder} returnTo="/me" group={now} />;
   }
   const { host } = render(
-    <SessionFeedContext value={FEED}>
+    <SessionFeedContext value={{ ...FEED, machines: FEED.machines.map((machine) => ({ ...machine, state })) } as SessionFeed}>
       <Shown />
     </SessionFeedContext>,
   );
@@ -184,5 +184,41 @@ describe("登録先のアカウントグループ", () => {
     expect(done.host.textContent).not.toMatch(/グループ|登録先/);
     done.choose(scope("default", "自社"));
     expect([...done.host.querySelectorAll('[data-part="result-group"]')].map((shown) => shown.textContent.trim())).toEqual(["登録先: 自社", "登録先: 取引先 B"]);
+  });
+});
+
+describe("断られたときと、PC がつながっていないとき", () => {
+  it.each([
+    ["runtime_outdated", "update", `/me/machines?machine=${MACHINE}&item=environment`],
+    ["repo_not_in_project", "register", null],
+  ])("%s で断られたら、理由と次の一手を出し、入力を残し、もう一度押すと同じ内容を送る", async (reason, next, href) => {
+    let refused = true;
+    const { host, writes } = await open({ reply: () => (refused ? { ok: false, status: 409, reason } : { ok: true, item: {} }) });
+    const purpose = () => row(host, "ACME_API_TOKEN").querySelector<HTMLInputElement>('textarea, input:not([type="checkbox"])')!;
+    typeInto(purpose(), "在庫 API の読み取り用");
+    click(host.querySelector('[data-part="transfer-projects"] input'));
+    click(buttonNamed(host, "選んだ 1 件を登録する"));
+    await settle();
+    const step = host.querySelector('[data-part="refusal-next"]')!;
+    expect(step.getAttribute("data-next")).toBe(next);
+    // 登録へ進む一手は、オーナーでなければ頼む文になる
+    if (href === null) expect(step.textContent).toContain("オーナー");
+    else expect(step.querySelector("a")?.getAttribute("href")).toBe(href);
+    expect(purpose().value).toBe("在庫 API の読み取り用");
+    expect(writes()).toHaveLength(1);
+    refused = false;
+    click(buttonNamed(host, "同じ内容でもう一度"));
+    await settle();
+    expect(writes()).toHaveLength(2);
+    expect(writes()[1]).toEqual(writes()[0]);
+  });
+
+  it("探す依頼を PC が受け取るまで、PC がつながっていなければ、理由と接続の確認を出す", async () => {
+    const offline = await open({ state: "offline", scanState: "requested" });
+    expect(offline.host.querySelector('[data-part="machine-offline"]')?.textContent).toContain("PC に接続できません");
+    expect(offline.host.querySelector('[data-part="machine-offline"] a')?.getAttribute("href")).toContain(MACHINE);
+    unmountAll();
+    const online = await open({ scanState: "requested" });
+    expect(online.host.querySelector('[data-part="machine-offline"]')).toBeNull();
   });
 });

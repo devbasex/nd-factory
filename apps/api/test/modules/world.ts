@@ -35,6 +35,7 @@ import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { createApprovalMachineRoutes, createDecisionHandlers } from "../../src/modules/decisions/index.ts";
 import { createNoticeHandlers, type NoticeModuleDeps } from "../../src/modules/notices/index.ts";
 import { createLocalHandlers } from "../../src/modules/local/index.ts";
+import { createAnswerResume } from "../../src/modules/local/session-containers/message-resumes.ts";
 import type { EditorAccess } from "../../src/modules/local/editors.ts";
 import type { ImageStore } from "../../src/modules/local/input-images.ts";
 import { withMembersVersioned } from "../../src/modules/local/session-members.ts";
@@ -150,9 +151,10 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
   // Cognito の利用者は、もう消えているものとする
   const closeEditors: UserModuleDeps["closeEditors"] = (db, userId, opener) => closeLoginLinks({ access: options.editors, db, nowMs: now.ms }, userId, opener);
   const users = createUserHandlers({ cognito: { getUser: async () => null, ...options.cognito }, clock, log, closeEditors, releaseSeats: releaseSeatsOf } as never);
+  const localDeps = { ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), ...(options.stableReads === undefined ? {} : { stableReads: options.stableReads }), isPrivateRepository };
   const handlers: DispatchDeps["handlers"] = withMembersVersioned(withDeveloperLinksClosed({
     ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
-    ...createDecisionHandlers({ ...modules, flags, ...(options.connections === undefined ? {} : { connections: options.connections }) }),
+    ...createDecisionHandlers({ ...modules, flags, answerResume: createAnswerResume(localDeps), ...(options.connections === undefined ? {} : { connections: options.connections }) }),
     ...createTeamHandlers({ clock, log, projectsOf }),
     "users.update": usersUpdateHandler({ log } as never),
     "users.delete": users["users.delete"],
@@ -175,7 +177,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
     ...createMfaHandlers({ flags, stepUp, webOrigin: options.webOrigin ?? "https://app.example.com", cipher: options.cipher ?? createDirectCipher("acme-key", fakeKms().client), log }),
     ...createAuditHandlers(),
     ...createSaasHandlers(flags, modules.visibleProjects),
-    ...createLocalHandlers({ ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), ...(options.stableReads === undefined ? {} : { stableReads: options.stableReads }), isPrivateRepository }),
+    ...createLocalHandlers(localDeps),
     ...(options.encrypt === undefined ? {} : createSecretHandlers({ visibleProjects: modules.visibleProjects, encrypt: options.encrypt, isPrivateRepository, flags })),
     ...(options.notices === undefined ? {} : createNoticeHandlers({ ...options.notices, flags, visibleProjects: modules.visibleProjects, webOrigin: "https://app.example.com", secretPrefix: "acme/notify" })),
   }, (on) => ({ access: options.editors, db: on, nowMs: now.ms })), log);
@@ -215,6 +217,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
     machineAuditItem({ clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.approval_triages.create", status: 200, reasons, outcome: "ok", targetIds, ...(by === undefined ? {} : { conversationRole: by }), itemIndex: index });
   const triages = (items: readonly ApprovalTriage[], machineId: Id<"mch"> = MCH, user_id: Id<"usr"> = OWNER) =>
     approvalMachineRoutes.triages(machineDb, { machine_id: machineId, user_id }, items, { clock, log, audit: triageAudit, ask: { clock, audit: askAudit } });
+  const answersOnStop = (sessionIds: readonly string[]) => approvalMachineRoutes.answersOnStop(machineDb, MCH, sessionIds, now.ms, log);
   const answers = (answeredAt = false, revision = false) => approvalMachineRoutes.answers(machineDb, MCH, { answeredAt, revision }, now.ms, log);
   const answerFailed = (result: ApprovalAnswerResult) => approvalMachineRoutes.answerFailed(machineDb, MCH, result, new Date(now.ms).toISOString(), log);
   // 承認資料を送る 1 回
@@ -249,7 +252,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
     table.seed("local", writeRow(localEnvCodec, row));
     return { machine_id: row.machine_id, project_id: row.project_id };
   };
-  return { deps, waits, requestApproval, answers, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session, localEnv };
+  return { deps, waits, requestApproval, answers, answersOnStop, answerFailed, triages, table, db, log, now, clock, call, read, machine, project, seat, unseat, session, localEnv };
 }
 
 /** 本人に GitHub のアカウントをつなぐ */

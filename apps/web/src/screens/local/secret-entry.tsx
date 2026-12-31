@@ -23,7 +23,7 @@ import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog, errorsOf } from "../shared/settings-parts.tsx";
 import type { KeptDrafts } from "./kept-draft.ts";
-import { type CheckTarget, checkTargetOf, SecretCheckResult } from "./secret-check.tsx";
+import { OutdatedNote, type CheckTarget, checkTargetOf, SecretCheckResult } from "./secret-check.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
 import { useSessionName } from "./session-nav.tsx";
 
@@ -404,12 +404,12 @@ function CheckNote({ frame, target, checksAfter, delivery }: CheckNoteProps) {
   const { t } = useI18n();
   const nameOfSession = useSessionName(useContext(SessionFeedContext));
   const noteOf = () => {
-    if (target === "outdated") return t("local.secretEntry.check.outdated");
     if (checksAfter === null) return null;
     const { session, projectId } = checksAfter;
     if (session !== null) return t("local.secretEntry.check.gives", { session: nameOfSession(session) });
     return t(delivery === "ask" ? "local.secretEntry.check.waitsAsk" : "local.secretEntry.check.waits", { project: projectNameOf(frame, projectId) });
   };
+  if (target === "outdated") return <OutdatedNote />;
   const note = noteOf();
   if (note === null) return null;
   return (

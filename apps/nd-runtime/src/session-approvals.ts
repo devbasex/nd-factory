@@ -6,7 +6,7 @@ import { createClock } from "@nd-factory/core/clock";
 import { retractAsk } from "./approval-triages.ts";
 import type { CommandRunner } from "./command.ts";
 import { githubRepoOf, OUTPUT_BROKEN, readRunWaits, readRunWaitsOr, readSupervisorAskings, type RunWaits, UNKNOWN_VERSION } from "./ndf-runs.ts";
-import { type AskApproval, readAsks } from "./session-asks.ts";
+import { type AskApproval, readAsks, tellRevisions } from "./session-asks.ts";
 import { trackerOfProject } from "./session-queues.ts";
 
 // セッションのコンテナの中で流した `ndf run` と `ndf supervisor` の、今待っている承認と、会話が `ndf ask` で出した質問を読む
@@ -220,7 +220,8 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
     const asked = planWaits.flatMap(({ repo, ask, approval: { reply: _reply, target: _target, ...approval } }) => (ask === null || (asks !== OUTPUT_BROKEN && !asks.ids.has(ask)) ? [{ repo, approval: { ...approval, source: "plan" as const } }] : []));
     // `ndf ask` の質問も計画と同じくコンテナに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ。どちらも項目の `repo` のリポジトリで登録する
     // 質問と検証依頼は PR を持たない（検証依頼は対象の Issue を指すが、承認するものではない）
-    const waitingAsks = await dropClosedAsks(place, clone.path, asks === OUTPUT_BROKEN ? [] : asks.waiting, open, nowMs, signal);
+    const openAsks = await dropClosedAsks(place, clone.path, asks === OUTPUT_BROKEN ? [] : asks.waiting, open, nowMs, signal);
+    const waitingAsks = await tellRevisions(place.run("ndf"), clone.path, openAsks, signal);
     const questions = waitingAsks.map(({ repo, about: _about, ...ask }) => ({ repo, approval: { ...ask, pr: null, source: "ask" as const } }));
     const own = (items: typeof asked | typeof questions) => items.flatMap(({ repo, approval }) => (repo === null || repo === clone.path ? [approval] : []));
     const others = own(asked).filter(({ issue }) => issue === null || runs !== OUTPUT_BROKEN);

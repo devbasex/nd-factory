@@ -1,10 +1,11 @@
 import { useContext } from "react";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/context.ts";
+import { reasonKey } from "../../i18n/translate.ts";
 import { projectSettingsPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { SessionFeedContext } from "../local/session-feed.ts";
-import type { RefusalNext } from "./refusal-next.ts";
+import { type RefusalNext, refusalNextOf, type RefusalTarget } from "./refusal-next.ts";
 
 // 断られた操作の次の一手を、押した所に出す部品。開く所は新しいタブで開き、このページに入力した内容を残す
 
@@ -42,6 +43,31 @@ export function OpenStep({ next }: { next: RefusalNext }) {
     <Link className="nd-link-block" to={next.href} {...NEW_TAB}>
       {t(next.labelKey)}
     </Link>
+  );
+}
+
+/** 押す前から分かっている理由の、次の一手だけ。理由の文は呼ぶ側が出す。一手を持たない理由と、開く所を決められない理由では何も出さない */
+export function ReasonStep({ reason, ...target }: { reason: string } & RefusalTarget) {
+  const next = refusalNextOf(reason, target);
+  if (next === null || ("href" in next && next.href === null)) return null;
+  return (
+    <p data-part="reason-next" data-next={next.kind}>
+      <OpenStep next={next} />
+    </p>
+  );
+}
+
+/** 頼んだことを受けた後、PC がつながるまで進まないことと、接続の確認へ進む一手。PC を指さなければ、どの PC もつながっていないときだけ出す */
+export function OfflineNote({ machineId }: { machineId?: string }) {
+  const { t } = useI18n();
+  const { kind, machines } = useContext(SessionFeedContext);
+  const able = machines.filter((machine) => machineId === undefined || machine.machine_id === machineId);
+  if (kind !== "ready" || able.length === 0 || able.some(({ state }) => state === "online")) return null;
+  return (
+    <div data-part="machine-offline">
+      <p className="nd-note">{t(reasonKey("machine_offline"))}</p>
+      <ReasonStep reason="machine_offline" machineId={machineId} />
+    </div>
   );
 }
 

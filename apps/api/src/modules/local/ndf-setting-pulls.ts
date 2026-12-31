@@ -6,7 +6,6 @@ import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
-import { ndfSettingRefusal } from "@nd-factory/core/ndf-setting";
 import { SESSION_DOCKERFILE_PATH, sessionDockerfileViolations } from "@nd-factory/core/session-dockerfile";
 import { supportsFeature } from "../machines/features.ts";
 import { load, loadAll } from "../projects/rows.ts";
@@ -14,7 +13,7 @@ import { allowedRepository, developmentRefused } from "./containers.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
 import { githubReady } from "./ndf-auths.ts";
-import { ndfSettingsViewed, readDefinitions } from "./ndf-settings.ts";
+import { ndfSettingsViewed, ndfWriteRefusal, readDefinitions } from "./ndf-settings.ts";
 import { patchedRow } from "./rows.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -78,7 +77,7 @@ async function changesRefusal(db: Db, machineId: string, changes: readonly NdfRe
   if (new Set(changes.map((c) => c.key)).size !== changes.length) return refuse(409, "ndf_setting_invalid");
   for (const { key, value, expected } of changes) {
     if (value === null && expected === null) return refuse(409, "ndf_setting_changed");
-    const refusal = ndfSettingRefusal(definitions.find((d) => d.key === key), "repo", value);
+    const refusal = ndfWriteRefusal(definitions.find((d) => d.key === key), "repo", value);
     if (refusal !== null) return refuse(409, refusal);
   }
   return null;

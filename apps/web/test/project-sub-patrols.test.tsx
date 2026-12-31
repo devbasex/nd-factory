@@ -114,14 +114,15 @@ describe("まだ選んでいないサブ", () => {
 
 describe("選べない理由", () => {
   it.each([
-    ["sub_patrols_unsupported", "NDF が古いため、巡回を選べません", "今までどおり"],
-    ["session_not_running", "acme/web の動いている自分のセッションが無いため、巡回を選べません", "不明"],
-    ["ndf_setting_not_read", "設定がまだ届いていないため、巡回を選べません", "不明"],
-    ["runtime_outdated", "nd ランタイムが古いため、巡回を選べません", "不明"],
-  ])("%s なら理由を出し、変える操作を出さない", async (reason, text, value) => {
+    ["sub_patrols_unsupported", "NDF が古いため、巡回を選べません", "今までどおり", "/sessions"],
+    ["session_not_running", "acme/web の動いている自分のセッションが無いため、巡回を選べません", "不明", "/sessions"],
+    ["ndf_setting_not_read", "設定がまだ届いていないため、巡回を選べません", "不明", "/me/machines"],
+    ["runtime_outdated", "nd ランタイムが古いため、巡回を選べません", "不明", "/me/machines"],
+  ])("%s なら理由と次の一手を出し、変える操作を出さない", async (reason, text, value, href) => {
     const { host } = open(() => patrols({ value: null, times: null }, reason));
     await ready(host);
     expect(part(host, "patrol-unavailable")).toContain(text);
+    expect(host.querySelector('[data-part="patrol-unavailable"] a')?.getAttribute("href")).toBe(href);
     expect(part(host, "patrol-value")).toBe(value);
     expect(button(host, "巡回を変更")).toBeUndefined();
   });
@@ -158,6 +159,45 @@ describe("読めない・失敗", () => {
     expect(part(host, "patrol-value")).toBe("巡回しない");
     expect(part(host, "patrol-changing")).toBeNull();
     expect(row(host).querySelector<HTMLInputElement>('input[value="same_as_main"]')?.checked).toBe(true);
+  });
+
+  it.each([
+    ["runtime_outdated", "nd ランタイムが古い", "update", "/me/machines"],
+    ["ndf_setting_not_read", "まだ届いていません", "connect", "/me/machines"],
+    ["session_not_running", "セッションが動いていません", "session", "/sessions"],
+    ["repo_not_in_project", "登録していないリポジトリ", "register", null],
+  ])("%s で断られたら、押した所に理由と次の一手を出し、もう一度押すまで送らず、押すと同じ内容で通る", async (reason, text, next, href) => {
+    let refused = true;
+    const { host, named } = open(() => patrols(), { update: () => (refused ? { ok: false, status: 409, reason } : { ok: true, item: { change_id: "nsc_a", state: "pending" } }) });
+    await ready(host);
+    click(button(host, "巡回を変更"));
+    pick(host, "same_as_main");
+    click(button(host, "Pull Request を作成"));
+    const result = () => row(host).querySelector("[data-save-result]");
+    await until(() => expect(result()?.querySelector('[role="alert"]')?.textContent).toContain(text));
+    expect(result()?.querySelector("[data-next]")?.getAttribute("data-next")).toBe(next);
+    const link = result()?.querySelector("a");
+    // 登録へ進む一手は、チームのオーナーと分かるまでは、頼む文になる（オーナーへのリンクは refusal-next.test.tsx が見る）
+    if (href === null) expect(result()?.querySelector("[data-next]")?.textContent).toContain("オーナー");
+    else expect([link?.getAttribute("href"), link?.target]).toEqual([href, "_blank"]);
+    expect(row(host).querySelector<HTMLInputElement>('input[value="same_as_main"]')?.checked).toBe(true);
+    refused = false;
+    expect(named("sub_patrols.update")).toHaveLength(1);
+    click(button(host, "同じ内容でもう一度"));
+    await until(() => expect(named("sub_patrols.update")).toHaveLength(2));
+    const [first, second] = named("sub_patrols.update").map(({ item }) => item);
+    expect([second!["value"], second!["expected"]]).toEqual([first!["value"], first!["expected"]]);
+    await until(() => expect(result()?.querySelector("[data-next]") ?? null).toBeNull());
+  });
+
+  it("GitHub のログインが無くて Pull Request を作れなかったら、認証へ進む一手を出し、同じ値をもう一度送れる", async () => {
+    const { host, named } = open(() => patrols({ change: change(SAME, { state: "failed", number: null, problem: "github_login_required" }) }));
+    await ready(host);
+    expect(row(host).querySelector('[data-next="auth"] a')?.getAttribute("href")).toBe("/me?item=auth");
+    expect(named("sub_patrols.update")).toEqual([]);
+    click(button(host, "同じ内容でもう一度"));
+    await until(() => expect(named("sub_patrols.update")).toHaveLength(1));
+    expect(named("sub_patrols.update")[0]!.item).toMatchObject({ value: SAME, expected: NONE });
   });
 
   it.each([

@@ -190,6 +190,65 @@ describe("承認資料", () => {
     expect(read.digest).not.toBe((await approvalsOf({ approval: { ...DESIGN, summary: "[redacted]" } })).digest);
   });
 
+  // NDF が承認の行に付ける見出しと文の並び（approval-material.schema.json の brief。中身は作り物）
+  const BRIEF = [
+    { key: "asks_for", name: "頼んでいること", text: "承認" },
+    { key: "target", name: "対象", text: "PR（1 つ目）の題（バージョン 0123456789ab） https://github.com/acme/app/pull/31" },
+    { key: "premise", name: "前提", text: "絞り込みを入れる話" },
+    { key: "problem", name: "課題", text: "承認するまで届かない" },
+    { key: "to_decide", name: "決めたいこと", text: "マージするか" },
+    { key: "advice", name: "推す回答と理由", text: "推す回答は無い" },
+    { key: "effects", name: "選ぶとどうなるか", text: "承認する: 版上げの PR を作る" },
+    { key: "facts", name: "分かったこと・資料", text: "PR: 1 件" },
+  ];
+  const READ_BRIEF = {
+    asks_for: "approval",
+    target: { title: "PR（1 つ目）の題", version: "0123456789ab", url: "https://github.com/acme/app/pull/31" },
+    premise: "絞り込みを入れる話",
+    problem: "承認するまで届かない",
+    to_decide: "マージするか",
+    happens_next: "承認する: リリースの PR を作る",
+  };
+
+  it("承認の依頼の前置きを届け、読めない項目に数えない（#3485）", async () => {
+    const { material } = (await approvalsOf({ approval: { ...DESIGN, brief: BRIEF } })).approval!;
+    expect(material).toMatchObject({ brief: READ_BRIEF, unknown_fields: [] });
+    expect((await approvalsOf({})).approval!.material).not.toHaveProperty("brief");
+  });
+
+  it("key の無い前の形の前置きは、見出しで読む（#3485）", async () => {
+    const brief = [
+      { name: "頼んでいること", text: "選択" },
+      { name: "対象", text: "読めなかった" },
+      { name: "背景", text: "絞り込みの話" },
+      { name: "すぐ起きること", text: "マージする" },
+    ];
+    expect((await approvalsOf({ approval: { ...DESIGN, brief } })).approval!.material.brief).toEqual({ asks_for: "choice", target: { title: "読めなかった" }, background: "絞り込みの話", happens_next: "マージする" });
+  });
+
+  it("前置きも伏せ字を通してから上限で切る。形が違えば名前だけを送る（#3485）", async () => {
+    const secret = `ghp_${"A1b2".repeat(9)}`;
+    const of = async (brief: unknown) => (await approvalsOf({ approval: { ...DESIGN, brief } })).approval!.material;
+    const { brief } = await of([
+      { key: "premise", name: "前提", text: `${"あ".repeat(1_990)} ${secret}` },
+      { key: "problem", name: "課題", text: "い".repeat(2_001) },
+    ]);
+    expect(brief).toEqual({ premise: "[redacted]", problem: "い".repeat(2_000), truncated: ["problem"] });
+    const broken = await of("文");
+    expect(broken).toMatchObject({ unknown_fields: ["brief"] });
+    expect(broken).not.toHaveProperty("brief");
+  });
+
+  it("計画が組む承認の行の前置きを届ける。リリースの確認の要約値は、前置きが足されても変わらない（#3485）", async () => {
+    const read = async (item: object) => (await readSupervisorApprovals(returns(output([item])), repo))?.[0];
+    const issue = { kind: "issue", name: "#7", repo, result: "asking", reason: "本番へのマージを承認するか", approval: MERGE };
+    expect((await read({ ...issue, approval: { ...MERGE, brief: BRIEF } }))?.material.brief).toEqual(READ_BRIEF);
+    const release = { kind: "release", name: "minor", repo, result: "asking", reason: "2.4.0 を出しますか", pulls: [] };
+    const briefed = await read({ ...release, brief: BRIEF });
+    expect(briefed?.material.brief).toEqual(READ_BRIEF);
+    expect(briefed?.digest).toBe((await read(release))?.digest);
+  });
+
   // devbasex/ai-plugins#5996 の項目の形（中身は作り物）
   const TOLD = {
     behavior_change: { state: "known", before: "選べない", after: "月で絞れる" },

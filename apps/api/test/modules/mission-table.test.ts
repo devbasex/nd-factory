@@ -20,7 +20,7 @@ import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { FLAG_CACHE_MS } from "../../src/modules/saas/flags.ts";
 import { AI, AT, DEFINITION, DEV, DOCKER, INV, issued, ME, missionSession, ORIGIN, QUESTION, setupAccount, setupSessions, signedIn, WAIT, WORK, WORKING } from "./mission-world.ts";
 import { COMMIT, fakeBackupGithub } from "./settings-backup-github.ts";
-import { human, linkGithub, id, INC, MCH, MCH2, MEMBER, OTHER_TEAM, OUTSIDER, OWNER, PRJ, SES, T0, TEAM, uuid } from "./world.ts";
+import { human, linkGithub, id, INC, MCH, MCH2, MEMBER, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, SES, T0, TEAM, uuid } from "./world.ts";
 
 // 発行した証明で API を HTTP の入口から通し、人に限る操作の全部が、設計の表のとおりに通るか断られるかを確かめる
 // （docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）。案にする操作の案は setting-plans-human.test.ts が見る
@@ -264,6 +264,8 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["users.delete", { version: 1 }],
   ["teams.delete", { team_id: TEAM, version: 1 }],
   ["machines.delete", { machine_id: MCH2, removal_kind: "no_longer_used" }],
+  ["secret_shares.create", { project_id: PRJ, name: "ACME_API_KEY", to_project_id: OTHER_PRJ }],
+  ["secret_shares.delete", { side: "to", project_id: PRJ, secret_id: `sec_${uuid(0x3854)}` }],
   ["account_groups.create", { name: "取引先 B" }],
   ["account_groups.update", { account_group: "default", name: "取引先 A" }],
   ["account_groups.delete", { account_group: `acg_${uuid(0x76)}` }],

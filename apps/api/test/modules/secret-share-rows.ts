@@ -5,7 +5,7 @@ import { OWNER } from "./world.ts";
 
 export type Share = { readonly secret_id: string; readonly name: string; readonly from: { readonly project: string; readonly team: string }; readonly to: { readonly project: string; readonly team: string } };
 
-/** 渡しの 3 つの行を、偽の表へ直に置く。渡す操作はまだ無い（#3854） */
+/** 渡しの 3 つの行を、偽の表へ直に置く。渡す操作は secret-share-operations.test.ts で確かめる */
 export async function putShare(db: Db, { secret_id, name, from, to }: Share): Promise<void> {
   const received = { secret_id, holder_id: to.project, name, team_id: to.team };
   const rows = [

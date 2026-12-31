@@ -27,6 +27,7 @@ import { createAuditHandlers } from "../modules/audit/index.ts";
 import { approvalTargetOf, createApprovalMachineRoutes, createDecisionHandlers, type DecisionModuleDeps } from "../modules/decisions/index.ts";
 import { createImageStore, type ImageStore } from "../modules/local/input-images.ts";
 import { type CarryAccess, createCarryStore } from "../modules/local/session-carries.ts";
+import { createAnswerResume } from "../modules/local/session-containers/message-resumes.ts";
 import { createOperate } from "../modules/operate.ts";
 import { createLocalHandlers, createLocalMachineRoutes, localTargetOf } from "../modules/local/index.ts";
 import { createConnectedSessionReader, createDeveloperConnectionReader, isSignInConnected } from "../modules/local/browser-connections.ts";
@@ -377,7 +378,7 @@ export function cognitoTokenExchange(tokenUrl: string, clientId: string, deps: O
 // 利用者の 8 操作・チームの 12 操作・プロジェクトの 18 操作・待ちの数と承認の 4 操作・通知と通知先の 6 操作・シークレットの 6 操作と、操作の記録の読み出しのハンドラーの表。鍵は操作の表の名前
 export function createApiHandlers(
   deps: UserModuleDeps,
-  projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer"> & Pick<DecisionModuleDeps, "connections">,
+  projects: Pick<ProjectModuleDeps, "github" | "visibleProjects" | "cloudIssuer"> & Pick<DecisionModuleDeps, "connections" | "answerResume">,
   notices: Pick<NoticeModuleDeps, "send" | "flags" | "secrets" | "secretPrefix">,
   secrets: Pick<SecretModuleDeps, "encrypt" | "isPrivateRepository">,
   environmentKind: EnvironmentKind | null = null,
@@ -388,7 +389,7 @@ export function createApiHandlers(
     ...createUserHandlers({ ...deps, releaseSeats: releaseSeatsOf, saasOwners: { first: firstSaasOwnerAtSignin, release: releaseSaasOwnerOf, admin: (db, userId) => saasAdminOf(db, userId, environmentKind) } }),
     ...createAuditHandlers(),
     ...createProjectHandlers({ ...projects, isPrivateRepository: secrets.isPrivateRepository, clock: deps.clock, webOrigin: deps.config.webOrigin, ...log }),
-    ...createDecisionHandlers({ github: projects.github, visibleProjects: projects.visibleProjects, flags: notices.flags, ...(projects.connections === undefined ? {} : { connections: projects.connections }), ...log }),
+    ...createDecisionHandlers({ github: projects.github, visibleProjects: projects.visibleProjects, flags: notices.flags, answerResume: projects.answerResume, ...(projects.connections === undefined ? {} : { connections: projects.connections }), ...log }),
     ...createNoticeHandlers({ ...notices, visibleProjects: projects.visibleProjects, webOrigin: deps.config.webOrigin }),
     ...createSecretHandlers({ visibleProjects: projects.visibleProjects, ...secrets, flags: notices.flags }),
     ...createAllowedDomainHandlers(),
@@ -600,7 +601,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
         log,
         closeEditors: (db, userId, opener) => closeLoginLinks(linkClosing(db), userId, opener),
       },
-      { github, visibleProjects, ...(cloudIssuer === null ? {} : { cloudIssuer }), ...connections },
+      { github, visibleProjects, ...(cloudIssuer === null ? {} : { cloudIssuer }), ...connections, answerResume: createAnswerResume(localDeps) },
       notices,
       { encrypt, isPrivateRepository },
       // 書いていないか形が違えば null（種類が分からないことをページに出す）

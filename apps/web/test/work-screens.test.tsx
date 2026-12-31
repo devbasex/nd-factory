@@ -263,12 +263,33 @@ describe("設定の控えの状態", () => {
     expect(section(host)?.textContent).toBe("設定の控えオンラインになると表示できます");
   });
 
+  const FEED = { ...NO_FEED, kind: "ready", machines: [{ machine_id: "mch_a", state: "offline" }], repositories: [{ project_id: PROJECT, github_repo: "acme/ndf-home" }] } as unknown as SessionFeed;
+  const openWith = (get: () => unknown, feed: SessionFeed) => openWork({ "themes.list": () => (themesListDoc as unknown as Doc).normal[0]!, "settings_backups.get": get }, frameOf(true), PROJECT, undefined, feed);
+
+  it.each([
+    ["repository_not_private", "visibility", "/settings"],
+    ["documents_unreadable", "app", "/settings/installations"],
+  ])("%s で控えを読めなければ、理由と、GitHub で確かめる一手を出す", async (reason, next, path) => {
+    const { host } = await openWith(() => ({ ok: false, status: 409, reason }), FEED);
+    const link = section(host)?.querySelector(`[data-next="${next}"] a`);
+    expect(link?.getAttribute("href")).toMatch(new RegExp(`^https://github\\.com/[^/]+/[^/]+${path}$`));
+  });
+
+  it("まだ書いていない控えがあって PC がつながっていなければ、理由と接続の確認を出す", async () => {
+    const { host } = await openWith(() => backup("pending"), FEED);
+    expect(section(host)?.querySelector('[data-part="machine-offline"]')?.textContent).toContain("PC に接続できません");
+    unmountAll();
+    const written = await openWith(() => backup("written"), FEED);
+    expect(section(written.host)?.querySelector('[data-part="machine-offline"]')).toBeNull();
+  });
+
   it("上書きをほかの理由で断られたら、その理由を出す", async () => {
     const { host } = await open(() => backup("stopped"), { "settings_backups.overwrite": () => ({ ok: false, status: 409, reason: "repository_not_private" }) });
     click(buttonNamed(host, OVERWRITE));
     click(buttonNamed(dialog()!, OVERWRITE));
     await settle();
     expect(section(host)?.querySelector('[role="alert"]')?.textContent).toContain("非公開（private）と確認できないリポジトリは使えません");
+    expect(section(host)?.querySelector('[data-part="refusal-next"]')?.getAttribute("data-next")).toBe("visibility");
   });
 
   it("止まった控えに次にすることを 2 つ並べ、「取り込む」で差分を出した後は「こちらで上書きする」だけを残す", async () => {

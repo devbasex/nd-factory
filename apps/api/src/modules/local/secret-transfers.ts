@@ -24,7 +24,8 @@ import { mayExist, readingOf } from "@nd-factory/core/reading";
 import { groupToEnter, refOf, whenGroupsOn } from "../secrets/account-group-choices.ts";
 import type { TransferRegister } from "../secrets/index.ts";
 import { supportsFeature } from "../machines/features.ts";
-import { load, loadAll } from "../projects/rows.ts";
+import { load, loadAll, loadProject, repositoriesOf } from "../projects/rows.ts";
+import { seatOf } from "../teams/seats-of.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownerMachine } from "./inputs.ts";
 import { isExpired } from "./rows.ts";
@@ -90,6 +91,18 @@ function groupsFor(ctx: HandlerContext): (wanted: HeldAccountGroupRef | undefine
   };
 }
 
+/** 渡すプロジェクトに、リポジトリを 1 つも登録していないものがあるか。見えないプロジェクトは、有るか無いかを知らせずに数えない（登録のときに not_found になる） */
+async function hasUnregistered(db: Db, userId: Id<"usr">, projectIds: ReadonlySet<string>): Promise<boolean> {
+  const unregistered = await Promise.all(
+    [...projectIds].map(async (projectId) => {
+      const teamId = (await loadProject(db, projectId))?.row.current_team_id;
+      if (teamId === undefined || (await seatOf(db, teamId as Id<"team">, userId)) === null) return false;
+      return (await repositoriesOf(db, projectId)).length === 0;
+    }),
+  );
+  return unregistered.includes(true);
+}
+
 // 確定する。送る範囲は、フロントが出した行の明示（探した結果の候補の番号）だけで決める。「写す」でない候補と名前の無い候補は送らない
 const createHandler =
   (deps: LocalDeps): Handler =>
@@ -101,6 +114,7 @@ const createHandler =
     const nowMs = ctx.clock.epochMs();
     const scan = await readScan(ctx.db, machine.machine_id, item.scan_id);
     if (scan === null || scan.state !== "scanned" || isExpired(scan.expire_at, nowMs)) return refuse(409, "state_mismatch");
+    if (await hasUnregistered(ctx.db, machine.user_id as Id<"usr">, new Set(item.entries.flatMap(({ project_ids }) => project_ids)))) return refuse(409, "repo_not_in_project");
     const entries: SecretTransferEntry[] = [];
     const descriptions: (string | null)[] = [];
     const groups: NonNullable<SecretTransferRow["account_groups"]> = [];

@@ -21,7 +21,7 @@ import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } fr
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, parseId } from "@nd-factory/core/ids";
-import { type NdfSettingRefusal, ndfSettingRefusal, sameNdfValue } from "@nd-factory/core/ndf-setting";
+import { sameNdfValue } from "@nd-factory/core/ndf-setting";
 import { mayExist, readingOf } from "@nd-factory/core/reading";
 import { supportsFeature } from "../machines/features.ts";
 import { readOwnerMachines } from "../machines/rows.ts";
@@ -30,7 +30,7 @@ import { userNdfFlags, withNdfFlags } from "../saas/ndf-flags.ts";
 import { hiddenContainers } from "./consultations.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownMachine } from "./inputs.ts";
-import { readDefinitions } from "./ndf-settings.ts";
+import { type NdfWriteRefusal, ndfWriteRefusal, readDefinitions } from "./ndf-settings.ts";
 import { duePulls, isExpiredPull, pullCreateHandler, pullResultsCreate, pullsForMachine, readPulls, withdrawnPull } from "./ndf-setting-pulls.ts";
 import { ownerAsks } from "./owner-asks.ts";
 import { ANY, patchedRow } from "./rows.ts";
@@ -122,7 +122,7 @@ async function changeOnMachine(deps: LocalDeps, given: Given): Promise<HandlerOu
   const { item, ctx, userId, machine, nowMs } = given;
   const definitions = await readDefinitions(ctx.db, machine.machine_id, NDF_PC_PLACE, nowMs);
   if (definitions === null) return refuse(409, "ndf_setting_not_read");
-  const refusal = ndfSettingRefusal(definitions.find((d) => d.key === item.key), item.scope, item.value);
+  const refusal = ndfWriteRefusal(definitions.find((d) => d.key === item.key), item.scope, item.value);
   if (refusal !== null) return refuse(409, refusal);
   const same = (await readMachineChanges(ctx.db, machine.machine_id)).filter((row) => !isRetired(row) && row.key === item.key && isOpen(row, nowMs));
   // 渡した変更の結果を待つ間に重ねた変更は、渡した値の上に書く
@@ -132,16 +132,19 @@ async function changeOnMachine(deps: LocalDeps, given: Given): Promise<HandlerOu
   return done(given, added, replaced, () => wakeMachines(deps, ctx.db, userId, { type: "settings", machineId: machine.machine_id }));
 }
 
-type UserValueRefusal = NdfSettingRefusal | "ndf_setting_not_read";
+type UserValueRefusal = NdfWriteRefusal | "ndf_setting_not_read";
 
-/** ユーザーの設定に、この値を書けない理由（書けるなら null）を答える関数。すべての PC へ渡るので、どの PC の定義にも合う値だけを受ける。キーを知らない前の NDF の PC は、値を使わないだけなので妨げない */
+/** ユーザーの設定に、この値を書けない理由（書けるなら null）を答える関数。すべての PC へ渡るので、どの PC の定義にも合う値だけを受ける。キーを知らない前の NDF の PC と、書けるかを知らせない前の nd ランタイムの PC は、値を使わないだけなので妨げない */
 export async function userValueCheck(db: Db, userId: Id<"usr">, nowMs: number): Promise<(key: string, value: string) => UserValueRefusal | null> {
   const all = await Promise.all((await readOwnerMachines(db, userId)).map((m) => readDefinitions(db, m.machine_id, NDF_PC_PLACE, nowMs)));
   const read = all.filter((definitions) => definitions !== null);
   return (key, value) => {
     if (read.length === 0) return "ndf_setting_not_read";
     const known = read.flatMap((definitions): NdfSettingDefinition[] => definitions.filter((d) => d.key === key));
-    return known.length === 0 ? "ndf_setting_not_allowed" : (known.map((d) => ndfSettingRefusal(d, "user", value)).find((r) => r !== null) ?? null);
+    const told = known.filter(({ settable }) => settable !== undefined);
+    // 書けるかを知らせる PC が 1 台も無ければ、更新が要ることを返す
+    const judges = told.length === 0 ? known : told;
+    return judges.length === 0 ? "ndf_setting_not_allowed" : (judges.map((d) => ndfWriteRefusal(d, "user", value)).find((r) => r !== null) ?? null);
   };
 }
 

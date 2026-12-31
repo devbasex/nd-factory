@@ -101,6 +101,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   "work_repositories.create": REPEATABLE,
   // 同じ置き場の同じ名前は 1 つなので、2 回目は断られる
   "secrets.create": REPEATABLE,
+  // もう渡してあれば、2 回目は何も書かずに成功する
+  "secret_shares.create": REPEATABLE,
   "project_transfers.create": REPEATABLE,
   "approvals.answer": REPEATABLE,
   "machines.delete": REPEATABLE,

@@ -134,6 +134,9 @@ export const secretShareRow = versionlessRow(1, {
 export type SecretShareRow = z.infer<typeof secretShareRow>;
 export const secretShareKey = (row: SecretRef): RowKey => ({ pk: holderPk(row), sk: `SHARED#${row.secret_id}` });
 
+// 1 つのシークレットの渡し先の数の上限。元の削除で、渡し 1 件につき 3 つの行を 1 つのトランザクション（100 件まで）で消せる数にする
+export const SECRET_SHARES_MAX = 20;
+
 // 渡し先を探す行（HOLDER#<元> / SHARED_TO#<シークレット>#<渡し先>）。元の側から渡し先を引くための、渡しの行の写し。渡してよいかは決めない
 export const secretShareTargetRow = versionlessRow(1, { secret_id: idOf("sec"), holder_id: idOf("prj"), to_project_id: idOf("prj"), to_team_id: idOf("team") });
 export type SecretShareTargetRow = z.infer<typeof secretShareTargetRow>;

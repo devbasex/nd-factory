@@ -63,6 +63,8 @@ export type SettingsActionOptions = {
   returnTo: string;
   routeProjectId?: string | null;
   failed: MessageKey;
+  // 押した操作の値に無い、対象のリポジトリの名前。次の一手が開く所に使う
+  repository?: string | undefined;
   // 表で決まらない、フロントの値の読み直し。無ければ表に任せる
   reload?: () => void;
   // 枠の操作で読み直す書き込み（招待の受け入れ）の、枠のクライアント
@@ -74,7 +76,7 @@ export type SettingsActionOptions = {
 };
 
 export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io: ScreenIo, options: SettingsActionOptions): SettingsAction {
-  const { returnTo, routeProjectId = null, failed, reload = () => {}, frame, rejectedKey = (_status, reason) => reasonKey(reason), changedIsDone = false } = options;
+  const { returnTo, routeProjectId = null, failed, repository, reload = () => {}, frame, rejectedKey = (_status, reason) => reasonKey(reason), changedIsDone = false } = options;
   const writer = useWriter(client, io, { returnTo, routeProjectId, ...(frame === undefined ? {} : { frame }) });
   // 送っている数。確定の後の処理が次を続けて送っても、前の送信の終わりで空いたことにしない
   const [sending, setSending] = useState(0);
@@ -88,7 +90,8 @@ export function useSettingsAction<R extends RouteId>(client: RouteClient<R>, io:
   // セッションを指す操作は、プロジェクトとリポジトリを送らないので、一覧の行から読む
   const { containers } = useContext(SessionFeedContext);
   const refusedOf = (reason: string, pressed: Pressed | null): { refused?: Refused } => {
-    const next = pressed === null ? null : refusalNextOf(reason, refusalTargetOf(pressed.ctx.ids, pressed.values, containers.find((c) => c.session_id === pressed.ctx.ids?.["session_id"]), { project_id: routeProjectId }));
+    const row = containers.find((c) => c.session_id === pressed?.ctx.ids?.["session_id"]);
+    const next = pressed === null ? null : refusalNextOf(reason, refusalTargetOf(pressed.ctx.ids, pressed.values, row, { project_id: routeProjectId, repository }));
     return pressed === null || next === null ? {} : { refused: { next, pressed } };
   };
 

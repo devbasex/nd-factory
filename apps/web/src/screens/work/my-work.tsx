@@ -95,7 +95,7 @@ function Registered({ client, io, frame, projectId, onSettings, onLeft }: Omit<M
   return (
     <>
       <NdfHomeNow {...{ client, io, projectId, currentName }} ready={frame.deviceOpening !== true} teamId={frame.projectTeams?.get(projectId) ?? null} onLeft={(left) => onLeft({ ...left, projectId })} />
-      <NdfHomeBackup {...{ client, io, frame, projectId, onSettings }} />
+      <NdfHomeBackup {...{ client, io, frame, projectId, onSettings }} repository={currentName} />
       <ThemeList {...{ client, io, projectId }} onRepository={setCurrentName} />
     </>
   );

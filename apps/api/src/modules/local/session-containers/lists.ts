@@ -9,6 +9,7 @@ import { readOwnerMachines } from "../../machines/rows.ts";
 import type { LocalDeps } from "../deps.ts";
 import { hiddenContainers, readContainers } from "../consultations.ts";
 import { WAKE_WINDOW_MS } from "../inputs.ts";
+import { isResumeWanted } from "../held-inputs.ts";
 import { canPause } from "../session-pauses.ts";
 import { withoutTexts } from "../handovers.ts";
 import { EMPTY_LIST, readsOwnLocal } from "../visibility.ts";
@@ -54,7 +55,8 @@ const isFilled = (list: readonly unknown[] | undefined): boolean => list !== und
 const shownConsultation = ({ consultation, push, handover }: SessionContainerRow) => (consultation === undefined ? null : { ...consultation, push: push ?? null, handover: handover === undefined ? null : withoutTexts(handover) });
 
 // その状態の間だけ意味を持つ欄
-const stateFields = ({ state, restart_at, standby_at, paused_at, force }: SessionContainerRow) => ({
+const stateFields = ({ state, restart_at, standby_at, paused_at, force, ...marks }: SessionContainerRow) => ({
+  ...(isResumeWanted(marks) ? { resume_wanted: true as const } : {}),
   ...(restart_at === undefined ? {} : { restarting: true as const }),
   ...(state === "running" && typeof standby_at === "string" ? { standby_at } : {}),
   ...(paused_at !== undefined && isPausedContainer({ state }) ? { paused_at } : {}),

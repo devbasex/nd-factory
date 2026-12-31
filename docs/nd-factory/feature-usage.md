@@ -66,6 +66,7 @@
 | `change_marks` | `unmeasured`: 一覧の読み直し方が変わるだけで、人の操作が無い |
 | `account_groups` | `account_groups.create` |
 | `mfa` | `mfa_methods.create` |
+| `secret_shares` | `secret_shares.create` |
 | `development_start` | `unmeasured`: 移行を進めるコマンドはコンテナの中で動く。[渡してよい印](detail/development-start.md#渡してよい印) を付ける操作はあるが、コマンドを会話の案内にまだ載せていないので、数えても使われ方を表さない |
 | `status_panel` | `unmeasured`: 中継を開く操作は、パネルが見えている間フロントがひとりでにくり返すので、数が使われ方を表さない |
 

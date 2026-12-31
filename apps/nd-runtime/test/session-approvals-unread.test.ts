@@ -69,6 +69,14 @@ describe("待ちの一覧に、全部を読めたかと、読めなかった理�
     expect(await sent({})).toMatchObject({ complete: true, digests: [] });
   });
 
+  it("直した質問は、直した経緯を前置きに添えて載せる（#3485）", async () => {
+    const place = placeOf({ ask: [{ ...ASK, short_id: "01234567", revision: 1 }] });
+    const shown = ok(JSON.stringify({ summary: "# 質問\n\n## 直した経緯\n\n- 1 回目（2026-12-19T01:00:00+00:00）: 数え直した\n\n## 状態\n\n- 回答を待っている" }));
+    const run: SessionPlace["run"] = (command) => async (args, opts) => (args.includes("show") ? shown : await place.run(command)(args, opts));
+    const [read] = await readSessionApprovals([{ ...place, run }]);
+    expect(read?.approvals[0]?.material.brief).toEqual({ short_id: "01234567", revisions: [{ at: "2026-12-19T01:00:00.000Z", reason: "数え直した", fields: [] }] });
+  });
+
   it.each([
     ["ndf run", { run: [RUN, { ...RUN, name: "7" }] }],
     ["ndf run（承認の材料が無い）", { run: [RUN, { ...RUN, name: "#9", approval: null }] }],

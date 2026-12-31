@@ -190,6 +190,29 @@ describe("止まっている間の回答", () => {
     expect(host.textContent).toContain(text);
   });
 
+  it.each([
+    ["ja", "自動で再開して渡します"],
+    ["en", "resumes automatically"],
+  ] as const)("自動で再開する間は、再開を押さなくてよいと分かる文を出す（%s）", async (locale, text) => {
+    const answered = { state: "answered", delivery: "pending", can_answer: false } as const;
+    for (const over of [{ state: "stopping", resume_wanted: true }, { state: "stopped", resume_wanted: true }, { state: "resuming" }]) {
+      const { host } = await drawDetail(feedOf("stopped", { containers: [{ ...CONTAINER, ...over }] as unknown as SessionFeed["containers"] }), { locale, approval: answered });
+      expect(host.textContent).toContain(text);
+      unmountAll();
+    }
+  });
+
+  it.each([
+    ["ja", "自動で再開できませんでした", "チームがオフです"],
+    ["en", "could not be resumed automatically", ""],
+  ] as const)("自動の再開が断られたら、理由と「再開」を出す（%s）", async (locale, text, reason) => {
+    const refused = [{ ...CONTAINER, state: "stopped", problem: { code: "resume_refused", text: "team_not_enabled" } }] as unknown as SessionFeed["containers"];
+    const { host } = await drawDetail(feedOf("stopped", { containers: refused }), { locale, approval: { state: "answered", delivery: "pending", can_answer: false } });
+    expect(host.textContent).toContain(text);
+    expect(host.textContent).toContain(reason);
+    expect(host.querySelector('[data-control="resume"]')).not.toBeNull();
+  });
+
   it("答えが渡った後は、セッションが止まっていても、状態を出さない", async () => {
     expect(note(await drawDetail(feedOf("stopped"), { approval: { state: "answered", delivery: "delivered", can_answer: false } }))).toBeNull();
   });

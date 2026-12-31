@@ -1,0 +1,7 @@
+{
+  "term": "依頼の前置き",
+  "identifier": "brief",
+  "context": "judgment",
+  "meaning": "NDF が依頼に足す、判断の前に読む項目。頼んでいること・対象・前提・課題・決めたいこと・背景・直後に起きること・短い ID・直した経緯からなり、質問・承認の依頼・検証依頼・計画が組む承認の行が同じ名前で持つ",
+  "source": "docs/nd-factory/detail/decisions.md"
+}
