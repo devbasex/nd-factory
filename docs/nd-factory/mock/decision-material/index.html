@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>判断資料の先頭のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は apps/web/src/ui/tokens.generated.css と同じ値にそろえる */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#ffffff, #30302d); --side: light-dark(#f3f1ea, #1f1e1d); --selected: light-dark(#ebe7db, #383733);
+  --text: light-dark(#1f1e1c, #f2f0e8); --muted: light-dark(#5f5c54, #b3afa3); --border: light-dark(#e2dfd4, #3f3e3a); --link: light-dark(#9c4424, #eb9a7b); --focus: light-dark(#2563eb, #93c5fd);
+  --wait: light-dark(#dcfce7, #14532d); --onwait: light-dark(#14532d, #dcfce7); --done: light-dark(#f3e8ff, #581c87); --ondone: light-dark(#581c87, #f3e8ff);
+  --yes: light-dark(#166534, #86efac); --onyes: light-dark(#ffffff, #14161c); --primary: light-dark(#b04f2c, #eb9a7b); --onprimary: light-dark(#ffffff, #262624); --header: #2b2a27;
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--side); color: var(--text); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0 }
+h1 { font-size: 16px; line-height: 1.5 } h2, h3 { font-size: 14px }
+button, select, textarea { font: inherit; color: inherit }
+a { color: var(--link) }
+.mute, dt { color: var(--muted); font-size: 12px }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 6px 12px; background: var(--header); color: #f9fafb; border-bottom: 2px dashed #f9fafb; font-size: 12px }
+.tools select { min-height: 30px; color: #1f1e1c; background: #f9fafb; border: 1px solid #888; border-radius: 6px }
+.mock { padding: 8px 12px; border: 2px dashed var(--muted); border-radius: 8px; font-size: 12px }
+#app { margin: 0 auto; background: var(--ground); border-inline: 1px solid var(--border) }
+.phone #app { max-width: 390px; border: 0 }
+.top { display: flex; align-items: center; min-height: 48px; padding: 0 16px; background: var(--header); color: #f9fafb }
+.bar { display: flex; justify-content: space-between; align-items: center; min-height: 60px; padding: 4px 16px; border-bottom: 1px solid var(--border) }
+.work { display: flex }
+.list { flex: 0 0 280px; background: var(--side); border-right: 1px solid var(--border) }
+.list h2 { padding: 16px 12px 8px }
+.row { display: grid; gap: 4px; justify-items: start; width: 100%; padding: 10px 12px; border: 0; border-left: 3px solid transparent; border-bottom: 1px solid var(--border); background: none; text-align: left; cursor: pointer }
+.row[aria-current=true] { border-left-color: var(--focus); background: var(--selected) }
+.main { flex: 1 }
+.body { display: grid; gap: 14px; max-width: 960px; padding: 20px 28px }
+.phone .body { padding: 10px 16px 16px }
+.tag { display: inline-block; padding: 1px 8px; border-radius: 8px; background: var(--wait); color: var(--onwait); font-size: 12px; font-weight: 600 }
+.tag.done { background: var(--done); color: var(--ondone) }
+.title { display: grid; gap: 4px; justify-items: start }
+/* 題の下の小さな欄 */
+.facts { padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface) }
+.facts div { display: grid; grid-template-columns: 88px 1fr; gap: 8px; align-items: center; padding: 1px 0 }
+.facts dd { font-size: 13px }
+.copy { min-height: 44px; margin: 2px 0; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font: 13px ui-monospace, monospace; cursor: pointer }
+.old { display: grid; gap: 6px }
+.part { display: grid; gap: 6px }
+.part ul, .part ol { display: grid; gap: 6px; padding-left: 22px }
+.docs a { display: inline-flex; align-items: center; min-height: 44px }
+summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--link) }
+summary::before { content: "▸"; margin-right: 6px } details[open] > summary::before { content: "▾" }
+.rest { padding-top: 12px; border-top: 1px solid var(--border) }
+.foot { position: sticky; bottom: 0; display: grid; gap: 4px; padding: 8px 28px 12px; border-top: 1px solid var(--border); background: var(--ground) }
+.phone .foot { padding: 6px 16px 12px }
+fieldset { margin: 0; padding: 0; border: 0 } legend { padding: 0 }
+.foot fieldset label { display: flex; align-items: center; min-height: 44px } .foot input { width: 20px; height: 20px; margin: 0 20px 0 12px }
+textarea { width: 100%; height: 54px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 16px }
+.acts { display: flex; flex-wrap: wrap; gap: 8px }
+.btn { min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer }
+.btn.yes { background: var(--yes); border-color: var(--yes); color: var(--onyes) } .btn.send { background: var(--primary); border-color: var(--primary); color: var(--onprimary) }
+</style>
+</head>
+<body>
+<div class="tools" role="group" aria-label="モックの操作">
+  <label>場面 <select id="scene"></select></label>
+  <label>幅 <select id="view"><option value="pc">PC</option><option value="phone">390 px</option></select></label>
+  <label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label>
+</div>
+<div id="app"></div>
+<script>
+// 依頼 4 種類。どれも同じ項目を持ち、同じ部品で描く。recommend は [推す選択肢, 理由]、docs は [題, 何が書いてあるか]
+const QUESTION = {
+  kind: "質問", title: "請求の一覧の並び順を、どちらにするか", asks: "選択", target: "請求の一覧の設計", version: "3f9c1a7", id: "7c2e91b4",
+  premise: "請求の一覧は、取引先への請求を 1 行ずつ並べるページです。今は作った順に並び、1 つの取引先で 200 件を超えることがあります。",
+  problem: "支払いの期限が近い請求が下に埋もれ、先月は 3 件の催促が遅れました。並び順が決まらないと、一覧を作り始められません。",
+  decide: "一覧を開いたときの並び順を、新しい順と期限の近い順のどちらにするか",
+  recommend: ["期限の近い順", "急ぐ請求が、開いてすぐ目に入るためです。"],
+  options: [["新しい順", "今と同じ並びのままになります"], ["期限の近い順", "期限の近い請求が上に来ます。見出しを押すと、新しい順にも替えられます"]],
+  next: "選んだ並び順で、一覧を作り始めます。",
+  found: ["催促が遅れた 3 件は、どれも 2 ページ目より後にありました", "並び順を替えても、読み込みの時間は変わりません"],
+  docs: [["請求の一覧の設計", "今の並び順の決まり"], ["Issue #31", "催促が遅れた 3 件の記録"]],
+  rest: "概要・選択肢の比較・根拠", answer: "choice",
+};
+const APPROVAL = {
+  kind: "質問", title: "古い注文の下書き 1,200 件を削除してよいか", asks: "承認", target: "削除する下書きの一覧", version: "2027/01/04 09:10 に更新", id: "a41f0d63",
+  premise: "注文の下書きは、送信する前の書きかけの注文です。90 日を過ぎた下書きは、もう送信できません。",
+  problem: "送信できない下書きが 1,200 件残り、下書きの一覧を開くのに 8 秒かかっています。",
+  decide: "90 日を過ぎた下書き 1,200 件を、検証環境から削除してよいか",
+  recommend: ["承認", "どれも送信できず、控えを 30 日残すので戻せるためです。"],
+  options: [["承認", "1,200 件を削除します。30 日の間は控えから戻せます"], ["承認しない", "何も削除しません。一覧は遅いままです"]],
+  next: "控えを取ってから削除を始め、約 5 分で終わります。",
+  found: ["1,200 件のうち、送信済みの注文は 0 件でした", "同じ手順を 10 件で試し、控えから戻せました"],
+  docs: [["削除する下書きの一覧", "番号と最後に開いた日"], ["Issue #35", "一覧が遅いことの記録"]],
+  rest: "概要・選択肢の比較・根拠", answer: "choice",
+};
+const VERIFY = {
+  kind: "検証依頼", title: "本物のスマートフォンに、注文の通知が届くこと", asks: "作業（操作して確認する）", target: "Issue #38 注文の通知", version: "2027.01.05-0903", id: "fe0c52d8",
+  premise: "注文が入ると、担当の人のスマートフォンに通知を出す機能を作りました。検証環境に入っています。",
+  problem: "通知が届くかは本物の端末でしか分からず、AI では確認できません。確認が済むまで、Issue #38 を閉じられません。",
+  decide: "手順どおりに操作して、通知が期待どおりに届くか",
+  recommend: [null, "推す回答はありません。端末で見たとおりに回答してください。"],
+  options: [["期待どおり", "確認が完了し、Issue #38 を閉じられるようになります"], ["期待と違う", "起きたことを入力します。AI が原因を調べて直します"], ["できない・後で", "理由を入力します。後で確認するときも選べます"]],
+  next: "回答が Issue #38 に記録されます。",
+  found: ["約 5 分で終わります。動いているセッションには影響しません", "通知を送った記録は、検証環境に残っています"],
+  docs: [["Issue #38", "通知の受け入れ条件"]],
+  rest: "準備・手順・戻し方", answer: "verify",
+};
+const PLAN = {
+  kind: "設計の承認", title: "注文の取り消しの設計", asks: "承認", target: "Pull Request #42 注文の取り消しの設計", version: "ab12cd3", id: null,
+  premise: "注文は、送信した後は取り消せません。間違えた人は電話で連絡し、担当の人が手で消しています。",
+  problem: "取り消しの電話が月に 40 件あり、発送の後に気付いて返品になったものが 6 件ありました。",
+  decide: "この設計で、注文の取り消しを作り始めてよいか",
+  recommend: ["承認", "発送の前だけに限るので、返品の手続きを変えずに済むためです。"],
+  options: [["承認", "設計のとおりに実装を始めます"], ["変更要求", "直す所を入力します。設計が直されたら、もう一度承認を求められます"]],
+  next: "計画に入っている Issue #41 の実装が始まります。",
+  found: ["設計のレビューを 2 回行い、指摘は残っていません", "変更しないこと: 返品の手続き"],
+  designs: ["注文の設計書「注文の取り消し」", "モック: 取り消しを確認する"],
+  docs: [["Pull Request #42", "設計の差分"], ["Issue #41", "受け入れ条件"]],
+  rest: "概要・差分・確認結果", answer: "design",
+};
+const SCENES = {
+  question: ["質問（選択）", QUESTION],
+  approval: ["承認の依頼", APPROVAL],
+  verify: ["検証依頼", VERIFY],
+  plan: ["計画が組む承認の行（設計の承認）", PLAN],
+  revised: ["直した依頼", { ...QUESTION, revisions: [["2027/01/04 10:20", "催促が遅れた件数を数え直した", "課題"], ["2027/01/03 16:05", "並び順を替える方法を足した", "選ぶとどうなるか"]] }],
+  reask: ["承認を取り直す", { ...PLAN, title: "【再承認依頼】注文の取り消しの設計", version: "c90e4f1", reask: "前の承認の後に、取り消せる期間を「発送の前」から「発送の準備の前」に変えました。" }],
+  relay: ["AI がまとめ直した資料", { ...APPROVAL, by: "バトラーが調べて、判断に必要なことをまとめました", original: true }],
+  refused: ["抜けのある書き直しを受け付けない", { ...APPROVAL, by: "オーガナイザーが期限までに捌かなかったため、出された形のまま出しています", refused: "承認の対象・課題・資料「Issue #35」" }],
+  long: ["題と対象が長い", { ...APPROVAL, title: "取引先ごとの締め日と支払いの条件を、請求書の作成と催促のメールの両方で同じ設定から読むように変えてよいか", target: "Pull Request #1042 取引先ごとの締め日と支払いの条件を 1 つの設定にまとめる変更", version: "9d03b7e",
+    premise: "取引先ごとに、請求の締め日と支払いの条件が決まっています。今は請求書と催促のメールが、別々の設定を読みます。", problem: "片方だけを直した取引先が 4 社あり、請求書と違う期限で催促しました。", decide: "請求書と催促のメールが読む設定を、1 つにまとめてよいか",
+    recommend: ["承認", "直す所が 1 か所になり、食い違いが起きなくなるためです。"], options: [["承認", "2 つの設定を 1 つにまとめます"], ["承認しない", "設定は 2 つのままです"]], next: "設定をまとめる作業を始めます。" }],
+  old: ["前の版の NDF の質問", { ...QUESTION, old: true, id: "0123456789abcdef0123456789abcdef" }],
+};
+
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const pick = (name, allowed, fallback) => (allowed.includes(params.get(name)) ? params.get(name) : fallback);
+const state = { scene: pick("scene", Object.keys(SCENES), "question"), view: pick("view", ["pc", "phone"], innerWidth < 640 ? "phone" : "pc"), color: pick("color", ["light", "dark"], "light") };
+
+const part = (heading, body) => `<section class="part"><h2>${heading}</h2>${body}</section>`;
+const bullets = (items) => `<ul>${items.map((x) => `<li>${x}</li>`).join("")}</ul>`;
+const copy = (id, name) => `<button type="button" class="copy" data-copy="${id}" aria-label="${name} ${id} をコピー">${id}</button> <span role="status" class="mute"></span>`;
+const optionsOf = (ask) => bullets(ask.options.map(([name, effect]) => `<strong>${name}</strong>${name === ask.recommend[0] ? ' <span class="tag done">✓ 推奨</span>' : ""}<br>${effect}`));
+const docsOf = (ask) => `<ol class="docs">${ask.docs.map(([title, note]) => `<li><a href="#doc">${title}</a> <span class="mute">（${note}）</span></li>`).join("")}</ol>`;
+const recommendOf = ({ recommend: [option, reason] }) => `<p>${option === null ? "" : `<strong>${option}</strong> `}${reason}</p>`;
+
+const factsOf = (ask) => `<dl class="facts">
+  <div><dt>頼んでいること</dt><dd>${ask.asks}</dd></div>
+  <div><dt>対象</dt><dd>${ask.target}</dd></div>
+  <div><dt>対象の版</dt><dd>${ask.version}</dd></div>
+  ${ask.id === null ? "" : `<div><dt>依頼の ID</dt><dd>${copy(ask.id, "依頼の ID")}</dd></div>`}
+</dl><p class="mute">acme-api・acme/api・待機 30 分</p>`;
+
+const revisionOf = ([at, reason, items]) => `<p>${at}　${reason}<br><span class="mute">変わった項目: ${items}</span></p>`;
+const revisedOf = ([latest, ...before]) => part("直した経緯", `<p class="mute">${before.length + 1} 回目の直しの後の内容です</p>${revisionOf(latest)}<details><summary>前の直しを見る（${before.length} 件）</summary>${before.map(revisionOf).join("")}</details>`);
+
+const outlineOf = (ask) => [
+  ask.revisions === undefined ? "" : revisedOf(ask.revisions),
+  ask.reask === undefined ? "" : part("もう一度承認を求めた理由", `<p>${ask.reask}</p>`),
+  part("前提", `<p>${ask.premise}</p>`),
+  part("課題", `<p>${ask.problem}</p>`),
+  part("決めたいこと", `<p>${ask.decide}</p>`),
+  part("推す回答と理由", recommendOf(ask)),
+  part("選ぶとどうなるか", `${optionsOf(ask)}<p>${ask.asks === "承認" ? "承認した直後" : "回答した直後"}: ${ask.next}</p>`),
+  part("分かったこと・資料", `${ask.designs === undefined ? "" : `<h3>設計書とモック</h3><ul class="docs">${ask.designs.map((title) => `<li><a href="#doc">${title}</a></li>`).join("")}</ul>`}${bullets(ask.found)}${docsOf(ask)}`),
+].join("");
+
+// 足した項目を持たない依頼は、今のフロントと同じ見出しと順で出す
+const oldOutlineOf = (ask) => [
+  `<dl class="old"><div><dt>プロジェクト</dt><dd>acme-api</dd></div><div><dt>リポジトリ</dt><dd>acme/api</dd></div><div><dt>待機開始</dt><dd>30 分前 <span class="mute">待機 30 分</span></dd></div><div><dt>質問の ID</dt><dd>${copy(ask.id, "質問の ID")}</dd></div></dl>`,
+  part("決めること", `<p>${ask.decide}</p>`),
+  part("推す回答と理由", recommendOf(ask)),
+  part("要点", bullets([ask.problem, ...ask.found])),
+  part("選ぶとどうなるか", optionsOf(ask)),
+  part("読む資料", docsOf(ask)),
+].join("");
+
+const btn = (name, kind = "") => `<button type="button" class="btn ${kind}">${name}</button>`;
+const FEET = {
+  choice: (ask) => `<fieldset><legend>選んだ選択肢</legend>${[...ask.options.map(([name]) => (name === ask.recommend[0] ? `${name}（推奨）` : name)), "選ばない（文だけで回答する）"].map((name) => `<label><input type="radio" name="answer">${name}</label>`).join("")}</fieldset><label for="note">回答の文（任意）</label><textarea id="note"></textarea><div class="acts">${btn("質問する")}${btn("回答する", "send")}</div>`,
+  verify: () => `<div class="acts">${btn("質問する")}${btn("期待どおり", "yes")}${btn("期待と違う")}${btn("できない・後で")}</div>`,
+  design: () => `<div class="acts">${btn("質問する")}${btn("承認", "yes")}${btn("変更要求")}</div>`,
+};
+const listOf = () => `<nav class="list" aria-label="承認待ち・問い合わせの一覧"><h2>あなたの回答を待っているもの</h2>${["question", "approval", "verify", "plan"].map((key) => `<button type="button" class="row" data-go="${key}" aria-current="${key === state.scene}"><span class="tag">◆ ${SCENES[key][1].kind}</span>${SCENES[key][1].title}<span class="mute">待機 30 分</span></button>`).join("")}</nav>`;
+
+function render() {
+  const ask = SCENES[state.scene][1];
+  const phone = state.view === "phone";
+  document.documentElement.dataset.color = state.color;
+  document.body.className = state.view;
+  for (const name of ["scene", "view", "color"]) $(name).value = state[name];
+  const refused = ask.refused === undefined ? "" : `<div class="mock">（モック）書き直しを出した AI へ返る文。人のページには出さない<br>受け付けませんでした。元の依頼にある次の項目が抜けています: ${ask.refused}。足してから、もう一度出してください。元の依頼は変わっていません</div>`;
+  const by = ask.by === undefined ? "" : `<p class="mute">${ask.by}</p>`;
+  const rest = `${ask.original ? "<details><summary>元の資料</summary><p>AI がまとめ直す前の依頼を、ここに出します</p></details>" : ""}<p class="rest mute">この後に、今と同じ「${ask.rest}」が続きます</p>`;
+  $("app").innerHTML = `<header class="top"><b>nd-factory</b></header>${phone ? `<div class="bar">${btn("← 一覧")}<b>判断資料</b>${btn("閉じる")}</div>` : ""}
+<div class="work">${phone ? "" : listOf()}<main class="main"><div class="body"><div class="title"><span class="tag">◆ ${ask.kind}</span><h1>${ask.title}</h1></div>${ask.old ? oldOutlineOf(ask) : factsOf(ask) + by + refused + outlineOf(ask)}${rest}</div><div class="foot">${FEET[ask.answer](ask)}</div></main></div>`;
+}
+$("app").addEventListener("click", async (e) => {
+  const go = e.target.closest("[data-go]");
+  if (go !== null) { state.scene = go.dataset.go; render(); scrollTo(0, 0); return; }
+  const button = e.target.closest("[data-copy]");
+  if (button === null) return;
+  const said = button.parentElement.querySelector("[role=status]");
+  try { await navigator.clipboard.writeText(button.dataset.copy); said.textContent = "コピーしました"; }
+  catch { said.textContent = "コピーできませんでした"; }
+});
+$("scene").innerHTML = Object.entries(SCENES).map(([key, [name]], i) => `<option value="${key}">${i + 1} ${name}</option>`).join("");
+for (const name of ["scene", "view", "color"]) $(name).addEventListener("change", (e) => { state[name] = e.target.value; render(); });
+render();
+</script>
+</body>
+</html>
