@@ -23,6 +23,7 @@
     "@nd-factory/core": "*",
     "@openfeature/core": "1.12.0",
     "@openfeature/server-sdk": "1.23.0",
+    "@simplewebauthn/server": "14.2.1",
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-gfm": "3.1.0",
     "mdast-util-to-markdown": "2.2.4",

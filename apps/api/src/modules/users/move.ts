@@ -15,11 +15,12 @@ export type MoveBlocker = "teams" | "machines" | "logins" | "delegations" | "not
 // 表ごとに、元の利用者の区切り（USER#<利用者>）の行の並びの鍵を、移しを止めるもの（null は止めない）へ分ける
 type Classify = (sk: string) => MoveBlocker | null;
 
-// db-users: 利用者の行とログインの組は下で照らす。つなぐ流れの行は期限で消えるので止めない
+// db-users: 利用者の行とログインの組は下で照らす。つなぐ流れの行と多要素認証の問いは期限で消えるので止めない。
+// 多要素認証のまとめの行（MFA）は、手段をすべて消した後も残るので止めない。手段が残れば、手段の行（MFA#）が止める
 const usersRow =
   (movingLoginSk: string): Classify =>
   (sk) => {
-    if (sk === "USER" || sk === movingLoginSk || sk.startsWith("LINK#")) return null;
+    if (sk === "USER" || sk === movingLoginSk || sk.startsWith("LINK#") || sk === "MFA" || sk.startsWith("MFA_CHALLENGE#")) return null;
     if (sk.startsWith("LOGIN#") || sk === "LOGIN_DELETE") return "logins";
     if (sk.startsWith("DELEGATION#") || sk.startsWith("DELEGATION_USED#")) return "delegations";
     return "other";

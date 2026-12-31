@@ -97,7 +97,7 @@ const fakeIssuesApp = (issues: FakeIssues, assignees: Readonly<Record<number, st
   },
 });
 
-export function world(options: { images?: ImageStore; copies?: CatalogCopies; startRegistryFetch?: () => Promise<void>; plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; cognito?: Partial<UserModuleDeps["cognito"]>; connectors?: Omit<ConnectionModuleDeps, "flags" | "webOrigin" | "log" | "clock"> & Pick<ConfirmationModuleDeps, "openArguments"> & Pick<ConnectionToolModuleDeps, "readTools">; sealAppSecret?: ConnectorAppModuleDeps["sealAppSecret"]; logSink?: (line: string) => void; stableReads?: number } = {}) {
+export function world(options: { images?: ImageStore; copies?: CatalogCopies; startRegistryFetch?: () => Promise<void>; plan?: string; issues?: FakeIssues; assignees?: Readonly<Record<number, string>>; pullRequest?: GithubApp["pullRequest"]; pullTitles?: GithubApp["pullTitles"]; github?: GithubApp; notices?: Pick<NoticeModuleDeps, "send" | "secrets">; connections?: ConnectionApi; editors?: EditorAccess; carries?: CarryAccess; encrypt?: SecretEncryptor; isPrivate?: () => boolean; cloudIssuer?: string; cognito?: Partial<UserModuleDeps["cognito"]>; connectors?: Omit<ConnectionModuleDeps, "flags" | "webOrigin" | "log" | "clock"> & Pick<ConfirmationModuleDeps, "openArguments"> & Pick<ConnectionToolModuleDeps, "readTools">; sealAppSecret?: ConnectorAppModuleDeps["sealAppSecret"]; logSink?: (line: string) => void; stableReads?: number; webOrigin?: string } = {}) {
   const table = fakeTable();
   const now = { ms: T0 };
   const clock = createClock(() => now.ms);
@@ -136,6 +136,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
 
   const scope = createApiScope(db);
   const flags = featureFlagsOf(db, clock, log);
+  const stepUp = createStepUpPorts({ flags, db, clock, log, isBrowserConnected: (principal) => isSignInConnected(options.editors, db, principal, now.ms) });
   const github =
     options.github ??
     (options.issues === undefined && options.pullRequest === undefined && options.pullTitles === undefined
@@ -170,7 +171,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
     ...createConnectorLimitHandlers({ flags }),
     ...(options.sealAppSecret === undefined ? {} : createConnectorAppHandlers({ flags, sealAppSecret: options.sealAppSecret })),
     ...createUnderstandingHandlers(flags),
-    ...createMfaHandlers(flags),
+    ...createMfaHandlers({ flags, stepUp, webOrigin: options.webOrigin ?? "https://app.example.com", log }),
     ...createAuditHandlers(),
     ...createSaasHandlers(flags, modules.visibleProjects),
     ...createLocalHandlers({ ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), ...(options.stableReads === undefined ? {} : { stableReads: options.stableReads }), isPrivateRepository }),
@@ -181,7 +182,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
     operations: OPERATIONS,
     handlers,
     scope,
-    stepUp: createStepUpPorts({ flags, db, clock, log, isBrowserConnected: (principal) => isSignInConnected(options.editors, db, principal, now.ms) }),
+    stepUp,
     webOrigin: "https://app.example.com",
     auth: {} as AuthSetup,
     db,

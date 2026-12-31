@@ -7,6 +7,7 @@ import { commitSha, githubRepo, utcDateTime } from "../values.ts";
 import { githubRepositoryId, NDF_PULL_CHANGES_MAX } from "./local.ts";
 import { contextExtensionAnswer, contextExtensionWait } from "./local/context-extension.ts";
 import { browserConnectionRow, browserEndReason } from "./local/browser-connections.ts";
+import { mfaMethodKind } from "./mfa.ts";
 import { auditRecordRow, expireAt, identifier, reasonCode, type RowKey } from "./common.ts";
 
 // db-audit の行（操作の記録）。追記だけ（I9）。列は全体の設計のとおりで、
@@ -66,6 +67,12 @@ export type AuditPlacedPlugins = z.infer<typeof auditPlacedPlugins>;
 // 足したか更新したプラグイン（docs/nd-factory/plugins.md の「API と記録」）。前の SHA は、足したときは null
 export const auditPlugin = z.strictObject({ name: pluginName, repository: githubRepo, path: pluginPath, before_commit_sha: commitSha.nullable(), after_commit_sha: commitSha });
 export type AuditPlugin = z.infer<typeof auditPlugin>;
+// 多要素認証のできごと（docs/nd-factory/mfa.md の「知らせと記録」）。手段の種類と ID だけを持ち、コード・キー・パスキーの応答は書かない。codes_locked は、続けての失敗でコードを止めたこと
+export const auditMfa = z.discriminatedUnion("event", [
+  z.strictObject({ event: z.enum(["method_added", "method_deleted", "confirmed"]), kind: mfaMethodKind, method_id: idOf("mfa") }),
+  z.strictObject({ event: z.literal("codes_locked") }),
+]);
+export type AuditMfa = z.infer<typeof auditMfa>;
 // SaaS 管理の変更（docs/nd-factory/detail/saas-admin.md の「操作の記録」）。SaaS オーナーを足したか外したか、フラグのどの段を前のどの値から後のどの値へ変えたか、だれのどのプロジェクトの開発者モードを入れたか切ったか。
 // 値の無いこと（段の行が無い）は null。呼び名とメールアドレスは書かず、読むときに利用者の行から引く
 export const auditSaasChange = z.discriminatedUnion("kind", [
@@ -112,6 +119,8 @@ export const auditRow = auditRecordRow(1, {
   placed_plugins: auditPlacedPlugins.optional(),
   // プラグインを足したか更新した要素だけが持つ
   plugin: auditPlugin.optional(),
+  // 多要素認証の手段を足した・消した・追加認証を通した・コードを止めた要素だけが持つ
+  mfa: auditMfa.optional(),
   // 専用の操作を持たない機能を使った行だけが持つ、フィーチャートグルの名前。機能の使われ方を数えるのに使う（docs/nd-factory/feature-usage.md）。
   // 表から外したトグルの名前を持つ前の行も読めるよう、名前の形だけを見る
   feature: flagName.optional(),
