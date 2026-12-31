@@ -271,6 +271,26 @@ describe("登録の無いリポジトリの引継ぎ文書（#3655）", () => {
   });
 });
 
+describe("API が断り、会話へ知らせたこと（#3830）", () => {
+  const refused = (reason: string, next: string) => ({ reason, next, told_at: new Date(NOW - 60_000).toISOString() });
+
+  it("理由と次にすることを 1 回ずつ出し、項目が無ければ何も出さない", () => {
+    const head = show({ refusals: [refused("repository_unregistered", "register"), refused("body_invalid", "fix")] });
+    const rows = [...head.host.querySelectorAll('[data-part="control-refusals"] li')];
+    expect(rows.map((row) => row.getAttribute("data-reason"))).toEqual(["repository_unregistered", "body_invalid"]);
+    expect(rows[0]!.textContent).toContain("登録するか接続してください");
+    expect(rows[1]!.textContent).toContain("内容を直して");
+    head.become({});
+    expect(head.part("control-refusals")).toBeNull();
+  });
+
+  it("フロントが知らない理由のコードは、そのまま出さない", () => {
+    const head = show({ refusals: [refused("newer_reason", "none")] });
+    expect(head.textOf("control-refusals")).toContain("できることはありません");
+    expect(head.textOf("control-refusals")).not.toContain("newer_reason");
+  });
+});
+
 describe("動いているセッションへシークレットを渡す（#1440）", () => {
   const openGive = async (head: Shown) => {
     await head.choose("シークレットを渡す");

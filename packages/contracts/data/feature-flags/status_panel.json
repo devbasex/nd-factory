@@ -3,7 +3,7 @@
   "description": "「ステータス」パネル（issues/3553/design.md）。所有PC の重さと、動いているコンテナ・AI の数を測って届ける操作と、フロントの入口",
   "descriptionKey": "feature_flag.status_panel",
   "defaultValue": false,
-  "offReason": "nd ランタイムの測定（#3837）とフロントのパネルがまだ無く、通して使えない",
+  "offReason": "フロントのパネル（#3838）がまだ無く、通して使えない",
   "kind": "release",
   "removeBy": "2027-03-31",
   "issue": "#3553"

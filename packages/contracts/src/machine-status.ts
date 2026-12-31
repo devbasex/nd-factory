@@ -66,6 +66,8 @@ export const machineStatus = z.strictObject({
   other_containers: z.strictObject({ nd_factory: count, others: count }).nullable(),
   // セッションのコンテナ。Docker の一覧を読めなければ null
   sessions: z.array(sessionStatus).max(SESSION_CONTAINERS_MAX).nullable(),
+  // 上限を超えて sessions に載せなかったセッションの数。全部を載せたら省く
+  sessions_remaining: z.int().min(1).optional(),
 });
 export type MachineStatus = z.infer<typeof machineStatus>;
 

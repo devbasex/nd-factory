@@ -126,7 +126,7 @@ export function refusedItems(route: MachineRoute, body: unknown, answer: unknown
   return [...refused, ...pulls.map((failed) => ({ route, body, sessions: [], failed }))];
 }
 
-export function createRefusedRequests({ log, signal }: Pick<RunBase, "log" | "signal">, tellRefusal: RefusalNotices["tell"]) {
+export function createRefusedRequests({ log, signal }: Pick<RunBase, "log" | "signal">, { tell: tellRefusal, unreported, reported }: Omit<RefusalNotices, "load">) {
   /** まだ会話へ置けていない知らせ。同じ知らせは 1 つにまとめる */
   const waiting = new Map<string, RefusalNotice>();
 
@@ -159,8 +159,15 @@ export function createRefusedRequests({ log, signal }: Pick<RunBase, "log" | "si
       void deliver((id) => told.has(id));
     },
     area: {
+      // 会話へ知らせた断りを、持ち主のフロントにも出すために API へ知らせる（#3830）
+      heartbeat: (): Partial<HeartbeatRequest> => {
+        const refusals = unreported();
+        return refusals.length === 0 ? {} : { session_refusals: refusals };
+      },
       // 会話がまだ無いか、置けなかったものを、動いているセッションにだけ試し直す
-      reported: ({ containers }: HeartbeatRequest): void => {
+      reported: ({ containers, session_refusals: sent = [] }: HeartbeatRequest): void => {
+        // 覚えたことを書けなくても、起き直した後にもう 1 回届くだけで、API が 1 つにまとめる
+        if (sent.length > 0) void reported(sent);
         const running = new Set<string>(containers?.sessions?.flatMap(({ session_id, state }) => (state === "running" ? [session_id] : [])));
         void deliver((id) => running.has(id));
       },

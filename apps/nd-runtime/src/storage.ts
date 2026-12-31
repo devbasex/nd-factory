@@ -295,6 +295,8 @@ export type StorageMonitor = {
   causes(): readonly Cause[];
   /** 最後の内訳（1 時間ごと）での、セッションを削除すると空く大きさ（作業場所・サイドカーのデータ・コンテナの書き込みの層）。まだ測っていなければ null */
   sessionBytes(sessionId: string): number | null;
+  /** 最後の内訳での、セッションのコンテナの大きさ。測れなかったら null、まだ測っていなければ undefined */
+  containerSizes(sessionId: string): ContainerSizes | null | undefined;
   /** ハートビートに載せる、最後に測った値と段階。まだ測っていなければ null */
   report(): MachineStorage | null;
   /** NDF へ渡す PC 本体の空き。まだ測っていないか、最後に測ってから 15 分を過ぎたら null */
@@ -390,10 +392,14 @@ const readBreakdown = async (docker: CommandRunner, usedBytes: number, vdisk: nu
 
 type Breakdown = { readonly atMs: number; readonly items: readonly BreakdownItem[] };
 
+/** セッションのコンテナの大きさ。作業場所・サイドカーのデータ・コンテナの書き込みの層と、測った時刻 */
+export type ContainerSizes = { readonly work_bytes: number; readonly docker_bytes: number; readonly layer_bytes: number; readonly measured_at: string };
+
 /** 内訳を測り、直近の分を持って、増えた量とセッションごとの量を答える */
 function createBreakdowns(docker: CommandRunner) {
   let breakdowns: Breakdown[] = [];
   let lastReadAtMs: number | null = null;
+  let hasFailed = false;
   const latestItems = (): readonly BreakdownItem[] => breakdowns.at(-1)?.items ?? [];
   /** その時刻までに測った、いちばん新しい内訳 */
   const baseAt = (atMs: number): Breakdown | undefined => [...breakdowns].reverse().find((b) => b.atMs <= atMs);
@@ -409,6 +415,7 @@ function createBreakdowns(docker: CommandRunner) {
     read: async (nowMs: number, usedBytes: number, vdisk: number | null): Promise<readonly BreakdownItem[] | null> => {
       lastReadAtMs = nowMs;
       const items = await readBreakdown(docker, usedBytes, vdisk);
+      hasFailed = items === null;
       if (items !== null) breakdowns = [...breakdowns.filter((b) => b.atMs >= nowMs - 2 * HOUR_MS), { atMs: nowMs, items }];
       return items;
     },
@@ -425,6 +432,18 @@ function createBreakdowns(docker: CommandRunner) {
         .filter((c) => c.bytes > 0)
         .sort((a, b) => b.bytes - a.bytes)
         .slice(0, 3);
+    },
+    containerSizes: (sessionId: string): ContainerSizes | null | undefined => {
+      const latest = breakdowns.at(-1);
+      if (latest === undefined) return hasFailed ? null : undefined;
+      const [work, docker, layer] = ["work", "docker", "layer"].map((part) => latest.items.find((item) => item.name === `session:${sessionId}:${part}`)?.bytes);
+      if (work === undefined && docker === undefined && layer === undefined) {
+        // nd-factory のもの（nd:）が 1 つも無いのは、細かい内訳を読めなかったとき。あれば、測った後に作られたセッションである
+        return latest.items.some((item) => item.name.startsWith("nd:")) ? undefined : null;
+      }
+      if (work === undefined || layer === undefined) return null;
+      // サイドカーを起こしたことの無いセッションには、データのボリュームが無い
+      return { work_bytes: work, docker_bytes: docker ?? 0, layer_bytes: layer, measured_at: new Date(latest.atMs).toISOString() };
     },
     sessionBytes: (sessionId: string): number | null => {
       // /tmp は書き込みの層に、ビルドキャッシュはサイドカーのデータに入っているので、足さない
@@ -666,6 +685,7 @@ export function createStorageMonitor(deps: StorageMonitorDeps): StorageMonitor {
     decisions: async (sinceMs) => (await readHistory(deps.dir, sinceMs, deps.now())).flatMap(({ row }) => (row.type === "decision" ? [row] : [])),
     causes: breakdowns.causes,
     sessionBytes: breakdowns.sessionBytes,
+    containerSizes: breakdowns.containerSizes,
     report: () => {
       const last = latest();
       return last === null ? null : machineReport(last, memory(), breakdowns.latestItems());

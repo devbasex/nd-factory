@@ -3,7 +3,7 @@ import { evaluatedFlag, FEATURE_FLAGS_MAX, ndfFlag } from "../../feature-flags.t
 import { idOf } from "../../ids.ts";
 import { auditPlacedPlugins } from "../../rows/audit.ts";
 import { uuid } from "../../rows/common.ts";
-import { collectorState, containerHostState, containerId, DEV_CONTAINERS_MAX, devContainer, devContainerRequest, keyStorage, localRole, localSessionStateShape, machineOwnService, machineStopMark, machineStopOrder, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, OPEN_QUESTIONS_MAX, OWN_ISSUES_READS, PLACES_MAX, placeState, questionId, QUEUE_ADDS_MAX, queueRunTarget, SESSION_CONTAINERS_MAX, sessionQueue, STORAGE_LOG_MAX, storageAlertLevel, storageLogLine, talkId, wrapperId } from "../../rows/local.ts";
+import { collectorState, containerHostState, containerId, DEV_CONTAINERS_MAX, devContainer, devContainerRequest, keyStorage, localRole, localSessionStateShape, machineOwnService, machineStopMark, machineStopOrder, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, OPEN_QUESTIONS_MAX, OWN_ISSUES_READS, PLACES_MAX, placeState, questionId, QUEUE_ADDS_MAX, queueRunTarget, SESSION_CONTAINERS_MAX, sessionQueue, sessionRefusal, STORAGE_LOG_MAX, storageAlertLevel, storageLogLine, talkId, wrapperId } from "../../rows/local.ts";
 import { ACCEPTANCE_REPOSITORIES_MAX } from "../../rows/local/acceptance-tests.ts";
 import { unplacedPlugins } from "../../rows/local/machines.ts";
 import { MALFORMED_ASKS_MAX, malformedAsk } from "../../rows/local/malformed-asks.ts";
@@ -79,6 +79,11 @@ export type HeartbeatContainers = z.infer<typeof heartbeatContainers>;
 export const heartbeatQueue = z.strictObject({ session_id: idOf("ses"), queue: sessionQueue });
 export type HeartbeatQueue = z.infer<typeof heartbeatQueue>;
 
+// 会話へ知らせた、API が断ったこと 1 件（#3830）。理由のコードと次にすることと時刻だけを載せ、出した中身と自由な文は載せない
+export const heartbeatRefusal = sessionRefusal.extend({ session_id: idOf("ses") });
+export type HeartbeatRefusal = z.infer<typeof heartbeatRefusal>;
+export const HEARTBEAT_REFUSALS_MAX = 100;
+
 // 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
 // 全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
 export const heartbeatRequest = z
@@ -138,6 +143,8 @@ export const heartbeatRequest = z
     // 一時停止の間も載せる。使える機能 local_environment を知らせない版は載せない
     local_envs: z.array(localEnvReport).max(LOCAL_ENVS_MAX).optional(),
     local_env_results: z.array(localEnvAsk).max(LOCAL_ENVS_MAX).optional(),
+    // 会話へ知らせた、API が断ったこと（#3830）。2xx を受けるまで載せ、上限を超えた分は次の回に載せる。一時停止の間も載せる。この項目を知らない前の版は載せない
+    session_refusals: z.array(heartbeatRefusal).max(HEARTBEAT_REFUSALS_MAX).optional(),
     // セッションに置いたプラグインの名前と SHA（plugins.md の「API と記録」）。置いたものが変わったセッションだけ、置いてあるものの全部を載せる。上限を超えた分は次の回に載せる。
     // 2xx を受けるまで載せる。一時停止の間も載せる。この項目を知らない前の版は載せない
     placed_plugins: auditPlacedPlugins.optional(),

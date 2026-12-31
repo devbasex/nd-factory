@@ -50,6 +50,11 @@ describe("測った値の形", () => {
     expect(accepts({ ...status, sessions: [{ session_id: session.session_id, running: false, attached_containers: 0 }] })).toBe(true);
   });
 
+  it("載せなかったセッションの数を運べる。全部を載せたら省き、0 は受けない", () => {
+    expect(accepts({ ...status, sessions_remaining: 2 })).toBe(true);
+    expect(accepts({ ...status, sessions_remaining: 0 })).toBe(false);
+  });
+
   it("セッションの名前・パス・引数を載せた値は受けない", () => {
     expect(accepts({ ...status, sessions: [{ ...session, name: "見本" }] })).toBe(false);
     expect(accepts({ ...status, sessions: [{ ...session, comparisons: [{ target: "judge", goal: null, done: 0, arms: [{ arm: "/work/web", count: 0, failed: 0, stopped: false }] }] }] })).toBe(false);

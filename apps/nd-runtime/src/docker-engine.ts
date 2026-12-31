@@ -2,10 +2,12 @@
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { TerminalSize } from "@nd-factory/core/terminal-relay";
+import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
 
-// Docker の Engine API の、端末の口（PTY）のある exec（docs/nd-factory/terminal-panel.md の「コンテナの側」）。
-// `docker exec -t` は打つ側の標準入力が端末であることを求めるので、常駐の nd ランタイムは API を直に呼ぶ
+// Docker の Engine API を直に呼ぶもの。
+// - 端末の口（PTY）のある exec（docs/nd-factory/terminal-panel.md の「コンテナの側」）。`docker exec -t` は打つ側の標準入力が端末であることを求めるため
+// - コンテナの一覧と、出力だけを読む exec（docs/nd-factory/detail/machine-status.md の「測り方」）。10 秒ごとに読むので、`docker` のプロセスを起こす重さを省く
 
 const REQUEST_MS = 30_000;
 
@@ -31,27 +33,33 @@ async function socketPathOf(docker: CommandRunner): Promise<string> {
   return host.slice("unix://".length);
 }
 
-/** API を 1 回呼び、JSON の答えを返す。中身の無い答えは null。失敗の文には状態の番号だけを書く */
-async function call(socketPath: string, method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {
+/** API を 1 回呼び、答えの中身を返す。`maxBytes` を超えたら、続きを読まずに投げる。失敗の文には状態の番号だけを書く */
+async function send(socketPath: string, method: "GET" | "POST", path: string, body?: unknown, maxBytes = Infinity): Promise<Buffer> {
   const text = body === undefined ? "" : JSON.stringify(body);
   return await new Promise((resolve, reject) => {
     const req = httpRequest({ socketPath, method, path, headers: { host: "docker", "content-type": "application/json", "content-length": Buffer.byteLength(text) }, signal: AbortSignal.timeout(REQUEST_MS) }, (res) => {
       const chunks: Buffer[] = [];
-      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      let bytes = 0;
+      res.on("data", (chunk: Buffer) => {
+        bytes += chunk.length;
+        if (bytes > maxBytes) req.destroy(new Error("Docker の API の答えが大きすぎる"));
+        else chunks.push(chunk);
+      });
       res.on("error", reject);
       res.on("end", () => {
         if ((res.statusCode ?? 500) >= 300) return reject(new Error(`Docker の API が ${res.statusCode ?? 0} を返した`));
-        try {
-          const answer = Buffer.concat(chunks).toString("utf8").trim();
-          resolve(answer === "" ? null : JSON.parse(answer));
-        } catch (error) {
-          reject(error as Error);
-        }
+        resolve(Buffer.concat(chunks));
       });
     });
     req.on("error", reject);
     req.end(text);
   });
+}
+
+/** API を 1 回呼び、JSON の答えを返す。中身の無い答えは null */
+async function call(...args: Parameters<typeof send>): Promise<unknown> {
+  const answer = (await send(...args)).toString("utf8").trim();
+  return answer === "" ? null : JSON.parse(answer);
 }
 
 /** exec を始め、HTTP の接続を端末の入出力の流れに替える */
@@ -98,6 +106,54 @@ export async function openDockerPty(docker: CommandRunner, container: string, op
     exitCode: async () => {
       const { ExitCode } = (await call(socketPath, "GET", `${path}/json`)) as { readonly ExitCode?: number | null };
       return ExitCode ?? null;
+    },
+  };
+}
+
+/** 出力だけを読む exec の、出力の長さの上限（バイト） */
+const OUTPUT_MAX = 64 * 1024;
+/** 端末の口の無い exec の出力の、かたまりごとの頭の長さ。5 バイト目からの 4 バイトが、続く中身の長さ */
+const FRAME_HEAD = 8;
+
+const listedContainer = z.object({ Id: z.string().min(1), Names: z.array(z.string()).nullish(), State: z.string(), Labels: z.record(z.string(), z.string()).nullish() });
+export type EngineContainer = { readonly id: string; readonly names: readonly string[]; readonly running: boolean; readonly labels: Readonly<Record<string, string>> };
+
+export type DockerEngine = {
+  /** 止まっているものも含む、すべてのコンテナ */
+  containers(): Promise<EngineContainer[]>;
+  /** コンテナの中の user でコマンドを打ち、標準出力を返す。終了コードは見ない */
+  output(container: string, options: { readonly user: string; readonly command: readonly string[] }): Promise<string>;
+};
+
+/** かたまりの頭を除いて、中身をつなぐ */
+function framesText(data: Buffer): string {
+  const parts: Buffer[] = [];
+  for (let at = 0; at + FRAME_HEAD <= data.length; ) {
+    const end = at + FRAME_HEAD + data.readUInt32BE(at + 4);
+    parts.push(data.subarray(at + FRAME_HEAD, end));
+    at = end;
+  }
+  return Buffer.concat(parts).toString("utf8");
+}
+
+/** くり返し読む口。接続先は 1 回だけ引き、一覧を読めなかったら次に引き直す */
+export function createDockerEngine(docker: CommandRunner): DockerEngine {
+  let socketPath: Promise<string> | null = null;
+  const socket = async (): Promise<string> => await (socketPath ??= socketPathOf(docker));
+  return {
+    containers: async () => {
+      try {
+        const listed = z.array(listedContainer).parse(await call(await socket(), "GET", "/containers/json?all=1"));
+        return listed.map(({ Id, Names, State, Labels }) => ({ id: Id, names: (Names ?? []).map((name) => name.replace(/^\//, "")), running: State === "running", labels: Labels ?? {} }));
+      } catch (error) {
+        socketPath = null;
+        throw error;
+      }
+    },
+    output: async (container, { user, command }) => {
+      const path = await socket();
+      const created = (await call(path, "POST", `/containers/${encodeURIComponent(container)}/exec`, { Tty: false, AttachStdout: true, User: user, Cmd: command })) as { readonly Id: string };
+      return framesText(await send(path, "POST", `/exec/${created.Id}/start`, { Detach: false, Tty: false }, OUTPUT_MAX));
     },
   };
 }

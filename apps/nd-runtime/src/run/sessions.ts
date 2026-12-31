@@ -253,6 +253,8 @@ export function createSessions(base: RunBase, deps: SessionsDeps) {
   const pausedIds = async (): Promise<ReadonlySet<string>> => new Set(((await sessionContainers.state()).sessions ?? []).flatMap((s) => (s.state === "paused" ? [s.session_id] : [])));
   const { jobs, loginSides, carryWork, links } = createSessionWork(signal, deps, sessionContainers);
   return {
+    /** セッションのコンテナを扱う `docker` */
+    docker: deps.docker,
     manager: sessionContainers,
     places: sessionPlaces,
     pausedIds,

@@ -286,8 +286,9 @@ async function assemble(base: RunBase, enter: EnterStep) {
     const state = await messageOnce(collector, { container_id: sessionId, session_id: organizer.session.session_id }, { input_id: inputId, text });
     return state !== null && (state.message === inputId || state.handed === inputId);
   };
-  const refusalNotices = createRefusalNotices({ dir, reasons: INTAKE_REASONS, sendToOrganizer, logger: base.logger });
-  const refusedRequests = createRefusedRequests(base, refusalNotices.tell);
+  const refusalNotices = createRefusalNotices({ dir, reasons: INTAKE_REASONS, sendToOrganizer, now: base.now, logger: base.logger });
+  await refusalNotices.load();
+  const refusedRequests = createRefusedRequests(base, refusalNotices);
   const storage = createStorage(base, {
     rawDocker: rawSessionDocker,
     docker: sessionDocker,
