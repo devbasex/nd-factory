@@ -16,10 +16,9 @@ const PASSKEY_CHALLENGE_MS = 300_000; // 5 分
 // 認証アプリは、アプリを開いて読み取る時間を見込む
 const LIFETIME_MS: Readonly<Record<Purpose, number>> = { confirm_passkey: PASSKEY_CHALLENGE_MS, register_passkey: PASSKEY_CHALLENGE_MS, register_totp: 600_000 };
 
-/** 問いを今のサインインに結んで置く */
-export function issueChallenge(ctx: HandlerContext, use: Use): { readonly challenge_id: string; readonly expires_at: string; readonly write: TransactItem } {
+/** 問いを今のサインインに結んで置く。ID を先に決めておく問い（認証アプリの登録）だけが、challenge_id を渡す */
+export function issueChallenge(ctx: HandlerContext, use: Use, challenge_id: string = newId("mfc", ctx.clock)): { readonly challenge_id: string; readonly expires_at: string; readonly write: TransactItem } {
   const me = signInOf(ctx);
-  const challenge_id = newId("mfc", ctx.clock);
   const expiresAtMs = ctx.clock.epochMs() + LIFETIME_MS[use.purpose];
   const expires_at = new Date(expiresAtMs).toISOString();
   const item = rowToCreate(mfaChallengeCodec, { user_id: me.userId, challenge_id, ...signInRef(me), use, expires_at, expire_at: expireAtSeconds(expiresAtMs) });

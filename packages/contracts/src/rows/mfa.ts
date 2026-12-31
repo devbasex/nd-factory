@@ -19,6 +19,12 @@ export const mfaMethodName = z.string().trim().min(1).max(64);
 // 控えのコードの数。1 個 1 回だけ使える
 export const MFA_RECOVERY_CODES = 10;
 
+// 認証アプリのキーを KMS で暗号化するときの文脈（encryption context）の、用途の項目。api-fn に許す復号と、アプリのロールの権限の境界は、この項目で絞る
+export const MFA_CONTEXT = { purpose: "mfa" } as const;
+
+// 暗号化と復号で同じ値を渡す文脈。利用者と手段の ID も入れ、別の行へ写した暗号文を復号できなくする。文脈は CloudTrail に平文で載る
+export const mfaContextOf = ({ user_id, method_id }: Pick<MfaMethodRow, "user_id" | "method_id">): Record<string, string> => ({ ...MFA_CONTEXT, user_id, method_id });
+
 const signIn = { cognito_sub: z.string().min(1), session_id: z.string().min(1) };
 
 // まとめ（USER#<利用者> / MFA）。利用者に 1 行。method_count は手段の数で、最初の登録は 0 を条件にする
