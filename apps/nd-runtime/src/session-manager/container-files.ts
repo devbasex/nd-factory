@@ -18,8 +18,10 @@ const REPLACE_SCRIPT = `${receiveFile("644")}; bash "$1" ndf-entry && bash "$1" 
  */
 const RECEIVE_APPROVAL_FILE = `umask 022; test -d ${APPROVAL_EVIDENCE_DIR} || mkdir -m 755 ${APPROVAL_EVIDENCE_DIR} || exit 1; ${receiveFile("644")}`;
 
+/** ファイルを置く。umask が 0 の Docker（rootless など）では、書きかけのファイルをだれでも開けて、置いた後も書けるので、umask を決めてから書く */
+const RECEIVE_FILE = `umask 022; ${receiveFile("644")}`;
 /** ファイル `path` を、標準入力の `text` にするコマンド。空の文字列なら消す */
-export const fileCommand = (path: string, text: string): string[] => (text === "" ? ["rm", "-f", path] : ["sh", "-c", receiveFile("644"), "sh", path, String(Buffer.byteLength(text))]);
+export const fileCommand = (path: string, text: string): string[] => (text === "" ? ["rm", "-f", path] : ["sh", "-c", RECEIVE_FILE, "sh", path, String(Buffer.byteLength(text))]);
 /** 承認の証拠の置き場に、標準入力の `text` を置くコマンド */
 export const approvalFileCommand = (name: string, text: string): string[] => ["sh", "-c", RECEIVE_APPROVAL_FILE, "sh", `${APPROVAL_EVIDENCE_DIR}/${name}`, String(Buffer.byteLength(text))];
 /** 手順を、標準入力の `text` に入れ替えるコマンド */

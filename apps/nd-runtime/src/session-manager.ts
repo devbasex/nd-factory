@@ -9,6 +9,7 @@ import { createContainerFiles } from "./session-manager/container-files.ts";
 import { createHooks } from "./session-manager/hooks.ts";
 import { createStandbys } from "./session-manager/standby.ts";
 import { createPlacedLists } from "./session-manager/placed-lists.ts";
+import { createPlacedMembers } from "./session-manager/placed-members.ts";
 import { createPlacedProjects } from "./session-manager/placed-projects.ts";
 import { createPlacedPlugins } from "./session-manager/placed-plugins.ts";
 import { createCollector } from "./session-manager/collector.ts";
@@ -34,6 +35,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
   const hooks = createHooks(deps, host, files);
   const standbys = createStandbys(deps, host, queue);
   const placedLists = createPlacedLists(deps, host, files);
+  const placedMembers = createPlacedMembers(deps, host, files);
   const placedProjects = createPlacedProjects(deps, host, queue, files);
   const placedPlugins = createPlacedPlugins(deps, host);
   const secrets = createSecretPlacer(deps, host, queue);
@@ -44,7 +46,10 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
     maskOf: secrets.maskOf,
     placeForStart: placedPlugins.placeForStart,
     placeReceivedProject: placedProjects.placeReceivedProject,
-    forgetPlaced: placedLists.forget,
+    forgetPlaced: (sessionId) => {
+      placedLists.forget(sessionId);
+      placedMembers.forget(sessionId);
+    },
     refreshHook: hooks.refreshHook,
   });
 
@@ -90,6 +95,8 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
     wake: standbys.wake,
     placeDocuments: placedLists.placeDocuments,
     placeSessionNumbers: placedLists.placeSessionNumbers,
+    membersAsk: placedMembers.membersAsk,
+    placeSessionMembers: placedMembers.placeSessionMembers,
     placeSessionProjects: placedProjects.placeSessionProjects,
     placeSessionPlugins: placedPlugins.placeSessionPlugins,
     placedPlugins: placedPlugins.unreported,
