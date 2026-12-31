@@ -1,11 +1,17 @@
 import type { RequirementsDraft } from "@nd-factory/contracts/onboarding";
+import { contentDigest } from "@nd-factory/core/development/content-digest";
+import { onboardingFiles, onboardingIssueText, repositoryBoundDigest } from "@nd-factory/core/development/onboarding-content";
+import { readRequirementsBody } from "@nd-factory/core/requirements-body";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { RouteClient } from "../src/app/operations.ts";
+import { DevelopmentConfirmationContext } from "../src/screens/local/development-confirmation-card.tsx";
 import { type RequirementsAnswers, RequirementsAnswersContext } from "../src/screens/local/requirements-card.tsx";
 import { NO_SUBAGENTS, ToolCallCard } from "../src/screens/local/tool-view.tsx";
 import { latestDraftOf } from "../src/transcript/requirements-draft.ts";
 import { shownUnits } from "../src/transcript/shown.ts";
 import type { AssistantBlock, AssistantUnit, DisplayUnit } from "../src/transcript/types.ts";
 import { buttonNamed, click, render, typeInto, unmountAll } from "./support/render.tsx";
+import { clientOf, io, settle } from "./support/screen-io.ts";
 
 // 要件の案のカード（docs/nd-factory/onboarding.md の「要件の案を見せて決める」）
 
@@ -39,11 +45,15 @@ const answersOf = (over: Partial<RequirementsAnswers> = {}): RequirementsAnswers
   kept: { read: () => null, write: () => {} },
   ...over,
 });
-const draw = (one: Block, answers: RequirementsAnswers | null) =>
+/** 「作り始める」の印を付ける API の代わり */
+const marking = (answer: () => unknown = () => ({ ok: true, item: { confirmation_id: "dcf_01935b4e-7c2a-7d10-8f3e-00000000fd01" } })) => clientOf({ "development_confirmations.create": answer });
+const draw = (one: Block, answers: RequirementsAnswers | null, { client } = marking()) =>
   render(
-    <RequirementsAnswersContext value={answers}>
-      <ToolCallCard block={one} images={{ load: () => Promise.reject(new Error("読まない")) }} subagents={NO_SUBAGENTS} />
-    </RequirementsAnswersContext>,
+    <DevelopmentConfirmationContext value={{ client: client as unknown as RouteClient<"R17">, io, returnTo: "/" }}>
+      <RequirementsAnswersContext value={answers}>
+        <ToolCallCard block={one} images={{ load: () => Promise.reject(new Error("読まない")) }} subagents={NO_SUBAGENTS} />
+      </RequirementsAnswersContext>
+    </DevelopmentConfirmationContext>,
   ).host;
 const begin = (host: ParentNode) => [...host.querySelectorAll("button")].find((b) => b.textContent === "作り始める");
 
@@ -67,7 +77,7 @@ describe("要件の案のカード", () => {
     expect(host.querySelectorAll('[data-part="problem"]')).toHaveLength(1);
   });
 
-  it("行をもう一方へ移し、残した書きかけから、戻ったときも続けて直せる", () => {
+  it("行をもう一方へ移し、残した書きかけから、戻ったときも続けて直せる", async () => {
     const write = vi.fn();
     const host = draw(block(), answersOf({ kept: { read: () => null, write } }));
     click(host.querySelector('button[aria-label="最初の範囲にする: 音"]'));
@@ -76,6 +86,7 @@ describe("要件の案のカード", () => {
     const send = vi.fn();
     const back = draw(block(), answersOf({ send, kept: { read: () => moved, write } }));
     click(begin(back) ?? null);
+    await settle();
     expect(send).toHaveBeenCalledWith(expect.stringMatching(/^この要件で作り始めてください。[\s\S]*- 動く\n- 音\n/));
   });
 
@@ -101,6 +112,60 @@ describe("要件の案のカード", () => {
     expect(begin(host)).toBeUndefined();
     expect(host.querySelector("fieldset")?.disabled).toBe(true);
     expect(buttonNamed(host, "もう少し話す")).toBeUndefined();
+  });
+});
+
+describe("「作り始める」の印", () => {
+  const [PROJECT, TEAM] = ["prj_01935b4e-7c2a-7d10-8f3e-00000000a101", "team_01935b4e-7c2a-7d10-8f3e-00000000a001"] as const;
+  const project = { project_id: PROJECT, team_id: TEAM } as NonNullable<NonNullable<RequirementsDraft["destination"]>["project"]>;
+  const withDestination = (destination: RequirementsDraft["destination"]): Block => ({ ...block(), result: { isError: false, parts: [{ type: "text", text: JSON.stringify({ ...DRAFT, repository: destination === null ? null : "acme/my-game", destination }) }] } });
+  /** コマンドが、会話に届いた文から読む中身 */
+  const filesOf = (text: string) => onboardingFiles(onboardingIssueText(readRequirementsBody(text), DRAFT.headings));
+
+  it("1 回押すと、直した後の見えている要件に印が付いてから、会話へ 1 回だけ送る。カードもダイアログも増えない", async () => {
+    const send = vi.fn();
+    const api = marking(() => (expect(send).not.toHaveBeenCalled(), { ok: true, item: {} }));
+    const host = draw(withDestination({ repository_id: 2001, visibility: "private", project }), answersOf({ send }), api);
+    typeInto([...host.querySelectorAll<HTMLTextAreaElement>("textarea")][0], "星を集めるゲーム  \n\n ねこが主役 ");
+    click(begin(host) ?? null);
+    await settle();
+    expect(send).toHaveBeenCalledTimes(1);
+    const text = String(send.mock.calls[0]?.[0]);
+    expect(text).toContain("星を集めるゲーム");
+    expect(api.calls.map(({ item }) => item)).toEqual([
+      { digest: contentDigest(filesOf(text)), repository_id: 2001, project_id: PROJECT, seen: { visibility: "private", team_id: TEAM }, idempotency_key: expect.any(String) },
+    ]);
+    expect(document.querySelectorAll('dialog, [role="dialog"], .nd-handoff-card')).toHaveLength(0);
+    expect(document.querySelectorAll(".nd-requirements-card")).toHaveLength(1);
+  });
+
+  it.each([
+    ["「あとで作る」なら、中身だけ", null, (text: string) => contentDigest(filesOf(text))],
+    ["プロジェクトがまだ無ければ、見たリポジトリと公開の範囲も", { repository_id: 2001, visibility: "private" as const, project: null }, (text: string) => repositoryBoundDigest(filesOf(text), { id: 2001, visibility: "private" })],
+  ])("%sを縛り、渡す先が空の印を付ける", async (_name, destination, digestOf) => {
+    const send = vi.fn();
+    const api = marking();
+    click(begin(draw(withDestination(destination), answersOf({ send }), api)) ?? null);
+    await settle();
+    expect(api.calls.map(({ item }) => item)).toEqual([{ digest: digestOf(String(send.mock.calls[0]?.[0])), repository_id: null, project_id: null, idempotency_key: expect.any(String) }]);
+  });
+
+  it.each([
+    ["断られた", () => ({ ok: false, status: 409, reason: "state_mismatch" }), "公開の範囲かチームが変わりました"],
+    ["応答が無い", () => Promise.reject(new TypeError("fetch failed")), "もう一度押してください"],
+  ])("印を付けられなければ（%s）、会話へ送らずに理由を出し、もう一度押せる", async (_name, answer, said) => {
+    const send = vi.fn();
+    const host = draw(block(), answersOf({ send }), marking(answer));
+    click(begin(host) ?? null);
+    await settle();
+    expect(send).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(said);
+    expect(begin(host)?.disabled).toBe(false);
+  });
+
+  it("公開のリポジトリのときだけ、だれでも読めることを出す", () => {
+    expect(draw(withDestination({ repository_id: 2001, visibility: "public", project }), answersOf()).querySelector('[data-part="public"]')?.textContent).toContain("だれでも読めます");
+    expect(draw(withDestination({ repository_id: 2001, visibility: "private", project }), answersOf()).querySelector('[data-part="public"]')).toBeNull();
   });
 });
 

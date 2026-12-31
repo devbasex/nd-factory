@@ -341,7 +341,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
 }
 
 /** 次に送るものを選ぶのに使う、今の様子 */
-function buildView({ areas, base, chunks, link, notices, socket, updates }: Run): SendView {
+function buildView({ areas, base, chunks, heartbeat, link, notices, socket, updates }: Run): SendView {
   const { muted, status } = base;
   const quiet = muted || status.paused;
   const connected = socket.connected();
@@ -359,6 +359,8 @@ function buildView({ areas, base, chunks, link, notices, socket, updates }: Run)
     roundRemaining: chunks.roundRemaining(),
     wakePending: link.wakePending,
     unreported: notices.unreported() || areas.some((area) => area.unreported?.() === true),
+    heartbeatReading: heartbeat.isReading(),
+    heartbeatHurried: heartbeat.isHurried(),
     intervalMs: connected ? link.intervalMs : Math.min(link.intervalMs, DISCONNECTED_INTERVAL_MS),
     lastRoundAtMs: link.lastRoundAtMs,
     ...Object.assign({}, ...areas.map((area) => area.dueWhilePaused?.()), ...(status.paused ? [] : areas.map((area) => area.due?.()))) as DueFlags,

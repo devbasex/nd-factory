@@ -7,6 +7,7 @@ import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localInputCodec, 
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db, Page, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
+import { errorNameOf, type Logger } from "@nd-factory/core/log";
 import type { Machine } from "../machines/machine-form.ts";
 import type { Retention } from "./consultations.ts";
 import { settledInput } from "./held-inputs.ts";
@@ -212,19 +213,23 @@ export async function readStatuses(db: Db, machineId: Id<"mch">, sessions: reado
 export const readMarkKeyOf = (userId: Id<"usr">): { pk: string; sk: string } => ({ pk: `USER#${userId}`, sk: "LOCAL_READ" });
 
 // 最終閲覧時刻の行を読んだ値（保存してある read_at の文字列と、そのミリ秒）。無い行と読めない行は null
-export async function readReadMark(db: Db, userId: Id<"usr">, consistent: boolean): Promise<{ readonly readAt: string; readonly readAtMs: number } | null> {
+export async function readReadMark(db: Db, userId: Id<"usr">, consistent: boolean, log?: Logger): Promise<{ readonly readAt: string; readonly readAtMs: number } | null> {
   const raw = await db.get("local", readMarkKeyOf(userId), consistent);
   if (raw === null) return null;
   const read = readRow(readMarkCodec, raw);
-  return read.ok ? { readAt: read.row.read_at, readAtMs: Date.parse(read.row.read_at) } : null;
+  if (read.ok) return { readAt: read.row.read_at, readAtMs: Date.parse(read.row.read_at) };
+  log?.warn("最終閲覧時刻の行の形が違う", { user_id: userId });
+  return null;
 }
 
-// エンドポイント machine の要求の間隔（秒）。最終閲覧時刻が 30 秒以内なら 2、そうでなければ（行が無いときも）60。読み取りの障害では 60
-export async function requestIntervalOf(db: Db, ownerId: Id<"usr">, nowMs: number): Promise<2 | 60> {
+// エンドポイント machine の要求の間隔（秒）。最終閲覧時刻が 30 秒以内なら 2、そうでなければ（行が無いときも）60。
+// 読み取りの障害と読めない行でも 60 を返し、見ている人がいないときと分けられるよう、ログに残す（#3520）
+export async function requestIntervalOf(db: Db, ownerId: Id<"usr">, nowMs: number, log: Logger): Promise<2 | 60> {
   try {
-    const mark = await readReadMark(db, ownerId, false);
+    const mark = await readReadMark(db, ownerId, false, log);
     return mark !== null && nowMs - mark.readAtMs <= WATCHING_WINDOW ? 2 : 60;
-  } catch {
+  } catch (error) {
+    log.warn("最終閲覧時刻を読めない。要求の間隔を 60 秒にする", { user_id: ownerId, error: errorNameOf(error) });
     return 60;
   }
 }

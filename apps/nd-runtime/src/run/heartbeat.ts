@@ -34,6 +34,8 @@ const placesToSend = (places: readonly HeartbeatPlace[]): Pick<HeartbeatRequest,
 };
 /** 止める合図の後の、最後のハートビートを待つ長さ */
 const GOODBYE_WAIT_MS = 5_000;
+/** 裏で読んだ手元の様子を、読み終えてから使える長さ。送れない間に古くなったら読み直す */
+const FACTS_FRESH_MS = 30_000;
 
 export type HeartbeatDeps = {
   readonly link: Link;
@@ -212,6 +214,44 @@ function createContainers({ dir, muted, status }: RunBase, { link, runtimeContai
   };
 }
 
+/** ハートビートの前に Docker から読んだ手元の様子。`paused` は、読み始めたときに一時停止の間だったか */
+type Facts = { readonly paused: boolean; readonly places: HeartbeatPlace[] | undefined; readonly containers: HeartbeatContainers | undefined };
+
+/**
+ * ハートビートの前の Docker の読み取りを、要求の列の外で進める。動いているセッションの数だけ長くなるので、列の中で待つと、その間は会話を送れない（#3520）。
+ * 読み始めた回は何も送らず、読み終えたら `waker` で起こして、次の回に送る
+ */
+function createReadAhead({ now, status, waker }: RunBase, read: () => Promise<Facts>) {
+  let ahead: { readonly facts: Promise<Facts>; readAtMs: number | null } | null = null;
+  const start = (): void => {
+    const started = { facts: read(), readAtMs: null as number | null };
+    ahead = started;
+    const settle = (): void => {
+      started.readAtMs = now();
+      waker.wake();
+    };
+    // 読めなかった失敗は、受け取る回（take）が投げる
+    void started.facts.then(settle, settle);
+  };
+  return {
+    isReading: (): boolean => ahead !== null && ahead.readAtMs === null,
+    /** 読み終えて、まだ送っていないものがあるか */
+    isRead: (): boolean => ahead !== null && ahead.readAtMs !== null,
+    /** 読んだ様子を受け取る。`waits` が偽なら、まだ読めていないときは裏で読み始めて null を返す */
+    take: async (waits: boolean): Promise<Facts | null> => {
+      const taken = ahead;
+      ahead = null;
+      if (taken !== null && (taken.readAtMs === null || now() - taken.readAtMs <= FACTS_FRESH_MS)) {
+        const facts = await taken.facts;
+        if (facts.paused === status.paused) return facts;
+      }
+      if (waits) return await read();
+      start();
+      return null;
+    },
+  };
+}
+
 export function createHeartbeat(base: RunBase, deps: HeartbeatDeps) {
   const { ctx, dir, log, muted, now, persist, status } = base;
   const { link, updater, readings, notices, queues, storage, stops, areas } = deps;
@@ -223,12 +263,21 @@ export function createHeartbeat(base: RunBase, deps: HeartbeatDeps) {
   const heartbeatBody = createBody(base, deps);
   const { placeInSessions, heartbeatContainers, dockerLost } = createContainers(base, deps);
 
+  const ahead = createReadAhead(base, async () => {
+    const { paused } = status;
+    const places = await readPlaces();
+    if (!muted && !status.paused) await checkProcesses(places ?? []);
+    return { paused, places, containers: await heartbeatContainers() };
+  });
+  /** その場で読んで、ほかの要求より先に送るか。最初の 1 本と、PC が休むか終わる前に届けるもの */
+  const isHurried = (): boolean => link.lastHeartbeatAtMs === null || areas().some((area) => area.isHurried?.() === true);
+
   const doHeartbeat = async (): Promise<Step> => {
-    const allPlaces = await readPlaces();
-    if (!muted && !status.paused) await checkProcesses(allPlaces ?? []);
-    const places = allPlaces === undefined ? {} : placesToSend(allPlaces);
+    const facts = await ahead.take(isHurried());
+    if (facts === null) return {};
+    const { containers } = facts;
+    const places = facts.places === undefined ? {} : placesToSend(facts.places);
     if (places.places !== undefined) readings.lastPlaces = places.places;
-    const containers = await heartbeatContainers();
     // 休ませた印の写し（pc-stop.md の「止めた印」）。サーバーに届かない間に止めても戻しても、つながった回に今の印が届く
     const stopMark = await interruptions.copy(containers);
     stops.sending();
@@ -288,11 +337,14 @@ export function createHeartbeat(base: RunBase, deps: HeartbeatDeps) {
 
   return {
     sayGoodbye,
+    /** 裏で手元の様子を読んでいて、まだ送れないか */
+    isReading: (): boolean => ahead.isReading() && !isHurried(),
+    isHurried,
     /** Docker につながらない。次のハートビートで、止まったセッションと収集コンテナを見直す */
     dockerLost: (): void => {
       interruptions.dockerLost();
       dockerLost();
     },
-    area: { steps: { heartbeat: doHeartbeat } } satisfies RunArea as RunArea,
+    area: { steps: { heartbeat: doHeartbeat }, unreported: ahead.isRead } satisfies RunArea as RunArea,
   };
 }

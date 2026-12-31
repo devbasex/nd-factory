@@ -32,8 +32,8 @@ const SHORT_NAME = /^(?=.{1,50}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 type Home = { readonly repository: string; readonly dir: string; readonly hasSecrets: boolean; readonly session: number | null };
 type CommandIo = Pick<Io, "out" | "err" | "env">;
 /** 外へ頼む口。テストは偽のものを渡す */
-type DevelopmentDeps = { readonly gh?: CommandRunner; readonly home?: () => Promise<Home>; readonly doFetch?: typeof fetch; readonly clock?: Clock; readonly sleep?: (ms: number) => Promise<void> };
-type Call = { readonly io: CommandIo; readonly gh: CommandRunner; readonly clock: Clock; readonly home: Home; readonly store: RecordStore; readonly secrets: string; readonly doFetch: typeof fetch; readonly sleep: (ms: number) => Promise<void> };
+export type DevelopmentDeps = { readonly gh?: CommandRunner; readonly home?: () => Promise<Home>; readonly doFetch?: typeof fetch; readonly clock?: Clock; readonly sleep?: (ms: number) => Promise<void> };
+export type Call = { readonly io: CommandIo; readonly gh: CommandRunner; readonly clock: Clock; readonly home: Home; readonly store: RecordStore; readonly secrets: string; readonly doFetch: typeof fetch; readonly sleep: (ms: number) => Promise<void> };
 
 /** ミッションのセッションでだけ動かす。ほかの clone へ記録を push すると、相談があったことがチームに見える */
 async function missionHome(): Promise<Home> {
@@ -85,8 +85,8 @@ async function secretValues(root: string, { hasSecrets }: Home): Promise<string[
 }
 
 /** 人の操作を待つ所まで進める */
-async function nextOf(folder: string, given: Pick<Parameters<typeof advanceDevelopment>[0], "project" | "machine">, { io, gh, clock, home, store, secrets, doFetch, sleep }: Call): Promise<void> {
-  await advanceDevelopment({ folder, ...given }, {
+export async function nextOf(folder: string, given: Pick<Parameters<typeof advanceDevelopment>[0], "project" | "machine">, { io, gh, clock, home, store, secrets, doFetch, sleep }: Call): ReturnType<typeof advanceDevelopment> {
+  return await advanceDevelopment({ folder, ...given }, {
     gh,
     api: await apiOf(secrets, doFetch),
     session: { secrets, doFetch },
@@ -120,10 +120,26 @@ function parse(argv: readonly string[]): ((call: Call) => Promise<void>) | null 
     const { project: givenProject, machine: givenMachine } = parsed.values;
     const project = givenProject === undefined ? undefined : parseId("prj", givenProject);
     const machine = givenMachine === undefined ? undefined : parseId("mch", givenMachine);
-    return wanted !== undefined || project === null || machine === null ? null : async (call) => await nextOf(target, { project, machine }, call);
+    return wanted !== undefined || project === null || machine === null ? null : async (call) => void (await nextOf(target, { project, machine }, call));
   }
   const start = command === "start" && wanted === undefined ? startIn(target, parsed.values) : null;
   return start === null ? null : async (call) => await startOf(start, call);
+}
+
+/** ミッションのセッションで、外へ頼む口をそろえる */
+export async function callOf(io: CommandIo, deps: DevelopmentDeps): Promise<Call> {
+  const home = await (deps.home ?? missionHome)();
+  return {
+    io,
+    gh: deps.gh ?? createCommandRunner("gh"),
+    clock: deps.clock ?? createClock(),
+    home,
+    store: createRecordStore(home.dir, io.env),
+    secrets: io.env["ND_SECRETS"] ?? SECRETS_DIR,
+    // eslint-disable-next-line no-restricted-globals -- 1 回だけ送り、再送しない。頼み直すかは、次にこのコマンドを実行したときに決める
+    doFetch: deps.doFetch ?? fetch,
+    sleep: deps.sleep ?? delay,
+  };
 }
 
 /** `development` のコマンド。進められなければ、理由を出して 1 で終わる */
@@ -134,18 +150,7 @@ export async function developmentCommand(argv: readonly string[], io: CommandIo,
     return EXIT_USAGE;
   }
   try {
-    const home = await (deps.home ?? missionHome)();
-    await running({
-      io,
-      gh: deps.gh ?? createCommandRunner("gh"),
-      clock: deps.clock ?? createClock(),
-      home,
-      store: createRecordStore(home.dir, io.env),
-      secrets: io.env["ND_SECRETS"] ?? SECRETS_DIR,
-      // eslint-disable-next-line no-restricted-globals -- 1 回だけ送り、再送しない。頼み直すかは、次にこのコマンドを実行したときに決める
-      doFetch: deps.doFetch ?? fetch,
-      sleep: deps.sleep ?? delay,
-    });
+    await running(await callOf(io, deps));
     return 0;
   } catch (error) {
     if (!(error instanceof DevelopmentError)) throw error;

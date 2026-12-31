@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
+import { refusal, type RefusalCause } from "../../refusal.ts";
 import { auditGithub } from "../../rows/audit.ts";
 import { uuid } from "../../rows/common.ts";
 import { githubPublication, githubRepositoryId, githubRequestRow, githubSendProblem, issueUrl } from "../../rows/local.ts";
@@ -22,6 +23,20 @@ const githubTarget = githubRequestRow.pick({ session_id: true, request_id: true,
 /** 本人への依頼 1 件。publication が null なら書き込み先の許可 */
 export const githubAsk = z.strictObject({ ...githubTarget.shape, publication: githubPublication.nullable() });
 export type GithubAsk = z.infer<typeof githubAsk>;
+/**
+ * 依頼を断った・待たせている理由と、次にすること。already_asked は同じ依頼がもうある（本人が断ったものと、出せたか分からない文を含む）、
+ * visibility_mismatch は公開の範囲と頼み方（許可か文か）が合わない、session_closed は動いているミッションのセッションでない、
+ * asks_full は答えを待つ依頼が上限にあり、本人がどれかに答えれば出し直さずに続く
+ */
+export const GITHUB_ASK_CAUSES = {
+  already_asked: { result: "refused", reason: { code: "github_already_asked", status: 409, when: "always", ground: "corruption" }, next: "none" },
+  visibility_mismatch: { result: "refused", reason: { code: "github_visibility_mismatch", status: 409, when: "always", ground: "irreversible" }, next: "fix" },
+  session_closed: { result: "refused", reason: { code: "github_session_closed", status: 409, when: "always", ground: "corruption" }, next: "none" },
+  asks_full: { result: "held", reason: { code: "github_asks_full", status: 409, when: "always", ground: "wait" }, next: "unblock" },
+} as const satisfies Record<string, RefusalCause>;
+/** 断ったか、待たせている依頼 1 件の結果 */
+export const githubAskResult = refusal.extend({ ...githubTarget.pick({ session_id: true, request_id: true }).shape, result: refusal.shape.result.extract(["refused", "held"]) });
+export type GithubAskResult = z.infer<typeof githubAskResult>;
 /** 出した公開の文の結果。problem が null なら出した */
 export const githubSendResult = z.strictObject({ session_id: idOf("ses"), request_id: uuid, url: issueUrl.nullable(), problem: githubSendProblem.nullable() });
 export type GithubSendResult = z.infer<typeof githubSendResult>;
@@ -42,6 +57,8 @@ export const githubRequestsResponse = z.strictObject({
   publications: z.array(githubSend).max(GITHUB_ASK_BATCH_MAX),
   // github_check を知らせた nd ランタイムにだけ載せる。結果が届くまで、同じ文を何度でも渡す
   checks: z.array(githubCheck).max(GITHUB_ASK_BATCH_MAX).optional(),
+  // refusal_result を知らせた nd ランタイムにだけ載せる。この要求の依頼のうち、断ったものと待たせているもの。無ければ項目ごと省く
+  ask_results: z.array(githubAskResult).max(GITHUB_ASK_BATCH_MAX).optional(),
   request_interval_seconds: requestIntervalSeconds,
 });
 export type GithubRequestsResponse = z.infer<typeof githubRequestsResponse>;

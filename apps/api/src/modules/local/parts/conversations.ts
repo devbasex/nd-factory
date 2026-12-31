@@ -1,5 +1,3 @@
-import type { Db } from "@nd-factory/core/db";
-import type { Id } from "@nd-factory/core/ids";
 import { messagesCreate } from "../accept.ts";
 import { changeMarksGetHandler } from "../change-marks.ts";
 import { retentionOf } from "../consultations.ts";
@@ -17,7 +15,7 @@ type MachineRoutes = {
   // 前からある会話の行を、一覧の索引に載せる
   readonly listSessionRows: typeof listSessionRows;
   // 応答の request_interval_seconds。フロントを見ている間は 2、そうでなければ 60
-  readonly intervalFor: (db: Db, ownerId: Id<"usr">, nowMs: number) => Promise<2 | 60>;
+  readonly intervalFor: typeof requestIntervalOf;
 };
 
 export const machineRoutes = (_deps: LocalDeps): MachineRoutes => ({
