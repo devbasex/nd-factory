@@ -2,6 +2,32 @@
   "local": {
     "outline": {
       "decide": "What to decide",
+      "head": {
+        "asksFor": "What is asked",
+        "asks": {
+          "approval": "Approval",
+          "choice": "A choice",
+          "work": "Work (operate and check)"
+        },
+        "target": "Subject",
+        "version": "Subject version",
+        "id": "Request ID",
+        "copyId": "Copy request ID {{id}}",
+        "revisions": "Revision history",
+        "revisedFields": "Changed: {{names}}",
+        "earlier": "Show earlier revisions ({{count}})",
+        "premise": "Background",
+        "problem": "Problem",
+        "toDecide": "What needs deciding",
+        "background": "Context",
+        "happensNext": "What happens next",
+        "afterApproval": "Right after approval: ",
+        "afterAnswer": "Right after your answer: ",
+        "findings": "Findings and documents",
+        "noFindings": "This request has no findings or documents",
+        "noAdvice": "There is no recommended answer. Read the request and answer.",
+        "noVerifyAdvice": "There is no recommended answer. Answer with what you saw when you tried it."
+      },
       "revision": "This is the text after revision {{number}}",
       "recommendation": "Recommended answer and why",
       "options": "What each choice does",

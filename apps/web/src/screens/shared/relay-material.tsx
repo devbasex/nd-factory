@@ -6,6 +6,7 @@ import { Button } from "../../ui/button.tsx";
 import { useUnsaved } from "../../ui/draft.ts";
 import { FieldError } from "../../ui/text-field.tsx";
 import type { Approval } from "./approval-material.tsx";
+import { headOf } from "./decision-head.tsx";
 import { DecisionOutline } from "./decision-outline.tsx";
 import { type Decision, ReasonField, useAnswerDraft } from "./decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
@@ -13,6 +14,7 @@ import { asksIssueFix } from "./release-designs.tsx";
 
 // オーガナイザーが人へ出すときに付け直した取り次ぎの資料（docs/nd-factory/detail/decisions.md の「オーガナイザーが先に捌く」「取り次ぎの資料の並び」、#1385・#1488）。
 // どの依頼も、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つを先に出す。取り次ぎの資料があれば、元の資料は（要求の承認を除いて）閉じた折り畳みに置き、
+// 前置き（前提・課題・決めたいこと）を持つものは、並びを decision-outline.tsx の 6 つに替える（#3879）。
 // 取り次ぎの資料の選択肢と記述欄で回答を受ける。取り次ぎの資料が無ければ、元の資料から同じ 5 つを組み、元の資料の残りを続けて出す
 
 const ANSWER = "approvals.answer";
@@ -21,15 +23,19 @@ export type Relay = NonNullable<Approval["relay"]>;
 /** 捌かれずに人へ出た理由の文 */
 const UNHANDLED_KEYS: Partial<Record<NonNullable<Approval["triage_reason"]>, MessageKey>> = { timed_out: "local.relay.timedOut", disconnected: "local.relay.disconnected" };
 
-/** 5 つの並びと元の資料。children は 5 つと重なるものを除いた元の資料。期限を過ぎたか、PC の接続が長く切れていて出たものにはそのことを添える。titled は枠が依頼のタイトルを出しているか */
-export function RelayMaterial({ approval, titled = false, children }: { approval: Approval; titled?: boolean; children: ReactNode }) {
+/**
+ * 先に出す並びと元の資料。children は 5 つと重なるものを除いた元の資料。期限を過ぎたか、PC の接続が長く切れていて出たものにはそのことを添える。titled は枠が依頼のタイトルを出しているか。
+ * under は、前置きを持つ依頼の、題の下の小さな欄のすぐ下に置くもの
+ */
+export function RelayMaterial({ approval, titled = false, under, children }: { approval: Approval; titled?: boolean; under?: ReactNode; children: ReactNode }) {
   const { t } = useI18n();
   const unhandledKey = approval.triage_reason === null ? undefined : UNHANDLED_KEYS[approval.triage_reason];
   const unhandled = unhandledKey === undefined ? null : <p className="nd-note" data-triage={approval.triage_reason}>{t(unhandledKey)}</p>;
+  const isHeaded = headOf(approval) !== null;
   return (
     <>
-      {unhandled}
-      <DecisionOutline approval={approval} titled={titled} />
+      {isHeaded ? null : unhandled}
+      <DecisionOutline approval={approval} titled={titled} under={isHeaded ? <>{under}{unhandled}</> : null} />
       {/* 要求の承認の受け入れ条件は、承認するものそのものなので、折り畳まない（#2559） */}
       {approval.relay === null || approval.gate === "requirement" ? (
         children
