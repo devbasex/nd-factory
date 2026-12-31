@@ -41,7 +41,7 @@ import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
 import { withApprovedCriteria } from "./requirement.ts";
 import { applyTriages, askTriagers, reportTimedOut, type TriageAsk, type TriageContext, triageOnCreate } from "./triage.ts";
-import { isQuestion, loadApproval, type Open, openApprovals, openRows, waitingApprovals } from "./waiting.ts";
+import { isQuestion, loadApproval, type Open, openApprovals, openRows, soleReaderOf, waitingApprovals } from "./waiting.ts";
 
 // セッションのコンテナの中の実行が待つ承認（docs/nd-factory/detail/decisions.md の「セッションの承認」）。
 // 「今どの承認を待っているか」の正は、待っている印の行（OPEN#）1 つにする。印はマシンの知らせで消える
@@ -269,8 +269,8 @@ async function isProjectRepository(db: Db, container: { readonly project_id: str
   return (await registeredOf(db, container.project_id, repository)) !== null;
 }
 
-/** サーバーが自分で行ったこと（前の答えの送り直し）を、主体 system で残す操作の記録の行 */
-export type ResentAudit = (input: { readonly approvalId: string; readonly projectId: Id<"prj">; readonly reasons: readonly string[] }) => TransactItem;
+/** サーバーが自分で行ったこと（前の答えの送り直し）を、主体 system で残す操作の記録の行。ownerId は、本人にだけ見せる依頼の持ち主 */
+export type ResentAudit = (input: { readonly approvalId: string; readonly projectId: Id<"prj">; readonly ownerId: Id<"usr"> | undefined; readonly reasons: readonly string[] }) => TransactItem;
 
 /** 送り直しの記録の理由（同じ問いへの前の答え） */
 const REPEATED_QUESTION = "repeated_question";
@@ -341,7 +341,7 @@ function resentWrites(asked: AskedApproval, { request, clock, now }: Draft, prev
   return [
     ...approvalItems({ ...asked, ...(request.issuer === undefined ? {} : { issuer: request.issuer }), answer_id: answer.answer_id }, request, now),
     putIfAbsent({ table: "decisions", item: rowToCreate(answerCodec, { ...answer, project_id, parent_id: approval_id }), onConflict: "rebuild" }),
-    resent({ approvalId: approval_id, projectId: project_id as Id<"prj">, reasons: [REPEATED_QUESTION] }),
+    resent({ approvalId: approval_id, projectId: project_id as Id<"prj">, ownerId: soleReaderOf(asked), reasons: [REPEATED_QUESTION] }),
   ];
 }
 

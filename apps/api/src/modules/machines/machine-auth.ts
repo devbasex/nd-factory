@@ -127,10 +127,10 @@ function subjectOf(row: MachineCheck, nowMs: number): DpopSubject {
 }
 
 // 操作の記録の 1 行（入口 machine。主体は持ち主のマシン）。本文・token は載せない。
-// system は、マシンの要求を受けてサーバーが自分で行ったこと（同じ問いへの前の答えの送り直し）の行で、主体を system にし、プロジェクトの区切りに残す
+// system は、マシンの要求を受けてサーバーが自分で行ったこと（同じ問いへの前の答えの送り直し）の行で、主体を system にし、プロジェクトの区切り（ownerId を持つ、本人にだけ見せる依頼なら持ち主の区切り）に残す
 function machineAuditEntry(
   deps: Pick<MachineEndpointDeps, "clock">,
-  input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>>; conversationRole?: "organizer" | "butler"; itemIndex?: number; system?: { readonly projectId: Id<"prj"> }; github?: AuditGithub; browser?: AuditBrowser; placedPlugins?: AuditPlacedPlugins },
+  input: { userId: Id<"usr">; machineId: Id<"mch">; requestId: string; operation: string | null; status: number; reasons: readonly string[]; outcome: "ok" | "rejected"; targetIds?: Readonly<Record<string, unknown>>; conversationRole?: "organizer" | "butler"; itemIndex?: number; system?: { readonly projectId: Id<"prj">; readonly ownerId: Id<"usr"> | undefined }; github?: AuditGithub; browser?: AuditBrowser; placedPlugins?: AuditPlacedPlugins },
 ): AuditEntry {
   const principal = input.system === undefined ? { kind: "machine" as const, userId: input.userId, machineId: input.machineId } : { kind: "system" as const };
   return {
@@ -142,6 +142,7 @@ function machineAuditEntry(
     operation: input.operation,
     targetIds: { machine_id: input.machineId, ...input.targetIds },
     projectId: input.system?.projectId ?? null,
+    ...(input.system?.ownerId === undefined ? {} : { ownerId: input.system.ownerId }),
     result: { outcome: input.outcome, status: input.status, reasons: input.reasons },
     itemIndex: input.itemIndex ?? null,
     ...(input.github === undefined ? {} : { github: input.github }),
@@ -150,7 +151,7 @@ function machineAuditEntry(
   };
 }
 
-type MachineAudit = Parameters<typeof machineAuditEntry>[1];
+export type MachineAudit = Parameters<typeof machineAuditEntry>[1];
 
 const operationOf = ({ operation }: MachineAudit) => (operation === null ? null : (operationByName(operation) ?? null));
 

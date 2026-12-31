@@ -1694,6 +1694,17 @@ describe("dispatch: 要約の行", () => {
     expect(summary).toMatchObject({ result: { outcome: "ok", status: 200, reasons: [] } });
   });
 
+  it.each([
+    ["ほかの要素と混ざれば、除いて組む", [P_B, P_A], P_A, `PROJECT#${P_A}`],
+    ["それだけなら、持ち主の区切りに置く", [P_B], P_B, `USER#${OWNER}`],
+  ])("本人にだけ見せる対象は、%s", async (_name, asked, shown, pk) => {
+    const { table, deps } = setup();
+    const scope: typeof deps.scope = { ...deps.scope, projectOfTarget: async (_op, item) => ({ kind: "project", projectId: P_A, teamId: TEAM_A, ...((item as { project_id: string }).project_id === P_B ? { ownerId: OWNER } : {}) }) };
+    // フロントからの成功した読み取りは記録を残さないので、API からの要求で確かめる
+    await dispatch({ ...call("notes.get", asked.map((project_id) => ({ project_id }))), channel: "api" }, { ...deps, scope });
+    expect(summaryRows(table)).toEqual([expect.objectContaining({ pk, target_ids: [shown] })]);
+  });
+
   it("利用者を作るトランザクションが外れたら、要約は作られなかった利用者の区切りに置かない", async () => {
     const userKey = { pk: `USER#${CREATED}`, sk: "USER" };
     const create: Handler = async () => ({

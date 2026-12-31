@@ -99514,7 +99514,7 @@
 },
 "operation": {
 "type": "string",
-"pattern": "^[a-z_]+\\.[a-z_]+$"
+"pattern": "^[a-z_]+(?:\\.[a-z_]+)+$"
 },
 "target": {
 "anyOf": [

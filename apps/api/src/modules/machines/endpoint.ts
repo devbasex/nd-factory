@@ -21,7 +21,7 @@ import { detachReport } from "./machine-detaches.ts";
 import { chooseHeartbeatPath, type CheckedBeat } from "./short-heartbeats.ts";
 import { cutMachine } from "./registry.ts";
 import { judgeRequestRate } from "./limits.ts";
-import { authenticateMachine, commitUnchanged, keptMachineAudit, machineAuditItem, recordRefusal, type MachineAuthChecked, type MachineAuthOk, type MachineEndpointDeps, withMachine } from "./machine-auth.ts";
+import { authenticateMachine, commitUnchanged, keptMachineAudit, type MachineAudit, machineAuditItem, recordRefusal, type MachineAuthChecked, type MachineAuthOk, type MachineEndpointDeps, withMachine } from "./machine-auth.ts";
 import { commitMachineRequest, readMachine, retireAlso, retiredColumns } from "./rows.ts";
 import type { RatePatch } from "./limits.ts";
 import { flushAudits } from "@nd-factory/core/audit-folds";
@@ -277,7 +277,7 @@ type Exchange = {
 type CheckedExchange = Omit<Exchange, "auth"> & { readonly auth: MachineAuthChecked };
 // operation は、要求の操作と別の操作を記録するとき（ハートビートを受けて会話へ自動で対処を頼んだ文など）
 // conversationRole と itemIndex は、バトラーかオーガナイザーが捌いた返しの要素ごとの行。system は、サーバーが自分で行ったこと（前の答えの送り直し）の行
-type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: { readonly projectId: Id<"prj"> }; readonly github: AuditGithub; readonly browser: AuditBrowser; readonly placedPlugins: AuditPlacedPlugins };
+type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: MachineAudit["system"]; readonly github: AuditGithub; readonly browser: AuditBrowser; readonly placedPlugins: AuditPlacedPlugins };
 
 // 要求の照合と記録を writes と 1 回のトランザクションで確定させてから、bodyOf の値に要求の間隔を足して返す。set は、要求の数に重ねてマシンの行に書く列
 async function commitAndReply(
@@ -412,7 +412,7 @@ async function approvalsCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, approvals, ownAudit, auditOf, log, runtime } = exchange;
   const request = approvalRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
-  const resent: ResentAudit = ({ approvalId, projectId, reasons }) => auditOf({ system: { projectId }, targetIds: { approval_id: approvalId }, reasons });
+  const resent: ResentAudit = ({ approvalId, projectId, ownerId, reasons }) => auditOf({ system: { projectId, ownerId }, targetIds: { approval_id: approvalId }, reasons });
   const checked = await approvals.check(deps.db, auth.row, request.data);
   const reasons = checked.answer === null || checked.answer.result === "closed" ? [] : [checked.answer.reason];
   return commitAndReply(exchange, [...ownAudit({ reasons })], async () => {

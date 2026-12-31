@@ -269,6 +269,25 @@ describe("操作の記録を読む（S11-1）", () => {
     expect(first.next_cursor).not.toBeNull();
     expect(await w.ids(human(MEMBER), { cursor: first.next_cursor! })).toEqual([old]);
   });
+
+  it("本人の区切りに、返さない行が 1 回に読む数より多く続いても、その前の記録へ届く（#3796）", async () => {
+    const w = world();
+    const old = [w.seed(0, { project_id: WEB, owner_id: OWNER }), w.seed(1)];
+    for (let k = 2; k <= 1_300; k += 1) w.seed(k, { project_id: undefined });
+    expect(await w.ids(human(OWNER))).toEqual(old.toReversed());
+    for (let k = 1_301; k <= 5_200; k += 1) w.seed(k, { project_id: undefined });
+    const first = await w.list(human(OWNER));
+    expect(first.items).toEqual([]);
+    expect(await w.ids(human(OWNER), { cursor: first.next_cursor! })).toEqual(old.toReversed());
+  });
+
+  it("1 回に読む数の境目が要素の行の途中に当たっても、その要求を 1 件のまま返す", async () => {
+    const w = world();
+    const split = w.seed(0, { actor: humanActor(MEMBER), item_index: 0 });
+    for (const item_index of [1, 2, 3]) w.seed(0, { audit_id: split, actor: humanActor(MEMBER), item_index, result: { outcome: "rejected", status: 409, reasons: [`reason_${item_index}`] } });
+    for (let k = 1; k <= 498; k += 1) w.seed(k);
+    expect((await w.list(human(MEMBER))).items).toEqual([expect.objectContaining({ record_id: split, result: { outcome: "partial", status: 200, reasons: ["reason_3", "reason_2", "reason_1"] } })]);
+  });
 });
 
 describe("見える範囲（I2）", () => {
