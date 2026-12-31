@@ -103,6 +103,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/approval-not-listed.md",
+      "id": "ndf-approval-not-listed",
+      "audience": "user",
+      "en": {
+        "title": "Answer an approval that is not in the question list",
+        "summary": "Send your answer to an approval that only reached the conversation, and check that it arrived"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/others-request.md",
       "id": "ndf-others-request",
       "audience": "user",
@@ -119,6 +129,16 @@
       "en": {
         "title": "Decide whether to use other people's comments",
         "summary": "Read comments others left on an issue, and choose which ones the AI may use"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/comment-notice.md",
+      "id": "ndf-comment-notice",
+      "audience": "user",
+      "en": {
+        "title": "Check for comments the AI has not received",
+        "summary": "See whether other people's comments reached the AI, and whether NDF can use your team's member list"
       }
     },
     {
@@ -179,6 +199,16 @@
       "en": {
         "title": "Play your new game and say if it is right",
         "summary": "Open the finished game, play it, then finish it or ask for changes"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/beginner-mode.md",
+      "id": "ndf-beginner-mode",
+      "audience": "user",
+      "en": {
+        "title": "Turn beginner mode on or off",
+        "summary": "Make the AI's messages and questions simpler, check that it works, and turn it off"
       }
     },
     {
@@ -587,12 +617,32 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/approval-setting.md",
+      "id": "ndf-approval-setting",
+      "audience": "user",
+      "en": {
+        "title": "Change the approval before changes go live",
+        "summary": "Ask for more or fewer approvals before changes go live, or answer them on GitHub"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/sub-repository.md",
       "id": "ndf-sub-repository",
       "audience": "user",
       "en": {
         "title": "Choose automatic checks for a sub repository",
         "summary": "Pick which checks run in a supporting repository, and how often"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/repository-split.md",
+      "id": "ndf-repository-split",
+      "audience": "user",
+      "en": {
+        "title": "Move a working feature to another repository",
+        "summary": "Ask the AI to move a feature, follow its progress, and answer the approvals"
       }
     },
     {
