@@ -44,6 +44,22 @@ const reason = (host: HTMLElement) => host.querySelector('[data-part="control-bl
 
 afterEach(unmountAll);
 
+describe("PC の状態で再開を押せないときの次の一手（#3656）", () => {
+  it.each([
+    ["つながっていない", { state: "offline" }, "offline", "environment"],
+    ["版が古い", { runtime_outdated: true }, "outdated", "environment"],
+    ["Docker を使えない", { containers: "docker_unavailable" }, "dockerUnavailable", "environment"],
+  ])("%s PC では、理由の横に直すページを開くリンクを出す", (_name, over, block, item) => {
+    const host = show(container({ state: "stopped" }), machine(over));
+    expect(reason(host)).not.toBeNull();
+    expect(host.querySelector(`[data-machine-fix="${block}"]`)?.getAttribute("href")).toBe(`/me/machines?machine=mch_1&item=${item}`);
+  });
+
+  it("押せるときと、この端末がオフラインのときは出さない", () => {
+    for (const host of [show(container({ state: "stopped" })), show(container({ state: "stopped" }), machine({ state: "offline" }), false)]) expect(host.querySelector("[data-machine-fix]")).toBeNull();
+  });
+});
+
 describe("停止・再開・削除のボタン", () => {
   it("動いているものには停止と削除、止まったものと失敗したものには再開と削除を出し、途中のものには進みだけを出す", () => {
     expect(buttons(show(container()))).toEqual([["restart", false], ["stop", false], ["delete", false]]);

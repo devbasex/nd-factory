@@ -9,7 +9,8 @@ import { TimeText } from "../ui/time-text.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import type { BellItem, WaitingItem, WaitingRun } from "./frame/bell-items.ts";
 import { preparingPath } from "./local/new-session-dialog.tsx";
-import { controlBlock } from "./local/session-control.tsx";
+import { MachineFix } from "./local/machine-fix.tsx";
+import { controlBlock, controlMachineBlock } from "./local/session-control.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
 import { useResume } from "./local/session-secrets.tsx";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
@@ -169,6 +170,8 @@ function runControlsOf(container: ListRow<"session_containers.list">, run: Waiti
     ready,
     // 同じ所でまた止まった動いているセッションでは、原因を直すのが先なので、会話に頼むを主のボタンにする
     askFirst: seen.same && !stopped,
+    machine,
+    machineBlock: controlMachineBlock("resume", { online, machine, teamId }),
     block,
     reason: stopped || ready ? block : null,
   };
@@ -186,7 +189,7 @@ function RunWaiting<R extends StoppedRoute>({ client, io, action, place, run, as
   if (container === undefined) return null;
 
   const online = io.online();
-  const { seen, stopped, ready, askFirst, block, reason } = runControlsOf(container, run, feed, online, io.clock.epochMs());
+  const { seen, stopped, ready, askFirst, block, reason, machine, machineBlock } = runControlsOf(container, run, feed, online, io.clock.epochMs());
   const target = { issue: run.issue, updated_at: run.updatedAt };
   const pressable = { disabled: action.busy || resume.reading || block !== null, "aria-describedby": block === null ? undefined : note };
   const askButton = (
@@ -217,7 +220,7 @@ function RunWaiting<R extends StoppedRoute>({ client, io, action, place, run, as
       </div>
       {reason === null ? null : (
         <p className="nd-note" id={note}>
-          {t(reason)}
+          {t(reason)} <MachineFix block={machineBlock} machine={machine} />
         </p>
       )}
       <p className="nd-note">{t("screens.approvals.detail.dismissNote")}</p>
@@ -245,7 +248,8 @@ export function ResumeWaiting<R extends StoppedRoute>({ client, io, item, return
   const container = feed.containers.find((c) => c.machine_id === ids.machine_id && c.session_id === ids.session_id);
   const online = io.online();
   const machine = feed.machines.find((m) => m.machine_id === ids.machine_id) ?? null;
-  const block = container === undefined ? null : controlBlock("resume", { online, machine, teamId: feed.projects.find((p) => p.project_id === container.project_id)?.team_id ?? null });
+  const teamId = feed.projects.find((p) => p.project_id === container?.project_id)?.team_id ?? null;
+  const block = container === undefined ? null : controlBlock("resume", { online, machine, teamId });
   const stopped = container?.state === "stopped" || container?.state === "failed";
   return (
     <div data-part="resume-waiting">
@@ -265,7 +269,7 @@ export function ResumeWaiting<R extends StoppedRoute>({ client, io, item, return
       ) : null}
       {block !== null && stopped ? (
         <p className="nd-note" id={note}>
-          {t(block)}
+          {t(block)} <MachineFix block={controlMachineBlock("resume", { online, machine, teamId })} machine={machine} />
         </p>
       ) : null}
       <ActionNotes action={action} online={online} />

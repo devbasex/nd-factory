@@ -51,6 +51,12 @@
         "teamOff": "Use for this team is turned off",
         "resting": "Resting. Press \"Bring back\" under \"Your machines\" in settings, or run `node nd-runtime.mjs start` on the PC, to use it"
       },
+      "fix": {
+        "auth": "Sign in on {{name}}",
+        "update": "Update the nd runtime on {{name}}",
+        "team": "Set the teams {{name}} is used for",
+        "check": "Check {{name}}"
+      },
       "prep": {
         "heading": "Preparing the session",
         "lead": "The first time, getting the image takes a few minutes. Preparation continues even if you close this screen",
@@ -178,7 +184,6 @@
       "name": "Session name",
       "nameNote": "Leave empty to show the name of the working folder",
       "branchesUnknown": "Branch suggestions for this repository are not available yet. You can type a name and start",
-      "fixAuth": "Set up NDF authentication",
       "ndfMissing": "This repository has no NDF settings yet. We recommend starting a session and asking it to set up NDF first",
       "existing": {
         "runningElsewhere": {
