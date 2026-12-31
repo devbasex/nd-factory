@@ -100,12 +100,13 @@ function NewMaking({ onSend, ...row }: ListProps) {
   );
 }
 
-/** 「設定を進める」。Skill の頭の値から生成した一覧で、行を押すと Skill を起動する文を送る */
+/** 「設定を進める」。Skill の頭の値から生成した一覧で、トグルを持つ手順書は On のときだけ出す。行を押すと Skill を起動する文を送る */
 function SetupScenarios({ onSend, ...row }: ListProps) {
   const { t, locale } = useI18n();
+  const flags = useContext(FeatureFlagsContext);
   return (
     <ScenarioSection title={t("screens.mission.setupTitle")} lead={t("screens.mission.setupLead")} part="mission-scenarios">
-      {MISSION_SCENARIOS.map(({ id, name, summary }) => (
+      {MISSION_SCENARIOS.filter(({ feature }) => feature === null || flags.get(feature) === true).map(({ id, name, summary }) => (
         <li key={id} data-mission-scenario={id}>
           {/* nd-factory は、手順書を置くプラグインの名前（data/mission-scenarios/.claude-plugin/plugin.json） */}
           <ScenarioRow {...row} name={textIn(name, locale)} summary={textIn(summary, locale)} onPress={() => onSend(`/nd-factory:${id}`, "mission_scenarios")} />

@@ -137,7 +137,7 @@
     "stopped_session_reading": "Read the status and terminal screen of a session that stopped before its conversation began, from your own session in the same project (in progress)",
     "mfa": "Register a passkey or an authenticator app, and confirm it is you only before critical actions (in progress)",
     "change_marks": "Reload only the lists that changed, to reduce traffic (in progress)",
-    "development_start": "Start development from a mission conversation (in progress)",
+    "development_start": "Start development from a mission conversation",
     "status_panel": "See each PC's load and its running containers and AIs in the Status panel (in progress)",
     "secret_shares": "Let another project use a secret without showing its value (in progress)"
   }
