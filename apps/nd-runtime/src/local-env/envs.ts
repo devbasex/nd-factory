@@ -97,6 +97,18 @@ function createKeeper(docker: CommandRunner, { records, patch }: Book) {
 
 type Keeper = ReturnType<typeof createKeeper>;
 
+type Content = Pick<LocalEnvRecord, "project_id" | "definition"> & { readonly services: ReturnType<typeof servicesOf> };
+
+/** 起こす中身。渡されなければ、覚えているものを使う。環境定義かコードの写しが無くて起こせなければ、その理由 */
+function contentOf(given: LocalEnvGiven | null, previous: LocalEnvRecord | undefined): Content | "definition" | "code_missing" {
+  const { project_id, definition } = given ?? previous ?? {};
+  if (project_id === undefined) return "definition";
+  const services = servicesOf(definition);
+  const isCodeGone = given === null && previous?.code_at === null;
+  if (isCodeGone && Object.values(services).some(({ code, dockerfile }) => code !== undefined || dockerfile !== undefined)) return "code_missing";
+  return { project_id, definition, services };
+}
+
 /** 起こす。`reserved` は、数の上限に数える起こしている途中のものと、それが使うイメージ。取った分は、`raise` が終わったら呼ぶ側が返す */
 function createRaiser(deps: LocalEnvDeps, { records, put, patch, forget }: Book, { settle }: Keeper, reserved: Map<string, readonly string[]>, cleaner: Pick<ReturnType<typeof createEnvCleaner>, "dropReplaced">) {
   const { docker, now } = deps;
@@ -112,44 +124,43 @@ function createRaiser(deps: LocalEnvDeps, { records, put, patch, forget }: Book,
     return null;
   };
 
+  /** 動いていたものに触れずに断られた後の覚え書き */
+  const putBack = async (name: string, previous: LocalEnvRecord | undefined, definition: unknown, shortage_mb: number | null): Promise<void> => {
+    // 動いていたものには触れていないので、そのまま続ける。初めてなら、起こすものがまだ無い。空きが足りないときだけは、足りない量を出せるように残す
+    if (previous?.phase === "running") await patch(name, previous);
+    else if (previous === undefined && shortage_mb === null) await forget(name);
+    else await patch(name, { ...(previous ?? { definition }), phase: "failed", reason: null, shortage_mb });
+  };
+
+  /** 起こし終えたか、起こす途中で失敗した後の覚え書き */
+  const putResult = async (name: string, isUp: boolean, fields: Partial<LocalEnvRecord>): Promise<void> => {
+    const gate = isUp ? (await readContainers(docker, name)).get(gateContainer(name)) : undefined;
+    await patch(name, { ...fields, phase: isUp ? "running" : "failed", used_at: now(), gate_started_at: gate?.startedAt ?? null });
+  };
+
   const raise = async (name: string, given: LocalEnvGiven | null): Promise<LocalEnvStart> => {
     const refused = { ok: false, replaced: false, copied: false } as const;
     await settle(name);
     const previous = records.get(name);
-    const project = given?.project_id ?? previous?.project_id;
-    if (project === undefined) return { ...refused, code: "definition", details: [] };
-    const definition = given === null ? previous?.definition : given.definition;
-    const services = servicesOf(definition);
-    const isCodeMissing = given === null && previous?.code_at === null && Object.values(services).some(({ code, dockerfile }) => code !== undefined || dockerfile !== undefined);
-    if (isCodeMissing) return { ...refused, code: "code_missing", details: [] };
+    const content = contentOf(given, previous);
+    if (typeof content === "string") return { ...refused, code: content, details: [] };
+    const { project_id, definition, services } = content;
     const others = await reserve(name, imageRefs(name, services));
     if (others !== null) return { ...refused, code: "too_many", details: others };
 
     const startedAt = now();
     const blank = { gate_started_at: null, code_at: null, memory_mb: null, definition: null, used_at: startedAt, started_at: startedAt, stopped_at: null, storage_mb: null, caches_mb: 0 };
-    await put({ ...blank, ...previous, name, project_id: project, phase: "starting", reason: null, shortage_mb: null });
+    await put({ ...blank, ...previous, name, project_id, phase: "starting", reason: null, shortage_mb: null });
     const dropCaches = (previous?.caches_mb ?? 0) > CACHES_MB_MAX;
     const result = await startLocalEnv(deps, { env: name, definition, source: given?.source ?? null, dropCaches });
     if (!result.ok && !result.replaced) {
-      const shortage_mb = result.shortageMb ?? null;
-      // 動いていたものには触れていないので、そのまま続ける。初めてなら、起こすものがまだ無い。空きが足りないときだけは、足りない量を出せるように残す
-      if (previous?.phase === "running") await patch(name, previous);
-      else if (previous === undefined && shortage_mb === null) await forget(name);
-      else await patch(name, { ...(previous ?? { definition }), phase: "failed", reason: null, shortage_mb });
+      await putBack(name, previous, definition, result.shortageMb ?? null);
       // 大きすぎるイメージは、期限まで残さない
       if (result.code === "images_too_large") await cleaner.dropReplaced(name, imageRefs(name, services));
       return result;
     }
-    const gate = result.ok ? (await readContainers(docker, name)).get(gateContainer(name)) : undefined;
-    await patch(name, {
-      phase: result.ok ? "running" : "failed",
-      definition,
-      started_at: startedAt,
-      used_at: now(),
-      gate_started_at: gate?.startedAt ?? null,
-      ...(dropCaches ? { caches_mb: 0 } : {}),
-      ...((result.ok ? given !== null : result.copied) ? { code_at: startedAt } : {}),
-    });
+    const isCopied = result.ok ? given !== null : result.copied;
+    await putResult(name, result.ok, { definition, started_at: startedAt, ...(dropCaches ? { caches_mb: 0 } : {}), ...(isCopied ? { code_at: startedAt } : {}) });
     if (result.ok) await cleaner.dropReplaced(name, [...imageRefs(name, servicesOf(previous?.definition)), ...imageRefs(name, services)]);
     return result;
   };

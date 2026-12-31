@@ -141,6 +141,29 @@ describe("起こす・止める・消す・状態を読む", () => {
     expect(envs.list()).toMatchObject([{ name: "shop", project_id: SHOP }]);
   });
 
+  // 現状固定: 起こす操作の、断り方と失敗の後の覚え書き
+  it("覚えの無いものをコード無しで起こすと、環境定義が無いと断る", async () => {
+    expect(await (await boot()).start("shop", null)).toEqual({ ok: false, replaced: false, copied: false, code: "definition", details: [] });
+  });
+
+  it("止まっているものを検査に外れる環境定義で起こすと、忘れずに failed で残す", async () => {
+    const envs = await boot();
+    await envs.start("shop", given());
+    await envs.stop("shop", "user");
+    expect(await envs.start("shop", given(SHOP, { definition: { version: 1 } }))).toMatchObject({ ok: false, code: "definition" });
+    expect(await envs.status("shop")).toMatchObject({ state: "failed" });
+    expect(envs.list()).toMatchObject([{ name: "shop", project_id: SHOP }]);
+  });
+
+  it("コードを写した後に起きなければ、写した時刻は新しくなる", async () => {
+    const envs = await boot();
+    await envs.start("shop", given());
+    clock += HOUR;
+    fake.state.broken = true;
+    expect(await envs.start("shop", given())).toMatchObject({ ok: false, copied: true });
+    expect(await envs.status("shop")).toMatchObject({ state: "failed", code_at: "2026-12-27T04:10:00.000Z" });
+  });
+
   it("アプリだけが落ちたら failed で、再起動とは数えない", async () => {
     const envs = await boot();
     await envs.start("shop", given());

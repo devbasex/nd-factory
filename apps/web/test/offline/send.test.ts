@@ -52,6 +52,30 @@ describe("段 2 の結果の判定", () => {
     expect(classify({ reply: answer })).toBe(kind);
   });
 
+  // 現状固定: 答えごとの、判定の値の全体
+  const later = { kind: "retry", rateLimited: false, unsent: false };
+  const outside = (status: number, result: object) => ({ ...reply(status), result: result as never });
+  it.each([
+    ["本文が API の形の 403", outside(403, { ok: false, status: 403, reason: "forbidden" }), { kind: "reject", hold: true, deny: true, result: { ok: false, status: 403, reason: "forbidden" } }],
+    ["本文が API の形の 409", outside(409, { ok: false, status: 409, reason: "taken" }), { kind: "reject", hold: true, deny: false, result: { ok: false, status: 409, reason: "taken" } }],
+    ["本文が API の形の 500", outside(500, { ok: false, status: 500, reason: "internal" }), later],
+    ["本文の形が違う 403", outside(403, { ok: false, status: 0, reason: "response_invalid" }), later],
+    ["本文の形が違う 200", outside(200, { ok: false, status: 0, reason: "response_invalid" }), later],
+    ["結果の無い 200", outside(200, { ok: true, results: [] }), later],
+    ["アイテムの 429", reply(200, { status: 429, reason: "rate_limited" }), later],
+    ["アイテムの 503", reply(200, { status: 503, reason: "unavailable" }), later],
+    ["アイテムの 422", reply(200, { status: 422, reason: "used" }), { kind: "unknown", deny: false, stop: false, result: { status: 422, reason: "used" } }],
+    ["アイテムの in_progress", reply(200, { status: 409, reason: "in_progress" }), later],
+    ["429", reply(429), { kind: "retry", rateLimited: true, unsent: true }],
+  ])("%sの判定の値", (_name, answer, decision) => {
+    expect(classifyResult({ cls: confirm, resent: false, idempotent: true, hasInput: false, reply: answer })).toEqual(decision);
+  });
+
+  it("再送の 404 は、権限の喪失を示さない理由の印に関わらず対象を保留の並びに足し、続きを止めない", () => {
+    const answer = reply(200, { status: 404, reason: "not_found" });
+    expect(classifyResult({ cls: confirm, resent: true, idempotent: true, hasInput: true, reply: answer, keepsAccess: () => true })).toEqual({ kind: "unknown", deny: true, stop: false, result: { status: 404, reason: "not_found" } });
+  });
+
   it("再送の 403・404 は結果未確認、冪等キーを受けない操作の 503 も結果未確認で止める", () => {
     for (const status of [403, 404]) {
       expect(classify({ resent: true, reply: reply(200, { status, reason: "x" }) })).toBe("unknown");
