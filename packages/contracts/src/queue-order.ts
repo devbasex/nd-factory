@@ -18,13 +18,29 @@ const HELD_RESULTS: ReadonlySet<string> = new Set(["blocked", "waiting_on", "ver
 /** 計画が待機（順番待ち）か条件待ちなどに置いている項目か。止まりでなく、待てば進む */
 export const isPlanWaiting = (item: Pick<QueueItem, "kind" | "result">): boolean => isOrderable(item) || HELD_RESULTS.has(item.result);
 
-/** 上限まで絞るときに残す順。0 実行中、1 人の作業・判断・対処を待つものなど、2 順番待ち、3 条件を待つもの、4 終わったもの */
-function keepRank(item: QueueItem): number {
-  if (item.result === "running") return 0;
-  if (isOrderable(item)) return 2;
-  if (HELD_RESULTS.has(item.result)) return 3;
-  return item.result === "done" ? 4 : 1;
-}
+/** 知らせの状態。流してよい範囲の外の Issue・対の Issue の片方だけが済んだもの・別のセッションへ渡したもの */
+const NOTICE_RESULTS = ["out_of_scope", "half_done", "transferred"] as const;
+
+/** 上限まで絞るときに残す順の表（#3881）。上の組から枠を使う。NDF が足した状態は、ここに書くまで知らせと同じ組にする */
+const KEEP_ORDER: readonly (readonly string[])[] = [
+  ["running"],
+  // 人の作業・判断・対処を待つものと、ほかの PC が流しているもの
+  [
+    ...["human_work", "asking", "approval_held", "unapproved", "escalated", "answered", "handed", "operation_answered", "on_hold", "locked"],
+    ...["stuck", "repeated", "auth_stopped", "disk_low", "filter_stopped", "gone_keys_stopped", "main_dir_behind", "disconnected"],
+  ],
+  ["queued"],
+  // 待てば進むもの。retrying は、失敗した棚卸しと課題発見が次の時期を待つもの
+  [...HELD_RESULTS, "retrying"],
+  NOTICE_RESULTS,
+  ["done"],
+];
+const KEEP_RANKS: ReadonlyMap<string, number> = new Map(KEEP_ORDER.flatMap((results, rank) => results.map((result) => [result, rank] as const)));
+const rankOf = (result: string): number => KEEP_RANKS.get(result) ?? KEEP_ORDER.indexOf(NOTICE_RESULTS);
+const QUEUED_RANK = rankOf("queued");
+
+/** 項目を残す順。Issue でない順番待ち（棚卸し）は、始まる見込みの順を持たないので、ロックの空きを待つもの（locked）と同じにする */
+const keepRank = (item: QueueItem): number => rankOf(item.result === "queued" && !isOrderable(item) ? "locked" : item.result);
 
 /**
  * キューの項目を max 件まで絞る（#2625。session-queues.md の「キューの項目の絞り方」）。順番待ちは始まる見込みの順に、ほかはリポジトリから 1 件ずつ順に取る。
@@ -40,8 +56,8 @@ export function pickItems(items: readonly QueueItem[], max: number): QueueItem[]
     taken.set(key, turn + 1);
     return { item, rank, turn };
   });
-  ranked.sort((a, b) => a.rank - b.rank || (a.rank === 2 ? byStart(a.item, b.item) : a.turn - b.turn));
-  const queued = ranked.filter(({ rank }) => rank === 2).map(({ item }) => item);
+  ranked.sort((a, b) => a.rank - b.rank || (a.rank === QUEUED_RANK ? byStart(a.item, b.item) : a.turn - b.turn));
+  const queued = ranked.filter(({ rank }) => rank === QUEUED_RANK).map(({ item }) => item);
   const heads = queued.filter((item, index) => queued.findIndex(({ repo }) => repo === item.repo) === index);
   const kept = new Set([...new Set([...heads, ...ranked.map(({ item }) => item)])].slice(0, max));
   return items.filter((item) => kept.has(item));

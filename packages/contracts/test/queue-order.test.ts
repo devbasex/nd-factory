@@ -20,6 +20,33 @@ describe("キューの項目を絞る（#2625）", () => {
     expect([2, 3].map((max) => namesOf(pickItems(items, max)))).toEqual([["web#3", "web#4"], ["web#2", "web#3", "web#4"]]);
   });
 
+  it("範囲の外の Issue と対の知らせが 100 件を超えても、順番待ちを始まる見込みの順に枠の残りまで残す（#3881）", () => {
+    const notices = [
+      ...Array.from({ length: 80 }, (_, n) => item("web", `#${n + 1000}`, "out_of_scope")),
+      ...Array.from({ length: 24 }, (_, n) => item("web", `#${n + 2000} と #${n + 3000}`, "half_done", { kind: "pair" })),
+    ];
+    // 渡す並びは、始まる見込みの逆
+    const queued = Array.from({ length: 57 }, (_, n) => item("web", `#${57 - n}`, "queued", { start_position: 57 - n }));
+    const people = [item("web", "#101", "running"), item("web", "#102", "human_work"), item("web", "#103", "asking"), item("web", "#104", "stuck")];
+    const picked = pickItems([...notices, ...queued, ...people], 60);
+    expect(picked).toHaveLength(60);
+    expect(namesOf(picked.filter(({ result }) => result === "queued").toReversed())).toEqual(Array.from({ length: 56 }, (_, n) => `web#${n + 1}`));
+    expect(picked.filter(({ result }) => result !== "queued")).toEqual(people);
+  });
+
+  it.each(["running", "human_work", "asking", "approval_held", "unapproved", "escalated", "stuck", "repeated", "auth_stopped", "handed", "operation_answered", "answered", "on_hold", "disk_low", "disconnected"])(
+    "%s は、リポジトリごとの先頭のほかの順番待ちより先に残す",
+    (result) => {
+      const items = [item("web", "#1", "queued", { position: 1 }), item("web", "#2", "queued", { position: 2 }), item("web", "#3", result)];
+      expect(namesOf(pickItems(items, 2))).toEqual(["web#1", "web#3"]);
+    },
+  );
+
+  it("表に無い状態の項目は、順番待ちより先に残さない（#3881）", () => {
+    const items = [item("web", "#1", "brand_new_state"), item("web", "#2", "queued", { position: 1 }), item("web", "#3", "queued", { position: 2 }), item("docs", "#4", "constructor")];
+    expect(namesOf(pickItems(items, 2))).toEqual(["web#2", "web#3"]);
+  });
+
   it("同じ Issue の別の項目を残していれば、外した数に入れない", () => {
     const [locked, twin, other] = [item("web", "#1", "locked"), item("web", "#1", "queued"), item("web", "#2", "queued", { verifies: [9] })];
     expect(omittedItems([locked!, twin!, other!], [locked!])).toEqual([{ repo: "web", result: "queued", verifies: true, count: 1 }]);

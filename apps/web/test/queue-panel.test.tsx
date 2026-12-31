@@ -1616,8 +1616,17 @@ describe("着手前の、始まる見込みの順と絞った件数（#2625）",
   it("絞った件数を、順番を待つものと条件を待つものに分けて枝ごとに出す。行の届かない枝も出し、ほかのカードの分は混ぜない", () => {
     const omitted = [{ repo: "acme-app", result: "queued", count: 31 }, { repo: "acme-app", result: "waiting_on", count: 60 }, { repo: "acme-app", result: "blocked", count: 10 }, { repo: "acme-tools", result: "waiting_on", count: 5 }, { repo: "acme-app", result: "queued", verifies: true as const, count: 2 }];
     const { host } = render(panel(queueOf({ items: [queued("acme-app", "#1", 1), queued("acme-tools", "#7", 1)], omitted })));
-    expect(more(host)).toEqual([["acme-app", false, "ほか 2 件"], ["acme-app", true, "ほか 70 件"], ["acme-tools", true, "ほか 5 件"], ["acme-app", false, "ほか 31 件"]]);
-    expect(host.querySelector('section[data-card="verify"] [data-part="queue-more"]')?.textContent).toBe("ほか 2 件");
+    expect(more(host)).toEqual([["acme-app", false, "計画に入っている Issue がほか 2 件"], ["acme-app", true, "計画に入っている Issue がほか 70 件"], ["acme-tools", true, "計画に入っている Issue がほか 5 件"], ["acme-app", false, "計画に入っている Issue がほか 31 件"]]);
+    expect(host.querySelector('section[data-card="verify"] [data-part="queue-more"]')?.textContent).toBe("計画に入っている Issue がほか 2 件");
+  });
+
+  it("範囲の外の Issue と知らせの数は、計画に入っている Issue の数と混ぜず、別のカードに別の文で出す（#3881）", () => {
+    const omitted = [{ repo: "acme-app", result: "queued", count: 53 }, { repo: "acme-app", result: "out_of_scope", count: 80 }, { repo: "acme-app", result: "half_done", count: 24 }, { repo: "acme-app", result: "done", count: 1 }];
+    const { host } = render(panel(queueOf({ items: [queued("acme-app", "#1", 1)], omitted })));
+    const moreIn = (card: string) => [...host.querySelectorAll(`section[data-card="${card}"] [data-part="queue-more"]`)].map((e) => e.textContent);
+    expect(moreIn("before")).toEqual(["計画に入っている Issue がほか 53 件"]);
+    expect(moreIn("other")).toEqual(["計画に入っていないものも含めて、ほか 104 件"]);
+    expect(moreIn("done")).toEqual(["計画に入っていないものも含めて、ほか 1 件"]);
   });
 
   it("リポジトリが 1 つだけなら、枝を出さず、見込みの順を返さない版でも今のとおり番号を出す", () => {
