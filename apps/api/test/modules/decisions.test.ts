@@ -1225,9 +1225,14 @@ describe("エンドポイント machine の承認資料の経路", () => {
 describe("オーガナイザーが先に捌く（#1385）", () => {
   const materialOf = (ask = ASK): ApprovalMaterial => ({ summary: null, design_review: null, diff: null, merge: null, ask, unknown_fields: [], truncated: [] });
   const asking = (over: Partial<ApprovalRequest> = {}) => requestOf({ issue: null, pr: null, step: "ask", what: ASK.question, material: materialOf(), issuer: "worker", ...over });
+  // 元の質問（ASK）が持つ資料。書き直しに残す
+  const ORIGINAL_FILE = { kind: "file" as const, ref: "acme/web:src/env.ts", command: null, note: null, url: null, excerpt: "", clipped: false, redacted: false };
   const RELAY = {
     language: "ja" as const,
     title: "検証環境を今月だけ足してよいか",
+    premise: "e2e を流す検証環境の話",
+    problem: "共有の環境が埋まっている",
+    to_decide: "今月だけ足すか",
     summary: "共有の環境は来週まで埋まっている",
     options: [
       { label: "今月だけ足す", description: "費用が増える", option: "足す" },
@@ -1235,7 +1240,7 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     ],
     recommendation: { option: "今月だけ足す", reason: "今週の公開に要る" },
     free_text: true,
-    evidence: [{ kind: "issue" as const, ref: "acme/web#34", command: null, note: null, url: "https://github.com/acme/web/issues/34", excerpt: "月で絞る", clipped: false, redacted: false }],
+    evidence: [{ kind: "issue" as const, ref: "acme/web#34", command: null, note: null, url: "https://github.com/acme/web/issues/34", excerpt: "月で絞る", clipped: false, redacted: false }, ORIGINAL_FILE],
   };
   let ids = 0x7000;
   const triage = <const T extends object>(item: T) => ({ request_id: uuid((ids += 1)), container_id: SES, digest: DIGEST, ...item });
@@ -1309,10 +1314,10 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     const changes = { files: [{ path: `keys/${secret}`, additions: 1, deletions: 0 }], total: 1, additions: 1, deletions: 0 };
     const ci = { passed: 3, failed: 0, running: 1, as_of: "2026-12-20T01:02:03.000Z" };
     const content = { kind: "pull" as const, title: "https://example.com/?token=x を外す", changes, ci, reviews: { approved: 1, changes_requested: 0, commented: 0 } };
-    const evidence = [{ kind: "issue" as const, ref: "acme/web#34", title: "PR", command: null, note: "変える所", url: "https://github.com/acme/web/issues/34", excerpt: `鍵は ${secret}`, clipped: false, redacted: false, content }];
+    const evidence = [{ kind: "issue" as const, ref: "acme/web#34", title: "PR", command: null, note: "変える所", url: "https://github.com/acme/web/issues/34", excerpt: `鍵は ${secret}`, clipped: false, redacted: false, content }, ORIGINAL_FILE];
     expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, evidence } })])).toEqual([{ result: "recorded", question_id: null }]);
     const item = await detail(w, id);
-    expect(item).toMatchObject({ relay: { evidence: [{ redacted: true, content: { title: content.title, ci, reviews: content.reviews, changes: { total: 1 } } }] } });
+    expect(item).toMatchObject({ relay: { evidence: [{ redacted: true, content: { title: content.title, ci, reviews: content.reviews, changes: { total: 1 } } }, { ref: ORIGINAL_FILE.ref }] } });
     expect(JSON.stringify(item["relay"])).not.toContain(secret);
   });
 
@@ -1335,6 +1340,7 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     const evidence = [
       { kind: "file" as const, ref: "acme/plugins:docs/design.md:3", title: "設計書", command: null, note: "方式の比べ方", url: `https://github.com/acme/plugins/blob/${sha}/docs/design.md#L3`, excerpt: "", clipped: false, redacted: false },
       { kind: "commit" as const, ref: `acme/web@${sha.slice(0, 7)}`, title: "試したコミット", command: null, note: "試行の結果", url: `https://github.com/acme/web/commit/${sha}`, excerpt: "", clipped: false, redacted: false },
+      ORIGINAL_FILE,
     ];
     const { summary: _summary, ...rest } = RELAY;
     const relay = { ...rest, decide: "検証環境を今月だけ足すか。", points: [`鍵は ${secret}`, "待つと 1 週間遅れる。"], evidence };
@@ -1368,7 +1374,7 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     const secret = `ghp_${"A1b2".repeat(9)}`;
     expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, summary: `鍵は ${secret}` } })])).toEqual([{ result: "recorded", question_id: null }]);
     const item = await detail(w, id);
-    expect(item).toMatchObject({ answerable: true, can_answer: true, triage_reason: "escalated", relay: { language: "ja", title: RELAY.title, options: RELAY.options, free_text: true, evidence: [{ ref: "acme/web#34" }] }, material: { ask: ASK } });
+    expect(item).toMatchObject({ answerable: true, can_answer: true, triage_reason: "escalated", relay: { language: "ja", title: RELAY.title, options: RELAY.options, free_text: true, evidence: [{ ref: "acme/web#34" }, { ref: ORIGINAL_FILE.ref }] }, material: { ask: ASK } });
     expect((item["relay"] as { summary: string }).summary).not.toContain(secret);
     expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
     expect(await counts()).toEqual({ waiting: 1, stopped: 0 });
@@ -1437,10 +1443,47 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(await w.triages([triage({ action: "escalate", relay: { ...relay, evidence: [mock(`prj_${uuid(0xfff)}`)] } })])).toEqual(refused);
     expect(await detail(w, id)).toMatchObject({ gate: "requirement", state: "waiting", relay: null });
     expect(await w.triages([triage({ action: "escalate", relay: { ...relay, evidence: [mock(PRJ), ...RELAY.evidence] } })])).toEqual(recorded);
-    expect(await detail(w, id)).toMatchObject({ answerable: true, relay: { evidence: [{ kind: "mock", ref: mock(PRJ).ref }, { kind: "issue" }] } });
+    expect(await detail(w, id)).toMatchObject({ answerable: true, relay: { evidence: [{ kind: "mock", ref: mock(PRJ).ref }, { kind: "issue" }, { kind: "file" }] } });
     const plain = await held(requirement);
     expect(await plain.w.triages([triage({ action: "escalate", relay: { ...relay, no_mock: "見た目を変えない" } })])).toEqual(recorded);
     expect(await detail(plain.w, plain.id)).toMatchObject({ answerable: true, relay: { no_mock: "見た目を変えない" } });
+  });
+
+  describe("項目の抜けた書き直し（#3880）", () => {
+    const refused = [{ result: "refused", status: 400, reason: "item_invalid" }];
+    const target = { title: "検証環境の設計" };
+    const targeted = asking({ material: { ...materialOf(), brief: { target, premise: "前提" } } });
+
+    it.each([
+      ["前提", asking(), { ...RELAY, premise: undefined }],
+      ["課題", asking(), { ...RELAY, problem: undefined }],
+      ["決めたいこと", asking(), { ...RELAY, to_decide: undefined }],
+      ["元の依頼にあった資料", asking(), { ...RELAY, evidence: RELAY.evidence.slice(0, 1) }],
+      ["元の依頼にあった承認の対象", targeted, RELAY],
+    ])("%s が抜けていれば断り、元の依頼は変えず、期限を過ぎれば元の形で人へ出る", async (_name, over, relay) => {
+      const { w, id } = await held(over);
+      const before = approvalRow(w, id);
+      expect(await w.triages([triage({ action: "escalate", relay })])).toEqual(refused);
+      expect(approvalRow(w, id)).toEqual(before);
+      expect(await detail(w, id)).toMatchObject({ state: "waiting", answerable: false, relay: null });
+      w.now.ms += 20 * 60_000;
+      expect(await detail(w, id)).toMatchObject({ answerable: true, can_answer: true, relay: null, triage_reason: "timed_out", material: { ask: ASK } });
+    });
+
+    it("期限を過ぎて人へ出ている依頼は、抜けた書き直しが来ても見えたまま残る", async () => {
+      const { w, id } = await held(targeted);
+      w.now.ms += 20 * 60_000;
+      const before = await detail(w, id);
+      expect(await w.triages([triage({ action: "escalate", relay: RELAY })])).toEqual([{ result: "refused", status: 409, reason: "triage_closed" }]);
+      expect(await detail(w, id)).toEqual(before);
+      expect(before).toMatchObject({ answerable: true });
+    });
+
+    it("元の依頼に承認の対象も資料も無ければ、書き直しに無くても受ける", async () => {
+      const { w } = await held(asking({ step: "approve_merge", issue: 12, material: MATERIAL }));
+      const options = RELAY.options.map(({ label, description }, i) => ({ label, description, word: i === 0 ? ("approved" as const) : ("request_changes" as const) }));
+      expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, options, evidence: [] } })])).toEqual([{ result: "recorded", question_id: null }]);
+    });
   });
 
   it("質問の取り次ぎの資料は、元の質問の選択肢に当たらない選択肢があれば断り、名前が元の選択肢と同じなら当たる先を省ける（#1489）", async () => {

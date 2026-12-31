@@ -42,8 +42,14 @@ const RELAY = {
     { label: "待つ", description: "1 週間遅れる", option: "足さない" },
   ],
   recommendation: { option: "待つ", reason: "急がない" },
+  premise: "検証環境の話",
+  problem: "場所が足りない",
+  to_decide: "足すか",
   free_text: true,
-  evidence: [{ kind: "issue" as const, ref: "acme/web#34", command: null, note: null, url: "https://github.com/acme/web/issues/34", excerpt: "月で絞る", clipped: false, redacted: false }],
+  evidence: [
+    { kind: "file" as const, ref: "src/env.ts", command: null, note: null, url: null, excerpt: "", clipped: false, redacted: false },
+    { kind: "issue" as const, ref: "acme/web#34", command: null, note: null, url: "https://github.com/acme/web/issues/34", excerpt: "月で絞る", clipped: false, redacted: false },
+  ],
 };
 
 let ids = 0x7000;
