@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionQueue } from "@nd-factory/contracts/rows/local";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { RefusalNotice } from "../src/refusal-notices.ts";
 import type { RunBase } from "../src/run/base.ts";
 import { createQueues, type QueuesDeps } from "../src/run/queues.ts";
 import { type IssueFacts, newIssueFacts } from "../src/session-queues.ts";
@@ -25,10 +26,12 @@ let asked: Asked[];
 let allotted: { loads: { id: string; limit: number | null }[]; previous: Map<string, number>; last: string | null }[];
 let limited: object[];
 let logged: unknown[][];
+/** 会話へ知らせたもの */
+let told: RefusalNotice[];
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "run-queues-"));
-  [listed, frozen, unmasked, asked, allotted, limited, logged] = [[], new Set(), new Set(), [], [], [], []];
+  [listed, frozen, unmasked, asked, allotted, limited, logged, told] = [[], new Set(), new Set(), [], [], [], [], []];
   read = ({ facts }) => ({ queue: queueOf(2), facts, problems: [] });
 });
 afterEach(async () => {
@@ -52,7 +55,7 @@ const make = () => {
   };
   const manager = { state: async () => ({ sessions: listed }), maskOf: async (id: string) => (unmasked.has(id) ? null : (text: string) => text), isPaused: async (id: string) => frozen.has(id) };
   const base = { dir, log: (...args: unknown[]) => void logged.push(args), now: () => 1_000, signal: undefined, status: { paused: false } };
-  const deps = { docker: async () => ({ code: 1, stdout: "", stderr: "" }), sessions: { jobs, manager, isRunning: () => true }, notices: { reported: () => [] }, storage: { stage: () => "ok" }, readSoon: () => undefined };
+  const deps = { docker: async () => ({ code: 1, stdout: "", stderr: "" }), sessions: { jobs, manager, isRunning: () => true }, notices: { reported: () => [] }, storage: { stage: () => "ok" }, readSoon: () => undefined, tellRefusal: async (notice: RefusalNotice) => void told.push(notice) };
   return createQueues(base as unknown as RunBase, deps as unknown as QueuesDeps);
 };
 type Queues = ReturnType<typeof make>;
@@ -65,6 +68,16 @@ const titled = (title: string): IssueFacts => ({ ...newIssueFacts(), titles: new
 const savedIds = async (): Promise<string[]> => Object.keys(JSON.parse(await readFile(join(dir, "issue-titles.json"), "utf8")) as object);
 
 describe("キューを 1 回分読む", () => {
+  it("サブリポジトリの理由を、API へ送るキューに載せ、そのセッションの会話へ知らせる（#3684）", async () => {
+    const queues = make();
+    listed = running(A, B);
+    const sub_problems: SessionQueue["sub_problems"] = [{ repository: "acme/docs", code: "clone_failed", at: "2026-12-14T09:30:00.000Z" }];
+    read = ({ session_id, facts }) => ({ queue: session_id === A ? { ...queueOf(2), sub_problems } : queueOf(2), facts, problems: [] });
+    await queues.read(1);
+    expect(queues.area.heartbeat?.()?.queues?.map(({ queue }) => queue.sub_problems)).toEqual([sub_problems, undefined]);
+    expect(told).toMatchObject([{ sessionId: A }]);
+  });
+
   it("変わったものがあれば真を返し、同じ値なら偽を返す", async () => {
     const queues = make();
     listed = running(A, B);

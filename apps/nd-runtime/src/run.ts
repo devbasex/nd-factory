@@ -17,6 +17,7 @@ import { SigningError } from "./keystore.ts";
 import { RUNNING_NODE } from "./node-switch.ts";
 import { isMachineStopped, spawnQuit } from "./pc-stops.ts";
 import { createRefusalNotices } from "./refusal-notices.ts";
+import { SUB_PROBLEM_REASONS } from "./sub-problems.ts";
 import { type RunArea, stepsOf } from "./run/area.ts";
 import { createAreas } from "./run/area-files.ts";
 import { createApprovals } from "./run/approvals.ts";
@@ -286,7 +287,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
     const state = await messageOnce(collector, { container_id: sessionId, session_id: organizer.session.session_id }, { input_id: inputId, text });
     return state !== null && (state.message === inputId || state.handed === inputId);
   };
-  const refusalNotices = createRefusalNotices({ dir, reasons: INTAKE_REASONS, sendToOrganizer, now: base.now, logger: base.logger });
+  const refusalNotices = createRefusalNotices({ dir, reasons: [...INTAKE_REASONS, ...SUB_PROBLEM_REASONS], sendToOrganizer, now: base.now, logger: base.logger });
   await refusalNotices.load();
   const refusedRequests = createRefusedRequests(base, refusalNotices);
   const storage = createStorage(base, {
@@ -310,7 +311,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
     },
   });
   const localEnvs = await createLocalEnvKeeper(base, { docker: sessionDocker, containersAllowed, featureFlags, sessions, space: storage });
-  const queues = createQueues(base, { docker: collector.docker, sessions, notices, storage, readSoon: polls.ndfSoon });
+  const queues = createQueues(base, { docker: collector.docker, sessions, notices, storage, readSoon: polls.ndfSoon, tellRefusal: refusalNotices.tell });
   const approvals = createApprovals(base, { link, sessions, askersOf: notices.askersOf, readSoon: polls.ndfSoon, onTouched: queues.touched, tellRefusal: refusalNotices.tell });
   const inputs = createInputs(base, { link, collector, readings, dev, notices, jobs: sessions.jobs, onTouched: queues.touched });
   const pauses = createPauses(base, readings, dev);

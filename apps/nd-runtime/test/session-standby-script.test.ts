@@ -224,8 +224,12 @@ describe("待機モードから戻す（#1568）", () => {
     expect(calls.indexOf("supervisor --detach")).toBeGreaterThan(calls.indexOf("supervisor --leave"));
   });
 
-  it.each([["5 分たっていれば、見直す", 300, true], ["見直したばかりなら、見直さない", 0, false]])("butler: 巡回の値を待つサブリポジトリがあり、%s（#2842）", async (_name, seconds, expected) => {
-    const mark = join(root, "work/.nd/awaiting-patrol-plugins");
+  it.each([
+    ["巡回の値を待つサブリポジトリがあり、5 分たっていれば、見直す（#2842）", "awaiting-patrol-plugins", 300, true],
+    ["巡回の値を待つサブリポジトリがあり、見直したばかりなら、見直さない（#2842）", "awaiting-patrol-plugins", 0, false],
+    ["計画へ加えられない理由の残るサブリポジトリがあり、5 分たっていれば、見直す（#3684）", "sub-problem-plugins", 300, true],
+  ])("butler: %s", async (_name, file, seconds, expected) => {
+    const mark = join(root, "work/.nd", file);
     await writeFile(mark, "41\n");
     const at = Date.now() / 1000 - seconds;
     await utimes(mark, at, at);

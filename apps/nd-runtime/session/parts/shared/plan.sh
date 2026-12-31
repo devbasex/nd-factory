@@ -9,7 +9,11 @@ join_plan() {
   supervisor=$(supervisor_name)
   for _ in $(seq 30); do
     status=$(ndf "$supervisor" --status 2> /dev/null) || return 0
-    jq -e '.metrics | .state == "running" and (.repos | length) > 0' <<< "$status" > /dev/null || return 0
+    jq -e '.metrics | .state == "running" and (.repos | length) > 0' <<< "$status" > /dev/null || {
+      # 加える先の計画がもう無ければ、前に加えられなかった理由も終わっている。中断なら残す
+      ! jq -e '.metrics.repos | length == 0' <<< "$status" > /dev/null || while IFS= read -r repo; do clear_sub "$repo" issue_authors_open join_failed; done < <(project_repos sub)
+      return 0
+    }
     jq -e '.metrics.runner != null' <<< "$status" > /dev/null && break
     sleep 1
   done
@@ -30,20 +34,25 @@ join_plan() {
       [ -z "$marking" ] || mark_sub "$dir"
     fi
     # 計画のリポジトリは {repo, priority, scope, ...} の形で、repo が場所
-    [ ! -e "$awaiting" ] && jq -e --arg d "$dir" '.metrics.repos | map(.repo) | index($d) != null' <<< "$status" > /dev/null && { touch "$seen"; continue; }
+    [ ! -e "$awaiting" ] && jq -e --arg d "$dir" '.metrics.repos | map(.repo) | index($d) != null' <<< "$status" > /dev/null && { touch "$seen"; clear_sub "$repo"; continue; }
     if [ "${#scope[@]}" -gt 0 ] && [ -e "$seen" ] && [ ! -e "$awaiting" ]; then
       echo "$repo は人が計画から外したので、加え直しません。戻すには $dir で ndf $supervisor --detach を打ちます" >&2
+      # 人が選んだことなので、直す問題としては出さない
+      clear_sub "$repo"
       continue
     fi
     if open_to_all "$repo"; then
       echo "$repo は .ndf/release.json の queue.authors が all の公開リポジトリなので、計画へ加えません" >&2
+      [ "${#scope[@]}" = 0 ] || note_sub "$repo" issue_authors_open
       continue
     fi
     if (cd "$dir" && with_secrets ndf "$supervisor" --detach "${scope[@]}") >> "$work/.nd/join.log" 2>&1 < /dev/null; then
       touch "$seen"
       rm -f "$awaiting"
+      clear_sub "$repo"
     else
       echo "$repo を計画へ加えられませんでした" >&2
+      [ "${#scope[@]}" = 0 ] || note_sub "$repo" join_failed
     fi
   done < <(project_repos)
 }
