@@ -16,6 +16,7 @@ import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { failureOf, WAITING_MARK_SCRIPT } from "./ndf-runs.ts";
 import { readJsonFile } from "./questions.ts";
+import { withAbsentFiles } from "./relay-absent-files.ts";
 import { type DocumentResolver, documentsOf, sessionDocumentResolver } from "./relay-documents.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { writeFileAtomic } from "./state.ts";
@@ -70,7 +71,9 @@ const USAGE = `使い方:
       モックが無ければ no_mock に無い理由（見た目を変えないなら、そのこと）を書く。
       どちらも無ければ断られる。
       premise・problem・to_decide は必ず書く。元の依頼にあった承認の対象は target に、資料（ファイル・Issue・PR）は evidence に残す
-      （コマンドの出力とリンクは残さなくてよい）。抜けていれば断られ、抜けた項目の名前がすべて返る
+      （コマンドの出力とリンクは残さなくてよい）。抜けていれば断られ、抜けた項目の名前がすべて返る。
+      元の依頼のファイルが既定のブランチに無ければ、そのファイルを持つ PR を evidence で指す。開いている PR のどれにも無ければ、
+      evidence に書かなくてよい。指せなかったことは、仕組みが資料に書き足す
   nd-approvals withdraw <digest> --reason <文>
       取り下げる（ndf ask の質問と検証依頼だけ）
   nd-approvals escalate-failure <digest> --reason <人へ回す理由> --todo <人がすること>
@@ -152,7 +155,7 @@ type AnswerWord = (typeof ANSWER_WORDS)[number];
 const isAnswerWord = (word: string): word is AnswerWord => (ANSWER_WORDS as readonly string[]).includes(word);
 
 /** コマンドの引数から返し 1 件を作る。形が違えば、何が違うかの文 */
-async function triageOf(action: string, args: readonly string[], resolver: () => Promise<DocumentResolver>): Promise<TriageReturn | string> {
+async function triageOf(action: string, args: readonly string[], resolver: DocumentResolver): Promise<TriageReturn | string> {
   let parsed;
   try {
     parsed = parseArgs({ args: [...args], options: { word: { type: "string" }, option: { type: "string" }, text: { type: "string" }, step: { type: "string" }, file: { type: "string" }, reason: { type: "string" }, todo: { type: "string" } }, allowPositionals: true, strict: true });
@@ -175,7 +178,7 @@ async function triageOf(action: string, args: readonly string[], resolver: () =>
     } catch {
       return `取り次ぎの資料 ${values.file} を JSON として読めません`;
     }
-    const relay = await relayOf(raw, await resolver());
+    const relay = await relayOf(raw, resolver);
     if ("problems" in relay) return ["取り次ぎの資料を直してください（場所: 直し方）:", ...relay.problems.map((line) => `  ${line}`)].join("\n");
     item = { ...base, action, relay: relay.relay };
   } else if (action === "escalate-failure") {
@@ -189,6 +192,15 @@ async function triageOf(action: string, args: readonly string[], resolver: () =>
   return checked.success ? checked.data : "返しの形が違います（digest は 64 桁の 16 進数、文は 2,000 文字（escalate-failure は 1,000 文字）まで）";
 }
 
+/** 人へ出す返しに、元の依頼のファイルのうち既定のブランチに無いものを足す（#3905）。notes は、足せなかったものの直し方で、断られたときに出す */
+async function withOriginFiles(item: TriageReturn, resolver: DocumentResolver, originOf: TriageDeps["originOf"]): Promise<{ readonly item: TriageReturn; readonly notes: readonly string[] }> {
+  if (item.action !== "escalate" || originOf === undefined) return { item, notes: [] };
+  const origin = await originOf(item.digest);
+  if (origin === null) return { item, notes: ["元の依頼を読めず、元の依頼のファイルが既定のブランチにあるかを確かめられませんでした。ファイルの資料が抜けていると出たら、もう一度打ってください"] };
+  const { relay, notes } = await withAbsentFiles(item.relay, origin.material ?? null, origin.repository, resolver);
+  return { item: { ...item, relay }, notes };
+}
+
 /** 結果を人の読む 1 行にする */
 function outcomeLine(outcome: TriageOutcome): string {
   if (outcome.result === "recorded") return "受けました";
@@ -198,16 +210,18 @@ function outcomeLine(outcome: TriageOutcome): string {
 }
 
 // resolver は読む資料の指す先を確かめるもの。既定はコンテナに置かれたプロジェクトの設定の写しのリポジトリのクローンで確かめる
-type TriageDeps = RelayWait & { relayRoot?: string; ledgerPath?: string; clock?: Clock; resolver?: DocumentResolver };
+// originOf は要約値の元の依頼を読むもの。読めなければ null（#3905）
+type TriageDeps = RelayWait & { relayRoot?: string; ledgerPath?: string; clock?: Clock; resolver?: DocumentResolver; originOf?: (digest: string) => Promise<TriageOrigin | null> };
 
 /**
  * `nd-approvals answer|escalate|withdraw`。共有の場所へ返しを書き、nd ランタイムが書き戻す結果を待って出す。
  * 終了コード: 0 受けた・1 断られたか届かなかった・2 引数の誤り
  */
 export async function ndApprovalsTriageCommand(action: string, args: readonly string[], io: Io, deps: TriageDeps = {}): Promise<number> {
-  const item = await triageOf(action, args, async () => deps.resolver ?? (await sessionDocumentResolver(io)));
-  if (typeof item === "string") {
-    io.err(item);
+  const resolver = deps.resolver ?? (await sessionDocumentResolver(io));
+  const read = await triageOf(action, args, resolver);
+  if (typeof read === "string") {
+    io.err(read);
     io.err(USAGE);
     return 2;
   }
@@ -216,12 +230,14 @@ export async function ndApprovalsTriageCommand(action: string, args: readonly st
     io.err("nd-approvals answer・escalate・withdraw・escalate-failure は、セッションのコンテナの中で実行します");
     return 1;
   }
+  const { item, notes } = await withOriginFiles(read, resolver, deps.originOf);
   const outcome = await relayAndWait(join(place.dir, TRIAGES_DIR), item, resultFile, deps);
   if (outcome === null) {
     io.err(NOT_DELIVERED);
     return 1;
   }
   io.out(outcomeLine(outcome));
+  if (outcome.result === "refused" && outcome.reason === "item_invalid") for (const note of notes) io.out(note);
   if (outcome.result !== "recorded") return 1;
   // 控えを書けなくても、捌きはもう受けられている。書けなかったことだけを出す
   const problem = await appendLedger(deps.ledgerPath ?? LEDGER_PATH, ledgerEntryOf(item, outcome.issue ?? null, (deps.clock ?? createClock()).now()));

@@ -4,6 +4,7 @@ import { type DocumentTarget, documentTargetOf, documentUrl } from "@nd-factory/
 import type { RelayEvidence } from "@nd-factory/contracts/rows/decisions";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { type CommandRunner, createCommandRunner } from "./command.ts";
+import { type FilePlace, filePlacesReader } from "./relay-absent-files.ts";
 import { type Content, contentReader, type Git, UNAVAILABLE } from "./relay-contents.ts";
 import type { Io } from "./io.ts";
 import { clonePathOf, readSessionProject } from "./session-project.ts";
@@ -25,6 +26,8 @@ export type DocumentResolver = {
   readonly commitOf: (repo: string, target: Exclude<DocumentTarget, { kind: "issue" }>) => Promise<{ readonly sha: string } | { readonly problem: string }>;
   /** 指す先の中身。sha は commitOf が確かめたコミット（Issue と PR は null）。取れなければ unavailable、見せる中身が無ければ直し方の文。管理先が Redmine のリポジトリの、PR と確かめられない番号は null（GitHub へリンクしない） */
   readonly contentOf: (repo: string, target: DocumentTarget, sha: string | null) => Promise<Content | { readonly problem: string } | null>;
+  /** 元の依頼のファイル（paths）が今どこにあるか。cited は、書き直しが指すそのリポジトリの PR かもしれない番号（#3905） */
+  readonly placesOf: (repo: string, paths: readonly string[], cited: readonly number[]) => Promise<ReadonlyMap<string, FilePlace>>;
   /** モックの共有文書の URL が指すもの（`<プロジェクトの ID>/<文書の ID>`）。指せなければ直し方の文（#1698） */
   readonly mockOf: (url: string) => Promise<{ readonly ref: string } | { readonly problem: string }>;
 };
@@ -65,10 +68,14 @@ export function documentResolver(repositories: readonly { readonly github_repo: 
     if (own === undefined) return false;
     return trackerOfProject(await readFile(join(cloneOf(own), ".ndf", "project.json"), "utf8").catch(() => "")) !== null;
   };
+  const gh = deps.gh ?? createCommandRunner("gh");
+  const placesOf = filePlacesReader({ git: createCommandRunner("git"), gh });
   return {
     mockOf,
+    // セッションに無いリポジトリはクローンが無いので、どれも確かめられない
+    placesOf: async (repo, paths, cited) => (known(repo) === undefined ? new Map() : await placesOf(cloneOf(repo), repo, paths, cited)),
     primary: repositories.find((r) => r.primary)?.github_repo ?? null,
-    contentOf: contentReader({ git, gh: deps.gh ?? createCommandRunner("gh"), clock: deps.clock ?? createClock(), cloneOf, isRedmine }),
+    contentOf: contentReader({ git, gh, clock: deps.clock ?? createClock(), cloneOf, isRedmine }),
     commitOf: async (repo, target) => {
       if (known(repo) === undefined) return { problem: `${repo} はこのセッションのリポジトリでないので、あるかを確かめられません。このセッションのリポジトリを指すか、Issue か PR を指してください` };
       const dir = cloneOf(repo);
@@ -79,7 +86,7 @@ export function documentResolver(repositories: readonly { readonly github_repo: 
       const head = (await shaOf(git, dir, "origin/HEAD")) ?? (await shaOf(git, dir, "HEAD"));
       if (head === null) return { problem: `${repo} のクローン（${dir}）のコミットを読めません` };
       const found = await git(dir, ["cat-file", "-e", `${head}:${target.path}`]);
-      return found === null ? { problem: `${target.path} は ${repo} の既定のブランチ（${head.slice(0, 7)}）にありません。実在するファイルを指すか、そのファイルを持つ PR を指してください` } : { sha: head };
+      return found === null ? { problem: `${target.path} は ${repo} の既定のブランチ（${head.slice(0, 7)}）にありません。実在するファイルを指すか、そのファイルを持つ PR を指してください。元の依頼の資料で、開いている PR のどれにも無ければ、evidence から外してください（指せなかったことは仕組みが書き足します）` } : { sha: head };
     },
   };
 }

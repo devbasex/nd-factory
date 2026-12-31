@@ -99,7 +99,7 @@ function checksOf(checks: readonly Check[]): Record<CheckResult, number> {
 }
 
 /** gh の JSON の出力。打てないか、形が違えば null */
-async function readGh<T>(gh: CommandRunner, args: readonly string[], shape: z.ZodType<T>): Promise<T | null> {
+export async function readGh<T>(gh: CommandRunner, args: readonly string[], shape: z.ZodType<T>): Promise<T | null> {
   try {
     const result = await gh(args, { timeoutMs: GH_TIMEOUT_MS });
     return result.code === 0 ? (shape.safeParse(JSON.parse(result.stdout)).data ?? null) : null;
