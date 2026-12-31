@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
+import { scriptPlaces } from "./container-files.ts";
 import { placeFakeSleep } from "./fake-sleep.ts";
 import { SES } from "./fake-docker.ts";
 import { root } from "./session-root.ts";
@@ -82,7 +83,7 @@ esac
   for (const name of ["sh", "node"]) await writeFile(join(bin, name), "#!/bin/bash\nexit 0\n", { mode: 0o755 });
   const script = fileURLToPath(new URL("../../session/session.sh", import.meta.url));
   const code = await new Promise((resolve) =>
-    execFile("bash", [script, "start", SES, "acme/web", ...more], { env: { PATH: `${bin}:${path}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_PROJECT: join(root, "project.json"), ND_RELAY: root, ND_SECRETS: join(root, "none"), ...vars } }, (error) => resolve(error === null ? 0 : error.code)),
+    execFile("bash", [script, "start", SES, "acme/web", ...more], { env: { PATH: `${bin}:${path}:${env["PATH"] ?? ""}`, HOME: root, ...scriptPlaces(root), ND_WORK: root, ND_PROJECT: join(root, "project.json"), ND_RELAY: root, ND_SECRETS: join(root, "none"), ...vars } }, (error) => resolve(error === null ? 0 : error.code)),
   );
   expect(code).toBe(0);
   return (await spawnedAs("session")) as Spawned;

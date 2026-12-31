@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { scriptPlaces } from "./fixtures/container-files.ts";
 
 // Redmine の対象のチケットの抽出条件を決める走査の入口（#2494。docs/nd-factory/redmine-target.md）。
 // 本物の session.sh を打ち、ndf と redmine-cli だけを偽物にする。条件の選び方は NDF が持つので、ここでは確かめない
@@ -23,7 +24,7 @@ const run = (args: readonly string[], vars: Record<string, string> = {}) => {
   const { status, stdout, stderr } = spawnSync("bash", [SCRIPT, ...args], {
     cwd: root,
     encoding: "utf8",
-    env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: join(root, "home"), ND_WORK: join(root, "work"), ND_SECRETS: join(root, "none"), ND_PROJECT: join(root, "project.json"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_LANGUAGE: join(root, "none.json"), ...vars },
+    env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: join(root, "home"), ...scriptPlaces(root), ND_WORK: join(root, "work"), ND_SECRETS: join(root, "none"), ND_PROJECT: join(root, "project.json"), ND_CLAUDE_REAL: join(root, "claude-real"), ...vars },
   });
   return { status, stdout, stderr };
 };

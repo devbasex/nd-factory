@@ -204,6 +204,17 @@ describe("返しでない依頼の結果を書き戻す", () => {
     for (const args of part.calls.filter(([command]) => ["stop", "kill", "rm", "restart"].includes(command!))) expect(args).not.toContain(CONTAINER);
   });
 
+  it("承認の受付の結果は、どちらの側からも、共有の場所の 1 つのファイルを置き換える（#3614）", async () => {
+    const intake = (status: "pending" | "accepted") => [{ digest: "a".repeat(64), status, reason: null, next: null }];
+    const file = async (): Promise<unknown> => JSON.parse(await readFile(join(root, "nd-relay", SESSION, "approvals-status.json"), "utf8"));
+    expect(await jobs.write_approvals_status({ session_id: SESSION, approvals: intake("pending") })).toBe(true);
+    expect(await file()).toEqual(intake("pending"));
+    await open();
+    expect(await jobs.write_approvals_status({ session_id: SESSION, approvals: intake("accepted") })).toBe(true);
+    expect(await file()).toEqual(intake("accepted"));
+    expect([direct.length, operated.length]).toEqual([1, 1]);
+  });
+
   it("決まった置き場のほかへの頼みは、形で断る", () => {
     for (const dir of ["triages", "../other"]) expect(SESSION_JOBS.write_relay_result.params.safeParse({ session_id: SESSION, dir, request_id: REQUEST_ID, outcome }).success).toBe(false);
   });

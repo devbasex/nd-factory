@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it } from "vitest";
+import { scriptPlaces } from "./fixtures/container-files.ts";
 import { root, useSessionRoot } from "./fixtures/session-root.ts";
 import { SCRIPT_TIMEOUT, talkGuide } from "./fixtures/session-script.ts";
 
@@ -17,7 +18,7 @@ const RELAY = "https://relay.example.com/";
 describe("session.sh: コネクタ", SCRIPT_TIMEOUT, () => {
   const run = async (file: string, args: readonly string[], input = ""): Promise<string> =>
     await new Promise((resolve, reject) => {
-      const child = execFile(file, args, { env: { PATH: env["PATH"] ?? "", HOME: root, ND_WORK: root, ND_SECRETS: join(root, "secrets"), ND_LANGUAGE: join(root, "none"), ND_CLAUDE_REAL: join(root, "claude-real") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error)));
+      const child = execFile(file, args, { env: { PATH: env["PATH"] ?? "", HOME: root, ...scriptPlaces(root), ND_WORK: root, ND_SECRETS: join(root, "secrets"), ND_CLAUDE_REAL: join(root, "claude-real") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error)));
       child.stdin?.on("error", () => undefined); // 入力を読まずに終わった子の EPIPE は終了コードで見る
       child.stdin?.end(input);
     });

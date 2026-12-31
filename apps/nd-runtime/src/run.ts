@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { rm } from "node:fs/promises";
 import { newId } from "@nd-factory/core/ids";
 import { createClock } from "@nd-factory/core/clock";
+import { INTAKE_REASONS } from "./approvals-status.ts";
 import { OUTDATED_FILE, readOutdated, readSendTimes, REREGISTER_FLAG_FILE, SEND_WINDOW_MS } from "./client.ts";
 import { type CollectorContext, createCollectorContext, createDockerRunner, messageOnce } from "./collect.ts";
 import { type CommandRunner, createStreamRunner } from "./command.ts";
@@ -15,6 +16,7 @@ import { failureNameOf, openLog } from "./logs.ts";
 import { SigningError } from "./keystore.ts";
 import { RUNNING_NODE } from "./node-switch.ts";
 import { isMachineStopped, spawnQuit } from "./pc-stops.ts";
+import { createRefusalNotices } from "./refusal-notices.ts";
 import { type RunArea, stepsOf } from "./run/area.ts";
 import { createAreas } from "./run/area-files.ts";
 import { createApprovals } from "./run/approvals.ts";
@@ -275,20 +277,22 @@ async function assemble(base: RunBase, enter: EnterStep) {
   const polls = createPolls(base, { sessions, approvals: () => approvals, queues: () => queues, areas: () => areas });
   const notices = createNotices(base, { collector, readings, dev, jobs: sessions.jobs, isPaused: sessions.manager.isPaused, placeApprovals: () => approvals.waiting() });
   const ids = createClock();
+  /** セッションのオーガナイザーの会話へ文を置く。置けなければ偽。置いた文の ID はサーバーの入力に無いので、フロントの文の受け渡しに混ざらない */
+  const sendToOrganizer = async (sessionId: string, text: string): Promise<boolean> => {
+    const organizer = notices.lastOrganizerOf(sessionId);
+    if (organizer === undefined) return false;
+    const inputId = newId("inp", ids);
+    const state = await messageOnce(collector, { container_id: sessionId, session_id: organizer.session.session_id }, { input_id: inputId, text });
+    return state !== null && (state.message === inputId || state.handed === inputId);
+  };
+  const refusalNotices = createRefusalNotices({ dir, reasons: INTAKE_REASONS, sendToOrganizer, logger: base.logger });
   const storage = createStorage(base, {
     rawDocker: rawSessionDocker,
     docker: sessionDocker,
     sessions,
     reserve,
     lastHeartbeatAtMs: () => link.lastHeartbeatAtMs,
-    // 置いた文の ID はサーバーの入力に無いので、フロントの文の受け渡しに混ざらない
-    sendToOrganizer: async (sessionId, text) => {
-      const organizer = notices.lastOrganizerOf(sessionId);
-      if (organizer === undefined) return false;
-      const inputId = newId("inp", ids);
-      const state = await messageOnce(collector, { container_id: sessionId, session_id: organizer.session.session_id }, { input_id: inputId, text });
-      return state !== null && (state.message === inputId || state.handed === inputId);
-    },
+    sendToOrganizer,
     cleanLocalEnvs: async (isTight) => await localEnvs.clean(isTight),
     onInterrupted: (sessionIds) => stops.interruptions.add(sessionIds),
   });
@@ -304,7 +308,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
   });
   const localEnvs = await createLocalEnvKeeper(base, { docker: sessionDocker, containersAllowed, featureFlags, sessions, space: storage });
   const queues = createQueues(base, { docker: collector.docker, sessions, notices, storage, readSoon: polls.ndfSoon });
-  const approvals = createApprovals(base, { link, sessions, askersOf: notices.askersOf, readSoon: polls.ndfSoon, onTouched: queues.touched });
+  const approvals = createApprovals(base, { link, sessions, askersOf: notices.askersOf, readSoon: polls.ndfSoon, onTouched: queues.touched, tellRefusal: refusalNotices.tell });
   const inputs = createInputs(base, { link, collector, readings, dev, notices, jobs: sessions.jobs, onTouched: queues.touched });
   const pauses = createPauses(base, readings, dev);
   const chunks = createChunks(base, {
