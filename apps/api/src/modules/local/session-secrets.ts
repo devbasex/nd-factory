@@ -15,7 +15,7 @@ import type { Id } from "@nd-factory/core/ids";
 import type { z } from "zod";
 import { supportsFeature } from "../machines/features.ts";
 import { load } from "../projects/rows.ts";
-import { accountSecretRows, deliveryOf, ownSecretRows, type PrivateRepositoryCheck, readSessionSecrets, secretRowsOf, type SessionOwner, type SessionSecret, winningSecrets } from "../secrets/delivery.ts";
+import { accountSecretRows, deliveryOf, ownSecretRows, type PrivateRepositoryCheck, readSessionSecrets, receivedSecretRows, secretRowsOf, type SessionOwner, type SessionSecret, winningSecrets } from "../secrets/delivery.ts";
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { readContainers } from "./consultations.ts";
@@ -62,7 +62,7 @@ export async function givenSecrets(db: Db, machine: Runtime & Pick<MachineRow, "
 
 /**
  * このマシンのセッションに渡したシークレットの名前（重ねず、名前の順）。無くした PC の値を替えるために出す（docs/nd-factory/pc-stop.md の「無くした・壊れた PC」）。
- * 渡した後に組やプロジェクトから外した値も PC に残っているので含める。席を外れたチームの分は、名前も見せない。消したシークレットは、行が無いので出ない
+ * 渡した後に組やプロジェクトから外した値も PC に残っているので含める。席を外れたチームの分は、名前も見せない。消したシークレットと取りやめた渡しは、行が無いので出ない
  */
 export async function machineSecretNames(db: Db, machine: MachineRow): Promise<string[]> {
   const sessions = await readContainers(db, machine.machine_id);
@@ -73,10 +73,13 @@ export async function machineSecretNames(db: Db, machine: MachineRow): Promise<s
   const rows = (await Promise.all(holders.map((id) => secretRowsOf(db, id)))).flat();
   // プロジェクトの置き場には、前のチームが登録した行が残りうる
   const visible = rows.filter((row) => row.team_id === undefined || seated.has(row.team_id));
+  // ほかのプロジェクトから渡されたもの。元のチームに席が無くても、席のあるプロジェクトへ渡ったものなので出す
+  const places = new Map(shared.map((row) => [`${row.project_id}#${row.team_id}`, row]));
+  const received = (await Promise.all([...places.values()].map((row) => receivedSecretRows(db, row.project_id, row.team_id)))).flat();
   const given = new Set(sessions.flatMap((row) => [...(row.secret_ids ?? []), ...(row.secrets_placed?.secret_ids ?? []), ...(row.secrets_noticed ?? [])]));
   // ミッションのセッションは渡した ID を持たない。渡した後に別のアカウントグループへ移した値も PC に残っているので、グループで絞らない
   const account = sessions.some((row) => takesAccountSecrets(row, machine)) ? rows.filter((row) => row.holder_id === machine.user_id && row.has_value) : [];
-  return [...new Set([...visible.filter((row) => given.has(row.secret_id)), ...account].map((row) => row.name))].sort();
+  return [...new Set([...[...visible, ...received].filter((row) => given.has(row.secret_id)), ...account].map((row) => row.name))].sort();
 }
 
 /** アカウントのシークレットの一覧の要約値。登録・値の変更・削除のどれでも変わる。時刻の前後で比べないので、並んだ書き込みを見落とさない */
@@ -119,7 +122,7 @@ export async function secretsAfterChange(db: Db, userId: string, session: Sessio
   if (changed) return left;
   if (left.length === given.length) return null;
   if (wantsSecrets(session)) return left;
-  const held = (await Promise.all([ownSecretRows(db, userId, session.account_group), secretRowsOf(db, session.project_id), secretRowsOf(db, session.team_id)])).flat();
+  const held = (await Promise.all([ownSecretRows(db, userId, session.account_group), secretRowsOf(db, session.project_id), receivedSecretRows(db, session.project_id, session.team_id), secretRowsOf(db, session.team_id)])).flat();
   return given.every((id) => held.some((row) => row.secret_id === id)) ? null : left;
 }
 

@@ -60,6 +60,8 @@ const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 const DECISION_ROWS = ["approval_ref", "approval_material", "open_approval", "answered_digest"];
 // シークレット（#754）が足した行の種類。詳細設計（secrets.md）の行
 const SECRET_ROWS = ["secret", "secret_value", "secret_name", "secret_deleted"];
+// 別のプロジェクトへの渡し（#3674）が足した行の種類
+const SECRET_SHARE_ROWS = ["secret_share", "secret_share_target"];
 // フィーチャートグルの値（#1750）と SaaS オーナー（#1751）と開発者モード（#2209）と機能の使われ方（#2580）
 const SAAS_ROWS = ["global_flag", "user_flag", "notice_flag_mark", "archived_projects_mark", "saas_owner_mark", "saas_owner", "developer_mode", "usage_day"];
 // コネクタ（#2412）
@@ -93,7 +95,7 @@ const cases = Object.entries(ROW_CASES);
 
 describe("行の形（受け入れ条件 8）", () => {
   it("行の形の見本がすべてそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
-    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...LOCAL_BROWSER_ROWS, ...PLUGIN_ROWS, ...UNDERSTANDING_ROWS, ...ACCOUNT_GROUP_ROWS, ...MFA_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS, ...SECRET_ROWS, ...SAAS_ROWS, ...CONNECTOR_ROW_NAMES].sort());
+    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...LOCAL_BROWSER_ROWS, ...PLUGIN_ROWS, ...UNDERSTANDING_ROWS, ...ACCOUNT_GROUP_ROWS, ...MFA_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS, ...SECRET_ROWS, ...SECRET_SHARE_ROWS, ...SAAS_ROWS, ...CONNECTOR_ROW_NAMES].sort());
     const specRows = Object.values(TABLES).flatMap((t) => t.rows.map((r) => r.name));
     expect(specRows.sort()).toEqual(Object.keys(ROW_CASES).sort());
   });
@@ -522,6 +524,13 @@ describe("シークレットの行（#754）", () => {
 
   it("手元のマシンは置き場にできない", () => {
     for (const name of SECRET_ROWS) expect(ROW_CASES[name]!.schema.safeParse({ ...ROW_CASES[name]!.sample, holder_id: id("mch", 1) }).success).toBe(false);
+  });
+
+  it("渡しの行は渡し先の、渡し先を探す行は元のプロジェクトの区切りに入り、利用者とチームは置き場にできない（#3674）", () => {
+    const [share, target] = SECRET_SHARE_ROWS.map((name) => ROW_CASES[name]!.sample) as [Record<string, unknown>, Record<string, unknown>];
+    expect(keyOf("secret_share", share)).toEqual({ pk: `HOLDER#${PRJ}`, sk: `SHARED#${String(share["secret_id"])}` });
+    expect(keyOf("secret_share_target", target)).toEqual({ pk: `HOLDER#${String(share["from_project_id"])}`, sk: `SHARED_TO#${String(share["secret_id"])}#${PRJ}` });
+    for (const name of SECRET_SHARE_ROWS) for (const kind of ["usr", "team"]) expect(ROW_CASES[name]!.schema.safeParse({ ...ROW_CASES[name]!.sample, holder_id: id(kind, 1) }).success).toBe(false);
   });
 
   it.each(["npm_token", "1TOKEN", "A-B", "A=B", ""])("環境変数の名前でない %j を断る", (name) => {
