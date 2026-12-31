@@ -62,6 +62,8 @@ export type ScreenDevice = {
   // フロントの状態（最後に開いた会話など）を端末のキャッシュ（暗号化）に置く。読むときは readSnapshot(kind, STATE_TARGET)。
   // 見られないプロジェクトの値と、セッションが替わった後の値は置かない。置けなくてもフロントは続ける
   remember(kind: ScreenStateKind, value: unknown, targetId?: string): Promise<void>;
+  // 対象ごとに置いたフロントの状態のうち、対象が targetIds に無いものを消す
+  forgetOthers(kind: ScreenStateKind, targetIds: readonly string[]): Promise<void>;
   // この会話の投稿と取り下げの件が、送る列から無くなるのを待つ。つながっていなければ、つながって送るまで終わらない
   sent(organizerId: string): Promise<void>;
   // 直に送る書き込みの「送信中」の記録の置き場（保留の件として暗号化して置く）。書き込みの部品（write.ts の createUnconfirmedStore）へ渡す
@@ -134,6 +136,7 @@ const screenOf = ({ sync, copies, queue, records, state }: ScreenParts): ScreenD
   press: queue.press,
   withdraw: queue.withdraw,
   remember: copies.remember,
+  forgetOthers: copies.forgetOthers,
   sent: queue.sent,
   records,
   pending: queue.pending,

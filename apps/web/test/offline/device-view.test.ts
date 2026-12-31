@@ -1,8 +1,10 @@
 // @vitest-environment node
+import type { MachineStatus } from "@nd-factory/contracts/machine-status";
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { STATE_TARGET } from "../../src/app/device-copies.ts";
 import { createDeviceView, type DeviceViewDeps } from "../../src/app/device-view.ts";
+import { forgetRemovedStatuses, keepStatus, readKeptStatus } from "../../src/screens/status/status-copies.ts";
 import { createSystemMessageHistory } from "../../src/ui/system-message-history.ts";
 import { createSystemMessages } from "../../src/ui/system-messages.ts";
 import { AUTHZ_GENERATION_KEY, generationStoreOf } from "../../src/offline/authz-generation.ts";
@@ -113,6 +115,42 @@ describe("システムメッセージの履歴の置き場", () => {
     const next = await openDb();
     expect(await next.count("snapshots")).toBe(0);
     next.close();
+  });
+});
+
+describe("「ステータス」パネルの最後の値の置き場", () => {
+  const status = (cores: number): MachineStatus => ({ measured_at: "2026-01-02T00:00:00.000Z", next_after_seconds: 10, cpu: { used_percent: 1, cores }, memory: null, swap: null, storage: null, other_containers: null, sessions: null });
+
+  it("所有PC ごとに最後の 1 件だけを暗号化して置き、サインアウトですべて消える", async () => {
+    const t = await setup();
+    const { screen } = t.view;
+    expect(await readKeptStatus(screen, "pc-1")).toBeNull();
+    await keepStatus(screen, "pc-1", status(1));
+    await keepStatus(screen, "pc-1", status(2));
+    await keepStatus(screen, "pc-2", status(3));
+    expect(await Promise.all(["pc-1", "pc-2"].map((id) => readKeptStatus(screen, id)))).toEqual([status(2), status(3)]);
+    const rows = await t.db.getAll("snapshots");
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(new TextDecoder().decode(row.data)).not.toContain("measured_at");
+
+    await settleForSignout(t.db, "signout-example");
+    await expect(deleteDeviceData(t.db, "signout-example", { onBlocked: () => {} })).resolves.toBe("deleted");
+    const next = await openDb();
+    expect(await next.count("snapshots")).toBe(0);
+    next.close();
+  });
+
+  it("登録を解除した所有PC の値だけが消え、登録のある所有PC の値とほかの写しは残る", async () => {
+    const t = await setup();
+    const { screen } = t.view;
+    await screen.remember("setup-done", { done: true });
+    await keepStatus(screen, "pc-1", status(1));
+    await keepStatus(screen, "pc-2", status(2));
+    await forgetRemovedStatuses(screen, ["pc-2"]);
+    expect(await Promise.all(["pc-1", "pc-2"].map((id) => readKeptStatus(screen, id)))).toEqual([null, status(2)]);
+    expect(await screen.readSnapshot("setup-done", STATE_TARGET)).toMatchObject({ kind: "value" });
+    expect(await t.db.count("snapshots")).toBe(2);
+    t.db.close();
   });
 });
 
