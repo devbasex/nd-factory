@@ -32,6 +32,22 @@ const toolText = {
 export const connectorStoredTool = z.strictObject({ name: toolName, ...toolText, changed: z.strictObject(toolText).optional() });
 export type ConnectorStoredTool = z.infer<typeof connectorStoredTool>;
 
+// 自分で足したコネクタ（docs/nd-factory/plugins.md の「URL を自分で足すコネクタの守り」）の ID。用意した種類の ID と重ならず、道具の名前の区切り（__）を含まない
+export const customConnectorId = connectorId.regex(/^custom_[a-z0-9]+$/);
+const isPlainHttps = (url: string): boolean => {
+  const { port, username, password } = new URL(url);
+  return port === "" && username === "" && password === "";
+};
+// 自分で足したコネクタの宣言。送る先のホストは url から読む。tools は、本人が名前と説明を見た道具で、read は「確認を省く」と本人が選んだもの。
+// 道具の名前は相手が決めるので、MCP の仕様の文字だけを受ける
+const customConnector = z.strictObject({
+  url: z.url({ protocol: /^https$/ }).max(2_048).refine(isPlainHttps, { message: "URL は 443 番だけで、認証の欄を持たない" }),
+  tools: z
+    .array(z.strictObject({ name: toolName.regex(/^[\w.-]+$/), access: connectorAccess }))
+    .min(1)
+    .refine((tools) => new Set(tools.map(({ name }) => name)).size === tools.length, { message: "道具の名前が重なる" }),
+});
+
 type HolderRef = { readonly holder_id: string };
 const holderPk = ({ holder_id }: HolderRef): string => `HOLDER#${holder_id}`;
 
@@ -58,12 +74,19 @@ const connectorConnectionColumns = {
   scope: pluginScope.optional(),
   // 使うプロジェクトに選んで入れたもの。公開のリポジトリを含むプロジェクトでは、ここにあるときだけ使う。無ければ、まだ選んでいない
   chosen_project_ids: z.array(idOf("prj")).optional(),
+  // 自分で足したコネクタだけが持つ宣言。用意した種類の接続と、列を足す前の行には無い
+  custom: customConnector.optional(),
   connected_at: utcDateTime,
   updated_at: utcDateTime,
 };
+// 宣言は、自分で足したコネクタの行だけが持つ。宣言の道具は、本人が見た説明を保存してあること。無ければ、後から読んだ説明を、見ていないまま通してしまう
+type CustomColumns = { readonly connector: string; readonly custom?: z.infer<typeof customConnector> | undefined; readonly tools?: readonly ConnectorStoredTool[] | undefined };
+const hasCustomInPlace = ({ connector, custom, tools = [] }: CustomColumns): boolean =>
+  customConnectorId.safeParse(connector).success === (custom !== undefined) && (custom?.tools ?? []).every(({ name }) => tools.some((tool) => tool.name === name));
+const CUSTOM_MISPLACED = { message: "自分で足したコネクタの宣言と、ID か保存した道具が合わない" };
 // 版 2 は、接続が入るアカウントグループを持てる
-const connectorConnectionRowV1 = overwriteRow(1, connectorConnectionColumns);
-export const connectorConnectionRow = overwriteRow(2, { ...connectorConnectionColumns, account_group: heldAccountGroup.optional() });
+const connectorConnectionRowV1 = overwriteRow(1, connectorConnectionColumns).refine(hasCustomInPlace, CUSTOM_MISPLACED);
+export const connectorConnectionRow = overwriteRow(2, { ...connectorConnectionColumns, account_group: heldAccountGroup.optional() }).refine(hasCustomInPlace, CUSTOM_MISPLACED);
 export type ConnectorConnectionRow = z.infer<typeof connectorConnectionRow>;
 /** 使うプロジェクトに、選んで入れたか */
 export const isChosenProject = ({ chosen_project_ids = [] }: Pick<ConnectorConnectionRow, "chosen_project_ids">, projectId: string): boolean => chosen_project_ids.some((id) => id === projectId);

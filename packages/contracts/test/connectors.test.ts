@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { cookiesOf } from "../src/connector-login.ts";
-import { CONNECTORS, connectors, connectorsOn, connectorToolOf, isConnectorEndpoint, type OauthConnector } from "../src/connectors.ts";
+import { CONNECTORS, connectors, connectorsOn, connectorToolOf, customConnectorOf, customConnectorsOn, isConnectorEndpoint, type OauthConnector } from "../src/connectors.ts";
 import { FEATURE_DISABLED, FEATURE_FLAG_NAMES } from "../src/feature-flags.ts";
 import { OPERATIONS } from "../src/operations/index.ts";
 import { readRow, writeRow } from "../src/row-codec.ts";
@@ -115,6 +115,11 @@ describe("トグル", () => {
     expect(connectorsOn(new Map())).toEqual([]);
   });
 
+  it("自分で足したコネクタも、全体と専用の両方のトグルが On のときだけ使える", () => {
+    const isOn = (...on: string[]) => customConnectorsOn(new Map(on.map((name) => [name, true])));
+    expect([isOn("connectors", "connectors.custom"), isOn("connectors"), isOn("connectors.custom")]).toEqual([true, false, false]);
+  });
+
   it("コネクタの操作は、どれも Off の間に断る理由を持つ", () => {
     const open = OPERATIONS.filter(({ name }) => /(?:^|\.)(?:connector|connections\.)/.test(name)).filter(({ reasons }) => !reasons.some(({ code }) => code === FEATURE_DISABLED.code));
     expect(open.map(({ name }) => name)).toEqual([]);
@@ -128,6 +133,35 @@ describe("表 connectors の行", () => {
     const read = readRow(codec, writeRow(codec, before));
     expect(read).toMatchObject({ ok: true, row: before });
     expect(read.ok && ["enabled", "scope"].filter((name) => name in (read.row as object))).toEqual([]);
+  });
+
+  describe("自分で足したコネクタの宣言", () => {
+    const { codec } = CONNECTOR_ROWS.find((spec) => spec.name === "connector_connection")!;
+    const { sample } = ROW_CASES["connector_connection"]!;
+    const url = "https://mcp.example.com/mcp";
+    const tools = [{ name: "find", access: "read" }, { name: "post", access: "write" }];
+    const saved = tools.map(({ name }) => ({ name, description: name, input_schema: { type: "object" } }));
+    const rowOf = (over: object = {}) => ({ ...sample, connector: "custom_a1", custom: { url, tools }, tools: saved, ...over });
+    const isReadable = (row: object) => codec.latest.schema.safeParse({ ...row, schema_version: 2 }).success;
+
+    it("書いた宣言を同じ形で読み、送る先を本人が入れた URL だけにする", () => {
+      const read = readRow(codec, writeRow(codec, rowOf()));
+      expect(read).toMatchObject({ ok: true, row: { custom: { url, tools } } });
+      const connector = customConnectorOf(rowOf() as Parameters<typeof customConnectorOf>[0])!;
+      expect(connector).toMatchObject({ id: "custom_a1", name: { ja: "mcp.example.com" }, tools });
+      expect([url, "https://mcp.example.com/other"].map((one) => isConnectorEndpoint(connector, one))).toEqual([true, false]);
+    });
+
+    it.each<[string, object]>([
+      ["https でない URL", { custom: { url: "http://mcp.example.com/mcp", tools } }],
+      ["443 番でない URL", { custom: { url: "https://mcp.example.com:8443/mcp", tools } }],
+      ["認証の欄を持つ URL", { custom: { url: "https://user:pass@mcp.example.com/mcp", tools } }],
+      ["説明を保存していない道具", { tools: saved.slice(1) }],
+      ["用意した種類の ID", { connector: "notion" }],
+      ["宣言の無い、自分で足したコネクタの ID", { custom: undefined }],
+    ])("%sの行は受けない", (_name, over) => {
+      expect([isReadable(rowOf()), isReadable(rowOf(over))]).toEqual([true, false]);
+    });
   });
 
   it.each(CONNECTOR_ROWS.map((spec) => [spec.name, spec] as const))("%s: 書いた行を同じ形で読み、並びの鍵がその行の種類だけに当たる", (name, { codec }) => {

@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { connectorsOn } from "@nd-factory/contracts/connectors";
+import { type Connector, connectorsOn, customConnectorOf, customConnectorsOn } from "@nd-factory/contracts/connectors";
 import type { ConnectorProof, connectorProofsRequest } from "@nd-factory/contracts/machine-endpoint";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import type { SessionAccountGroup } from "@nd-factory/contracts/rows/account-groups";
-import { connectorAppCodec, connectorAppKey, connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorLimitCodec, connectorLimitKey, connectorProofCodec, connectorProofKey, isChosenProject } from "@nd-factory/contracts/rows/connectors";
+import { connectorAppCodec, connectorAppKey, connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorLimitCodec, connectorLimitKey, connectorProofCodec, connectorProofKey, customConnectorId, isChosenProject } from "@nd-factory/contracts/rows/connectors";
 import { type MachineRow, type SealedSecrets, sessionContainerCodec, sessionContainerKey } from "@nd-factory/contracts/rows/local";
 import { CONNECTOR_PROOF_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
@@ -16,6 +16,7 @@ import { load, loadAll } from "../projects/rows.ts";
 import { isInScope } from "../plugins/scope.ts";
 import type { FeatureFlags } from "../saas/flags.ts";
 import { usableInGroup } from "../secrets/account-groups.ts";
+import { isMissionRow } from "./containers.ts";
 import { isLive, isSameRun, sessionOfRequest, startedAt, stillSeated } from "./session-givable.ts";
 
 // コネクタの証明の発行と、呼び出しごとの確かめ（docs/nd-factory/connectors.md の「コネクタの証明」）。
@@ -49,8 +50,8 @@ export async function issueConnectorProof(db: Db, machine: MachineRow, request: 
   return { ok: true, sealed: await sealCode(request.public_key, JSON.stringify(issued), "connector-proof"), writes: [putIfAbsent({ table: TABLE, item, onConflict: "fail" })] };
 }
 
-/** 証明を示した相手。teamId は、セッションのプロジェクトの今の割り当てのチーム、accountGroup はセッションの行のアカウントグループ */
-export type ConnectorCaller = { readonly userId: Id<"usr">; readonly sessionId: string; readonly projectId: string; readonly teamId: string; readonly accountGroup: SessionAccountGroup | undefined };
+/** 証明を示した相手。teamId は、セッションのプロジェクトの今の割り当てのチーム、accountGroup はセッションの行のアカウントグループ、isMission はミッションのセッションか */
+export type ConnectorCaller = { readonly userId: Id<"usr">; readonly sessionId: string; readonly projectId: string; readonly teamId: string; readonly accountGroup: SessionAccountGroup | undefined; readonly isMission: boolean };
 
 /** 証明を示した相手を、今の状態で確かめる。通せなければ null で、理由は分けない（示した相手に、証明やセッションの有無を教えない） */
 export async function readConnectorCaller(db: Db, flags: Pick<FeatureFlags, "isOn">, proof: string, nowMs: number): Promise<ConnectorCaller | null> {
@@ -63,7 +64,7 @@ export async function readConnectorCaller(db: Db, flags: Pick<FeatureFlags, "isO
   const [machine, session] = await Promise.all([readMachine(db, userId, row.machine_id as Id<"mch">), load(db, sessionContainerCodec, sessionContainerKey(row), "local")]);
   if (machine?.state !== "online" || session === null || !isLive(session.row) || !isSameRun(row, session.row)) return null;
   const seated = await stillSeated(db, machine, session.row);
-  return seated.ok ? { userId, sessionId: row.session_id, projectId: session.row.project_id, teamId: seated.teamId, accountGroup: session.row.account_group } : null;
+  return seated.ok ? { userId, sessionId: row.session_id, projectId: session.row.project_id, teamId: seated.teamId, accountGroup: session.row.account_group, isMission: isMissionRow(session.row) } : null;
 }
 
 // 使えない理由。中継が、何をどこで直すかの文にして AI へ返す
@@ -80,24 +81,37 @@ async function hasApp(db: Db, { app, connector }: ConnectorConnectionRow): Promi
   return (await load(db, connectorAppCodec, connectorAppKey({ holder_id: app.team_id, connector }), TABLE))?.row.app_id === app.app_id;
 }
 
+const flagsOf = async (flags: Pick<FeatureFlags, "valuesFor">, { userId }: ConnectorCaller): Promise<ReadonlyMap<string, boolean>> => new Map((await flags.valuesFor(userId)).map(({ name, on }) => [name, on]));
+const readConnections = async (db: Db, { userId }: ConnectorCaller): Promise<ConnectorConnectionRow[]> =>
+  (await loadAll(db, connectorConnectionCodec, connectorConnectionKey({ holder_id: userId, connection_id: "" }).pk, "CONNECTION#", TABLE)).map(({ row }) => row);
+
+/** 本人が自分で足したコネクタ。今のセッションで使えるかは、用意した種類と同じく readUsableConnector が決める */
+export async function readCustomConnectors(db: Db, flags: Pick<FeatureFlags, "valuesFor">, caller: ConnectorCaller): Promise<readonly Connector[]> {
+  if (!customConnectorsOn(await flagsOf(flags, caller))) return [];
+  const added = (await readConnections(db, caller)).map(customConnectorOf).filter((connector) => connector !== null);
+  return [...new Map(added.map((connector) => [connector.id, connector])).values()];
+}
+
 /** 確かめ終えた相手が、この種類のコネクタを今使えるか。呼び出しのたびに読む。isOpen は、相手のプロジェクトが公開のリポジトリを含むか（GitHub に問い合わせるので、答えで変わるときだけ呼ぶ） */
 export async function readUsableConnector(db: Db, flags: Pick<FeatureFlags, "valuesFor">, caller: ConnectorCaller, connector: string, isOpen: () => Promise<boolean>): Promise<UsableConnector> {
-  const on = connectorsOn(new Map((await flags.valuesFor(caller.userId)).map((flag) => [flag.name, flag.on])));
-  if (!on.some(({ id }) => id === connector)) return { ok: false, refusal: "disabled" };
+  const on = await flagsOf(flags, caller);
+  const isCustom = customConnectorId.safeParse(connector).success;
+  if (!(isCustom ? customConnectorsOn(on) : connectorsOn(on).some(({ id }) => id === connector))) return { ok: false, refusal: "disabled" };
   const [usable, limit, connections] = await Promise.all([
     usableInGroup(db, caller.userId, caller.accountGroup),
     load(db, connectorLimitCodec, connectorLimitKey({ holder_id: caller.teamId, connector }), TABLE),
-    loadAll(db, connectorConnectionCodec, connectorConnectionKey({ holder_id: caller.userId, connection_id: "" }).pk, "CONNECTION#", TABLE),
+    readConnections(db, caller),
   ]);
   if (limit?.row.limit === "stopped") return { ok: false, refusal: "stopped_by_team" };
-  const { own, shared } = usable(connections.map(({ row }) => row).filter((row) => row.connector === connector));
+  const { own, shared } = usable(connections.filter((row) => row.connector === connector));
   // 同じグループの接続が使えなくても（本人が無効にしたときも）、「どのグループでも使う」接続へは落とさない。別のアカウントで黙って続けると、取り違えになる
   const chosen = own.length > 0 ? own : shared;
   // 使う範囲から外したプロジェクトも、無効と同じに断る
   const inScope = chosen.filter((row) => row.enabled !== false && (row.scope === undefined || isInScope(row.scope, caller.projectId)));
   // 公開のリポジトリを含むプロジェクトは、つないだ後に見えたか公開に変わったものも、本人が選ぶまで使わせない
   const isPicked = (row: ConnectorConnectionRow) => isChosenProject(row, caller.projectId);
-  const enabled = inScope.every(isPicked) || !(await isOpen()) ? inScope : inScope.filter(isPicked);
+  // 自分で足したコネクタは審査していないので、ミッションのセッションでも、本人が選ぶまで使わせない
+  const enabled = inScope.every(isPicked) || !((isCustom && caller.isMission) || (await isOpen())) ? inScope : inScope.filter(isPicked);
   if (chosen.length > 0 && enabled.length === 0) return { ok: false, refusal: "turned_off" };
   const connection = enabled.find((row) => row.state === "connected") ?? enabled[0];
   if (connection === undefined || !(await hasApp(db, connection))) return { ok: false, refusal: "not_connected" };
