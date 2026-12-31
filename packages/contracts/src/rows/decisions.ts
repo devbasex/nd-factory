@@ -185,6 +185,8 @@ export const askMaterial = z.strictObject({
   changes_if: askText.nullable(),
   reversible: askText.nullable(),
   asked_at: utcDateTime,
+  // 今の中身が、NDF の `ndf ask revise` の何回目の直しの後か（直していなければ 0）。回答に添えて NDF へ返す。返さない版の NDF と、送らない nd ランタイムの依頼は持たない（#3581）
+  revision: z.int().min(0).optional(),
 });
 export type AskMaterial = z.infer<typeof askMaterial>;
 
@@ -205,6 +207,7 @@ export const verifyMaterial = z.strictObject({
   steps: z.array(verifyStep).min(1).max(VERIFY_STEPS_MAX),
   rollback: askText,
   asked_at: utcDateTime,
+  revision: askMaterial.shape.revision,
   // 受け入れテストの行の ID（docs/nd-factory/human-checks.md の「人の番」）。付いた依頼は人だけが答える。受け入れテストでない依頼と、送らない nd ランタイムの依頼は持たない
   acceptance_test_id: z.string().min(1).max(200).optional(),
   // NDF の検証リクエストに着手の条件（condition）があるか。偽なら、答えは「済んだ」「できない」の 2 つになる。欄が無ければ、送らない nd ランタイムの依頼で、分からない（偽と読まない）

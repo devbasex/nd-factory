@@ -390,11 +390,11 @@ async function createApproval(deps: AwaitDeps & { readonly github: Github }, mac
 
 type Answered =
   | { readonly answer: Loaded<AnswerRow>; readonly word: "approved" | "request_changes"; readonly questionId: null }
-  | { readonly answer: Loaded<AnswerRow>; readonly word: "reply" | VerifyWord; readonly questionId: string };
+  | { readonly answer: Loaded<AnswerRow>; readonly word: "reply" | VerifyWord; readonly questionId: string; readonly revision: number | undefined };
 
 const isVerifyWord = (word: string): word is VerifyWord => (VERIFY_WORDS as readonly string[]).includes(word);
 
-/** 依頼に確定した答えと、回答なら判断資料か検証依頼の材料から引いた質問の ID。マシンへ渡せる答えでなければ null */
+/** 依頼に確定した答えと、回答なら判断資料か検証依頼の材料から引いた質問の ID と直しの番号。マシンへ渡せる答えでなければ null */
 async function answeredOf(db: Db, row: ApprovalRow): Promise<Answered | null> {
   const { project_id, approval_id, answer_id = "" } = row;
   const answer = await load(db, answerCodec, answerKey({ project_id, parent_id: approval_id, answer_id }), "decisions");
@@ -404,19 +404,23 @@ async function answeredOf(db: Db, row: ApprovalRow): Promise<Answered | null> {
   if (word !== "reply" && !isVerifyWord(word)) return null;
   const material = await readMaterial(db, approval_id);
   const question = word === "reply" ? material.ask : material.verify;
-  return question === undefined ? null : { answer, word, questionId: question.question_id };
+  return question === undefined ? null : { answer, word, questionId: question.question_id, revision: question.revision };
 }
 
-/** 答えを、マシンへ渡す指示にする。`withAnsweredAt` なら、答えた時刻を付ける。利用者のテーブルは読まない（マシンの API の関数に権限が無い）。呼び名の無い行は、利用者の ID で渡す */
-function instructionOf(row: ApprovalRow, origin: NonNullable<ApprovalRow["origin"]>, answered: Answered, withAnsweredAt: boolean): ApprovalAnswer {
+/** 答えに付ける欄のうち、受け取るマシンが読めるもの。知らない欄を付けると、マシンは応答の全体を読めない */
+type ReadableFields = { readonly answeredAt: boolean; readonly revision: boolean };
+
+/** 答えを、マシンへ渡す指示にする。利用者のテーブルは読まない（マシンの API の関数に権限が無い）。呼び名の無い行は、利用者の ID で渡す */
+function instructionOf(row: ApprovalRow, origin: NonNullable<ApprovalRow["origin"]>, answered: Answered, readable: ReadableFields): ApprovalAnswer {
   const { answer_id = "", issue, material_digest: digest } = row;
-  const place = { answer_id, container_id: origin.container_id, repository: origin.repository, issue: issue === undefined ? null : numberOf(issue), digest, ...(withAnsweredAt ? { answered_at: answered.answer.row.answered_at } : {}) };
+  const place = { answer_id, container_id: origin.container_id, repository: origin.repository, issue: issue === undefined ? null : numberOf(issue), digest, ...(readable.answeredAt ? { answered_at: answered.answer.row.answered_at } : {}) };
   if (answered.questionId === null) return { ...place, kind: "approval", word: answered.word, reason: answered.answer.row.reason ?? null };
-  const { answer, word, questionId } = answered;
+  const { answer, word, questionId, revision } = answered;
+  const read = readable.revision && revision !== undefined ? { revision } : {};
   const { answered_by, answered_by_name: by = answered_by.user_id, step, substitution } = answer.row;
   // 検証依頼の答えは、NDF の回答の名前で渡し、「期待と違う」には違った手順の番号を、代えた受け入れテストには代えたことを添える
-  if (word !== "reply") return { ...place, kind: "ask", question_id: questionId, option: NDF_VERIFY_OPTIONS[word], note: answer.row.reason ?? null, by, ...(word === "different" && step !== undefined ? { step } : {}), ...(substitution === undefined ? {} : { substitution }) };
-  return { ...place, kind: "ask", question_id: questionId, option: answer.row.option ?? null, note: answer.row.reason ?? null, by };
+  if (word !== "reply") return { ...place, kind: "ask", question_id: questionId, option: NDF_VERIFY_OPTIONS[word], note: answer.row.reason ?? null, by, ...(word === "different" && step !== undefined ? { step } : {}), ...(substitution === undefined ? {} : { substitution }), ...read };
+  return { ...place, kind: "ask", question_id: questionId, option: answer.row.option ?? null, note: answer.row.reason ?? null, by, ...read };
 }
 
 type Delivering = { readonly row: ApprovalRow; readonly origin: NonNullable<ApprovalRow["origin"]>; readonly answered: Answered };
@@ -436,14 +440,14 @@ async function startDelivery(db: Db, open: OpenApprovalRow, nowMs: number, log: 
 }
 
 /** 渡し中にした答えを、マシンへ渡す指示にする。承認の答えは、NDF がマージへ進む前に、PR のチェックを付け直す */
-async function deliverAnswer(github: Github, db: Db, { row, origin, answered }: Delivering, withAnsweredAt: boolean, log: Logger): Promise<ApprovalAnswer> {
+async function deliverAnswer(github: Github, db: Db, { row, origin, answered }: Delivering, readable: ReadableFields, log: Logger): Promise<ApprovalAnswer> {
   // 付けられなければ、届くまで答えを返すたびに付け直す
   if (answered.word === "approved") await syncMergeCheckOf(github, db, row, log);
-  return instructionOf(row, origin, answered, withAnsweredAt);
+  return instructionOf(row, origin, answered, readable);
 }
 
 /** 確定した答え。待ちが解けるまで、同じ答えを何度でも返す。作れない答えは飛ばし、ほかの答えを止めない（次のハートビートがまた知らせる） */
-async function approvalAnswers(github: Github, db: Db, machineId: string, withAnsweredAt: boolean, nowMs: number, log: Logger): Promise<ApprovalAnswer[]> {
+async function approvalAnswers(github: Github, db: Db, machineId: string, readable: ReadableFields, nowMs: number, log: Logger): Promise<ApprovalAnswer[]> {
   const failures: { approval_id: string; error: string }[] = [];
   // 一時停止中のセッションの答えは、行に残したまま、再開してから渡す
   const paused = await pausedSessions(db, machineId);
@@ -463,7 +467,7 @@ async function approvalAnswers(github: Github, db: Db, machineId: string, withAn
     if (started !== null) delivering.push(started);
   }
   // 並べて作る。GitHub が応答しないとき、チェックを待つ時間（MERGE_CHECK_WAIT_MS）が答えの件数だけ積み上がって関数が時間切れになるのを防ぐ
-  const answers = await Promise.all(delivering.map((one) => guarded(one.row.approval_id, () => deliverAnswer(github, db, one, withAnsweredAt, log))));
+  const answers = await Promise.all(delivering.map((one) => guarded(one.row.approval_id, () => deliverAnswer(github, db, one, readable, log))));
   if (failures.length > 0) log.error("マシンへ渡す答えを作れない", { machine_id: machineId, failed_count: failures.length, samples: failures.slice(0, 10) });
   return answers.filter((answer) => answer !== null).slice(0, APPROVAL_ANSWERS_MAX);
 }
@@ -510,7 +514,7 @@ export const createApprovalMachineRoutes = ({ github, ...flags }: { readonly git
   settleMark: settleMachineMark,
   malformedAsks: malformedAsksHeartbeat,
   create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, clock: Clock, log: Logger, resent: ResentAudit) => createApproval({ db, github, ...flags }, machine, request, clock, log, resent),
-  answers: (db: Db, machineId: string, withAnsweredAt: boolean, nowMs: number, log: Logger) => approvalAnswers(github, db, machineId, withAnsweredAt, nowMs, log),
+  answers: (db: Db, machineId: string, readable: ReadableFields, nowMs: number, log: Logger) => approvalAnswers(github, db, machineId, readable, nowMs, log),
   answerFailed,
   // バトラーかオーガナイザーの返し（#1385・#1445）
   triages: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, items: readonly ApprovalTriage[], context: TriageContext) => triagesNoticed({ db, ...flags }, machine, items, context),

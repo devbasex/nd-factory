@@ -2,6 +2,7 @@
   "local": {
     "outline": {
       "decide": "決めること",
+      "revision": "{{number}} 回目の直しの後の内容です",
       "recommendation": "推す回答と理由",
       "options": "選ぶとどうなるか",
       "points": {
