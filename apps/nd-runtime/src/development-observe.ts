@@ -58,6 +58,8 @@ export type Seen = {
   readonly handed: Handed;
   readonly destination: Destination | null;
   readonly machineId: MachineId | null;
+  /** 見える全部の PC。.ndf/ の用意をどの PC が受け取ったかを探すのに使う */
+  readonly machineIds: readonly MachineId[];
   readonly closedDocuments: boolean;
   readonly ndf: NdfPull | null;
 };
@@ -83,10 +85,10 @@ async function machineOf({ api, mission, asked }: Flow, record: DevelopmentRecor
 }
 
 /** 記録のフォルダの、今の中身と渡す先に付いた印。変わっていれば記録を替え、無ければ null */
-async function confirmedRecord(flow: Flow, record: DevelopmentRecord, records: Records, handed: Handed, destination: Destination, repository: FoundRepository): Promise<DevelopmentRecord | null> {
+async function confirmedRecord(flow: Flow, { record, records, handed, destination, repository }: Seen): Promise<DevelopmentRecord | null> {
   const { api, store, out, asked: { folder } } = flow;
   if (isHandedBefore(record)) return record;
-  const ids = await usableConfirmationsOf(api, record, handed, destination, repository);
+  const ids = await usableConfirmationsOf(api, record, handed, destination!, repository!);
   const { confirmed } = record;
   if (confirmed !== undefined && ids.includes(confirmed.confirmation_id)) return record;
   const [confirmation_id] = ids;
@@ -102,59 +104,87 @@ async function confirmedRecord(flow: Flow, record: DevelopmentRecord, records: R
   return { ...rest, confirmed: next };
 }
 
-export async function observe(flow: Flow): Promise<Seen> {
-  const { gh, api, store, asked } = flow;
-  const { folder } = asked;
-  const records = await store.latest();
-  let record = await records.read(folder);
-  if (record === null) throw new DevelopmentError(`${folder} の移行の記録が ndf-home に無い。先に development start で作る`);
-  const handed = handedOf(await records.files(folder));
-  let seen: Seen = { record, records, now: { ...NOT_REACHED, issue_files: handed.issues }, repository: null, tree: null, handed, destination: null, machineId: null, closedDocuments: false, ndf: null };
-  const learn = (more: Omit<Partial<Seen>, "now">, now: Partial<DevelopmentNow> = {}): Seen => (seen = { ...seen, ...more, now: { ...seen.now, ...now } });
+/** 分かったことを足す */
+const learned = (seen: Seen, now: Partial<DevelopmentNow>, more: Omit<Partial<Seen>, "now"> = {}): Seen => ({ ...seen, ...more, now: { ...seen.now, ...now } });
 
-  if (isHandedOver(record)) return learn({}, { session_failed: (await sessionNow(flow, record)).state === "failed" });
+async function observeRepository({ gh }: Flow, seen: Seen): Promise<Seen> {
+  const { record, handed } = seen;
   if (record.repository?.id === undefined) return seen;
   const repository = await findRepository(gh, `repositories/${record.repository.id}`);
   if (repository === null) return seen;
   const tree = await readTree(gh, repository.name);
   const own = tree === null || record.documents === undefined ? undefined : ownPaths(tree, record.documents.folder, handed.documents);
-  learn({ repository, tree }, { repository: contentsIn(tree, own) });
-  if (tree === null) return seen;
+  return learned(seen, { repository: contentsIn(tree, own) }, { repository, tree });
+}
 
-  if (record.project_id === undefined) {
-    const found = (await projectsWithMain(api, repository.name)).filter(({ project_id }) => asked.project === undefined || project_id === asked.project);
-    if (found.length > 1) throw new DevelopmentError(`${repository.name} をメインに持つプロジェクトが複数ある（${found.map(({ project_id, name }) => `${name}: ${project_id}`).join("、")}）。本人に選んでもらい、--project <プロジェクトの ID> を付けて、もう一度実行する`);
-    const [project] = found;
-    if (project === undefined) return seen;
-    record = await saveRecord(flow, record, { project_id: project.project_id });
-    learn({ record });
-  }
-  const destination = await destinationOf(api, record.project_id!, repository.name);
-  if (destination === null) return seen;
-  learn({ destination }, { project: "ready" });
+/** 記録にまだ無いプロジェクトを、リポジトリをメインに持つものから 1 つ選ぶ。無ければ null */
+async function chosenProject({ api, asked }: Flow, repository: FoundRepository): Promise<ConfirmedDestination["project_id"] | null> {
+  const found = (await projectsWithMain(api, repository.name)).filter(({ project_id }) => asked.project === undefined || project_id === asked.project);
+  if (found.length > 1) throw new DevelopmentError(`${repository.name} をメインに持つプロジェクトが複数ある（${found.map(({ project_id, name }) => `${name}: ${project_id}`).join("、")}）。本人に選んでもらい、--project <プロジェクトの ID> を付けて、もう一度実行する`);
+  return found[0]?.project_id ?? null;
+}
 
-  const confirmed = await confirmedRecord(flow, record, records, handed, destination, repository);
-  if (confirmed === null) return seen;
-  record = confirmed;
-  learn({ record }, { confirmed: true });
+async function observeProject(flow: Flow, seen: Seen): Promise<Seen> {
+  const repository = seen.repository!;
+  const project_id = seen.record.project_id ?? (await chosenProject(flow, repository));
+  if (project_id === null) return seen;
+  const record = seen.record.project_id === undefined ? await saveRecord(flow, seen.record, { project_id }) : seen.record;
+  const destination = await destinationOf(flow.api, project_id, repository.name);
+  return learned(seen, { project: destination === null ? "missing" : "ready" }, { record, destination });
+}
 
-  const machineId = await machineOf(flow, record);
-  const machines = await machinesOf(api);
+async function observeConfirmation(flow: Flow, seen: Seen): Promise<Seen> {
+  const record = await confirmedRecord(flow, seen);
+  return record === null ? seen : learned(seen, { confirmed: true }, { record });
+}
+
+async function observeMachine(flow: Flow, seen: Seen): Promise<Seen> {
+  const machineId = await machineOf(flow, seen.record);
+  const machines = await machinesOf(flow.api);
   const machine = machines.find(({ machine_id }) => machine_id === machineId);
   if (machine === undefined) throw new DevelopmentError(`${machineId} の PC が無い。--machine <PC の ID> で、今ある PC を選ぶ`);
-  learn({ machineId }, { machine_ready: machine.enabled_team_ids?.includes(destination.team.team_id) ?? true });
-  if (!seen.now.machine_ready) return seen;
+  return learned(seen, { machine_ready: machine.enabled_team_ids?.includes(seen.destination!.team.team_id) ?? true }, { machineId, machineIds: machines.map(({ machine_id }) => machine_id) });
+}
 
+async function observeDocuments({ gh }: Flow, seen: Seen): Promise<Seen> {
+  const { record, repository } = seen;
   // オンボーディングには、渡す文書が無い
-  if (isOnboarding(record)) learn({}, { documents: "settled" });
-  else {
-    if (record.documents === undefined) return seen;
-    const documents = await enteredState(gh, repository.name, record.documents);
-    learn({ closedDocuments: documents === "closed" }, { documents: documents === "settled" ? "settled" : "open" });
-    if (documents !== "settled") return seen;
-  }
+  if (isOnboarding(record)) return learned(seen, { documents: "settled" });
+  if (record.documents === undefined) return seen;
+  const documents = await enteredState(gh, repository!.name, record.documents);
+  return learned(seen, { documents: documents === "settled" ? "settled" : "open" }, { closedDocuments: documents === "closed" });
+}
 
-  const ndf = await readNdfPull({ gh, api, machineIds: machines.map(({ machine_id }) => machine_id), repository: repository.name }, tree, record.ndf_pull);
-  if ("number" in ndf && ndf.number !== undefined && record.ndf_pull === undefined) record = await saveRecord(flow, record, { ndf_pull: ndf.number });
-  return learn({ record, ndf }, { ndf: ndf.state === "failed" ? "missing" : ndf.state });
+async function observeNdf(flow: Flow, seen: Seen): Promise<Seen> {
+  const { gh, api } = flow;
+  const { record, repository, tree, machineIds } = seen;
+  const ndf = await readNdfPull({ gh, api, machineIds, repository: repository!.name }, tree!, record.ndf_pull);
+  const isFound = "number" in ndf && ndf.number !== undefined && record.ndf_pull === undefined;
+  return learned(seen, { ndf: ndf.state === "failed" ? "missing" : ndf.state }, { record: isFound ? await saveRecord(flow, record, { ndf_pull: ndf.number }) : record, ndf });
+}
+
+/** 読む順。isSettled は、その段が済んでいて、後の段を読んでよいか */
+const STAGES: readonly { readonly read: (flow: Flow, seen: Seen) => Promise<Seen>; readonly isSettled: (seen: Seen) => boolean }[] = [
+  { read: observeRepository, isSettled: ({ tree }) => tree !== null },
+  { read: observeProject, isSettled: ({ destination }) => destination !== null },
+  { read: observeConfirmation, isSettled: ({ now }) => now.confirmed },
+  { read: observeMachine, isSettled: ({ now }) => now.machine_ready },
+  { read: observeDocuments, isSettled: ({ now }) => now.documents === "settled" },
+  { read: observeNdf, isSettled: ({ now }) => now.ndf === "settled" },
+];
+
+/** 今の状態を段の順に読み、済んでいない段で止まる */
+export async function observe(flow: Flow): Promise<Seen> {
+  const { store, asked: { folder } } = flow;
+  const records = await store.latest();
+  const record = await records.read(folder);
+  if (record === null) throw new DevelopmentError(`${folder} の移行の記録が ndf-home に無い。先に development start で作る`);
+  const handed = handedOf(await records.files(folder));
+  let seen: Seen = { record, records, now: { ...NOT_REACHED, issue_files: handed.issues }, repository: null, tree: null, handed, destination: null, machineId: null, machineIds: [], closedDocuments: false, ndf: null };
+  if (isHandedOver(record)) return learned(seen, { session_failed: (await sessionNow(flow, record)).state === "failed" });
+  for (const { read, isSettled } of STAGES) {
+    seen = await read(flow, seen);
+    if (!isSettled(seen)) break;
+  }
+  return seen;
 }
