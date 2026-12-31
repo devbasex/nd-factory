@@ -23,6 +23,7 @@ const REFUSED: Readonly<Record<string, TerminalBlock | "ended">> = {
   session_not_running: "stopped",
   machine_offline: "disconnected",
   runtime_outdated: "outdated",
+  repo_not_in_project: "unregistered",
   terminal_limit: "limit",
   terminal_closed: "ended",
   editors_unavailable: "unavailable",

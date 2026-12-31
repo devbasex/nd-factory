@@ -8,6 +8,8 @@ import { IssueRef, issueRefText } from "../../ui/github-ref.tsx";
 import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { usePollWhile } from "../shared/poll.ts";
+import { refusalNextOf } from "../shared/refusal-next.ts";
+import { OpenStep, RefusalNextStep } from "../shared/refusal-next-step.tsx";
 import { AddAskDialog, isPlanned, type OwnAdd, type OwnIssue, type OwnIssues, type OwnKind, ownKey, type QueueAdds } from "./queue-adds.tsx";
 import type { QueueEntry, SessionQueue } from "./queue-view.ts";
 
@@ -66,6 +68,9 @@ function useOwnRead({ load, io }: Pick<QueueAdds, "load" | "io">, kind: OwnKind,
   return { value, failed, reading: loading || value?.reading === true, refresh: () => void read(true) };
 }
 
+/** 読めなかった理由のうち、次の一手を持つものの理由のコード */
+const READ_REASONS: Readonly<Partial<Record<NonNullable<OwnIssues["problem"]>, string>>> = { not_linked: "github_not_linked", runtime_outdated: "runtime_outdated", machine_offline: "machine_offline" };
+
 type CardsProps = { own: QueueAdds; queue: SessionQueue | null };
 
 /** 自分が担当のもののカードと、自分が起票して担当でないもののカード。頼みの様子は 1 つなので、聞くダイアログも 1 つだけ出す */
@@ -93,6 +98,9 @@ function OwnIssuesCard({ kind, own, queue }: CardsProps & { kind: OwnKind }) {
   };
   const found = value === null || value.problem !== null || (value.reading && value.read_at === null) ? null : value;
   const issues = (found?.issues ?? []).filter(isHere);
+  // 読めなかった理由の、次の一手。済んだら「更新」で読み直す
+  const reason = failed?.reason ?? (value?.problem == null ? null : (READ_REASONS[value.problem] ?? null));
+  const unread = reason === null ? null : refusalNextOf(reason, { machineId: own.machineId });
   const rests = (found?.repositories ?? []).flatMap(({ rest }) => rest ?? []);
   const total = rests.reduce((sum, { count }) => sum + count, issues.length);
   const label = t(`local.queue.own.card.${kind}`);
@@ -135,6 +143,11 @@ function OwnIssuesCard({ kind, own, queue }: CardsProps & { kind: OwnKind }) {
             {value?.problem == null ? null : (
               <p className="nd-note" role="alert" data-part="own-problem">
                 {t(`local.queue.own.problem.${value.problem}`)}
+              </p>
+            )}
+            {unread === null ? null : (
+              <p data-part="own-next">
+                <OpenStep next={unread} />
               </p>
             )}
             {found === null ? null : <Repositories kind={kind} found={found} issues={issues} own={own} adds={adds} onPlaced={() => summary.current?.focus()} />}
@@ -251,50 +264,59 @@ function OwnRow({ issue, tracker, own, adds, onPlaced }: OwnDrag & RowsProps) {
   const assignees = issue.assignees?.join("・");
   const notes = [notice?.full, assignees ? t("local.queue.own.assignees", { names: assignees }) : undefined, issue.reason === "out_of_scope" ? t("local.queue.own.reason.out_of_scope") : undefined].filter((note) => note !== undefined);
   return (
-    // 持ち手の無い行を登録すると、部品が行の全体を押せないボタンとして読み上げさせ、中の「⋯」も押せなくなる
-    <li ref={canDrag ? ref : undefined} className="nd-local-row nd-run-row" data-own={ownKey(issue)} data-dragging={isDragging ? "true" : undefined}>
-      {canDrag ? (
-        // マウスだけの持ち手。キーボードと支援技術は「⋯」を使うので、読み上げにもフォーカスにも出さない
-        <span ref={handleRef} className="nd-own-grip" data-part="own-grip" role="presentation" tabIndex={-1} aria-hidden="true">
-          <Icon>
-            <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" />
-          </Icon>
+    <>
+      {/* 持ち手の無い行を登録すると、部品が行の全体を押せないボタンとして読み上げさせ、中の「⋯」も押せなくなる */}
+      <li ref={canDrag ? ref : undefined} className="nd-local-row nd-run-row" data-own={ownKey(issue)} data-dragging={isDragging ? "true" : undefined}>
+        {canDrag ? (
+          // マウスだけの持ち手。キーボードと支援技術は「⋯」を使うので、読み上げにもフォーカスにも出さない
+          <span ref={handleRef} className="nd-own-grip" data-part="own-grip" role="presentation" tabIndex={-1} aria-hidden="true">
+            <Icon>
+              <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" />
+            </Icon>
+          </span>
+        ) : null}
+        <strong data-part="row-ref">
+          <OwnRef issue={issue} name={name} />
+        </strong>
+        <span className="nd-own-title" title={issue.title}>
+          {issue.title}
         </span>
-      ) : null}
-      <strong data-part="row-ref">
-        <OwnRef issue={issue} name={name} />
-      </strong>
-      <span className="nd-own-title" title={issue.title}>
-        {issue.title}
-      </span>
-      {assignees === undefined ? null : (
-        <span className="nd-note nd-own-assignees" title={assignees} data-part="own-assignees">
-          {assignees || t("local.queue.own.unassigned")}
-        </span>
-      )}
-      {notice === null ? null : <NoticeLabel notice={notice} />}
-      <Menu label="⋯" name={t("local.queue.own.menu", { name: `${name} ${issue.title}` })} className="nd-own-menu" closeOutside>
-        {(close) => (
-          <MenuGroup>
-            <MenuItem
-              icon={isOnce ? "resume" : "top"}
-              data-control="own-add"
-              disabled={own.sending || isRunning}
-              reason={own.block === null ? null : t(`local.queue.own.block.${own.block}`)}
-              notes={notes}
-              onSelect={() => {
-                close();
-                own.add(issue, tracker, isOnce ? { kind: "run_once" } : { kind: "plan", before: null });
-                // 計画に入れた行は着手前へ移って消えるので、フォーカスをカードの見出しに残す
-                if (!isOnce) onPlaced();
-              }}
-            >
-              {t(isOnce ? "local.queue.own.runOnce" : "local.queue.own.plan")}
-            </MenuItem>
-          </MenuGroup>
+        {assignees === undefined ? null : (
+          <span className="nd-note nd-own-assignees" title={assignees} data-part="own-assignees">
+            {assignees || t("local.queue.own.unassigned")}
+          </span>
         )}
-      </Menu>
-    </li>
+        {notice === null ? null : <NoticeLabel notice={notice} />}
+        <Menu label="⋯" name={t("local.queue.own.menu", { name: `${name} ${issue.title}` })} className="nd-own-menu" closeOutside>
+          {(close) => (
+            <MenuGroup>
+              <MenuItem
+                icon={isOnce ? "resume" : "top"}
+                data-control="own-add"
+                disabled={own.sending || isRunning}
+                reason={own.block === null ? null : t(`local.queue.own.block.${own.block}`)}
+                notes={notes}
+                onSelect={() => {
+                  close();
+                  own.add(issue, tracker, isOnce ? { kind: "run_once" } : { kind: "plan", before: null });
+                  // 計画に入れた行は着手前へ移って消えるので、フォーカスをカードの見出しに残す
+                  if (!isOnce) onPlaced();
+                }}
+              >
+                {t(isOnce ? "local.queue.own.runOnce" : "local.queue.own.plan")}
+              </MenuItem>
+            </MenuGroup>
+          )}
+        </Menu>
+      </li>
+      {/* つながっていない間は、押しても送れないので出さない */}
+      {add?.state !== "failed" || add.next === null || own.block !== null ? null : (
+        <li data-part="own-refused">
+          <p className="nd-error">{add.problem}</p>
+          <RefusalNextStep next={add.next} busy={own.sending} onAgain={() => own.add(issue, tracker, add.how)} />
+        </li>
+      )}
+    </>
   );
 }
 

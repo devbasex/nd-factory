@@ -17,6 +17,7 @@ export const TERMINAL_BLOCKS: Readonly<Record<TerminalBlock, { readonly message:
   offline: { message: "local.terminal.blocks.offline", next: null },
   disconnected: { message: "local.terminal.blocks.disconnected", next: "machine" },
   outdated: { message: "local.terminal.blocks.outdated", next: "steps" },
+  unregistered: { message: "errors.reason.repo_not_in_project", next: "register" },
   dropped: { message: "local.terminal.blocks.dropped", next: "reconnect" },
   limit: { message: "local.terminal.blocks.limit", next: "retry" },
   endpoint: { message: "local.terminal.blocks.endpoint", next: null },
@@ -38,13 +39,14 @@ type TerminalNoticeProps = {
   // 8 つあって開けず、このタブを前に出したか
   isLimited: boolean;
   machine: ListRow<"machines.list"> | null;
+  projectId: string | undefined;
   // セッションの「再開」のボタン
   resume: ReactNode;
   onReopen: () => void;
 };
 
 /** 何も知らせることが無ければ描かない */
-export function TerminalNotice({ status, block, isLimited, machine, resume, onReopen }: TerminalNoticeProps) {
+export function TerminalNotice({ status, block, isLimited, machine, projectId, resume, onReopen }: TerminalNoticeProps) {
   const { t } = useI18n();
   if (status.kind === "ended") {
     const { reason, code } = status;
@@ -63,7 +65,7 @@ export function TerminalNotice({ status, block, isLimited, machine, resume, onRe
     return (
       <div className="nd-terminal-notice" role="status" data-terminal-notice={block}>
         <p>{t(message)}</p>
-        <BlockNext next={next} machine={machine} resume={resume} onRetry={onReopen} />
+        <BlockNext next={next} machine={machine} projectId={projectId} resume={resume} onRetry={onReopen} />
       </div>
     );
   }

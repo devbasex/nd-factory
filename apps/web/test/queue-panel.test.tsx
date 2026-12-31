@@ -1459,7 +1459,7 @@ describe("工程のカード（#2035）", () => {
 
   it("並べ替えの持ち手は順番を待つものだけに出し、動かすと、マージ後の確認に出ている順番待ちの確認の Issue も今の場所に残して渡す", () => {
     const moves: [string, readonly string[]][] = [];
-    const ordering = { orders: new Map(), problem: null, move: (repo: string, names: readonly string[]) => moves.push([repo, names]), action: { asked: null } as never };
+    const ordering = { orders: new Map(), problem: null, held: null, move: (repo: string, names: readonly string[]) => moves.push([repo, names]), action: { asked: null } as never };
     const queue = queueOf({ order: true, items: [item("#5", "waiting_on"), item("#1", "queued", { position: 1 }), item("#14", "queued", { position: 2, verifies: [9] }), item("#2", "queued", { position: 3 })] });
     const { host } = render(<QueuePanelBody queue={queue} ordering={ordering} receivedAt={null} halted={false} search="" now={NOW} />);
     expect([...host.querySelectorAll('[data-part="order-handle"]')].map((e) => e.closest("[data-entry]")?.getAttribute("data-entry"))).toEqual(["acme-app/#1", "acme-app/#2"]);
@@ -1469,7 +1469,7 @@ describe("工程のカード（#2035）", () => {
   });
 
   it("並び順を動かせるときだけ、順番待ちのリポジトリが 2 つ以上なら、並び順がリポジトリごとであることを出す", () => {
-    const ordering = { orders: new Map(), problem: null, move: () => {}, action: { asked: null } as never };
+    const ordering = { orders: new Map(), problem: null, held: null, move: () => {}, action: { asked: null } as never };
     const scope = (repos: readonly string[], order: typeof ordering | null = ordering) => {
       const queue = queueOf({ order: true, items: repos.map((repo, i) => item(`#${i + 1}`, "queued", { repo, position: i + 1 })) });
       return render(<QueuePanelBody queue={queue} ordering={order} receivedAt={null} halted={false} search="" now={NOW} />).host.querySelector('[data-part="order-scope"]') !== null;
@@ -1534,7 +1534,7 @@ describe("着手前の、始まる見込みの順と絞った件数（#2625）",
     expect(labels(host).map(([, label]) => label)).toEqual(["1 番目", "3 番目", "実行してよい範囲の外", "2 番目"]);
     rerender(panel(queueOf({ items: [item("#1", "running"), queued("acme-tools", "#7", 1, 1), queued("acme-app", "#2", 1, 2)] })));
     expect(labels(host)).toEqual([["acme-tools/#7", "1 番目"], ["acme-app/#2", "2 番目"]]);
-    const ordering = { orders: new Map([["acme-app", ["#3", "#2", "#1"]]]), problem: null, move: () => {}, action: { asked: null } as never };
+    const ordering = { orders: new Map([["acme-app", ["#3", "#2", "#1"]]]), problem: null, held: null, move: () => {}, action: { asked: null } as never };
     rerender(panel(queueOf({ order: true, items: first }), ordering));
     expect(labels(host)).toEqual([["acme-app/#3", "実行してよい範囲の外"], ["acme-app/#2", "1 番目"], ["acme-app/#1", "3 番目"], ["acme-tools/#7", "2 番目"]]);
   });

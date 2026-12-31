@@ -3,6 +3,7 @@ import type { ListRow } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
 import { OpenTerminalContext } from "../frame/open-terminal.ts";
+import { BlockNext } from "./editor-block.tsx";
 import { SessionFeedContext } from "./session-feed.ts";
 import { containerOfRow } from "./session-list.ts";
 import { currentPlaceIn } from "./session-move-chain.ts";
@@ -42,7 +43,10 @@ export function TerminalEntry({ session, online, onOpen }: TerminalEntryProps) {
           <p className="nd-note">{t("local.session.terminalCopyFirst")}</p>
         </>
       ) : (
-        <p role="note">{t(TERMINAL_BLOCKS[block].message)}</p>
+        <>
+          <p role="note">{t(TERMINAL_BLOCKS[block].message)}</p>
+          <BlockNext next={TERMINAL_BLOCKS[block].next} machine={machine} projectId={undefined} resume={null} onRetry={() => {}} />
+        </>
       )}
     </section>
   );
