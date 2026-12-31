@@ -1,0 +1,6 @@
+{
+  "term": "元のミッション",
+  "context": "local",
+  "meaning": "ミッションのセッションの AI がプロジェクトのセッションを始めたときの、そのミッションのセッション。本人だけが、プロジェクトのセッションの見出しから戻れる",
+  "source": "docs/nd-factory/detail/session-containers.md"
+}

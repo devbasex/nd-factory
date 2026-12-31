@@ -5,7 +5,7 @@ import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { type FormatOpts, formatDateTime } from "../../i18n/format.ts";
 import { projectSettingsPath } from "../../routes/route-table.ts";
-import { Menu, MenuGroup, MenuItem } from "../../ui/menu.tsx";
+import { Menu, MenuGroup, MenuItem, MenuLink } from "../../ui/menu.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
@@ -16,7 +16,8 @@ import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAs
 import { SessionFeedContext } from "./session-feed.ts";
 import { ControlButtons, ControlGroup, ControlItems, ControlNotices, ForceMode, type SessionControl } from "./session-control.tsx";
 import { isContainerStopped, isStarting, type ListState } from "./session-list.ts";
-import { sessionPath, STATE_BADGES } from "./session-nav.tsx";
+import { containerPath, sessionPath, STATE_BADGES } from "./session-nav.tsx";
+import { currentContainer } from "./session-move-chain.ts";
 import { canRename, HeadName, ShortIdCopy } from "./session-rename.tsx";
 import { statusCells } from "./session-status.ts";
 import { useStatusNow } from "./session-status-view.tsx";
@@ -148,7 +149,8 @@ function ExposedLine({ client, projectId, online }: { client: LocalClient; proje
 export function LocalSessionHead({ project = null, client, io, machine, session, branch, state, ended, container, control, noticesDocked, reload, panelToggle, detailToggle, onScenarios }: HeadProps) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { accountGroups } = useContext(SessionFeedContext);
+  const feed = useContext(SessionFeedContext);
+  const { accountGroups } = feed;
   const now = useStatusNow(io.clock);
   const data = dataOfRow(session);
   const label = nameLabel(data, i18n);
@@ -156,6 +158,8 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
   const [terminal, setTerminal] = useState(false);
   const [github, setGithub] = useState(false);
   const mission = container?.consultation?.mission === true;
+  // 元のミッション。ミッションから始めていないか、元のセッションがもう無ければ undefined
+  const origin = container?.mission_session_id === undefined ? undefined : currentContainer(feed.containers, container.mission_session_id);
   // 「設定を進める」の一覧を出さない間も、「新しく作成」の一覧を開けるよう、パネルの名前で出す
   const setsUp = useContext(FeatureFlagsContext).get("mission_scenarios") === true;
   // GitHub への書き込みの依頼は、ミッションのセッションだけにある
@@ -182,6 +186,13 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
                     <ShortIdCopy container={container} inMenu />
                   </MenuGroup>
                 ) : null}
+                {origin === undefined ? null : (
+                  <MenuGroup>
+                    <MenuLink icon="undo" to={containerPath(feed, origin)} onSelect={close}>
+                      {t("local.session.originMission")}
+                    </MenuLink>
+                  </MenuGroup>
+                )}
                 <MenuGroup labelKey="local.control.group.view">{detailToggle}</MenuGroup>
                 <MenuGroup labelKey="local.control.group.tools">
                   {control === null ? null : <ControlItems control={control} only={["give"]} after={close} />}

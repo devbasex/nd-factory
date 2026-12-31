@@ -77,6 +77,13 @@ describe("移す先を選んだ再開", () => {
     expect(at.rowOf(MCH2)).toEqual(before);
   });
 
+  it("ミッションから始めたセッションは、移した先でも元のミッションを持つ（#3764）", async () => {
+    const mission_session_id = `ses_${uuid(0x71)}` as Id<"ses">;
+    const at = setup({ row: { mission_session_id } });
+    await at.moved();
+    expect(at.rowOf(MCH2)).toMatchObject({ mission_session_id });
+  });
+
   it("ブランチの一覧を分けたセッションでは、移す先にも一覧を写す（#3574）", async () => {
     const branches = ["main", "feature/login"];
     const at = setup({ row: { repository_facts: { ndf: true, branches } } });

@@ -108,7 +108,7 @@ function listedRow(row: SessionContainerRow, { repository_facts, isPausable, isL
     ...stateFields(row),
     ...(isPausable ? { pausable: true as const } : {}),
     ...givenFields(row),
-    ...(isOwnerLogin ? groupFields(row) : {}),
+    ...(isOwnerLogin ? { ...groupFields(row), ...definedOf({ mission_session_id: row.mission_session_id }) } : {}),
     state,
     step,
     problem,
@@ -155,7 +155,7 @@ function listHandler(deps: LocalDeps): Handler {
           repository_facts: facts[index]?.(row) ?? null,
           isPausable: isPauseOn && pausers.has(row.machine_id) && canPause(row),
           isLocalEnvOn,
-          // ミッションのセッションの AI には、グループを分けていることも見せない
+          // 委任とミッションのセッションの AI には、グループを分けていることも、元のミッションがあることも見せない
           isOwnerLogin: principal.kind === "human",
           approvals_mark: marks.get(row.machine_id)?.(row.session_id),
           context_extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined,

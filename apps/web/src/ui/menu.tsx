@@ -1,4 +1,5 @@
 import { type ComponentProps, type FocusEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import type { MessageKey } from "../i18n/translate.ts";
 import { Icon } from "./button.tsx";
@@ -245,6 +246,15 @@ export function MenuItem({ icon, children, onSelect, danger = false, reason = nu
         </div>
       ) : null}
     </>
+  );
+}
+
+/** 「⋯」の中の、別のページへ移る項目 */
+export function MenuLink({ icon, to, onSelect, children }: { icon: MenuIcon; to: string; onSelect: () => void; children: ReactNode }) {
+  return (
+    <Link className="nd-menu-item" data-menu-item to={to} onClick={onSelect}>
+      <Face icon={icon}>{children}</Face>
+    </Link>
   );
 }
 

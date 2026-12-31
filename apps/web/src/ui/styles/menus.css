@@ -160,6 +160,7 @@
   color: inherit;
   font-size: var(--font-size-body);
   text-align: start;
+  text-decoration: none;
   white-space: normal;
   cursor: pointer;
 }

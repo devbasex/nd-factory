@@ -130,6 +130,9 @@ const sessionContainer = z.strictObject({
   // none は、2 つ以上の人が選ばずに始めた印。本人のログインで読んだときだけあり、委任とミッションのセッションの AI には、どちらも返さない
   account_group: sessionAccountGroupRef.optional(),
   account_group_inherited: z.literal(true).optional(),
+  // 元のミッション（ミッションのセッションの AI がこのセッションを始めたときの、そのセッションの ID）。本人のログインで読んだときだけあり、
+  // 委任とミッションのセッションの AI には、元のミッションが無いときと同じく返さない。元のセッションがもう無いこともある
+  mission_session_id: idOf("ses").optional(),
   created_at: at,
   updated_at: at,
 });

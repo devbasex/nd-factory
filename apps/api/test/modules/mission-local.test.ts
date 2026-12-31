@@ -1,11 +1,12 @@
 import { writeAtomically } from "@nd-factory/core/conditional-write";
+import type { Principal } from "@nd-factory/core/auth";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { firstMessagesHeartbeat, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { readEditors } from "../../src/modules/local/editors.ts";
 import { closeLoginLinks } from "../../src/modules/local/relay-links.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
-import { MCH, MEMBER_MCH, OWNER, PRJ, refusal, SES, TEAM } from "./world.ts";
+import { delegation, human, MCH, MEMBER, MEMBER_MCH, OWNER, PRJ, refusal, SES, TEAM } from "./world.ts";
 import { AI, DEV, FROM, ME, ORIGIN, QUESTION, setupSessions, THEIRS, WORKING } from "./mission-world.ts";
 
 // ミッションの証明で呼ぶ、セッションと手元のマシンの操作（docs/nd-factory/mission-freedom.md の「人に限る操作を 1 つずつ見た結果」）。
@@ -104,6 +105,36 @@ describe("ミッションの証明で送る文", () => {
     const rows = await at.inputs();
     expect(rows).toMatchObject([{ container_id: session_id, answers: ["README を直してください"], origin: "session_message", from_session: FROM }]);
     expect(rows[0]).not.toHaveProperty("owner_name");
+  });
+});
+
+describe("元のミッション", () => {
+  // 範囲に「自分の手元のマシン」を選び、このプロジェクトの一覧を読める委任
+  const DELEGATED = { ...delegation(OWNER), scope: { projectIds: [PRJ], operations: "manage", localMachines: true } } as Principal;
+  const create = async (at: At, who: Principal, over: object = {}) => String((await at.call(who, "session_containers.create", { project_id: PRJ, machine_id: MCH, repository: "acme/web", ...over })).item["session_id"]);
+  const listed = async (at: At, who: Principal, session_id: string) => (await at.read(who, "session_containers.list", {})).items.find((row) => row["session_id"] === session_id);
+
+  it("ミッションの証明で始めたセッションの一覧で、本人にだけ、証明が指すセッションの ID を返す", async () => {
+    const at = await setup();
+    const made = await create(at, AI);
+    expect(await listed(at, ME, made)).toMatchObject({ mission_session_id: SES });
+  });
+
+  it("委任とミッションのセッションの AI には、元のミッションが無いときと同じ応答を返し、同じチームのほかの人にはセッションも返さない", async () => {
+    const at = await setup();
+    const [made, plain] = [await create(at, AI, { name: "sample" }), await create(at, ME, { name: "sample" })];
+    for (const who of [DELEGATED, AI]) {
+      const [row, without] = [await listed(at, who, made), await listed(at, who, plain)];
+      expect(row).toBeDefined();
+      expect(row).toEqual({ ...without, session_id: made, short_id: row!["short_id"] });
+      expect(JSON.stringify(row)).not.toContain(SES);
+    }
+    expect(JSON.stringify(await at.read(human(MEMBER), "session_containers.list", {}))).not.toMatch(new RegExp(`${made}|${SES}|mission_session_id`));
+  });
+
+  it("本人が始めたセッションには、元のミッションが無い", async () => {
+    const at = await setup();
+    expect(await listed(at, ME, await create(at, ME))).not.toHaveProperty("mission_session_id");
   });
 });
 
