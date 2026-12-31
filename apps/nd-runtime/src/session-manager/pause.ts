@@ -1,7 +1,7 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import type { SessionPart, SessionPartFound } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { isUp, SessionFailure, Superseded } from "../session-containers.ts";
-import type { SessionHost } from "./host.ts";
+import type { SessionOperations } from "./host.ts";
 import type { Step } from "./queue.ts";
 
 // セッションを一時停止し、凍った所から続ける（docs/nd-factory/session-pause.md の「止める順と戻す順」）
@@ -13,7 +13,7 @@ const FREEZE_ORDER = ["session", "sidecar"] as const satisfies readonly SessionP
 const THAW_ORDER = FREEZE_ORDER.toReversed();
 
 /** 一時停止と、そこからの再開の手順 */
-export function createPauses({ findPart, mustOperate }: SessionHost) {
+export function createPauses({ findPart, mustOperate }: SessionOperations) {
   const partsOf = async (sessionId: string): Promise<Parts> => ({ session: await findPart(sessionId, "session"), sidecar: await findPart(sessionId, "sidecar") });
 
   /** 動いている部品を凍らせる。サイドカーは無くてよい */

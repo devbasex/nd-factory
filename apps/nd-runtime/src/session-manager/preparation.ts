@@ -2,18 +2,18 @@ import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint"
 import { sessionLanguageText } from "../session-language.ts";
 import { CarryRefused } from "../session-carry-git.ts";
 import { exitCodeOf, missionBranchOf, SessionFailure, sessionNames, Superseded } from "../session-containers.ts";
-import { type ManagerDeps, script, type SessionHost } from "./host.ts";
+import { type InstructionDeps, script, type SessionOperations } from "./host.ts";
 import type { Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
 import type { ContainerTools } from "./container-tools.ts";
-import type { Collector } from "./collector.ts";
+import type { CollectorSetup } from "./collector.ts";
 
 // 始める手順の部品。認証と作業場所を用意し、会話を起こす前に渡すものをそろえる
 
 /** 会話を起こす手順が、会話が始まらずに 1 回起こし直したときに出す行の頭。続きは理由（session.sh の `unstarted`） */
 const RELAUNCHED_PREFIX = "relaunched: ";
 /** 始める前の用意 */
-export function createPreparation(deps: ManagerDeps, { operate, mustOperate, findPart, runStep }: SessionHost, { refreshFiles, placeFile }: ContainerFiles, { updateNdf, updateClis }: ContainerTools, { ensureCollector }: Collector) {
+export function createPreparation(deps: InstructionDeps, { operate, mustOperate, findPart, runStep }: SessionOperations, { refreshFiles, placeFile }: ContainerFiles, { updateNdf, updateClis }: ContainerTools, { ensureCollector }: CollectorSetup) {
   const { machineId, signal } = deps;
 
   /** 認証と会話の受け渡しのボリュームを用意し、マシンの GitHub のアカウントで書き込めるかを確かめる */

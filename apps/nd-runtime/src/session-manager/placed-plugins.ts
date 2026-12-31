@@ -244,4 +244,3 @@ export function createPlacedPlugins(deps: ManagerDeps, host: SessionHost) {
 
   return { placeSessionPlugins, placeForStart, unreported, sent, unplacedNow };
 }
-export type PlacedPlugins = ReturnType<typeof createPlacedPlugins>;

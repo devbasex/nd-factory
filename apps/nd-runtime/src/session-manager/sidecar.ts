@@ -2,7 +2,7 @@ import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint"
 import { SIDECAR_DOCKER_CONFIG_VERSION } from "../session-image.ts";
 import { exitCodeOf, LABEL, missionBranchOf, SessionFailure, sessionNames, textOf } from "../session-containers.ts";
 import { lacksDefaultIds } from "../sidecar-ids.ts";
-import { commandResult, type ManagerDeps, type SessionHost } from "./host.ts";
+import { commandResult, type InstructionDeps, type ManagerDeps, type SessionHost, type SessionOperations } from "./host.ts";
 import type { SecretPlacer } from "./secrets.ts";
 
 // Docker のサイドカー（docs/nd-factory/detail/session-containers.md の「セッションのコンテナ」）。起こし、メモリの上限を合わせ、メモリ不足の強制終了を数える
@@ -11,48 +11,45 @@ import type { SecretPlacer } from "./secrets.ts";
 const MEMORY_EVENTS = "/sys/fs/cgroup/memory.events";
 /** サイドカーの Docker が応えるまでに試す回数（1 秒おき） */
 const SIDECAR_TRIES = 60;
-/** サイドカー */
-export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }: Pick<SecretPlacer, "masked">) {
-  const { machineId, wait } = deps;
-  const { run, ask, operate, mustOperate, findPart, findImage, runStep, patrolFailed } = host;
+/** サイドカーのメモリの上限と、メモリ不足の強制終了の数。始める手順と見回りが同じ覚えを使う */
+export function createSidecarMemory({ ask, patrolFailed }: SessionOperations) {
   /** サイドカーのメモリの上限を今の値に合わせたセッション */
-  const memoryFitted = new Set<string>();
+  const fitted = new Set<string>();
   /** 最後に数えた、サイドカーのメモリ不足の強制終了の数 */
-  const memoryKills = new Map<string, number>();
-  let checkingSidecars = false;
+  const kills = new Map<string, number>();
+
+  /** 今あるサイドカーのメモリの上限を、作り直さずに合わせる。Docker が使えるメモリを読めなければ変えない（上げた上限を、動いている間に 4 GB へ戻さない） */
+  const fit = async (sessionId: string): Promise<void> => {
+    const updated = await ask(commandResult.nullable(), { name: "sidecar_memory_fit", session_id: sessionId });
+    if (updated === null) return;
+    if (updated.code === 0) fitted.add(sessionId);
+    else await patrolFailed(sessionId, "session_sidecar_memory_not_updated", updated);
+  };
+
+  return {
+    fit,
+    isFitted: (sessionId: string): boolean => fitted.has(sessionId),
+    /** 強制終了の数は、起動のたびに 0 から始まる */
+    started: (sessionId: string): void => void kills.set(sessionId, 0),
+    /** 数えた数を覚え、前から増えた数を返す。nd ランタイムを起こし直した後の最初の回は、前に知らせた分かが分からないので、数えるだけにする */
+    counted: (sessionId: string, total: number): number => {
+      const before = kills.get(sessionId) ?? total;
+      kills.set(sessionId, total);
+      return total - before;
+    },
+  };
+}
+export type SidecarMemory = ReturnType<typeof createSidecarMemory>;
+
+/** サイドカーを起こす手順 */
+export function createSidecars(deps: InstructionDeps, { operate, mustOperate, findPart, findImage, runStep }: SessionOperations, memory: SidecarMemory, { masked }: Pick<SecretPlacer, "masked">) {
+  const { wait } = deps;
 
   /** 作業場所を、サイドカーの中の 1000 番の利用者にも書けるようにする。前の版のイメージから作ったコンテナにも効くよう、今のイメージの一時のコンテナで打つ */
   const shareWork = async (sessionId: string, narrow: boolean): Promise<void> => {
     const shared = await operate({ name: "one_off_run", task: { kind: "share_work", session_id: sessionId, narrow_ids: narrow } });
     // ACL の無いファイルシステムなど。中の 0 番の利用者では今までどおり書けるので、続ける
     if (shared.code !== 0) deps.onProblem("session_work_not_shared", { session_id: sessionId, ...exitCodeOf(shared) });
-  };
-
-  /** 今あるサイドカーのメモリの上限を、作り直さずに合わせる。Docker が使えるメモリを読めなければ変えない（上げた上限を、動いている間に 4 GB へ戻さない） */
-  const fitSidecarMemory = async (sessionId: string): Promise<void> => {
-    const fitted = await ask(commandResult.nullable(), { name: "sidecar_memory_fit", session_id: sessionId });
-    if (fitted === null) return;
-    if (fitted.code === 0) memoryFitted.add(sessionId);
-    else await patrolFailed(sessionId, "session_sidecar_memory_not_updated", fitted);
-  };
-
-  const countMemoryKills = async (sidecar: string, sessionId: string): Promise<void> => {
-    const result = await run(["exec", sidecar, "cat", MEMORY_EVENTS]);
-    const found = result.code === 0 ? /^oom_kill (\d+)$/m.exec(result.stdout)?.[1] : undefined;
-    if (found === undefined) return;
-    const total = Number(found);
-    // nd ランタイムを起こし直した後の最初の回は、前に知らせた分かが分からないので、数えるだけにする
-    const before = memoryKills.get(sessionId) ?? total;
-    memoryKills.set(sessionId, total);
-    if (total > before) deps.onOutOfMemory(sessionId, total - before, total);
-  };
-
-  const checkSidecar = async (sessionId: string): Promise<void> => {
-    const { sidecar } = sessionNames(sessionId, machineId);
-    if (!memoryFitted.has(sessionId)) {
-      if ((await findPart(sessionId, "sidecar")) !== null) await fitSidecarMemory(sessionId);
-    }
-    await countMemoryKills(sidecar, sessionId);
   };
 
   const ensureSidecar = async (sessionId: string, narrow: boolean): Promise<void> => {
@@ -65,15 +62,14 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
       await mustOperate("container_failed", { name: "session_part_remove", session_id: sessionId, part: "sidecar" });
       found = null;
     }
-    if (found !== null) await fitSidecarMemory(sessionId);
+    if (found !== null) await memory.fit(sessionId);
     else await mustOperate("container_failed", { name: "sidecar_create", session_id: sessionId });
     if (found?.running !== true) {
       // 設定は作業場所に置くので、起こすたびに置き直す（セッションの中から変えられても、次の起動で戻る）
       await mustOperate("container_failed", { name: "sidecar_settings_place", session_id: sessionId, narrow_ids: narrow });
       await deps.beforeSidecar?.(sessionId);
       await mustOperate("container_failed", { name: "session_part_start", session_id: sessionId, part: "sidecar" });
-      // 強制終了の数は、起動のたびに 0 から始まる
-      memoryKills.set(sessionId, 0);
+      memory.started(sessionId);
     }
     for (let tries = 0; ; tries += 1) {
       const answered = await runStep(sessionId, { kind: "docker_answers" });
@@ -103,6 +99,32 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
     }
   };
 
+  return { startSidecar };
+}
+export type Sidecars = ReturnType<typeof createSidecars>;
+
+/** 動いているサイドカーの見回り */
+export function createSidecarChecks(deps: ManagerDeps, { run, findPart, patrolFailed }: SessionHost, memory: SidecarMemory) {
+  const { machineId } = deps;
+  let checkingSidecars = false;
+
+  const countMemoryKills = async (sidecar: string, sessionId: string): Promise<void> => {
+    const result = await run(["exec", sidecar, "cat", MEMORY_EVENTS]);
+    const found = result.code === 0 ? /^oom_kill (\d+)$/m.exec(result.stdout)?.[1] : undefined;
+    if (found === undefined) return;
+    const total = Number(found);
+    const killed = memory.counted(sessionId, total);
+    if (killed > 0) deps.onOutOfMemory(sessionId, killed, total);
+  };
+
+  const checkSidecar = async (sessionId: string): Promise<void> => {
+    const { sidecar } = sessionNames(sessionId, machineId);
+    if (!memory.isFitted(sessionId)) {
+      if ((await findPart(sessionId, "sidecar")) !== null) await memory.fit(sessionId);
+    }
+    await countMemoryKills(sidecar, sessionId);
+  };
+
   const checkSidecars = async (): Promise<void> => {
     if (checkingSidecars) return;
     checkingSidecars = true;
@@ -114,6 +136,5 @@ export function createSidecars(deps: ManagerDeps, host: SessionHost, { masked }:
     checkingSidecars = false;
   };
 
-  return { startSidecar, checkSidecars };
+  return { checkSidecars };
 }
-export type Sidecars = ReturnType<typeof createSidecars>;
