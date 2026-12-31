@@ -7,7 +7,9 @@ import { storageNoticeText } from "@nd-factory/contracts/storage-alerts";
 import { globalFlagCodec, userFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import { retiredWordsIn } from "@nd-factory/contracts/wording";
+import type { Principal } from "@nd-factory/core/auth";
 import { createClock } from "@nd-factory/core/clock";
+import { dispatch } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
 import type { DynamoDBStreamEvent } from "aws-lambda";
 import { generateVAPIDKeys } from "web-push";
@@ -19,7 +21,7 @@ import { createSender } from "../../src/modules/notices/send.ts";
 import { createGithubApp, type GithubApp } from "../../src/modules/projects/github-app.ts";
 import { FLAG_CACHE_MS, featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { type Message, messageText, pushTitle, slackPlain } from "../../src/modules/notices/text.ts";
-import { human, INC, MCH, MEMBER, MEMBER_MCH, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MEMBER, MEMBER_MCH, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // 人を待つものができてから、登録した通知先に届くまで。振り分け・本物のハンドラー・送る関数を偽の表の上で動かし、外への要求だけを差し替える
 
@@ -103,6 +105,14 @@ function setup(realGithub?: GithubApp) {
   const digest = () => deliverDigests({ db: w.db, github, clock: createClock(() => w.now.ms), log, send, flags, webOrigin: ORIGIN });
   const leave = (user: string) => w.db.transactWrite([{ table: "teams", op: "delete", key: { pk: `TEAM#${TEAM}`, sk: `SEAT#${user}` }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
   return { w, pull, pullReads: () => pullRequest.mock.calls.length, secrets, sent, status, lines, rows, add, slack, deliver, digest, requestApproval, leave };
+}
+
+// 前のテストが進めた時計より先の時刻から始める。ID の単調性の状態はモジュールに 1 つあるため、世界を作り直して時計を戻すと、
+// 通知の ID の時刻だけが前のテストの時刻に残り、本番の 1 つの実行環境では起きない長さだけ発生の時刻より進む
+function setupLater() {
+  const s = setup();
+  s.w.now.ms += 30 * 86_400_000;
+  return s;
 }
 
 describe("所有PC のストレージの通知（#1763）", () => {
@@ -640,7 +650,7 @@ describe("プロジェクトを見られない人へ知らせない（I2 の通�
 
 describe("通知の一覧と既読（F14）", () => {
   it("自分の通知を新しい順に分けて読み、開いたものを既読にする", async () => {
-    const s = setup();
+    const s = setupLater();
     await s.requestApproval();
     s.w.now.ms += 60_000;
     const [first] = s.rows();
@@ -665,11 +675,103 @@ describe("通知の一覧と既読（F14）", () => {
   });
 });
 
+describe("通知の既読で読む行（#3647）", () => {
+  const HOUR_MS = 3_600_000;
+  // 時刻 ms と番号 n から決まる通知の ID
+  const noticeId = (ms: number, n: number) => {
+    const at = ms.toString(16).padStart(12, "0");
+    return `ntc_${at.slice(0, 8)}-${at.slice(8)}-7000-8000-${n.toString(16).padStart(12, "0")}`;
+  };
+  // ageMs 前に起きた通知の行を入れ、ID を返す。aheadMs は、ID の時刻が発生の時刻より進んでいる長さ
+  const seedNotice = (s: ReturnType<typeof setup>, n: number, ageMs: number, { aheadMs = 0, ...over }: Partial<NoticeRow> & { aheadMs?: number } = {}) => {
+    const occurredMs = s.w.now.ms - ageMs;
+    const notice_id = noticeId(occurredMs + aheadMs, n);
+    s.w.table.seed("notices", writeRow(noticeCodec, { schema_version: 1, version: 1, incarnation: INC, notice_id, user_id: OWNER, kind: "approval", project_id: PRJ, target_id: `apr_${uuid(n)}`, occurred_at: new Date(occurredMs).toISOString(), deliveries: {}, ...over } as NoticeRow));
+    return notice_id;
+  };
+  const markRead = async (s: ReturnType<typeof setup>, ids: readonly string[], principal: Principal = human(OWNER)) => {
+    const result = await dispatch({ endpoint: "user", channel: "screen", operation: "notices.mark_read", token: null, principal, items: ids.map((notice_id) => ({ notice_id })), requestId: "req-1", remainingMs: () => 10_000 }, s.w.deps);
+    if (result.kind !== "items") throw new Error(`要素ごとの結果が返らない: ${JSON.stringify(result)}`);
+    return result.items;
+  };
+  const marked = (notice_id: string, s: ReturnType<typeof setup>) => ({ ok: true, item: { notice_id, read_at: new Date(s.w.now.ms).toISOString() } });
+
+  // 1 時間ずつ違う通知を count 件入れ、1 件の既読ごとに、notices の表の問い合わせが返した行の数を数える
+  const rowsReadWith = async (count: number) => {
+    const s = setup();
+    const ids = Array.from({ length: count }, (_, n) => seedNotice(s, n, n * HOUR_MS));
+    const query = s.w.db.query;
+    let rowsRead = 0;
+    s.w.db.query = async (table, ...rest) => {
+      const page = await query(table, ...rest);
+      if (table === "notices") rowsRead += page.items.length;
+      return page;
+    };
+    const measure = async (id: string, expected: object) => {
+      rowsRead = 0;
+      expect(await markRead(s, [id])).toEqual([expected]);
+      return rowsRead;
+    };
+    const [newest = "", oldest = ""] = [ids[0], ids.at(-1)];
+    return { newest: await measure(newest, marked(newest, s)), oldest: await measure(oldest, marked(oldest, s)), missing: await measure(noticeId(s.w.now.ms - 5 * HOUR_MS, 0xffff), refusal(404, "not_found")) };
+  };
+
+  it("返る行の数は、通知が 10 件でも 1,000 件でも同じで、通知の総数で増えない", async () => {
+    const few = await rowsReadWith(10);
+    expect(await rowsReadWith(1_000)).toEqual(few);
+    expect(few).toEqual({ newest: 1, oldest: 1, missing: 1 });
+  });
+
+  it.each([1, 5 * 60_000, 30 * 60_000])("ID の時刻が発生の時刻より %d ミリ秒進んだ通知も既読にする", async (aheadMs) => {
+    const s = setup();
+    const id = seedNotice(s, 1, HOUR_MS, { aheadMs });
+    expect(await markRead(s, [id])).toEqual([marked(id, s)]);
+    expect(s.rows()[0]).toMatchObject({ notice_id: id, read_at: new Date(s.w.now.ms).toISOString() });
+  });
+
+  it("1 回の要求に既読を並べると、見えるプロジェクトを 1 回だけ読み、1 つずつ送ったときと同じ結果を返す", async () => {
+    const seeded = () => {
+      const s = setup();
+      const ids = [seedNotice(s, 1, 0), seedNotice(s, 2, HOUR_MS, { project_id: OTHER_PRJ }), seedNotice(s, 3, 2 * HOUR_MS), noticeId(s.w.now.ms, 0xffff)];
+      return { s, ids, reads: vi.spyOn(s.w.db, "queryIndex") };
+    };
+    const together = seeded();
+    const result = await markRead(together.s, together.ids);
+    const visibleReads = together.reads.mock.calls.filter(([, index]) => index === "team-projects");
+    expect(visibleReads).toHaveLength(1);
+
+    const apart = seeded();
+    const one: unknown[] = [];
+    for (const id of apart.ids) one.push(...(await markRead(apart.s, [id])));
+    expect(result).toEqual(one);
+    expect(one).toEqual([marked(apart.ids[0] ?? "", apart.s), refusal(404, "not_found"), marked(apart.ids[2] ?? "", apart.s), refusal(404, "not_found")]);
+  });
+
+  it.each<[string, Partial<NoticeRow>, Principal]>([
+    ["ほかの人の通知", { user_id: MEMBER }, human(OWNER)],
+    ["今は見えないプロジェクトの通知", { project_id: OTHER_PRJ }, human(OWNER)],
+    ["プロジェクトを持たないストレージの通知", { kind: "storage", project_id: undefined, target_id: MCH, storage: { notice: "stop", machine_name: "acme-pc", free_bytes: null, forecast_seconds: null, top: [] } }, human(OWNER)],
+    ["委任が指した持ち主だけの通知", { owner_only: true }, delegation(OWNER)],
+  ])("%s は 404 not_found にし、既読にしない", async (_, over, principal) => {
+    const s = setup();
+    const id = seedNotice(s, 1, 0, over);
+    expect(await markRead(s, [id], principal)).toEqual([refusal(404, "not_found")]);
+    expect(s.rows()[0]?.["read_at"]).toBeUndefined();
+  });
+
+  it("持ち主だけの通知は本人のログインなら、ふつうの通知は委任でも既読にする", async () => {
+    const s = setup();
+    const [own, shared] = [seedNotice(s, 1, 0, { owner_only: true }), seedNotice(s, 2, 0)];
+    expect(await markRead(s, [own])).toEqual([marked(own, s)]);
+    expect(await markRead(s, [shared], delegation(OWNER))).toEqual([marked(shared, s)]);
+  });
+});
+
 describe("通知から開いた記録（#2580）", () => {
   const features = (s: ReturnType<typeof setup>) => s.w.table.rows("audit").flatMap((row) => (row["feature"] === undefined ? [] : [row["feature"]]));
 
   it.each([["web_push", "notice.web_push"], ["slack", "notice.slack"]])("%s の通知から開いて初めて読むと、操作の記録に %s を 1 回だけ残す", async (via, feature) => {
-    const s = setup();
+    const s = setupLater();
     await s.requestApproval();
     const read = () => s.w.call(human(OWNER), "notices.mark_read", { notice_id: s.rows()[0]?.["notice_id"], via }, false);
     expect(await read()).toMatchObject({ ok: true });
@@ -678,7 +780,7 @@ describe("通知から開いた記録（#2580）", () => {
   });
 
   it("フロントの一覧から開いて読んだときは残さない", async () => {
-    const s = setup();
+    const s = setupLater();
     await s.requestApproval();
     await s.w.call(human(OWNER), "notices.mark_read", { notice_id: s.rows()[0]?.["notice_id"] }, false);
     expect(features(s)).toEqual([]);

@@ -1,7 +1,7 @@
 import { ID_KINDS } from "@nd-factory/contracts/ids";
 import { describe, expect, it } from "vitest";
 import { createClock } from "../src/clock.ts";
-import { newCodeVerifier, newConfirmCode, newId, newIdempotencyKey, newTokenSecret, parseId } from "../src/ids.ts";
+import { idEpochMs, newCodeVerifier, newConfirmCode, newId, newIdempotencyKey, newTokenSecret, parseId, type Id } from "../src/ids.ts";
 
 // 単調性の状態はモジュールに 1 つあるため、このファイルの時計は前のテストより先の時刻から始める
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -10,19 +10,13 @@ function fixedClock(ms: number) {
   return createClock(() => ms);
 }
 
-// UUIDv7 の頭 48 ビットのミリ秒
-function msecsOf(id: string): number {
-  const hex = id.slice(id.indexOf("_") + 1).replaceAll("-", "").slice(0, 12);
-  return Number.parseInt(hex, 16);
-}
-
 describe("newId", () => {
   it("頭と UUIDv7 の形で、時刻の部分が時計のミリ秒", () => {
     const ms = Date.UTC(2026, 10, 21, 0, 0, 0, 1);
     const id = newId("usr", fixedClock(ms));
     expect(id.startsWith("usr_")).toBe(true);
     expect(id.slice(4)).toMatch(UUID_V7);
-    expect(msecsOf(id)).toBe(ms);
+    expect(idEpochMs(id)).toBe(ms);
   });
 
   it("どの種類の頭でも parseId が受ける形を作る", () => {
@@ -44,7 +38,7 @@ describe("newId", () => {
     const ids = Array.from({ length: 1_000 }, () => newId("aud", clock));
     expect(new Set(ids).size).toBe(1_000);
     expect([...ids].sort()).toEqual(ids);
-    expect(msecsOf(ids[0] ?? "")).toBe(ms);
+    expect(idEpochMs(ids[0] as Id)).toBe(ms);
   });
 
   it("時計が戻っても前の値より大きい", () => {
@@ -52,7 +46,7 @@ describe("newId", () => {
     const first = newId("spr", fixedClock(later));
     const second = newId("spr", fixedClock(later - 1_000));
     expect(second > first).toBe(true);
-    expect(msecsOf(second)).toBe(later);
+    expect(idEpochMs(second)).toBe(later);
   });
 
   it("集合に無い種類は型で弾き、型の外から来ても実行の時に投げる", () => {

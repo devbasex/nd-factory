@@ -5,9 +5,9 @@ import type { Principal } from "@nd-factory/core/auth";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
-import { newId } from "@nd-factory/core/ids";
+import { type Id, idEpochMs, newId } from "@nd-factory/core/ids";
 import type { ProjectModuleDeps } from "../projects/index.ts";
-import { load, type Loaded, parsed, personOf } from "../projects/rows.ts";
+import { load, type Loaded, parsed, personOf, sharedVisibleProjects } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
 import { destinationsOf, languageOf, type NoticeFlags, noticeOn, receivingOf, stateAfter, userPk } from "./deliver.ts";
 import type { SecretStore } from "./secrets.ts";
@@ -29,14 +29,25 @@ type Page = { readonly limit?: number; readonly cursor?: string };
 const NOT_FOUND: HandlerOutput = { result: failed(404, "not_found"), writes: [] };
 const done = (item: object, writes: HandlerOutput["writes"] = []): HandlerOutput => ({ result: { ok: true, item } as HandlerOutput["result"], writes });
 
-// 自分の通知を新しい順に、accept を通る行が limit 件になるまで読む
-async function newestNotices(db: Db, userId: string, accept: (row: NoticeRow) => boolean, limit: number, cursor?: string): Promise<Loaded<NoticeRow>[]> {
+type NoticeRange = { readonly op: "begins_with"; readonly value: string } | { readonly op: "between"; readonly low: string; readonly high: string };
+
+// 通知の ID の時刻が、行の発生の時刻より後へずれ得る長さ。newId は同じ実行環境で前に作った ID の時刻より戻らないので、ずれは
+// 「発生の時刻を取ってから行を作るまで」（長くても Lambda の 1 回の上限の 15 分）と「OS の時計が戻った分」の和になる。後者にも 15 分を見る
+const ID_AHEAD_MAX_MS = 30 * 60_000;
+
+// その ID の通知があり得る鍵の範囲。ID の時刻は発生の時刻より前にならないので、上の端は ID の時刻でよい
+function rangeOf(noticeId: Id<"ntc">): NoticeRange {
+  const at = idEpochMs(noticeId);
+  return { op: "between", low: `NOTICE#${new Date(at - ID_AHEAD_MAX_MS).toISOString()}`, high: `NOTICE#${new Date(at).toISOString()}#${noticeId}` };
+}
+
+// 自分の通知を range の中で新しい順に、accept を通る行が limit 件になるまで読む
+async function newestNotices(db: Db, userId: string, range: NoticeRange, accept: (row: NoticeRow) => boolean, limit: number): Promise<Loaded<NoticeRow>[]> {
   const out: Loaded<NoticeRow>[] = [];
   let startKey: StoredRow | null = null;
   do {
-    const sort = cursor === undefined ? ({ op: "begins_with", value: "NOTICE#" } as const) : ({ op: "between", low: "NOTICE#", high: `NOTICE#${cursor}` } as const);
-    const page = await db.query("notices", { partition: { column: "pk", value: userPk(userId) }, sort: { column: "sk", ...sort } }, { consistent: true, descending: true, startKey });
-    out.push(...page.items.filter((raw) => raw["sk"] !== `NOTICE#${cursor}`).map((raw) => parsed(noticeCodec, raw)).filter((n) => accept(n.row)));
+    const page = await db.query("notices", { partition: { column: "pk", value: userPk(userId) }, sort: { column: "sk", ...range } }, { consistent: true, descending: true, startKey });
+    out.push(...page.items.map((raw) => parsed(noticeCodec, raw)).filter((n) => accept(n.row)));
     startKey = page.lastKey;
   } while (startKey !== null && out.length < limit);
   return out.slice(0, limit);
@@ -49,20 +60,24 @@ const listed = (row: NoticeRow): row is ListedNotice => row.project_id !== undef
 // 持ち主だけが読める依頼の通知は、依頼と同じく、本人のログインにだけ見せる（委任には無いものと同じ）
 const readable = (principal: Principal, row: NoticeRow): boolean => row.owner_only !== true || principal.kind === "human";
 
+const cursorOf = (row: NoticeRow): string => `${row.occurred_at}#${row.notice_id}`;
+
 const listHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
     const item = raw as Page;
     const visible = new Set<string>(await deps.visibleProjects(ctx.principal));
     const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
-    const rows = (await newestNotices(ctx.db, personOf(ctx), (row) => listed(row) && visible.has(row.project_id) && readable(ctx.principal, row), limit + 1, item.cursor)).map((n) => n.row).filter(listed);
+    const range: NoticeRange = item.cursor === undefined ? { op: "begins_with", value: "NOTICE#" } : { op: "between", low: "NOTICE#", high: `NOTICE#${item.cursor}` };
+    const accept = (row: NoticeRow) => cursorOf(row) !== item.cursor && listed(row) && visible.has(row.project_id) && readable(ctx.principal, row);
+    const rows = (await newestNotices(ctx.db, personOf(ctx), range, accept, limit + 1)).map((n) => n.row).filter(listed);
     const items = rows.slice(0, limit);
     const last = items.at(-1);
     return {
       result: {
         ok: true,
         items: items.map(({ notice_id, project_id, kind, target_id, occurred_at, read_at }) => ({ notice_id, project_id, kind, target_id, occurred_at, read_at: read_at ?? null })),
-        next_cursor: rows.length > limit && last !== undefined ? `${last.occurred_at}#${last.notice_id}` : null,
+        next_cursor: rows.length > limit && last !== undefined ? cursorOf(last) : null,
       },
       writes: [],
     };
@@ -71,9 +86,9 @@ const listHandler =
 const markReadHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
-    const { notice_id, via } = raw as { readonly notice_id: string; readonly via?: DestinationRow["kind"] };
-    const [read] = await newestNotices(ctx.db, personOf(ctx), (row) => row.notice_id === notice_id && readable(ctx.principal, row), 1);
-    if (read === undefined || !(await deps.visibleProjects(ctx.principal)).some((id) => id === read.row.project_id)) return NOT_FOUND;
+    const { notice_id, via } = raw as { readonly notice_id: Id<"ntc">; readonly via?: DestinationRow["kind"] };
+    const [read] = await newestNotices(ctx.db, personOf(ctx), rangeOf(notice_id), (row) => row.notice_id === notice_id && readable(ctx.principal, row), 1);
+    if (read === undefined || !(await sharedVisibleProjects(deps.visibleProjects, ctx)).some((id) => id === read.row.project_id)) return NOT_FOUND;
     if (read.row.read_at !== undefined) return done({ notice_id, read_at: read.row.read_at });
     const read_at = ctx.clock.iso();
     const marked = done({ notice_id, read_at }, [replaceRead({ table: "notices", codec: noticeCodec, read, next: { ...read.row, read_at }, onConflict: "rebuild" })]);

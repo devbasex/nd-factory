@@ -29,7 +29,7 @@ covers:
 
 | まとまり | 場所 | 責務 |
 | --- | --- | --- |
-| 時計と ID | `clock.ts`・`ids.ts` | 今の時刻と新しい ID。外から渡せる。[設定の控え](settings-backup.md#控えの状態) に書くサーバーの ID は、リポジトリに残るので、作った時刻の入らない UUIDv4 にする |
+| 時計と ID | `clock.ts`・`ids.ts` | 今の時刻と新しい ID。外から渡せる。ID は作った順に並ぶよう、同じ実行環境で前に作った ID の時刻より戻さない。そのため ID に入っている時刻は、渡した時計の時刻より後になりうるが、前にはならない。[設定の控え](settings-backup.md#控えの状態) に書くサーバーの ID は、リポジトリに残るので、作った時刻の入らない UUIDv4 にする |
 | ログと伏せ字 | `log.ts`・`redact.ts` | 構造化したログ。秘密の形の値を伏せる。秘密の形の判定と、伏せた値の所に置く印は、[設定の控え](settings-backup.md#控えのファイル) の検査や[フロントの資料の表示](decisions.md#資料の開き方)なども使うので、contracts（`packages/contracts/src/secret-shapes.ts`）に 1 つだけ置く |
 | 状態の変化のログ | `state-changes.ts` | セッションの状態の変化を、書き込みが確定した後に 1 行で出す（[足すログ](../server-diagnosis.md#足すログ)） |
 | テーブルの読み書き | `db.ts`・`conditional-write.ts` | DynamoDB の読み出しと、条件つきの書き込み（1 行の書き込みと、2 行以上のトランザクション。[使い分け](cost.md#書き込みの量)） |
