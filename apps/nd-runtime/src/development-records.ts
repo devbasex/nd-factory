@@ -186,3 +186,11 @@ export async function replaceRecord(store: RecordStore, before: FiledRecord, nex
     return { write: { folder, record: next, texts }, result: undefined };
   });
 }
+
+export const issueNumber = (url: string): number => Number(url.split("/").at(-1));
+/** 作ったことを確かめた Issue の URL */
+export const madeUrls = (issues: DevelopmentRecord["issues"]): string[] => issues.flatMap(({ url }) => (url === undefined ? [] : [url]));
+
+export const isOnboarding = ({ from }: DevelopmentRecord): boolean => from === "onboarding";
+/** 印の仕組みができる前に「作り始める」を押し、Issue までできていたオンボーディング。中身はもう渡っているので、もう一度は聞かない */
+export const isHandedBefore = (record: DevelopmentRecord): boolean => isOnboarding(record) && record.confirmed === undefined && record.issues.some(({ url }) => url !== undefined);

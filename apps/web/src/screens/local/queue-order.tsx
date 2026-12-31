@@ -2,7 +2,7 @@ import { orderableItems, sameOrder } from "@nd-factory/contracts/queue-order";
 import { useEffect, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { reasonKey } from "../../i18n/translate.ts";
+import { reasonKey, type Translator } from "../../i18n/translate.ts";
 import type { RefusalNext } from "../shared/refusal-next.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { AskDialog } from "../shared/settings-parts.tsx";
@@ -65,6 +65,32 @@ type Moved = { repo: string; names: readonly string[]; orderId: string | null; a
 
 const NO_ORDERS: ReadonlyMap<string, readonly string[]> = new Map();
 
+/** API が断ったか、送れなかった。isHeld は、並べた順を残して、もう一度渡せるようにするもの */
+type Rejection = { note: NonNullable<SettingsAction["note"]>; isHeld: boolean };
+
+function rejectionOf(moved: Moved | null, { busy, note }: SettingsAction): Rejection | null {
+  if (moved === null || moved.orderId !== null || busy || note?.alert !== true) return null;
+  return { note, isHeld: note.refused !== undefined || note.key === ORDER_UNAVAILABLE };
+}
+
+/** 動かした並びの行方を決めるもの。order は nd ランタイムが打った最後の結果、current は届いたキューの今の並び */
+type Progress = { rejection: Rejection | null; order: ContainerRow["queue_order"] | null; current: readonly string[] | null; receivedAt: string | null; nowMs: number };
+
+/** 動かした並びをやめるとき。failure は渡せなかった理由の文で、NDF が受けたなら null。まだ待つか、並べた順を残すなら、全体が null */
+function endingOf(moved: Moved, { rejection, order, current, receivedAt, nowMs }: Progress, t: Translator): { failure: string | null } | null {
+  if (rejection !== null && !rejection.isHeld) return { failure: t(rejection.note.key) };
+  const result = order?.order_id === moved.orderId ? order : null;
+  if (result?.state === "failed") return { failure: result.problem ?? t("local.queue.order.unknown") };
+  if (rejection === null && result?.state !== "applied" && nowMs - moved.at > RESULT_WAIT_MS) return { failure: t("local.queue.order.unknown") };
+  // NDF が受けたら、その後に届いたキューで動かした並びをやめる
+  const isSettled = result?.state === "applied" && receivedAt !== null && receivedAt > result.at;
+  const isReflected = moved.orderId !== null && current !== null && sameOrder(current, moved.names);
+  return isSettled || isReflected ? { failure: null } : null;
+}
+
+/** 待つ間に入れ替わった顔ぶれ（current）へ、並べた順を当て直す。見せている並び（withOrders）と同じ決まり */
+const reapplied = (names: readonly string[], current: readonly string[]): string[] => [...names.filter((name) => current.includes(name)), ...current.filter((name) => !names.includes(name))];
+
 /**
  * 並び順の様子。動かす手を出さないときは null を返す。receivedAt は最後に届いたキューの時刻で、NDF が受けた後の並びかを見分ける
  */
@@ -77,30 +103,16 @@ export function useQueueOrder(
   const action = useSettingsAction(client, io, { returnTo: "", failed: "local.queue.order.unknown" });
   const [moved, setMoved] = useState<Moved | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const order = container?.queue_order ?? null;
-  const nowMs = io.clock.epochMs();
-
-  const fail = (reason: string) => {
-    setMoved(null);
-    setProblem(t("local.queue.order.failed", { reason }));
-  };
-  // API が断ったか、送れなかった
-  const rejection = moved !== null && moved.orderId === null && !action.busy && action.note?.alert === true ? action.note : null;
-  const isHeld = rejection !== null && (rejection.refused !== undefined || rejection.key === ORDER_UNAVAILABLE);
-  const refused = rejection === null || isHeld ? null : t(rejection.key);
-  // nd ランタイムが打った結果。NDF が受けたら、その後に届いたキューで動かした並びをやめる
-  const result = moved === null || order === null || order.order_id !== moved.orderId ? null : order;
   const current = moved === null || queue === null ? null : orderableItems(queue, moved.repo).map((item) => item.name);
-  const settled = result?.state === "applied" && receivedAt !== null && receivedAt > result.at;
-  const reflected = current !== null && moved !== null && moved.orderId !== null && sameOrder(current, moved.names);
-  const late = moved !== null && !isHeld && nowMs - moved.at > RESULT_WAIT_MS && result?.state !== "applied";
+  const rejection = rejectionOf(moved, action);
+  const ending = moved === null ? null : endingOf(moved, { rejection, order: container?.queue_order ?? null, current, receivedAt, nowMs: io.clock.epochMs() }, t);
+  const failure = ending?.failure ?? null;
   useEffect(() => {
-    if (refused !== null) fail(refused);
-    else if (result?.state === "failed") fail(result.problem ?? t("local.queue.order.unknown"));
-    else if (late) fail(t("local.queue.order.unknown"));
-    else if (settled || reflected) setMoved(null);
-    // fail と t は描くたびに作り直すが、決める値（理由と結果）が変わったときだけ動けばよいので、依存に入れない
-  }, [refused, result?.state, result?.problem, late, settled, reflected]);
+    if (ending === null) return;
+    setMoved(null);
+    if (failure !== null) setProblem(t("local.queue.order.failed", { reason: failure }));
+    // ending と t は描くたびに作り直すが、決める値（終わったかと理由）が変わったときだけ動けばよいので、依存に入れない
+  }, [ending === null, failure]);
 
   if (block !== null && !LATER.has(block)) return null;
   const move = (repo: string, names: readonly string[]) => {
@@ -116,13 +128,12 @@ export function useQueueOrder(
     problem,
     action,
     held:
-      !isHeld || moved === null
+      moved === null || rejection?.isHeld !== true
         ? null
         : {
-            reason: t(rejection.key),
-            next: rejection.refused?.next ?? null,
-            // 待つ間に入れ替わった顔ぶれへ、並べた順を当て直して渡す。見せている並び（withOrders）と同じ決まり
-            again: () => move(moved.repo, current === null ? moved.names : [...moved.names.filter((name) => current.includes(name)), ...current.filter((name) => !moved.names.includes(name))]),
+            reason: t(rejection.note.key),
+            next: rejection.note.refused?.next ?? null,
+            again: () => move(moved.repo, current === null ? moved.names : reapplied(moved.names, current)),
             restore: () => setMoved(null),
           },
     move,

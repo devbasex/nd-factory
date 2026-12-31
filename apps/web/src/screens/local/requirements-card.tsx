@@ -6,7 +6,7 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { hasHeadingLine, readRequirementsBody, writeRequirementsBody } from "@nd-factory/core/requirements-body";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
-import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
+import { type MessageKey, reasonKey, type Translator } from "../../i18n/translate.ts";
 import { type LatestDraft, requirementsDraftOf } from "../../transcript/requirements-draft.ts";
 import type { AssistantBlock } from "../../transcript/types.ts";
 import { Button } from "../../ui/button.tsx";
@@ -69,6 +69,42 @@ async function mark({ client, io }: ConfirmationAccess, { headings, destination 
   return result.reason === "state_mismatch" ? "local.requirements.changed" : reasonKey(result.reason);
 }
 
+type Marking = {
+  /** 印を付ける口があるか */
+  isAvailable: boolean;
+  busy: boolean;
+  problem: MessageKey | null;
+  /** 見えている要件（written）に印を付け、付いたら onMarked を呼ぶ */
+  run: (written: string, onMarked: () => void) => Promise<void>;
+};
+
+/** 要件の案に印を付ける操作と、その様子 */
+function useMarking(draft: RequirementsDraft): Marking {
+  const access = useContext(DevelopmentConfirmationContext);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<MessageKey | null>(null);
+  const run = async (written: string, onMarked: () => void): Promise<void> => {
+    if (access === null) return;
+    setBusy(true);
+    setProblem(null);
+    const failed = await mark(access, draft, written);
+    setBusy(false);
+    if (failed === null) onMarked();
+    else setProblem(failed);
+  };
+  return { isAvailable: access !== null, busy, problem, run };
+}
+
+/** 作り始められない理由の文 */
+function problemsOf(sent: RequirementsBody, headings: RequirementsDraft["headings"], { hasHeading, longest }: { hasHeading: boolean; longest: number }, t: Translator): string[] {
+  return [
+    ...(sent.what === "" ? [t("local.requirements.emptyWhat", { heading: headings.what })] : []),
+    ...(sent.first.length === 0 ? [t("local.requirements.emptyFirst", { heading: headings.first })] : []),
+    ...(hasHeading ? [t("local.requirements.headingLine")] : []),
+    ...(longest > INPUT_ANSWER_MAX ? [t("local.requirements.tooLong", { max: INPUT_ANSWER_MAX, count: longest })] : []),
+  ];
+}
+
 export function RequirementsCard({ block }: { block: Block }) {
   const { t } = useI18n();
   const answers = useContext(RequirementsAnswersContext);
@@ -103,9 +139,7 @@ function DraftForm({ draft, answers, name }: { draft: RequirementsDraft; answers
   const { headings } = draft;
   const [body, setBody] = useState<RequirementsBody>(() => keptBody(answers?.kept.read(name)) ?? draft.body);
   const [talk, setTalk] = useState<string | null>(null);
-  const access = useContext(DevelopmentConfirmationContext);
-  const [marking, setMarking] = useState(false);
-  const [markProblem, setMarkProblem] = useState<MessageKey | null>(null);
+  const marking = useMarking(draft);
   useDraft(JSON.stringify(body), JSON.stringify(draft.body));
   const change = (next: Partial<RequirementsBody>) => {
     const changed = { ...body, ...next };
@@ -118,34 +152,46 @@ function DraftForm({ draft, answers, name }: { draft: RequirementsDraft; answers
   const textOf = (lead: string) => `${lead}\n\n${written}`.trimEnd();
   const beginText = textOf(t("local.requirements.beginText"));
   const talkText = textOf(`${t("local.requirements.talkText")}\n${talk?.trim() ?? ""}`);
-  const begin = async (): Promise<void> => {
-    if (access === null) return;
-    setMarking(true);
-    setMarkProblem(null);
-    const problem = await mark(access, draft, written);
-    setMarking(false);
-    if (problem === null) answers?.send(beginText);
-    else setMarkProblem(problem);
-  };
   const longest = Math.max(beginText.length, talk === null ? 0 : talkText.length);
-  const isUnsendable = hasHeading || longest > INPUT_ANSWER_MAX;
-  const problems = [
-    ...(sent.what === "" ? [t("local.requirements.emptyWhat", { heading: headings.what })] : []),
-    ...(sent.first.length === 0 ? [t("local.requirements.emptyFirst", { heading: headings.first })] : []),
-    ...(hasHeading ? [t("local.requirements.headingLine")] : []),
-    ...(longest > INPUT_ANSWER_MAX ? [t("local.requirements.tooLong", { max: INPUT_ANSWER_MAX, count: longest })] : []),
-  ];
+  const problems = problemsOf(sent, headings, { hasHeading, longest }, t);
   return (
     <>
       <p className="nd-note">{t("local.requirements.lead")}</p>
-      <fieldset className="nd-requirements-fields" disabled={answers === null || marking}>
+      <fieldset className="nd-requirements-fields" disabled={answers === null || marking.busy}>
         <TextField label={headings.what} value={body.what} onChange={(what) => change({ what })} multiline />
         <TextField label={headings.usage} value={body.usage} onChange={(usage) => change({ usage })} multiline />
         {LISTS.map((id) => (
           <ItemList key={id} id={id} heading={headings[id]} body={body} onChange={change} />
         ))}
       </fieldset>
-      {sent.first.length > ONBOARDING_LIMITS.first_scope ? <p className="nd-note" data-part="many">{t("local.requirements.many", { count: sent.first.length, limit: ONBOARDING_LIMITS.first_scope })}</p> : null}
+      <DraftNotes draft={draft} firstCount={sent.first.length} />
+      {problems.map((problem) => (
+        <p key={problem} className="nd-note" data-part="problem">
+          {problem}
+        </p>
+      ))}
+      {answers === null ? null : (
+        <DraftActions
+          answers={answers}
+          marking={marking}
+          isReady={problems.length === 0}
+          onBegin={() => void marking.run(written, () => answers.send(beginText))}
+          talk={talk}
+          onTalk={setTalk}
+          isTalkSendable={!hasHeading && longest <= INPUT_ANSWER_MAX}
+          onSendTalk={() => answers.send(talkText)}
+        />
+      )}
+    </>
+  );
+}
+
+/** 要件の案に添える知らせ */
+function DraftNotes({ draft, firstCount }: { draft: RequirementsDraft; firstCount: number }) {
+  const { t } = useI18n();
+  return (
+    <>
+      {firstCount > ONBOARDING_LIMITS.first_scope ? <p className="nd-note" data-part="many">{t("local.requirements.many", { count: firstCount, limit: ONBOARDING_LIMITS.first_scope })}</p> : null}
       {draft.ai_decided.length === 0 ? null : (
         <details open data-part="ai-decided">
           <summary>{t("local.requirements.aiDecided", { count: draft.ai_decided.length })}</summary>
@@ -159,33 +205,46 @@ function DraftForm({ draft, answers, name }: { draft: RequirementsDraft; answers
       )}
       {draft.repository === null ? <p className="nd-note">{t("local.requirements.noRepository")}</p> : null}
       {draft.destination?.visibility === "public" ? <p className="nd-note" data-part="public">{t("local.requirements.public")}</p> : null}
-      {problems.map((problem) => (
-        <p key={problem} className="nd-note" data-part="problem">
-          {problem}
-        </p>
-      ))}
-      {answers === null ? null : (
-        <>
-          <div className="nd-requirements-actions">
-            <Button variant="primary" needsConnection={!answers.online} disabled={access === null || answers.busy || problems.length > 0} busy={marking} onClick={() => void begin()}>
-              {t("local.requirements.begin")}
-            </Button>
-            <Button aria-expanded={talk !== null} onClick={() => setTalk(talk === null ? "" : null)}>
-              {t("local.requirements.talk")}
-            </Button>
-          </div>
-          {markProblem === null ? null : <p role="alert">{t(markProblem)}</p>}
-          {talk === null ? (
-            <p className="nd-note">{t("local.requirements.beginNote")}</p>
-          ) : (
-            <div data-part="talk">
-              <TextField label={t("local.requirements.talkField")} value={talk} onChange={setTalk} multiline />
-              <Button needsConnection={!answers.online} disabled={answers.busy || marking || isUnsendable || talk.trim() === ""} onClick={() => answers.send(talkText)}>
-                {t("local.requirements.talkSend")}
-              </Button>
-            </div>
-          )}
-        </>
+    </>
+  );
+}
+
+type ActionsProps = {
+  answers: RequirementsAnswers;
+  marking: Marking;
+  /** 作り始められる案か */
+  isReady: boolean;
+  onBegin: () => void;
+  /** 直したいことの書きかけ。閉じていれば null */
+  talk: string | null;
+  onTalk: (talk: string | null) => void;
+  isTalkSendable: boolean;
+  onSendTalk: () => void;
+};
+
+/** 「作り始める」と「もう少し話す」 */
+function DraftActions({ answers, marking, isReady, onBegin, talk, onTalk, isTalkSendable, onSendTalk }: ActionsProps) {
+  const { t } = useI18n();
+  return (
+    <>
+      <div className="nd-requirements-actions">
+        <Button variant="primary" needsConnection={!answers.online} disabled={!marking.isAvailable || answers.busy || !isReady} busy={marking.busy} onClick={onBegin}>
+          {t("local.requirements.begin")}
+        </Button>
+        <Button aria-expanded={talk !== null} onClick={() => onTalk(talk === null ? "" : null)}>
+          {t("local.requirements.talk")}
+        </Button>
+      </div>
+      {marking.problem === null ? null : <p role="alert">{t(marking.problem)}</p>}
+      {talk === null ? (
+        <p className="nd-note">{t("local.requirements.beginNote")}</p>
+      ) : (
+        <div data-part="talk">
+          <TextField label={t("local.requirements.talkField")} value={talk} onChange={onTalk} multiline />
+          <Button needsConnection={!answers.online} disabled={answers.busy || marking.busy || !isTalkSendable || talk.trim() === ""} onClick={onSendTalk}>
+            {t("local.requirements.talkSend")}
+          </Button>
+        </div>
       )}
     </>
   );
