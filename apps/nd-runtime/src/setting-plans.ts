@@ -105,6 +105,7 @@ const REFUSAL_TEXTS: Readonly<Record<string, string>> = {
   description_required: "ツールの ID が無いシークレットには、用途（description）が要ります",
   description_looks_secret: "用途に、秘密の値の形をした文字があります。値を案に書かないでください",
   name_not_allowed: "この名前は、nd-factory か実行環境が使うので登録できません",
+  received_secret: "この名前は、ほかのプロジェクトから渡されたシークレットが使っています。値は、登録した元のプロジェクトでだけ変えられます",
   cloud_key_not_allowed: "長く使えるクラウドのキーは登録できません。AWS は SSO、Google Cloud は ADC を案内してください",
   repository_already_added: "同じリポジトリを 2 回書いているか、そのプロジェクトに登録済みです",
   repository_is_work: "ndf-home のリポジトリは、プロジェクトに登録できません",

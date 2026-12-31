@@ -2,7 +2,7 @@ import { keepReplayed, unappliedOnFailure } from "@nd-factory/contracts/all-or-n
 import { isPending, missionClosedPath, resultSchemaOf, type OperationDef } from "@nd-factory/contracts/operation";
 import type { IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import { cognitoSubjectKey, sessionRevocationKey, type CognitoSubjectRow, type SessionRevocationRow } from "@nd-factory/contracts/rows/users";
-import { actorOfCreatedUser, isAuditKept, type AuditActor, type AuditEntry, type AuditResult } from "../audit.ts";
+import { actorOfCreatedUser, auditItem, isAuditKept, type AuditActor, type AuditEntry, type AuditResult } from "../audit.ts";
 import { auditWriteOf, flushAudits, recordAudit, type AuditWrite } from "../audit-folds.ts";
 import { authenticate, idempotencyPrincipalKey, isFromTab, isSelf, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
 import { authorize, type ItemAuthz, type ProjectId } from "../authorize.ts";
@@ -214,6 +214,7 @@ type Handled = {
   readonly auditMfa: HandlerOutput["auditMfa"];
   readonly auditFeature: HandlerOutput["auditFeature"];
   readonly auditSaas: HandlerOutput["auditSaas"];
+  readonly auditCounterparts: HandlerOutput["auditCounterparts"];
   // 実行の ID。組み直しの呼び直しでも同じ値を渡す
   readonly attemptId: string;
   readonly afterCommit: HandlerOutput["afterCommit"];
@@ -221,7 +222,7 @@ type Handled = {
 
 const NO_AUDIT: AuditWrite = { item: null, written: () => {} };
 
-type Part = { readonly element: number; readonly writes: readonly TransactItem[]; readonly audit: AuditWrite; readonly settle: TransactItem | null };
+type Part = { readonly element: number; readonly writes: readonly TransactItem[]; readonly audit: AuditWrite; readonly counterparts: readonly TransactItem[]; readonly settle: TransactItem | null };
 
 // guarded は要求元の照らしの持ち手
 type Owner = { readonly element: number | null; readonly role: "write" | "audit" | "settle" | "guard"; readonly writeIndex: number; readonly guarded: boolean; readonly onConflict: ConflictRule };
@@ -233,9 +234,16 @@ const sameRow = (a: TransactItem, b: TransactItem): boolean => a.table === b.tab
 // 要素の記録の対象の ID の元。作る操作の対象は要素に無いため、成功の結果の item も見る（行へは許した鍵の ID だけが写る）
 const elementTargets = (item: unknown, result: ItemResult): Record<string, unknown> => ({ ...(result.ok ? record(result["item"]) : {}), ...record(item) });
 
+// もう一方のプロジェクトの区切りに置く、同じ要素の記録。対象のプロジェクトをその側に替え、元の側のプロジェクトを書かない
+function counterpartItems(req: Request, op: OperationDef, entry: AuditEntry, counterparts: NonNullable<HandlerOutput["auditCounterparts"]>): TransactItem[] {
+  return counterparts.map(({ projectId, hidesActor }) =>
+    auditItem({ ...entry, projectId, targetIds: { ...entry.targetIds, project_id: projectId }, ...(hidesActor ? { actor: { principal: { kind: "system" }, mcpClientName: null } } : {}) }, op, req.deps.clock),
+  );
+}
+
 function partOf(req: Request, principal: Principal, op: OperationDef, element: number, h: Handled, result: ItemResult, writes: readonly TransactItem[]): Part {
   const entry = entryOf(req, actorOf(req, principal, h.createdUserId), { targetIds: elementTargets(h.item, result), projectId: h.authz.projectId, ...(h.authz.ownerId === undefined ? {} : { ownerId: h.authz.ownerId }), result: itemAuditResult(result), itemIndex: element, ...(result.ok && h.auditSetting !== undefined ? { setting: h.auditSetting } : {}), ...(result.ok && h.auditSettings !== undefined ? { settings: h.auditSettings } : {}), ...(result.ok && h.auditSaas !== undefined ? { saas: h.auditSaas } : {}), ...(result.ok && h.auditGithub !== undefined ? { github: h.auditGithub } : {}), ...(result.ok && h.auditBrowser !== undefined ? { browser: h.auditBrowser } : {}), ...(result.ok && h.auditContextExtension !== undefined ? { contextExtension: h.auditContextExtension } : {}), ...(result.ok && h.auditPlugin !== undefined ? { plugin: h.auditPlugin } : {}), ...(h.auditMfa === undefined ? {} : { mfa: h.auditMfa }), ...(result.ok && h.auditFeature !== undefined ? { feature: h.auditFeature } : {}) });
-  return { element, writes, audit: isAuditKept(entry, op) ? auditWriteOf(req.deps.db, entry, op, req.deps.clock, isRefusedItem(result)) : NO_AUDIT, settle: h.leased === null ? null : settleIdempotency(h.leased, result, op, req.deps.clock) };
+  return { element, writes, audit: isAuditKept(entry, op) ? auditWriteOf(req.deps.db, entry, op, req.deps.clock, isRefusedItem(result)) : NO_AUDIT, counterparts: result.ok ? counterpartItems(req, op, entry, h.auditCounterparts ?? []) : [], settle: h.leased === null ? null : settleIdempotency(h.leased, result, op, req.deps.clock) };
 }
 
 // 同じ行を指す件は 2 回指せないため 1 件にまとめる。書かない照らし（check）は、同じ行の照らしか書き込みの条件へ AND で足す
@@ -268,6 +276,7 @@ function compose(parts: readonly Part[], guards: readonly TransactItem[]): { ite
   const entries = parts.flatMap((part) => [
     ...part.writes.map((write, writeIndex) => writeEntry(write, part.element, writeIndex)),
     ...(part.audit.item === null ? [] : [own(part.audit.item, part.element, "audit")]),
+    ...part.counterparts.map((item) => own(item, part.element, "audit")),
     ...(part.settle === null ? [] : [own(part.settle, part.element, "settle")]),
   ]);
   return mergeByRow([...entries, ...guards.map(guardEntry)]);
@@ -568,7 +577,7 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
   if (output !== null && typeof output === "object" && output.unsettled === true) return failure(409, "in_progress");
   const checked = checkOutput(c, output);
   const createdUserId = principal.kind === "newcomer" ? (checked.createdUserId ?? null) : null;
-  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, auditSetting: checked.auditSetting, auditSettings: checked.auditSettings, auditGithub: checked.auditGithub, auditBrowser: checked.auditBrowser, auditContextExtension: checked.auditContextExtension, auditPlugin: checked.auditPlugin, auditMfa: checked.auditMfa, auditFeature: checked.auditFeature, auditSaas: checked.auditSaas, attemptId, afterCommit: checked.afterCommit };
+  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, auditSetting: checked.auditSetting, auditSettings: checked.auditSettings, auditGithub: checked.auditGithub, auditBrowser: checked.auditBrowser, auditContextExtension: checked.auditContextExtension, auditPlugin: checked.auditPlugin, auditMfa: checked.auditMfa, auditFeature: checked.auditFeature, auditSaas: checked.auditSaas, auditCounterparts: checked.auditCounterparts, attemptId, afterCommit: checked.afterCommit };
 }
 
 const isHandled = (p: ItemResult | Handled): p is Handled => "writes" in p && "leased" in p;

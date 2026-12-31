@@ -77,6 +77,9 @@ export type CheckRequester = {
   (writes: readonly TransactItem[]): Promise<RequesterVerdict>;
 };
 
+// もう一方のプロジェクトに残す記録。hidesActor は、操作した人がそのチームに席を持たず、だれかをそのチームの人に見せないとき
+export type AuditCounterpart = { readonly projectId: Id<"prj">; readonly hidesActor: boolean };
+
 export type HandlerContext = {
   readonly principal: Principal;
   // 要求の入口
@@ -117,6 +120,7 @@ export type WriteConflict = { readonly result: ItemResult } | { readonly existin
 // auditPlugin は、足したか更新したプラグインのリポジトリ・パスと、前と後の SHA（#2968）
 // auditMfa は、多要素認証のできごと（#3713）。断った要素でも残す（コードを止めたこと）
 // auditFeature は、専用の操作を持たない機能を使ったときの、フィーチャートグルの名前（docs/nd-factory/feature-usage.md）
+// auditCounterparts は、2 つのプロジェクトにまたがる操作の、もう一方のプロジェクト（#3674）。成功した要素の記録を、その区切りにも 1 行ずつ残す。元の行の対象のうち、プロジェクトの ID だけをその側のものに替える
 export type HandlerOutput = {
   readonly result: ItemResult;
   readonly writes: readonly TransactItem[];
@@ -129,6 +133,7 @@ export type HandlerOutput = {
   readonly auditMfa?: AuditMfa;
   readonly auditFeature?: FeatureFlagName;
   readonly auditSaas?: readonly AuditSaasChange[];
+  readonly auditCounterparts?: readonly AuditCounterpart[];
   readonly conflicts?: readonly (WriteConflict | undefined)[];
   readonly createdUserId?: Id<"usr">;
   readonly unsettled?: true;

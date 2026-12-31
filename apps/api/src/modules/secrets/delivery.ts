@@ -78,11 +78,15 @@ export async function sharedSecretRow(db: Db, share: SecretShareRow, toTeamId: s
   return secret.row;
 }
 
-/** ほかのプロジェクトから渡され、今も使えるシークレットの行 */
-export async function receivedSecretRows(db: Db, projectId: string, teamId: string): Promise<SecretRow[]> {
+/** ほかのプロジェクトから渡され、今も使えるシークレット。row は元の行 */
+export async function receivedSecrets(db: Db, projectId: string, teamId: string): Promise<{ readonly share: SecretShareRow; readonly row: SecretRow }[]> {
   const shares = await loadAll(db, secretShareCodec, secretShareKey({ holder_id: projectId, secret_id: "" }).pk, "SHARED#", "secrets");
-  return (await Promise.all(shares.map(({ row }) => sharedSecretRow(db, row, teamId)))).flatMap((row) => (row === null ? [] : [row]));
+  const read = await Promise.all(shares.map(async ({ row: share }) => ({ share, row: await sharedSecretRow(db, share, teamId) })));
+  return read.flatMap(({ share, row }) => (row === null ? [] : [{ share, row }]));
 }
+
+/** ほかのプロジェクトから渡され、今も使えるシークレットの、元の行 */
+export const receivedSecretRows = async (db: Db, projectId: string, teamId: string): Promise<SecretRow[]> => (await receivedSecrets(db, projectId, teamId)).map(({ row }) => row);
 
 /** このセッションに渡してよい行を、優先する置き場（利用者・プロジェクト・チーム）の順に返す。選んでいないプロジェクトの行・別のアカウントグループの行・前のチームが登録した行は含めない。ほかのプロジェクトから渡されたものは、プロジェクトのものとして扱う */
 export async function readSessionSecrets(db: Db, { userId, projectId, teamId, accountGroup }: SessionOwner): Promise<SessionSecret[]> {

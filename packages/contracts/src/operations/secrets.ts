@@ -7,13 +7,13 @@ import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { accountGroupRef, heldAccountGroupRef } from "../rows/account-groups.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { SESSION_SECRETS_MAX, sessionContainerState } from "../rows/local.ts";
-import { SECRET_PROJECTS_MAX, SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretHolderId, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
+import { SECRET_PROJECTS_MAX, SECRET_SHARES_MAX, SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretHolderId, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
 import { registeredToolId } from "../secret-tools.ts";
 import { githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
-import { IDEMPOTENT, ownedBy } from "./marks.ts";
+import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
-import { list, one, PROJECT_A, uuid } from "./samples.ts";
+import { list, one, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 import { TEAM_A } from "./team-scope.ts";
 
 // F44: シークレットの登録（docs/nd-factory/detail/secrets.md の「登録する操作」）。値は入力欄にだけあり、結果の形・見本・生成物には現れない
@@ -46,6 +46,10 @@ const secretItem = z.strictObject({
   updated_by: idOf("usr"),
   updated_at: at,
   version,
+  // 置き場のプロジェクトから渡している先（#3674）。project_ids は呼んだ主体に見える渡し先。has_unseen は見えない渡し先もあるかで、チームの持ち主本人のログインで読んだときだけある。返すことが無ければ付けない
+  shared: z.strictObject({ project_ids: z.array(idOf("prj")).max(SECRET_SHARES_MAX), has_unseen: z.boolean().optional() }).optional(),
+  // ほかのプロジェクトから渡されたもの。updated_by と updated_at は渡した人と時刻で、元のプロジェクトとチームは返さない
+  received: z.literal(true).optional(),
 });
 type SecretItem = z.infer<typeof secretItem>;
 
@@ -119,6 +123,20 @@ const WRITE_REASONS = [
   { code: "description_looks_secret", status: 400, when: "always", ground: "visibility" },
 ] as const;
 
+// 指した名前が、ほかのプロジェクトから渡されたもの（#3674）。値の変更も渡すことも、登録した元のプロジェクトでだけできる
+const RECEIVED_SECRET = { code: "received_secret", status: 409, when: "always", ground: "corruption" } as const;
+
+// プロジェクトのシークレットを、値を写さずに別のプロジェクトでも使えるようにする操作（docs/nd-factory/detail/secrets.md の「別のプロジェクトへの渡し」）。
+// project_id は、呼んだ人が操作する側のプロジェクト。操作の記録は、この側ともう一方の側に 1 行ずつ残す
+const SHARE_FIELDS = z.strictObject({ project_id: idOf("prj"), name: secretName, to_project_id: idOf("prj") });
+// from は元の側から渡し先 1 つを、from_unseen は元の側から見えない渡し先のすべてを、to は渡し先の側（project_id が渡し先）から取りやめる
+const UNSHARE_ITEM = z.discriminatedUnion("side", [
+  z.strictObject({ side: z.literal("from"), project_id: idOf("prj"), secret_id: idOf("sec"), to_project_id: idOf("prj") }),
+  z.strictObject({ side: z.literal("from_unseen"), project_id: idOf("prj"), secret_id: idOf("sec") }),
+  z.strictObject({ side: z.literal("to"), project_id: idOf("prj"), secret_id: idOf("sec") }),
+]);
+const SHARE_AUDITED = { auditKeys: ["secret_id", "project_id"] };
+
 // 始めるセッションに証明を渡せるクラウドの行。渡し方の決め方はシークレットと同じ
 const sessionCloudItem = z.strictObject({
   cloud: cloudName,
@@ -161,7 +179,7 @@ export const SECRET_OPERATIONS = [
     item: itemWith(LIST_FIELDS, pageItem),
     result: okList(secretItem),
     rowId: "secret_id",
-    examples: { normal: [list(SECRETS)], edge: [list([secret(3, { holder_id: PROJECT_A, project_ids: null, has_value: false })])] },
+    examples: { normal: [list(SECRETS)], edge: [list([secret(3, { holder_id: PROJECT_A, project_ids: null, has_value: false }), secret(5, { holder_id: PROJECT_A, name: "ACME_API_KEY", project_ids: null, shared: { project_ids: [PROJECT_B], has_unseen: false } }), secret(6, { holder_id: PROJECT_A, name: "ACME_DATABASE_URL", project_ids: null, received: true })])] },
   }),
   human("secrets.create", ["F44"], "secrets.list", { ...IDEMPOTENT, ...AUDITED, secretInput: true }, {
     fields: CREATE_FIELDS,
@@ -169,7 +187,7 @@ export const SECRET_OPERATIONS = [
     sameTarget: "item",
     secretFields: ["value"],
     result: okItem(secretItem),
-    reasons: [{ code: "name_taken", status: 409, when: "always", ground: "corruption" }, { code: "name_not_allowed", status: 400, when: "always", ground: "corruption" }, { code: "description_required", status: 400, when: "always", ground: "corruption" }, { code: "account_group_required", status: 400, when: "always", ground: "corruption" }, ...WRITE_REASONS],
+    reasons: [{ code: "name_taken", status: 409, when: "always", ground: "corruption" }, RECEIVED_SECRET, { code: "name_not_allowed", status: 400, when: "always", ground: "corruption" }, { code: "description_required", status: 400, when: "always", ground: "corruption" }, { code: "account_group_required", status: 400, when: "always", ground: "corruption" }, ...WRITE_REASONS],
     examples: { normal: [one(secret(4, { name: "ACME_API_KEY" }))], edge: [] },
   }),
   human("secrets.update", ["F44"], "secrets.list", { ...AUDITED, secretInput: true }, {
@@ -184,6 +202,28 @@ export const SECRET_OPERATIONS = [
   human("secrets.delete", ["F44"], "secrets.list", AUDITED, {
     item: itemWith(TARGET_FIELDS, { secret_id: idOf("sec"), version }),
     sameTarget: ["secret_id"],
+    result: okItem(z.strictObject({ secret_id: idOf("sec") })),
+    examples: { normal: [one({ secret_id: SECRETS[0]!.secret_id })], edge: [] },
+  }),
+  // もう渡してあれば、何も書かずに成功を返す
+  human("secret_shares.create", ["F44"], "secrets.list", { ...IDEMPOTENT, ...SHARE_AUDITED, ...missionClosed("/") }, {
+    fields: SHARE_FIELDS,
+    item: itemWith(SHARE_FIELDS, { idempotency_key: uuidValue }),
+    sameTarget: "item",
+    result: okItem(z.strictObject({ secret_id: idOf("sec"), to_project_id: idOf("prj") })),
+    reasons: [
+      // トグル secret_shares が Off。取りやめは止めない
+      FEATURE_DISABLED,
+      { code: "name_taken", status: 409, when: "always", ground: "corruption" },
+      RECEIVED_SECRET,
+      { code: "value_required", status: 400, when: "always", ground: "corruption" },
+      { code: "too_many_projects", status: 409, when: "always", ground: "capacity" },
+    ],
+    examples: { normal: [one({ secret_id: SECRETS[0]!.secret_id, to_project_id: PROJECT_B })], edge: [] },
+  }),
+  human("secret_shares.delete", ["F44"], "secrets.list", { ...SHARE_AUDITED, ...missionClosed("/p/{project_id}/settings?item=secrets") }, {
+    item: UNSHARE_ITEM,
+    sameTarget: "item",
     result: okItem(z.strictObject({ secret_id: idOf("sec") })),
     examples: { normal: [one({ secret_id: SECRETS[0]!.secret_id })], edge: [] },
   }),
