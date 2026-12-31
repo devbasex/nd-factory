@@ -1029,8 +1029,14 @@
         "other_product"
       ]
     },
+    "docs/nd-factory/requirements-stages.md": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
     "docs/nd-factory/requirements.md": {
-      "lines": 2,
+      "lines": 1,
       "reasons": [
         "physical"
       ]

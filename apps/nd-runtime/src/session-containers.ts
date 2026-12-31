@@ -93,7 +93,7 @@ export type SessionManagerDeps = {
   /** 登録したマシンの ID。このマシンの登録が作ったコンテナを見分けるラベルにする */
   machineId: string;
   docker: CommandRunner;
-  /** Docker の決めた操作を直に行う手段（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」）。コンテナの中のファイル・CLI・シークレット・証明も、これで置く */
+  /** Docker の決めた操作を直に行う手段（docs/nd-factory/detail/session-container-operations.md の「セッションのコンテナの決めた操作」）。コンテナの中のファイル・CLI・シークレット・証明も、これで置く */
   operate: LocalOperate;
   /** 共有文書の置き場を置く仕事と、クラウドの証明を入れ替える仕事（session-jobs/auth.ts） */
   jobs: Pick<SessionJobs, "place_documents" | "renew_cloud_tokens">;

@@ -10,7 +10,7 @@ import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./sup
 import { smallTargets } from "./support/measure.ts";
 import { CREATED_AT, signIn, stubNetwork } from "./support/network.ts";
 
-// 会話のカード・接続専用のページ・スマートフォンから手元の Chrome へつなぎ、コンテナの中から操作して切るまで（#2265・#2468。docs/nd-factory/local-browser.md の「どのテストで確かめるか」）。
+// 会話のカード・接続専用のページ・スマートフォンから手元の Chrome へつなぎ、コンテナの中から操作して切るまで（#2265・#2468。docs/nd-factory/local-browser.md の「脅威と守り」）。
 // 拡張機能・複数のタブ・Worker・アプリの窓が本物でないと起きないことだけを見る。トースト・断られたとき・トグル・開発者モードは test/browser-connection.test.tsx が見る。
 // フロント・Worker・拡張機能・nd ランタイムのつなぎ・CDP の口は本物で、API と中継だけが偽物である
 

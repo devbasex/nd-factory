@@ -4,7 +4,7 @@ import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import { isSettled, isUnanswered, type Step } from "../link.ts";
 
-/** シークレットの接続の確認の依頼（mission-scenarios.md の「接続の確認」）。依頼は 1 回だけ渡されるので、受けたものを 1 回だけ打つ */
+/** シークレットの接続の確認の依頼（mission-scenario-checks.md の「接続の確認」）。依頼は 1 回だけ渡されるので、受けたものを 1 回だけ打つ */
 export function createArea({ base: { log, waker }, link: { exchange, finish, handleFailure }, sessions }: RunContext): RunArea {
   let secretChecksDue = false;
   let running = 0;

@@ -20,7 +20,7 @@ import { STEP_OPERATIONS } from "./session-steps.ts";
 import { VALUE_OPERATIONS } from "./session-values.ts";
 import { ownSessionId } from "./sessions.ts";
 
-// セッションのコンテナの範囲の、Docker の決めた操作（docs/nd-factory/detail/session-containers.md の「セッションのコンテナの決めた操作」）。
+// セッションのコンテナの範囲の、Docker の決めた操作（docs/nd-factory/detail/session-container-operations.md の「セッションのコンテナの決めた操作」）。
 // このファイルはコンテナ・サイドカー・ボリュームを作り、始め、止め、消す。読み取り・収集コンテナ・一時のコンテナ・イメージ・手順・ファイル・値・指示の手順が本体に頼むものは、隣のファイルが持つ
 
 /** `docker create` と `docker update` に渡すメモリの上限。スワップは、メモリと同じ量を足す */
