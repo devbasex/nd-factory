@@ -402,6 +402,16 @@ describe("狭い幅", () => {
     await toastSays(MERGE_TITLE, "この端末から回答しました ・ 承認");
   });
 
+  it("640 px 未満で、通知の URL から直に開いた詳細で回答しても、一覧へ戻り、結果を出す", async () => {
+    widen(360);
+    await openWorld(`/p/${rowOf(IDS.approval)["project_id"]}/approvals/${IDS.approval}`, answeringWorld());
+    await settle(() => void button("承認", one("main")));
+    await on(() => button("承認", one("main"))).click();
+    await at("/approvals");
+    expect(all(`[data-row="${IDS.approval}"]`)).toEqual([]);
+    await toastSays(MERGE_TITLE, "この端末から回答しました ・ 承認");
+  });
+
   it("640 px 以上の狭い幅では、同じペインの、依頼でないタブへ移る", async () => {
     widen(768);
     await openList(answeringWorld());
