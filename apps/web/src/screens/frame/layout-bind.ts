@@ -1,7 +1,7 @@
 import type { DockviewApi, DockviewWillDropEvent, DockviewWillShowOverlayLocationEvent, IDockviewPanel, PositionResolverArgs, PositionResolverResult } from "dockview-react";
 import { useContext, useEffect, useLayoutEffect } from "react";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
-import { type DetailPanelId, isPaneId, isPanelKind, PANEL_KINDS, paneLimits, PANES, type TalkDetailId } from "../../ui/panels.ts";
+import { type DetailPanelId, entryKindsOn, type EntryKind, isEntryKind, isPaneId, isPanelKind, PANEL_KINDS, paneLimits, PANES, type TalkDetailId } from "../../ui/panels.ts";
 import { clampWidth, SIDE_WIDTH } from "../../ui/side-width.ts";
 import { addCarried, carriedFrom, focusedDock } from "./carried-panels.ts";
 import { idsOfPath, isSessionPath } from "./dock-places.ts";
@@ -83,9 +83,9 @@ function resetLayout(layout: LayoutState, api: DockviewApi): void {
   followFocus(layout, target);
 }
 
-/** システムメッセージの履歴を前に出す。URL は変えない */
-function openMessages(layout: LayoutState, api: DockviewApi): void {
-  const panel = api.getPanel("messages") ?? api.addPanel({ id: "messages", component: "messages", title: layout.now.t(PANEL_KINDS.messages.title), inactive: true, position: { referenceGroup: homeIn(layout, api)("messages") } });
+/** 自分の入口から開く種類のパネルを前に出す。URL は変えない */
+function openEntry(layout: LayoutState, api: DockviewApi, kind: EntryKind): void {
+  const panel = api.getPanel(kind) ?? api.addPanel({ id: kind, component: kind, title: layout.now.t(PANEL_KINDS[kind].title), inactive: true, position: { referenceGroup: homeIn(layout, api)(kind) } });
   if (!panel.group.api.isVisible) api.exitMaximizedGroup();
   panel.api.setActive();
   // 押した入口（トーストと検索・コマンド）が消えて、元の要素へフォーカスを戻した後に移す
@@ -250,19 +250,20 @@ export function useDockBinding(layout: LayoutState, ready: boolean): void {
   const { dock, form, bodies } = layout.now;
   dock.state.currentOf = bodies.currentOf;
   dock.state.layout = (api) => resetLayout(layout, api);
-  dock.state.openMessages = (api) => openMessages(layout, api);
+  dock.state.openEntry = (api, kind) => openEntry(layout, api, kind);
   dock.state.closeDetail = (api, id) => closeDetail(layout, api, id);
-  // トグルを読み終えて Off なら、覚えた配置に残る履歴を外す
+  // トグルを読み終えて Off なら、覚えた配置に残るパネルを外す
   const flags = useContext(FeatureFlagsContext);
-  const hidesMessages = flags.size > 0 && flags.get("message_history") !== true;
+  const on = entryKindsOn(flags);
+  const isRead = flags.size > 0;
   useEffect(() => {
     const { api } = dock.state;
     if (!ready || api === null) return;
-    const panel = api.getPanel("messages");
-    if (hidesMessages && panel !== undefined) quietly(layout, () => hidePanel(api, panel));
-    if (dock.state.opensMessages) dock.state.openMessages(api);
-    dock.state.opensMessages = false;
-  }, [ready, hidesMessages]);
+    const off = api.panels.filter(({ id }) => isRead && isEntryKind(id) && !on.includes(id));
+    for (const panel of off) quietly(layout, () => hidePanel(api, panel));
+    if (dock.state.opening !== null) dock.state.openEntry(api, dock.state.opening);
+    dock.state.opening = null;
+  }, [ready, isRead, on.join()]);
   useEffect(() => () => void (dock.state.api = null), [dock]);
   // Dockview が片付く前で、中のフォーカスも残っている、外れる直前に残す
   useLayoutEffect(

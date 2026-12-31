@@ -23,6 +23,7 @@
       "page": "Page",
       "document": "Document",
       "terminal": "Terminal",
+      "status": "Status",
       "panes": {
         "main": "Main pane",
         "sub": "Sub pane",

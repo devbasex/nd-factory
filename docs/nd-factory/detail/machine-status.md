@@ -5,21 +5,37 @@ covers:
   - "apps/nd-runtime/src/machine-roles.ts"
   - "apps/nd-runtime/src/machine-status-links.ts"
   - "apps/nd-runtime/src/machine-status.ts"
+  - "apps/web/src/screens/frame/entry-page.tsx"
+  - "apps/web/src/screens/frame/open-entry.ts"
+  - "apps/web/src/screens/frame/status-panel.tsx"
   - "packages/contracts/src/machine-status.ts"
   - "packages/contracts/src/operations/machine-status.ts"
 ---
 
 # 「ステータス」パネルの中継と、測った値の形
 
-ステータスパネル（[モック](../mock/status-panel/README.md)）は、所有PC の重さと、動いているコンテナ・AI の数を見せる。この文書は、nd ランタイムの測り方と、測った値をパネルへ届ける中継と、値の形を受け持つ。
+ステータスパネル（[モック](../mock/status-panel/README.md)）は、所有PC の重さと、動いているコンテナ・AI の数を見せる。この文書は、nd ランタイムの測り方と、測った値をパネルへ届ける中継と、値の形と、パネルの入口を受け持つ。
 
-操作はフィーチャートグル `status_panel` で絞る。既定は Off で、Off の間はどちらの操作も `feature_disabled` で断る。Off にする前に結んだ中継は、15 分の期限で切れる。
+操作はフィーチャートグル `status_panel` で絞る。既定は Off で、Off の間はどちらの操作も `feature_disabled` で断り、フロントはパネルも入口も出さない。Off にする前に結んだ中継は、15 分の期限で切れる。
 
 まだ無いものは次のとおりである。
 
-- フロントのパネルと入口
+- パネルの中身。今は題と空の枠だけで、中継も測定の頼みもまだ呼ばない
 - セッションごとの worktree・`.ndf/`・SQLite の大きさと、A/B テストの状況の測定。値の欄を省いて返す
 - 1 回分を読む操作 `machine_status.read` と、委任に見せる範囲の絞り込み
+
+## パネルの入口
+
+| 幅 | 入口 | 開き方 |
+| --- | --- | --- |
+| 640 px 以上 | アクティビティバーの下側、人のマークの上のアイコン | 出現場所の初期値がサブペインのパネル。1 つだけ開き、開いていればそのタブへ移る。640〜1023 px では、会話と同じペインのタブになる |
+| 640 px 未満 | 人のマークのメニューの「ステータス」 | 1 つのページ。上の「戻る」で元のページへ戻る |
+
+見本は、[640 px 以上のパネル](../mock/issue-3838-pc.webp)・[640 px 未満のメニュー](../mock/issue-3838-phone-menu.webp)・[640 px 未満のページ](../mock/issue-3838-phone.webp) にある。
+
+- URL は持たない。どの会話・文書を見ていても開け、見ている場所を失わないためである。パネルを選んでも閉じても、URL は前の中身のままにする
+- 開いている間にトグルが Off になると、入口を消し、パネルを閉じる。640 px 未満のページは、最初のページの一覧に替わる。覚えた配置に残っていたパネルも、トグルを読み終えたときに外す
+- [システムメッセージの履歴](message-history.md#履歴を見返すパネルとページ)と同じ仕組みで開く。入口を持つ種類を足しても、開く・閉じる・外す処理を種類ごとに書かずに済む。種類とトグルの対応は `ui/panels.ts` の `ENTRY_PANELS`、入口の操作は `screens/frame/open-entry.ts`、ページの枠は `screens/frame/entry-page.tsx` が持つ
 
 ## 届け方と、その理由
 
@@ -114,6 +130,9 @@ nd ランタイムは、中継で頼まれたときだけ測る。定期には�
 
 ## テスト
 
+- `apps/web/test/talk-app.test.tsx`: 幅ごとの入口と開き方、「戻る」、トグルが Off のときと既定の値
+- `apps/web/test/side-pane.test.tsx`: トグルが Off になって消えたアイコンから、フォーカスの止まる所を戻すこと
+- `apps/web/test/panel-layout.test.tsx`: 開くペイン、動かした先の記憶、トグルが Off のときに外すこと
 - `apps/api/test/modules/machine-status.test.ts`: 開く・切る操作、断る条件、切れる条件、nd ランタイムへのチケットの受け渡し
 - `apps/nd-runtime/test/machine-status.test.ts`: 役ごとの数え方、測れない欄、重ねないことと間隔、中継での受け答え、引数の中の秘密を出さないこと
 - `apps/nd-runtime/test/run-machine-status.test.ts`: チケットの受け取りと、値を API へ送らないこと
