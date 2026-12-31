@@ -453,6 +453,15 @@ describe("接続している間", () => {
     }
   });
 
+  // NOTE: 現状固定（#3712 のリファクタリングの前）。根拠は仕様でなく今の出力
+  it("中継の Worker が動かなくなったら、failed として API と拡張機能を切る（現状固定）", async () => {
+    const { connect, sent, bars } = open();
+    await connect();
+    act(() => (worker() as unknown as { onerror: () => void }).onerror());
+    await until(() => expect(sent("browser_connections.close")).toEqual([{ ...PLACE, reason: "failed" }]));
+    expect([worker().terminated, bars().length, got("disconnect").filter((one) => one["connection_id"] === CONNECTION).length]).toEqual([true, 0, 1]);
+  });
+
   it("サイトの無い接続では、帯にタブの数だけを出し、カードにサイトの行を出さない", async () => {
     const { card, bars, press } = open({ origins: [] });
     await until(() => expect(card()?.textContent).toContain("注文の一覧の表示を確認する"));
@@ -515,6 +524,22 @@ describe("中継が途切れたとき", () => {
     // 途切れている間に出た答えも、同じ Worker に渡す
     say({ type: "nd-extension:reply", connection_id: CONNECTION, channel: 3, reply: { ok: true } });
     expect(worker().got.at(-1)).toEqual({ type: "send", channel: 3, body: { ok: true } });
+  });
+
+  // NOTE: 現状固定（#3712 のリファクタリングの前）。根拠は仕様でなく今の出力
+  it("延長が、もう切れていると断られたら、切断せずにつなぎ直す（現状固定）", async () => {
+    const at = open({}, { refuse: { "browser_connections.extend": "browser_connection_closed" } });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    await at.press();
+    await vi.waitFor(async () => {
+      await pass(1);
+      expect(got("connect")).toHaveLength(1);
+    });
+    scoped();
+    worker().say({ type: "linked" });
+    await pass(5 * 60_000 + 2_000);
+    expect(relays()).toHaveLength(2);
+    quiet(at);
   });
 
   it("通らない間は間隔を空けて試し、戻れば何も出さない", async () => {

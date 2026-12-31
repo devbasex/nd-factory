@@ -120,6 +120,7 @@
     "connectors_notion": "コネクタで Notion を使う",
     "connectors_figma": "コネクタで Figma を使う",
     "connectors_custom": "自分で追加したコネクタを使う",
+    "connectors_hubspot": "コネクタで HubSpot を使う",
     "acceptance_tests": "受け入れテストを、進捗のカードから始めて回答する",
     "message_history": "システムメッセージの履歴を開いて見返す",
     "terminal_panel": "ターミナルパネルで、セッションのコンテナのシェルを開く",

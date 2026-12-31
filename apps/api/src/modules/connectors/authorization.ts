@@ -30,14 +30,15 @@ const resourceOf = (connector: OauthConnector): { resource?: string } => (hasEnd
 
 type Flow = Pick<ConnectorFlowRow, "state" | "code_verifier" | "access"> & { readonly clientId: string };
 
-/** 本人のブラウザーが開く、相手の許可のページの URL */
+/** 本人のブラウザーが開く、相手の許可のページの URL。求める権限を相手が決める種類（宣言の権限が空）では、scope を付けない */
 export function authorizeUrlOf(connector: OauthConnector, { state, code_verifier, access, clientId }: Flow, webOrigin: string): string {
   const url = new URL(endpointOf(connector, "authorize"));
+  const scopes = connector.scopes[access];
   url.search = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
     redirect_uri: returnUrlOf(webOrigin),
-    scope: connector.scopes[access].join(" "),
+    ...(scopes.length === 0 ? {} : { scope: scopes.join(" ") }),
     state,
     code_challenge: createHash("sha256").update(code_verifier).digest("base64url"),
     code_challenge_method: "S256",

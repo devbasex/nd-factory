@@ -72,6 +72,11 @@ Figma の道具は、ファイル（`figma-get-file`）・ファイルの一部�
 
 - [正式版の知らせ](https://developers.hubspot.com/changelog/remote-hubspot-mcp-server-is-now-generally-available) は 2026-04-13 である。[つなぎ方](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server) に、先にアプリを作り PKCE を使うとある
 - [開発者の規約](https://legal.hubspot.com/hs-developer-terms) は、顧客の許可・token を消すこと・モデルの学習に使わないことを求める
+- 宣言の値は、2026-12-30 に次から写した。MCP サーバーの URL は[つなぎ方](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server)、許可のページと token の URL は HubSpot の公開の設定（`https://mcp.hubspot.com/.well-known/oauth-authorization-server`）、取り消しの URL は [API の文書](https://developers.hubspot.com/docs/api-reference/latest/authentication/oauth-tokens/revoke-token)、道具の名前は[道具の一覧](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/remote-mcp-server-tools)である
+- 権限は宣言に書かない。[アプリの作り方](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/create-a-custom-mcp-connector)に、権限はアプリでは決めず、道具と、本人が許可のページで選ぶもので決まるとある。読むだけにするのは中継である
+- 道具は `search_crm_objects`・`get_crm_objects`（読む）と `manage_crm_objects`（作成と更新）の 3 つである。どれも対象の種類を引数で受けるので、顧客・会社・取引のほか、チケットや活動の記録にも届く。届く範囲は、HubSpot での本人の権限と、許可のページで選んだものまでである
+- 渡す値の形は公開の文書に無いので、書く道具に `target` を付けない。確認には、宛先の指定が無いことと、渡す値の全部が出る
+- 取り消しの API の説明には、更新用の token を取り消すとだけある。access token の取り消しを HubSpot が断れば、[消し方](connectors.md#消し方) の決まりで「届かなかった」と出る。access token の期限は 30 分である
 - 1 つのアプリを他社の HubSpot でも使えるかは、確かめられていない。チームごとに登録する形なら、要らない
 
 ### Slack

@@ -19,7 +19,7 @@ import { readTeam } from "../teams/teams.ts";
 import { readApp } from "./apps.ts";
 import { authorizeUrlOf, type Exchange, exchangeCode, isIssuer, registerClient, type ReturnedCode } from "./authorization.ts";
 import type { ConnectorCipher, ConnectorTokens } from "./cipher.ts";
-import type { PeerDeps } from "./endpoints.ts";
+import { hasEndpoint, type PeerDeps } from "./endpoints.ts";
 import { type Handle, NOT_FOUND, OFF, refused, whenConnectorsOn } from "./gate.ts";
 import { type DisconnectTarget, type Removal, revokeTokens } from "./removal.ts";
 import { expiryOf } from "./tokens.ts";
@@ -30,6 +30,8 @@ import { expiryOf } from "./tokens.ts";
 /** チームのアプリで受けた認可コード */
 export type TeamCode = ReturnedCode & { readonly connector: string; readonly app: TeamApp };
 type TeamApp = Extract<ConnectorFlowRow["app"], { kind: "team" }>;
+/** チームのアプリで受け取り、保存しない token */
+export type TeamTokens = { readonly connector: string; readonly app: TeamApp; readonly tokens: ConnectorTokens };
 
 export type ConnectionModuleDeps = PeerDeps & {
   readonly flags: Pick<FeatureFlags, "isOn" | "valuesFor">;
@@ -41,6 +43,8 @@ export type ConnectionModuleDeps = PeerDeps & {
   readonly disconnect: (target: DisconnectTarget) => Promise<Removal>;
   // アプリの秘密を復号できる中継の関数に、認可コードの交換を頼む
   readonly exchangeTeamCode: (code: TeamCode) => Promise<Exchange>;
+  // 同じ関数に、保存しない token の取り消しを頼む
+  readonly revokeTeamTokens: (tokens: TeamTokens) => Promise<boolean>;
 };
 
 const TABLE = "connectors";
@@ -211,11 +215,11 @@ function grantedOf({ requestScope }: HandlerContext): Map<string, Granted> {
   return found;
 }
 
-/** 保存しない token の取り消しを求める。チームのアプリの種類（今は Figma）は取り消しの URL を持たないので、送らない。
- * 取り消しの URL を持つチームのアプリの種類を足すときは、秘密が要るので、中継の関数に頼む形にする */
+/** 保存しない token の取り消しを求める。取り消しの URL を持たない種類（Figma）では送らない。チームのアプリの秘密はこの関数では復号できないので、中継の関数に頼む */
 async function discard(deps: ConnectionModuleDeps, { flow: { app }, connector, tokens }: Granted): Promise<void> {
-  if (app.kind === "team") return;
-  await revokeTokens({ ...deps, policy: "http-connector-connect" }, connector, { client_id: app.client_id }, tokens).catch((error: unknown) => deps.log.warn("保存しないコネクタの token を取り消せない", { error: errorNameOf(error), connector: connector.id }));
+  if (!hasEndpoint(connector, "revoke")) return;
+  const revoking = app.kind === "team" ? deps.revokeTeamTokens({ connector: connector.id, app, tokens }) : revokeTokens({ ...deps, policy: "http-connector-connect" }, connector, { client_id: app.client_id }, tokens);
+  await revoking.catch((error: unknown) => deps.log.warn("保存しないコネクタの token を取り消せない", { error: errorNameOf(error), connector: connector.id }));
 }
 
 type Place = { readonly ok: true; readonly before: Read | null; readonly guards: readonly TransactItem[] } | { readonly ok: false; readonly refusal: HandlerOutput };
