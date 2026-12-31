@@ -1,5 +1,6 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectorConnectionWriterOf, connectorLimitCodec } from "@nd-factory/contracts/rows/connectors";
+import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { Principal } from "@nd-factory/core/auth";
 import { describe, expect, it } from "vitest";
 import { createDisconnector } from "../../src/entries/connector-disconnect.ts";
@@ -412,6 +413,7 @@ describe("一覧とトグル", () => {
 
   it.each([[["connectors", "account_groups"]], [["connectors.notion", "account_groups"]], [["account_groups"]]])("On が %j だけなら、どの操作も 404 feature_disabled で、行も相手も変わらない", async (on) => {
     const w = setup({ on });
+    w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name: "connectors.custom", on: false, updated_at: AT }));
     const connection_id = `cnn_${uuid(0x61)}` as const;
     w.table.seed("connectors", writeRow(connectorConnectionWriterOf({}), { ...base, connection_id, holder_id: OWNER, connector: "notion", app: { kind: "auto", client_id: "client-1" }, access: "read", state: "connected", connected_at: AT, updated_at: AT }));
     const before = w.held();

@@ -1,4 +1,4 @@
-import { connectorsOn } from "@nd-factory/contracts/connectors";
+import { connectorsOn, customConnectorsOn } from "@nd-factory/contracts/connectors";
 import { type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { FeatureFlagsContext } from "../app/feature-flags.ts";
@@ -7,7 +7,7 @@ import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { pluginAddPath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { ConnectorItem, ConnectorNotes, type Connectors, ConnectorsUnread, type ConnectorTeams, useConnectors } from "./me-connectors.tsx";
+import { ConnectorItem, ConnectorNotes, type Connectors, ConnectorsUnread, type ConnectorTeams, type UsableConnectors, useConnectors } from "./me-connectors.tsx";
 import { PluginAdd } from "./me-plugin-add.tsx";
 import { NewVersion, ProjectChoice, projectChange, type UseSpot } from "./me-plugin-more.tsx";
 import { isSkillOnly, PluginContents, refusedKey } from "./me-plugin-offer.tsx";
@@ -62,12 +62,14 @@ export function PluginsAndSecrets({ plugins, secrets }: { plugins: ReactNode; se
 
 /** 使えるコネクタの種類が無い人には、コネクタを読みも出しもしない */
 export function PluginList(props: Props) {
-  const types = connectorsOn(useContext(FeatureFlagsContext));
-  return types.length === 0 ? <Plugins {...props} connectors={null} /> : <PluginsWithConnectors {...props} types={types} />;
+  const flags = useContext(FeatureFlagsContext);
+  const types = connectorsOn(flags);
+  const canAddCustom = customConnectorsOn(flags);
+  return types.length === 0 && !canAddCustom ? <Plugins {...props} connectors={null} /> : <PluginsWithConnectors {...props} usable={{ types, canAddCustom }} />;
 }
 
-function PluginsWithConnectors({ types, ...props }: Props & Pick<Connectors, "types">) {
-  return <Plugins {...props} connectors={useConnectors(props.client, props.io, types, props.group, props.teams, props.ready)} />;
+function PluginsWithConnectors({ usable, ...props }: Props & { usable: UsableConnectors }) {
+  return <Plugins {...props} connectors={useConnectors(props.client, props.io, usable, props.group, props.teams, props.ready)} />;
 }
 
 const READ_PLUGINS: ReadSpec<"R14", Plugin[]> = {
@@ -279,7 +281,7 @@ function PluginGroup({ client, io, isOn, found, connectors, projects, online, ac
           <h3>{t("screens.plugins.connectors")}</h3>
           <ul className="nd-plugin-rows">
             {linkedRows.map((row) => (
-              <ConnectorItem key={row.connection_id} {...{ row, connectors, projects, online }} />
+              <ConnectorItem key={row.connection_id} {...{ client, io, row, connectors, projects, online }} />
             ))}
           </ul>
         </>

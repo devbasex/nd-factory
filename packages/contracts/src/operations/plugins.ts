@@ -73,7 +73,7 @@ const catalogItem = z.strictObject({
 });
 
 // 検索の元（docs/nd-factory/plugin-catalog.md）。connectors は nd-factory が用意したコネクタの宣言、official は Anthropic の公式の一覧、
-// mcp_registry は MCP Registry のうち URL でつなぐもの（まだフロントに出さず、足す操作も無い）
+// mcp_registry は MCP Registry のうち URL でつなぐもの（足すのは connections.create の url）
 const catalogSource = z.enum(["connectors", "official", "mcp_registry"]);
 // ja が null なら、元に日本語が無い
 const catalogText = z.strictObject({ en: z.string().max(2000), ja: z.string().max(2000).nullable() });
