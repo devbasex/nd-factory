@@ -577,6 +577,9 @@ describe("内訳・ハートビート・NDF への受け渡し", () => {
     await monitor.tick();
     // 作業場所・サイドカーのデータ・書き込みの層の和。層に入っている /tmp と、サイドカーのデータに入っているビルドキャッシュは足さない
     expect([SES_A, SES_B, "ses_x"].map(monitor.sessionBytes)).toEqual([54 * GB, 8 * GB, null]);
+    // サイドカーのデータの無いセッションは 0、測った後に作られたセッションは「まだ測っていない」
+    const measured_at = new Date(T0).toISOString();
+    expect([SES_A, SES_B, "ses_x"].map(monitor.containerSizes)).toEqual([{ work_bytes: 20 * GB, docker_bytes: 30 * GB, layer_bytes: 4 * GB, measured_at }, { work_bytes: 5 * GB, docker_bytes: 0, layer_bytes: 3 * GB, measured_at }, undefined]);
     const rows = (await readFile(join(root, "storage", "storage-2026-12-21.jsonl"), "utf8")).split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type: string; items?: { name: string; bytes: number }[] });
     const items = Object.fromEntries((rows.find((r) => r.type === "breakdown")?.items ?? []).map((item) => [item.name, item.bytes]));
     expect(items).toEqual({

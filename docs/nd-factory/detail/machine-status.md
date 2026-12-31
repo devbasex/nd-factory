@@ -1,20 +1,24 @@
 ---
 covers:
   - "apps/api/src/modules/local/machine-status.ts"
+  - "apps/nd-runtime/src/machine-load.ts"
+  - "apps/nd-runtime/src/machine-roles.ts"
+  - "apps/nd-runtime/src/machine-status-links.ts"
+  - "apps/nd-runtime/src/machine-status.ts"
   - "packages/contracts/src/machine-status.ts"
   - "packages/contracts/src/operations/machine-status.ts"
 ---
 
 # 「ステータス」パネルの中継と、測った値の形
 
-ステータスパネル（[モック](../mock/status-panel/README.md)）は、所有PC の重さと、動いているコンテナ・AI の数を見せる。この文書は、測った値をパネルへ届ける中継と、値の形を受け持つ。
+ステータスパネル（[モック](../mock/status-panel/README.md)）は、所有PC の重さと、動いているコンテナ・AI の数を見せる。この文書は、nd ランタイムの測り方と、測った値をパネルへ届ける中継と、値の形を受け持つ。
 
 操作はフィーチャートグル `status_panel` で絞る。既定は Off で、Off の間はどちらの操作も `feature_disabled` で断る。Off にする前に結んだ中継は、15 分の期限で切れる。
 
 まだ無いものは次のとおりである。
 
-- nd ランタイムの測定と、中継へつなぐ部品。機能の名前 `machine_status` は、測る部品がそろう版から知らせる。それまで `machine_status.open` は `runtime_outdated` で断る
 - フロントのパネルと入口
+- セッションごとの worktree・`.ndf/`・SQLite の大きさと、A/B テストの状況の測定。値の欄を省いて返す
 - 1 回分を読む操作 `machine_status.read` と、委任に見せる範囲の絞り込み
 
 ## 届け方と、その理由
@@ -56,6 +60,40 @@ covers:
 
 セッションの停止と、席や使用するチームの変化では切らない。
 
+## 測り方
+
+nd ランタイムは、中継で頼まれたときだけ測る。定期には測らない。
+
+| 値 | 測り方 |
+| --- | --- |
+| CPU の稼働率 | `os.cpus()` の累計を前の回と比べる。前の回が無いか 1 分より古ければ、0.5 秒空けて 2 回読む。パネルを閉じていた間の平均を、今の値として出さないためである |
+| 空きメモリ・Swap | Linux と WSL2 は `/proc/meminfo`。macOS は `vm_stat` の空き・ファイルの写し・消してよいページの和と、`sysctl` の `vm.swapusage` |
+| Docker の仮想マシンの空きメモリ・Swap | macOS だけ。役ごとの数を数える手順が、コンテナの中の `/proc/meminfo` を一緒に読む。動いているセッションが無ければ null |
+| コンテナの数 | Docker の Engine API の一覧を 1 回読み、nd-factory のラベルで分ける。止まっているものも数える |
+| 役ごとの AI とプロセスの数 | 動いているセッションごとに、下の手順を Engine API で起こす |
+| ストレージの空き・段階と、セッションのコンテナの大きさ | [ストレージの見張り](storage-measurement.md) が最後に測った値と時刻を使う。測り直さない |
+
+- **重ねない**: 測っている間に来た頼みと、測ってから 5 秒以内の頼みには、同じ測定の結果を返す
+- **間隔**: 1 回の測定に 1 秒より長くかかったら `next_after_seconds` を 30 に、1 秒以内なら 10 にする
+- **測れないとき**: 測れなかった欄だけを null にし、理由のコードを nd ランタイムのログ（`machine_status_unmeasured`）に残す。続いている間は書き足さない
+- **頼みを読めないとき**: 測らず、答えも返さない。理由のコードだけを同じログに残し、頼みの中身は書かない
+- `docker` のコマンドでなく Engine API を使うのは、10 秒ごとにプロセスを起こす重さを省くためである。接続先が UNIX ソケットでない Docker では、コンテナの数とセッションを読めず null になる
+
+### AI とプロセスの数え方
+
+プロセスの一覧の引数には、指示の文や秘密が入りうる。そのため、コンテナの中の手順（`ps` と `awk`）が数にしてから出し、本体は数の形だけを受ける。手順は 10 秒で打ち切り、そのセッションの数を null にする。引数はコンテナの外へ出さず、ログにも書かない。
+
+| 役 | プロセス |
+| --- | --- |
+| オーガナイザー | `ndf relay run --name session` |
+| バトラー | `ndf relay run --name butler` |
+| レフェリー | `ndf supervisor` の `--detached`・`--judge-compare-run` と、`ndf relay run --name secretary-judge-…` |
+| ワーカー | `ndf run <番号>` と、`ndf relay run --name secretary-run-…` |
+
+- 数えるのは NDF の Python のプロセスだけである。起動のための `uv` と `sh`、待つだけの `ndf supervisor --wait` は数えない
+- AI は `claude`・`codex`・`kiro-cli` のプロセス 1 つを 1 と数え、親をたどって最初に当たる役のものにする。どの役にも当たらなければ `other` に入れる
+- 見分けは NDF の起動の引数に頼る。最後に読んだ計画で `ndf run` が実行中なのにワーカーが 0 なら、見分けられなかったとみて、そのセッションの数を null にする。計画は 1 分ごとに読むので、最後の実行が終わった直後にも null になることがある
+
 ## 測った値の形
 
 中継の項目の種類 `status`（13）で、パネルが頼み `{ "op": "measure" }` を送り、nd ランタイムが値を 1 回分返す。頼みは場所もコマンドも受けない。形の正本は `packages/contracts/src/machine-status.ts` にある。
@@ -68,12 +106,15 @@ covers:
 | `storage` | [ストレージの見張り](storage-measurement.md) の最後の段階・空き・大きさ・時刻 |
 | `other_containers` | どのセッションにも付かないコンテナの数 |
 | `sessions` | セッションごとの、動いているか・付いているコンテナの数・役ごとの AI とプロセスの数・A/B テストの状況・大きさ（重い数値）とその時刻 |
+| `sessions_remaining` | セッションが上限の 64 を超えたときだけにある、`sessions` に載せなかった数 |
 
-- **測れない欄は null にする**。0 と見分けるためである。省いた欄は、その PC に無いか、まだ測らないものである
+- **測れない欄は null にする**。0 と見分けるためである。省いた欄は、その PC に無いか、まだ測っていないものである。A/B テストの状況の空の並びは、テストの期間の外を表す
 - **数は合計にせず、セッションごとに載せる**。合計にすると、委任に隠すセッションの分を API が除けないためである
 - **数・大きさ・時刻・セッションの ID と、決まった語だけを載せる**。パス・プロセスの引数・セッションの名前は、形が断る
 
 ## テスト
 
 - `apps/api/test/modules/machine-status.test.ts`: 開く・切る操作、断る条件、切れる条件、nd ランタイムへのチケットの受け渡し
+- `apps/nd-runtime/test/machine-status.test.ts`: 役ごとの数え方、測れない欄、重ねないことと間隔、中継での受け答え、引数の中の秘密を出さないこと
+- `apps/nd-runtime/test/run-machine-status.test.ts`: チケットの受け取りと、値を API へ送らないこと
 - `packages/contracts/test/machine-status.test.ts`: 測れない欄・省ける欄と、載せない値
