@@ -108,6 +108,21 @@ const secretMoveChange = z.strictObject({ kind: z.literal("secret_move"), secret
 export const sessionSettingChange = z.discriminatedUnion("kind", [projectCreate, repositoryAdd, ...CONFIRMED_CHANGES, secretEntryChange, secretMoveChange]);
 export type SessionSettingChange = z.infer<typeof sessionSettingChange>;
 
+// 開発のセッションの AI だけが書く、セッションの開始（#3673。docs/nd-factory/mission-setting-plans.md の「開発のセッションから出す案」）。始める PC は案を書いたセッションの PC で、
+// どのプロジェクトで始めるかと一緒に、案を受けるときにサーバーが決める。ミッションのセッションの AI は、案にせず元の操作を直に呼ぶ
+const startedSession = { repository: githubRepo, branch: branchName.optional(), name: sessionName, first_message: firstMessage };
+export const sessionCreateChange = z.strictObject({ kind: z.literal("session_create"), project_id: idOf("prj"), machine_id: idOf("mch"), ...startedSession });
+
+// 開発のセッションの AI が書ける種類。project_id を省くと、リポジトリの追加は案を書いたセッションのプロジェクトに、セッションの開始はリポジトリを登録したプロジェクトになる
+const ownRepositoryAdd = repositoryAdd.partial({ project_id: true });
+const ownSessionCreate = sessionCreateChange.omit({ machine_id: true }).partial({ project_id: true });
+export const developmentSettingChange = z.discriminatedUnion("kind", [projectCreate, ownRepositoryAdd, ownSessionCreate]);
+export type DevelopmentSettingChange = z.infer<typeof developmentSettingChange>;
+
+// 案の要求で受ける形。どちらのセッションから来たかで書ける種類が違うことは、サーバーが確かめる
+export const proposedSettingChange = z.discriminatedUnion("kind", [projectCreate, ownRepositoryAdd, ownSessionCreate, ...CONFIRMED_CHANGES, secretEntryChange, secretMoveChange]);
+export type ProposedSettingChange = z.infer<typeof proposedSettingChange>;
+
 // PC から転送の案（secret-transfer.md の「相談しながら送る」）。書くのは machine.secret_transfer_plans.create だけで、設定の案の経路では受けない。
 // note は AI が書いた理由の文で、人が確定した行には無い
 const secretTransferChange = z.strictObject({
@@ -134,9 +149,9 @@ export const importSettingChange = z.discriminatedUnion("kind", [teamCreate, tea
 export type ImportSettingChange = z.infer<typeof importSettingChange>;
 
 // 確定できる種類のうち、送る形が案の行と同じもの
-const APPLIED_CHANGES = [teamCreate, teamRename, projectCreate, projectRename, account, ...CONFIRMED_CHANGES, ...IMPORT_ONLY_CHANGES, repositoryAdd] as const;
+const APPLIED_CHANGES = [teamCreate, teamRename, projectCreate, projectRename, account, ...CONFIRMED_CHANGES, ...IMPORT_ONLY_CHANGES, repositoryAdd, sessionCreateChange] as const;
 
-// 前にミッションのセッションの AI が書いた案の行にだけ残る種類。読めるだけで、もう書けず、確定もできない
+// 前にミッションのセッションの AI が書いた案の行に残る種類。読めるだけで、もう書けず、確定もできない。session_create だけは、sessionCreateChange の形なら今も書け、確定できる
 const madeByChange = z.int().min(0).max(SETTING_PLAN_CHANGES_MAX - 1).optional();
 const FORMER_CHANGES = [
   z.strictObject({ kind: z.literal("machine_team"), machine_id: idOf("mch"), team_id: idOf("team"), use: z.enum(["on", "off_keep", "off_stop"]) }),
@@ -146,10 +161,7 @@ const FORMER_CHANGES = [
     project_id: idOf("prj").optional(),
     project_change: madeByChange,
     machine_id: idOf("mch"),
-    repository: githubRepo,
-    branch: branchName.optional(),
-    name: sessionName,
-    first_message: firstMessage,
+    ...startedSession,
   }),
 ] as const;
 

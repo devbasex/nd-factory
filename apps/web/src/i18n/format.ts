@@ -92,9 +92,9 @@ export function formatNumber(n: number, locale: Locale): string {
   return numberFormat(locale, {}).format(n);
 }
 
-const AMOUNT_UNITS = { bytes: "byte", MB: "megabyte", GB: "gigabyte" } as const;
+const AMOUNT_UNITS = { bytes: "byte", MB: "megabyte", GB: "gigabyte", percent: "percent" } as const;
 
-/** 上限と比べる数（「32,769 バイト」「18 GB」）。丸めると上限と同じに見えるので、渡された単位のまま出す。items は数だけを返す */
+/** 上限と比べる数（「32,769 バイト」「18 GB」「120%」）。丸めると上限と同じに見えるので、渡された単位のまま出す。items は数だけを返す */
 export function formatAmount(value: number, unit: "items" | keyof typeof AMOUNT_UNITS, locale: Locale): string {
   if (unit === "items") return formatNumber(value, locale);
   return numberFormat(locale, { style: "unit", unit: AMOUNT_UNITS[unit], unitDisplay: unit === "bytes" ? "long" : "short" }).format(value);
@@ -112,6 +112,11 @@ export function formatBytes(bytes: number, locale: Locale): string {
 export function formatMoney(amount: number, currency: string | null, locale: Locale): string | null {
   if (currency === null || !/^[A-Z]{3}$/.test(currency)) return null;
   return numberFormat(locale, { style: "currency", currency }).format(amount);
+}
+
+/** 時刻を秒まで（「10:09:20」）。10 秒ごとに替わる値の時刻に使う */
+export function formatTimeOfDay(iso: string, o: FormatOpts): string {
+  return dateTimeFormat(o.locale, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZone: o.timeZone }).format(new Date(iso));
 }
 
 // 表の欄に収める短い日時。今日なら時刻だけ、ほかの日は月日と時刻にし、年と時刻帯は出さない（#1319）

@@ -76,7 +76,7 @@ describe("runCommand: 設定の案", () => {
     // ミッションのセッションでなければ、サーバーの理由がそのまま届く
     server.settingPlanResult = () => ({ result: "refused", reason: "not_mission", index: null });
     const refused = await command("show");
-    expect(refused).toMatchObject({ code: 1, out: "", err: expect.stringContaining("ミッションのセッションではない") });
+    expect(refused).toMatchObject({ code: 1, out: "", err: expect.stringContaining("ミッションのセッションだけで使えます") });
     expect(server.settingPlans.at(-1)).toEqual({ session_id: SES, changes: [] });
     expect(server.settingPlans).toHaveLength(3);
 

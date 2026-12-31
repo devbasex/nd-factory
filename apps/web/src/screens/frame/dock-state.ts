@@ -19,6 +19,8 @@ export type DockState = {
   pinning: string | null;
   // 配置を描き終えたら開く、自分の入口から開く種類。無ければ null
   opening: EntryKind | null;
+  // 開いているパネルが変わったら呼ぶ、枠の聞き手
+  listeners: Set<() => void>;
   // 出現場所と大きさを初期値に戻す。配置が結ぶ
   layout: (api: DockviewApi) => void;
   // 自分の入口から開く種類のパネルを開く。配置が結ぶ
@@ -26,6 +28,9 @@ export type DockState = {
   // 承認待ちの詳細を閉じる。配置が結ぶ
   closeDetail: (api: DockviewApi, id: DetailPanelId) => DetailPanelId | null;
 };
+
+/** 開いているパネルが変わったことを、枠へ知らせる */
+export const reportOpened = ({ listeners }: DockState): void => listeners.forEach((listener) => listener());
 
 /** 配置をまだ描いていないときの状態 */
 export function initialDockState(): DockState {
@@ -36,6 +41,7 @@ export function initialDockState(): DockState {
     currentOf: (ids) => ids,
     pinning: null,
     opening: null,
+    listeners: new Set(),
     layout: () => {},
     openEntry: () => {},
     closeDetail: () => null,

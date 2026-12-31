@@ -310,7 +310,8 @@
         "apps/web/src/screens/local/voice-input*",
         "apps/web/src/screens/local/response-stop.ts",
         "apps/web/src/screens/local/context-extension.tsx",
-        "apps/web/src/screens/local/safety-card.tsx"
+        "apps/web/src/screens/local/safety-card.tsx",
+        "apps/web/src/screens/local/setting-plans.tsx"
       ]
     },
     {

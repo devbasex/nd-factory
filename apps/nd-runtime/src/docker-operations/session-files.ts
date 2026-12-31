@@ -40,6 +40,7 @@ export const placeFile = async (deps: DockerOperationDeps, sessionId: string, pa
 const PLACED_FILES: Readonly<Record<PlacedFile, string>> = {
   numbers: SESSION_NUMBERS_FILE,
   project: SESSION_PROJECT_FILE,
+  members: "/opt/nd-session/members.json",
   language: SESSION_LANGUAGE_FILE,
   project_image: PROJECT_IMAGE_FILE,
   docker_problem: DOCKER_PROBLEM_FILE,

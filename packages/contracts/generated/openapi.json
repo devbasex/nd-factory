@@ -21032,6 +21032,52 @@
 "properties": {
 "kind": {
 "type": "string",
+"const": "session_create"
+},
+"project_id": {
+"type": "string",
+"pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"machine_id": {
+"type": "string",
+"pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"repository": {
+"type": "string",
+"pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+},
+"branch": {
+"type": "string",
+"maxLength": 200,
+"pattern": "^(?![-/.])(?!.*(?:\\.\\.|\\/\\/|@\\{|\\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$"
+},
+"name": {
+"type": "string",
+"minLength": 1,
+"maxLength": 64
+},
+"first_message": {
+"type": "string",
+"minLength": 1,
+"maxLength": 4000
+}
+},
+"required": [
+"kind",
+"project_id",
+"machine_id",
+"repository",
+"name",
+"first_message"
+],
+"additionalProperties": false
+},
+
+{
+"type": "object",
+"properties": {
+"kind": {
+"type": "string",
 "const": "secret_entry"
 },
 "place": {
@@ -22316,7 +22362,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -22325,7 +22372,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -24334,7 +24382,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -24343,7 +24392,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -25072,7 +25122,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -25081,7 +25132,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -25590,7 +25642,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -25599,7 +25652,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -27475,7 +27529,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -27484,7 +27539,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -28286,7 +28342,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -28295,7 +28352,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -29438,7 +29496,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -29447,7 +29506,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -30475,7 +30535,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -30484,7 +30545,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -30633,7 +30695,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -30642,7 +30705,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -31163,7 +31227,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -31172,7 +31237,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -34263,7 +34329,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -34272,7 +34339,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -42410,7 +42478,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -42419,7 +42488,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -46217,7 +46287,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -46226,7 +46297,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -46582,7 +46654,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -46591,7 +46664,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -51418,7 +51492,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 }
 },
@@ -51876,7 +51951,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 }
 },
@@ -59271,7 +59347,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -59280,7 +59357,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -62224,7 +62302,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -62233,7 +62312,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -69629,7 +69709,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -69638,7 +69719,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -69697,7 +69779,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -69706,7 +69789,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -70406,7 +70490,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -70415,7 +70500,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -70534,7 +70620,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -70543,7 +70630,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -71034,7 +71122,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -71043,7 +71132,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -72414,7 +72504,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -72423,7 +72514,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -74379,7 +74471,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -74388,7 +74481,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -74447,7 +74541,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -74456,7 +74551,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -74947,7 +75043,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -74956,7 +75053,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -77039,7 +77137,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -77048,7 +77147,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -91653,7 +91753,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -91662,7 +91763,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -92249,7 +92351,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -92258,7 +92361,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -92915,7 +93019,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -92924,7 +93029,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -93620,7 +93726,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -93629,7 +93736,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -94405,7 +94513,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -94414,7 +94523,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -99930,7 +100040,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -99939,7 +100050,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -100118,7 +100230,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -100127,7 +100240,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -104287,7 +104401,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -104296,7 +104411,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -105795,7 +105911,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -105804,7 +105921,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },
@@ -106488,7 +106606,8 @@
 "items",
 "bytes",
 "MB",
-"GB"
+"GB",
+"percent"
 ]
 },
 "reduce": {
@@ -106497,7 +106616,8 @@
 "split",
 "remove",
 "stop",
-"shrink"
+"shrink",
+"raise"
 ]
 }
 },

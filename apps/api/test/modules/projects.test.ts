@@ -142,6 +142,18 @@ function world(options: { github?: boolean } = {}) {
 const failure = (status: number, reason: string) => ({ ok: false, status, reason });
 
 describe("GitHub App の導入を結ぶ（#259）", () => {
+  it("読めるリポジトリが 1000 を超えれば、今の値・上限・減らし方を付けて断る", async () => {
+    const w = world();
+    const many = Array.from({ length: 1001 }, (_, k): [number, string] => [3001 + k, `acme/many-${k}`]);
+    w.gh.installations.get(1001)!.repositories = many;
+    w.gh.users["owner"] = { 1001: many.map(([id]) => id) };
+    const { item } = await w.one(human(OWNER), "github_installations.start", { team_id: TEAM, idempotency_key: w.key() });
+    expect(await w.one(human(OWNER), "github_installations.verify", { team_id: TEAM, state: item.state, code: "code-owner", idempotency_key: w.key() })).toEqual({
+      ...failure(409, "github_repositories_too_many"),
+      capacity: { now: 1001, limit: 1000, unit: "items", reduce: "remove" },
+    });
+  });
+
   it("始める・戻りを確かめる・結ぶの順で結び、本人の選んだリポジトリの今の名前を一覧で返す", async () => {
     const w = world();
     const started = await w.one(human(OWNER), "github_installations.start", { team_id: TEAM, idempotency_key: w.key() });

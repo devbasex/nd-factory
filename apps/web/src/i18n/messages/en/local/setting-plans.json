@@ -24,6 +24,8 @@
         "account_delete": "Delete your account “{{name}}”",
         "team_delete": "Delete the team “{{team}}”",
         "machine_delete": "Unregister the PC “{{machine}}” ({{reason}})",
+        "session_create": "Start the session “{{name}}” in the project “{{project}}” on the PC “{{machine}}” ({{repository}})",
+        "session_create_branch": "Start the session “{{name}}” in the project “{{project}}” on the PC “{{machine}}” ({{repository}}, branch {{branch}})",
         "session_delete": "Delete the session “{{session}}” on the PC “{{machine}}”",
         "secret_move": "Move the secret “{{name}}” to the account group you choose",
         "secret_share": "Share the secret “{{name}}” from the project “{{project}}” with “{{to}}”"
@@ -45,6 +47,8 @@
       "repository": "Repository",
       "none": "None",
       "needsRepositories": "To use them in a project of the team “{{team}}”, connect to the GitHub App and choose these repositories",
+      "firstMessage": "Message sent once when the session is ready:",
+      "sessionNote": "Secrets and clouds set to “Always pass” are passed only for a private repository.",
       "readers": "When you confirm, everyone who can read the project “{{project}}” can also read {{repository}}.",
       "team": "Team to assign the project to",
       "chooseTeam": "Choose a team",

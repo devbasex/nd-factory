@@ -1,7 +1,7 @@
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { describe, expect, it } from "vitest";
-import { delegation, human, INC, MEMBER, OWNER, refusal, uuid, world } from "./world.ts";
+import { delegation, human, INC, MEMBER, OWNER, refusal, refusalAtLimit, uuid, world } from "./world.ts";
 
 // 手元の Chrome の登録（docs/nd-factory/local-browser.md の「接続の保存」。#2206）の操作。振り分けと本物のハンドラーを偽の表の上で動かす
 
@@ -71,7 +71,7 @@ describe("local_browsers", () => {
   it("20 件を超えて登録できない", async () => {
     const s = setup();
     for (let n = 0; n < 20; n++) expect(await s.create(n)).toMatchObject({ ok: true });
-    expect(await s.create(20)).toEqual(refusal(409, "local_browser_limit"));
+    expect(await s.create(20)).toEqual(refusalAtLimit("local_browser_limit", { now: 20, limit: 20, unit: "items", reduce: "remove" }));
     expect(await s.list()).toHaveLength(20);
   });
 

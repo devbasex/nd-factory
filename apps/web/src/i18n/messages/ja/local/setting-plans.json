@@ -24,6 +24,8 @@
         "account_delete": "退会してアカウント「{{name}}」を削除",
         "team_delete": "チーム「{{team}}」を削除",
         "machine_delete": "PC「{{machine}}」の登録を解除（{{reason}}）",
+        "session_create": "プロジェクト「{{project}}」のセッション「{{name}}」を PC「{{machine}}」で開始（{{repository}}）",
+        "session_create_branch": "プロジェクト「{{project}}」のセッション「{{name}}」を PC「{{machine}}」で開始（{{repository}}、ブランチ {{branch}}）",
         "session_delete": "PC「{{machine}}」のセッション「{{session}}」を削除",
         "secret_move": "シークレット「{{name}}」のアカウントグループを変更",
         "secret_share": "シークレット「{{name}}」を、プロジェクト「{{project}}」から「{{to}}」へ渡す"
@@ -45,6 +47,8 @@
       "repository": "リポジトリ",
       "none": "なし",
       "needsRepositories": "チーム「{{team}}」のプロジェクトで使うには、GitHub App に接続し、次のリポジトリを選んでください",
+      "firstMessage": "セッションの準備ができたら 1 回だけ送る文:",
+      "sessionNote": "「いつも渡す」にしたシークレットとクラウドは、非公開リポジトリのときだけ渡します。",
       "readers": "確定すると、プロジェクト「{{project}}」を読める人が、{{repository}} も読めるようになります。",
       "team": "プロジェクトを割り当てるチーム",
       "chooseTeam": "チームを選択",

@@ -1,5 +1,5 @@
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { PLUGIN_CONTENTS_MAX } from "@nd-factory/contracts/plugins";
+import { PLUGIN_BYTES_MAX, PLUGIN_CONTENTS_MAX, PLUGINS_MAX } from "@nd-factory/contracts/plugins";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { githubInstallationCodec, repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { sessionPlugins } from "../../src/modules/local/containers.ts";
 import { createGithubApp } from "../../src/modules/projects/github-app.ts";
 import { memoryCopies } from "./memory-copies.ts";
-import { delegation, human, id, INC, MCH, MEMBER, mission, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, type Result, T0, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, id, INC, MCH, MEMBER, mission, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, refusalAtLimit, type Result, T0, TEAM, uuid, world } from "./world.ts";
 
 // plugin_catalog.get・plugins.list・plugins.create・plugins.update・plugins.delete（docs/nd-factory/plugins.md の「API と記録」「委任の範囲」「読めるリポジトリ」「名前の重なり」）。
 // 振り分けと本物のハンドラーと GitHub の読み手を、偽の GitHub の応答の上で動かし、session_plugins の中身まで通して見る
@@ -163,7 +163,7 @@ const INSTALLED = ["acme/mine", "acme/theirs", "acme/unallowed", "acme/api", "ac
 function fakeGithub() {
   const minted: { repositories?: string[]; permissions?: object }[] = [];
   const reads: { path: string; token: string | null }[] = [];
-  const state = { limited: false, gone: new Set<string>() };
+  const state = { limited: false, gone: new Set<string>(), truncated: false, size: null as number | null };
   const trees = new Map<string, { files: Files; links: readonly string[] }>();
   const blobs = new Map<string, string>();
   const scopes = new Map<string, readonly string[]>();
@@ -208,7 +208,7 @@ function fakeGithub() {
     const tree = trees.get(/^\/git\/trees\/(\w+)$/.exec(rest)?.[1] ?? "");
     if (tree !== undefined) {
       for (const text of Object.values(tree.files)) blobs.set(oidOf(text), text);
-      return Response.json({ truncated: false, tree: Object.entries(tree.files).map(([path, text]) => ({ path, mode: tree.links.includes(path) ? "120000" : "100644", type: "blob", sha: oidOf(text), size: text.length })) });
+      return Response.json({ truncated: state.truncated, tree: Object.entries(tree.files).map(([path, text]) => ({ path, mode: tree.links.includes(path) ? "120000" : "100644", type: "blob", sha: oidOf(text), size: state.size ?? text.length })) });
     }
     const file = /^\/contents\/(.+)$/.exec(rest)?.[1];
     if (file !== undefined) return Response.json({ content: Buffer.from(repo.commits[new URL(input.url).searchParams.get("ref") ?? ""]?.[file] ?? "").toString("base64") });
@@ -400,8 +400,36 @@ describe("名前と中身の判定", () => {
     expect(((await at.list())[0]!["contents"] as { kind: string; name: string }[]).map(({ kind, name }) => `${kind}/${name}`)).toEqual(expected);
   });
 
-  it.each(["many-files", "many-contents"])("読むファイルか中身の数が上限を超えれば、409 plugin_too_large で断る: %s", async (path) => {
-    expect(await setup().add(ME, "acme-open/shapes", path)).toEqual(refusal(409, "plugin_too_large"));
+  it.each([
+    ["many-files", 21, 20],
+    ["many-contents", PLUGIN_CONTENTS_MAX + 1, PLUGIN_CONTENTS_MAX],
+  ])("読むファイルか中身の数が上限を超えれば、409 plugin_too_large で、今の値・上限・減らし方を付けて断る: %s", async (path, now, limit) => {
+    expect(await setup().add(ME, "acme-open/shapes", path)).toEqual(refusalAtLimit("plugin_too_large", { now, limit, unit: "items", reduce: "shrink" }));
+  });
+
+  it.each([
+    ["合計", PLUGIN_BYTES_MAX],
+    ["設定のファイル 1 つ", 1024 * 1024],
+  ])("%sの大きさが上限を超えれば、バイトで出して断る", async (_name, limit) => {
+    const at = setup();
+    at.hub.state.size = limit + 1;
+    expect(await at.add(ME, "acme/mine")).toEqual(refusalAtLimit("plugin_too_large", { now: limit + 1, limit, unit: "bytes", reduce: "shrink" }));
+  });
+
+  it("GitHub が木を途中で切ったら、足すときも見るときも、返った件数を上限、それより 1 多い数を今の値にして断る", async () => {
+    const at = setup();
+    at.hub.state.truncated = true;
+    const refused = refusalAtLimit("plugin_too_large", { now: 54, limit: 53, unit: "items", reduce: "shrink" });
+    expect(await at.add(ME, "acme-open/many")).toEqual(refused);
+    expect(await at.look(ME, "acme-open/many")).toEqual(refused);
+  });
+
+  it("50 個を入れていれば、409 plugin_limit で、今の値・上限・減らし方を付けて断る", async () => {
+    const at = setup();
+    await at.added(ME, "acme-open/tools");
+    const [row] = at.rows();
+    for (let n = 1; n < PLUGINS_MAX; n += 1) at.w.table.seed("users", { ...row!, plugin_id: `plg_${uuid(0x900 + n)}`, sk: `PLUGIN#plg_${uuid(0x900 + n)}` });
+    expect(await at.add(ME, "acme-open/skills", "copy")).toEqual(refusalAtLimit("plugin_limit", { now: 50, limit: 50, unit: "items", reduce: "remove" }));
   });
 
   it("GitHub の呼び出しの上限に当たれば 503 で断り、一覧は中身を除いて返す", async () => {

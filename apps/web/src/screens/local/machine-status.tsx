@@ -22,9 +22,14 @@ const DOTS: Record<DotState, { mark: string; key: MessageKey }> = {
   quit: { mark: "□", key: "local.machines.state.quit" },
 };
 
+const dotStateOf = (machine: MachineRow): DotState => stoppedKindOf(machine) ?? (machine.state === "online" && machine.paused ? "paused" : machine.state);
+
+/** 点と同じ状態の、文字の文言 */
+export const machineStateKey = (machine: MachineRow): MessageKey => DOTS[dotStateOf(machine)].key;
+
 export function MachineDot({ machine }: { machine: MachineRow }) {
   const { t } = useI18n();
-  const state: DotState = stoppedKindOf(machine) ?? (machine.state === "online" && machine.paused ? "paused" : machine.state);
+  const state = dotStateOf(machine);
   const dot = DOTS[state];
   if (dot === undefined) return null;
   return (

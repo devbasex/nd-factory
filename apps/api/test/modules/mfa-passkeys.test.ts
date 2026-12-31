@@ -5,7 +5,7 @@ import type { Principal } from "@nd-factory/core/auth";
 import { describe, expect, it } from "vitest";
 import { remainingOf } from "../../src/modules/users/move.ts";
 import { fakePasskey } from "./fake-passkey.ts";
-import { delegation, human, INC, mission, OWNER, refusal, type Result, SES, T0, uuid, world } from "./world.ts";
+import { delegation, human, INC, mission, OWNER, refusal, refusalAtLimit, type Result, SES, T0, uuid, world } from "./world.ts";
 
 // パスキーの登録・確かめと、手段の種類によらない処理（docs/nd-factory/mfa.md）。振り分け・認可・部品の検証を、偽の表と偽の端末の上で動かす
 
@@ -87,8 +87,8 @@ describe("手段の登録・一覧・名前の変更・削除", () => {
     // 10 個目の問いを 2 つ受けておき、答えの側の上限も見る
     const [tenth, eleventh] = [await w.ask("register_passkey"), await w.ask("register_passkey")];
     expect(await w.create(tenth.challenge_id, fakePasskey().register(tenth.options))).toMatchObject({ ok: true });
-    expect(await w.create(eleventh.challenge_id, fakePasskey().register(eleventh.options))).toMatchObject(refusal(409, "mfa_method_limit"));
-    expect(await w.ask("register_passkey")).toMatchObject(refusal(409, "mfa_method_limit"));
+    expect(await w.create(eleventh.challenge_id, fakePasskey().register(eleventh.options))).toMatchObject(refusalAtLimit("mfa_method_limit", { now: 10, limit: 10, unit: "items", reduce: "remove" }));
+    expect(await w.ask("register_passkey")).toMatchObject(refusalAtLimit("mfa_method_limit", { now: 10, limit: 10, unit: "items", reduce: "remove" }));
     expect((await w.list()).methods).toHaveLength(10);
   });
 

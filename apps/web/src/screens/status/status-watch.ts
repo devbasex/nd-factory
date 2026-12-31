@@ -14,7 +14,6 @@ type StatusWatchOptions = {
   readonly onRefused: (reason: string | null) => void;
 };
 
-/** @internal カード（#3838）がつなぐまで、テストだけが使う */
 export type StatusWatch = {
   /** パネルの状態を知らせる。始めは hidden */
   setView(view: StatusView): void;
@@ -27,7 +26,6 @@ const UNANSWERED_WAIT_MS = 10_000;
 /** 中継を開けなかったときに空ける長さ。開く操作はデータベースに書くので、測る間隔では繰り返さない */
 const REFUSED_WAIT_MS = 60_000;
 
-/** @internal カード（#3838）がつなぐまで、テストだけが使う */
 export function watchMachineStatus({ client, machineId, onStatus, onRefused }: StatusWatchOptions): StatusWatch {
   const clock = createClock();
   let view: StatusView = "hidden";

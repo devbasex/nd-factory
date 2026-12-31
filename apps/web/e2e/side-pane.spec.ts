@@ -202,7 +202,7 @@ test("スマートフォンの幅では、閉じて広げた値を覚えてい�
   expect((await side(page).boundingBox())!.width).toBe(360);
   await page.keyboard.press("Control+b");
   await page.keyboard.press("Control+k");
-  await page.getByRole("combobox").fill("サイドバー");
+  await page.getByRole("combobox", { name: "セッション・プロジェクト・設定・操作を探す" }).fill("サイドバー");
   await expect(page.getByRole("option")).toHaveCount(0);
   expect(await page.evaluate((key) => localStorage.getItem(key), KEY)).toBe(JSON.stringify({ open: false, width: 480 }));
 });

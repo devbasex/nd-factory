@@ -1,6 +1,6 @@
 import { settingPlanResponse } from "@nd-factory/contracts/machine-endpoint";
 import { localSessionCodec, type LocalSessionRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
-import type { SessionSettingChange as SettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
+import type { ProposedSettingChange as SettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { githubInstallationCodec } from "@nd-factory/contracts/rows/projects";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
 import { candidateOf } from "@nd-factory/contracts/secret-sources";
@@ -388,6 +388,7 @@ describe("確定と許可は、マシンの経路から起きない（I47）", (
       { kind: "account", color_theme: "dark-modern" },
       { kind: "machine_team", machine_id: MCH, team_id: TEAM, use: "on" },
       { kind: "machine_concurrency", machine_id: MCH, container: 4, machine: null },
+      // 開発のセッションの案も、始める PC を選べない
       { kind: "session_create", project_id: PRJ, machine_id: MCH, repository: "acme/web", name: "直し", first_message: "表示を直してください。" },
       { kind: "project_create", team_change: 0, name: "x", primary_repository: "acme/new-site" },
       { kind: "project_transfer", project_id: PRJ, team_id: TEAM },

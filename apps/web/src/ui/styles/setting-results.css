@@ -18,3 +18,8 @@
   border-radius: var(--radius-base);
   overflow-wrap: anywhere;
 }
+/* セッションの開始の案の、始めた後に送る文。確定の前に全文を読めるよう、改行のまま出す */
+.nd-setting-message {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

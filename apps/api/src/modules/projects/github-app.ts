@@ -66,14 +66,17 @@ export type CommitStatusRefusal = { readonly call: "token" | "status"; readonly 
 // リポジトリを含む、この App の導入。can_write_statuses は、その導入に Commit statuses の書き込みが承認されているか
 export type RepositoryInstallation = { readonly installation_id: number; readonly can_write_statuses: boolean };
 
+/** 上限を超えたので読むのをやめた一覧。全部の数は、これより多いことがある */
+type TooMany = { readonly atLeast: number };
+
 export type GithubApp = {
   readonly clientId: string;
   readonly slug: string;
   // 認可コードを利用者の token に替える。GitHub が拒めば null
   exchangeCode(code: string): Promise<string | null>;
   // 利用者から見える、止められていない導入と、その中で利用者が読めるリポジトリ。only があればその導入だけ。
-  // リポジトリの合計が max を超えれば "too_many"
-  installationsOfUser(userToken: string, only: number | undefined, max: number): Promise<readonly UserInstallation[] | "too_many">;
+  // リポジトリの合計が max を超えれば、超えた所までに数えた合計（atLeast）だけを返す
+  installationsOfUser(userToken: string, only: number | undefined, max: number): Promise<readonly UserInstallation[] | TooMany>;
   // 導入の今の状態。消えていれば null
   installation(installationId: number): Promise<Installation | null>;
   // 開いている課題の 1 ページ（更新の新しい順に 100 件まで）。Pull Request は入らない。after は前のページの next。
@@ -198,14 +201,14 @@ function githubClient(config: GithubAppConfig, secretOf: SecretOf, deps: Outboun
 type GithubClient = ReturnType<typeof githubClient>;
 
 // 一覧を最後のページまで読む。1 ページ目の total_count で残りのページを決め、並べて読む
-async function listAll({ call }: GithubClient, path: string, key: "installations" | "repositories", token: string, max = Infinity): Promise<readonly unknown[] | "too_many"> {
+async function listAll({ call }: GithubClient, path: string, key: "installations" | "repositories", token: string, max = Infinity): Promise<readonly unknown[] | TooMany> {
   const page = async (n: number) => {
     const body = okBody(await call("get", `${path}?per_page=${PER_PAGE}&page=${n}`, token));
     if (!Array.isArray(body[key]) || typeof body["total_count"] !== "number") throw new Error("GitHub の一覧の形が違う");
     return { total: body["total_count"], entries: body[key] as unknown[] };
   };
   const first = await page(1);
-  if (first.total > max) return "too_many";
+  if (first.total > max) return { atLeast: first.total };
   const rest = Array.from({ length: Math.max(Math.ceil(first.total / PER_PAGE) - 1, 0) }, (_, k) => page(k + 2));
   return [first, ...(await Promise.all(rest))].flatMap((p) => p.entries);
 }
@@ -422,7 +425,7 @@ function installationReads(client: GithubClient, config: GithubAppConfig, secret
         if (!isGithubId(id) || typeof login !== "string") throw new Error("GitHub の導入の形が違う");
         if (suspendedAt != null || (only !== undefined && id !== only)) continue;
         const repositories = await listAll(client, `/user/installations/${id}/repositories`, "repositories", userToken, left);
-        if (repositories === "too_many") return "too_many";
+        if ("atLeast" in repositories) return { atLeast: max - left + repositories.atLeast };
         left -= repositories.length;
         if (repositories.length > 0) found.push({ installation_id: id, account: login, selection: selection === "selected" ? "selected" : "all", repositories: repositoriesOf(repositories) });
       }

@@ -1,7 +1,7 @@
 import type { ApprovalEvidence } from "@nd-factory/contracts/approval-evidence";
 import { type CliFailure, cliFailure } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
-import type { CloudTokens, ConnectorProof, HeartbeatContainers, SessionDocumentPlace, SessionInstruction, SessionNumbersOf, SessionPluginsOf, SessionProjectOf, SessionReport, SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
+import type { CloudTokens, ConnectorProof, HeartbeatContainers, SessionDocumentPlace, SessionInstruction, SessionMembersAsk, SessionMembersOf, SessionNumbersOf, SessionPluginsOf, SessionProjectOf, SessionReport, SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
 import { issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep, type UnplacedPlugins } from "@nd-factory/contracts/rows/local";
 import type { DockerOperation, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import type { SessionPartFound } from "@nd-factory/contracts/runtime-channel/session-containers";
@@ -296,6 +296,13 @@ export type SessionManager = {
    * `lists` に無いセッションからは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
   placeSessionNumbers(lists: readonly SessionNumbersOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  /** ハートビートに載せる、持っているメンバーの一覧の版と、確かめ直しの求め（docs/nd-factory/detail/session-claude.md の「チームのメンバーの一覧」）。ハートビートを送るたびに 1 回呼ぶ */
+  membersAsk(): SessionMembersAsk;
+  /**
+   * `membersAsk` への答えを受け取って覚え、動いているセッションのコンテナにメンバーの一覧を置く。`lists` に無いセッションは変わっていないものとし、覚えた一覧のままにする。
+   * 前に置いたものから変わったときだけ裏で打つ。置けなければ古い一覧を消し、次に呼ばれたときに試し直す
+   */
+  placeSessionMembers(lists: readonly SessionMembersOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
    * プロジェクトの設定の写しを受け取って覚え、動いているセッションのコンテナに置く（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。
    * `projects` に無いセッションからは消す。前に置いたものから変わったときだけ、そのセッションの指示の処理の後に裏で打ち、置いたら session.sh の `project` で、増えたサブリポジトリの取得と計画へ加えることを済ませる。

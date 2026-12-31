@@ -212,7 +212,7 @@ describe("machines.create", () => {
     it("10 台のときは 409 machine_limit_reached で、行も数も変えない", async () => {
       const s = setup();
       seedCount(s.table, OWNER, 10);
-      expect(itemsOf(await create(s))[0]).toEqual({ ok: false, status: 409, reason: "machine_limit_reached" });
+      expect(itemsOf(await create(s))[0]).toEqual({ ok: false, status: 409, reason: "machine_limit_reached", capacity: { now: 10, limit: 10, unit: "items", reduce: "remove" } });
       expect(countOf(s.table, OWNER)).toBe(10);
       expect(s.table.rows("local").filter((r) => String(r["sk"]).startsWith("MACHINE#"))).toEqual([]);
     });
@@ -246,7 +246,7 @@ describe("machines.create", () => {
       const results = await Promise.all([create(s, idem(1)), create(s, idem(2))]);
       const oks = results.map((r) => itemsOf(r)[0]?.["ok"]);
       expect(oks.filter((ok) => ok === true)).toHaveLength(1);
-      expect(results.map((r) => itemsOf(r)[0]).find((i) => i?.["ok"] === false)).toMatchObject({ status: 409, reason: "machine_limit_reached" });
+      expect(results.map((r) => itemsOf(r)[0]).find((i) => i?.["ok"] === false)).toMatchObject({ status: 409, reason: "machine_limit_reached", capacity: { now: 10, limit: 10, unit: "items", reduce: "remove" } });
       expect(countOf(s.table, OWNER)).toBe(10);
       expect(s.table.rows("local").filter((r) => String(r["sk"]).startsWith("MACHINE#"))).toHaveLength(1);
     });

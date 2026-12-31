@@ -60,7 +60,7 @@ const oneOffTask = z.discriminatedUnion("kind", [
 export type OneOffTask = z.infer<typeof oneOffTask>;
 
 // 中身を頼む側が渡すファイル。空の文字列なら消す
-const placedFile = z.enum(["numbers", "project", "language", "project_image", "docker_problem"]);
+const placedFile = z.enum(["numbers", "project", "members", "language", "project_image", "docker_problem"]);
 export type PlacedFile = z.infer<typeof placedFile>;
 // 中身を本体が持つもの。no_ は、前に置いたものを消す
 const bundledFile = z.enum(["script", "clis_script", "tmux_conf", "runtime", "onboarding", "approval_mode", "mission_scenarios", "no_mission_scenarios", "no_managed_settings"]);

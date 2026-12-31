@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { capacityFor } from "@nd-factory/contracts/capacity";
 import { registrationClaimRequest, registrationConfirmRequest } from "@nd-factory/contracts/machine-endpoint";
 import { readRow } from "@nd-factory/contracts/row-codec";
 import { CONFIRM_ATTEMPTS_MAX, type MachineRow, registrationCodec, registrationKey, type RegistrationRow } from "@nd-factory/contracts/rows/local";
@@ -16,6 +17,7 @@ import { secretShapeIn } from "@nd-factory/core/redact";
 import { readContainer } from "../local/containers.ts";
 import { type AskAudit, askConversationWrites, conversationOf } from "../local/queue-asks.ts";
 import { readSessions } from "../local/rows.ts";
+import { failedAtLimit } from "../teams/rules.ts";
 import type { MachineDeps } from "./index.ts";
 import { runtimeOutdated } from "./limits.ts";
 import { machineAuditItem, type MachineEndpointDeps } from "./machine-auth.ts";
@@ -32,7 +34,6 @@ const ROW_KEEP_MS = 86_400_000;
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
 // 確認コードを打つ段でない（まだ見つかっていない・期限切れ・登録が終わったか閉じた）
 const NOT_CONFIRMING = { ok: false, status: 409, reason: "registration_not_confirming" } as const;
-const LIMIT_REACHED = { ok: false, status: 409, reason: "machine_limit_reached" } as const;
 
 type CodeParts = { readonly userId: Id<"usr">; readonly machineId: Id<"mch">; readonly secret: string };
 
@@ -109,7 +110,7 @@ export function machineRegistrationsCreateHandler(deps: MachineDeps): Handler {
   return async (item, ctx): Promise<HandlerOutput> => {
     const owner = selfIdOf(ctx.principal);
     const count = await readMachineCount(ctx.db, owner);
-    if (count !== null && count.active >= deps.limits.maxMachinesPerUser) return { result: LIMIT_REACHED, writes: [] };
+    if (count !== null && count.active >= deps.limits.maxMachinesPerUser) return { result: failedAtLimit(409, "machine_limit_reached", count.active, deps.limits.maxMachinesPerUser), writes: [] };
     const guide = await ownGuide(ctx.db, owner, (item as { readonly guide?: Guide }).guide);
     const machineId = newId("mch", ctx.clock);
     const secret = newTokenSecret();
@@ -302,7 +303,8 @@ async function countMismatch(row: RegistrationRow, db: Db, log: Logger): Promise
 async function registerMachine(row: RegistrationRow, parts: CodeParts, jkt: string, deps: MachineEndpointDeps, nowMs: number, input: RegistrationInput): Promise<RegistrationReply> {
   const { log } = input;
   const count = await readMachineCount(deps.db, parts.userId);
-  if (count !== null && count.active >= deps.limits.maxMachinesPerUser) return reject(409, "machine_limit_reached");
+  const limit = deps.limits.maxMachinesPerUser;
+  if (count !== null && count.active >= limit) return reject(409, "machine_limit_reached", { capacity: capacityFor("machine_limit_reached", count.active, limit) });
   const secret = newTokenSecret();
   const register = buildRegister({
     row: {
@@ -318,14 +320,15 @@ async function registerMachine(row: RegistrationRow, parts: CodeParts, jkt: stri
       created_at: new Date(nowMs).toISOString(),
     },
     count,
-    maxMachines: deps.limits.maxMachinesPerUser,
+    maxMachines: limit,
   });
   const audit = machineAuditItem(deps, { userId: parts.userId, machineId: parts.machineId, requestId: input.requestId, operation: input.operation, status: 200, reasons: [], outcome: "ok" });
   const outcome = await writeAtomically(deps.db, [updateRegistration(row, { state: "confirmed" }), ...register, audit], log);
   if (!outcome.ok) {
     const index = outcome.failed[0]?.index;
     // 0 は登録の行（並んだ確認）、2 は数の上限、3 は止めたキー
-    if (index === 2) return reject(409, "machine_limit_reached");
+    // 数の行がまだ無かったときは、並んだ登録が行を作っただけなので、今の値を付けない
+    if (index === 2) return reject(409, "machine_limit_reached", count === null ? {} : { capacity: capacityFor("machine_limit_reached", limit, limit) });
     if (index === 3) return reject(409, "machine_key_retired");
     return CLOSED;
   }

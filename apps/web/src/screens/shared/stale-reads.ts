@@ -78,6 +78,8 @@ export const STALE_READS = {
   // 切ると、この PC のセッションのコピーも消える
   "machine_session_carry.update": ["machines.list", "session_containers.list"],
   "machine_starts.create": ["machines.list"],
+  "machine_status.close": [],
+  "machine_status.open": [],
   "machine_stops.create": ["machines.list"],
   "machine_storage_alerts.acknowledge": ["machines.list"],
   "machine_teams.update": ["machines.list"],

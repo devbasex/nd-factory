@@ -17,12 +17,12 @@ import { buildRegister, buildRetire, ownerNameColumn, readMachine, readMachineCo
 import { wakeStops, withoutHidden } from "./machine-stops.ts";
 import { wakeRequested } from "./runtime-updates.ts";
 import { closeMachineLinks } from "../local/relay-links.ts";
+import { failedAtLimit } from "../teams/rules.ts";
 
 // マシンを持ち主（利用者）に登録し、一覧を読み、登録を解除し、配布物を受け取る 4 つの操作のハンドラー。
 // マシンは持ち主のパーティションに置き、チームの席も役割も見ない（machines.md の決定 218）。ほかの人のマシンは無いものと同じ 404 にする
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
-const LIMIT_REACHED = { ok: false, status: 409, reason: "machine_limit_reached" } as const;
 // 止めたキーのフィンガープリント。だれのどのマシンのキーか、いつ・なぜ止めたかは返さない（自分のマシンのキーでも同じ）
 const KEY_RETIRED = { ok: false, status: 409, reason: "machine_key_retired" } as const;
 
@@ -45,7 +45,7 @@ export function machinesCreateHandler(deps: MachineDeps): Handler {
     const body = record(item);
     const count = await readMachineCount(ctx.db, owner);
     // 上限に達していれば書かない。登録を解除していないマシン（登録待ちを含む）が数える対象
-    if (count !== null && count.active >= deps.limits.maxMachinesPerUser) return { result: LIMIT_REACHED, writes: [] };
+    if (count !== null && count.active >= deps.limits.maxMachinesPerUser) return { result: failedAtLimit(409, "machine_limit_reached", count.active, deps.limits.maxMachinesPerUser), writes: [] };
     const machineId = newId("mch", ctx.clock);
     const secret = newTokenSecret();
     const writes = buildRegister({
@@ -71,7 +71,7 @@ export function machinesCreateHandler(deps: MachineDeps): Handler {
       result: { ok: true, item: { machine_id: machineId, token: `ndfm_${owner}.${machineId}.${secret}`, register_command: registerCommand } },
       writes,
       // 数の行の条件（上限より小さいこと）が外れたら、並んだ登録が先に上限へ達した。数の行を作る書き込みが外れたら、数の行を読み直して組み直す
-      conflicts: [undefined, count === null ? undefined : { result: LIMIT_REACHED }, { result: KEY_RETIRED }],
+      conflicts: [undefined, count === null ? undefined : { result: failedAtLimit(409, "machine_limit_reached", deps.limits.maxMachinesPerUser, deps.limits.maxMachinesPerUser) }, { result: KEY_RETIRED }],
     };
   };
 }
