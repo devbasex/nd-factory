@@ -37,7 +37,7 @@ const dialogOf = (page: Page) => page.getByRole("dialog", { name: "新しいセ�
 
 async function openNewSession(page: Page): Promise<Locator> {
   await page.keyboard.press("Control+k");
-  await page.getByRole("combobox").fill("新しいセッション");
+  await page.getByRole("combobox", { name: "セッション・プロジェクト・設定・操作を探す" }).fill("新しいセッション");
   await page.keyboard.press("Enter");
   await expect(dialogOf(page).getByLabel("PC")).toHaveValue(MACHINE);
   return dialogOf(page);

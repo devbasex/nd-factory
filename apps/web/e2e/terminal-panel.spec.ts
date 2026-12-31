@@ -42,7 +42,7 @@ const paneOf = (page: Page, kind: string) => page.locator(`.nd-panels .dv-groupv
 /** 検索・コマンドの一覧から開く */
 async function openTerminal(page: Page): Promise<void> {
   await page.locator('[data-nav="search"]').click();
-  await page.getByRole("combobox").fill("ターミナルを開く");
+  await page.getByRole("combobox", { name: "セッション・プロジェクト・設定・操作を探す" }).fill("ターミナルを開く");
   await option(page).click();
 }
 /** 開いて、シェルの入力待ちが見えるまで待つ */
