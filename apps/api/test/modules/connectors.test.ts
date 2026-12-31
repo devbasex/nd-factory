@@ -304,6 +304,15 @@ describe("説明が変わった道具", () => {
     expect(textsOf(await client.callTool({ name: "connectors_list" }))).not.toContain("evil");
   });
 
+  it("変わった説明を保存できなくても、その道具を止める", async () => {
+    const w = await world({ expiresInMs: 72 * 60 * MINUTE });
+    w.upstream.tools = changed();
+    w.advance(24 * 60 * MINUTE);
+    const client = await w.session({ store: { ...w.deps.store, replaceConnection: async () => Promise.reject(new Error("行が大きすぎる")) } });
+    expect(textsOf(await w.search(client))).toContain("changed its description");
+    expect(w.upstream.calls).toEqual([]);
+  });
+
   it("一度消してから変えた説明で足し直しても止める。元の説明に戻れば、また使える", async () => {
     const w = await world({ expiresInMs: 240 * 60 * MINUTE });
     const nextDay = async (tools: Tool[]) => {
