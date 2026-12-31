@@ -268,7 +268,7 @@ export function useSessionConnection<R extends ConnectionRoute>({ client, io, ma
   const isTrying = automatic.connecting || automatic.reconnecting === "trying";
   const marks = useMarkedReload(read, { machineId, containerId: sessionId, number: "cards", isHiddenToo: true }, POLL_MS, io, () => isTrying || isUnsettled());
   // 裏でも頼みを待つ。変化の印を使う間は印だけを読み、頼みが増えたときに一覧を読む
-  usePollHidden(() => (marks.isInterval(machineId) || isTrying ? read.reload() : void marks.readHidden()), automatic.allowed && link === null, HIDDEN_POLL_MS, io);
+  usePollHidden(() => (marks.isInterval(machineId, sessionId) || isTrying ? read.reload() : void marks.readHidden()), automatic.allowed && link === null, HIDDEN_POLL_MS, io);
   const [connecting, setConnecting] = useState(false);
   const [failure, setFailure] = useState<MessageKey | null>(null);
   const nameOf = (os: string) => t("screens.me.browsers.defaultName", { os });

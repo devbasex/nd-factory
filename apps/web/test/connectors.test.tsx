@@ -25,6 +25,7 @@ const ISS = "https://mcp.example.com";
 const connection = (n: number, over: Item = {}): Item => ({
   connection_id: `cnn_01935b4e-7c2a-7d10-8f3e-00000000fb0${n}`,
   connector: "notion",
+  host: null,
   account_group: "default",
   state: "connected",
   access: "read",

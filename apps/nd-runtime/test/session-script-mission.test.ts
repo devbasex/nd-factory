@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { scriptPlaces } from "./fixtures/container-files.ts";
 import { SES } from "./fixtures/fake-docker.ts";
 import { root, useSessionRoot } from "./fixtures/session-root.ts";
 import { SCRIPT_TIMEOUT, type Spawned, spawned, spawnedAs } from "./fixtures/session-script.ts";
@@ -82,7 +83,7 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
     await writeFile(real, `#!/bin/bash\nprintf '%s\\0' "$@"\n`, { mode: 0o755 });
     const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
     const rebuilt = await new Promise<string>((resolve, reject) =>
-      execFile("bash", [script, "claude", "claude", "--append-system-prompt", given], { env: { PATH: env["PATH"] ?? "", HOME: root, ND_WORK: root, ND_SECRETS: join(root, "none"), ND_CLAUDE_REAL: real, ND_LANGUAGE: join(root, "none"), ...vars } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
+      execFile("bash", [script, "claude", "claude", "--append-system-prompt", given], { env: { PATH: env["PATH"] ?? "", HOME: root, ...scriptPlaces(root), ND_WORK: root, ND_SECRETS: join(root, "none"), ND_CLAUDE_REAL: real, ...vars } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
     );
     for (const guide of [given, rebuilt]) {
       for (const part of [/nd-doc publish/, /nd-browser connect/, /\.ndf\/session\.Dockerfile/, /共通のイメージで始まった（理由: build_failed）/, /ndf-ask:session-restart/, /Issue を作るときは、本人を担当者に付ける.*--assignee @me.*利用者がほかの担当者を挙げたら、それに従う/, /nd-session-message/, /Docker・ndf run・ndf supervisor を、開発のセッションと同じに使える/, new RegExp(`始まりのブランチは mission/${SES}。`), /theme\.md で、このセッションのテーマの ID は thm_01890a5d-ac96-774b-bcce-0000000000c2 である/]) expect(guide).toMatch(part);

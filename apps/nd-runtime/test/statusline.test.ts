@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { hookCommand } from "../src/hook.ts";
 import type { ExecResult } from "../src/io.ts";
 import { main } from "../src/main.ts";
 import { statusLineText } from "../src/statusline.ts";
+import { hookPlaces } from "./fixtures/container-files.ts";
 import { fakeIo, type FakeIo } from "./support.ts";
 
 // Claude Code の statusLine の入力から、契約の形のファイルと端末の 1 行ができること（#772）
@@ -251,7 +253,7 @@ describe("statusline", () => {
   it("会話が終わると、状態のファイルも消える", async () => {
     await run(JSON.stringify(sample()));
     const fake = fakeIo({ home, stdin: JSON.stringify({ session_id: SESSION, transcript_path: "/x.jsonl", hook_event_name: "SessionEnd" }) });
-    await main(["hook"], {}, { io: fake.io, relayRoot });
+    await hookCommand(fake.io, relayRoot, undefined, hookPlaces(home));
     expect(await readdir(sessions)).toEqual([]);
   });
 

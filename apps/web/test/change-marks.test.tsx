@@ -10,6 +10,7 @@ import { RunTalkBody } from "../src/screens/local/run-talks.tsx";
 import { SessionMessages } from "../src/screens/local/session-messages.tsx";
 import { useSessionQueue } from "../src/screens/local/session-queue.ts";
 import { ChangeMarksContext, ChangeMarksReader, createChangeMarks, useMarkedReload } from "../src/screens/shared/change-marks.ts";
+import { PollingShownContext } from "../src/screens/shared/foreground-polling.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "../src/screens/shared/read.ts";
 import { render, unmountAll } from "./support/render.tsx";
 
@@ -465,6 +466,97 @@ describe("開いている実行", () => {
     await open(server, { children: <Detail server={server} /> });
     await advance(120 * second);
     expect(timesOf(server, "session_queues.list")).toBe(4);
+  });
+});
+
+// 1 要求で指せる会話は、PC 1 台につき 8 つまで（#3792）
+describe("印の上限の 8 つより多くの会話を開いている間", () => {
+  const TALK = "0b6c1f0e-1d2a-4c3b-9e8f-7a6b5c4d3e2f";
+  const TABS = Array.from({ length: 10 }, (_, at) => `ses_01935b4e-7c2a-7d10-8f3e-0000000f${String(at).padStart(4, "0")}`);
+  const LAST = TABS[9]!;
+  const queue = { runs: [], talks: [{ form: "secretary", session: TALK, steps: ["build"], started_at: iso(START), ended_at: iso(START), keep_until: null, transcript: true, fallback: null }] } as never;
+  function CardOf({ server, id }: { server: Server; id: string }) {
+    const [spec] = useState((): ReadSpec<"R17", Row[]> => ({ reads: [{ op: "setting_plans.list", item: { machine_id: PC1, session_id: id } }], offline: "unreadable", returnTo: "/", select: (parts) => rowsOf<Row>(parts["setting_plans.list"]) }));
+    useMarkedReload(useScreenRead(spec, server.client as unknown as RouteClient<"R17">, io), { machineId: PC1, containerId: id, number: "cards" }, 5 * second, io);
+    return null;
+  }
+  // 会話の本文と、カードの一覧を持つタブ。選んでいるタブだけが見えている
+  const Tabs = ({ server, selected }: { server: Server; selected: readonly string[] }) =>
+    TABS.map((id) => (
+      <PollingShownContext key={id} value={selected.includes(id)}>
+        <RunTalkBody client={server.client as never} place={{ machine_id: PC1, session_id: id }} queue={queue} talk={TALK} search="" halted={false} nowMs={START} />
+        <CardOf server={server} id={id} />
+      </PollingShownContext>
+    ));
+  async function openTabs(selected: readonly string[], isOn = true) {
+    const server = serverOf();
+    for (const id of TABS) server.pcs[PC1]!.cards[id] = { talk: 1, usage: 1, inputs: 1, cards: 1 };
+    const page = (now: readonly string[]) => (
+      <Page server={server} isOn={isOn} online>
+        <Tabs server={server} selected={now} />
+      </Page>
+    );
+    const view = render(page(selected));
+    await advance(70 * second);
+    server.calls.length = 0;
+    return { server, select: (next: readonly string[]) => view.rerender(page(next)) };
+  }
+  const markedIn = (server: Server) => server.calls.filter(({ name }) => name === "change_marks.get").map(({ items }) => items.find((item) => item["machine_id"] === PC1)!["container_ids"] as string[]);
+  const readsFor = (server: Server, name: string, id: string) => server.calls.filter((call) => call.name === name && call.items[0]!["session_id"] === id).length;
+
+  it("選んでいる会話は、最後に開いたタブでも印を読む対象に入り、本文が届いたときだけ読む", async () => {
+    const { server } = await openTabs([LAST]);
+    await advance(20 * second);
+    expect(markedIn(server).every((ids) => ids.includes(LAST))).toBe(true);
+    expect(readsFor(server, "run_talk_messages.list", LAST)).toBe(0);
+    server.pcs[PC1]!.cards[LAST]!.talk += 1;
+    await advance(2 * second);
+    expect(readsFor(server, "run_talk_messages.list", LAST)).toBe(1);
+  });
+
+  it("1 要求の会話は 8 つまでで、印の読みは 1 ページに 1 系統のままである", async () => {
+    const { server } = await openTabs([LAST]);
+    await advance(20 * second);
+    expect(markedIn(server)).toHaveLength(10);
+    expect(markedIn(server).every((ids) => ids.length === 8)).toBe(true);
+  });
+
+  it("こぼれた会話は、本文もカードの一覧も、トグルが Off のときと同じ間隔で読み直す", async () => {
+    // すべてのタブが見えていて、2 つがこぼれる
+    const counts = async (isOn: boolean) => {
+      const { server } = await openTabs(TABS, isOn);
+      await advance(20 * second);
+      const last = markedIn(server).at(-1) ?? [];
+      const reads = new Map(TABS.map((id) => [id, [readsFor(server, "run_talk_messages.list", id), readsFor(server, "setting_plans.list", id)]]));
+      unmountAll();
+      return { reads, spilled: TABS.filter((id) => !last.includes(id)) };
+    };
+    const off = await counts(false);
+    const on = await counts(true);
+    expect(off.reads.get(LAST)).toEqual([10, 4]);
+    expect(on.spilled).toHaveLength(2);
+    for (const id of TABS) expect(on.reads.get(id)).toEqual(on.spilled.includes(id) ? off.reads.get(id) : [0, 0]);
+  });
+
+  it("タブを選び直すと、次の回から選んだ会話が対象に入り、背面の間に届いた本文も読む", async () => {
+    const { server, select } = await openTabs([TABS[0]!]);
+    await advance(2 * second);
+    expect(markedIn(server).at(-1)).not.toContain(LAST);
+    server.pcs[PC1]!.cards[LAST]!.talk += 1;
+    server.calls.length = 0;
+    select([LAST]);
+    await advance(2 * second);
+    expect(markedIn(server)).toHaveLength(1);
+    expect(markedIn(server)[0]).toContain(LAST);
+    expect(readsFor(server, "run_talk_messages.list", LAST)).toBeGreaterThan(0);
+  });
+
+  it("送り先が上限より多い文の一覧は、今の間隔で読み直す", async () => {
+    const server = serverOf();
+    server.messages = TABS.map((container_id, at) => ({ machine_id: PC1, container_id, session_id: "talk", input_id: `inp_${at}`, to: null, text: "次へ", state: "pending", dismissed: false, created_at: iso(START) }));
+    await open(server, { children: <SessionMessages client={server.client as unknown as RouteClient<"R17">} io={io} machineId={PC1} sessionId={SES1} returnTo="/" /> });
+    await advance(20 * second);
+    expect(timesOf(server, "session_messages.list")).toBe(4);
   });
 });
 

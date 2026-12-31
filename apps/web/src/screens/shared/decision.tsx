@@ -257,9 +257,13 @@ export function useDecision(o: DecisionOptions): Decision {
   };
 }
 
-type StatusProps = { decision: Decision; state: "waiting" | "answered" | "canceled"; delivery: string | null; held: boolean; online: boolean };
+/** 確定した答えを渡せないわけ。セッションが一時停止中・停止中か、PC がつながっていない */
+type HeldBy = "paused" | "stopped" | "disconnected";
+const HELD_KEYS = { paused: "screens.decision.states.held", stopped: "screens.decision.states.heldStopped", disconnected: "screens.decision.states.heldDisconnected" } as const satisfies Record<HeldBy, MessageKey>;
 
-// 答えの状態の知らせ。確定待ち・確かめ直し・資料が変わった・待っていない・実行へ渡している。held は、セッションの一時停止で再開まで待たせているか
+type StatusProps = { decision: Decision; state: "waiting" | "answered" | "canceled"; delivery: string | null; held: HeldBy | null; online: boolean };
+
+// 答えの状態の知らせ。確定待ち・確かめ直し・資料が変わった・待っていない・実行へ渡している。held は、答えを再開かつながるまで待たせているわけ
 export function DecisionStatus({ decision, state, delivery, held, online }: StatusProps) {
   const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
@@ -276,7 +280,7 @@ export function DecisionStatus({ decision, state, delivery, held, online }: Stat
       )}
       {state === "answered" && (delivery === "pending" || delivery === "delivering") ? (
         <p className="nd-note" role="status">
-          {t(held ? "screens.decision.states.held" : "screens.decision.states.delivering")}
+          {t(held === null ? "screens.decision.states.delivering" : HELD_KEYS[held])}
         </p>
       ) : null}
       {decision.left === null ? null : (

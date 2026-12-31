@@ -9,6 +9,7 @@ import { sessionLanguageText } from "../src/session-language.ts";
 import * as messages from "../src/messages.ts";
 import { main } from "../src/main.ts";
 import * as questions from "../src/questions.ts";
+import type * as RelayChainModule from "../src/relay-chain.ts";
 import { listSessions } from "../src/sessions.ts";
 import { processStart } from "../src/processes.ts";
 import type * as SessionLanguageModule from "../src/session-language.ts";
@@ -20,6 +21,8 @@ import { fakeIo, homebrewNode, type FakeIo } from "./support.ts";
 vi.mock("../src/session-language.ts", async (importOriginal) => ({ ...(await importOriginal<typeof SessionLanguageModule>()), SESSION_LANGUAGE_FILE: "/nonexistent/language.json" }));
 vi.mock("../src/session-numbers.ts", async (importOriginal) => ({ ...(await importOriginal<typeof SessionNumbersModule>()), SESSION_NUMBERS_FILE: "/nonexistent/session-numbers.json" }));
 vi.mock("../src/session-project.ts", async (importOriginal) => ({ ...(await importOriginal<typeof SessionProjectModule>()), SESSION_PROJECT_FILE: "/nonexistent/project.json" }));
+// 会話の始まりの hook は、会話を待っている印を消す。本物の印を消さない
+vi.mock("../src/relay-chain.ts", async (importOriginal) => ({ ...(await importOriginal<typeof RelayChainModule>()), AWAITING_FILE: "/nonexistent/awaiting-conversation" }));
 
 const SESSION = "0190a0b0-0000-7000-8000-00000000000c";
 

@@ -1,0 +1,81 @@
+{
+"operation": "connection_tools.list",
+"normal": [
+{
+"ok": true,
+"items": [
+{
+"name": "search",
+"description": "Search pages",
+"input_schema_json": "{\"type\":\"object\"}",
+"digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"status": "new",
+"skip_confirmation": false
+}
+],
+"next_cursor": null
+}
+],
+"empty": {
+"ok": true,
+"items": [],
+"next_cursor": null
+},
+"edge": [
+{
+"ok": true,
+"items": [
+{
+"name": "search",
+"description": "Search pages",
+"input_schema_json": "{\"type\":\"object\"}",
+"digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+"status": "changed",
+"skip_confirmation": true
+}
+],
+"next_cursor": null
+},
+{
+"ok": true,
+"items": [],
+"next_cursor": null
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+},
+{
+"ok": false,
+"status": 503,
+"reason": "connector_unreachable"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "connection_reauth_required"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

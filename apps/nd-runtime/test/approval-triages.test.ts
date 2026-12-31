@@ -190,6 +190,18 @@ describe("コンテナの中の nd-approvals answer・escalate・withdraw", () =
   });
 });
 
+describe("サーバーが受けなかった人へ出す返し（#3614）", () => {
+  it.each([
+    ["待たせている依頼", { status: 409, reason: "repository_unregistered", text: "待たせています" }, "受けられませんでした（repository_unregistered）: 待たせています"],
+    ["前に断られた依頼", { status: 404, reason: "body_invalid", text: "承認の資料の形が違います" }, "断られました（404 body_invalid）: 承認の資料の形が違います"],
+  ])("理由を出して 1 で終わる: %s", async (_name, refused, line) => {
+    const file = join(home, "relay.json");
+    await writeFile(file, JSON.stringify(RELAY));
+    const { code, out } = await command(["escalate", DIGEST, "--file", file], { sleep: fakeRuntime({ result: "refused", ...refused }).sleep });
+    expect([code, out]).toEqual([1, [line]]);
+  });
+});
+
 describe("捌きの控え（#1447）", () => {
   const AT = new Date("2026-12-19T03:00:00.000Z");
   const ledger = () => join(home, "triage", "ledger.jsonl");
@@ -303,7 +315,12 @@ describe("nd ランタイムが返しを受け渡す", () => {
 
   it("待たせている依頼への返しは、受けたことにせず、理由のコードの付いた断りにする（#3493）", async () => {
     const escalate = { request_id: REQUEST_ID, container_id: SESSION, digest: DIGEST, action: "escalate", relay: RELAY } as unknown as PlacedTriage;
-    expect(await outcomeOf(escalate, { result: "held", reason: "repository_unregistered", next: "register" }, async () => null)).toEqual({ result: "refused", status: 409, reason: "repository_unregistered" });
+    expect(await outcomeOf(escalate, { result: "held", reason: "repository_unregistered", next: "register" }, async () => null)).toEqual({
+      result: "refused",
+      status: 409,
+      reason: "repository_unregistered",
+      text: "リポジトリがプロジェクトに登録されていないため、待たせています。依頼は持ち主に届いています。出し直さないでください",
+    });
   });
 
   it("元の質問の選択肢に当たらない選択肢を持つ取り次ぎの資料が断られたら、当たらない選択肢と使える選択肢の名前を添える（#1489）", async () => {

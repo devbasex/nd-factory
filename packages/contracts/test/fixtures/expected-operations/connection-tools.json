@@ -1,0 +1,6 @@
+{
+  "operations": {
+    "connection_tools.list": {},
+    "connection_tools.accept": { "sameTarget": ["connection_id"] }
+  }
+}

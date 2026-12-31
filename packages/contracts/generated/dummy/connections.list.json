@@ -7,6 +7,7 @@
 {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01",
 "connector": "notion",
+"host": null,
 "account_group": "default",
 "state": "connected",
 "access": "read",
@@ -37,6 +38,7 @@
 {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01",
 "connector": "notion",
+"host": null,
 "account_group": "default",
 "state": "reauth_required",
 "access": "read",
@@ -60,6 +62,7 @@
 {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01",
 "connector": "notion",
+"host": null,
 "account_group": "default",
 "state": "connected",
 "access": "read",
@@ -88,6 +91,7 @@
 {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01",
 "connector": "notion",
+"host": null,
 "account_group": null,
 "state": "connected",
 "access": "read",
@@ -98,6 +102,30 @@
 ],
 "future_projects": null,
 "owner_only": true,
+"connected_at": "2026-01-01T00:00:00.000Z",
+"version": 1
+}
+],
+"next_cursor": null
+},
+{
+"ok": true,
+"items": [
+{
+"connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01",
+"connector": "custom_a1",
+"host": "mcp.example.com",
+"account_group": "default",
+"state": "connected",
+"access": "read",
+"enabled": true,
+"stopped_teams": [],
+"project_ids": [
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"prj_01935b4e-7c2a-7d10-8f3e-00000000a012"
+],
+"future_projects": true,
+"owner_only": false,
 "connected_at": "2026-01-01T00:00:00.000Z",
 "version": 1
 }
@@ -133,6 +161,7 @@
 {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb10",
 "connector": "notion",
+"host": null,
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01",
 "state": "connected",
 "access": "read",
@@ -150,6 +179,7 @@
 {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb11",
 "connector": "notion",
+"host": null,
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa02",
 "state": "connected",
 "access": "read",
@@ -167,6 +197,7 @@
 {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb12",
 "connector": "notion",
+"host": null,
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa03",
 "state": "connected",
 "access": "read",
@@ -184,6 +215,7 @@
 {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb13",
 "connector": "notion",
+"host": null,
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa04",
 "state": "connected",
 "access": "read",
@@ -201,6 +233,7 @@
 {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb14",
 "connector": "notion",
+"host": null,
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa05",
 "state": "connected",
 "access": "read",
@@ -221,6 +254,7 @@
 "row": {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01",
 "connector": "notion",
+"host": null,
 "account_group": "default",
 "state": "connected",
 "access": "read",
@@ -240,6 +274,7 @@
 "row": {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb10",
 "connector": "notion",
+"host": null,
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01",
 "state": "connected",
 "access": "read",
@@ -259,6 +294,7 @@
 "row": {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb11",
 "connector": "notion",
+"host": null,
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa02",
 "state": "connected",
 "access": "read",
@@ -278,6 +314,7 @@
 "row": {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb12",
 "connector": "notion",
+"host": null,
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa03",
 "state": "connected",
 "access": "read",
@@ -297,6 +334,7 @@
 "row": {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb13",
 "connector": "notion",
+"host": null,
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa04",
 "state": "connected",
 "access": "read",
@@ -316,6 +354,7 @@
 "row": {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb14",
 "connector": "notion",
+"host": null,
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa05",
 "state": "connected",
 "access": "read",

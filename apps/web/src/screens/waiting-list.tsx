@@ -24,6 +24,7 @@ import { isInputRefused } from "./shared/dev-container-input.tsx";
 import { SearchLink, usePlace } from "./shared/place.tsx";
 import type { ProjectsCheck, ReadSpec, ReadState } from "./shared/read.ts";
 import { useScreenRead, valueOf } from "./shared/read.ts";
+import { type AskedFrom, SessionHaltNote } from "./shared/session-halt.tsx";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useWriter } from "./shared/use-writer.ts";
@@ -94,6 +95,8 @@ export type Entry = {
   organizer: string | null;
   // 自分の PC で待っているもの。ほかの人の PC のものと、会話に結び付かない承認は null
   item: BellItem | null;
+  // 依頼を出したセッションの置き場。承認・質問・検証依頼のほかと、ほかの人の PC のものは null（#3677）
+  askedFrom: AskedFrom;
 };
 
 const BLOCK_KEYS = {
@@ -128,13 +131,14 @@ const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
   approval: { id: row.approval_id, projectId: row.project_id },
   organizer: row.organizer_title,
   item,
+  askedFrom: row.place,
 });
 
 const isRun = (about: BellItem["about"]) => about.type === "failure" || about.type === "interrupted";
 
 function entryOfItem(item: BellItem, containerProject: (containerId: string | undefined) => string | null): Entry {
   const { about } = item;
-  const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item, unconfirmed: null, twins: [] };
+  const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item, unconfirmed: null, twins: [], askedFrom: about.type === "approval" ? about.askedFrom : about.type === "question" ? item.place : null };
   if (about.type === "approval") {
     const { gate, issues, projectId, approvalId, version, estimate, reasked, hold = null, sameKey } = about;
     return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, estimate, reasked, hold, sameKey, mark: String(version), approval: { id: approvalId, projectId } };
@@ -483,6 +487,7 @@ export function useWaitingList({ client, io, projects, keep }: WaitingListInput)
         pending={entry.approval !== null && pending.has(entry.approval.id)}
         answered={isAnsweredIn(answered, entry)}
         nowMs={io.clock.epochMs()}
+        halt={<SessionHaltNote client={client} io={io} place={entry.askedFrom} returnTo="/approvals" />}
         to={hrefOf(entry.key)}
         current={entry.key === selectedKey}
         onOpen={() => {
@@ -545,10 +550,10 @@ export function WaitingSide(props: Omit<WaitingListInput, "keep">) {
   );
 }
 
-type WaitingRowProps = { entry: Entry; text: string; names: Names; unread: boolean; pending: boolean; answered: boolean; nowMs: number; to: string; current: boolean; onOpen: () => void };
+type WaitingRowProps = { entry: Entry; text: string; names: Names; unread: boolean; pending: boolean; answered: boolean; nowMs: number; halt: ReactNode; to: string; current: boolean; onOpen: () => void };
 
 // 行の全体をリンクにする。行のどこを押しても、材料と答えの欄を開く。ダブルクリックでは、開いた詳細のタブを固定する
-function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, current, onOpen }: WaitingRowProps) {
+function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, halt, to, current, onOpen }: WaitingRowProps) {
   const { t, locale, timeZone } = useI18n();
   const { item } = entry;
   const dock = useContext(PanelDockContext);
@@ -599,6 +604,7 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, to, 
       </SearchLink>
       {/* 行の全体がリンクなので、次の一手はその外に置く */}
       {entry.hold === null || entry.projectId === null ? null : <HoldNext hold={entry.hold} projectId={entry.projectId} />}
+      {halt}
     </li>
   );
 }

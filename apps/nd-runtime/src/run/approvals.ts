@@ -1,9 +1,12 @@
-import { APPROVAL_ANSWERS_MAX, approvalAnswerResultsResponse, approvalAnswersResponse, approvalResponse, type ApprovalTriageResult, approvalTriagesResponse, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
+import { APPROVAL_ANSWERS_MAX, approvalAnswerResultsResponse, approvalAnswersResponse, approvalResponse, type ApprovalTriageResult, approvalTriagesResponse, type HeartbeatResponse, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import { gateOf } from "@nd-factory/contracts/rows/decisions";
 import { createAnswerRunner } from "../approval-answers.ts";
 import { createTriageQueue, outcomeOf, type PlacedTriage, triagesOf } from "../approval-triages.ts";
+import { withEarlierRefusal } from "../approvals-status.ts";
+import type { RefusalNotices } from "../refusal-notices.ts";
 import { approvalKey, type Askers, keepWaiting, malformedAsks, sessionApprovalDue, waitingPlaces } from "../session-approvals.ts";
+import { createApprovalIntakes } from "./approval-intakes.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
 import { isSettled, isUnanswered, type Link, type Step } from "./link.ts";
@@ -21,9 +24,11 @@ export type ApprovalsDeps = {
   readonly readSoon: () => void;
   /** 人が触ったコンテナ */
   readonly onTouched: (containerIds: string[]) => void;
+  /** 断られた・待たせていることを、出した側の会話へ 1 回だけ知らせる */
+  readonly tellRefusal: RefusalNotices["tell"];
 };
 
-export function createApprovals({ dir, log, now, signal }: RunBase, { link, sessions, askersOf, readSoon, onTouched }: ApprovalsDeps) {
+export function createApprovals({ dir, log, now, signal }: RunBase, { link, sessions, askersOf, readSoon, onTouched, tellRefusal }: ApprovalsDeps) {
   const { exchange, finish, handleFailure } = link;
   const { jobs } = sessions;
   /** 動いているセッションの ID */
@@ -32,6 +37,9 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   let placeApprovals: PlaceApprovals[] | null = null;
   let wantedApprovals: readonly WantedApproval[] = [];
   let sentWaiting: string | null = null;
+  const intakes = createApprovalIntakes({ log, signal }, { sessions, tellRefusal });
+  /** ハートビートの応答。送った一覧と照らす（reported）まで持つ */
+  let heardResponse: HeartbeatResponse | null = null;
   /** サーバーが拒んだ承認（approvalKey）。資料が変わるか待たなくなるまで送らない（メモリ） */
   const rejectedApprovals = new Set<string>();
   const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify([waitingPlaces(placeApprovals), malformedAsks(placeApprovals)]));
@@ -45,6 +53,7 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
       const changed = JSON.stringify(waiting) !== JSON.stringify(placeApprovals);
       placeApprovals = waiting;
       keepWaiting(rejectedApprovals, waiting);
+      intakes.waiting(waiting);
     return changed;
   };
   /** オーガナイザーの返し（`nd-approvals answer|escalate|withdraw`。#1385）。コンテナの中のコマンドが結果を待つので、承認の読み取りより短い間隔で見に行く */
@@ -65,7 +74,7 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
         const askLabels = found?.material?.ask?.options.map((o) => o.label) ?? null;
         // 断られた要求の承認に、モックの直し方を添える（#1698・#2560）
         const gate = found === undefined ? null : gateOf(found.step);
-        await jobs.write_triage_outcome({ session_id, request_id: item.request_id, outcome: await outcomeOf(item, results[index], retract, issue, askLabels, gate) });
+        await jobs.write_triage_outcome({ session_id, request_id: item.request_id, outcome: withEarlierRefusal(await outcomeOf(item, results[index], retract, issue, askLabels, gate), intakes.of(session_id, item.digest)) });
       }
       // 取り下げた質問は、次の読み取りで待ちから消える
       readSoon();
@@ -93,8 +102,10 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
   const doApproval = async (): Promise<Step> => {
     const request = nextApproval();
     if (request === null) return {};
-    const { failed } = await exchange("approval", "approvals/create", request, approvalResponse, [request.container_id]);
+    const { data, failed } = await exchange("approval", "approvals/create", request, approvalResponse, [request.container_id]);
+    if (data !== null) intakes.answered(request, data);
     if (failed?.kind === "rejected") {
+      intakes.rejected(request, failed);
       rejectedApprovals.add(approvalKey(request));
       log("approval_rejected", { step: request.step, status: failed.status, reason: failed.reason });
     }
@@ -151,10 +162,13 @@ export function createApprovals({ dir, log, now, signal }: RunBase, { link, sess
       unreported: () => waitingNow() !== sentWaiting,
       reported: (body) => {
         if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify([body.approvals_waiting, body.malformed_asks ?? []]);
+        intakes.heartbeat(body.approvals_waiting, heardResponse);
+        heardResponse = null;
       },
       heard: (response) => {
         if (response.has_approval_answers === true) answersDue = true;
         wantedApprovals = response.approvals_wanted ?? [];
+        heardResponse = response;
       },
       readRequests: async (reading) => triages.add(triagesOf(reading)),
     } satisfies RunArea as RunArea,

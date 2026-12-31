@@ -9,6 +9,7 @@ import { type ApprovalGate, askEvidence, RELAY_APPROVAL_WORDS, RELAY_DOCUMENT_KI
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
+import { heldTriageText, UNREGISTERED } from "./approvals-status.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { receiveFile } from "./command.ts";
 import { containerPlace } from "./hook.ts";
@@ -177,7 +178,8 @@ async function triageOf(action: string, args: readonly string[], resolver: () =>
 function outcomeLine(outcome: TriageOutcome): string {
   if (outcome.result === "recorded") return "受けました";
   if (outcome.result === "failed") return `送れませんでした: ${outcome.text}`;
-  return `断られました（${outcome.status} ${outcome.reason}）${outcome.text === undefined ? "" : `: ${outcome.text}`}`;
+  const head = outcome.reason === UNREGISTERED ? `受けられませんでした（${outcome.reason}）` : `断られました（${outcome.status} ${outcome.reason}）`;
+  return `${head}${outcome.text === undefined ? "" : `: ${outcome.text}`}`;
 }
 
 // resolver は読む資料の指す先を確かめるもの。既定はコンテナに置かれたプロジェクトの設定の写しのリポジトリのクローンで確かめる
@@ -404,7 +406,7 @@ export async function outcomeOf(
     return text === null ? result : { ...result, text };
   }
   // 結果のファイルの形は変えず、待たせている依頼も断りとして書く（#3493）
-  if (result.result === "held") return { result: "refused", status: 409, reason: result.reason };
+  if (result.result === "held") return { result: "refused", status: 409, reason: result.reason, text: heldTriageText(result.reason) };
   if (item.action !== "withdraw" || result.question_id === null) return { result: "recorded", issue };
   const problem = await retract(result.question_id, item.reason);
   return problem === null ? { result: "recorded", issue } : { result: "failed", text: problem };

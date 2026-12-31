@@ -21,6 +21,8 @@ const { state, access } = connectorConnectionRow.shape;
 const listedRow = z.strictObject({
   connection_id: idOf("cnn"),
   connector: connectorId,
+  // 自分で足したコネクタの相手のホスト。URL の残りは秘密を含みうるので返さない。用意した種類では null
+  host: z.string().min(1).nullable(),
   // 入っているアカウントグループ。default は初めのもの、any は「どのグループでも使う」。委任には null（分けていることも見せない）
   account_group: heldAccountGroupRef.nullable(),
   // reauth_required は「再認証が要る」
@@ -47,6 +49,7 @@ const changedRow = listedRow.pick({ connection_id: true, connector: true, accoun
 const connection = (n: number, over: Partial<ListedRow> = {}): ListedRow => ({
   connection_id: `cnn_${uuid(0xfb00 + n)}`,
   connector: "notion",
+  host: null,
   account_group: "default",
   state: "connected",
   access: "read",
@@ -97,6 +100,7 @@ export const CONNECTION_OPERATIONS = [
         list([connection(1, { state: "reauth_required" })]),
         list([connection(1, { stopped_teams: [{ team_id: TEAM_A, name: "acme" }] })]),
         list([connection(1, { account_group: null, project_ids: [PROJECT_A], future_projects: null, owner_only: true })]),
+        list([connection(1, { connector: "custom_a1", host: "mcp.example.com" })]),
       ],
       after: { "connections.complete": CREATED, "connections.update": CHANGED },
     },

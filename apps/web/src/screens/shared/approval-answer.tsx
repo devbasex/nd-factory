@@ -34,6 +34,7 @@ import { RelayAnswers, RelayMaterial } from "./relay-material.tsx";
 import { asksIssueFix } from "./release-designs.tsx";
 import { isRestartAsk, RestartAnswers, type RestartAsk } from "./restart-ask.tsx";
 import { type AcceptanceAsk, VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers, verifyWordKeys } from "./verify-material.tsx";
+import { useSessionHalt } from "./session-halt.tsx";
 import { useShownReload } from "./visible-reload.ts";
 
 // 承認の依頼 1 件を読み、答える。承認の詳細（R6）と、会話の承認カード・承認資料のパネル（R17）が使う
@@ -375,11 +376,16 @@ const reasonTexts = (reason: unknown): readonly string[] => (typeof reason === "
 /** 依頼の書きかけの置き場。資料が変わったら書きかけを引き継がないよう、資料ごとに分ける */
 export const answerDrafts = (owner: string | null, approvalId: string, digest: string): KeptDrafts => keptDrafts(window.sessionStorage, owner, `${approvalId}/${digest}`);
 
+/** 確定した答えを、セッションの実行へまだ渡し終えていないか */
+const isUndelivered = ({ state, delivery }: Approval): boolean => state === "answered" && (delivery === "pending" || delivery === "delivering");
+
 /** 答えの欄と、答えた後の答え・答えた人・時刻・渡した結果。acceptance は、受け入れテストの詳細で答えるときだけ渡す */
 export function AnswerPart({ open, io, extra, restart, acceptance }: { open: OpenApproval; io: ScreenIo; extra?: ReactNode; restart?: RestartAsk | undefined; acceptance?: AcceptanceAsk }) {
   const { t } = useI18n();
   const { approval, decision } = open;
-  const held = useIsHeld(approval?.place ?? null);
+  const isPaused = useIsHeld(approval?.place ?? null);
+  const halt = useSessionHalt(approval?.place ?? null, io);
+  const held = isPaused ? "paused" : halt === null || halt.kind === "unknown" ? null : halt.kind;
   const owner = io.auth.current()?.userId ?? null;
   const digest = approval?.material_digest ?? null;
   const settled = approval !== null && approval.state !== "waiting";
@@ -440,9 +446,9 @@ export function AnswerPart({ open, io, extra, restart, acceptance }: { open: Ope
 
 /**
  * 承認資料と答えの欄。読み込み中・読めない・端末に無いときは、その旨を出す。titled は、フロントの枠が依頼のタイトルをもう出しているか。
- * restart は、会話から頼まれた再起動を送る口
+ * restart は、会話から頼まれた再起動を送る口。session は、依頼を出したセッションが動いていないことの知らせで、待っているか、答えがまだ渡っていない間だけ出す
  */
-export function ApprovalBody({ open, io, frame, extra, titled = false, restart }: { open: OpenApproval; io: ScreenIo; frame: FrameState; extra?: ReactNode; titled?: boolean; restart?: RestartAsk }) {
+export function ApprovalBody({ open, io, frame, extra, titled = false, restart, session }: { open: OpenApproval; io: ScreenIo; frame: FrameState; extra?: ReactNode; session?: ReactNode; titled?: boolean; restart?: RestartAsk }) {
   const { read, approval } = open;
   if (read.kind === "loading") return <Loading />;
   if (read.kind === "error") return <ErrorNotice code="unavailable" onRetry={read.reload} />;
@@ -453,6 +459,7 @@ export function ApprovalBody({ open, io, frame, extra, titled = false, restart }
       {read.kind === "rows" && read.failedAt !== null ? <ReloadFailedNotice at={read.failedAt} /> : null}
       <div data-state="rows">
         <Heading approval={approval} frame={frame} now={io.clock.epochMs()} />
+        {approval.state === "waiting" || isUndelivered(approval) ? session : null}
         <DesignImageContext value={open.loadImage}>
           <RelayMaterial approval={approval} titled={titled}>
             <Material approval={approval} />
