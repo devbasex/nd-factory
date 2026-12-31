@@ -312,6 +312,16 @@ describe(".ndf/ の Pull Request", () => {
     expect(target().issues).toEqual([]);
   });
 
+  it("GitHub がマージできるかを調べている間は待ち、上限の時間を過ぎたら止まり、調べ終わればマージして進む", async () => {
+    await confirmed();
+    const pull = openNdf({ mergeable_state: "unknown" });
+    expect(await next()).toMatchObject({ waitedMs: NDF_WAIT_MS, last: { step: "ndf", by: "ai", state: "waiting", url: `https://github.com/${NAME}/pull/1` } });
+    expect(pull.merged).toBe(false);
+    const settled = await next([], () => void (pull.mergeable_state = "clean"));
+    expect(settled.last).toMatchObject({ step: "session" });
+    expect(pull.merged).toBe(true);
+  });
+
   it("上限の時間を過ぎても出なければ、待っていることを伝えて止まり、次の実行で続きから進む", async () => {
     await confirmed();
     const waited = await next();
@@ -377,6 +387,47 @@ describe("セッションを始める PC", () => {
     openNdf();
     await next(["--machine", OTHER_MACHINE]);
     expect(api.created[0]).toMatchObject({ machine_id: OTHER_MACHINE });
+  });
+
+  it("選んだ PC が無ければ、何も始めずに止まる", async () => {
+    await confirmed();
+    openNdf();
+    expect(await next(["--machine", MACHINE.replace(/1$/, "9")])).toMatchObject({ code: 1, err: expect.stringContaining("の PC が無い") });
+    expect(api.created).toEqual([]);
+  });
+
+  it("ミッションのセッションが見つからず、PC が分からなければ、選んでもらう", async () => {
+    await confirmed();
+    api.world.sessions = [];
+    expect(await next()).toMatchObject({ code: 1, err: expect.stringContaining("--machine <PC の ID>") });
+    expect(commits()).toEqual([]);
+  });
+
+  it("失敗して止まったセッションを、ほかの PC では始め直さない", async () => {
+    await confirmed();
+    openNdf();
+    await next();
+    api.world.sessions.at(-1)!.state = "failed";
+    expect(await next(["--machine", OTHER_MACHINE])).toMatchObject({ code: 1, err: expect.stringContaining("同じ PC でだけ始め直せる") });
+    expect(api.created).toHaveLength(1);
+  });
+});
+
+describe("渡す先のプロジェクト", () => {
+  it("同じリポジトリをメインに持つものが複数あれば止まり、--project で選んだものへ渡す", async () => {
+    await prepared();
+    const other = PROJECT.replace(/2$/, "3");
+    api.world.projects.push({ ...api.world.projects.at(-1)!, project_id: other });
+    expect(await next()).toMatchObject({ code: 1, err: expect.stringContaining("プロジェクトが複数ある") });
+    expect((await home.recorded(folder)).project_id).toBeUndefined();
+    expect((await next(["--project", other])).last).toMatchObject({ destination: { project: { project_id: other } } });
+    expect((await home.recorded(folder)).project_id).toBe(other);
+  });
+
+  it("まだ無ければ、作る案を出して待つ", async () => {
+    await prepared();
+    api.world.projects.pop();
+    expect((await next()).last).toMatchObject({ step: "project", by: "person", state: "undecided", repository: NAME });
   });
 });
 

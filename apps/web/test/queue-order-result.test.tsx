@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListRow, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import type { ApiReply } from "../src/offline/api-transport.ts";
 import { type OrderBlock, useQueueOrder } from "../src/screens/local/queue-order.tsx";
@@ -117,6 +117,58 @@ describe("並び順を渡した結果", () => {
     await settle();
     expect(sent.at(-1)?.["names"]).toEqual(["#13", "#12"]);
     expect(held()).toBeNull();
+  });
+
+  /** #13 を先頭へ動かし、API が受けた（refused があれば断った）所 */
+  async function moved(refused: string | null = null) {
+    const panel = setup();
+    panel.server.refused = refused;
+    click(panel.host.querySelector('[data-entry="web/#13"] .nd-menu-button'));
+    click(panel.host.querySelector('[data-entry="web/#13"] [data-control="order-top"]'));
+    await settle();
+    return { ...panel, problem: () => panel.host.querySelector('[data-part="order-problem"]')?.textContent ?? null };
+  }
+  const [BEFORE, MOVED] = [["web/#11", "web/#12", "web/#13"], ["web/#13", "web/#11", "web/#12"]];
+
+  it("待っても通らない理由で断られたら、元の順へ戻して理由を出す", async () => {
+    const { host, problem } = await moved("forbidden");
+    expect(shown(host)).toEqual(BEFORE);
+    expect(problem()).toContain("元の順に戻しました");
+    expect(host.querySelector('[data-part="order-held"]')).toBeNull();
+  });
+
+  it("NDF が受けたら、その後に届いたキューの並びに合わせる。受ける前のキューでは戻さない", async () => {
+    const { host, result, problem } = await moved();
+    result({ state: "applied" });
+    expect(shown(host)).toEqual(MOVED);
+    result({ state: "applied", at: new Date(NOW - 1).toISOString() });
+    expect(shown(host)).toEqual(BEFORE);
+    expect(problem()).toBeNull();
+  });
+
+  it("届いたキューが動かした並びになれば、その後はキューの並びを見せる", async () => {
+    const { host, server, redraw } = await moved();
+    server.queue = { ...queue, items: [2, 0, 1].map((at, i) => ({ ...queue.items[at]!, position: i + 1 })) };
+    redraw();
+    expect(shown(host)).toEqual(MOVED);
+    server.queue = queue;
+    redraw();
+    expect(shown(host)).toEqual(BEFORE);
+  });
+
+  it("結果が 3 分を過ぎても届かなければ、元の順へ戻す。NDF が受けていれば待つ", async () => {
+    const clock = vi.spyOn(io.clock, "epochMs");
+    const { host, redraw, result, problem } = await moved();
+    clock.mockReturnValue(NOW + 3 * 60_000);
+    redraw();
+    expect(shown(host)).toEqual(MOVED);
+    clock.mockReturnValue(NOW + 3 * 60_000 + 1);
+    result({ state: "applied" });
+    expect(shown(host)).toEqual(MOVED);
+    redraw();
+    expect(shown(host)).toEqual(BEFORE);
+    expect(problem()).toContain("元の順に戻しました");
+    clock.mockRestore();
   });
 
   it("断られて残した並びは、元の順に戻せる", async () => {
