@@ -2,6 +2,7 @@ import type { ApprovalRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { ApprovalMaterial } from "@nd-factory/contracts/rows/decisions";
 import type { SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import type { NoticeRow } from "@nd-factory/contracts/rows/notices";
+import { dispatch } from "@nd-factory/core/dispatch";
 import { describe, expect, it } from "vitest";
 import { noticeMessage } from "../../src/modules/notices/deliver.ts";
 import { delegation, human, MCH, MEMBER, MEMBER_MCH, mission, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
@@ -175,4 +176,108 @@ it("登録したリポジトリの質問は、今のとおりほかのメンバ�
   const s = await asked({ repository: "acme/api" });
   expect(await s.approvals(human(MEMBER))).toEqual([expect.objectContaining({ approval_id: s.id, title: TITLE, place: null })]);
   expect((await s.read(human(MEMBER), "approvals.get", { approval_id: s.id })).item).toMatchObject({ can_answer: false, cannot_answer_reason: "not_owner" });
+});
+
+// 監査の行（#3796）。依頼を出した PC の持ち主を、チームの持ち主でないメンバーにして確かめる
+describe("持ち主だけが読める依頼の、操作の記録", () => {
+  const [ASKER, TEAM_OWNER] = [human(OWNER), human(MEMBER)];
+  const REGISTERED = "acme/web";
+  const OTHER_DIGEST = "b".repeat(64);
+
+  async function recorded(...requests: Partial<ApprovalRequest>[]) {
+    const s = setup();
+    s.seat(TEAM, OWNER, "member");
+    s.seat(TEAM, MEMBER, "owner");
+    const ids: string[] = [];
+    for (const over of requests) {
+      expect(await s.requestApproval(requestOf(over))).toBe("recorded");
+      ids.push(String((await s.approvals(ASKER, { state: "waiting" })).find((r) => !ids.includes(String(r["approval_id"])))?.["approval_id"]));
+    }
+    const records = async (reader = ASKER, item: object = {}) => (await s.read(reader, "audit_records.list", { team_id: TEAM, ...item })).items;
+    const rowsIn = (pk: string) => s.table.rows("audit").filter((r) => r["pk"] === pk);
+    return { ...s, ids, records, shared: () => rowsIn(`PROJECT#${PRJ}`), own: () => rowsIn(`USER#${OWNER}`) };
+  }
+
+  it.each([
+    ["回答", {}, { outcome: "ok", status: 200, reasons: [] }],
+    ["断り", { version: 99 }, { outcome: "partial", status: 200, reasons: ["version_mismatch"] }],
+  ])("%sは、チームの持ち主の記録に出ず、本人の記録に出る", async (_name, over, result) => {
+    const s = await recorded({});
+    const version = s.table.rows("decisions").find((r) => r["sk"] === `APPROVAL#${s.ids[0]}`)?.["version"];
+    await s.call(ASKER, "approvals.answer", { approval_id: s.ids[0], version, material_digest: DIGEST, ...REPLY, ...over });
+    expect(s.shared()).toEqual([]);
+    expect(await s.records(TEAM_OWNER)).toEqual([]);
+    const own = [expect.objectContaining({ operation: "approvals.answer", actor: expect.objectContaining({ user_id: OWNER }) as unknown, result })];
+    expect(await s.records()).toEqual(own);
+    expect(await s.records(ASKER, { project_id: PRJ })).toEqual(own);
+  });
+
+  it.each([
+    ["委任", delegation(OWNER)],
+    ["ミッションの AI", mission(OWNER)],
+  ])("本人の%sの読む記録には出ない", async (_name, reader) => {
+    const s = await recorded({});
+    expect(await s.answer(s.ids[0])).toMatchObject({ ok: true });
+    expect((await s.records(reader)).filter((r) => r["operation"] === "approvals.answer")).toEqual([]);
+  });
+
+  it("本人の区切りにある、ほかの操作の行は返さない", async () => {
+    const s = await recorded({});
+    await s.call(ASKER, "teams.create", { name: "acme-2", currency: "JPY" });
+    expect(s.own()).not.toEqual([]);
+    expect(await s.records()).toEqual([]);
+  });
+
+  it.each([
+    ["登録していないリポジトリの質問では、本人だけ", UNREGISTERED, false, true],
+    ["登録済みのリポジトリの質問では、今のとおりチームの持ち主", REGISTERED, true, false],
+  ])("前の答えを送り直した記録を読めるのは、%s", async (_name, repository, toTeamOwner, toAsker) => {
+    const s = await recorded({ repository });
+    expect(await s.answer(s.ids[0])).toMatchObject({ ok: true });
+    expect(await s.answers()).toHaveLength(1);
+    await s.waits([{ ...place([]), repository }]);
+    s.now.ms += 60_000;
+    expect(await s.requestApproval(requestOf({ repository }))).toBe("recorded");
+    const isResentShown = async (reader: typeof ASKER) => (await s.records(reader)).some((r) => r["operation"] === "machine.approvals.create");
+    expect([await isResentShown(TEAM_OWNER), await isResentShown(ASKER)]).toEqual([toTeamOwner, toAsker]);
+  });
+
+  it("登録済みのリポジトリの依頼への回答は、今のとおりプロジェクトの区切りに置く", async () => {
+    const s = await recorded({ repository: REGISTERED });
+    expect(await s.answer(s.ids[0])).toMatchObject({ ok: true });
+    expect(s.own()).toEqual([]);
+    // 要素の行と要約の行
+    expect(s.shared()).toHaveLength(2);
+    expect(await s.records(TEAM_OWNER)).toEqual([expect.objectContaining({ operation: "approvals.answer" })]);
+  });
+
+  it("両方の依頼が混ざった要求では、チームの持ち主の記録に、本人だけの依頼の ID も断った理由も入らない", async () => {
+    const s = await recorded({}, { repository: REGISTERED, digest: OTHER_DIGEST });
+    const [hidden, open] = s.ids;
+    const version = s.table.rows("decisions").find((r) => r["sk"] === `APPROVAL#${open}`)?.["version"];
+    const items = [
+      { approval_id: hidden, version: 99, material_digest: DIGEST, ...REPLY, idempotency_key: uuid(0x9001) },
+      { approval_id: open, version, material_digest: OTHER_DIGEST, ...REPLY, idempotency_key: uuid(0x9002) },
+    ];
+    const answered = await dispatch({ endpoint: "user", channel: "screen", operation: "approvals.answer", token: null, principal: ASKER, items, requestId: "req-1", remainingMs: () => 10_000 }, s.deps);
+    expect(answered).toMatchObject({ kind: "items", items: [{ ok: false, reason: "version_mismatch" }, { ok: true }] });
+    expect(JSON.stringify(s.shared())).not.toMatch(new RegExp(`${hidden}|version_mismatch`));
+    expect(await s.records(TEAM_OWNER)).toEqual([expect.objectContaining({ operation: "approvals.answer", result: { outcome: "ok", status: 200, reasons: [] } })]);
+    // 本人には、1 つの要求として、断った分も合わせて見える
+    expect(await s.records()).toEqual([expect.objectContaining({ result: { outcome: "partial", status: 200, reasons: ["version_mismatch"] } })]);
+    expect(s.own()).toEqual([expect.objectContaining({ item_index: 0, owner_id: OWNER })]);
+  });
+
+  it("記録の行を書けなければ、503 で断って回答を確定しない", async () => {
+    const s = await recorded({});
+    const { transactWrite } = s.db;
+    Object.assign(s.db, {
+      transactWrite: async (items: Parameters<typeof transactWrite>[0]) => {
+        if (items.some((i) => i.table === "audit")) throw Object.assign(new Error("Service unavailable"), { name: "InternalServerError" });
+        await transactWrite(items);
+      },
+    });
+    expect(await s.answer(s.ids[0])).toMatchObject({ kind: "problem", status: 503, reason: "audit_unavailable" });
+    expect(await s.approvals(ASKER, { state: "waiting" })).toHaveLength(1);
+  });
 });

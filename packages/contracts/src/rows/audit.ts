@@ -99,6 +99,8 @@ export const auditRow = auditRecordRow(1, {
   target_ids: z.array(z.string()),
   // 主体がそのプロジェクトを見られたときだけ
   project_id: idOf("prj").optional(),
+  // 持ち主本人にだけ見せる対象（登録していないリポジトリの依頼）の行だけが持つ、その持ち主。行は、プロジェクトでなく持ち主の区切りに置く（#3796）
+  owner_id: idOf("usr").optional(),
   // 要素の番号。要約の行は持たない
   item_index: z.int().min(0).optional(),
   // ndf設定の変更（#752）で、どのスコープのどのキーを追加・変更・削除したか。値は書かない。成功した要素の行だけが持つ
@@ -136,9 +138,10 @@ export type AuditRow = z.infer<typeof auditRow>;
 // SaaS 管理の操作の記録の区切り
 export const SAAS_AUDIT_PK = "SAAS";
 
-// 区切りの鍵: SaaS 管理の変更 → 見られたプロジェクト → 主体の利用者（手元のマシンは持ち主の利用者） → 結んだプロジェクト → 主体の決まらない日ごとの区切り
+// 区切りの鍵: SaaS 管理の変更 → 本人にだけ見せる対象の持ち主 → 見られたプロジェクト → 主体の利用者（手元のマシンは持ち主の利用者） → 結んだプロジェクト → 主体の決まらない日ごとの区切り
 function auditPartition(row: AuditRow): string {
   if (row.saas !== undefined) return SAAS_AUDIT_PK;
+  if (row.owner_id !== undefined) return `USER#${row.owner_id}`;
   if (row.project_id !== undefined) return `PROJECT#${row.project_id}`;
   const { actor } = row;
   if ((actor.kind === "human" || actor.kind === "delegation" || actor.kind === "mission" || actor.kind === "machine") && actor.user_id !== undefined) return `USER#${actor.user_id}`;

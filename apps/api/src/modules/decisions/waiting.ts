@@ -26,6 +26,9 @@ export const isOwnerLogin = (principal: Principal, { origin }: Pick<ApprovalRow,
 /** 依頼を読めるか。持ち主だけが読める印のある依頼は、本人のほかには無いものとして扱う。プロジェクトを見られるかは、呼び手が先に照らす */
 export const canRead = (principal: Principal, row: ApprovalRow): boolean => row.owner_only !== true || isOwnerLogin(principal, row);
 
+/** 持ち主だけが読める依頼の、その持ち主。操作の記録を、プロジェクトでなく持ち主の区切りに置くのに使う（#3796） */
+export const soleReaderOf = ({ owner_only, origin }: Pick<ApprovalRow, "owner_only" | "origin">): Id<"usr"> | undefined => (owner_only === true ? (origin?.owner_id as Id<"usr"> | undefined) : undefined);
+
 // 待っている依頼。索引は候補を出すだけで、行を強い整合で読み直す（決定 14）
 export async function waitingApprovals(db: Db, projectId: string): Promise<ApprovalRow[]> {
   const out: ApprovalRow[] = [];
