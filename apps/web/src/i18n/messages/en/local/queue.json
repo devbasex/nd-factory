@@ -5,7 +5,7 @@
         "open": "Open progress",
         "answer": "Needs answer {{count}}",
         "failed": "Failed {{count}}",
-        "running": "Running {{count}}",
+        "resuming": "Waiting to resume {{count}}",
         "paused": "Paused {{count}}",
         "waiting": "Queued {{count}}",
         "waitingUnknown": "Queued unknown",
@@ -17,9 +17,10 @@
         "others": "{{count}} more"
       },
       "groupNote": {
-        "ci_merge": "Runs that gave back their slot while waiting for CI and merge, and Issues awaiting design or merge approval. They do not count toward the concurrency limit"
+        "ci_merge": "Runs that gave back their slot while waiting for CI and merge, and Issues awaiting design or merge approval. They do not count toward the concurrency limit",
+        "resuming": "Issues waiting for a free slot to resume from where they stopped. They are not running now and do not count toward the concurrency limit"
       },
-      "slots": "Running {{running}} / {{limit}}",
+      "slots": "Running {{running}} / limit {{limit}}",
       "slotsNoLimit": "Running {{running}}",
       "others": "{{count}} more (waiting for CI or merge, or releasing; not counted toward the limit)",
       "idle": "Nothing is running ({{reasons}})",
@@ -88,6 +89,7 @@
       "reason": "Reason: {{reason}}",
       "result": {
         "running": "Running",
+        "resuming": "Waiting to resume",
         "queued": "Queued",
         "blocked": "Blocked",
         "locked": "Running on another machine",
@@ -232,6 +234,7 @@
         "develop": "Development",
         "operation": "Operations",
         "before": "Before start",
+        "resuming": "Waiting to resume",
         "failed": "Failed",
         "elsewhere": "Running on another machine",
         "paused": "Paused",

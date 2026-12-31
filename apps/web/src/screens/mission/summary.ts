@@ -7,7 +7,7 @@ import { containerKey } from "../local/session-list.ts";
 const latest = (times: readonly string[]): string | null => times.reduce<string | null>((a, b) => (a === null || b > a ? b : a), null);
 
 /**
- * キュー 1 つの進み。steady は順調に数える Issue（実行中・順番待ち・前工程待ち・計画の中断で止めたもの）、movable はそのうち今進められるもの（実行中と順番待ち）。
+ * キュー 1 つの進み。steady は順調に数える Issue（実行中・再開の順番待ち・順番待ち・前工程待ち・計画の中断で止めたもの）、movable はそのうち今進められるもの（実行中と 2 つの順番待ち）。
  * open はキューにある終わっていない Issue の数、movedAt はキューの項目と実行が最後に動いた時刻（考える材料の「7 日動いていない」に使う）。
  * 終わっていない Issue のどれかの時刻が分からなければ、動いていないとは言えないので null
  */
@@ -17,7 +17,7 @@ export type QueueProgress = { key: string; steady: number; movable: number; open
 export function progressOf(row: QueueRow, halted: boolean): QueueProgress {
   const { groups } = queueView(row.queue, halted);
   const paused = groups.paused.filter((entry) => entry.interrupted === null).length;
-  const waiting = queuedEntries(groups).length;
+  const waiting = queuedEntries(groups).length + groups.resuming.length;
   const open = GROUPS.filter((group) => group !== "done" && group !== "verifying").flatMap((group) => groups[group]).filter((entry) => entry.planned && entry.issue !== null);
   const movedAt = open.some((entry) => entry.since === null) ? null : latest([...open.flatMap((entry) => entry.since ?? []), ...row.queue.runs.map((run) => run.updated_at)]);
   return {

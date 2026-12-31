@@ -1,0 +1,7 @@
+{
+  "term": "再開の順番待ち",
+  "identifier": "resuming",
+  "context": "execution",
+  "meaning": "途中で止まった Issue の実行が、止まった所から流し直されるのを、スロットが空くまで待つ状態。動いていないので、実行中にも同時実行の上限にも数えない（英語は Waiting to resume）。まだ始まっていない Issue の「順番待ち」とは分ける",
+  "source": "docs/nd-factory/detail/local-conversation.md"
+}

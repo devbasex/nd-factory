@@ -56,7 +56,7 @@ import {
   withOrders,
 } from "./queue-view.ts";
 import { Label, RunFigures, RunStepList } from "./queue-run-parts.tsx";
-import { useStatus } from "./queue-status.ts";
+import { slotsText, useStatus } from "./queue-status.ts";
 import { HeldNote, isEntry, OwnIssuesCards, ownDragType, PlaceZone, PlacingLine, rowCollision, type WaitingRow, withPlacing } from "./own-issues.tsx";
 import { AcceptanceCard, AcceptanceWaitText } from "./acceptance-card.tsx";
 import { type AcceptanceList, acceptanceOf, type AcceptanceWait } from "./acceptance-view.ts";
@@ -106,6 +106,7 @@ const TONES: Readonly<Record<QueueGroup, Tone>> = {
   failed: "failed",
   running: "running",
   ci_merge: "running",
+  resuming: "pending",
   approval_held: "neutral",
   asking: "neutral",
   elsewhere: "running",
@@ -789,11 +790,10 @@ type PanelRows = ReturnType<typeof usePanelRows>;
 /** パネルの頭の 1 行。同時実行の数・ほかに CI とマージを待つ数・1 つだけのリポジトリ・受け取った時刻 */
 function QueueSlots({ rows: { view, single }, receivedAt }: { rows: PanelRows; receivedAt: string | null }) {
   const { t } = useI18n();
-  const { running, limit } = view.slots;
   const others = view.groups.ci_merge.length;
   return (
     <p className="nd-local-meta" data-part="queue-slots">
-      <span data-part="queue-count">{limit === null ? t("local.queue.slotsNoLimit", { running }) : t("local.queue.slots", { running, limit })}</span>
+      <span data-part="queue-count">{slotsText(view.slots, t)}</span>
       {others === 0 ? null : <span data-part="queue-others">{t("local.queue.others", { count: others })}</span>}
       {single === null ? null : (
         <span className="nd-note" data-part="queue-repo">
