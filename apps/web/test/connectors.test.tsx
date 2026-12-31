@@ -54,6 +54,7 @@ const PROJECTS: ReadonlyMap<string, string> = new Map([[WEB, "acme-web"], [API, 
 function open({ rows = [], answers = {}, ready = true, selected, canList = () => true, plugins = [], online = true, noConnectors = false, off = [], custom = false, locale = "ja", at, projects = PROJECTS, teams = [] }: Options = {}) {
   const sent: { name: string; item: Item }[] = [];
   const counts: unknown[] = [];
+  let isOnline = online;
   const client = {
     call: async (name: string, [item]: readonly Item[]) => {
       sent.push({ name, item: item! });
@@ -63,7 +64,7 @@ function open({ rows = [], answers = {}, ready = true, selected, canList = () =>
     },
   } as unknown as RouteClient<"R14">;
   const io = {
-    online: () => online,
+    online: () => isOnline,
     readTime: async () => null,
     device: null,
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
@@ -83,6 +84,10 @@ function open({ rows = [], answers = {}, ready = true, selected, canList = () =>
     note: () => host.querySelector('[data-part="connector-note"]')?.textContent ?? "",
     calls: (name: string) => sent.filter((call) => call.name === name).map(({ item }) => item),
     letReady: () => rerender(view(true)),
+    connect: () => {
+      isOnline = true;
+      rerender(view(true));
+    },
     choose: (one: "default" | typeof B) => rerender(view(true, groupOf(one))),
   };
 }
@@ -511,6 +516,73 @@ describe("新しいバージョンと使うプロジェクト", () => {
     expect(page.host.querySelector('[data-group="off"] [data-connector]')).not.toBeNull();
     expect(page.host.querySelector("[data-plugin]")!.outerHTML).toBe(before);
     expect(page.calls("plugins.list")).toEqual([expect.not.objectContaining({ account_group: expect.anything() })]);
+  });
+});
+
+// 現状固定（#3816）
+describe("つないだ行の操作", () => {
+  const ID = connection(1)["connection_id"];
+  const HOST = "mcp.example.com";
+  const custom = connection(1, { connector: "custom_a1", host: HOST });
+  const updated = (): Answer => ({ ok: true, item: { connection_id: ID, connector: "notion", account_group: "default", state: "connected", enabled: true, version: 2 } });
+  const openMenu = async (options: Options, name = "Notion") => {
+    const page = open(options);
+    await until(() => expect(page.host.querySelector(`[aria-label="${name} のほかの操作"]`)).not.toBeNull());
+    click(page.host.querySelector(`[aria-label="${name} のほかの操作"]`));
+    return page;
+  };
+  const labeled = (page: ReturnType<typeof open>, text: string) => [...page.host.querySelectorAll('[data-part="projects"] label')].find((label) => label.textContent === text)!.querySelector("input");
+
+  it("使うかの切り替えは、その値だけを読んだ版つきで送る", async () => {
+    const page = open({ rows: [connection(1)], answers: { "connections.update": updated } });
+    await until(() => expect(page.host.querySelector('[role="switch"]')).not.toBeNull());
+    click(page.host.querySelector('[role="switch"]'));
+    await until(() => expect(page.calls("connections.update")).toEqual([{ connection_id: ID, version: 1, enabled: false }]));
+    await until(() => expect(page.host.querySelector('[data-connector="notion"]')?.textContent).toContain("Notion を無効にしました"));
+  });
+
+  it("使うプロジェクトは、押した 1 か所だけを変えて送る", async () => {
+    const page = await openMenu({ rows: [connection(1, { project_ids: [WEB] })], answers: { "connections.update": updated } });
+    click(labeled(page, "acme-api"));
+    await until(() => expect(page.calls("connections.update")).toEqual([{ connection_id: ID, version: 1, add_project_ids: [API] }]));
+  });
+
+  it("取り消しが相手に届いたら、手順の文を出さない", async () => {
+    const rows = [connection(1)];
+    const page = await openMenu({ rows, answers: { "connections.delete": () => (rows.pop(), { ok: true, item: { connection_id: ID, connector: "notion", revoked: true } }) } });
+    click(buttonNamed(page.host, "切断する"));
+    await until(() => expect(page.note()).toBe("Notion を切断し、預けたログインを消しました。もう一度接続すれば戻ります"));
+    expect(page.calls("connections.delete")).toEqual([{ connection_id: ID, idempotency_key: expect.any(String) }]);
+  });
+
+  it("自分で足したコネクタの取り消しが届かなければ、相手のホストと、自分で足したもの向けの手順を出す", async () => {
+    const page = await openMenu({ rows: [custom], custom: true, answers: { "connections.delete": () => ({ ok: true, item: { connection_id: ID, connector: "custom_a1", revoked: false } }), "connection_tools.list": () => ({ ok: true, items: [], next_cursor: null }) } }, HOST);
+    click(buttonNamed(page.host, "切断する"));
+    await until(() => expect(page.note()).toContain(createI18n("ja", "UTC", () => NOW).t("screens.connectors.custom.revokeSteps")));
+    expect(page.note()).toContain(HOST);
+  });
+
+  it("自分で足したコネクタのつなぎ直しは、接続を指して送り、戻ったときに出すホストを覚える", async () => {
+    const create = (): Answer => ({ ok: true, item: { state: STATE, authorize_url: "#allowed", expires_at: "2099-01-01T00:00:00.000Z" } });
+    const page = await openMenu({ rows: [custom], custom: true, answers: { "connections.create": create, "connection_tools.list": () => ({ ok: true, items: [], next_cursor: null }) } }, HOST);
+    click(page.host.querySelector(`[aria-label="${HOST} に接続し直す"]`));
+    await until(() => expect(JSON.parse(sessionStorage.getItem(CONNECTOR_FLOW_KEY) ?? "null")).toEqual({ connector: "custom_a1", host: HOST, state: STATE }));
+    expect(page.calls("connections.create")).toEqual([{ connector: "custom_a1", connection_id: ID, idempotency_key: expect.any(String) }]);
+  });
+
+  it("始めた記録の無い戻りは、送らずに、続けられなかったことを出す", async () => {
+    keepConnectorReturn(sessionStorage, `?code=acme-code&state=${STATE}`);
+    const page = open();
+    await until(() => expect(page.note()).toBe(createI18n("ja", "UTC", () => NOW).t("errors.reason.connection_flow_invalid")));
+    expect(page.calls("connections.complete")).toEqual([]);
+  });
+
+  it("つながらないまま開いたら、つながったときに読む", async () => {
+    const page = open({ rows: [connection(1)], online: false });
+    await act(async () => {});
+    expect(page.calls("connections.list")).toEqual([]);
+    page.connect();
+    await until(() => expect(page.host.querySelector('[data-connector="notion"]')).not.toBeNull());
   });
 });
 

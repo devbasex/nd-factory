@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { askCookies, type CookiesRefusal } from "../app/browser-extension.ts";
 import { type ConnectorReturn, saveConnectorFlow, takeConnectorReturn } from "../app/connector-flow.ts";
 import type { ListRow, OneItem, RouteClient, ScreenIo } from "../app/operations.ts";
-import { useI18n } from "../i18n/context.ts";
+import { type I18n, useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { SelectField } from "../ui/select-field.tsx";
@@ -104,26 +104,21 @@ export type Connectors = UsableConnectors & {
   clear: () => void;
 };
 
-export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types, canAddCustom }: UsableConnectors, group: GroupScope | undefined, teams: ConnectorTeams, ready: boolean): Connectors {
-  const { t, locale } = useI18n();
+type NameOf = Connectors["nameOf"];
+
+/** 接続の行を読む。つながらないまま開いたら、つながったときに読む */
+function useConnectionsRead(client: RouteClient<"R14">, io: ScreenIo): ScreenReadView<Connection[]> {
   const read = useScreenRead(CONNECTIONS, client, io);
   const { reload } = read;
-  const online = io.online();
-  // つながらないまま開いたら、つながったときに読む
-  const isUnreadOffline = online && read.kind === "offline";
+  const isUnreadOffline = io.online() && read.kind === "offline";
   useEffect(() => {
     if (isUnreadOffline) reload();
   }, [isUnreadOffline, reload]);
-  const listed = valueOf(read);
+  return read;
+}
 
-  const save = useInstantSave<Connection, "R14">(client, io, {
-    returnTo: RETURN_TO,
-    read,
-    stateOf: (id) => listed?.find(({ connection_id }) => connection_id === id),
-    versionOf: ({ version }) => version,
-    confirmed: ({ version }, after) => ({ ...after, version: version as number }),
-    rejectedKey,
-  });
+/** 押した操作の送信と、結果を出す行 */
+function usePressing(client: RouteClient<"R14">, io: ScreenIo, save: InstantSave<Connection>) {
   const sent = useSettingsAction(client, io, { returnTo: RETURN_TO, failed: "screens.connectors.failed", rejectedKey });
   const { run, recheck } = usePressed(sent);
   // 認可コードは秘密の値なので、結果の分からない記録に残らず、書き込みの部品は送り直せない。戻りの分は、ここで覚えた値で送り直す
@@ -138,23 +133,30 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types,
     setAt(where);
     go();
   };
-  const [reviewing, setReviewing] = useState<string | null>(null);
-  // 自分で足したコネクタは、相手のホストを名前にする
-  const nameOf = (connector: string) => typeOf(connector)?.name[locale] ?? listed?.find((row) => row.connector === connector)?.host ?? connector;
+  return { sent, run, resend, setAsking, action, at, setAt, press };
+}
+type Pressing = ReturnType<typeof usePressing>;
 
-  type Target = { connection_id: string } | { account_group?: string; team_id?: string };
-  const takeLogin = async (connector: string, target: Target) => {
-    const params = { name: nameOf(connector) };
-    setAsking(true);
-    sent.setNote(null);
-    const cookies = await askCookies(connector).finally(() => setAsking(false));
-    const refusal = typeof cookies === "string" ? cookies : cookies.length === 0 ? "empty" : null;
-    if (refusal !== null) return sent.setNote({ key: LOGIN_REFUSED[refusal], alert: true, params });
-    const values = { connector, cookies, ...target };
-    const done = { key: "screens.connectors.connected", params } as const;
-    run("connections.login", values, { ids: {} }, done);
-    resend.current = () => sent.runAnew("connections.login", values, { ids: {} }, done);
-  };
+/** つなぐ相手。つなぎ直すなら接続の ID、新しくつなぐならアカウントグループとチーム */
+type Target = { connection_id: string } | { account_group?: string; team_id?: string };
+
+/** 本人の Chrome からログインを受け取って送る */
+async function takeLogin({ sent, run, resend, setAsking }: Pressing, connector: string, name: string, target: Target): Promise<void> {
+  const params = { name };
+  setAsking(true);
+  sent.setNote(null);
+  const cookies = await askCookies(connector).finally(() => setAsking(false));
+  const refusal = typeof cookies === "string" ? cookies : cookies.length === 0 ? "empty" : null;
+  if (refusal !== null) return sent.setNote({ key: LOGIN_REFUSED[refusal], alert: true, params });
+  const values = { connector, cookies, ...target };
+  const done = { key: "screens.connectors.connected", params } as const;
+  run("connections.login", values, { ids: {} }, done);
+  resend.current = () => sent.runAnew("connections.login", values, { ids: {} }, done);
+}
+
+/** つなぐ・つなぎ直す操作 */
+function connectingOf(pressing: Pressing, nameOf: NameOf, group: GroupScope | undefined): Pick<Connectors, "connect" | "connectUrl" | "reconnect"> {
+  const { sent, run, press } = pressing;
   // 相手の許可のページへ移る。started は、戻ったときに相手の名前を出すための値
   const leave = (where: string, started: { connector: string; host?: string }, values: { account_group?: string } & ({ connector: string; connection_id?: string; team_id?: string } | { url: string })) =>
     press(where, () =>
@@ -164,7 +166,7 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types,
         window.location.assign(authorize_url);
       }),
     );
-  const begin = (where: string, connector: string, target: Target) => (isLoginType(connector) ? press(where, () => void takeLogin(connector, target)) : leave(where, { connector }, { connector, ...target }));
+  const begin = (where: string, connector: string, target: Target) => (isLoginType(connector) ? press(where, () => void takeLogin(pressing, connector, nameOf(connector), target)) : leave(where, { connector }, { connector, ...target }));
   const inGroup = group === undefined ? {} : { account_group: group.selected };
   const connect = (connector: string, teamId?: string) => begin(connector, connector, { ...inGroup, ...(teamId === undefined ? {} : { team_id: teamId }) });
   const connectUrl = (text: string, where: string) => {
@@ -175,7 +177,12 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types,
   };
   const reconnect = ({ connection_id, connector, host }: Connection) =>
     typeof host === "string" ? leave(connection_id, { connector, host }, { connector, connection_id }) : begin(connection_id, connector, { connection_id });
-  const disconnect = (row: Connection) => {
+  return { connect, connectUrl, reconnect };
+}
+
+/** 切断する操作 */
+function disconnectingOf({ sent, run, setAt, press }: Pressing, nameOf: NameOf, t: I18n["t"]): Connectors["disconnect"] {
+  return (row: Connection) => {
     const { connection_id, connector } = row;
     const name = nameOf(connector);
     press(connection_id, () =>
@@ -188,6 +195,12 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types,
       }),
     );
   };
+}
+
+/** 相手の許可のページからの戻りを受け取る。接続したばかりで、ツールを本人に見せる接続の ID を返す */
+function useConnectorReturn({ sent, run, resend, setAt, press }: Pressing, nameOf: NameOf, canReceive: boolean): string | null {
+  const { t } = useI18n();
+  const [reviewing, setReviewing] = useState<string | null>(null);
   const receive = ({ connector, host, returned }: { connector: string | null; host?: string | undefined; returned: ConnectorReturn }) => {
     const name = host ?? (connector === null ? t("screens.plugins.kind.connector") : nameOf(connector));
     if ("failed" in returned) {
@@ -203,33 +216,16 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types,
     press(null, () => run("connections.complete", returned, { ids: {} }, done, review));
     resend.current = () => sent.runAnew("connections.complete", returned, { ids: {} }, done, review);
   };
-  // 戻りの受け取りは、フロントの送信の口がそろい、つながっている時の 1 度だけ（渡すと消える）
-  const canReceive = ready && online;
   useEffect(() => {
     const back = canReceive ? takeConnectorReturn(window.sessionStorage) : null;
     if (back !== null) receive(back);
   }, [canReceive]);
+  return reviewing;
+}
 
-  const change = (one: Change<Connection>) => {
-    sent.setNote(null);
-    save.press(one);
-  };
-  const isOn = (row: Connection) => (isCustom(row) ? canAddCustom : types.some(({ id }) => id === row.connector));
-  const isHere = ({ account_group }: Connection) => group === undefined || account_group === group.selected;
-  const rows = listed?.filter((row) => isOn(row) && (isHere(row) || row.account_group === "any")).map((row) => save.shown(row.connection_id) ?? row) ?? null;
+/** 行の設定を変える操作 */
+function rowChangesOf(change: (one: Change<Connection>) => void, nameOf: NameOf): Pick<Connectors, "toggle" | "chooseAccess" | "use"> {
   return {
-    types,
-    canAddCustom,
-    rows,
-    group,
-    teams,
-    read,
-    save,
-    action,
-    at,
-    reviewing,
-    nameOf,
-    isConnected: (connector) => rows?.some((row) => row.connector === connector && isHere(row)) === true,
     toggle: (row) => {
       const { connection_id, connector, enabled } = row;
       const params = { name: nameOf(connector) };
@@ -259,10 +255,52 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types,
       const { connection_id, connector } = row;
       change(projectChange(row, spot, { target: connection_id, name: nameOf(connector), send: (values, version) => ({ op: "connections.update", values, ids: { connection_id }, check: { version } }) }));
     },
-    connect,
-    connectUrl,
-    reconnect,
-    disconnect,
+  };
+}
+
+export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types, canAddCustom }: UsableConnectors, group: GroupScope | undefined, teams: ConnectorTeams, ready: boolean): Connectors {
+  const { t, locale } = useI18n();
+  const read = useConnectionsRead(client, io);
+  const listed = valueOf(read);
+
+  const save = useInstantSave<Connection, "R14">(client, io, {
+    returnTo: RETURN_TO,
+    read,
+    stateOf: (id) => listed?.find(({ connection_id }) => connection_id === id),
+    versionOf: ({ version }) => version,
+    confirmed: ({ version }, after) => ({ ...after, version: version as number }),
+    rejectedKey,
+  });
+  const pressing = usePressing(client, io, save);
+  const { sent, action, at } = pressing;
+  // 自分で足したコネクタは、相手のホストを名前にする
+  const nameOf = (connector: string) => typeOf(connector)?.name[locale] ?? listed?.find((row) => row.connector === connector)?.host ?? connector;
+  // 戻りの受け取りは、フロントの送信の口がそろい、つながっている時の 1 度だけ（渡すと消える）
+  const reviewing = useConnectorReturn(pressing, nameOf, ready && io.online());
+
+  const change = (one: Change<Connection>) => {
+    sent.setNote(null);
+    save.press(one);
+  };
+  const isOn = (row: Connection) => (isCustom(row) ? canAddCustom : types.some(({ id }) => id === row.connector));
+  const isHere = ({ account_group }: Connection) => group === undefined || account_group === group.selected;
+  const rows = listed?.filter((row) => isOn(row) && (isHere(row) || row.account_group === "any")).map((row) => save.shown(row.connection_id) ?? row) ?? null;
+  return {
+    types,
+    canAddCustom,
+    rows,
+    group,
+    teams,
+    read,
+    save,
+    action,
+    at,
+    reviewing,
+    nameOf,
+    isConnected: (connector) => rows?.some((row) => row.connector === connector && isHere(row)) === true,
+    ...rowChangesOf(change, nameOf),
+    ...connectingOf(pressing, nameOf, group),
+    disconnect: disconnectingOf(pressing, nameOf, t),
     clear: () => {
       save.clear();
       sent.setNote(null);
