@@ -33,14 +33,16 @@ describe("Skill の中身", () => {
   /** 本文のコードの中の `nd-` で始まるコマンド */
   const commands = [...body.matchAll(/^(nd-[a-z]+.*)$|`(nd-[a-z]+ [^`]*)`/gm)].map(([, line, inline]) => String(line ?? inline));
   /** 本文が名指しする、応答の項目でない理由のコード */
-  const codesOf = (text: string): string[] => [...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map(([, code]) => String(code)).filter((code) => code !== "has_value" && code !== "to_project" && !KINDS.has(code));
+  const codesOf = (text: string): string[] => [...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map(([, code]) => String(code)).filter((code) => !["has_value", "to_project", "held_bytes"].includes(code) && !KINDS.has(code));
 
-  it("「読む」と「案を出す」に打つコマンドと断られたときの理由が、「できないこと」に断る理由がある。まだ無い口の章は持たない", () => {
-    expect([...body.matchAll(/^## (.+)$/gm)].map(([, heading]) => heading)).toEqual(["読む", "案を出す", "できないこと"]);
+  it("「読む」と「案を出す」と「値を出さずに登録の案へ渡す」に打つコマンドと断られたときの理由が、「できないこと」に断る理由がある。まだ無い口の章は持たない", () => {
+    expect([...body.matchAll(/^## (.+)$/gm)].map(([, heading]) => heading)).toEqual(["読む", "案を出す", "値を出さずに登録の案へ渡す", "できないこと"]);
     expect(section("読む")).toContain("\nnd-settings show\n");
     expect(codesOf(section("読む"))).toEqual(expect.arrayContaining(["not_mission", "not_found"]));
     expect(section("案を出す")).toMatch(/^nd-settings plan --file /m);
     expect(codesOf(section("案を出す"))).toEqual(expect.arrayContaining(["role_read_only", "role_insufficient", "not_found"]));
+    expect(section("値を出さずに登録の案へ渡す")).toMatch(/^nd-settings hold --name .* -- [^]*^nd-settings hold --name .* --from [^]*^nd-settings plan --file /m);
+    expect(codesOf(section("値を出さずに登録の案へ渡す"))).toEqual(expect.arrayContaining(["role_read_only", "held_value_missing", "runtime_outdated"]));
     expect(codesOf(section("できないこと"))).toEqual(expect.arrayContaining(["approval_human_only", "secret_value_unreadable"]));
   });
 
@@ -59,9 +61,12 @@ describe("Skill の中身", () => {
   });
 
   it("案の例は、そのまま案の形に合い、挙げた種類はどれも案に書ける", () => {
-    const [, example = ""] = /```json\n(.*?)\n```/s.exec(section("案を出す")) ?? [];
-    const { changes } = JSON.parse(example.replace("<プロジェクトの ID>", "prj_01890a5d-ac96-774b-bcce-000000000007")) as { changes: unknown[] };
-    expect(changes.map((change) => proposedSettingChange.safeParse(change).success)).toEqual([true]);
+    const examples = [...body.matchAll(/```json\n(.*?)\n```/gs)].map(([, example = ""]) => example);
+    expect(examples).toHaveLength(2);
+    for (const example of examples) {
+      const { changes } = JSON.parse(example.replace("<プロジェクトの ID>", "prj_01890a5d-ac96-774b-bcce-000000000007").replace("<預けた ID>", "hld_01890a5d-ac96-774b-bcce-000000000001")) as { changes: unknown[] };
+      expect(changes.map((change) => proposedSettingChange.safeParse(change).success)).toEqual([true]);
+    }
   });
 
   it("理由のコードは、どれも断る文の表にある", () => {

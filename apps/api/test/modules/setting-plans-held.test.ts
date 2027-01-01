@@ -132,8 +132,9 @@ describe("確定して登録する", () => {
     expect(done).not.toHaveProperty("registration");
     expect(w.notices()).toEqual([expect.stringMatching(/^secret_entry: シークレット「ACME_SIGNING_KEY」（環境変数）が、預けた値で登録されました/)]);
     expect(JSON.stringify([w.table.rows("local"), w.table.rows("audit"), w.table.rows("secrets"), w.logs, await w.changes()])).not.toContain(VALUE);
-    // 2 回目の値は受けない
-    expect(await w.deliver(transferId)).toEqual({ result: "closed", entries: [] });
+    // 2 回目の値は受けない。初めの応答が届かなかった PC が値を消せるよう、登録できたことは返す
+    expect(await w.deliver(transferId)).toMatchObject({ result: "closed", entries: [{ status: "registered", reason: null }] });
+    expect(w.encrypted).toEqual([VALUE]);
     expect((await w.read(ME, "secret_transfers.list", { machine_id: MCH })).items).toEqual([]);
   });
 

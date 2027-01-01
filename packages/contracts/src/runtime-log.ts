@@ -213,6 +213,7 @@ export const RUNTIME_LOG_LINES = {
   secret_planned: { kind: "session", scope: "none", hidden: ["action", "candidates", "entries", "result"] },
   secret_scanned: { kind: "session", scope: "none", hidden: ["scans", "candidates"] },
   secret_transferred: { kind: "session", scope: "none", hidden: ["entries", "unread", "result"] },
+  held_value_not_removed: { kind: "session", scope: "none" },
   terminal_opened: { kind: "session", scope: "none" },
   terminal_open_failed: { kind: "session", scope: "none", hidden: ["reason"] },
   terminal_resize_failed: { kind: "session", scope: "none" },

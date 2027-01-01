@@ -200,7 +200,9 @@ const unchanged = (row: SecretTransferRow): TransactItem["condition"] => cond.an
 export async function secretTransfersDeliver(db: Db, clock: Clock, machine: Pick<MachineRow, "machine_id" | "user_id">, request: SecretTransferDeliverRequest, register: TransferRegister, registerHeldValue: HeldRegister): Promise<TransferDelivered> {
   const nowMs = clock.epochMs();
   const row = await readTransfer(db, machine.machine_id, request.transfer_id);
-  if (row === null || row.user_id !== machine.user_id || !isDue(row, nowMs)) return { result: "closed", entries: [] };
+  if (row === null || row.user_id !== machine.user_id) return { result: "closed", entries: [] };
+  // 初めの応答が届かずに送り直した PC が、預けた値を消してよいか分かるよう、もうある結果を返す
+  if (!isDue(row, nowMs)) return { result: "closed", entries: row.held?.result == null ? [] : [row.held.result] };
   if (request.values.some((value) => value.index >= (row.held === undefined ? row.entries.length : 1))) return { result: "invalid" };
   const now = clock.iso();
   const claim: TransactItem = {
