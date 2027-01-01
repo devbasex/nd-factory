@@ -278,8 +278,8 @@ describe("新しい形の会話だけの守り", () => {
   it("相談の会話を消すと、送り済みの位置の行も消える", async () => {
     const { e } = await talking("新しい形");
     await purgeConversation(e.userDb, MCH, "dev-0");
-    // 残るのは PC の変化の印だけ
-    expect(e.table.rows("local").filter((row) => row["pk"] === PK).map((row) => row["sk"])).toEqual(["MARK"]);
+    // 残るのは PC の変化の印と、使える機能を知らせない nd ランタイムの控えを持つ見張りの行だけ
+    expect(e.table.rows("local").filter((row) => row["pk"] === PK).map((row) => row["sk"])).toEqual(["MARK", "FRONTCHECK"]);
   });
 });
 

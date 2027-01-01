@@ -79,7 +79,7 @@ async function idlePc(isFrontChecked: boolean) {
   const waiting = live.map((container_id) => ({ container_id, repository: "acme/web", digests: [] }));
   const report = { sessions, containers: { state: "ready", sessions: live.map((session_id) => ({ session_id, state: "running" })) }, approvals_waiting: waiting, front_unsettled: { inputs: [], answers: [] }, front_digests: seedStates(w, live) };
   const pc = await pcOf(w, { features: ["front_check"], report });
-  if (isFrontChecked) pc.flag("front_check", true);
+  pc.flag("front_check", isFrontChecked);
   await pc.quiet();
   const requests = 3_600_000 / BEAT_MS;
   let units = 0;

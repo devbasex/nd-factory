@@ -67667,6 +67667,7 @@
 "type": "string",
 "enum": [
 "offline",
+"outdated",
 "request",
 "talk",
 "settled_request",
