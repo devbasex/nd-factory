@@ -59,7 +59,7 @@ nd-factory が回す開発（B）のための機能である。Issue は [#1689]
 | [Claude](https://www.anthropic.com/legal/consumer-terms) | 18 歳以上（住む所の決まりの年齢が高ければそちら） | NDF の認証で [必須](detail/machine-auth.md) なので、18 歳未満は本人のアカウントで進めない |
 | [OpenAI（Codex）](https://openai.com/policies/terms-of-use/) | 13 歳以上。18 歳未満は保護者の許可が要る | 今は任意の認証で、Claude の代わりにならない |
 
-- **「用意するもの」を、始める前に 1 度に見せる。** パソコン・メールアドレス・Claude のアカウント（18 歳以上・料金がかかる）を並べ、途中で初めて費用や条件を知ることを無くす
+- **「用意するもの」を、始める前に 1 度に見せる。** 管理者の承認や許可・Claude の有料の契約（18 歳以上）を先に、自分で用意できる PC・Docker・空き容量・GitHub のアカウントを後に並べ、途中で初めて費用や条件を知ることを無くす
 - **生まれた年月日は集めない。** 年齢の条件は各サービスが登録のときに見る。nd-factory は条件を伝えるだけにする
 - **18 歳未満の人に、年齢を偽る道や他人のアカウントを借りる道を案内しない。** 案内できる道が決まるまで、使えないことと理由を出す
 
@@ -135,7 +135,7 @@ nd-factory が回す開発（B）のための機能である。Issue は [#1689]
 作ったのは、7 のオンボーディングへの続きを除くすべてである。部品は `apps/web/src/screens/setup/` にある。
 
 - 「進め方を選ぶ」はステップに数えず、ステップの前に出す。招かれた人にも出す。選んだことがある人、セットアップを終えた人、トグルが Off の人には出さない
-- 「用意するもの」は、選んだすぐ下に出す。進んだ後は、ステップの上に畳んで置く。進め方を変えるときは、そこから設定の「一般」へ移る
+- 「用意するもの」は、選んだすぐ下に出す。進んだ後は、ステップの上に畳んで置く。トグルが Off の人には、[ステップの上](detail/web-settings.md#サインイン直後のセットアップ) に出す。進め方を変えるときは、そこから設定の「一般」へ移る
 - 後のステップは名前だけを出す。前のステップを待たずに進められるものは、名前を押すとそちらが開き、開いていたものは閉じる。GitHub の組織の承認を待つ間に、マシンの登録で止まらないようにするためである
 - 2 は、GitHub でサインインした人、4 が済んだ人、マシンで GitHub の認証が済んだ人には済んで見える
 - 2 と 3 で押した「済んだ」は端末ごとに覚える。4 が済む前に別の端末で開くと、もう一度聞く
@@ -144,7 +144,7 @@ nd-factory が回す開発（B）のための機能である。Issue は [#1689]
 
 | 見る所 | PC | スマートフォン |
 | --- | --- | --- |
-| 進め方を選ぶ | [選ぶ前](test-procedure/images/beginner-setup-choose.png)・[選んだ後の「用意するもの」](manual/images/beginner-setup-prepare.webp) | [選ぶ前](mock/issue-1708-choose-phone.png)・[選んだ後](mock/issue-1708-prepare-phone.png) |
+| 進め方を選ぶ | [選ぶ前](test-procedure/images/beginner-setup-choose.png)・[選んだ後の「用意するもの」](manual/images/beginner-setup-prepare.webp) | [選ぶ前](mock/issue-1708-choose-phone.png)・[選んだ後](mock/issue-3954-beginner-phone.webp) |
 | 1 つだけ開いたステップ | [チームを作成](manual/images/beginner-setup-steps.webp) | [チームを作成](manual/images/beginner-setup-steps-phone.webp) |
 | GitHub のアカウントを用意 | [持っているかを選ぶ](mock/issue-1708-account.png)・[これから作る人](manual/images/beginner-setup-signup.webp) | [持っているかを選ぶ](mock/issue-1708-account-phone.png)・[これから作る人](mock/issue-1708-signup-phone.png) |
 | 最初のリポジトリを作成 | [名前を埋めた欄](manual/images/beginner-setup-repository.webp) | [名前を埋めた欄](mock/issue-1708-repository-phone.png) |

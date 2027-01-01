@@ -2,7 +2,7 @@ import type { Capacity } from "@nd-factory/contracts/capacity";
 import type { CallOptions, ScreenIo } from "../../app/operations.ts";
 import type { ApiReply } from "../../offline/api-transport.ts";
 import { checkDeadline } from "../../offline/resend-time.ts";
-import { capacityOf, handleAuthReply } from "./reply-verdict.ts";
+import { capacityOf, handleAuthReply, missingScopesOf } from "./reply-verdict.ts";
 
 // フロントの書き込み（write.ts）が API へ 1 件を送る所と、その応答の分け方
 
@@ -11,7 +11,7 @@ const AUTH_RETRY = 1;
 // 送り直し 1 回あたりの時刻の読み出しの回数（時刻の新しさの照合で送らなかったときに 1 度読み直す）
 const TIME_READS = 2;
 
-export type ItemResult = { ok: true; item?: unknown } | { ok: false; status: number; reason: string; capacity?: Capacity };
+export type ItemResult = { ok: true; item?: unknown } | { ok: false; status: number; reason: string; capacity?: Capacity; missing_scopes?: readonly string[] };
 
 // ---- 応答の分け方 ----
 
@@ -19,7 +19,7 @@ export type ItemResult = { ok: true; item?: unknown } | { ok: false; status: num
 // （again は間を空けて送り直す、wait は Retry-After まで待って送り直す、stop は送り直しをやめて読み直す）
 export type DirectVerdict =
   | { kind: "confirmed"; item: Record<string, unknown> }
-  | { kind: "rejected"; scope: "item" | "request"; status: number; reason: string; retryAfter: string | null; capacity?: Capacity }
+  | { kind: "rejected"; scope: "item" | "request"; status: number; reason: string; retryAfter: string | null; capacity?: Capacity; missing_scopes?: readonly string[] }
   | {
       kind: "unknown";
       next: "again" | "wait" | "stop";
@@ -71,7 +71,7 @@ export function classifyDirect(reply: Exclude<ApiReply, { kind: "aborted" }>, re
   if (!REJECTABLE.has(item.status) && item.reason !== REFUSED_BEFORE_WRITE) return unknown("again", "item", item.status, item.reason);
   // 送り直しには今の認可が掛かるので、送り直しの拒否は 1 回目の結果を示さない
   if (resent) return unknown("stop", "item", item.status, item.reason);
-  return { kind: "rejected", scope: "item", status: item.status, reason: item.reason, retryAfter: null, ...capacityOf(item) };
+  return { kind: "rejected", scope: "item", status: item.status, reason: item.reason, retryAfter: null, ...capacityOf(item), ...missingScopesOf(item) };
 }
 
 // ---- 送る ----

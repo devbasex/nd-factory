@@ -63,7 +63,7 @@ export type OneOffTask = z.infer<typeof oneOffTask>;
 const placedFile = z.enum(["numbers", "project", "members", "language", "project_image", "docker_problem"]);
 export type PlacedFile = z.infer<typeof placedFile>;
 // 中身を本体が持つもの。no_ は、前に置いたものを消す
-const bundledFile = z.enum(["script", "clis_script", "tmux_conf", "runtime", "onboarding", "approval_mode", "mission_scenarios", "no_mission_scenarios", "no_managed_settings"]);
+const bundledFile = z.enum(["script", "clis_script", "tmux_conf", "runtime", "onboarding", "approval_mode", "mission_scenarios", "no_mission_scenarios", "session_skills", "no_session_skills", "no_managed_settings"]);
 export type BundledFile = z.infer<typeof bundledFile>;
 
 // 動いているセッションのコンテナの中で、会話の利用者として打つ手順。コマンドと待つ長さは、本体が手順ごとに決める

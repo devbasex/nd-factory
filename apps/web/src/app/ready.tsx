@@ -89,8 +89,8 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [clock] = useState(() => deps.clock ?? createClock());
   const [linkClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const allowed = useAllowedDomains(linkClient, frameless, online, clock);
-  // 接続専用のページ（R29）は端末のデータを使わない。開くと、見られる範囲をそろえるために枠の一覧を読む
-  const opened = useOpenedDevice(routeId === "R29" ? undefined : deps.offlineData, state.api);
+  // 接続専用のページ（R29）と Google につなぐページ（R31）は端末のデータを使わない。開くと、見られる範囲をそろえるために枠の一覧を読む
+  const opened = useOpenedDevice(routeId === "R29" || routeId === "R31" ? undefined : deps.offlineData, state.api);
   const { device, deviceOpening } = opened;
   const [feed, setFeed] = useState(NO_FEED);
   const [mode, setMode] = useKeptState<ListMode>("list-mode", "state");

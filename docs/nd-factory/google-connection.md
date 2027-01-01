@@ -1,6 +1,6 @@
 # Google への接続を、URL を開いて許可するだけにする
 
-セッションの AI に Google のファイルを使わせるとき、利用者は会話に出た URL を開いて許可するだけで接続を終える。今は、許可の後に開けないページの URL を写し、会話に貼っている。デバイス認証では要る権限を取れないので、nd-factory のサーバーが Google からの戻りを受け、`gwscli` には 1 時間の access token だけを渡す。**できているのは、種類 `google_workspace` の宣言と、サーバーの接続・読み取りの処理である。** トグル `connectors.google_workspace` は Off で、つなぐページと `gwscli` の入口はまだ無い。比べた案は [接続の形](#接続の形) にある。
+セッションの AI に Google のファイルを使わせるとき、利用者は会話に出た URL を開いて許可するだけで接続を終える。今は、許可の後に開けないページの URL を写し、会話に貼っている。デバイス認証では要る権限を取れないので、nd-factory のサーバーが Google からの戻りを受け、`gwscli` には 1 時間の access token だけを渡す。**できているのは、種類 `google_workspace` の宣言、サーバーの接続・読み取りの処理、[つなぐページ](#つなぐ流れ) である。** トグル `connectors.google_workspace` は Off で、`gwscli` の入口はまだ無い。比べた案は [接続の形](#接続の形) にある。
 
 nd-factory が回す開発（B）のための製品の機能で、Issue は [#3119](https://github.com/devbasex/nd-factory/issues/3119)、見え方は [モック](mock/google-connection/README.md) にある。サーバーでの保管・更新・取り消し・証明は [コネクタ](connectors.md) が持ち、ここでは変えない。
 
@@ -102,6 +102,16 @@ A は、`gwscli` の公式の文書が [外で取った token を渡す方法](h
 | `access_type=offline` と `prompt=consent` を付ける | 付けないと、つなぎ直したときに更新用の token が返らないことがある（[Web アプリの文書](https://developers.google.com/identity/protocols/oauth2/web-server)） |
 | 返った `scope` を見て、1 つでも足りなければ保存せず、足りない権限の名前を出す | 利用者は、Google のページで権限を 1 つずつ外せる。黙って保存すると、後の読み取りが理由の分からない失敗になる |
 
+Google につなぐページ（R31）は `apps/web/src/screens/connect-google.tsx` にあり、次の決まりで動く。
+
+- フィーチャートグルと自分のチームを先に確かめる。使えないか、入っていないチームなら、接続もアプリの登録も調べずに 404 を出す
+- アカウントグループが 2 つ以上の人には、Google へ移る前に、入れる先を選ばせる。会社と個人のアカウントを取り違えないためである。1 つの人には何も聞かない
+- 新しく結ぶ接続は、本人が選んだ範囲を「書く」として保存する。許可に `drive.file` を含むためである（[渡す権限を分ける](#渡す権限を分ける)）
+- もうつながっていれば、Google へ移らず「つながった」を出す。再認証が要る接続は、使う範囲を変えずにつなぎ直す
+- 始めた記録にチームを入れておき、戻りは始めたページだけが受け取る。「プラグイン」のページから始めた戻りとは混ざらない（[戻りの受け取り](connector-connections.md#戻りの受け取り)）
+- 期限切れ・使い終えた許可・始めた本人でない人のサインインは、API が分けて返さない（[接続の操作](connector-connections.md#接続の操作)）ので、1 つの様子で 3 つの理由を並べて出す
+- 文言は、ほかの接続とそろえて「接続する」と書く
+
 AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 秒ごとに打ち直し、通ったら続きを進める。30 分で待つのをやめる。待つためのコマンドは足さない。
 
 ### 様子
@@ -109,15 +119,19 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 | 様子 | 出すもの | 画像 |
 | --- | --- | --- |
 | 会話に出た URL | URL・渡る権限・貼り返すものが無いこと | [PC](mock/google-connection/issue-3119-pc-chat.png)・[スマートフォン](mock/google-connection/issue-3119-phone-chat.png) |
-| Google へ移る途中 | 会社のアカウントを選ぶこと | [PC](mock/google-connection/issue-3119-pc-loading.png)・[スマートフォン](mock/google-connection/issue-3119-phone-loading.png) |
-| つながった | 会話の AI が自動で続けること | [PC](mock/google-connection/issue-3119-pc-done.png)・[スマートフォン](mock/google-connection/issue-3119-phone-done.png) |
-| 許可しなかった | 何も保存していないこと | [PC](mock/google-connection/issue-3119-pc-denied.png)・[スマートフォン](mock/google-connection/issue-3119-phone-denied.png) |
-| 権限が足りない | 足りない権限の名前 | [PC](mock/google-connection/issue-3119-pc-missing.png)・[スマートフォン](mock/google-connection/issue-3119-phone-missing.png) |
-| 期限切れ | もう一度つなぐ道 | [PC](mock/google-connection/issue-3119-pc-expired.png)・[スマートフォン](mock/google-connection/issue-3119-phone-expired.png) |
-| アプリの登録が無い | メンバーには、だれに頼むか。オーナーには、登録への道 | メンバー: [PC](mock/google-connection/issue-3119-pc-unregistered.png)・[スマートフォン](mock/google-connection/issue-3119-phone-unregistered.png)、オーナー: [PC](mock/google-connection/issue-3119-pc-unregistered-owner.png)・[スマートフォン](mock/google-connection/issue-3119-phone-unregistered-owner.png) |
-| オフライン | つながってから押すこと | [PC](mock/google-connection/issue-3119-pc-offline.png)・[スマートフォン](mock/google-connection/issue-3119-phone-offline.png) |
+| Google へ移る途中 | 会社のアカウントを選ぶこと | [PC](mock/google-connection/issue-3955-pc-loading.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-loading.webp) |
+| アカウントグループが 2 つ以上ある | 入れる先のボタン | [PC](mock/google-connection/issue-3955-pc-choose.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-choose.webp) |
+| つながった | 会話の AI が自動で続けること | [PC](mock/google-connection/issue-3955-pc-done.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-done.webp) |
+| 許可しなかった | 何も保存していないこと | [PC](mock/google-connection/issue-3955-pc-denied.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-denied.webp) |
+| 権限が足りない | 足りない権限の名前 | [PC](mock/google-connection/issue-3955-pc-missing.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-missing.webp) |
+| 期限切れ・使い終えた許可・始めた本人でない人のサインイン | 3 つの理由と、もう一度つなぐ道 | [PC](mock/google-connection/issue-3955-pc-expired.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-expired.webp) |
+| アプリの登録が無い | メンバーには、だれに頼むか。オーナーには、登録への道 | メンバー: [PC](mock/google-connection/issue-3955-pc-unregistered.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-unregistered.webp)、オーナー: [PC](mock/google-connection/issue-3955-pc-unregistered-owner.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-unregistered-owner.webp) |
+| そのほかの理由で断られた・結果が分からない | 断られた理由の文か、確認できなかったこと。もう一度つなぐ道 | [PC](mock/google-connection/issue-3955-pc-failed.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-failed.webp) |
+| オフライン | つながってから押すこと | [PC](mock/google-connection/issue-3955-pc-offline.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-offline.webp) |
 
-自分が入っていないチームの URL を開いたときは、ほかのページと同じく 404 にし、チームの有無を教えない（Value 9）。
+会話に出た URL の画像はモックで、ほかは実装したページである。戻った後に接続を確かめる間は「接続を確認しています」を出す。
+
+フィーチャートグルが Off のときと、自分が入っていないチームの URL を開いたときは、ほかのページと同じく 404 にし（[PC](mock/google-connection/issue-3955-pc-notfound.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-notfound.webp)）、チームの有無もアプリの登録の有無も教えない（Value 9）。
 
 ## gwscli のコマンド
 
@@ -261,7 +275,7 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 | 切断・チームの「止める」・セッションの停止の後に、token を渡す | 中継のテスト |
 | 入口が、token を引数・出力・ファイルに書く。トグルが Off のときに今の形で動かない | セッションのイメージのテスト |
 | URL を開いて許可した後に、読み取りが通らない | 偽の Google での結合テスト |
-| 9 つの様子が、PC とスマートフォンの幅で崩れる。貼り付ける欄が出る | e2e |
+| どれかの[様子](#様子)が、PC とスマートフォンの幅で崩れる。貼り付ける欄が出る | e2e |
 
 ## MVV に沿うか
 

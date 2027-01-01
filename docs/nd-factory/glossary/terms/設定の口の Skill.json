@@ -1,0 +1,6 @@
+{
+  "term": "設定の口の Skill",
+  "context": "local",
+  "meaning": "開発のセッションで人が話す AI に、nd-factory の設定の読み方と、断られたときに次にすることを伝える手順書（`nd-settings`）。ミッションのセッションに渡す「ミッションシナリオ」とは別のもの",
+  "source": "docs/nd-factory/mission-setting-plans.md"
+}

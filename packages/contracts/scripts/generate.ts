@@ -28,6 +28,8 @@ export const DUMMY_DIR = `${GENERATED_DIR}/dummy`;
 
 // ミッションシナリオの正本。操作の表と同じく、書き出す先でなくこのリポジトリのものを読む
 const MISSION_SCENARIOS_DIR = fileURLToPath(new URL("../data/mission-scenarios", import.meta.url));
+// 開発のセッションにだけ置く Skill（docs/nd-factory/mission-setting-plans.md の「設定の口の Skill」）
+const SESSION_SKILLS_DIR = fileURLToPath(new URL("../data/session-skills", import.meta.url));
 // シークレットの発行の手順などの文の正本。登録のページと同じ文を、手順書にも渡す
 const secretMessages = async (locale: "ja" | "en"): Promise<unknown> => JSON.parse(await readFile(new URL(`../../../apps/web/src/i18n/messages/${locale}/screens/secrets.json`, import.meta.url), "utf8"));
 
@@ -208,6 +210,7 @@ export async function generateArtifactsFor(root: string, mode: Mode, ops: readon
     [HELP_SCHEMA_PATH, schemaText(helpCatalog)],
     [HELP_PAGE_SCHEMA_PATH, schemaText(helpPage)],
     ...(await missionScenarioFiles()),
+    [`${GENERATED_DIR}/session-skill-files.json`, flatJson(await readPluginFiles(SESSION_SKILLS_DIR))],
     connectorLogins(),
     ...(await build(ops)),
   ];

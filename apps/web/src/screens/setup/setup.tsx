@@ -71,7 +71,7 @@ export function SetupScreen({ client, clients, io, frame, online }: SetupProps) 
     // 進め方をまだ選んでいなければ、ステップの前に選んでもらう。終えた人には聞かない
     body =
       guideOn && setup.progress.remaining > 0 ? (
-        <GuideStart client={clients.account} io={io}>
+        <GuideStart client={clients.account} io={io} invited={setup.progress.path === "invited"}>
           {steps}
         </GuideStart>
       ) : (
@@ -103,6 +103,9 @@ function Steps({ progress, setup, feed, frame, action, online, clients, io }: St
   const { t } = useI18n();
   const flags = useContext(FeatureFlagsContext);
   const { steps, remaining, path, beginner } = progress;
+  const guideOn = flags.get("guide.beginner_mode") === true;
+  // まだ何も済ませていないか。招待された人の「チームに参加」は初めから済んでいるので、数えない
+  const untouched = steps.every((s) => s.state !== "done" || s.id === "join");
   // ビギナーモードは 1 つだけを開く。後のものは名前だけを見せ、進められるものは名前を押すと開く
   const [picked, setPicked] = useState<SetupStepId | null>(null);
   const current = beginner ? currentStep(steps, picked) : null;
@@ -117,13 +120,15 @@ function Steps({ progress, setup, feed, frame, action, online, clients, io }: St
       <h2>{heading}</h2>
       <p className="nd-note">{remaining === 0 ? t("screens.setup.doneLead") : t("screens.setup.lead", { count: remaining })}</p>
       {remaining === 0 && flags.get("mission_scenarios") === true ? <SetupContinue client={clients.session} io={io} online={online} /> : null}
-      {remaining > 0 && flags.get("guide.beginner_mode") === true ? (
-        <details data-part="setup-preparations">
+      {remaining > 0 ? (
+        <details data-part="setup-preparations" open={!guideOn && untouched}>
           <summary>{t("screens.setup.prepare.title")}</summary>
-          <Preparations />
-          <p>
-            <Link to={`${routePath("R14")}?item=profile`}>{t("screens.setup.prepare.change")}</Link>
-          </p>
+          <Preparations invited={path === "invited"} />
+          {guideOn ? (
+            <p>
+              <Link to={`${routePath("R14")}?item=profile`}>{t("screens.setup.prepare.change")}</Link>
+            </p>
+          ) : null}
         </details>
       ) : null}
       {remaining > 0 && flags.get("first_guide") === true ? <FirstStarts progress={progress} setup={setup} io={io} teams={frame.teams} /> : null}

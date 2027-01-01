@@ -20,11 +20,40 @@
       },
       "prepare": {
         "title": "用意するもの",
-        "computer": "パソコン（macOS・Windows・Linux のどれか）",
-        "email": "メールアドレス",
-        "github": "GitHub のアカウント（13 歳以上・無料）。途中で作成できます",
-        "claude": "Claude のアカウント（18 歳以上・有料）",
-        "under18": "Claude の規約により、18 歳未満の方は、今は最後まで進めません。使える方法が決まったら、ここでお知らせします。",
+        "others": {
+          "title": "ほかの人の承認や、契約が必要なもの",
+          "note": "日数がかかることがあります。先に依頼してください。待つ間も、セットアップは進められます"
+        },
+        "organization": {
+          "name": "GitHub の組織の管理者の承認",
+          "when": "会社など、組織のリポジトリを使う人だけ。自分のアカウントのリポジトリなら必要ありません",
+          "body": "組織に nd-factory の GitHub App をインストールする承認です。",
+          "request": "開発サービス nd-factory を使うため、GitHub の組織に nd-factory の GitHub App をインストールする承認をお願いします。\n・サービスの URL: {{url}}\n・使うリポジトリ:（リポジトリの名前を入力してください）\n・承認のしかた: 私がインストールを申し込むと、GitHub から組織の管理者に依頼が届きます。内容を確認して承認してください\n・承認が済んだら、私に知らせてください"
+        },
+        "pcAdmin": {
+          "name": "PC の管理者の許可",
+          "when": "会社や学校の PC を使う人だけ",
+          "body": "Docker と、Windows では WSL2 をインストールする許可です。通信を監視するツール（Netskope など）があれば、PC の登録から最初のセッションが始まるまでオフにする許可も必要です。",
+          "request": "開発サービス nd-factory を使うため、私の PC について、次の許可をお願いします。\n・サービスの URL: {{url}}\n・Docker {{docker}} 以上をインストールすること（会社の規模によっては、Docker Desktop に有料の契約が必要です）\n・Windows の場合は、WSL2 をインストールすること\n・Netskope など、通信を監視するツールがある場合は、PC の登録から最初のセッションが始まるまでオフにすること\n許可できるものと、できないものを教えてください"
+        },
+        "claude": {
+          "name": "Claude の有料の契約",
+          "when": "全員（18 歳以上）",
+          "body": "個人なら Pro か Max を自分で申し込めます。会社の Team か Enterprise を使う人は、契約の管理者に依頼します。Claude の規約により、18 歳未満の方は、今は最後まで進めません。",
+          "request": "開発サービス nd-factory で Claude Code を使うため、会社の Claude の契約（Team か Enterprise）について、次をお願いします。\n・サービスの URL: {{url}}\n・Claude Code を使える契約かを教えてください\n・使える場合は、私のアカウントを契約に追加してください"
+        },
+        "request": {
+          "show": "依頼文を見る",
+          "copy": "依頼文をコピー",
+          "copyOf": "依頼文をコピー（{{item}}）"
+        },
+        "own": {
+          "title": "自分で用意できるもの",
+          "computer": "PC（macOS・Linux・Windows のどれか。Windows では WSL2 が必要です）",
+          "docker": "Docker {{docker}} 以上。インストールして、起動しておきます",
+          "space": "PC の空き容量 {{free}} GB 以上（{{small}} GB より小さいディスクでは、少なくて済みます。PC の登録のときに調べます）",
+          "github": "GitHub のアカウント（13 歳以上・無料）と、確認のメールを受け取れるメールアドレス"
+        },
         "start": "セットアップへ進む",
         "change": "進め方を設定で変更する"
       },

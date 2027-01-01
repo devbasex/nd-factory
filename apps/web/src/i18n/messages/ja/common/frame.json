@@ -187,6 +187,9 @@
     "browserPage": {
       "title": "PC の Chrome の接続"
     },
+    "connectGoogle": {
+      "title": "Google への接続"
+    },
     "help": {
       "title": "ヘルプ"
     }

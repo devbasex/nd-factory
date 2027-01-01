@@ -72,8 +72,8 @@ function openConversationOf(route: RouteId, params: RouteParams): { machine_id: 
   return route === "R17" && machineId !== undefined && containerId !== undefined && sessionId !== undefined ? { machine_id: machineId, container_id: containerId, session_id: sessionId } : null;
 }
 
-/** 枠の外に 1 枚で描くルート。枠の一覧・許可されたドメイン・フィーチャートグルを読まない。サインインのページと、接続専用のページ（機能が使えるかは、そのページの API の答えで決まる） */
-export const FRAMELESS: ReadonlySet<string | undefined> = new Set<RouteId>(["R1", "R29"]);
+/** 枠の外に 1 枚で描くルート。枠の一覧・許可されたドメイン・フィーチャートグルを読まない。サインインのページ・接続専用のページ（機能が使えるかは、そのページの API の答えで決まる）・Google につなぐページ（すぐに Google へ移るので、要る値だけを自分で読む） */
+export const FRAMELESS: ReadonlySet<string | undefined> = new Set<RouteId>(["R1", "R29", "R31"]);
 
 // チームの切り替えの「チームを作る」。teams.create は枠の操作の表に無いので、R9 のクライアントで送る（R2 と同じ）
 function FrameCreateTeam({ deps, state, online, io }: Pick<ScreenProps, "deps" | "state" | "online" | "io">) {

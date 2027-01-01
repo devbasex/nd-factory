@@ -101,7 +101,8 @@
   min-block-size: var(--size-target-min);
 }
 /* ボタンの形にするリンク */
-.nd-plugins a.nd-button {
+.nd-plugins a.nd-button,
+.nd-browser-page-actions a.nd-button {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--size-target-min);

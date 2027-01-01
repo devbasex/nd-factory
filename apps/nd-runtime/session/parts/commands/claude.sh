@@ -40,6 +40,8 @@ claude)
   if [ -n "$talk" ] && settings=$(jq -ce '{language: .claude}' "$language" 2> /dev/null); then args=(--settings "$settings" "${args[@]}"); fi
   # ミッションのセッションの会話にだけ、設定の手順書を渡す。起動の引数（start）に書くと、中継が古い引数を使い回すので、ここで付ける
   if [ -n "$talk" ] && [ -s "$mission" ] && [ -d "$scenarios" ]; then args=(--plugin-dir "$scenarios" "${args[@]}"); fi
+  # 開発のセッションの、人が会話する Claude Code にだけ、設定の口の Skill を渡す。バトラーと、会話の案内を持たない ndf run のワーカーには渡さない
+  if [ -n "$talk" ] && [ -z "$with_butler" ] && [ ! -s "$mission" ] && [ -d "$session_skills" ]; then args=(--plugin-dir "$session_skills" "${args[@]}"); fi
   # 本人が入れたプラグインは、人が会話する Claude Code にだけ渡す。バトラーと、会話の案内を持たない ndf run のワーカーには渡さない（plugins.md の「承認で決めること」の 3）
   if [ -n "$talk" ] && [ -z "$with_butler" ] && [ -d "$plugins" ]; then args=(--plugin-dir "$plugins" "${args[@]}"); fi
   # 人と話す会話にだけ、コネクタの中継を登録する（connectors.md の「コネクタの中継」）。アカウントの置き場にも .claude.json にも書かない。

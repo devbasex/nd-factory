@@ -70,6 +70,7 @@ export const INSTRUCTION_OPERATIONS = {
         plugins: parts.usesPlugins?.() === true,
         mission_token: (parts.missionApi?.() ?? null) !== null,
         connectors: parts.usesConnectors?.() === true,
+        session_settings: parts.usesSettingsSkill?.() === true,
       },
     };
   },
