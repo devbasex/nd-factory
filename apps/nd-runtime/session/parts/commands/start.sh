@@ -117,6 +117,8 @@ start)
   rm -f "$standby_held" "$resume_handoff" "$resume_working"
   # テーマの相談では、バトラーもキューも使わない
   [ -z "$consulting" ] || exit 0
+  # 始め直したので、バージョンの違いで再起動を聞いた質問は要らない。取り下げられなければ、ハートビートの `butler` が試し直す
+  clear_restart_ask || true
   # バトラーは、オーガナイザーの起動を待たせないよう、その後に立てる。立たなくても始める。ハートビートの `butler` が立て直す
   start_butler "$dir" || true
   hold_subs

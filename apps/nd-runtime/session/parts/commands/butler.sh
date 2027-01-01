@@ -9,8 +9,19 @@ butler)
   # 値を待っているか、取得か計画へ加えられない理由の残るサブリポジトリがあれば、5 分ごとに見直す
   [ -z "$(find "$work/.nd" -maxdepth 1 \( -name 'awaiting-patrol-*' -o -name 'sub-problem-*' \) -mmin +4 -print -quit 2> /dev/null)" ] || setsid -f bash "$0" sub-patrols > /dev/null 2>&1 < /dev/null
   rows=$(ndf relay ls) || fail 14 "ndf relay ls を読めません"
-  [ "$(jq -r --arg n "$butler" '.items[] | select(.name == $n) | .running' <<< "$rows")" != true ] || exit 0
   dir=$(jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .cwd // empty' <<< "$rows")
+  if [ "$(jq -r --arg n "$butler" '.items[] | select(.name == $n) | .running' <<< "$rows")" = true ]; then
+    # 再起動せずに両方が今のバージョンで動いたら、再起動を聞いた質問は要らない。取り下げられなければ、次のハートビートで試し直す
+    if [ -e "$restart_asked" ] && [ -d "$dir" ] && runs_current "$rows"; then cd "$dir"; clear_restart_ask || true; fi
+    exit 0
+  fi
   [ -n "$dir" ] || exit 0
-  start_butler "$dir" || fail 14 "$(tail -c 800 "$work/.nd/butler.log")"
+  start_butler "$dir" && exit 0
+  why=$(tail -c 800 "$work/.nd/butler.log")
+  # 動いている中継と今の NDF のメジャーバージョンが違えば、NDF は起動を断る。ほかの失敗と見分けられるよう、専用の終了コードで知らせる
+  rows=$(ndf relay ls) || fail 14 "$why"
+  mixed=$(mixed_versions "$rows") || fail 14 "$why"
+  [ -n "$mixed" ] || fail 14 "$why"
+  echo "version_mixed: $mixed"
+  fail 23 "$why"
   ;;

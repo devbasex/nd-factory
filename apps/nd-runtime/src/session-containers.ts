@@ -74,7 +74,7 @@ export function sidecarMemory(dockerMemory: number | null): number {
 }
 
 /** 続けられる失敗の記録に添えるもの（行 session_container_problem の項目） */
-export type ProblemFacts = { readonly session_id?: string; readonly exit_code?: number; readonly cli_failures?: readonly CliFailure[] };
+export type ProblemFacts = { readonly session_id?: string; readonly exit_code?: number; readonly cli_failures?: readonly CliFailure[]; /** 動いている中継と、今入っている NDF のメジャーバージョン（session_butler_version_mixed だけ） */ readonly running_major?: number; readonly current_major?: number };
 /** 指示の失敗の記録に残すもの */
 type SessionTrouble = { readonly step: SessionStep; readonly problem: SessionProblemCode; readonly text: string; readonly relaunched: boolean };
 /** 失敗を session_instruction_failed に残す指示 */
@@ -272,7 +272,7 @@ export type SessionManager = {
   /**
    * 動いているセッションのコンテナで、バトラーの中継が消えていれば立て直す（session.sh の `butler`。docs/nd-factory/detail/decisions.md の「バトラーに替える」）。
    * 動いていれば何も起こさない。相談と、オーガナイザーをまだ立てていないコンテナでは、手順が何もしない。セッションの指示の処理の後に裏で打ち、
-   * 打っている間は重ねない。続けて `BUTLER_FAILURES_TO_REPORT` 回失敗したら記録に `session_butler_not_started` を残し、次に呼ばれたときも試し直す
+   * 打っている間は重ねない。続けて `BUTLER_FAILURES_TO_REPORT` 回失敗したら記録に `session_butler_not_started`（NDF のメジャーバージョンの違いなら `session_butler_version_mixed`）を残し、次に呼ばれたときも試し直す
    */
   keepButlers(sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /**
