@@ -21,9 +21,9 @@ export function parsed<L>(codec: RowCodec<L>, raw: StoredRow): Loaded<L> {
   return { row: read.row, raw, stored: read.stored };
 }
 
-// 強い整合で 1 行を読む。無ければ null
-export async function load<L>(db: Db, codec: RowCodec<L>, key: RowKey, table: TableName = "projects"): Promise<Loaded<L> | null> {
-  const raw = await db.get(table, key, true);
+// 1 行を読む。無ければ null。強い整合で読み、古い値でも困らない読みだけ、consistent を偽にする（単位が半分になる）
+export async function load<L>(db: Db, codec: RowCodec<L>, key: RowKey, table: TableName = "projects", consistent = true): Promise<Loaded<L> | null> {
+  const raw = await db.get(table, key, consistent);
   return raw === null ? null : parsed(codec, raw);
 }
 

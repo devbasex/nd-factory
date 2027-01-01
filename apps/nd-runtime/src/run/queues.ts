@@ -1,4 +1,5 @@
 import type { HeartbeatContainers, HeartbeatQueue, HeartbeatResponse } from "@nd-factory/contracts/machine-endpoint";
+import type { SessionQueue } from "@nd-factory/contracts/rows/local";
 import type { CommandRunner } from "../command.ts";
 import { type ConcurrencySettings, loadOf, readDockerMemory } from "../concurrency.ts";
 import { createQueueOrderRunner } from "../queue-orders.ts";
@@ -94,6 +95,10 @@ export function createQueues(base: RunBase, { docker, sessions, notices, storage
       readSoon();
     },
     touched: standby.touched,
+    /** 最後に読んだキュー（セッションの ID ごと） */
+    all: (): ReadonlyMap<string, SessionQueue> => sessionQueues,
+    /** 最後に読んだキューを、変わっていなくても次のハートビートで送る */
+    resend: (sessionId: string): void => void sentQueues.delete(sessionId),
     /** 再開した後に読んだ値は、止まる前と同じでも送る。フロントは、再開の後に届くまで中断のまま出す */
     restarted: (sessionId: string): void => {
       sessionQueues.delete(sessionId);

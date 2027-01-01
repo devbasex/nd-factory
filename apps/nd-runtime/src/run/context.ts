@@ -7,6 +7,7 @@ import type { RunBase } from "./base.ts";
 import type { DevWatch } from "./dev-watch.ts";
 import type { Inputs } from "./inputs.ts";
 import type { Link } from "./link.ts";
+import type { Notices } from "./notices.ts";
 import type { Queues } from "./queues.ts";
 import type { Readings } from "./readings.ts";
 import type { Sessions } from "./sessions.ts";
@@ -24,6 +25,7 @@ export type RunContext = {
   readonly readings: Readings;
   readonly dev: DevWatch;
   readonly sessions: Sessions;
+  readonly notices: Notices;
   readonly approvals: Approvals;
   readonly inputs: Inputs;
   readonly queues: Queues;

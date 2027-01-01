@@ -9,11 +9,11 @@ import { TRIAGE_WINDOW_MS } from "./triage-window.ts";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-/** 自動の直し。material は資料を求め直す、pull は PR の値を読み直す、wake は PC を起こして取りに来させる、result は結果だけを送り直させる、waiting は待っている一覧を読み直させる */
-export type FrontFix = "material" | "pull" | "wake" | "result" | "waiting";
+/** 自動の直し。material は資料を求め直す、pull は PR の値を読み直す、wake は PC を起こして取りに来させる、result は結果だけを送り直させる、waiting は待っている一覧を読み直させる、state は会話の状態を、queue は計画と実行を、変わっていなくても送り直させる */
+export type FrontFix = "material" | "pull" | "wake" | "result" | "waiting" | "state" | "queue";
 
 /** 理由 1 つの決まり */
-type FrontReasonRule = {
+export type FrontReasonRule = {
   /** 待ってよい長さ（ミリ秒）。null は上限が無い */
   readonly limit_ms: number | null;
   /** この理由の間は、ほかの理由の時間を進めない */
@@ -29,13 +29,15 @@ export type FrontTarget = {
   readonly name: string;
   /** 照らす間隔（ミリ秒） */
   readonly every_ms: number;
+  /** セッションが止まっている間も、両側の値を比べられる */
+  readonly compares_stopped?: true;
   /** 理由ごとの決まり。ここに無い理由は、待ってよい長さを 0 とする */
   readonly reasons: Readonly<Record<string, FrontReasonRule>>;
 };
 
 // PC かセッションが動いていない間の理由。どの対象にも当たる
 type HoldingReason = "offline" | "rested" | "container_stopped" | "paused" | "standby";
-const HOLDING: Readonly<Record<HoldingReason, FrontReasonRule>> = {
+export const HOLDING: Readonly<Record<HoldingReason, FrontReasonRule>> = {
   // PC の接続が切れている
   offline: { limit_ms: HOUR, holds: true },
   // PC を持ち主が休ませている・止めている
@@ -152,6 +154,8 @@ export type FrontView = {
   readonly seen: readonly FrontSeen[];
   /** 前に見えた候補の今を、この回は読めなかったか。読めた候補が seen に無ければ、一致したとする */
   readonly isUnread: (held: Pick<FrontCandidate, "session_id" | "ref">) => boolean;
+  /** 前に見えた候補の、比べる相手が無くなったか。直ったと数えずに外す。省けば、無くならない */
+  readonly isGone?: (held: Pick<FrontCandidate, "session_id" | "ref">) => boolean;
 };
 
 /** PC かセッションが動いていない間の理由か */
