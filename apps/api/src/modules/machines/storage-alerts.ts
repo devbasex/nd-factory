@@ -14,8 +14,8 @@ import {
   type StorageNoticeKind,
 } from "@nd-factory/contracts/rows/local";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
-import { noticeCodec, noticeExpireAt, STORAGE_NOTICE_TOP_MAX, type StorageNoticeFacts } from "@nd-factory/contracts/rows/notices";
-import { acknowledgeStorageAlert, nextStorageAlert, storageAlertLevelOf } from "@nd-factory/contracts/storage-alerts";
+import { noticeCodec, noticeExpireAt, type StorageNoticeFacts } from "@nd-factory/contracts/rows/notices";
+import { acknowledgeStorageAlert, nextStorageAlert, storageAlertLevelOf, storageNoticeTop } from "@nd-factory/contracts/storage-alerts";
 import { createClock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
@@ -37,6 +37,12 @@ const SILENCE_VIEW_MS = 24 * 3_600_000;
 
 type HeartbeatRequest = z.infer<typeof heartbeatRequest>;
 
+/** 外の欄で届いた内訳の残りの数を、マシンの行に書く置き場の形（storage の top_remaining）に入れる。届いていなければそのまま返す */
+export function withTopRemaining(request: HeartbeatRequest): HeartbeatRequest {
+  const { storage, storage_top_remaining: remaining } = request;
+  return storage === undefined || remaining === undefined ? request : { ...request, storage: { ...storage, top_remaining: remaining } };
+}
+
 const recordWrite = (machineId: string, source: StorageRecordRow["source"], lines: StorageRecordRow["lines"], nowMs: number): TransactItem =>
   putIfAbsent({
     table: "local",
@@ -50,7 +56,7 @@ function noticeWrite(row: Pick<MachineRow, "user_id" | "machine_id" | "name">, n
     machine_name: row.name,
     free_bytes: storage?.free_bytes ?? null,
     forecast_seconds: storage?.forecast_seconds ?? null,
-    top: storage?.top.slice(0, STORAGE_NOTICE_TOP_MAX) ?? [],
+    ...storageNoticeTop(storage ?? null),
   };
   const occurredAt = new Date(nowMs).toISOString();
   const item = rowToCreate(noticeCodec, { version: 1, notice_id: newId("ntc", createClock(() => nowMs)), user_id: row.user_id, kind: "storage", target_id: row.machine_id, storage: facts, occurred_at: occurredAt, deliveries: {}, expire_at: noticeExpireAt({ occurred_at: occurredAt }) });

@@ -1,5 +1,5 @@
 import { CONTAINER_CONCURRENCY_DEFAULT, STOPPED_CONTAINER_STATES } from "@nd-factory/contracts/rows/local";
-import { storageItemKind } from "@nd-factory/contracts/storage-alerts";
+import { STORAGE_HISTORY_PLACES, storageItemKind } from "@nd-factory/contracts/storage-alerts";
 import { freeText, hoursOf, storageNoticeOf } from "./local/storage-notice.ts";
 import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -45,6 +45,7 @@ import { MachineAlerts } from "./shared/runtime-update.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
+import { RemainingNote } from "./shared/truncated-note.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
 // R19 設定の「自分のマシン」。マシンを選び、動作環境（送信の一時停止を含む）・NDF の認証（#626）・使用するチーム・ndfコンテナ・その他のコンテナ（#792・#931・#956）・同時実行の上限・別の PC での再開（#2251）・登録の解除を項目に並べる。
@@ -449,6 +450,7 @@ function MachineStorage({ machine }: { machine: Machine }) {
                   <li key={item.name}>{t("storage.item", { name: t(`storage.items.${storageItemKind(item.name)}`), size: freeText(item.bytes) })}</li>
                 ))}
               </ul>
+              <RemainingNote remaining={storage.top_remaining} all={t("storage.topAll", STORAGE_HISTORY_PLACES)} />
             </>
           )}
           <p className="nd-note">{t("storage.measuredAt", { time: formatDateTime(storage.measured_at, { locale, timeZone }) })}</p>

@@ -121,7 +121,7 @@ describe("測る場所の印", () => {
   it("対応していない OS では、測らず何も書かない", async () => {
     const { pc, monitor } = pcOf({ io: { platform: "win32", home: root, env: {}, exec: async () => ({ code: 1, output: "" }) } });
     expect(await monitor.measureNow()).toBeNull();
-    expect([monitor.stage(), monitor.report(), monitor.causes(), pc.logs]).toEqual([null, null, [], []]);
+    expect([monitor.stage(), monitor.report(), monitor.causes(), pc.logs]).toEqual([null, null, { items: [], remaining: 0 }, []]);
   });
 });
 

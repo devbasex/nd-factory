@@ -93,7 +93,8 @@ const savedIds = async () => Object.keys(JSON.parse(await readFile(join(root, "w
 describe("コンテナの中の手順", () => {
   const git = async (cwd: string, ...args: string[]) => await run("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd });
   const measured = async (work: string): Promise<unknown> => {
-    const [command, ...args] = sizesCommand(work, join(work, "state"));
+    // 優先度を下げたままだと、PC が混んでいる間は順番が回らず、時間切れになる。下げることは「5 分で止めたセッション」のテストが確かめるので、ここでは手順だけを打つ
+    const [command, ...args] = sizesCommand(work, join(work, "state")).slice(["nice", "-n", "19"].length);
     return JSON.parse((await run(command!, args)).stdout);
   };
 

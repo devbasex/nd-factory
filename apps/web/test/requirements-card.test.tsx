@@ -127,6 +127,32 @@ describe("要件の案のカード", () => {
     }
   });
 
+  const printed = (text: string, isError = false): Block => ({ ...block(), result: { isError, parts: [{ type: "text", text }] } });
+  const LINE = JSON.stringify(DRAFT);
+
+  it.each([
+    ["結果の最後の行にある", `state: reviewing\n${LINE}\n`],
+    ["後ろに別の出力の行が続く", `${LINE}\nrc=0\nstate: reviewing\n回答を待つ質問 0 件\n`],
+    ["後ろに別の JSON の行が続く", `${LINE}\n{"ok":true}\n{途中で切れた\n`],
+    ["前に古い案がある", `${JSON.stringify({ ...DRAFT, body: { ...DRAFT.body, what: "古い案" } })}\n${LINE}\nrc=0\n`],
+  ])("要件の案の JSON が%sとき、カードを 1 件出し、作るものを直せる", (_name, text) => {
+    const host = draw(printed(text), answersOf());
+    expect(host.querySelectorAll(".nd-requirements-card")).toHaveLength(1);
+    const what = host.querySelector("textarea");
+    expect(what?.value).toBe("ゲーム");
+    typeInto(what, "星を集めるゲーム");
+    expect(what?.value).toBe("星を集めるゲーム");
+    expect(what?.matches(":disabled")).toBe(false);
+  });
+
+  it.each([
+    ["失敗した結果", printed(`${LINE}\nrc=1`, true)],
+    ["要件の案の JSON が無い結果", printed('{"ok":true}\nrc=0')],
+    ["形が要件の案と合わない結果", printed(`${JSON.stringify({ ...DRAFT, body: null })}\nrc=0`)],
+  ])("%sでは、カードを出さない", (_name, one) => {
+    expect(draw(one, answersOf()).querySelector(".nd-requirements-card")).toBeNull();
+  });
+
   it("AI が決めたことは、あるときだけ並べる", () => {
     expect(draw(block(), answersOf()).querySelector('[data-part="ai-decided"] li')?.textContent).toBe("主役: 動物");
     const none: Block = { ...block(), result: { isError: false, parts: [{ type: "text", text: JSON.stringify({ ...DRAFT, ai_decided: [] }) }] } };

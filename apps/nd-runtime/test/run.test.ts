@@ -2394,6 +2394,9 @@ describe("runCommand: 会話の状態", () => {
     const storage = h.server.heartbeats.find((beat) => beat.storage !== undefined)?.storage;
     expect(storage).toMatchObject({ kind: "docker_engine_linux", stage: expect.any(String) });
     expect(storage?.free_bytes).toBeGreaterThan(0);
+    // 残りの数は storage の外に載せる。中に入れると、知らない前の版の API がハートビートを要求ごと断る（#3688）
+    expect(storage).not.toHaveProperty("top_remaining");
+    expect(h.server.heartbeats.find((beat) => beat.storage !== undefined)?.storage_top_remaining).toBe(0);
     expect(JSON.parse(written[0] ?? "null")).toEqual({ free_bytes: storage?.free_bytes, measured_at: storage?.measured_at, kind: "docker_engine_linux" });
     expect(h.server.invalid).toBe(0);
   });

@@ -10,7 +10,7 @@ import type { LogWriter } from "./logs.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { hostDiskFile, SESSION_LABEL, sessionNames } from "./session-containers.ts";
 import { SESSION_IMAGE_LABEL } from "./session-image.ts";
-import type { Cause, StorageDecisionLine } from "./storage-asks.ts";
+import type { CauseList, StorageDecisionLine } from "./storage-asks.ts";
 import { createTargetResolver, type StorageTarget, type TargetKind, type TargetResolverDeps } from "./storage-target.ts";
 
 // PC 本体のストレージの見張り（#1715。設計は docs/nd-factory/disk-space.md）。
@@ -286,7 +286,7 @@ export type StorageMonitor = {
   /** 推移の記録のうち、指定の時刻（24 時間前まで）より後の片付けの判断の行。形は読む側が確かめる */
   decisions(sinceMs: number): Promise<readonly unknown[]>;
   /** 増えた原因。内訳のうち 1 時間に増えた量の多いもの 3 つ。1 時間前の内訳が無ければ、今の量の多いもの 3 つ */
-  causes(): readonly Cause[];
+  causes(): CauseList;
   /** 最後の内訳（1 時間ごと）での、セッションを削除すると空く大きさ（作業場所・サイドカーのデータ・コンテナの書き込みの層）。まだ測っていなければ null */
   sessionBytes(sessionId: string): number | null;
   /** 最後の内訳での、セッションのコンテナの大きさ。測れなかったら null、まだ測っていなければ undefined */
@@ -391,6 +391,9 @@ type Breakdown = { readonly atMs: number; readonly items: readonly BreakdownItem
 /** セッションのコンテナの大きさ。作業場所・サイドカーのデータ・コンテナの書き込みの層と、測った時刻 */
 export type ContainerSizes = { readonly work_bytes: number; readonly docker_bytes: number; readonly layer_bytes: number; readonly measured_at: string };
 
+/** 増えた原因に挙げる数の上限 */
+const CAUSES_MAX = 3;
+
 /** 内訳を測り、直近の分を持って、増えた量とセッションごとの量を答える */
 function createBreakdowns({ docker, logger }: Pick<StorageMonitorDeps, "docker" | "logger">) {
   let breakdowns: Breakdown[] = [];
@@ -426,14 +429,15 @@ function createBreakdowns({ docker, logger }: Pick<StorageMonitorDeps, "docker" 
       const base = baseAt(nowMs - HOUR_MS);
       return base === undefined ? 0 : Math.max(0, ...grownSince(base).map((item) => item.bytes));
     },
-    causes: (): readonly Cause[] => {
+    causes: (): CauseList => {
       const latest = breakdowns.at(-1);
-      if (latest === undefined) return [];
+      if (latest === undefined) return { items: [], remaining: 0 };
       const base = baseAt(latest.atMs - HOUR_MS);
-      return (base === undefined ? [...latest.items] : grownSince(base))
+      const sorted = (base === undefined ? [...latest.items] : grownSince(base))
         .filter((c) => c.bytes > 0)
-        .sort((a, b) => b.bytes - a.bytes)
-        .slice(0, 3);
+        .sort((a, b) => b.bytes - a.bytes);
+      const items = sorted.slice(0, CAUSES_MAX);
+      return { items, remaining: sorted.length - items.length };
     },
     containerSizes: (sessionId: string): ContainerSizes | null | undefined => {
       const latest = breakdowns.at(-1);
@@ -557,6 +561,7 @@ function machineReport({ reading, vdisk, forecast }: Latest, memory: StageMemory
     ...(vdisk === null ? {} : { vdisk_bytes: vdisk }),
     forecast_seconds: forecast === null ? null : Math.ceil(forecast / 1000),
     top,
+    top_remaining: sorted.length - top.length,
     measured_at: new Date(reading.atMs).toISOString(),
   });
   return parsed.success ? parsed.data : null;

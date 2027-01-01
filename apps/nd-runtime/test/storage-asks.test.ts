@@ -8,6 +8,7 @@ import type { Io } from "../src/io.ts";
 import {
   candidateId,
   createJudgeRunner,
+  type CauseList,
   createStorageActions,
   createStorageAsks,
   judgeArgs,
@@ -73,6 +74,7 @@ function fakePc(sessions: { session_id: string; state: "running" | "stopped" | "
     judgeOut: null as string | null | (() => never),
     executed: [] as { name: string; operation: string }[],
     lines: [] as StorageDecisionLine[],
+    causes: { items: [{ name: "docker:Build Cache", bytes: 6 * GB }], remaining: 0 } as CauseList,
     deps: (): StorageAsksDeps => ({
       now: () => pc.nowMs,
       logger: { info: () => undefined, warn: () => undefined },
@@ -93,7 +95,7 @@ function fakePc(sessions: { session_id: string; state: "running" | "stopped" | "
       },
       record: async (line) => void pc.lines.push(line),
       decisions: async () => pc.lines,
-      causes: () => [{ name: "docker:Build Cache", bytes: 6 * GB }],
+      causes: () => pc.causes,
     }),
   };
   return pc;
@@ -173,6 +175,46 @@ describe("動いているセッションに先に任せ、返事が無ければ�
     await asks.tick("attention");
     expect(pc.sent.map((s) => s.sessionId)).toEqual([SES, SES]);
     expect(pc.executed).toEqual([]);
+  });
+});
+
+describe("上限で切った候補と原因は、残りの数と全部を見る方法を文に出す（#3688）", () => {
+  const many = (sessionId: string, count: number) => Array.from({ length: count }, (_, i) => worktree(sessionId, `/work/acme/.worktrees/run/${100 + i}`));
+
+  it("セッションへの依頼は、51 件目からを残りと数え、決まった候補の分だけ続きを頼む", async () => {
+    const list = many(SES, 53);
+    const pc = fakePc([{ session_id: SES, state: "running" }], { [SES]: list });
+    pc.causes = { ...pc.causes, remaining: 4 };
+    const asks = createStorageAsks(pc.deps());
+    await asks.tick("attention");
+    const text = pc.sent[0]?.text ?? "";
+    expect(list.filter((c) => text.includes(c.id))).toHaveLength(50);
+    expect(text).toContain("候補はほかに 3 件あります");
+    expect(text).toContain("git worktree list");
+    expect(text).toContain("ほか 4 件（内訳の全部は、PC の ~/.local/state/nd-runtime/storage/");
+
+    for (const c of list.slice(0, 2)) await asks.receive(SES, { candidate: c.id, result: "kept", reason: "作業中" });
+    pc.nowMs += 5 * MIN;
+    await asks.tick("attention");
+    const next = pc.sent[1]?.text ?? "";
+    expect(list.filter((c) => next.includes(c.id))).toEqual(list.slice(50, 52));
+    expect(next).toContain("候補はほかに 1 件あります");
+  });
+
+  it("判断の依頼は、セッションごとに切った分と、全体で切った分を足して残りと数える", async () => {
+    const pc = fakePc([{ session_id: SES, state: "stopped" }, { session_id: SES2, state: "stopped" }], { [SES]: many(SES, 52), [SES2]: many(SES2, 10) });
+    pc.causes = { ...pc.causes, remaining: 4 };
+    await createStorageAsks(pc.deps()).tick("attention");
+    expect(pc.prompts[0]).toContain("candidates に載せていない候補が、ほかに 12 件ある");
+    expect(pc.prompts[0]).toContain("docker ps --all");
+    expect(pc.prompts[0]).toContain("causes に載せていないものが、ほかに 4 件ある");
+  });
+
+  it("切っていなければ、残りの数を出さない", async () => {
+    const pc = fakePc([{ session_id: SES, state: "running" }, { session_id: SES2, state: "stopped" }], { [SES]: many(SES, 50), [SES2]: many(SES2, 50) });
+    await createStorageAsks(pc.deps()).tick("attention");
+    expect(pc.sent[0]?.text).not.toContain("ほか");
+    expect(pc.prompts[0]).not.toMatch(/ほかに \d+ 件/);
   });
 });
 

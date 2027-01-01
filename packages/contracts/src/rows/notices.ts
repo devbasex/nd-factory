@@ -46,6 +46,8 @@ export const storageNoticeFacts = z.object({
   free_bytes: z.int().min(0).nullable(),
   forecast_seconds: z.int().min(0).nullable(),
   top: z.array(storageItem).max(STORAGE_NOTICE_TOP_MAX),
+  // top に入れなかった残りの数（報告で切った数と、通知で切った数の和）。残りの数が無い報告から作った通知には無い
+  top_remaining: z.int().min(0).optional(),
 });
 export type StorageNoticeFacts = z.infer<typeof storageNoticeFacts>;
 

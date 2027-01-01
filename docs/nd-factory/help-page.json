@@ -238,7 +238,7 @@
       "audience": "user",
       "en": {
         "title": "Turn beginner mode on or off",
-        "summary": "Make the AI's messages and questions simpler, check that it works, and turn it off"
+        "summary": "Switch to questions and explanations made for people new to building software, and switch back if they do not suit you"
       }
     },
     {
@@ -429,8 +429,8 @@
       "id": "plugins",
       "audience": "user",
       "en": {
-        "title": "Add, turn off, or delete plugins",
-        "summary": "Add plugins from GitHub to extend what the AI can do, and turn off or delete the ones you do not use"
+        "title": "Add, update, turn off, or delete plugins",
+        "summary": "Find plugins by search or add them from a GitHub repository, update them, choose which projects use them, and turn off or delete the ones you do not use"
       }
     },
     {
@@ -485,6 +485,15 @@
       "en": {
         "title": "Rest your PC, quit nd-factory, and bring it back",
         "summary": "Stop all work on your PC or quit nd-factory, then continue from where you left off"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/pc-storage.md",
+      "id": "pc-storage",
+      "audience": "user",
+      "en": {
+        "title": "See what uses the most storage on your PC",
+        "summary": "See the largest items and how many more there are, then find the full list in the records on your PC"
       }
     },
     {
@@ -712,7 +721,7 @@
       "audience": "user",
       "en": {
         "title": "Move a working feature to another repository",
-        "summary": "Ask the AI to move a feature, follow its progress, and answer the approvals"
+        "summary": "Ask the AI to move a feature, follow its progress, and answer requests for approvals and actions"
       }
     },
     {
@@ -807,7 +816,7 @@
       "audience": "user",
       "en": {
         "title": "When a settings command shows an error",
-        "summary": "Fix the errors for an unknown key or a protected key yourself"
+        "summary": "Fix the errors for an unknown key, a protected key, a missing change record, or invalid JSON yourself"
       }
     },
     {

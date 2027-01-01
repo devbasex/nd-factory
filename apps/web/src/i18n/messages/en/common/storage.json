@@ -50,6 +50,7 @@
     "freeOf": "{{free}} GB free of {{total}} GB",
     "measuredAt": "Measured at {{time}}",
     "top": "Largest",
+    "topAll": "For the full breakdown, see the breakdown line in the newest file in {{linux}} on the PC ({{mac}} on macOS).",
     "item": "{{name}}: {{size}} GB",
     "items": {
       "outside": "Outside nd-factory",

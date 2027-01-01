@@ -150,34 +150,53 @@ function usePlacedGroups({ client, io, plugins }: Omit<Props, "connectors">, { f
 }
 type PlacedGroups = ReturnType<typeof usePlacedGroups>;
 
-export function PluginSearch({ client, io, plugins, connectors }: Props) {
-  const { t, locale } = useI18n();
-  const online = io.online();
-  const adding = usePluginAdding(client, io, plugins);
+/** 検索の語と種類の切り替え。「すべて表示」を押したまとまりのほかは、検索していない間、数件だけ出す */
+function usePluginQuery() {
   const [find, setFind] = useState("");
   const [kind, setKind] = useState<PluginKind>("all");
   // 「すべて表示」を押したまとまり
   const [opened, setOpened] = useState<ReadonlySet<GroupId>>(new Set());
-  const onAll = (id: GroupId) => setOpened((now) => new Set([...now, id]));
-
   const isIdle = wordsOf(find).length === 0;
+  return {
+    find,
+    setFind,
+    kind,
+    setKind,
+    isIdle,
+    isFew: (id: GroupId) => isIdle && !opened.has(id),
+    onAll: (id: GroupId) => setOpened((now) => new Set([...now, id])),
+  };
+}
+
+/** 検索の語と種類に当たる、まとまりごとのもの。isNothing は、すべてを読み終えて 1 つも無いとき */
+function usePluginHits({ client, io, plugins, connectors }: Props, { find, kind, isIdle, isFew }: ReturnType<typeof usePluginQuery>) {
   // MCP Registry は件数が多いので、語で探したときだけ出す
   const canSearchRegistry = connectors?.canAddCustom === true && !isIdle && SHOWN[kind].includes("registry");
   const registry = useRegistrySearch(client, io, canSearchRegistry ? find.trim().slice(0, QUERY_MAX) : null);
-  const isFew = (id: GroupId) => isIdle && !opened.has(id);
   const placed = usePlacedGroups({ client, io, plugins }, { find, kind, isFew });
-  const { groups, refused, isLoading } = placed;
   const types = connectors === null || !SHOWN[kind].includes("connectors") ? [] : typesFor(connectors.types, find);
   const tools = secretToolsFor(find);
-  const byValue = tools.length === 0 ? null : <ValueOffers names={[...new Set(tools.map(({ name }) => name[locale]))]} hasFederation={tools.some(({ id }) => WITH_FEDERATION.has(id))} />;
+  const isRead = !placed.isLoading && placed.refused === null && !registry.isLoading && registry.refused === null;
+  const isNothing = io.online() && isRead && [tools, types, placed.groups, registry.entries].every(({ length }) => length === 0);
+  return { registry, placed, types, tools, isNothing };
+}
+
+export function PluginSearch(props: Props) {
+  const { client, io, plugins, connectors } = props;
+  const { t } = useI18n();
+  const online = io.online();
+  const adding = usePluginAdding(client, io, plugins);
+  const query = usePluginQuery();
+  const { find, kind, isIdle, isFew, onAll } = query;
+  const { registry, placed, types, tools, isNothing } = usePluginHits(props, query);
+  const { groups, refused, isLoading } = placed;
+  const byValue = <ValueOffers tools={tools} />;
   const isValueFirst = !tools.some(({ id }) => TOOL_FIRST.has(id));
-  const isRead = !isLoading && refused === null && !registry.isLoading && registry.refused === null;
-  const isNothing = online && isRead && [tools, types, groups, registry.entries].every(({ length }) => length === 0);
 
   return (
     <>
-      <input type="search" aria-label={t("screens.plugins.add.search")} placeholder={t("screens.plugins.add.searchHint")} value={find} onChange={(event) => setFind(event.target.value)} />
-      <KindSwitch kind={kind} onKind={setKind} />
+      <input type="search" aria-label={t("screens.plugins.add.search")} placeholder={t("screens.plugins.add.searchHint")} value={find} onChange={(event) => query.setFind(event.target.value)} />
+      <KindSwitch kind={kind} onKind={query.setKind} />
       {online ? null : <p role="status">{t("screens.plugins.add.offline")}</p>}
       {isLoading ? <p role="status">{t("common.loading")}</p> : null}
       {refused === null ? null : <Unread refused={refused} online={online} onAgain={placed.again} />}
@@ -339,8 +358,10 @@ function PlacedOffer({ id, offer: { key, name, title, description, kind, place }
 }
 
 /** 値で使えるサービスの、シークレットの登録への案内。クラウドには、プロジェクトの「クラウドの連携」への案内を続ける */
-function ValueOffers({ names, hasFederation }: { names: readonly string[]; hasFederation: boolean }) {
-  const { t } = useI18n();
+function ValueOffers({ tools }: { tools: ReturnType<typeof secretToolsFor> }) {
+  const { t, locale } = useI18n();
+  if (tools.length === 0) return null;
+  const names = [...new Set(tools.map(({ name }) => name[locale]))];
   const offer = (part: string, badge: MessageKey, text: MessageKey, link: MessageKey, to: string) => (
     <div className="nd-plugin-offer" data-part={part}>
       <div>
@@ -355,7 +376,7 @@ function ValueOffers({ names, hasFederation }: { names: readonly string[]; hasFe
   return (
     <>
       {offer("secret", "settings.secrets.title", "screens.plugins.add.asSecret", "screens.plugins.secrets", `${routePath("R14")}?item=secrets`)}
-      {hasFederation ? offer("federation", "screens.cloudFederation.title", "screens.plugins.add.asFederation", "screens.plugins.add.openProjects", routePath("R27")) : null}
+      {tools.some(({ id }) => WITH_FEDERATION.has(id)) ? offer("federation", "screens.cloudFederation.title", "screens.plugins.add.asFederation", "screens.plugins.add.openProjects", routePath("R27")) : null}
     </>
   );
 }

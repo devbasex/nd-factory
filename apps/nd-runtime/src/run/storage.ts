@@ -1,4 +1,5 @@
 import type { HeartbeatRequest, HeartbeatResponse } from "@nd-factory/contracts/machine-endpoint";
+import type { MachineStorage } from "@nd-factory/contracts/rows/local";
 import { hostname } from "node:os";
 import type { CommandRunner } from "../command.ts";
 import { isMachineStopped, type StopMark } from "../pc-stops.ts";
@@ -73,6 +74,11 @@ function createOfflineNotice({ deps, logger, now, waker }: RunBase, onSlept: (fr
       release();
     },
   };
+}
+
+/** 置き場の報告をハートビートの欄にする。残りの数は、storage の中に入れると前の版の API が要求ごと断るので、外の欄に移す */
+function storageFieldsOf({ top_remaining: remaining, ...storage }: MachineStorage): Pick<HeartbeatRequest, "storage" | "storage_top_remaining"> {
+  return { storage, ...(remaining === undefined ? {} : { storage_top_remaining: remaining }) };
 }
 
 /** 判断の要らない片付けと、判断の要る片付け。止まっているセッションも起こさずに片付け、サーバーに届かなくても続ける */
@@ -226,7 +232,7 @@ export function createStorage(base: RunBase, storageDeps: StorageDeps) {
     report: (): Partial<HeartbeatRequest> => {
       const storageReport = storage.report();
       return {
-        ...(storageReport === null ? {} : { storage: storageReport }),
+        ...(storageReport === null ? {} : storageFieldsOf(storageReport)),
         ...(storage.unmeasured() ? { storage_unmeasured: true as const } : {}),
       };
     },

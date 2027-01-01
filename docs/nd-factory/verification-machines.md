@@ -53,7 +53,7 @@ nd-factory に新しい操作も権限も足さない。PC の操作を持ち主
 - **D は採らない。** 委任は、どの段階でも `human_only` の操作を確定できない（[委任に確定を開かない扱い](detail/api.md#委任に確定を開かない扱い)）。オーガナイザーの都合で開かない
 - **E は採らない。** 実機に外の人のコードが届く道を作る
 
-端末の画面を読む操作は足さない。Issue は例に挙げているが、今の確かめは [選択画面を待っている印](detail/machine-conversations.md#会話の状態)（`terminal_waiting`）と会話への送信で足りる。会話に届く状態なら、セッションの Claude に自分の端末を `tmux capture-pane` で読ませることもできる。会話が始まる前に止まったセッションには頼めないので、[同じプロジェクトのセッションから読む設計](stopped-session-reading.md) で扱う。
+端末の画面を読む操作は足さない。Issue は例に挙げているが、今の確かめは [選択画面を待っている印](detail/machine-conversations.md#会話の状態)（`terminal_waiting`）と会話への送信で足りる。会話に届く状態なら、セッションの Claude に自分の端末を `tmux capture-pane` で読ませることもできる。会話が始まる前に止まったセッションには頼めないので、[同じプロジェクトの別のセッションから `nd-diagnose session` で読む](stopped-session-reading.md)。
 
 ## 広がる権限と危険
 

@@ -120,7 +120,7 @@ async function dropClosedAsks(place: SessionPlace, mainPath: string, asks: reado
 }
 
 /** 出力が壊れていて、1 件も読めない */
-const NO_WAITS = { waits: [], unknown: 0 };
+const NO_WAITS = { waits: [], unknown: 0, releases: 0 };
 
 type UnreadCounts = Partial<Record<UnreadWaiting["reason"], number>>;
 /** 理由ごとの件数を、送る形にする。0 件の理由は載せない */
@@ -174,6 +174,71 @@ function onePerIssue(approvals: readonly PlaceApproval[]): PlaceApproval[] {
   return approvals.filter((approval) => approval.source === "ask" || approval.issue === null || (runs.get(keyOf(approval)) ?? approval) === approval);
 }
 
+type Waiting = Awaited<ReturnType<typeof readWaiting>>;
+/** 主リポジトリのクローンの 3 つの待ちを、どれも読めた。中身が壊れていることはある（OUTPUT_BROKEN） */
+type WholeWaiting = Waiting & { runs: Exclude<Waiting["runs"], null>; askings: Exclude<Waiting["askings"], typeof UNKNOWN_VERSION | null>; asks: Exclude<Waiting["asks"], null> };
+const isReadWhole = (waiting: Waiting): waiting is WholeWaiting => waiting.runs !== null && waiting.askings !== null && waiting.askings !== UNKNOWN_VERSION && waiting.asks !== null;
+
+/** `ndf run` が待つ承認を、主リポジトリの分とほかのクローンの分に分けて返す。unknown は、一覧に出せない待ちの数 */
+function runItemsOf(mainPath: string, { runs, askings, otherRuns }: WholeWaiting) {
+  const main: RunWaits = runs === OUTPUT_BROKEN ? NO_WAITS : runs;
+  const others = [...(otherRuns ?? [])].flatMap(([path, read]) => (read === null ? [] : [{ path, read }]));
+  // `ndf run` のリリースの承認は計画の行として出す。計画が受け持たなければ、一覧に出せない待ちとして数える（計画の出力が壊れていれば output_broken が知らせる）
+  const unknownReleases = (path: string, { releases }: RunWaits): number => (askings === OUTPUT_BROKEN || askings.takesRelease(path) ? 0 : releases);
+  return {
+    main: main.waits.map((approval) => ({ ...approval, source: "run" as const })),
+    others: others.flatMap(({ path, read }) => read.waits.map((approval) => ({ repo: path, approval: { ...approval, source: "run" as const } }))),
+    unknown: [{ path: mainPath, read: main }, ...others].reduce((sum, { path, read }) => sum + read.unknown + unknownReleases(path, read), 0),
+  };
+}
+
+/**
+ * 計画の行のうち、人に問うもの。計画の行が `ndf ask` の質問を指すときは、質問が人に問うただ 1 つの元なので、計画の行を出さない。回答の後も、質問が残る間は出さない。
+ * `ndf run` か質問の出力が壊れていて、同じものを問うか分からない計画の行も、二重に問わないよう出さない（壊れたことは unread で知らせる）
+ */
+function planItemsOf({ askings, asks }: WholeWaiting) {
+  const { waits, unknown } = askings === OUTPUT_BROKEN ? NO_WAITS : askings;
+  // 回答の渡し方（reply・target）は答えるときに読み直すので、サーバーへ送る形（approvalRequest）には入れない
+  const items = waits.flatMap(({ repo, ask, approval: { reply: _reply, target: _target, ...approval } }) => (ask === null || (asks !== OUTPUT_BROKEN && !asks.ids.has(ask)) ? [{ repo, approval: { ...approval, source: "plan" as const } }] : []));
+  return { items, unknown };
+}
+
+/** コンテナ 1 つの承認。主リポジトリの管理先を読めなければ null */
+async function placeApprovalsOf(place: SessionPlace, clone: { path: string; repository: string }, waiting: WholeWaiting, open: OpenIssues, nowMs: number, signal?: AbortSignal): Promise<PlaceApprovals | null> {
+  const { runs, askings, otherRuns, unreadClones } = waiting;
+  const asks = waiting.asks === OUTPUT_BROKEN ? { waiting: [], malformed: [], unknown: 0 } : waiting.asks;
+  const run = runItemsOf(clone.path, waiting);
+  const plan = planItemsOf(waiting);
+  // `ndf ask` の質問も計画と同じくコンテナに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ。どちらも項目の `repo` のリポジトリで登録する
+  // 質問と検証依頼は PR を持たない（検証依頼は対象の Issue を指すが、承認するものではない）
+  const openAsks = await dropClosedAsks(place, clone.path, asks.waiting, open, nowMs, signal);
+  const waitingAsks = await tellRevisions(place.run("ndf"), clone.path, openAsks, signal);
+  const questions = waitingAsks.map(({ repo, about: _about, ...ask }) => ({ repo, approval: { ...ask, pr: null, source: "ask" as const } }));
+  const own = (items: typeof plan.items | typeof questions) => items.flatMap(({ repo, approval }) => (repo === null || repo === clone.path ? [approval] : []));
+  const planned = own(plan.items).filter(({ issue }) => issue === null || runs !== OUTPUT_BROKEN);
+  const plannedElsewhere = plan.items.filter(({ repo, approval: { issue } }) => issue === null || (otherRuns !== null && (repo === null || otherRuns.get(repo) !== null)));
+  const main = [...run.main, ...planned, ...own(questions)];
+  const tracker = main.length === 0 ? {} : await trackerAt(place, clone.path, signal);
+  if (tracker === null) return null;
+  const subs = await subApprovals(place, clone.path, [...run.others, ...plannedElsewhere, ...questions], signal);
+  const { repository } = clone;
+  // 読めなかったクローンのほかに、載せられなかったもの。どのリポジトリのものか分からないので、1 つでもあれば名前で絞らない
+  const missing = {
+    ...subs.unread,
+    output_broken: [runs, askings, waiting.asks].filter((read) => read === OUTPUT_BROKEN).length + (otherRuns === null ? 1 : 0),
+    item_unknown: run.unknown + plan.unknown + asks.unknown,
+  };
+  const unreadNames = unreadOf(missing).length === 0 ? repositoriesOf(unreadClones) : undefined;
+  return {
+    container_id: place.container_id,
+    repository,
+    approvals: onePerIssue([...main.map((approval) => ({ ...approval, repository, ...tracker })), ...subs.approvals]),
+    unread: unreadOf({ ...missing, output_broken: missing.output_broken + unreadClones.length }),
+    ...(unreadNames === undefined ? {} : { unread_repositories: unreadNames }),
+    ...(asks.malformed.length === 0 ? {} : { malformed: asks.malformed }),
+  };
+}
+
 /**
  * 動いているコンテナの承認。まるごと読めなかったコンテナは載せない（サーバーは前の依頼を保つ）。一部だけ読めなければ、読めた分に理由と件数（`unread`）を添える（#3609）。
  * 計画と質問はセッションのコンテナごとに別なので、サブリポジトリ（コンテナの中の、主リポジトリでないクローン）の項目も、それを待つコンテナが登録する。
@@ -200,56 +265,19 @@ export async function readSessionApprovalsOr(places: readonly SessionPlace[], si
   const out: PlaceApprovals[] = [];
   const unread: UnreadPlace[] = [];
   const allUnreadClones: UnreadClone[] = [];
-  for (const { place, clone, runs, askings, asks, otherRuns, unreadClones } of clones) {
-    if (runs === null || askings === null || askings === UNKNOWN_VERSION || asks === null) {
+  for (const { place, clone, ...waiting } of clones) {
+    if (!isReadWhole(waiting)) {
       // 待っている承認が無いと読まない。送らなければ、サーバーは前の依頼を保つ
-      unread.push({ container_id: place.container_id, reason: askings === UNKNOWN_VERSION ? "version" : "failed" });
+      unread.push({ container_id: place.container_id, reason: waiting.askings === UNKNOWN_VERSION ? "version" : "failed" });
       continue;
     }
-    // 回答の渡し方（reply・target）は答えるときに読み直すので、サーバーへ送る形（approvalRequest）には入れない
-    const { waits: runWaits, unknown: runUnknown } = runs === OUTPUT_BROKEN ? NO_WAITS : runs;
-    // `ndf run` のリリースの承認は計画の行として出す。計画が受け持たなければ、一覧に出せない待ちとして数える（計画の出力が壊れていれば output_broken が知らせる）
-    const unknownReleases = (path: string, { releases }: RunWaits): number => (askings === OUTPUT_BROKEN || askings.takesRelease(path) ? 0 : releases);
-    const releaseUnknown = runs === OUTPUT_BROKEN ? 0 : unknownReleases(clone.path, runs);
-    const readOthers = [...(otherRuns ?? [])].flatMap(([path, read]) => (read === null ? [] : [{ path, read }]));
-    const otherUnknown = readOthers.reduce((sum, { path, read }) => sum + read.unknown + unknownReleases(path, read), 0);
-    const otherWaits = readOthers.flatMap(({ path, read }) => read.waits.map((approval) => ({ repo: path, approval: { ...approval, source: "run" as const } })));
-    // 計画の行が `ndf ask` の質問を指すときは、質問が人に問うただ 1 つの元なので、計画の行を出さない。回答の後も、質問が残る間は出さない
-    // `ndf run` か質問の出力が壊れていて、同じものを問うか分からない計画の行も、二重に問わないよう出さない（壊れたことは unread で知らせる）
-    const { waits: planWaits, unknown: planUnknown } = askings === OUTPUT_BROKEN ? NO_WAITS : askings;
-    const asked = planWaits.flatMap(({ repo, ask, approval: { reply: _reply, target: _target, ...approval } }) => (ask === null || (asks !== OUTPUT_BROKEN && !asks.ids.has(ask)) ? [{ repo, approval: { ...approval, source: "plan" as const } }] : []));
-    // `ndf ask` の質問も計画と同じくコンテナに 1 か所に置かれ、ほかのリポジトリの質問も並ぶ。どちらも項目の `repo` のリポジトリで登録する
-    // 質問と検証依頼は PR を持たない（検証依頼は対象の Issue を指すが、承認するものではない）
-    const openAsks = await dropClosedAsks(place, clone.path, asks === OUTPUT_BROKEN ? [] : asks.waiting, open, nowMs, signal);
-    const waitingAsks = await tellRevisions(place.run("ndf"), clone.path, openAsks, signal);
-    const questions = waitingAsks.map(({ repo, about: _about, ...ask }) => ({ repo, approval: { ...ask, pr: null, source: "ask" as const } }));
-    const own = (items: typeof asked | typeof questions) => items.flatMap(({ repo, approval }) => (repo === null || repo === clone.path ? [approval] : []));
-    const others = own(asked).filter(({ issue }) => issue === null || runs !== OUTPUT_BROKEN);
-    const askedElsewhere = asked.filter(({ repo, approval: { issue } }) => issue === null || (otherRuns !== null && (repo === null || otherRuns.get(repo) !== null)));
-    const main = [...runWaits.map((approval) => ({ ...approval, source: "run" as const })), ...others, ...own(questions)];
-    const tracker = main.length === 0 ? {} : await trackerAt(place, clone.path, signal);
-    if (tracker === null) {
+    const approvals = await placeApprovalsOf(place, clone, waiting, open, nowMs, signal);
+    if (approvals === null) {
       unread.push({ container_id: place.container_id, reason: "failed" });
       continue;
     }
-    const subs = await subApprovals(place, clone.path, [...otherWaits, ...askedElsewhere, ...questions], signal);
-    const { repository } = clone;
-    // 読めなかったクローンのほかに、載せられなかったもの。どのリポジトリのものか分からないので、1 つでもあれば名前で絞らない
-    const missing = {
-      ...subs.unread,
-      output_broken: [runs, askings, asks].filter((read) => read === OUTPUT_BROKEN).length + (otherRuns === null ? 1 : 0),
-      item_unknown: runUnknown + releaseUnknown + otherUnknown + planUnknown + (asks === OUTPUT_BROKEN ? 0 : asks.unknown),
-    };
-    const unreadNames = unreadOf(missing).length === 0 ? repositoriesOf(unreadClones) : undefined;
-    allUnreadClones.push(...unreadClones);
-    out.push({
-      container_id: place.container_id,
-      repository,
-      approvals: onePerIssue([...main.map((approval) => ({ ...approval, repository, ...tracker })), ...subs.approvals]),
-      unread: unreadOf({ ...missing, output_broken: missing.output_broken + unreadClones.length }),
-      ...(unreadNames === undefined ? {} : { unread_repositories: unreadNames }),
-      ...(asks === OUTPUT_BROKEN || asks.malformed.length === 0 ? {} : { malformed: asks.malformed }),
-    });
+    allUnreadClones.push(...waiting.unreadClones);
+    out.push(approvals);
   }
   return { places: out, unread, unreadClones: allUnreadClones };
 }

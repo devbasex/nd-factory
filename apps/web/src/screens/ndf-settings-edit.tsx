@@ -233,6 +233,27 @@ function removeNoteOf(t: ReturnType<typeof useI18n>["t"], row: SettingRow, scope
   return next === undefined ? t("settings.ndf.edit.removeUnknown") : t("settings.ndf.edit.removeNext", { scope: scopeName(t, next.scope), value: valueText(t, next, row.unit) });
 }
 
+/** まだ終わっていない Pull Request が、この値をどう変えるか。作れなかった変更は、値を打ち直さずにもう一度加えられる */
+function PullChange({ row, pull, base, machineId, onAgain }: { row: SettingRow; pull: Pull; base: string | null; machineId: string; onAgain: (value: string | null, expected: string | null) => void }) {
+  const { t } = useI18n();
+  const status = pullStatusOf(pull);
+  if (PULL_OVER.has(status)) return null;
+  const wanted = pull.changes.find((c) => c.key === row.key)?.value ?? null;
+  const conflict = pull.conflicts.find((c) => c.key === row.key);
+  const show = (value: string | null): string => (value === null ? t("settings.ndf.table.unset") : valueText(t, { value }, row.unit));
+  return (
+    <div role="status" data-part="ndf-change">
+      <p>
+        <PullBadge pull={pull} /> {wanted === null ? t("settings.ndf.repo.removing") : t("settings.ndf.repo.setting", { value: show(wanted) })} <PullLink pull={pull} />
+      </p>
+      <PullProblem pull={pull} machineId={machineId} />
+      {status === "waiting" ? <OfflineNote machineId={machineId} /> : null}
+      {conflict === undefined ? null : <p>{t("settings.ndf.edit.conflict", { current: show(conflict.current), value: show(wanted) })}</p>}
+      {status === "conflict" || status === "failed" || status === "expired" ? <Button onClick={() => onAgain(wanted, conflict === undefined ? base : conflict.current)}>{t("settings.ndf.repo.again")}</Button> : null}
+    </div>
+  );
+}
+
 /** リポジトリの値の欄。値を変更に加えるか、ためた変更と一緒にその場で Pull Request にする。ためた変更だけを出すのは DraftBar */
 function RepositoryEditor({ row, rule, editing, changes }: { row: SettingRow; rule: NdfSettingRule; editing: Editing; changes: Changes }) {
   const { t } = useI18n();
@@ -242,33 +263,17 @@ function RepositoryEditor({ row, rule, editing, changes }: { row: SettingRow; ru
   const draft = drafts[row.key];
   const current = draft === undefined ? base : draft.value;
   const latest = latestPull(changes, row.key);
-  const status = latest === undefined ? null : pullStatusOf(latest);
-  const wanted = latest?.changes.find((c) => c.key === row.key)?.value ?? null;
-  const conflict = latest?.conflicts.find((c) => c.key === row.key);
-  const show = (value: string | null): string => (value === null ? t("settings.ndf.table.unset") : valueText(t, { value }, row.unit));
   const put = (value: string | null, expected: string | null) => setDrafts(withDraft(drafts, row.key, value, expected));
   const expected = draft === undefined ? base : draft.expected;
-  // 作れなかった変更は、値を打ち直さずにもう一度加えられる
-  const again = latest !== undefined && (status === "conflict" || status === "failed" || status === "expired");
   return (
     <section className="nd-ndf-edit" data-part="ndf-edit">
       <h3>{t("settings.ndf.edit.title", { scope: scopeName(t, "repo") })}</h3>
       <p className="nd-note">{t("settings.ndf.repo.lead", { repository: place.repository?.name ?? "" })}</p>
       {row.scope === "repo" || row.scope === "default" ? null : <p data-part="ndf-other-scope">{t("settings.ndf.edit.other", { scope: scopeName(t, row.scope) })}</p>}
-      {latest === undefined || status === null || PULL_OVER.has(status) || draft !== undefined ? null : (
-        <div role="status" data-part="ndf-change">
-          <p>
-            <PullBadge pull={latest} /> {wanted === null ? t("settings.ndf.repo.removing") : t("settings.ndf.repo.setting", { value: show(wanted) })} <PullLink pull={latest} />
-          </p>
-          <PullProblem pull={latest} machineId={place.machineId} />
-          {status === "waiting" ? <OfflineNote machineId={place.machineId} /> : null}
-          {conflict === undefined ? null : <p>{t("settings.ndf.edit.conflict", { current: show(conflict.current), value: show(wanted) })}</p>}
-          {again ? <Button onClick={() => put(wanted, conflict === undefined ? base : conflict.current)}>{t("settings.ndf.repo.again")}</Button> : null}
-        </div>
-      )}
+      {latest === undefined || draft !== undefined ? null : <PullChange row={row} pull={latest} base={base} machineId={place.machineId} onAgain={put} />}
       {draft === undefined ? null : (
         <div role="status" data-part="ndf-draft">
-          <p>{draft.value === null ? t("settings.ndf.repo.draftRemove") : t("settings.ndf.repo.draftSet", { value: show(draft.value) })}</p>
+          <p>{draft.value === null ? t("settings.ndf.repo.draftRemove") : t("settings.ndf.repo.draftSet", { value: valueText(t, { value: draft.value }, row.unit) })}</p>
           <Button onClick={() => put(draft.expected, draft.expected)}>{t("settings.ndf.repo.undo")}</Button>
         </div>
       )}

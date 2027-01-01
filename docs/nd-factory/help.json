@@ -259,7 +259,7 @@
     },
     {
       "title": "ビギナーモードを使い始める・やめる",
-      "summary": "AI の文と質問をやさしくする設定を使い始め、効いているかを確かめ、止める",
+      "summary": "ソフトウェア作りが初めての人に合わせた質問と説明に切り替え、合わなければ元に戻す",
       "section": "使い方",
       "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/beginner-mode.md",
@@ -508,8 +508,8 @@
       ]
     },
     {
-      "title": "プラグインを追加して、止める・削除するマニュアル",
-      "summary": "AI ができることを増やすプラグインを GitHub から追加し、使わないものを止める・削除する",
+      "title": "プラグインを追加して、更新する・止める・削除するマニュアル",
+      "summary": "AI ができることを増やすプラグインを、検索するか GitHub のリポジトリを指定して追加し、新しいバージョンに更新し、使うプロジェクトを選び、使わないものを止める・削除する",
       "section": "使い方",
       "path": "docs/nd-factory/manual/plugins.md",
       "covers": [
@@ -577,6 +577,17 @@
       "covers": [
         "apps/web/src/screens/shared/machine-stop.tsx",
         "apps/web/src/screens/local/machine-rest.ts"
+      ]
+    },
+    {
+      "title": "PC のストレージを多く使っているものを見るマニュアル",
+      "summary": "所有PC のストレージを多く使っているものの上位と残りの件数をページで見て、全部を PC の記録で見る",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/pc-storage.md",
+      "covers": [
+        "apps/web/src/screens/local/storage-notice.ts",
+        "apps/nd-runtime/src/storage.ts",
+        "packages/contracts/src/storage-alerts.ts"
       ]
     },
     {
@@ -836,7 +847,7 @@
     },
     {
       "title": "動いている機能を、別のリポジトリに分ける",
-      "summary": "もう動いている機能を別のリポジトリに移すように AI に頼み、進みを確かめ、承認に答える",
+      "summary": "もう動いている機能を別のリポジトリに移す仕事を AI に頼み、進みを確かめ、承認や操作の頼みに答える",
       "section": "開発の手順",
       "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/repository-split.md",
@@ -952,7 +963,7 @@
     },
     {
       "title": "設定のコマンドで、エラーの文が出たとき",
-      "summary": "「知らないキー」か「守りのキーなので…」と出たときに、自分で直す",
+      "summary": "「知らないキー」「守りのキーなので…」「変更の記録は残っていない」「JSON の形でない」と出たときに、自分で直す",
       "section": "うまくいかないとき",
       "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/setting-errors.md",
