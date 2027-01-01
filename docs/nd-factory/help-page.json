@@ -773,6 +773,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-value-guide.md",
+      "id": "ndf-setting-value-guide",
+      "audience": "user",
+      "en": {
+        "title": "Decide how to approve, merge, and release",
+        "summary": "Pick an answer to settings questions about approvals, who merges changes, and how versions and changes are released"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/setting-reask.md",
       "id": "ndf-setting-reask",
       "audience": "user",
@@ -1013,6 +1023,16 @@
       "en": {
         "title": "Resume stopped work, or stop it yourself",
         "summary": "Find out why work stopped and continue it, or pause work and resume later"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/rebuild-records.md",
+      "id": "ndf-rebuild-records",
+      "audience": "user",
+      "en": {
+        "title": "Rebuild broken records and continue work",
+        "summary": "When work stops because its progress records are broken, rebuild them and carry on"
       }
     },
     {
