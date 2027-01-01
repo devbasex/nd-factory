@@ -17,6 +17,7 @@ import { supportsFeature } from "../machines/features.ts";
 import { load } from "../projects/rows.ts";
 import { accountSecretRows, deliveryOf, ownSecretRows, type PrivateRepositoryCheck, readSessionSecrets, receivedSecretRows, secretRowsOf, type SessionOwner, type SessionSecret, winningSecrets } from "../secrets/delivery.ts";
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
+import { type Failed, failed, failedAtLimit } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { readContainers } from "./consultations.ts";
 import { clisForClouds } from "./session-clouds.ts";
@@ -26,7 +27,7 @@ import { ANY } from "./rows.ts";
 // セッションに渡すシークレット（docs/nd-factory/detail/secrets.md の「渡し方の決まり」「コンテナへの展開」）。
 // 始めるときに渡す ID を決めて行に残し、nd ランタイムが受け取るときに、今の席と割り当てでもう一度照らす
 
-type Chosen = { readonly ok: true; readonly ids: string[] } | { readonly ok: false; readonly reason: "state_mismatch" | "too_many_secrets" };
+type Chosen = { readonly ok: true; readonly ids: string[] } | Failed;
 
 /** 始める・再開するセッションに渡すシークレットの ID。asked が無ければ、非公開のリポジトリの「いつも渡す」だけ */
 export async function chooseSecrets(db: Db, owner: SessionOwner, repository: RepositoryRow, asked: readonly string[] | undefined, isPrivate: PrivateRepositoryCheck | undefined): Promise<Chosen> {
@@ -35,11 +36,11 @@ export async function chooseSecrets(db: Db, owner: SessionOwner, repository: Rep
   if (asked !== undefined) {
     const ids = [...new Set(asked)];
     // フロントが読んだ後に、消えたか、ほかの置き場が勝つようになった。読み直して選び直してもらう
-    return ids.every((id) => winners.some(({ row }) => row.secret_id === id)) ? { ok: true, ids } : { ok: false, reason: "state_mismatch" };
+    return ids.every((id) => winners.some(({ row }) => row.secret_id === id)) ? { ok: true, ids } : failed(409, "state_mismatch");
   }
   const delivery = await deliveryOf(winners, async () => (await isPrivate?.(repository)) === true);
   const ids = winners.filter((secret) => delivery(secret) === "always").map(({ row }) => row.secret_id);
-  return ids.length > SESSION_SECRETS_MAX ? { ok: false, reason: "too_many_secrets" } : { ok: true, ids };
+  return ids.length > SESSION_SECRETS_MAX ? failedAtLimit(409, "too_many_secrets", ids.length, SESSION_SECRETS_MAX) : { ok: true, ids };
 }
 
 type Runtime = Pick<MachineRow, "runtime_version" | "runtime_features">;
@@ -190,21 +191,28 @@ const givenWrites = (chosen: readonly SessionSecret[], teamId: string, userId: s
       return { ...putIfAbsent({ table: "local", item: rowToCreate(givenSecretCodec, given), onConflict: "fail" }), condition: ANY };
     });
 
+/** 知らせに載せるシークレットの行と、上限で切って載せない残りの数 */
+type AddedSecrets = { readonly rows: readonly SecretRow[]; readonly remaining: number };
+
 /**
  * 今の版で足したシークレットの行。選んで渡すものは、前に置いた組に無かった ID で見る。アカウントの全部を渡すミッションのセッションは ID を持たないので、
- * 前に置けた版（無ければ、始めたか再開した時刻）の後、今の版に上げた時刻までに登録したもので見る。値の変更は、どちらでも足したことにしない
+ * 前に置けた版（無ければ、始めたか再開した時刻）の後、今の版に上げた時刻までに登録したもので見る。値の変更は、どちらでも足したことにしない。
+ * ミッションのセッションで上限を超えた分は切り、切った数を remaining で返す
  */
-export async function addedSecrets(db: Db, userId: string, row: SessionContainerRow): Promise<SecretRow[]> {
+export async function addedSecrets(db: Db, userId: string, row: SessionContainerRow): Promise<AddedSecrets> {
   if (isMission(row)) {
     const since = Math.max(...[row.created_at, row.resumed_at, row.secrets_placed?.at].flatMap((at) => (at === undefined ? [] : [Date.parse(at)])));
     const until = Date.parse(row.secrets_revised_at ?? row.created_at);
     const isAdded = ({ created_at: at }: SecretRow): boolean => at !== undefined && Date.parse(at) > since && Date.parse(at) <= until;
-    return (await accountSecretRows(db, userId, row.account_group)).filter(isAdded).slice(-SESSION_SECRETS_MAX);
+    const all = (await accountSecretRows(db, userId, row.account_group)).filter(isAdded);
+    const rows = all.slice(-SESSION_SECRETS_MAX);
+    return { rows, remaining: all.length - rows.length };
   }
   const before = row.secrets_placed?.secret_ids ?? [];
   const added = (row.secret_ids ?? []).filter((id) => !before.includes(id));
-  if (added.length === 0) return [];
-  return (await readSessionSecrets(db, { userId, projectId: row.project_id, teamId: row.team_id, accountGroup: row.account_group })).flatMap(({ row: secret }) => (added.includes(secret.secret_id) ? [secret] : []));
+  if (added.length === 0) return { rows: [], remaining: 0 };
+  const candidates = await readSessionSecrets(db, { userId, projectId: row.project_id, teamId: row.team_id, accountGroup: row.account_group });
+  return { rows: candidates.flatMap(({ row: secret }) => (added.includes(secret.secret_id) ? [secret] : [])), remaining: 0 };
 }
 
 /**
@@ -212,5 +220,5 @@ export async function addedSecrets(db: Db, userId: string, row: SessionContainer
  * 名前・ツールと何の値か・種類・用途の説明と使い方だけを書き、値は書かない。足したものが今の行に無ければ（置いた後に消した）書かない。
  * noticed は前に知らせた ID、missing は要るのに入れられなかったクラウドの CLI、failures はその失敗した段（secrets.md の「クラウドの CLI」）
  */
-export const secretsGivenText = (added: readonly SecretRow[], noticed: readonly string[], missing: readonly SessionCli[] = [], failures: readonly CliFailure[] = []): string | null =>
-  added.length === 0 ? null : secretsNoticeText(added.map((row) => ({ name: row.name, kind: row.kind, label: toolLabelOf(row) ?? undefined, description: row.description, again: noticed.includes(row.secret_id) })), missing, failures);
+export const secretsGivenText = ({ rows, remaining }: AddedSecrets, noticed: readonly string[], missing: readonly SessionCli[] = [], failures: readonly CliFailure[] = []): string | null =>
+  rows.length === 0 ? null : secretsNoticeText(rows.map((row) => ({ name: row.name, kind: row.kind, label: toolLabelOf(row) ?? undefined, description: row.description, again: noticed.includes(row.secret_id) })), missing, failures, remaining);

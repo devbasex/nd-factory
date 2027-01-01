@@ -95,8 +95,8 @@ describe("セッションの開始", () => {
     expect(await w.choose(B)).toEqual({ ok: true, ids: [b, any] });
     expect(await w.choose(undefined)).toEqual({ ok: true, ids: [first, any] });
     expect(await w.choose("none")).toEqual({ ok: true, ids: [any] });
-    expect(await w.choose(A, [a, b])).toEqual({ ok: false, reason: "state_mismatch" });
-    expect(await w.choose(A, [first])).toEqual({ ok: false, reason: "state_mismatch" });
+    expect(await w.choose(A, [a, b])).toEqual(refusal(409, "state_mismatch"));
+    expect(await w.choose(A, [first])).toEqual(refusal(409, "state_mismatch"));
   });
 
   it("2 つ以上の人が選ばずに始めると、none の印を付けて「どのグループでも使う」ものだけを渡し、一覧にもそれだけを出す", async () => {
@@ -406,7 +406,7 @@ describe("選ばずに始めたセッションと、消したアカウントグ�
     const w = setup({ groups });
     const { first, any } = await w.four();
     expect(await w.choose(group)).toEqual({ ok: true, ids: [any] });
-    expect(await w.choose(group, [first])).toEqual({ ok: false, reason: "state_mismatch" });
+    expect(await w.choose(group, [first])).toEqual(refusal(409, "state_mismatch"));
     w.missionIn(group);
     expect(await w.receive()).toEqual(["SHARED@any"]);
   });
@@ -416,7 +416,7 @@ it("フィーチャートグル account_groups が Off でも、判定が効く"
   const w = setup();
   const { b, any } = await w.four();
   w.turn(false);
-  expect(await w.choose(A, [b])).toEqual({ ok: false, reason: "state_mismatch" });
+  expect(await w.choose(A, [b])).toEqual(refusal(409, "state_mismatch"));
   expect((await w.read(ME, "session_secrets.list", { project_id: PRJ, repository: "acme/web" })).items.map((s) => s["secret_id"])).toEqual([any]);
   w.missionIn(A);
   expect(await w.receive()).toEqual(["ONLY_A@a", "SHARED@any"]);
@@ -451,7 +451,7 @@ describe("チームとプロジェクトが変わったとき", () => {
     const [repository] = await repositoriesOf(w.db, NEXT_PRJ);
     const choose = (asked?: string[]) => chooseSecrets(w.db, { userId: OWNER, projectId: NEXT_PRJ, teamId: OTHER_TEAM, accountGroup: A }, repository!.row, asked, async () => true);
     expect(await choose()).toEqual({ ok: true, ids: [] });
-    expect(await choose([a])).toEqual({ ok: false, reason: "state_mismatch" });
+    expect(await choose([a])).toEqual(refusal(409, "state_mismatch"));
   });
 
   it("プロジェクトの割り当てのチームが変わっても、再開したセッションのアカウントグループは変わらず、ほかのグループの鍵は渡らない", async () => {

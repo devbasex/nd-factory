@@ -7,6 +7,7 @@ import { givenSecretCodec, givenSecretKey, type SecretTransferProblem, type Secr
 import type { SecretEntryChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import {
   secretCodec,
+  SECRET_VALUE_MAX_BYTES,
   secretWriterOf,
   secretDeletedCodec,
   secretEnvelopeValueCodec,
@@ -37,7 +38,8 @@ import { groupOfCaller, groupToEnter, groupToList, groupToStart, refOf, visibleT
 import { accountSecretRows, deliveryOf, type PrivateRepositoryCheck, readSessionSecrets, receivedSecrets, type SessionSecret, winningSecrets } from "./delivery.ts";
 import type { SealedSecret, SecretEncryptor } from "./encrypt.ts";
 import { allSharesRemoval, createShareHandlers, isReceivedName, type SharedView, sharedViews } from "./shares.ts";
-import { descriptionRefusal, nameRefusal, valueRefusal } from "@nd-factory/contracts/secret-rules";
+import { type Capacity, capacityFor } from "@nd-factory/contracts/capacity";
+import { descriptionRefusal, nameRefusal, secretValueBytes, valueRefusal } from "@nd-factory/contracts/secret-rules";
 import { registeredToolId, toolIdOf, toolOfName } from "@nd-factory/contracts/secret-tools";
 
 // シークレットの一覧・作成・変更・削除と、始めるページと席を外す確認が読む 2 つの一覧（F44。docs/nd-factory/detail/secrets.md の「登録する操作」「始めるとき」）。
@@ -63,7 +65,7 @@ type Holder = ListItem | SecretToEnter | UpdateItem | DeleteItem | HolderRef;
 type Place = { readonly holderId: string; readonly teamId?: Id<"team">; readonly isVisible?: (row: SecretRow) => boolean; readonly isOwner?: boolean; readonly guards: readonly TransactItem[] };
 type Found = { readonly ok: true; readonly place: Place } | { readonly ok: false; readonly refused: HandlerOutput };
 
-const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
+const refuse = (status: number, reason: string, capacity?: Capacity): HandlerOutput => ({ result: failed(status, reason, capacity), writes: [] });
 const NOT_FOUND = refuse(404, "not_found");
 
 const ownPlace = async (ctx: HandlerContext): Promise<Place> => ({ holderId: personOf(ctx), isVisible: await visibleToCaller(ctx), guards: [] });
@@ -181,12 +183,13 @@ const newValue = (ref: SecretRef, sealed: SealedSecret): TransactItem =>
 
 type SentValue = NonNullable<NewSecret["value"] | UpdateItem["value"]>;
 // 送られた値のうち、暗号化する文字列（変えないなら undefined）と、行に平文で置く SSO のリージョン（文字列の値なら無い）
-type ReadValue = { readonly ok: true; readonly secret: string | undefined; readonly region: string | undefined } | { readonly ok: false; readonly reason: string };
+type ReadValue = { readonly ok: true; readonly secret: string | undefined; readonly region: string | undefined } | { readonly ok: false; readonly reason: string; readonly capacity?: Capacity };
 
 /** 送られた値を読む。target は値の入る先で、sso_region は今の行のもの（登録では無い） */
 function readValue(sent: SentValue, target: Pick<SecretRow, "name" | "kind" | "sso_region">): ReadValue {
   if (typeof sent === "string") {
     const reason = valueRefusal(sent);
+    if (reason === "value_too_long") return { ok: false, reason, capacity: capacityFor(reason, secretValueBytes(sent), SECRET_VALUE_MAX_BYTES) };
     return reason === null ? { ok: true, secret: sent, region: undefined } : { ok: false, reason };
   }
   if (target.name !== AWS_CONFIG_NAME || target.kind !== "file") return { ok: false, reason: "item_invalid" };
@@ -243,7 +246,7 @@ const createSecret =
     const refusedName = nameRefusal(item.name);
     if (refusedName !== null) return refuse(400, refusedName);
     const sent = item.value === undefined ? null : readValue(item.value, item);
-    if (sent?.ok === false) return refuse(400, sent.reason);
+    if (sent?.ok === false) return refuse(400, sent.reason, sent.capacity);
     const refusal = descriptionRefusal(item.description);
     if (refusal !== null) return refuse(400, refusal);
     const selectable = await selectableProjects(deps, ctx, item);
@@ -342,7 +345,7 @@ const updateSecret =
     if (!found.ok) return found.refused;
     const { place, read } = found;
     const update = readUpdate(item, read.row);
-    if (!update.ok) return refuse(400, update.reason);
+    if (!update.ok) return refuse(400, update.reason, update.capacity);
     const { sent } = update;
     const selectable = await selectableProjects(deps, ctx, item);
     const projectIds = projectIdsOf(item, selectable, read.row.project_ids);

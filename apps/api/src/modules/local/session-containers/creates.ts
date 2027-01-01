@@ -36,7 +36,7 @@ const createHandler = (given: LocalDeps): Handler => async (raw, ctx) => {
   const grouped = await columnsToStart(ctx, item.account_group);
   if (grouped === null) return NOT_FOUND;
   const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: item.project_id, teamId: can.teamId, accountGroup: grouped.account_group }, can.repository, item.secret_ids, deps.isPrivateRepository);
-  if (!secrets.ok) return refuse(409, secrets.reason);
+  if (!secrets.ok) return { result: secrets, writes: [] };
   const clouds = await chooseClouds(can.project, item.clouds, privateCheck(deps, can.repository));
   if (!clouds.ok) return refuse(409, clouds.reason);
   const continued = item.continue_from === undefined ? null : await continueWrites(ctx, machine, can, item.project_id, item.continue_from);

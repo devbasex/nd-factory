@@ -15,6 +15,7 @@ import { carryFor } from "../session-carries.ts";
 import { maySplitBranches, movedBranches } from "../session-branches.ts";
 import { moveWrites, openSourceOf, retireTargetOf } from "../session-moves.ts";
 import { whenFlagOn } from "../../saas/index.ts";
+import { failedAtLimit } from "../../teams/rules.ts";
 import { type Change, type ChangeItem, changeHandler } from "./changes.ts";
 import { type CheckContext, type Startable, consultationRefused, privateCheck, startable } from "./starts.ts";
 import { NOT_FOUND, STATE_MISMATCH, accepted, instruct, refuse } from "./rows.ts";
@@ -39,7 +40,7 @@ async function resumable(deps: LocalDeps, ctx: CheckContext, machine: MachineRow
   const account = row.consultation?.mission === true && (item.secret_ids?.length ?? 0) > 0 ? await accountSecretRows(ctx.db, machine.user_id, row.account_group) : [];
   if (row.consultation !== undefined && ((item.secret_ids ?? []).some((id) => !account.some((secret) => secret.secret_id === id)) || (item.clouds?.length ?? 0) > 0)) return STATE_MISMATCH;
   const secrets = await chooseSecrets(ctx.db, { userId: machine.user_id, projectId: row.project_id, teamId: can.teamId, accountGroup: row.account_group }, can.repository, row.consultation === undefined ? item.secret_ids : [], deps.isPrivateRepository);
-  if (!secrets.ok) return refuse(409, secrets.reason);
+  if (!secrets.ok) return { result: secrets, writes: [] };
   const clouds = row.consultation === undefined ? await chooseClouds(can.project, item.clouds, privateCheck(deps, can.repository)) : { ok: true as const, clouds: [] };
   if (!clouds.ok) return refuse(409, clouds.reason);
   return { can, secretIds: secrets.ids, clouds: clouds.clouds };
@@ -61,7 +62,7 @@ async function refusalToMove(ctx: HandlerContext, row: SessionContainerRow, targ
   // 移す先に行が残っていてよいのは、前に移してきて、もう動いていないものだけ
   if (before !== undefined && (before.state !== "moved" || before.instruction !== null)) return STATE_MISMATCH;
   if (!supportsFeature(target, "session_move")) return refuse(409, "runtime_outdated");
-  return before === undefined && held.length >= SESSION_CONTAINERS_MAX ? refuse(409, "session_containers_full") : null;
+  return before === undefined && held.length >= SESSION_CONTAINERS_MAX ? { result: failedAtLimit(409, "session_containers_full", held.length, SESSION_CONTAINERS_MAX), writes: [] } : null;
 }
 
 // 停止中のセッションを、自分の別の PC で再開する（docs/nd-factory/session-move.md）。移す先の PC で再開と同じ照らしを通し、渡す組は選ばなければ今の組を写す。

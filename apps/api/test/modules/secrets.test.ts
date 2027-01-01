@@ -241,7 +241,7 @@ describe("シークレットの登録", () => {
 
   it("値の上限 32,768 は文字でなくバイトで数える", async () => {
     const w = secretWorld();
-    expect(await w.call(ME, "secrets.create", { ...teamSecret, value: "あ".repeat(10_923) })).toEqual(refusal(400, "value_too_long"));
+    expect(await w.call(ME, "secrets.create", { ...teamSecret, value: "あ".repeat(10_923) })).toEqual({ ...refusal(400, "value_too_long"), capacity: { now: 32_769, limit: 32_768, unit: "bytes", reduce: "shrink" } });
     expect(await w.call(ME, "secrets.create", { ...teamSecret, value: "a".repeat(32_768) })).toMatchObject({ ok: true });
   });
 

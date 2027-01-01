@@ -51,7 +51,7 @@ export function pageOf<T>(rows: readonly T[], keyOf: (row: T) => string, opts: {
   return { items, next_cursor: after.length > limit && last !== undefined ? keyOf(last) : null };
 }
 
-type Failed = { readonly ok: false; readonly status: number; readonly reason: string; readonly capacity?: Capacity };
+export type Failed = { readonly ok: false; readonly status: number; readonly reason: string; readonly capacity?: Capacity };
 
 // 要素の失敗の結果（操作の契約の理由のコードをそのまま返す）。待っても通らない上限で断るときは、今の値・上限・減らし方を渡す
 export const failed = (status: number, reason: string, capacity?: Capacity): Failed => ({ ok: false, status, reason, ...(capacity === undefined ? {} : { capacity }) });
