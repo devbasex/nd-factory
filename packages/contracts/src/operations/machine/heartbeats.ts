@@ -94,7 +94,8 @@ const frontFixWanted = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("waiting"), session_id: idOf("ses") }),
 ]);
 const FRONT_FIXES_MAX = 100;
-const FRONT_UNSETTLED_MAX = 200;
+/** front_unsettled の文と回答の、それぞれの上限。この数まで載っていれば、載せきれなかったものがありうる */
+export const FRONT_UNSETTLED_MAX = 200;
 
 // 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
 // 全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで

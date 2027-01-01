@@ -5,7 +5,7 @@ import type { Clock } from "@nd-factory/core/clock";
 import { replaceRead, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey } from "@nd-factory/core/db";
 import type { Logger } from "@nd-factory/core/log";
-import { actionableHoldOf, answerableNow, holdOf, notWaitedOf } from "../decisions/answerable.ts";
+import { actionableHoldOf, answerableNow, holdOf, issueTitleOf, notWaitedOf } from "../decisions/answerable.ts";
 import { loadApproval, stateOf, waitingApprovals } from "../decisions/waiting.ts";
 import type { GithubApp } from "../projects/github-app.ts";
 import { load, loadAll, type Loaded, loadProject, workProjectOf } from "../projects/rows.ts";
@@ -91,31 +91,31 @@ export async function readinessOf(deps: Pick<DeliverDeps, "db" | "github" | "clo
   return (await notWaitedOf(db, row, waiting)) === null ? "later" : "gone";
 }
 
-/** 通知 1 つの文。詳しい内容を出す通知先が無ければ、プロジェクトの名前を読まない */
-export async function noticeMessage(deps: Pick<DeliverDeps, "db" | "webOrigin">, notice: NoticeRow, detailed: boolean): Promise<Message> {
+/** 通知 1 つの文の材料。詳しい内容を出す通知先が無ければ、プロジェクトの名前と Issue の題を読まない */
+export async function noticeMessage(deps: Pick<DeliverDeps, "db" | "github" | "webOrigin">, notice: NoticeRow, detailed: boolean): Promise<Message> {
   const { db } = deps;
   // ストレージの通知はプロジェクトを持たない。印をマシンの ID にし、同じ PC の知らせを端末で 1 つにまとめる
   if (notice.storage !== undefined || notice.project_id === undefined) return { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.target_id, storage: storageNoticeFacts.safeParse(notice.storage).data };
-  // 仕事のリポジトリの通知には、詳しい内容を出す通知先でも名前と題を、どの通知先でも依頼の題を載せない（I36）
+  // 仕事のリポジトリの通知には、どの通知先でも中身を載せない（I36）
   const work = (await workProjectOf(db, notice.user_id))?.row.project_id === notice.project_id;
   // 持ち主だけが読める依頼の通知には、どの通知先でも名前・番号・題を載せない。Slack の通知先は、ほかのメンバーも読むことがある
   const ownerOnly = notice.owner_only === true;
-  const hidden = ownerOnly || (detailed && work);
-  const project = detailed && !hidden ? (await loadProject(db, notice.project_id))?.row.name : undefined;
-  // 依頼の題（「承認待ち・問い合わせ」の行の題）は、詳しい内容を出さない通知先にも載せる
+  const isHidden = work || ownerOnly;
+  const project = detailed && !isHidden ? (await loadProject(db, notice.project_id))?.row.name : undefined;
   const asked = notice.target_id.startsWith("apr_") ? (await loadApproval(db, notice.project_id, notice.target_id))?.row : undefined;
-  const subject = work || ownerOnly ? undefined : asked?.title;
+  const title = detailed && !isHidden && asked !== undefined ? await issueTitleOf(deps.github, db, asked) : undefined;
   return {
     kind: notice.kind,
     url: noticeUrl(deps.webOrigin, notice),
     // 依頼の ID を印にする。同じ依頼の通知は端末で 1 つにまとまり、答えたフロントがこの印で閉じる
     tag: notice.target_id,
-    issues: hidden ? [] : notice.issue_numbers,
+    issues: ownerOnly || (detailed && work) ? [] : notice.issue_numbers,
     // 名前と題を載せない通知では、変わる動作の 1 文も載せない
-    approval: hidden && notice.approval !== undefined ? { ...notice.approval, behavior: undefined } : notice.approval,
+    approval: isHidden && notice.approval !== undefined ? { ...notice.approval, behavior: undefined } : notice.approval,
     hold: notice.hold !== undefined,
     reasked: asked?.reasked === true,
-    details: { project, title: hidden ? undefined : notice.issue_title, subject },
+    hidden: isHidden,
+    details: isHidden ? undefined : { project, title, subject: asked?.headline ?? asked?.title },
   };
 }
 

@@ -157,8 +157,8 @@ describe("持ち主だけが読める依頼の通知", () => {
     expect(s.notices()).toEqual([expect.objectContaining({ user_id: OWNER, kind: "question", target_id: s.id })]);
     expect((await s.read(human(OWNER), "notices.list", {})).items).toHaveLength(1);
     for (const detailed of [false, true]) {
-      const message = await noticeMessage({ db: s.db, webOrigin: "https://app.example.com" }, s.notices()[0]!, detailed);
-      expect(message).toMatchObject({ kind: "question", tag: s.id, issues: [], details: { project: undefined, title: undefined, subject: undefined } });
+      const message = await noticeMessage({ db: s.db, github: null, webOrigin: "https://app.example.com" }, s.notices()[0]!, detailed);
+      expect(message).toMatchObject({ kind: "question", tag: s.id, issues: [], hidden: true, details: undefined });
     }
   });
 

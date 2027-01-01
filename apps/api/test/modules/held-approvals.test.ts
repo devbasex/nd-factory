@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { type DeliverDeps, noticeMessage, readinessOf } from "../../src/modules/notices/deliver.ts";
-import { messageText } from "../../src/modules/notices/text.ts";
+import { noticeText } from "../../src/modules/notices/text.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { bodyOf, type Env, heartbeatBody, newEnv, register, send } from "./machine-harness.ts";
 import { delegation, human, id, INC, MCH, MEMBER, MEMBER_MCH, mission, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
@@ -224,11 +224,14 @@ describe("登録を頼む通知", () => {
 
   it("登録を頼む文にし、題・番号・リポジトリ・プロジェクトの名前を載せない", async () => {
     const s = await held();
-    const message = await noticeMessage({ db: s.db, webOrigin: "https://app.example.com" }, s.notices()[0]!, true);
+    const message = await noticeMessage({ db: s.db, github: null, webOrigin: "https://app.example.com" }, s.notices()[0]!, true);
     // 文の出典は docs/nd-factory/detail/decisions.md の「登録していないリポジトリの承認」
-    const same = (text: string) => text;
-    expect(messageText(message, "ja", { show_details: true }, same)).toBe("要求の承認が、リポジトリの登録を待っています。プロジェクトに登録すると進みます");
-    expect(messageText(message, "en", { show_details: true }, same)).toBe("Requirement approval is waiting for its repository to be added to the project. Add the repository to continue");
+    for (const kind of ["web_push", "slack"] as const) {
+      for (const show_details of [true, false]) {
+        expect(noticeText(message, "ja", { kind, show_details })).toEqual({ title: "登録: リポジトリを追加してください", body: "プロジェクトに登録するまで、答えられず進みません。" });
+        expect(noticeText(message, "en", { kind, show_details })).toEqual({ title: "Setup: Add the repository", body: "Add the repository to the project to continue." });
+      }
+    }
     expect(JSON.stringify(message)).not.toMatch(/new-app|acme-web|新しい一覧/);
   });
 

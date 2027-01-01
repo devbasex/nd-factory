@@ -18212,6 +18212,11 @@
 "minLength": 1,
 "maxLength": 2000
 },
+"headline": {
+"type": "string",
+"minLength": 1,
+"maxLength": 2000
+},
 "short_id": {
 "type": "string",
 "pattern": "^[0-9a-f]{8}$"
@@ -20336,6 +20341,12 @@
 "title"
 ],
 "additionalProperties": false
+},
+
+"headline": {
+"type": "string",
+"minLength": 1,
+"maxLength": 2000
 },
 
 "decide": {

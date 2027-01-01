@@ -71,10 +71,11 @@ function cleanContent(content: RelayContent): RelayContent {
 const given = <K extends string, T>(name: K, value: T | undefined, clean: (value: T) => T): Partial<Record<K, T>> => (value === undefined ? {} : ({ [name]: clean(value) } as Partial<Record<K, T>>));
 
 /** 依頼の前置きと取り次ぎの資料が共に持つ項目の掃除。どの文も平文として扱い、開く所は http と https だけを残す。伏せ字は資料の全体に通してある */
-const cleanHead = ({ premise, problem, to_decide, target }: Pick<RequestBrief, "premise" | "problem" | "to_decide" | "target">): Pick<RequestBrief, "premise" | "problem" | "to_decide" | "target"> => ({
+const cleanHead = ({ premise, problem, to_decide, headline, target }: Pick<RequestBrief, "premise" | "problem" | "to_decide" | "headline" | "target">): Pick<RequestBrief, "premise" | "problem" | "to_decide" | "headline" | "target"> => ({
   ...given("premise", premise, line),
   ...given("problem", problem, line),
   ...given("to_decide", to_decide, line),
+  ...given("headline", headline, line),
   ...given("target", target, ({ title, version, url }) => ({ title: line(title), ...given("version", version, line), ...(url !== undefined && isWebUrl(url) ? { url } : {}) })),
 });
 

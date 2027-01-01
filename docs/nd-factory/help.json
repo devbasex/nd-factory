@@ -150,7 +150,9 @@
       "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/other-computer.md",
       "covers": [
-        "plugins/ndf/src/ndf/domains/queue/shared_asks.py"
+        "plugins/ndf/src/ndf/domains/queue/owned.py",
+        "plugins/ndf/src/ndf/domains/queue/shared_rows.py",
+        "plugins/ndf/src/ndf/domains/run/owners.py"
       ]
     },
     {
@@ -685,6 +687,16 @@
       ]
     },
     {
+      "title": "決まったファイルが変わるときだけ、取り込む前に確かめる",
+      "summary": "見ないうちに変わると困るファイルを決め、そのファイルを変える仕事だけ承認の質問を受ける",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/file-approval.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/approval_hold.py"
+      ]
+    },
+    {
       "title": "承認しなかった後に、やり直しを頼む",
       "summary": "承認しなかった仕事が作り直されているか止まっているかを見分け、やり直しを頼む",
       "section": "開発の手順",
@@ -743,6 +755,18 @@
       ]
     },
     {
+      "title": "ほかの所で始めた仕事が担当しているとき",
+      "summary": "自分の Issue に owned_elsewhere か locked と出たときに、どこの仕事が担当しているかを読む",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/owned-elsewhere.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/owned.py",
+        "plugins/ndf/src/ndf/domains/run/claims.py",
+        "plugins/ndf/src/ndf/domains/run/owners.py"
+      ]
+    },
+    {
       "title": "進む順番を変える・ほかの Issue を待たせる",
       "summary": "まとめて任せた Issue の順番を変え、1 件を待たせる",
       "section": "開発の手順",
@@ -775,6 +799,17 @@
         "plugins/ndf/skills/session-transfer/**",
         "plugins/ndf/src/ndf/domains/queue/transfer_*.py",
         "plugins/ndf/src/ndf/domains/run/transfers.py"
+      ]
+    },
+    {
+      "title": "2 つの所で同時に仕事を進めるときのルール",
+      "summary": "2 台のパソコンや 2 つのフォルダーで進めるときに、どちらがどの Issue を進めるかを知る",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/two-plans.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/owners.py",
+        "plugins/ndf/src/ndf/domains/queue/owned.py"
       ]
     },
     {
@@ -862,6 +897,29 @@
       ]
     },
     {
+      "title": "設定の質問に答えた後にすること",
+      "summary": "答えが設定に入ったかを確かめ、できた PR の内容を見て取り込む",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-answered.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/setting_patrol_answers.py",
+        "plugins/ndf/src/ndf/domains/queue/setting_patrol_issue.py",
+        "plugins/ndf/src/ndf/domains/ask/setting_choice.py"
+      ]
+    },
+    {
+      "title": "設定の質問に答える必要があるかを見る",
+      "summary": "進み具合の表の上の文から、自分の答えを待っている設定の質問があるかを見分ける",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-summary.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/setting_patrol.py",
+        "plugins/ndf/src/ndf/domains/queue/setting_patrol_counts.py"
+      ]
+    },
+    {
       "title": "設定をまとめて決めるかどうかの答えを残す",
       "summary": "設定をまとめて決める作業を行うか行わないかを、理由と一緒にプロジェクトの記録に残す",
       "section": "開発の手順",
@@ -918,6 +976,17 @@
       ]
     },
     {
+      "title": "サブリポジトリで、Vision への提案を使えるようにする",
+      "summary": "中心のプロジェクトを支える別のリポジトリで、目指す姿に近づける提案を受け取る用意をする",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sub-repository-proposals.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/sub_patrols.py",
+        "plugins/ndf/src/ndf/domains/queue/proposals.py"
+      ]
+    },
+    {
       "title": "サブリポジトリの点検を、前の設定から移す",
       "summary": "前のバージョンの設定で決めた自動の点検を、今の設定に書き換える",
       "section": "開発の手順",
@@ -936,6 +1005,27 @@
       "path": "docs/ndf/manual/patrol-schedule.md",
       "covers": [
         "plugins/ndf/src/ndf/domains/queue/patrol_times.py"
+      ]
+    },
+    {
+      "title": "目指す姿に近づける提案を受け取って、作るものを選ぶ",
+      "summary": "何を足し、何をやめるとよいかの AI の提案を読み、作るものだけを選ぶ",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/vision-proposals.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/proposal*.py",
+        "plugins/ndf/src/ndf/domains/ask/proposal_ask.py"
+      ]
+    },
+    {
+      "title": "目指す姿に近づける提案の、届く間隔を変える・止める",
+      "summary": "自分のパソコンで使うすべてのプロジェクトの、提案が届く間隔を変えるか止める",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/vision-proposals-interval.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/proposals.py"
       ]
     },
     {
@@ -1073,6 +1163,17 @@
       "covers": [
         "plugins/ndf/src/ndf/domains/run/outage.py",
         "plugins/ndf/src/ndf/domains/queue/connections.py"
+      ]
+    },
+    {
+      "title": "古い NDF のパソコンを新しくする",
+      "summary": "「NDF を更新する」と名前の出たパソコンの NDF を新しくし、仕事が進むかを確かめる",
+      "section": "うまくいかないとき",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/old-ndf-computer.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/old_asks.py",
+        "plugins/ndf/src/ndf/domains/run/owners.py"
       ]
     },
     {

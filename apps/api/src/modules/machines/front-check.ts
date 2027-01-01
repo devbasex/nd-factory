@@ -1,0 +1,275 @@
+import { isDeepStrictEqual } from "node:util";
+import { countFront, FRONT_TARGETS, type FrontFix, type FrontSeen, frontStepOf, type FrontTarget, type FrontView, isFrontHolding, isFrontMismatch } from "@nd-factory/contracts/front-check";
+import type { HeartbeatRequest, HeartbeatResponse } from "@nd-factory/contracts/machine-endpoint";
+import { isPausedContainer, PURGE_PENDING, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import type { MachineMarkRow } from "@nd-factory/contracts/rows/local/change-marks";
+import { FRONT_CANDIDATES_MAX, FRONT_RECORDS_MAX, type FrontCandidate, frontWatchCodec, frontWatchKey, type FrontWatchRow } from "@nd-factory/contracts/rows/local/front-watches";
+import { settledDisconnections } from "@nd-factory/contracts/triage-window";
+import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { newIdempotencyKey } from "@nd-factory/core/ids";
+import { errorNameOf, type Logger } from "@nd-factory/core/log";
+import type { ApprovalMachineRoutes } from "../decisions/session.ts";
+import { readContainers } from "../local/consultations.ts";
+import type { LocalMachineRoutes } from "../local/index.ts";
+import { isAnswerHeld } from "../local/session-pauses.ts";
+import { load, type Loaded } from "../projects/rows.ts";
+import { type RuntimeFacts, supportsFeature } from "./features.ts";
+import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
+
+// 照らし（docs/nd-factory/detail/decisions.md の「食い違いの照らし」）の段。全部を読むハートビートの最後に 5 分ごとに行い、食い違いを数え、直しを頼み、見張りの行と記録を書く。
+// 依頼の中身・答え・状態と、会話の文は書き換えない。会話への頼みと持ち主への知らせは、まだ作っていないので出さない。
+// 照らす対象を足すときは、FrontView を返す読み手を別のファイルに作り、viewsOf に足す
+
+/** この段に使う時間の上限（ミリ秒）。超えたら次の回に回す */
+export const FRONT_CHECK_LIMIT_MS = 3_000;
+const ROUND_MS = FRONT_TARGETS.request.every_ms;
+
+type FrontRecord = NonNullable<FrontWatchRow["records"]>[number];
+type FixWanted = NonNullable<HeartbeatResponse["front_fixes_wanted"]>[number];
+type FrontBeat = {
+  readonly auth: MachineAuthOk;
+  readonly request: HeartbeatRequest;
+  readonly deps: MachineEndpointDeps;
+  readonly local: LocalMachineRoutes;
+  readonly approvals: ApprovalMachineRoutes;
+  readonly runtime: RuntimeFacts;
+  readonly mark: MachineMarkRow;
+  /** 渡していないか、結果を受けていない文があるか */
+  readonly hasInputs: boolean;
+  /** PC が受け取ったと返していない記録が、残っているかもしれないか */
+  readonly mayHoldRecords: boolean;
+  readonly nowMs: number;
+  readonly log: Logger;
+};
+/** 応答に足す項目と、照らした時刻（照らさなかった回は null） */
+type FrontReply = { readonly reply: Pick<HeartbeatResponse, "front_fixes_wanted" | "front_records">; readonly checkedAt: string | null };
+const NOTHING: FrontReply = { reply: {}, checkedAt: null };
+
+/** 1 回の照らしの結果 */
+type Round = {
+  readonly candidates: readonly FrontCandidate[];
+  readonly isWaiting: boolean;
+  readonly fixes: readonly FixWanted[];
+  readonly isWoken: boolean;
+  readonly records: readonly FrontRecord[];
+};
+type Sessions = ReadonlyMap<string, SessionContainerRow>;
+
+const isoOf = (ms: number): string => new Date(ms).toISOString();
+
+/** PC の接続が切れていて、今つながり直したなら、切れた時刻 */
+function disconnectedFrom({ auth, nowMs }: FrontBeat): number | null {
+  const last = settledDisconnections(auth.row, nowMs).at(-1);
+  return last !== undefined && last.to === isoOf(nowMs) ? Date.parse(last.from) : null;
+}
+
+/** 照らす回か。つながり直した後と再開した後は、間隔を待たない */
+function isDue(beat: FrontBeat, sessions: Sessions): boolean {
+  const checkedAt = beat.mark.front_checked_at;
+  if (checkedAt === undefined || beat.nowMs - Date.parse(checkedAt) >= ROUND_MS || disconnectedFrom(beat) !== null) return true;
+  return [...sessions.values()].some(({ resumed_at = "", unpaused_at = "" }) => resumed_at > checkedAt || unpaused_at > checkedAt);
+}
+
+/** 対象ごとに、両側の値を読む */
+async function viewsOf(beat: FrontBeat, held: readonly FrontCandidate[], sessions: Sessions, isWatched: boolean): Promise<{ readonly views: readonly FrontView[]; readonly isWaiting: boolean }> {
+  const { auth, request, deps, local, approvals, runtime, hasInputs, nowMs } = beat;
+  const { talk } = FRONT_TARGETS;
+  const hasTalks = supportsFeature(runtime, "front_check");
+  // 終わった文だけなら、配達の済んだ 24 時間分の行を読まない。一時停止の前から見えていた文は候補に残り、見えていなかった文は、再開すると渡す文として見える
+  const readsInputs = hasTalks && (hasInputs || (request.front_unsettled?.inputs.length ?? 0) > 0 || held.some(({ target }) => target === talk.name));
+  const [{ views, isWaiting }, inputs] = await Promise.all([
+    approvals.front(deps.db, { machineId: auth.machineId, waiting: request.approvals_waiting, unreadRepositories: request.approvals_unread_repositories, sessions, isWatched, nowMs }),
+    readsInputs ? local.frontInputs(deps.db, auth.machineId, request.front_unsettled, nowMs) : null,
+  ]);
+  const all = inputs === null ? views : [...views, inputs];
+  // 受け取った文と回答を知らせない版では、途中の様子が分からないので、文と回答を照らさない
+  return { views: hasTalks ? all : all.filter(({ target }) => target.name !== talk.name), isWaiting };
+}
+
+/** PC かセッションが動いていない理由。動いていれば null。待機モードは、待つものがあれば自分で起きるので数えない */
+function holdOf({ request }: FrontBeat, session: SessionContainerRow | undefined): string | null {
+  if (request.stop !== undefined) return "rested";
+  if (session === undefined) return null;
+  if (isPausedContainer(session)) return "paused";
+  return isAnswerHeld(session) ? "container_stopped" : null;
+}
+
+const keyOf = ({ session_id, ref }: Pick<FrontCandidate, "session_id" | "ref">): string => `${session_id}#${ref}`;
+/** 食い違いとして見つけた後か。止まって数え直している間も、直しを試したものは見つけた後とする */
+const wasFound = (candidate: FrontCandidate | null): boolean => candidate !== null && (isFrontMismatch(candidate) || candidate.fixes > 0);
+
+/** この回の分を数える。接続が切れていた間は、切れた時刻で数えを止める。間隔より早く照らした回は、止まっていたものだけを数える */
+function counted(target: FrontTarget, before: FrontCandidate | null, seen: FrontSeen, brokenMs: number | null, nowMs: number): FrontCandidate {
+  if (before === null) return countFront(target, null, seen, nowMs);
+  const isBroken = brokenMs !== null && Date.parse(before.counted_at) < brokenMs && !isFrontHolding(target, before.reason);
+  const start = isBroken ? countFront(target, before, { ...before, reason: "offline" }, brokenMs) : before;
+  const isEarly = nowMs - Date.parse(start.counted_at) < target.every_ms && !isFrontHolding(target, start.reason);
+  return isEarly ? before : countFront(target, start, seen, nowMs);
+}
+
+/** PC へ頼む直し。PC を起こすことと PR の値の読み直しは、API が行うので無い */
+function wantedOf(fix: FrontFix, { session_id, ref }: FrontCandidate): FixWanted | null {
+  const session = session_id as FixWanted["session_id"];
+  if (fix === "material") return { kind: "material", session_id: session, digest: ref };
+  if (fix === "result") return { kind: "result", session_id: session, of: ref.startsWith("inp_") ? "input" : "answer", id: ref };
+  return fix === "waiting" ? { kind: "waiting", session_id: session } : null;
+}
+
+/** 見つけた数と直した数を、セッション・対象・理由ごとにまとめる */
+function tallying({ deps, nowMs }: FrontBeat) {
+  const records = new Map<string, FrontRecord>();
+  const add = (kind: "found" | "fixed", { session_id, target, reason, first_seen_at }: FrontCandidate): void => {
+    const key = JSON.stringify([session_id, target, reason]);
+    const before = records.get(key) ?? { record_id: newIdempotencyKey(deps.clock), session_id, target, reason, found: 0, fixed: 0, asked: 0, noticed: 0, lasted_ms: 0 };
+    records.set(key, { ...before, [kind]: before[kind] + 1, lasted_ms: Math.max(before.lasted_ms, nowMs - Date.parse(first_seen_at)) });
+  };
+  return { add, records: () => [...records.values()] };
+}
+
+/** 同じ対象の読み手が複数あれば、1 つにまとめる */
+const byTarget = (views: readonly FrontView[]): readonly FrontView[] =>
+  [...new Set(views.map(({ target }) => target))].map((target) => {
+    const same = views.filter((view) => view.target === target);
+    return { target, seen: same.flatMap(({ seen }) => seen), isUnread: (held) => same.some(({ isUnread }) => isUnread(held)) };
+  });
+
+/** 送信の一時停止の間の回。PC の側の値が届かないので、前に見えたものの時間を止めておく */
+function pausedRound(row: FrontWatchRow | null, nowMs: number): Round {
+  const candidates = (row?.candidates ?? []).flatMap((before) => {
+    const target = Object.values(FRONT_TARGETS).find(({ name }) => name === before.target);
+    return target === undefined ? [] : [counted(target, before, { ...before, reason: "paused" }, null, nowMs)];
+  });
+  return { candidates, isWaiting: row?.purge_pending !== undefined, fixes: [], isWoken: false, records: [] };
+}
+
+/** 両側の値を比べ、前の回からの続きを数え、次にすることを決める。何も書かない */
+async function compare(beat: FrontBeat, row: FrontWatchRow | null, sessions: Sessions): Promise<Round> {
+  const { runtime, nowMs } = beat;
+  const held = row?.candidates ?? [];
+  const tells = supportsFeature(runtime, "front_check");
+  const brokenMs = disconnectedFrom(beat);
+  const { views, isWaiting } = await viewsOf(beat, held, sessions, row !== null);
+  const tally = tallying(beat);
+  const fixes = new Map<string, FixWanted>();
+  let isWoken = false;
+
+  // 次の段が直しなら頼み、試した回数を進める。頼めない版では進めない
+  const fixed = (target: FrontTarget, candidate: FrontCandidate): FrontCandidate => {
+    const step = frontStepOf(target, candidate, nowMs);
+    if (step?.kind !== "fix") return candidate;
+    const wanted = wantedOf(step.fix, candidate);
+    if (wanted !== null && !tells) return candidate;
+    if (wanted !== null) fixes.set(JSON.stringify(wanted), wanted);
+    // pull は、次の回が GitHub から読み直すこと自体が直しになる（PR の値は控えていない）
+    if (step.fix === "wake") isWoken = true;
+    return { ...candidate, fixes: candidate.fixes + 1 };
+  };
+  const nextOf = (target: FrontTarget, before: FrontCandidate | null, seen: FrontSeen): FrontCandidate => {
+    const reason = holdOf(beat, sessions.get(seen.session_id)) ?? seen.reason;
+    const next = counted(target, before, { ...seen, reason }, brokenMs, nowMs);
+    if (next === before) return before;
+    if (isFrontMismatch(next) && !wasFound(before)) tally.add("found", next);
+    return fixed(target, next);
+  };
+  // 今は見えない候補。読めなかったものは残し、一致したものは直ったと数えて外す。セッションごと無くなったものは、直ったと数えない
+  const unseenOf = ({ target, isUnread }: FrontView, before: FrontCandidate): FrontCandidate[] => {
+    const session = sessions.get(before.session_id);
+    if (session === undefined) return [];
+    if (isUnread(before)) return holdOf(beat, session) === null ? [before] : [nextOf(target, before, before)];
+    if (wasFound(before)) tally.add("fixed", before);
+    return [];
+  };
+
+  const candidates = byTarget(views).flatMap((view) => {
+    const { target, seen } = view;
+    const now = new Map(seen.map((one) => [keyOf(one), one]));
+    const before = held.filter((one) => one.target === target.name);
+    const known = new Set(before.map(keyOf));
+    const kept = before.flatMap((one) => {
+      const found = now.get(keyOf(one));
+      return found === undefined ? unseenOf(view, one) : [nextOf(target, one, found)];
+    });
+    return [...kept, ...[...now].flatMap(([key, one]) => (known.has(key) ? [] : [nextOf(target, null, one)]))];
+  });
+  return { candidates, isWaiting, fixes: [...fixes.values()], isWoken, records: tally.records() };
+}
+
+/** 見張りの行の書き込み。変わらなければ null。待っているものも食い違いも渡す記録も無ければ、読んだときから変わっていないときだけ消す */
+function watchWrite({ auth }: FrontBeat, read: Loaded<FrontWatchRow> | null, { candidates, isWaiting }: Pick<Round, "candidates" | "isWaiting">, records: readonly FrontRecord[]): TransactItem | null {
+  const { machineId: machine_id, userId: user_id } = auth;
+  if (!isWaiting && candidates.length === 0 && records.length === 0)
+    return read === null ? null : deleteIfVersion({ table: "local", key: frontWatchKey({ machine_id }), expect: read.stored, onConflict: "fail" });
+  const remaining = candidates.length - FRONT_CANDIDATES_MAX;
+  const values: Omit<FrontWatchRow, "schema_version" | "version" | "incarnation"> = {
+    machine_id,
+    user_id,
+    ...(isWaiting || candidates.length > 0 ? { purge_pending: PURGE_PENDING } : {}),
+    ...(candidates.length === 0 ? {} : { candidates: candidates.slice(0, FRONT_CANDIDATES_MAX) }),
+    ...(remaining > 0 ? { candidates_remaining: remaining } : {}),
+    ...(records.length === 0 ? {} : { records: [...records] }),
+  };
+  if (read === null) return putIfAbsent({ table: "local", item: rowToCreate(frontWatchCodec, { ...values, version: 1 }), onConflict: "fail" });
+  const { schema_version, version, incarnation } = read.row;
+  const next: FrontWatchRow = { ...values, schema_version, version, incarnation };
+  return isDeepStrictEqual(next, read.row) ? null : replaceRead({ table: "local", codec: frontWatchCodec, read, next, onConflict: "fail" });
+}
+
+/** 見つけた数・直した数を、セッションを除いて対象と理由ごとにまとめ、API のログに残す。名前も ID も書かない */
+function logRecords(log: Logger, records: readonly FrontRecord[]): void {
+  const sums = new Map<string, Omit<FrontRecord, "record_id" | "session_id">>();
+  for (const { record_id: _record, session_id: _session, ...one } of records) {
+    const key = JSON.stringify([one.target, one.reason]);
+    const sum = sums.get(key);
+    sums.set(key, sum === undefined ? one : { ...sum, found: sum.found + one.found, fixed: sum.fixed + one.fixed, asked: sum.asked + one.asked, noticed: sum.noticed + one.noticed, lasted_ms: Math.max(sum.lasted_ms, one.lasted_ms) });
+  }
+  if (sums.size > 0) log.info("フロントとの食い違いを照らした", { front_checked: [...sums.values()] });
+}
+
+async function check(beat: FrontBeat, isExpired: () => boolean): Promise<FrontReply> {
+  const { auth, request, deps, local, runtime, nowMs, log } = beat;
+  if ((await deps.featureFlags?.isOn("front_check", auth.userId)) !== true) return NOTHING;
+  const tells = supportsFeature(runtime, "front_check");
+  const sessions: Sessions = new Map((await readContainers(deps.db, auth.machineId)).map((row) => [row.session_id, row]));
+  const due = isDue(beat, sessions);
+  if (!due && !(tells && beat.mayHoldRecords)) return NOTHING;
+
+  const read = await load(deps.db, frontWatchCodec, frontWatchKey({ machine_id: auth.machineId }), "local");
+  const row = read?.row ?? null;
+  const round = !due ? null : request.paused ? pausedRound(row, nowMs) : await compare(beat, row, sessions);
+  const taken = new Set<string>(request.front_records_taken);
+  // 受け取れない版には渡さないので、残さない
+  const records = tells ? [...(row?.records ?? []).filter(({ record_id }) => !taken.has(record_id)), ...(round?.records ?? [])].slice(-FRONT_RECORDS_MAX) : [];
+  if (isExpired()) return NOTHING;
+  // 照らさない回は、受け取ったと返った記録だけを消す
+  const write = watchWrite(beat, read, round ?? { candidates: row?.candidates ?? [], isWaiting: row?.purge_pending !== undefined }, records);
+  // 読んだ後に依頼が作られていれば外れる。この回は無かったことにし、次の回に同じ行から続ける
+  if (write !== null && !(await writeAtomically(deps.db, [write], log)).ok) return NOTHING;
+  logRecords(log, round?.records ?? []);
+  if (round?.isWoken === true) await local.wakeForInput(deps.db, auth.userId, auth.machineId);
+  return {
+    reply: { ...(round === null || round.fixes.length === 0 ? {} : { front_fixes_wanted: [...round.fixes] }), ...(records.length === 0 ? {} : { front_records: records }) },
+    checkedAt: round === null ? null : isoOf(nowMs),
+  };
+}
+
+/** 照らす段。失敗しても長くかかっても、応答と短い道の控えを変えないよう、何もしなかった結果を返す */
+export async function frontCheck(beat: FrontBeat): Promise<FrontReply> {
+  let isExpired = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      isExpired = true;
+      resolve(null);
+    }, FRONT_CHECK_LIMIT_MS);
+  });
+  try {
+    const done = await Promise.race([check(beat, () => isExpired), expired]);
+    if (done !== null) return done;
+    beat.log.warn("フロントとの食い違いの照らしを打ち切った", { machine_id: beat.auth.machineId });
+  } catch (error) {
+    beat.log.error("フロントとの食い違いを照らせない", { machine_id: beat.auth.machineId, error: errorNameOf(error) });
+  } finally {
+    clearTimeout(timer);
+  }
+  return NOTHING;
+}

@@ -217,6 +217,7 @@ export const RELAY_WRITING_RULES: readonly string[] = [
   "人へ出す資料の書き方:",
   `- decide に決めることを 1 文で、recommendation.reason に推す理由を ${String(RELAY_REASON_SENTENCES)} 文までで、points に要点を ${String(RELAY_POINTS_MAX)} つまで（1 つ 1 文）書く`,
   "- premise に前提（何の話か）、problem に課題（今、何に困っているか）、to_decide に決めたいことを必ず書く",
+  "- headline に、何を決めるかの 1 文の要約を「〜するか」の形で書く（日本語は 15 文字、英語は 26 文字まで。大事な語を先に置く）。通知の題になる。省くと、元の依頼の要約か題が出る。Issue の番号だけで指さず、依頼の題に無い中身は書かない",
   "- 元の依頼にあった承認の対象と資料を残す。承認の対象は target に title（あれば version と url）で、資料（ファイル・Issue・PR・コミット）は evidence に書く。抜けると断られ、抜けた項目の名前が返る",
   "- 元の依頼のファイルが既定のブランチに無ければ、そのファイルを持つ PR を evidence で指す。開いている PR のどれにも無ければ、evidence に書かなくてよい。指せなかったことは、仕組みが資料に書き足す",
   "- 元の依頼のファイルかコミットが、プロジェクトに登録していないリポジトリのものなら、evidence に書かない。見つからないコミットも書かない。確かめられなかった資料として、仕組みがリポジトリと、パスか SHA を書き足す",

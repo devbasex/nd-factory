@@ -38,6 +38,7 @@ import { isOwnAnswer } from "./answer.ts";
 import { answerHeldSessions, isAnswerHeld } from "../local/session-pauses.ts";
 import { type CheckedRequest, checkRequest, type Refusal } from "../machines/refusals.ts";
 import { type AwaitDeps, awaitsPerson, HOLD, type Hold, HOLD_CAUSE, holdOf, notWaitedOf, registeredOf, sharedRepositoryReads } from "./answerable.ts";
+import { frontApprovals } from "./front-approvals.ts";
 import { approvalItems, returnedRow } from "./items.ts";
 import { malformedAsksHeartbeat } from "./malformed-asks.ts";
 import { approvalMarks, replaceApprovals, settleMachineMark } from "./marks.ts";
@@ -45,12 +46,10 @@ import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
 import { withApprovedCriteria } from "./requirement.ts";
 import { applyTriages, askTriagers, reportTimedOut, retargetTriages, type TriageAsk, type TriageContext, triageOnCreate } from "./triage.ts";
-import { isQuestion, loadApproval, type Open, openApprovals, openRows, soleReaderOf, waitingApprovals } from "./waiting.ts";
+import { isFullyRead, isQuestion, loadApproval, type Open, openApprovals, openRows, soleReaderOf, undelivered, waitingApprovals } from "./waiting.ts";
 
 // セッションのコンテナの中の実行が待つ承認（docs/nd-factory/detail/decisions.md の「セッションの承認」）。
 // 「今どの承認を待っているか」の正は、待っている印の行（OPEN#）1 つにする。印はマシンの知らせで消える
-
-const undelivered = (row: ApprovalRow): boolean => row.state === "answered" && (row.delivery === "pending" || row.delivery === "delivering");
 
 /**
  * 前に答えた問いの索引を、届いた依頼を指すように書く書き込み（同じ問いへ前の答えを送り直すため）。TTL は答えた時刻から 24 時間。
@@ -191,20 +190,12 @@ async function noticeWhenAwaited(deps: AwaitDeps, approval: Loaded<ApprovalRow>,
 
 type HeartbeatInput = { readonly machineId: Id<"mch">; readonly waiting: readonly WaitingPlace[] | undefined; readonly unreadRepositories?: readonly UnreadRepositories[] | undefined; readonly containers: HeartbeatContainers["sessions"]; readonly now: string; readonly log: Logger; readonly ask?: TriageAsk; /** 待たせている承認の一覧を読める版か */ readonly tellsHeld?: boolean };
 
-/** 依頼のリポジトリの待ちを、全部読めているか。一部だけの一覧でも、読めなかったリポジトリを名前で絞れていれば、ほかのリポジトリは全部読めている（#3868） */
-function isFullyRead({ approval }: Open, place: WaitingPlace, unreadRepositories: HeartbeatInput["unreadRepositories"]): boolean {
-  if (place.complete !== false) return true;
-  const unread = unreadRepositories?.find((one) => one.container_id === place.container_id)?.repositories;
-  const repository = approval?.row.origin?.repository.toLowerCase();
-  return unread !== undefined && repository !== undefined && !unread.some((name) => name.toLowerCase() === repository);
-}
-
 /** 待ちが解けたか。place は、依頼のコンテナの、今待っている承認の一覧 */
 function isReleased(found: Open, place: WaitingPlace | undefined, { containers, unreadRepositories }: Pick<HeartbeatInput, "containers" | "unreadRepositories">): boolean {
   const { container_id, digest } = found.open.row;
   // 一覧に無いコンテナは、読めなかったか止まっている。Docker に聞けて、もう無いと分かったときだけ閉じる
   if (place === undefined) return containers !== undefined && !containers.some((c) => c.session_id === container_id);
-  return !place.digests.includes(digest) && isFullyRead(found, place, unreadRepositories);
+  return !place.digests.includes(digest) && isFullyRead(found.approval?.row ?? null, place, unreadRepositories);
 }
 
 /** 待ちが解けた依頼を閉じ、全部ではない一覧に無い依頼を確かめられない依頼にする。閉じなかった依頼を返す */
@@ -601,6 +592,8 @@ export async function closeMachineApprovals(db: Db, machineId: string, nowMs: nu
 export const createApprovalMachineRoutes = ({ github, ...flags }: { readonly github: Github } & Pick<AwaitDeps, "flags">) => ({
   heartbeat: (db: Db, input: Parameters<typeof approvalsHeartbeat>[1]) => approvalsHeartbeat({ db, github, ...flags }, input),
   settleMark: settleMachineMark,
+  // 照らし（#4009）の、依頼の側の読み手
+  front: (db: Db, input: Parameters<typeof frontApprovals>[1]) => frontApprovals({ db, github, ...flags }, input),
   malformedAsks: malformedAsksHeartbeat,
   check: checkApproval,
   create: (db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, request: ApprovalRequest, checked: CheckedRequest<AskedFrom>, context: CreateContext) => createApproval({ db, github, ...flags }, machine, request, checked, context),
