@@ -30,6 +30,11 @@ export async function inMissionSession(work: string = WORK): Promise<boolean> {
   return await stat(join(work, ".nd", "mission")).then((file) => file.size > 0, () => false);
 }
 
+/** 開発のセッションか。ミッションのセッションと、テーマの相談（session.sh の `consultation`）では偽 */
+export async function inDevelopmentSession(work: string = WORK): Promise<boolean> {
+  return !(await inMissionSession(work)) && (await stat(join(work, ".nd", "consultation")).then(() => false, () => true));
+}
+
 const CLOUD_LINES: Readonly<Record<CloudName, string>> = {
   aws: "AWS（nd-factory が 1 時間の証明を渡す。--profile を付けなければ、そのまま使える）",
   gcp: "Google Cloud（nd-factory が 1 時間の証明を渡す。gcloud と SDK の両方が、そのまま使える）",

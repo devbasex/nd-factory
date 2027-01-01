@@ -1,5 +1,5 @@
 import { createReadStream } from "node:fs";
-import { mkdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import type { HeldTransferOrder, SecretTransferValue } from "@nd-factory/contracts/machine-endpoint";
@@ -18,7 +18,8 @@ import { isErrno } from "./state.ts";
 // 本人が確定した後に、nd ランタイムが読んで送り、登録できたら消す。値は、標準出力・標準エラー・ログ・エラーの文のどこにも出さない
 
 /** コンテナの中の、預けた値の置き場。親はメモリの上（session-secrets.ts の SECRETS_TMPFS）にあり、コンテナが止まると消える */
-const HELD_DIR = `${SECRETS_DIR}/held`;
+const heldDirIn = (secretsDir: string): string => `${secretsDir}/held`;
+const HELD_DIR = heldDirIn(SECRETS_DIR);
 /** 預けた値を残す長さ（分）。案の期限に、期限の間際に確定した値を送れる長さを足す。案を出すと、そこから数え直す */
 const KEEP_MINUTES = (SETTING_PLAN_TTL_SECONDS + SECRET_TRANSFER_DELIVER_SECONDS) / 60;
 const READ_TIMEOUT_MS = 30_000;
@@ -113,6 +114,16 @@ export async function holdValue(source: HeldSource, dir: string = HELD_DIR): Pro
 
 /** 預けた値の大きさ。もう無ければ null */
 export const heldBytesOf = async (held: string, dir: string = HELD_DIR): Promise<number | null> => (await stat(join(dir, held)).catch(() => null))?.size ?? null;
+
+/** 預けた値のすべて。書く中身と照らす hook（settings-hooks.ts）が使う。預けた値が無ければ空 */
+export async function heldValuesIn(secretsDir: string): Promise<readonly string[]> {
+  const dir = heldDirIn(secretsDir);
+  const names = await readdir(dir).catch((error: unknown) => {
+    if (isErrno(error, "ENOENT")) return [];
+    throw error;
+  });
+  return await Promise.all(names.map((name) => readFile(join(dir, name), "utf8")));
+}
 
 /** 案に使った値を、案の期限まで残す。その間に消えていても、確定のときに分かる */
 export async function keepHeld(held: string, dir: string = HELD_DIR): Promise<void> {

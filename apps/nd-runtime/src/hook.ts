@@ -18,15 +18,18 @@ import { processStart, type SessionProcess } from "./processes.ts";
 import { AWAITING_FILE, continueChain, isRelayPrompt, relayRole, sessionRelayed, underOrganizerRelay } from "./relay-chain.ts";
 import { mentionContext, readSessionNumbers, SESSION_NUMBERS_FILE, startContext } from "./session-numbers.ts";
 import { noteHandoffs } from "./session-handoffs.ts";
-import { inMissionSession, parseToldProject, projectNewsSince, readProjectPatrols, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
+import { inDevelopmentSession, inMissionSession, parseToldProject, projectNewsSince, readProjectPatrols, readSessionProject, SESSION_PROJECT_FILE } from "./session-project.ts";
 import { languageContext, readSessionLanguage, SESSION_LANGUAGE_FILE } from "./session-language.ts";
 import { backgroundPath, guideToldPath, isSkipped, numbersOwedPath, parseSessionFile, projectToldPath, readBackground, statusPath, thresholdsPath, workingPath } from "./sessions.ts";
 import { isErrno, readTextOrNull, stateDir, writeFileAtomic } from "./state.ts";
+import { settingsHookOutput, type ToolHookInput, toolHookInput } from "./settings-hooks.ts";
+import { hasSessionSettings, SESSION_FEATURES_FILE } from "./session-features.ts";
 import { sha256Hex } from "./tail.ts";
 
 // Claude Code の hook から呼ばれ、送る会話をセッションファイルで nd ランタイムへ知らせる部分（SessionStart・SessionEnd）と、
 // 問いにフロントの答えを渡す部分（PermissionRequest・PostToolUse。questions.ts）と、会話にフロントの文を渡す部分（裏で待つ `hook wait` と
 // UserPromptSubmit と、応答の途中の PostToolBatch。messages.ts）と、会話に短いセッション ID とプロジェクトの設定の写しを伝える部分（session-numbers.ts・session-project.ts）と、
+// 設定の口を知らせ、秘密の値を書くのを止める部分（PreToolUse・PostToolUseFailure。settings-hooks.ts）と、
 // 引継ぎ文書を共有ディレクトリへ写す部分（session-handoffs.ts）と、その hook を利用者の settings.json に入れる・外すコマンド（hook-settings.ts）。会話ログは開かない。
 // 働くのはコンテナの中だけで、PC のシェルで始めた会話からは、何も書かず待たずに終わる
 
@@ -81,7 +84,7 @@ type ContextFiles = { readonly numbers: string; readonly project: string; readon
 type HookContext = { readonly place: HookPlace; readonly io: Io; readonly noRelay: boolean; readonly interactive: boolean; readonly startedMs: number; readonly files: ContextFiles };
 
 /** 起動の引数と、置き場の差し替え。`wait` なら裏でフロントの文を待つ。`startedMs` は、このプロセスが始まった時刻 */
-type HookOptions = { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string; workDir?: string; awaitingFile?: string; ndf?: CommandRunner };
+type HookOptions = { wait?: boolean; startedMs?: number; numbersFile?: string; projectFile?: string; languageFile?: string; featuresFile?: string; workDir?: string; awaitingFile?: string; ndf?: CommandRunner };
 
 /**
  * hook の本体。標準入力の JSON から、始まった会話のセッションファイルを書き、終わった会話のものを消す（nd ランタイムは、消えたら残りを送り切る）。
@@ -96,7 +99,13 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     const place = (await devContainerPlace(io)) ?? (await containerPlace(io.home, relayRoot));
     // PC に残った、前の版が入れた hook から呼ばれた
     if (place === null) return 0;
-    const input = hookInputSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+    const given: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const tool = toolHookInput.safeParse(given);
+    if (tool.success) {
+      await onTool(tool.data, place, io, opts);
+      return 0;
+    }
+    const input = hookInputSchema.parse(given);
     // 会話が始まったら、端末の表示をほかのセッションへ渡さない（stopped-session.ts）。ほかの役目が失敗しても消えるよう、先に行う
     if (input.hook_event_name === "SessionStart" && !("dev" in place) && underOrganizerRelay(io.env)) await rm(opts.awaitingFile ?? AWAITING_FILE, { force: true }).catch(() => undefined);
     // 人が話しかけられない会話は、セッションファイルも印も書かず、問いも文も受け渡さない
@@ -107,6 +116,22 @@ export async function hookCommand(io: Io, relayRoot: string = RELAY_ROOT, signal
     io.err("nd ランタイム: この会話をフロントと連携するファイルを読み書きできませんでした");
   }
   return 0;
+}
+
+/**
+ * 設定の口の hook（settings-hooks.ts）。フィーチャートグルが On の開発のセッションだけで動く。人と話さない会話（ワーカー）でも動き、使える口に合わせて文を変える。
+ * 中で失敗したら何も出さず、元の操作を通す
+ */
+async function onTool(input: ToolHookInput, place: HookPlace, io: Io, opts: HookOptions): Promise<void> {
+  try {
+    if (place.dev === true || !(await hasSessionSettings(opts.featuresFile ?? SESSION_FEATURES_FILE)) || !(await inDevelopmentSession(opts.workDir))) return;
+    const isWorker = !(await speaksToPerson(place, input.session_id, io.env));
+    const output = await settingsHookOutput(input, { relay: place.dir, env: io.env, isWorker });
+    if (output !== null) io.out(output);
+  } catch {
+    // 例外の文には、書く中身の一部が入り得るので出さない
+    io.err("nd ランタイム: 設定の案内と秘密の値の確認に失敗したので、止めずに通しました");
+  }
 }
 
 /** 出来事の種類ごとの役目に渡す。終了コードを返す */
