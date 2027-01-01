@@ -61,6 +61,8 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   account_groups: ["account_groups.create"],
   mfa: ["mfa_methods.create"],
   secret_shares: ["secret_shares.create"],
+  // 選んだことは端末だけが覚え、始める操作はほかの道と同じなので、API では見分けられない
+  first_guide: "unmeasured",
   // 移行を進めるコマンドはコンテナの中で動く。渡してよい印を付ける操作は、オンボーディングの「作り始める」も使うので、どちらの分かを見分けられない
   development_start: "unmeasured",
 };

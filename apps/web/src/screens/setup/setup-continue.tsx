@@ -1,5 +1,6 @@
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { MissionNote, useWorkProject } from "../local/new-session-dialog.tsx";
 import { ActionNotes } from "../shared/settings-parts.tsx";
@@ -17,21 +18,24 @@ export function SetupContinue(props: ContinueProps) {
   return (
     <section aria-label={t("screens.setup.continue.action")} data-part="setup-continue">
       {/* ndf-home の作成は「あとで」にできるので、終わりのページでもまだ無いことがある */}
-      {typeof workProjectId === "string" ? <StartMission {...props} projectId={workProjectId} /> : <MissionNote workProjectId={workProjectId} onClose={() => {}} />}
+      {typeof workProjectId === "string" ? <StartMission {...props} projectId={workProjectId} lead="screens.setup.continue.lead" action="screens.setup.continue.action" name="screens.mission.setupTitle" /> : <MissionNote workProjectId={workProjectId} onClose={() => {}} />}
     </section>
   );
 }
 
-function StartMission({ client, io, online, projectId }: ContinueProps & { projectId: string }) {
+type StartMissionProps = ContinueProps & { projectId: string; lead: MessageKey; action: MessageKey; name: MessageKey };
+
+/** ミッションのセッションを 1 回で始めるボタン。name は始めるセッションの名前 */
+export function StartMission({ client, io, online, projectId, lead, action, name }: StartMissionProps) {
   const { t } = useI18n();
   const starter = useMissionStart(client, io, projectId);
   return (
     <>
-      <p className="nd-note">{t("screens.setup.continue.lead")}</p>
+      <p className="nd-note">{t(lead)}</p>
       {starter.fields}
       <p>
-        <Button variant="primary" needsConnection={!online} disabled={!starter.ready} onClick={() => starter.start(t("screens.mission.setupTitle"), null)}>
-          {t("screens.setup.continue.action")}
+        <Button variant="primary" needsConnection={!online} disabled={!starter.ready} onClick={() => starter.start(t(name), null)}>
+          {t(action)}
         </Button>
       </p>
       <ActionNotes action={starter.action} online={online} />

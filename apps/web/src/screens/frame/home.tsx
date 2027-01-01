@@ -1,5 +1,6 @@
 import { useContext } from "react";
 import { Link, Navigate, useLocation } from "react-router";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { routePath } from "../../routes/route-table.ts";
@@ -11,6 +12,8 @@ import { conversationWith } from "../local/session-chain.ts";
 import { currentPlaceIn } from "../local/session-move-chain.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { SetupContext } from "../setup/setup-feed.ts";
+import { readyMachines } from "../setup/setup-steps.ts";
+import { HomeStarts } from "../setup/start-choice.tsx";
 import { sessionPath } from "../local/session-nav.tsx";
 import { useLastOpened } from "../shared/last-opened.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
@@ -28,6 +31,7 @@ export function HomeScreen({ teamClient, io, frame, online }: HomeProps) {
   const { state, search } = useLocation();
   const feed = useContext(SessionFeedContext);
   const setup = useContext(SetupContext);
+  const startOn = useContext(FeatureFlagsContext).get("first_guide") === true;
   const last = useLastOpened(io.device, frame.deviceOpening === true);
   const action = useSettingsAction(teamClient, io, { returnTo: "/", failed: "screens.team.states.failed" });
   // 下端の帯の「セッション」などから来たときは、会話へ移さない
@@ -41,7 +45,9 @@ export function HomeScreen({ teamClient, io, frame, online }: HomeProps) {
   else {
     const opened = last === null ? undefined : conversationWith(feed.rows, currentPlaceIn(feed, last));
     if (opened !== undefined && !asked) return <Navigate to={`${sessionPath(opened.row)}${search}`} replace />;
-    body = <Guide sessions={feed.rows.length} machines={feed.machines.length} />;
+    // 準備中のセッションがある人にも、始まりは聞かない
+    const isStarting = startOn && feed.rows.length === 0 && feed.containers.length === 0 && readyMachines(feed.machines).length > 0;
+    body = isStarting ? <HomeStarts feed={feed} teams={frame.teams} online={online} chooseStart={setup.chooseStart} /> : <Guide sessions={feed.rows.length} machines={feed.machines.length} />;
   }
   return (
     <>
