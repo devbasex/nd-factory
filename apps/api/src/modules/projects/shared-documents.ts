@@ -97,7 +97,7 @@ async function documentAt(github: GithubContents, { project_id: projectId, docum
   const found = blobs.find(({ blob }) => typeof blob["oid"] === "string");
   if (found === undefined) return refuse("shared_document_deleted");
   const read = await blobTextOf(github, found.blob);
-  if ("refused" in read) return refuse(read.refused);
+  if ("refused" in read) return { result: read.refused, writes: [] };
   const format = formatOf(found.path)!;
   return ok({ project_id: projectId, repository, commit: textOf(last["oid"]), path: found.path, format, text: read.text, title: titleOf(format, read.text) ?? id, updated_at: isoOf(last["committedDate"]) });
 }

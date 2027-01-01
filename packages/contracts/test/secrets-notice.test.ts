@@ -47,6 +47,13 @@ describe("シークレットを渡した知らせの文", () => {
     expect(readSecretsNotice(text)).toEqual({ names: ["AWS_CONFIG_FILE"], missing: ["aws", "gcloud"], failures });
   });
 
+  it("上限で切ったときは、残りの数と全部を見る方法を書き、名前と入れられなかった CLI はこれまでどおり読める（#3922）", () => {
+    const text = secretsNoticeText([token, { ...config, again: true }], ["aws"], [], 3);
+    expect(text).toContain("\nほかに 3 件のシークレットも追加されました。全部の名前と種類は、`nd-settings show` で見られます。\n");
+    expect(readSecretsNotice(text)).toEqual({ names: ["ACME_TOKEN"], missing: ["aws"] });
+    expect(secretsNoticeText([token], [])).not.toContain("ほかに");
+  });
+
   it("知らせの形でない文は null", () => {
     expect(readSecretsNotice("見本: ほかの文")).toBeNull();
     expect(readSecretsNotice(`見本\n${USAGE}`)).toBeNull();

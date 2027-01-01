@@ -4,13 +4,14 @@ import { setTimeout as delay } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import type { GuardConfig } from "./assembly-check.ts";
 import { type AwsCli, awsCli, guardConfigFrom, required } from "./deploy-guard.ts";
-import type { JsonWebKey } from "node:crypto";
+import { isDatedVersion } from "@nd-factory/contracts/version";
 import { deployedState, distributionSigner, publicKey, RELEASE_PARAMETER, type Signer } from "./response-key-chain.ts";
 
 // 反映のステージが、応答キーの証明の後、cdk deploy の前に打つ（#700・#240）。起点のブランチの保護を確かめてから、nd ランタイムの版と
 // SHA-256 のマニフェストを KMS の配布キーで署名し、アプリのスタックのパラメーターへ渡す値（<版>,<マニフェスト>）を標準出力へ出す。
 // deploy-guard.ts と一緒に束ねるので、起点のブランチからは変えられない。
-// 保護を確かめられないか署名できなければ、空を返して反映だけを続ける。マシンは今の版のまま動き、新しい版は配られない
+// 保護を確かめられないか署名できなければ、今の値を返して反映だけを続ける。マシンは今の版のまま動き、新しい版は配られない。
+// 配布物が dev の番号なら、今の値の年月日の版（踏み台の版）を保ち、配布キーが替わったときだけ署名し直す（docs/nd-factory/release-channels.md の「登録済みの PC を切り替える手順」）
 
 // テンプレートの Metadata のうち、配る nd ランタイムの版と SHA-256 を持つキー（app-stack.ts が書く）
 export const RELEASE_METADATA = "NdRuntime";
@@ -18,6 +19,8 @@ export const RELEASE_METADATA = "NdRuntime";
 type Manifest = { version: string; sha256: string; container?: { version: string; sha256: string; protocol: number } };
 export type ManifestParts = {
   signRuntimeManifest: (signer: Signer, manifest: Manifest) => Promise<string>;
+  verifyRuntimeManifest: (manifest: string, distributionKey: string) => Promise<Manifest | null>;
+  fingerprintOf: (jwk: Signer["jwk"]) => Promise<string>;
   derToRaw: (der: Uint8Array) => Uint8Array;
 };
 export type ReleaseIo = { aws: AwsCli; fetch: typeof fetch; sleep: (ms: number) => Promise<unknown>; log: (line: string) => void };
@@ -105,45 +108,41 @@ export async function checkProtectedBranch(config: GuardConfig, io: ReleaseIo): 
   if (missing.length > 0) throw new Error(`起点のブランチの保護に ${missing.join("・")} が無い`);
 }
 
-// 前の反映が、同じ中身に今の配布キーで署名した値か。同じなら署名し直さない。配布キーを替えた後は、新しい鍵で署名し直す
-// （マシンは固定した配布キーでマニフェストを確かめる。machine-security.md の「配布キーを替える」）
-function signedFor(current: string, manifest: Manifest, key: JsonWebKey): boolean {
-  try {
-    const [header = "", payload = ""] = current.split(",")[1]?.split(".") ?? [];
-    const decode = (part: string): unknown => JSON.parse(Buffer.from(part, "base64url").toString("utf8"));
-    const claims = decode(payload) as Partial<Manifest>;
-    const { jwk } = decode(header) as { jwk?: JsonWebKey };
-    return claims.version === manifest.version && claims.sha256 === manifest.sha256 && isDeepStrictEqual(claims.container, manifest.container) && jwk?.x === key.x && jwk?.y === key.y;
-  } catch {
-    return false;
-  }
-}
-
 export async function runtimeRelease(config: GuardConfig, template: unknown, parts: ManifestParts, io: ReleaseIo): Promise<string> {
   const { Parameters: parameters, Metadata: metadata } = template as { Parameters?: Record<string, unknown>; Metadata?: Record<string, unknown> };
-  const manifest = metadata?.[RELEASE_METADATA] as Manifest | undefined;
+  const built = metadata?.[RELEASE_METADATA] as Manifest | undefined;
   // この仕組みを知らない版へ戻す反映。テンプレートに無いパラメーターを渡すと CloudFormation が拒む
-  if (parameters?.[RELEASE_PARAMETER] === undefined || manifest === undefined) {
+  if (parameters?.[RELEASE_PARAMETER] === undefined || built === undefined) {
     io.log("nd ランタイムの配布: テンプレートがマニフェストを受けないので、署名しない");
     return "";
   }
+  // 読めなければ投げて反映を止める。今の値が分からないまま反映すると、踏み台の版が消える
+  const { release: current, distributionKey, previousDistributionKey } = await deployedState(config, io.aws);
   try {
-    const { release: current, distributionKey } = await deployedState(config, io.aws);
     if (!distributionKey) {
       io.log("nd ランタイムの配布: 配布キーがまだ無い。この反映で鍵を作り、次の反映から署名を始める");
-      return "";
+      return current;
     }
-    if (signedFor(current, manifest, await publicKey(config, distributionKey, io.aws))) {
+    const signedBy = async (arn: string) => await parts.verifyRuntimeManifest(current.split(",")[1] ?? "", await parts.fingerprintOf(await publicKey(config, arn, io.aws)));
+    const signed = await signedBy(distributionKey);
+    // dev の番号の版は Release Manifest で配る。ここでは最後の年月日の版を、踏み台として配り続ける。置き場やスタックの値を信じず、配布キーの署名が合うものだけを引き継ぐ
+    const dated = isDatedVersion(built.version);
+    const manifest = dated ? built : (signed ?? (previousDistributionKey ? await signedBy(previousDistributionKey) : null));
+    if (manifest === null) throw new Error("踏み台にする、署名の合う年月日の版が無い");
+    // 同じ中身に今の配布キーで署名してあれば、署名し直さない。配布キーを替えた後は、新しい鍵で署名し直す
+    // （マシンは固定した配布キーでマニフェストを確かめる。machine-security.md の「配布キーを替える」）
+    if (isDeepStrictEqual(signed, manifest)) {
       io.log(`nd ランタイムの配布: 版 ${manifest.version} は署名済み`);
       return current;
     }
-    await checkProtectedBranch(config, io);
-    const signed = await distributionSigner(config, distributionKey, parts.derToRaw, io.aws, (signer) => parts.signRuntimeManifest(signer, manifest));
+    // 踏み台は、保護を確かめて署名した中身のままなので、確かめ直さない
+    if (dated) await checkProtectedBranch(config, io);
+    const jws = await distributionSigner(config, distributionKey, parts.derToRaw, io.aws, (signer) => parts.signRuntimeManifest(signer, manifest));
     io.log(`nd ランタイムの配布: 版 ${manifest.version} のマニフェストに署名した`);
-    return `${manifest.version},${signed}`;
+    return `${manifest.version},${jws}`;
   } catch (e) {
-    io.log(`警告: nd ランタイムの配布物に署名しない（${e instanceof Error ? e.message : String(e)}）。マシンへ新しい版を配らずに反映を続ける`);
-    return "";
+    io.log(`警告: nd ランタイムの配布物に署名しない（${e instanceof Error ? e.message : String(e)}）。配っている版を変えずに反映を続ける`);
+    return current;
   }
 }
 

@@ -77,6 +77,13 @@ describe("buildApp", () => {
     }
   });
 
+  it("反映の準備が dev の番号を取れば、関数のサービスのバージョンをその番号にする（#3497）", () => {
+    const { Resources } = synth(EXAMPLE, { ND_RELEASE_NUMBER: "13.0.1-dev.4" }).stacks[0]!.template as { Resources: Record<string, { Properties?: { FunctionName?: string; Environment?: { Variables: Record<string, unknown> } } }> };
+    for (const name of ["acme-test-api-fn", "acme-test-machine-api"]) {
+      expect(Object.values(Resources).find((r) => r.Properties?.FunctionName === name)!.Properties!.Environment!.Variables["SERVICE_VERSION"]).toMatch(/^13\.0\.1-dev\.4\+[0-9a-f]{12}$/);
+    }
+  });
+
   it("スタックは作り物のアカウントとリージョンへ向く", () => {
     const assembly = synth(EXAMPLE);
     const stack = assembly.stacks[0]!;

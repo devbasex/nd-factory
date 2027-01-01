@@ -105,6 +105,12 @@ describe("storageNoticeText", () => {
     expect(storageNoticeTop(null)).toEqual({ top: [] });
   });
 
+  it("検証環境は、データと作り直せるものを分けて書き、検証環境の名前は出さない", () => {
+    const top = [{ name: "local_env:shop:data", bytes: 12_000_000_000 }, { name: "local_env:shop:rebuildable", bytes: 3_000_000_000 }];
+    expect(storageNoticeText({ ...facts, top }, "ja").body).toContain("多く使っているもの: 検証環境のデータ 12 GB、検証環境のイメージとキャッシュなど 3.0 GB。");
+    expect(storageNoticeText({ ...facts, top }, "en").body).toContain("Largest: local environment data 12 GB, local environment images and caches 3.0 GB.");
+  });
+
   it("途絶えの知らせは原因を言い切らず、最後に受けた空きだけを書く", () => {
     const body = storageNoticeText({ ...facts, notice: "silent" }, "ja").body;
     expect(body).toBe("PC と連絡が取れません。最後の空きは 3.4 GB でした。通信の切断か、ストレージ不足で止まったおそれがあります。PC の電源と通信と、ディスクの空きを確認してください。");

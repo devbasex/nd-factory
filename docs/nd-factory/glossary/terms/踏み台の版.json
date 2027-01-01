@@ -1,6 +1,6 @@
 {
   "term": "踏み台の版",
   "context": "platform",
-  "meaning": "年月日の番号のまま Release Manifest を読める nd ランタイム。番号が SemVer に替わった後も配り続け、長く止まっていた PC が更新を続けられるようにする（#2695 の設計。番号を替えるまでは、配っている版がこれに当たる）",
+  "meaning": "年月日の番号のまま Release Manifest を読める nd ランタイム。番号が SemVer に替わった後も配り続け、長く止まっていた PC が更新を続けられるようにする（#2695 の設計。最後の年月日の版がこれに当たる）",
   "source": "docs/nd-factory/release-channels.md"
 }

@@ -55,9 +55,10 @@ import {
   stackName,
   usersTableIdentity,
 } from "./naming.ts";
+import { RELEASE_NUMBER_ENV } from "@nd-factory/contracts/git-version";
 import { RELEASE_CLAIMS_PREFIX, RELEASES_PREFIX } from "@nd-factory/contracts/release-files";
 import { WEB_BUCKET_ID } from "./diagnosis-function.ts";
-import { RELEASE_CLAIM_ENV, type ReleaseClaimTarget } from "./release-claim.ts";
+import { DEV_NUMBER_OPTION, RELEASE_CLAIM_ENV, type ReleaseClaimTarget } from "./release-claim.ts";
 import { RELEASE_SEQUENCE_ENV } from "./release-manifest.ts";
 import { CHAIN_PARAMETER, CHANNEL_PARAMETER, CHANNEL_RUNTIME_PARAMETER, RELEASE_PARAMETER } from "./response-key-chain.ts";
 
@@ -214,6 +215,9 @@ export function prepareBuildSpec(s: Settings, appStack: string): BuildSpec {
           "npm run ndf-contract -- --summary infra/approval/ndf-contract.md",
           // 束ねる nd ランタイムに、置き場にある今のイメージの名前を入れる。PC はそれを取り、組み立てない。イメージの段を飛ばしたときは、前のイメージの名前になる
           ...(image ? [`${SESSION_IMAGE_ENV}="$(node ${SESSION_IMAGE_SCRIPT} resolve "$${IMAGE_REPOSITORY_ENV}")"`, `export ${SESSION_IMAGE_ENV}`] : []),
+          // 束ねと合成が使うので、その前に通し番号と dev の番号（<通し番号>,<番号>）を取る。取れなければ、番号の無い印の 0 と空を渡し、年月日の番号のまま続ける
+          `RELEASE_CLAIMED="$(node infra/lib/release-claim.ts ${DEV_NUMBER_OPTION} || echo 0,)"`,
+          `export ${RELEASE_SEQUENCE_ENV}="\${RELEASE_CLAIMED%%,*}" ${RELEASE_NUMBER_ENV}="\${RELEASE_CLAIMED#*,}"`,
           "npm run build:web",
           `cd ${INFRA_DIR} && ND_SETTINGS=${SETTINGS_COPY} ND_STACKS=app npx --no-install cdk synth -q -o cdk.out`,
           `cd ${INFRA_DIR} && mkdir -p approval && set -o pipefail && npx --no-install cdk diff --app cdk.out --method=template ${appStack} 2>&1 | tee approval/diff.txt`,
@@ -222,9 +226,6 @@ export function prepareBuildSpec(s: Settings, appStack: string): BuildSpec {
           'export COMMIT="$CODEBUILD_RESOLVED_SOURCE_VERSION"',
           `export STACKS=${appStack}`,
           'export BUILD_URL="$CODEBUILD_BUILD_URL"',
-          // Release Manifest の通し番号。取れなくても反映は続けるので、番号の無い印の 0 を渡す
-          `cd ${INFRA_DIR} && ${RELEASE_SEQUENCE_ENV}="$(node lib/release-claim.ts || echo 0)"`,
-          `export ${RELEASE_SEQUENCE_ENV}`,
           'echo "コミット $COMMIT / 合成の結果の要約値 $ASSEMBLY_DIGEST / スタック $STACKS"',
         ],
       },
@@ -249,9 +250,9 @@ import { mainRelease } from "./runtime-release.ts";
 import { mainManifest } from "./release-manifest.ts";
 import { certifyKey, declareSwitch, distributionKeyOf, fingerprintOf } from "../../packages/core/src/auth/response-signature.ts";
 import { derToRaw } from "../../packages/core/src/auth/dpop.ts";
-import { signRuntimeManifest } from "../../packages/core/src/auth/runtime-manifest.ts";
+import { signRuntimeManifest, verifyRuntimeManifest } from "../../packages/core/src/auth/runtime-manifest.ts";
 import { openReleaseManifest, signReleaseManifest } from "../../packages/core/src/auth/release-manifest.ts";
-const commands = { "response-key-chain": () => mainChain({ certifyKey, declareSwitch, distributionKeyOf, fingerprintOf, derToRaw }), "runtime-release": () => mainRelease({ signRuntimeManifest, derToRaw }), "release-manifest": () => mainManifest({ signReleaseManifest, openReleaseManifest, fingerprintOf, derToRaw }) };
+const commands = { "response-key-chain": () => mainChain({ certifyKey, declareSwitch, distributionKeyOf, fingerprintOf, derToRaw }), "runtime-release": () => mainRelease({ signRuntimeManifest, verifyRuntimeManifest, fingerprintOf, derToRaw }), "release-manifest": () => mainManifest({ signReleaseManifest, openReleaseManifest, fingerprintOf, derToRaw }) };
 await (commands[process.argv[3]] ?? main)();
 `,
       resolveDir: fileURLToPath(new URL(".", import.meta.url)),
@@ -662,11 +663,12 @@ export class PipelineStack extends Stack {
       new PolicyStatement({ actions: ["ssm:GetParameter"], resources: [settingsParam.parameterArn] }),
     );
     prepareProject.addToRolePolicy(new PolicyStatement({ actions: ["sts:AssumeRole"], resources: [cdkRoleArn(guard, guard.qualifier, "lookup")] }));
-    // Release Manifest の通し番号を取る。見えるのは取った番号の名前だけで、書けるのは新しい番号だけ
+    // Release Manifest の通し番号と dev の番号を取る。見えるのは取った番号の印だけで、書けるのは新しい印だけ
     const webBucket = webBucketArn(this.partition, appStack);
     prepareProject.addToRolePolicy(
       new PolicyStatement({ actions: ["s3:ListBucket"], resources: [webBucket], conditions: { StringEquals: { "s3:prefix": RELEASE_CLAIMS_PREFIX } } }),
     );
+    prepareProject.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject"], resources: [`${webBucket}/${RELEASE_CLAIMS_PREFIX}*`] }));
     prepareProject.addToRolePolicy(createOnly(`${webBucket}/${RELEASE_CLAIMS_PREFIX}*`));
     return prepareProject;
   }

@@ -90,15 +90,15 @@ function seatWrites({ seats, gone }: SeatedTeam, userId: Id<"usr">): TransactIte
 }
 
 /**
- * 退会（users.delete）で、利用者の席をすべて外す件を組む。ほかに持ち主のいないチームが 1 つでもあれば "last_owner"。
+ * 退会（users.delete）で、利用者の席をすべて外す件を、チームごとに組む。ほかに持ち主のいないチームが 1 つでもあれば "last_owner"。
  * 書き込みは返すだけで、確定は退会のトランザクションが行う。api-fn の配線が利用者のモジュールへ渡す
  */
-export async function releaseSeatsOf(db: Db, userId: Id<"usr">): Promise<readonly TransactItem[] | "last_owner"> {
-  const writes: TransactItem[] = [];
+export async function releaseSeatsOf(db: Db, userId: Id<"usr">): Promise<readonly (readonly TransactItem[])[] | "last_owner"> {
+  const writes: TransactItem[][] = [];
   for (const team of await seatedTeams(db, userId)) {
     const items = seatWrites(team, userId);
     if (items === null) return "last_owner";
-    writes.push(...items);
+    if (items.length > 0) writes.push(items);
   }
   return writes;
 }

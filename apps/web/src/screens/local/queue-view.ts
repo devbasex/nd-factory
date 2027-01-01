@@ -104,6 +104,8 @@ export type QueueEntry = {
   operation: NonNullable<QueueItem["operation"]> | null;
   /** 始めたリリースの進み（今のステップ・バージョン・PR・始めた時刻）。出すかを問うだけの行・ほかの行と、返さない前の NDF では null（#1968） */
   releaseProgress: NonNullable<QueueItem["release_progress"]> | null;
+  /** 上限で切った並びの、届かなかった数（waitIssues は待つ相手の Issue）。切っていないものは項目が無い（#3687） */
+  rest: NonNullable<QueueItem["rest"]> & { readonly waitIssues?: number | undefined };
 };
 
 export type QueueView = {
@@ -276,7 +278,7 @@ function sharedFacts(item: QueueItem, run: QueueRun | null): Pick<QueueEntry, "g
 }
 
 /** 項目だけが持つ値。返さない前の NDF では null */
-const itemFacts = (item: QueueItem): Pick<QueueEntry, "redmine" | "start" | "since" | "verifies" | "elsewhereStep" | "operation" | "releaseProgress"> => ({
+const itemFacts = (item: QueueItem): Pick<QueueEntry, "redmine" | "start" | "since" | "verifies" | "elsewhereStep" | "operation" | "releaseProgress" | "rest"> => ({
   redmine: item.tracker ?? null,
   start: item.start_position ?? null,
   since: item.since ?? null,
@@ -284,6 +286,7 @@ const itemFacts = (item: QueueItem): Pick<QueueEntry, "redmine" | "start" | "sin
   elsewhereStep: item.holder?.step ?? null,
   operation: item.operation ?? null,
   releaseProgress: item.release_progress ?? null,
+  rest: { ...item.rest, waitIssues: (item.waits ?? []).reduce((sum, { issues_rest = 0 }) => sum + issues_rest, 0) },
 });
 
 function itemEntry(item: QueueItem, run: QueueRun | null, paused: boolean): QueueEntry {
@@ -355,6 +358,7 @@ function runEntry(run: QueueRun, queue: SessionQueue, nowMs: number): QueueEntry
     mergePhase: known?.group === "running" ? (run.merge_phase ?? null) : null,
     operation: null,
     releaseProgress: null,
+    rest: {},
   };
 }
 

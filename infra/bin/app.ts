@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { serviceVersion } from "@nd-factory/contracts/git-version";
+import { RELEASE_NUMBER_ENV, serviceVersion } from "@nd-factory/contracts/git-version";
 import { App, DefaultStackSynthesizer } from "aws-cdk-lib";
 import { ManagedPolicy, PermissionsBoundary } from "aws-cdk-lib/aws-iam";
 import { AppStack } from "../lib/app-stack.ts";
@@ -50,7 +50,7 @@ export function buildApp(app: App, env: NodeJS.ProcessEnv): void {
     const appStack = new AppStack(app, appStackName, {
       env: target,
       settings,
-      serviceVersion: serviceVersion(REPO),
+      serviceVersion: serviceVersion(REPO, "HEAD", env[RELEASE_NUMBER_ENV]),
       webDistPath: env.ND_WEB_DIST || DEFAULT_WEB_DIST,
       // 束ねた nd ランタイム。省くとスタックの既定の場所（npm run build:web が作る）を読む
       ...(env.ND_RUNTIME_BUNDLE ? { ndRuntimeBundlePath: env.ND_RUNTIME_BUNDLE } : {}),

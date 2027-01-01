@@ -108,7 +108,7 @@ describe("ndf-home のリポジトリの相談（#818・#2420）", () => {
       ]);
       expect(docker.calls.find((c) => c.includes("consult-materials"))?.slice(-1)).toEqual([PRJ]);
       const noted = docker.inputs.find((c) => c.args.includes("consult-notes"));
-      expect(JSON.parse(noted?.input ?? "null")).toEqual({ read_at: "2026-12-19T03:04:05.000Z", projects: [{ project_id: PRJ, name: "acme-web", repositories: ["acme/web", "acme/api"], progress: { items: [], runs: [] }, unread: [] }] });
+      expect(JSON.parse(noted?.input ?? "null")).toEqual({ read_at: "2026-12-19T03:04:05.000Z", projects: [{ project_id: PRJ, name: "acme-web", repositories: ["acme/web", "acme/api"], repositories_rest: 0, progress: { items: [], runs: [] }, unread: [] }] });
       // 案内は起動の前に書く
       expect(docker.calls.findIndex((c) => c.includes("consult-notes"))).toBeLessThan(docker.calls.findIndex((c) => c.includes("start") && c.includes("thm_01890a5d-ac96-774b-bcce-0000000000c1")));
     });

@@ -33,7 +33,7 @@
 
 | 環境 | 経路 |
 | --- | --- |
-| 運用する環境（検証環境） | アプリのスタックは反映のパイプライン（`main` への push → 準備 → 反映。人の承認の段は持たない）だけで反映する。`main` へのマージはリリースの承認を取らない。本番のリリースは GitHub Release を作ることで、その前にリリース承認ゲートで持ち主の承認を受け、`ndf run --release` だけで作る。タグを手で作らない。本番の環境ができるまで、Release では何も反映されない。手順は [docs/operations/pipeline-approval.md](docs/operations/pipeline-approval.md#リリースの前の確認) にある。パイプラインのスタック自身は設置のコマンドで反映する（`--stack pipeline`） |
+| 運用する環境（検証環境） | アプリのスタックは反映のパイプライン（`main` への push → 準備 → 反映。人の承認の段は持たない）だけで反映する。`main` へのマージはリリースの承認を取らない。本番のリリースは GitHub Release を作ることで、その前にリリース承認ゲートで持ち主の承認を受け、`ndf run --release` だけで作る。タグを手で作らない。本番の環境ができるまで、Release では何も反映されない。手順は [docs/operations/pipeline-approval.md](docs/operations/pipeline-approval.md#リリースの前の確認) にある。反映した版の番号は、準備の段が取る dev の番号（`X.Y.Z-dev.N`）で、取れない反映だけ年月日の番号（`2027.01.05-0903`）になる。リリースのタグは年月日の番号である（[バージョン](docs/nd-factory/detail/repository.md#バージョン)）。番号を人や AI が決めない。パイプラインのスタック自身は設置のコマンドで反映する（`--stack pipeline`） |
 | 自分で設置する人 | 設置のコマンドで反映する。`npm run nd-setup -- diff` で差分と確認の値を見てから、`npm run nd-setup -- deploy --confirm <確認の値>` を打つ |
 
 `cdk deploy` を設置のコマンドの外で直に打たない。`deploy` は `diff` が保存した合成の結果だけを反映し、確認の値が違えば止まる。

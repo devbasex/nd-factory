@@ -1,0 +1,6 @@
+{
+  "term": "dev の番号",
+  "context": "platform",
+  "meaning": "反映のパイプラインが、反映のたびに準備の段で 1 つ取る `X.Y.Z-dev.N` の形のバージョン。X.Y.Z は次に出す予定の stable の番号、N はその中の順番。フロントと API・nd ランタイムに使う",
+  "source": "docs/nd-factory/detail/repository.md"
+}

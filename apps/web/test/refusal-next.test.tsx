@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { Capacity } from "@nd-factory/contracts/capacity";
+import { createOperationClient } from "@nd-factory/contracts/client";
 import { ITEM_REASONS, REQUEST_REASONS } from "@nd-factory/contracts/reasons";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { useState } from "react";
@@ -40,8 +41,17 @@ function Form({ client, online }: { client: RouteClient<"R14">; online: () => bo
 }
 
 function show({ role = "owner", guideMode = "standard" }: { role?: string; guideMode?: "standard" | "beginner" } = {}) {
-  const world = { online: true, reason: null as string | null, status: 409, capacity: undefined as Capacity | undefined };
+  const world = { online: true, reason: null as string | null, status: 409, capacity: undefined as Capacity | undefined, http: null as { status: number; body: unknown } | null };
   const { client, calls } = clientOf({ [UPDATE]: () => (world.reason === null ? { ok: true, item: { project_id: PROJECT, new_repo_id: REPO } } : { ok: false, status: world.status, reason: world.reason, ...(world.capacity === undefined ? {} : { capacity: world.capacity }) }) });
+  // http があれば、要求全体への応答の本文を、本物の呼び出しの口で読む
+  const { call } = client;
+  client.call = async (name, items) => {
+    const reply = await call(name, items);
+    const { http } = world;
+    if (http === null) return reply;
+    const result = await createOperationClient(async () => http).call(UPDATE, items as never);
+    return { ...reply, status: http.status, result: result as never };
+  };
   const feed = { ...NO_FEED, teams: [{ team_id: "team_a", my_role: role }], projects: [{ project_id: PROJECT, team_id: "team_a" }] } as unknown as typeof NO_FEED;
   const { host } = render(
     <SessionFeedContext value={feed}>
@@ -166,6 +176,20 @@ describe("操作の共通の送り方で断られたとき", () => {
     expect(page.link()).toBeNull();
     expect(page.host.querySelector("input")?.value).toBe("acme/notes");
     page.world.reason = null;
+    await page.press(t("write.refused.again"));
+    expect(page.sent()).toEqual(["acme/notes", "acme/notes"]);
+    expect(page.next()).toBeNull();
+  });
+
+  it("決めた形でない本文の 429 を受けたら、入力を残して待てばよいことを出し、もう一度押すと同じ内容を送る", async () => {
+    const page = show();
+    page.world.http = { status: 429, body: { message: "Too Many Requests" } };
+    await page.refuse("too_many_requests");
+    expect(page.host.querySelector('[role="alert"]')?.textContent).toBe(t("errors.reason.too_many_requests"));
+    expect(page.next()?.getAttribute("data-next")).toBe("wait");
+    expect(page.next()?.textContent).toContain(t("write.refused.wait"));
+    expect(page.host.querySelector("input")?.value).toBe("acme/notes");
+    Object.assign(page.world, { http: null, reason: null });
     await page.press(t("write.refused.again"));
     expect(page.sent()).toEqual(["acme/notes", "acme/notes"]);
     expect(page.next()).toBeNull();

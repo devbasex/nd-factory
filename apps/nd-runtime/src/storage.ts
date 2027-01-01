@@ -4,6 +4,8 @@ import { machineStorage, type MachineStorage, STORAGE_STAGES, STORAGE_TOP_MAX, t
 import type { z } from "zod";
 import { writeRelayFile } from "./approval-triages.ts";
 import type { CommandRunner } from "./command.ts";
+import { parseDockerSize } from "./docker-size.ts";
+import { localEnvBytes } from "./local-env/breakdown.ts";
 import type { LogWriter } from "./logs.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { hostDiskFile, SESSION_LABEL, sessionNames } from "./session-containers.ts";
@@ -124,14 +126,6 @@ export function nextStage(prev: StageMemory, input: StageInput, nowMs: number): 
   if (rank(relaxed.stage) >= rank(prev.stage)) return { ...prev, betterSinceMs: null };
   const since = prev.betterSinceMs ?? nowMs;
   return nowMs - since >= RECOVER_HOLD_MS ? { ...relaxed, betterSinceMs: null } : { ...prev, betterSinceMs: since };
-}
-
-/** `docker system df` の大きさ（`15.46GB`・`0B`・`1.2kB`。Docker は 1000 の桁で書く） */
-export function parseDockerSize(text: string): number | null {
-  const m = /^([\d.]+)\s*([kMGTP]?)B$/.exec(text.trim());
-  if (m === null) return null;
-  const power = { "": 0, k: 1, M: 2, G: 3, T: 4, P: 5 }[m[2] as "" | "k" | "M" | "G" | "T" | "P"];
-  return Math.round(Number(m[1]) * 1000 ** power);
 }
 
 type BreakdownItem = { readonly name: string; readonly bytes: number };
@@ -370,19 +364,21 @@ const runningItems = async (docker: CommandRunner, sessionId: string): Promise<B
 };
 
 /**
- * 内訳。PC の Docker の種類ごとの大きさ・nd-factory のラベルがあるもの・セッションごとの作業場所・`/tmp`・ビルドキャッシュ・nd-factory の外。
+ * 内訳。PC の Docker の種類ごとの大きさ・nd-factory のラベルがあるもの・セッションごとの作業場所・`/tmp`・ビルドキャッシュ・ローカル検証環境ごとのデータと作り直せるもの・nd-factory の外。
  * nd-factory の外は、PC 本体の使用量から、仮想ディスクのファイルの使用量（無ければ PC の Docker の合計）を引いた残り。
- * 細かい内訳（`docker system df -v`）を読めなくても、種類ごとの大きさと nd-factory の外は残す
+ * 細かい内訳（`docker system df -v`）を読めなくても、種類ごとの大きさと nd-factory の外は残す。検証環境の読めなかった所は `noteLocalEnvs` に渡す
  */
-const readBreakdown = async (docker: CommandRunner, usedBytes: number, vdisk: number | null): Promise<BreakdownItem[] | null> => {
+const readBreakdown = async (docker: CommandRunner, usedBytes: number, vdisk: number | null, noteLocalEnvs: (unreadable: readonly unknown[]) => void): Promise<BreakdownItem[] | null> => {
   const plain = await dockerText(docker, ["system", "df", "--format", "{{json .}}"], 120_000);
   if (plain === null) return null;
   const items = dfItems(plain, "docker:");
   const ndImages = new Set((await dockerText(docker, ["image", "ls", "--all", "--filter", `label=${SESSION_IMAGE_LABEL}`, "--format", "{{.ID}}"], 60_000))?.split("\n").filter((id) => id !== "") ?? []);
   const verboseText = await dockerText(docker, ["system", "df", "--verbose", "--format", "{{json .}}"], 120_000);
   const verbose = verboseText === null ? null : parseVerboseDf(verboseText, ndImages);
-  if (verbose !== null) {
-    items.push(...verbose.items);
+  if (verboseText !== null && verbose !== null) {
+    const localEnvs = await localEnvBytes(docker, verboseText);
+    noteLocalEnvs(localEnvs.unreadable);
+    items.push(...verbose.items, ...sumItems(localEnvs.items));
     for (const session of verbose.running) items.push(...(await runningItems(docker, session)));
   }
   const dockerBytes = items.filter((item) => item.name.startsWith("docker:")).reduce((sum, item) => sum + item.bytes, 0);
@@ -399,10 +395,16 @@ export type ContainerSizes = { readonly work_bytes: number; readonly docker_byte
 const CAUSES_MAX = 3;
 
 /** 内訳を測り、直近の分を持って、増えた量とセッションごとの量を答える */
-function createBreakdowns(docker: CommandRunner) {
+function createBreakdowns({ docker, logger }: Pick<StorageMonitorDeps, "docker" | "logger">) {
   let breakdowns: Breakdown[] = [];
   let lastReadAtMs: number | null = null;
   let hasFailed = false;
+  let localEnvsUnreadable = false;
+  /** 検証環境の量に読めない所があれば、読めなくなったときに 1 回だけログに残す。内訳の行が無い・少ないのを、検証環境が無いと読ませない */
+  const noteLocalEnvs = (unreadable: readonly unknown[]): void => {
+    if (unreadable.length > 0 && !localEnvsUnreadable) logger.warn("storage_local_env_unreadable", { reason: [...new Set(unreadable.map(errorCode))].join(",") });
+    localEnvsUnreadable = unreadable.length > 0;
+  };
   const latestItems = (): readonly BreakdownItem[] => breakdowns.at(-1)?.items ?? [];
   /** その時刻までに測った、いちばん新しい内訳 */
   const baseAt = (atMs: number): Breakdown | undefined => [...breakdowns].reverse().find((b) => b.atMs <= atMs);
@@ -417,7 +419,7 @@ function createBreakdowns(docker: CommandRunner) {
     /** 内訳を測る。読めなければ null で、次に測るのは 1 時間後か、空きが急に減ったとき */
     read: async (nowMs: number, usedBytes: number, vdisk: number | null): Promise<readonly BreakdownItem[] | null> => {
       lastReadAtMs = nowMs;
-      const items = await readBreakdown(docker, usedBytes, vdisk);
+      const items = await readBreakdown(docker, usedBytes, vdisk, noteLocalEnvs);
       hasFailed = items === null;
       if (items !== null) breakdowns = [...breakdowns.filter((b) => b.atMs >= nowMs - 2 * HOUR_MS), { atMs: nowMs, items }];
       return items;
@@ -569,7 +571,7 @@ function machineReport({ reading, vdisk, forecast }: Latest, memory: StageMemory
 function createMeasurer(deps: StorageMonitorDeps, watch: ReturnType<typeof createMeasureWatch>) {
   const fsStat: StatFs = deps.statfs ?? (async (path) => await statfs(path));
   const resolveTarget = createTargetResolver(deps, join(historyDir(deps.dir), DOCKER_DISK_FILE));
-  const breakdowns = createBreakdowns(deps.docker);
+  const breakdowns = createBreakdowns(deps);
   const write = createHistoryWriter(deps.dir, deps.logger);
   let reading: StorageReading | null = null;
   let samples: Sample[] | null = null;

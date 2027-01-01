@@ -20,7 +20,7 @@ import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { createSecretDecryptor } from "../../src/modules/secrets/encrypt.ts";
 import { bodyOf, heartbeatBody, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, human, id, INC, MCH, MCH2, MEMBER, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, id, INC, MCH, MCH2, MEMBER, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, refusalAtLimit, SES, TEAM, uuid, world } from "./world.ts";
 
 // セッションへのシークレットの受け渡し（#754）。登録・始める操作と受け渡しを、偽の表と、平文をそのまま持つ偽の暗号化の上で動かす
 
@@ -297,7 +297,7 @@ describe("動いているセッションへ後から渡す（session_secrets.giv
     const w = setup();
     const a = await w.secret("team", "ACME_TOKEN", "team-value-1");
     w.session({ secret_ids: Array.from({ length: 64 }, (_, k) => `sec_${uuid(0x9000 + k)}` as never) });
-    expect(await give(w, [a])).toEqual(refusal(409, "too_many_secrets"));
+    expect(await give(w, [a])).toEqual(refusalAtLimit("too_many_secrets", { now: 65, limit: 64, unit: "items", reduce: "remove" }));
   });
 });
 

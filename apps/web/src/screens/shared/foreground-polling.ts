@@ -7,7 +7,10 @@ import { RESPONSE_TIMEOUT_MS } from "../../offline/deadline.ts";
 // ウィンドウのフォーカス（focus・blur）は見ない（別のウィンドウを前に出しても、ページが見えていれば読み続ける）。
 // 前の読み出しが終わるまで次を始めない。読み出しの途中で visible に戻ったら、終わった後にもう 1 回読む
 // （途中の読み出しは戻る前の値を持ち帰りうるので、捨てると次の間隔まで古い値が残る）。読み出しの失敗（reject）では止めず、次の間隔で読み直す。
-// visible に戻ったとき、前の読み出しが RESPONSE_TIMEOUT_MS より長く終わっていなければ、失敗として見切り、待たずに読む
+// 前の読み出しが RESPONSE_TIMEOUT_MS を過ぎても終わらなければ、失敗として見切り、次を始める。間隔の読み出しで続けて見切るときは、
+// 待つ長さを MAX_PATIENCE 倍まで延ばす（要求を何本も続ける遅い読み出しが、見切りの繰り返しで終わらなくなるのを防ぐ）
+
+const MAX_PATIENCE = 4;
 
 /**
  * 1 回の読み出し。resumed は、間隔の読み出しではなく、ページが見える状態へ戻ったための読み出しか。
@@ -29,14 +32,17 @@ export function startForegroundPolling(read: ForegroundRead, intervalMs: number,
   let running: { since: number; canceller: AbortController } | null = null;
   // 読み出しの途中で visible に戻った。終わったらもう 1 回読む
   let again = false;
+  // 間隔の読み出しで、RESPONSE_TIMEOUT_MS の何倍まで待つか。見切るたびに延ばし、読み出しが終わったら戻す
+  let patience = 1;
   let timer: ReturnType<typeof setInterval> | null = null;
 
   const tick = async (resumed: boolean) => {
     if (running !== null) {
-      if (!resumed || clock.epochMs() - running.since < RESPONSE_TIMEOUT_MS) {
+      if (clock.epochMs() - running.since < RESPONSE_TIMEOUT_MS * (resumed ? 1 : patience)) {
         again ||= resumed;
         return;
       }
+      patience = Math.min(patience * 2, MAX_PATIENCE);
       running.canceller.abort();
       onResult(false);
     }
@@ -52,7 +58,10 @@ export function startForegroundPolling(read: ForegroundRead, intervalMs: number,
     } catch {
       report(false);
     } finally {
-      if (running === mine) running = null;
+      if (running === mine) {
+        running = null;
+        patience = 1;
+      }
       if (running === null && again) {
         again = false;
         void tick(true);

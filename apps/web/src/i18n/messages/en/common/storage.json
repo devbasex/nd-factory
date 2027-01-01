@@ -61,6 +61,8 @@
       "nd_images": "nd-factory images",
       "nd_volumes": "nd-factory volumes",
       "nd_containers": "nd-factory containers",
+      "local_env_data": "Local environment data",
+      "local_env_rebuildable": "Local environment images and caches",
       "session": "Session data"
     },
     "reserveMissing": "The reserve file could not be created. Containers cannot start",

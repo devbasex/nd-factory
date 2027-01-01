@@ -282,6 +282,16 @@ describe("classifyDirect", () => {
     expect(classifyDirect(whole(429, "too_many_requests", "5"), true)).toMatchObject({ kind: "unknown", next: "wait", retryAfter: "5" });
   });
 
+  it.each([false, true])("決めた形でない本文の 429 は、理由を too_many_requests と読み替える（送り直し: %s）", (resent) => {
+    const reply = response(429, { ok: false, status: 0, reason: "response_invalid" }, { retryAfter: "5" });
+    expect(classifyDirect(reply, resent)).toEqual(classifyDirect(whole(429, "too_many_requests", "5"), resent));
+  });
+
+  it.each([200, 403, 502])("429 でない %i の response_invalid は、理由を読み替えない", (status) => {
+    const reply = response(status, { ok: false, status: 0, reason: "response_invalid" });
+    expect(classifyDirect(reply, false)).toMatchObject({ kind: "unknown", next: "again", status: 0, reason: "response_invalid" });
+  });
+
   it("401 は認証", () => {
     expect(classifyDirect(whole(401, "unauthorized"), false)).toEqual({ kind: "auth" });
   });

@@ -5,6 +5,7 @@ import { SelectField } from "../../ui/select-field.tsx";
 import { talkDetailOf } from "../frame/dock-places.ts";
 import { PanelDockContext } from "../frame/panel-dock.ts";
 import { SearchLink, usePlace } from "../shared/place.tsx";
+import { RemainingNote } from "../shared/truncated-note.tsx";
 import { type AcceptanceList, type AcceptancePlace, type AcceptanceTest, type AcceptanceWait, listedTests, PLACES } from "./acceptance-view.ts";
 import { samePanel, withPanel } from "./side-panel.tsx";
 
@@ -21,7 +22,9 @@ export function AcceptanceCard({ lists, search, opened }: { lists: readonly Acce
   const tests = listedTests(lists);
   const rests = lists.filter(({ rest }) => rest > 0);
   const total = rests.reduce((sum, { rest }) => sum + rest, tests.length);
-  if (total === 0) return null;
+  const waitings = lists.filter(({ waiting_rest }) => waiting_rest !== undefined);
+  const unlisted = lists.reduce((sum, { repositories_rest = 0 }) => sum + repositories_rest, 0);
+  if (total + waitings.length + unlisted === 0) return null;
   const countOf = (one: AcceptancePlace): number => tests.filter(({ environment }) => environment.place === one).length;
   // 絞った場所のテストが無くなっても、選んだ場所は残して 0 件と出す
   const places = PLACES.filter((one) => one === place || countOf(one) > 0);
@@ -69,6 +72,21 @@ export function AcceptanceCard({ lists, search, opened }: { lists: readonly Acce
             </Button>
           </div>
         ) : null}
+        {waitings.map(({ github, waiting_rest, url }) => (
+          <RemainingNote
+            key={github}
+            remaining={waiting_rest}
+            all={
+              <>
+                {t("local.queue.acceptance.waitingRest", { repo: github })}{" "}
+                <a className="nd-inline" href={url} target="_blank" rel="noopener noreferrer">
+                  {t("local.queue.acceptance.readAll", { repo: github })}
+                </a>
+              </>
+            }
+          />
+        ))}
+        <RemainingNote remaining={unlisted} all={t("local.queue.acceptance.repositoriesRest")} />
       </details>
     </section>
   );

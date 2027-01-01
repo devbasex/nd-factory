@@ -174,6 +174,7 @@ function useTalkRestore({ cache, latest, device, position, serial, setStatus, sy
         pos.restorable = false;
         if (items.length > 0) {
           const reload = await latest.current.append(items.map(toChunk), true);
+          signal?.throwIfAborted();
           pos.newest = newestOf(items);
           pos.loaded = reload.length === 0;
           setOlderMore(older);
@@ -199,9 +200,11 @@ function useLatestPages({ reader, cache, latest, position, atEnd, watch, markGon
     // 途中で失敗したら、次の読み直しでも最新のページから読む
     position.current.loaded = false;
     await latest.current.reset();
+    signal?.throwIfAborted();
     position.current.restorable = false;
     cache.replace(page.items, page.next !== null);
     const reload = await latest.current.append(page.items.map(toChunk), true);
+    signal?.throwIfAborted();
     position.current.loaded = reload.length === 0;
     position.current.newest = newestOf(page.items);
     position.current.behind = false;
@@ -235,6 +238,7 @@ function useLatestPages({ reader, cache, latest, position, atEnd, watch, markGon
       if (fresh.length > 0 || from !== null) {
         cache.newer(fresh);
         const reload = await latest.current.append(fresh.map(toChunk), page.next === null);
+        signal?.throwIfAborted();
         position.current.newest = newestOf(fresh) ?? position.current.newest;
         if (reload.length > 0) {
           position.current.loaded = false;

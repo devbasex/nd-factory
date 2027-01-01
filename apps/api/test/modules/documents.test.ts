@@ -8,7 +8,7 @@ import { createByteCache } from "../../src/modules/projects/byte-cache.ts";
 import { excerptOf, foldedOf, searchableOf } from "../../src/modules/projects/document-search.ts";
 import { titleOf } from "@nd-factory/core/document-title";
 import { createGithubApp } from "../../src/modules/projects/github-app.ts";
-import { delegation, human, id, INC, MEMBER, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, T0, TEAM, world } from "./world.ts";
+import { delegation, human, id, INC, MEMBER, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, refusalAtLimit, T0, TEAM, world } from "./world.ts";
 
 // documents.list・documents.get・documents.search・repositories.update。振り分けと本物のハンドラーと GitHub の読み手を、偽の GitHub の応答の上で動かす
 
@@ -124,7 +124,7 @@ describe("画像を開く（#2697）", () => {
   it("画像でない形式・SVG・無いパスを document_not_found に、4 MB を超える画像を document_too_large にする", async () => {
     const { image } = setup({ ...FILES, "docs/a.svg": "<svg/>", "docs/big.png": "x".repeat(4 * 1024 * 1024 + 1) });
     for (const path of ["docs/a.md", "docs/a.svg", "docs/gone.png", "src/index.ts"]) expect(await image(path)).toMatchObject(refusal(409, "document_not_found"));
-    expect(await image("docs/big.png")).toMatchObject(refusal(409, "document_too_large"));
+    expect(await image("docs/big.png")).toEqual(refusalAtLimit("document_too_large", { now: 4 * 1024 * 1024 + 1, limit: 4 * 1024 * 1024, unit: "bytes", reduce: "shrink" }));
   });
 
   it("チームの席の無い人には 404 だけを返し、GitHub を呼ばない", async () => {
@@ -398,7 +398,7 @@ describe("文書の本文（#721）", () => {
 
   it("2 MB を超える本文と、文字でない本文を開かない", async () => {
     const { get } = setup({ "docs/big.md": "a".repeat(2 * 1024 * 1024 + 1), "docs/bin.md": "a\0b" });
-    expect(await get("docs/big.md")).toMatchObject(refusal(409, "document_too_large"));
+    expect(await get("docs/big.md")).toEqual(refusalAtLimit("document_too_large", { now: 2 * 1024 * 1024 + 1, limit: 2 * 1024 * 1024, unit: "bytes", reduce: "shrink" }));
     expect(await get("docs/bin.md")).toMatchObject(refusal(409, "document_not_text"));
   });
 });

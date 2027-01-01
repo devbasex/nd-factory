@@ -7,7 +7,7 @@ import { repoPath } from "@nd-factory/contracts/values";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { formatOf, titleOf } from "@nd-factory/core/document-title";
-import { failed } from "../teams/rules.ts";
+import { type Failed, failed, failedAtLimit } from "../teams/rules.ts";
 import type { ByteCache } from "./byte-cache.ts";
 import { excerptOf, foldedOf, searchableOf } from "./document-search.ts";
 import { type ContentsScope, type GithubApp, type GithubContents, GithubContentsError } from "./github-app.ts";
@@ -383,12 +383,12 @@ export function searchIn({ set, oids, bodies }: Reading, query: string): Pick<Se
 
 // 1 つの本文を GraphQL で読む項目と、その応答から本文の文字を取り出す関数。開けなければ、その理由
 export const BLOB_FIELDS = "oid byteSize isBinary isTruncated text";
-export async function blobTextOf(github: GithubContents, blob: Readonly<Record<string, unknown>>): Promise<{ readonly text: string } | { readonly refused: string }> {
-  if (Number(blob["byteSize"]) > DOCUMENT_MAX_BYTES) return { refused: "document_too_large" };
-  if (blob["isBinary"] === true || typeof blob["text"] !== "string") return { refused: "document_not_text" };
+export async function blobTextOf(github: GithubContents, blob: Readonly<Record<string, unknown>>): Promise<{ readonly text: string } | { readonly refused: Failed }> {
+  if (Number(blob["byteSize"]) > DOCUMENT_MAX_BYTES) return { refused: failedAtLimit(409, "document_too_large", Number(blob["byteSize"]), DOCUMENT_MAX_BYTES) };
+  if (blob["isBinary"] === true || typeof blob["text"] !== "string") return { refused: failed(409, "document_not_text") };
   // GraphQL は大きな本文を途中で切るので、REST で読み直す
   const text = blob["isTruncated"] === true ? utf8Of(textOf((await github.get(`/git/blobs/${textOf(blob["oid"])}`))["content"])) : blob["text"];
-  return text === null ? { refused: "document_not_text" } : { text };
+  return text === null ? { refused: failed(409, "document_not_text") } : { text };
 }
 
 type ImageOp = Extract<(typeof OPERATIONS)[number], { name: "documents.image" }>;
@@ -441,7 +441,7 @@ export function createDocumentHandlers(deps: ProjectModuleDeps, cache: ByteCache
         const found = await github.query("file: object(expression: $expression) { ... on Blob { oid byteSize } }", ", $expression: String!", { expression: `${commit}:${path}` });
         const { oid, byteSize } = recordOf(found["file"]);
         if (typeof oid !== "string" || Number(byteSize) === 0) return refuse("document_not_found");
-        if (Number(byteSize) > IMAGE_MAX_BYTES) return refuse("document_too_large");
+        if (Number(byteSize) > IMAGE_MAX_BYTES) return { result: failedAtLimit(409, "document_too_large", Number(byteSize), IMAGE_MAX_BYTES), writes: [] };
         // GitHub は base64 を行で折って返す
         const data = textOf((await github.get(`/git/blobs/${oid}`))["content"]).replaceAll("\n", "");
         const image: DocumentImage = { project_id: item.project_id, repository: repository.github_repo, commit, path, media_type, data };
@@ -469,7 +469,7 @@ export function createDocumentHandlers(deps: ProjectModuleDeps, cache: ByteCache
         // 無いパスは null、ディレクトリは Blob の値を持たない
         if (typeof blob["oid"] !== "string") return refuse("document_not_found");
         const read = await blobTextOf(github, blob);
-        if ("refused" in read) return refuse(read.refused);
+        if ("refused" in read) return { result: read.refused, writes: [] };
         cache.set(`blob:${blob["oid"]}`, read.text);
         return answer(read.text);
       });

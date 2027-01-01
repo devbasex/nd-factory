@@ -31,14 +31,17 @@ const CLI_OF_SECRET: Readonly<Partial<Record<string, SessionCli>>> = { AWS_CONFI
 /** シークレットの名前の並びを渡すのに要るクラウドの CLI。並びは sessionCli の順で、要らなければ空 */
 export const clisOfSecretNames = (names: readonly string[]): SessionCli[] => sessionCli.options.filter((cli) => names.some((name) => Object.hasOwn(CLI_OF_SECRET, name) && CLI_OF_SECRET[name] === cli));
 
+const restCount = z.int().min(1).optional();
 // 相談の材料のプロジェクト 1 つ（docs/nd-factory/detail/work-repository.md の「材料を足す」）。nd ランタイムが、リポジトリから Issue・文書・MVV を読んで写しを作る。
 // repositories は登録したリポジトリで主を先に置き、branch と doc_paths は文書ビューアと同じ版と置き場（branch が null なら既定のブランチ）。
-// progress は、持ち主のマシンのそのプロジェクトのセッションのキューと実行（フロントの進捗と同じ値。工程の細目は載せない）
+// progress は、持ち主のマシンのそのプロジェクトのセッションのキューと実行（フロントの進捗と同じ値。工程の細目は載せない）。
+// repositories_rest と progress の rest は、上限のために載せなかった数で、収まれば無い（#3687）
 export const consultationMaterial = z.strictObject({
   project_id: idOf("prj"),
   name: z.string().min(1).max(100),
   repositories: z.array(z.strictObject({ github_repo: githubRepo, primary: z.boolean(), branch: branchName.nullable(), doc_paths: docPaths })).min(1).max(100),
-  progress: z.strictObject({ items: z.array(queueItem).max(QUEUE_ITEMS_MAX), runs: z.array(queueRun).max(QUEUE_RUNS_MAX) }),
+  repositories_rest: restCount,
+  progress: z.strictObject({ items: z.array(queueItem).max(QUEUE_ITEMS_MAX), runs: z.array(queueRun).max(QUEUE_RUNS_MAX), rest: z.strictObject({ items: restCount, runs: restCount }).optional() }),
 });
 export type ConsultationMaterial = z.infer<typeof consultationMaterial>;
 // teams は、使用するチームを判定できる nd ランタイムだけが付ける。付けない前の版には、使用するチームの外の start を返さず、team_id と enabled_team_ids も載せない

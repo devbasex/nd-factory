@@ -12,8 +12,8 @@ import { bodyOf, type Env, heartbeatBody, machineRowNow, MCH, newEnv, OWNER, reg
 // nd ランタイムの更新（#700）。フロントの 2 つの操作と、nd ランタイムとの受け渡しを、同じ表の上で通して確かめる。表と接続は偽
 
 const PATH = "/v1/machine/runtime_updates/create";
-const RELEASE = { version: "0.5.0", manifest: "example.manifest.jws" };
 const DOWNLOADS = { url: "https://nd.example.com/downloads/nd-runtime-0123456789ab.mjs", sha256: "a".repeat(64) };
+const RELEASE = { version: "0.5.0", manifest: "example.manifest.jws", url: DOWNLOADS.url };
 const MINUTE = 60_000;
 const SUB = "acme-sub-1";
 const BOUND_AT = "2026-12-01T00:00:00.000Z";
@@ -63,7 +63,7 @@ beforeEach(async () => {
 });
 
 describe("日付のバージョン", () => {
-  const DATED = { version: "2026.1216.2230", manifest: "example.manifest.jws" };
+  const DATED = { version: "2026.1216.2230", manifest: "example.manifest.jws", url: DOWNLOADS.url };
   const FEATURES = "runtime_update,consultation,continue_run";
 
   it("0.13 の PC を、フロントのボタンでも自動でも日付のバージョンへ上げる", async () => {
@@ -98,7 +98,7 @@ describe("日付のバージョン", () => {
 
 describe("コンテナの部分の更新（#1765）", () => {
   it("機能 runtime_container を知らせた版にだけ、自動の更新がオンかを返す", async () => {
-    Object.assign(at.e.deps, { release: { version: "2026.1216.2230", manifest: "example.manifest.jws" } });
+    Object.assign(at.e.deps, { release: { version: "2026.1216.2230", manifest: "example.manifest.jws", url: DOWNLOADS.url } });
     const dated = { version: "2026.1216.2230", features: "runtime_update,runtime_container" };
     expect((await at.ask(undefined, dated)).body).toMatchObject({ wanted: null, auto_update: true });
     expect((await at.ask(undefined, { ...dated, features: "runtime_update" })).body).not.toHaveProperty("auto_update");
@@ -199,7 +199,7 @@ describe("最小の版より古い PC", () => {
 });
 
 describe("Release Manifest を渡す（#3496）", () => {
-  const DATED = { version: "2026.1228.524", manifest: "example.manifest.jws" };
+  const DATED = { version: "2026.1228.524", manifest: "example.manifest.jws", url: DOWNLOADS.url };
   const LEGACY = { version: "2026.1228.500", features: "runtime_update" };
   const KNOWING = { ...LEGACY, features: "runtime_update,release_manifest" };
   const POINTED = "12.21.1-dev.3";
@@ -216,7 +216,7 @@ describe("Release Manifest を渡す（#3496）", () => {
     const knowing = (await at.ask(undefined, KNOWING)).body;
     expect(knowing).toMatchObject({ release: null, release_manifest: { version: POINTED, url: "https://nd.example.com/releases/1042.jws", switched: false }, wanted: "auto" });
     const legacy = (await at.ask(undefined, LEGACY)).body;
-    expect(legacy).toMatchObject({ release: { ...DATED, url: DOWNLOADS.url }, wanted: "auto" });
+    expect(legacy).toMatchObject({ release: DATED, wanted: "auto" });
     expect(legacy).not.toHaveProperty("release_manifest");
   });
 
@@ -224,7 +224,7 @@ describe("Release Manifest を渡す（#3496）", () => {
     point(value);
     for (const runtime of [KNOWING, LEGACY]) {
       const { body } = await at.ask(undefined, runtime);
-      expect(body).toMatchObject({ release: { ...DATED, url: DOWNLOADS.url }, wanted: "auto" });
+      expect(body).toMatchObject({ release: DATED, wanted: "auto" });
       expect(body).not.toHaveProperty("release_manifest");
       const newer = { ...runtime, version: "2026.1229.1" };
       expect(await judged(newer)).toEqual({ heartbeat: false, list: null, press: { ok: false, status: 409, reason: "runtime_update_unavailable" } });
@@ -253,6 +253,8 @@ describe("Release Manifest を渡す（#3496）", () => {
     point(`1042,${POINTED}`);
     Object.assign(at.e.deps, { limits: { ...at.e.deps.limits, minRuntimeVersion: "2026.1228.524" } });
     expect((await at.heartbeat(LEGACY)).status).toBe(426);
+    // 数は小さくても、dev の番号は年月日の番号より新しい
+    expect((await at.heartbeat({ ...KNOWING, version: POINTED })).status).toBe(200);
     expect(await at.ask(undefined, LEGACY)).toMatchObject({ status: 200, body: { release: { version: DATED.version }, wanted: "auto" } });
   });
 });
@@ -264,9 +266,11 @@ describe("要求と環境変数の形", () => {
   });
 
   it("環境変数の版とマニフェストを読む。版だけでもよく、空か版でなければ null", () => {
-    expect(releaseOf("0.5.0,a.b.c")).toEqual({ version: "0.5.0", manifest: "a.b.c" });
-    expect(releaseOf("0.5.0")).toEqual({ version: "0.5.0", manifest: null });
-    expect(releaseOf(null)).toBeNull();
-    expect(releaseOf("latest,a.b.c")).toBeNull();
+    const manifest = `h.${Buffer.from(JSON.stringify({ version: "0.5.0", sha256: "b".repeat(64) })).toString("base64url")}.s`;
+    // 踏み台の版は今の配布物と違うファイルなので、取得の元はマニフェストから決める
+    expect(releaseOf(`0.5.0,${manifest}`, DOWNLOADS.url)).toEqual({ version: "0.5.0", manifest, url: "https://nd.example.com/downloads/nd-runtime-bbbbbbbbbbbb.mjs" });
+    expect(releaseOf("0.5.0", DOWNLOADS.url)).toEqual({ version: "0.5.0", manifest: null, url: null });
+    expect(releaseOf(null, DOWNLOADS.url)).toBeNull();
+    expect(releaseOf(`latest,${manifest}`, DOWNLOADS.url)).toBeNull();
   });
 });

@@ -18,7 +18,7 @@ import { readTerminals, settleTerminals, terminalInstructions } from "../../src/
 import { machinesDeleteHandler } from "../../src/modules/machines/registry.ts";
 import { fakeEditorStore } from "./editor-store-fake.ts";
 import { bodyOf, fakeConnections, heartbeatBody, MCH as ENDPOINT_MCH, newEnv, register, send, serverNonceOf } from "./machine-harness.ts";
-import { delegation, human, INC, MCH, MEMBER, mission, OWNER, refusal, SES, TEAM, world } from "./world.ts";
+import { delegation, human, INC, MCH, MEMBER, mission, OWNER, refusal, refusalAtLimit, SES, TEAM, world } from "./world.ts";
 
 // ターミナルパネルを開く・閉じる操作と、切る条件（docs/nd-factory/terminal-panel.md の「API の操作」「変える決まりと代わりの守り」）
 
@@ -122,7 +122,7 @@ describe("ターミナルを開く", () => {
     const at = setup();
     const ids: string[] = [];
     for (let i = 0; i < TERMINALS_PER_SESSION; i += 1) ids.push((await at.opened()).terminal_id);
-    expect(await at.open()).toEqual(refusal(409, "terminal_limit"));
+    expect(await at.open()).toEqual(refusalAtLimit("terminal_limit", { now: TERMINALS_PER_SESSION, limit: TERMINALS_PER_SESSION, unit: "items", reduce: "stop" }));
     expect((await at.opened({ terminal_id: ids[0] })).terminal_id).toBe(ids[0]);
     expect(await at.close(ids[1]!)).toMatchObject({ ok: true });
     await at.opened();

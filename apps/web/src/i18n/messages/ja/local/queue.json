@@ -334,7 +334,8 @@
         "state": {
           "running": "依頼中",
           "failed": "失敗",
-          "absent": "反映待ち"
+          "absent": "反映待ち",
+          "full": "上限待ち"
         },
         "rest_one": "ほか {{count}} 件",
         "rest_other": "ほか {{count}} 件",
@@ -353,7 +354,10 @@
         "block": {
           "offline": "この端末がオフラインのため、計画に入れられません",
           "halted": "セッションが動いていないため、計画に入れられません"
-        }
+        },
+        "repositoriesRest": "上限のために読んでいない、このプロジェクトのリポジトリの数です。",
+        "readAll": "GitHub で自分の Issue を全部見る",
+        "full": "計画への追加が空くのを待っています。頼んだ Issue は残っています。{{reason}}"
       },
       "acceptance": {
         "card": "受け入れテスト",
@@ -465,7 +469,23 @@
           "leftNone": "#{{issue}} の受け入れテストは残っていません。ほかの条件も済んでいれば、Issue は完了になります。",
           "next": "次のテストへ",
           "reflecting": "回答を #{{issue}} に反映しています。"
-        }
+        },
+        "waitingRest": "{{repo}} の、リリースなどを待っているテストの残りの数です。",
+        "repositoriesRest": "受け入れテストを読んでいないリポジトリの数です。全部は、会話で「ndf supervisor --status の acceptance_tests を省かずに全部見せて」と頼むと読めます"
+      },
+      "rest": {
+        "items": "計画の項目の残りの数です。全部は、会話で「ndf {{command}} --status の項目を省かずに全部見せて」と頼むと読めます",
+        "runs": "実行の残りの数です。全部は、会話で「ndf run --status の実行を省かずに全部見せて」と頼むと読めます",
+        "repositories": "実行を読んでいないリポジトリの数です。全部は、会話で「計画のすべてのリポジトリで ndf run --status を実行して見せて」と頼むと読めます",
+        "sub_patrols": "サブリポジトリの次の巡回の時期の残りの数です。全部は、会話で「ndf {{command}} --status の sub_patrols を省かずに全部見せて」と頼むと読めます",
+        "talks": "計画の判断の会話の残りの数です。全部は、会話で「ndf {{command}} --status の talks を省かずに全部見せて」と頼むと読めます",
+        "verifies": "確認する元の Issue の残りの数です。全部は、会話で「ndf {{command}} --status のこの項目の verifies を省かずに見せて」と頼むと読めます",
+        "waits": "待っている理由の残りの数です。全部は、会話で「ndf {{command}} --status のこの項目の waits を省かずに見せて」と頼むと読めます",
+        "waitIssues": "終わるのを待っている Issue の残りの数です。全部は、会話で「ndf {{command}} --status のこの項目の waits を省かずに見せて」と頼むと読めます",
+        "together": "続けて行う手順の残りの数です。全部は、この Issue の本文で読めます",
+        "steps": "工程の残りの数です。全部は、会話で「ndf run --status {{number}} の工程を省かずに全部見せて」と頼むと読めます",
+        "runTalks": "会話の残りの数です。全部は、会話で「ndf run --status {{number}} の talks を省かずに全部見せて」と頼むと読めます",
+        "talkSteps": "この会話で呼んだ工程の残りの数です。全部は、「会話を読む」で読めます"
       }
     }
   }

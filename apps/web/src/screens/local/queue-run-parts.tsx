@@ -3,6 +3,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { GithubRef } from "../../ui/github-ref.tsx";
 import { MoneyText } from "../../ui/money-text.tsx";
 import { TimeText } from "../../ui/time-text.tsx";
+import { RemainingNote } from "../shared/truncated-note.tsx";
 import { minutesOf, type QueueEntry, type QueueRun, type StateLabel, stepLabel } from "./queue-view.ts";
 
 // 実行の詳細（queue-panel.tsx の RunDetailBody）のうち、実行の記録だけから描く所
@@ -108,6 +109,7 @@ export function RunStepList({ run, entry, answerable }: { run: QueueRun; entry: 
           <StepRow key={step.id} step={step} label={stateOfStep(step, entry, answerable)} />
         ))}
       </ol>
+      <RemainingNote remaining={run.steps_rest} all={t("local.queue.rest.steps", { number: run.issue })} />
     </section>
   );
 }

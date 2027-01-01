@@ -12,5 +12,5 @@ import { createWebFileStore } from "../modules/web-files/store.ts";
 export const handler = async (): Promise<void> => {
   const bucket = process.env[API_ENV_NAMES.webBucket];
   if (bucket === undefined || bucket === "") throw new Error(`環境変数 ${API_ENV_NAMES.webBucket} が無い`);
-  await purgeWebFiles({ store: createWebFileStore(awsClient(S3Client, "aws-control"), bucket), clock: createClock(), log: createLogger({ request_id: "scheduled", fn: "web-purge-fn", endpoint: "scheduled" }) });
+  await purgeWebFiles({ store: createWebFileStore(awsClient(S3Client, "aws-control"), bucket), released: { runtimeRelease: process.env["ND_RUNTIME_RELEASE"] ?? "", channelDev: process.env[API_ENV_NAMES.releaseChannelDev] ?? "" }, clock: createClock(), log: createLogger({ request_id: "scheduled", fn: "web-purge-fn", endpoint: "scheduled" }) });
 };

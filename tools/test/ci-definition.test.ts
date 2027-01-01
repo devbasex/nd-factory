@@ -1606,6 +1606,10 @@ describe("CI の定義", () => {
     expect(steps.find((step) => String(step.run).startsWith("npm run test -- "))?.env).toEqual({ SHARD_INDEX: "${{ matrix.shard }}", SHARD_TOTAL: "${{ strategy.job-total }}" });
   });
 
+  it("check-test は、踏み台の版のコミットの木を取り出せるように、履歴をすべて取る（#3497）", () => {
+    expect((ci?.doc.jobs?.["check-test"]?.steps ?? []).find((step) => String(step.uses).startsWith("actions/checkout@"))?.with?.["fetch-depth"]).toBe(0);
+  });
+
   it("check-static は、拡張機能を束ねる（#2214）", () => {
     expect((ci?.doc.jobs?.["check-static"]?.steps ?? []).some((step) => step.run === "npm run build -w apps/browser-extension" && step.if === undefined)).toBe(true);
   });

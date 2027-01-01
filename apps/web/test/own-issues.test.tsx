@@ -323,6 +323,35 @@ describe("計画に入れる", () => {
     expect(failed()).toContain("上限の 20 件に達しています");
   });
 
+  it("追加の上限に達したら、失敗と出さずに待てばよいことを出し、頼んだ Issue を残して、空けば同じ内容で送れる（#3687）", async () => {
+    const { host, sent, accept } = setup({ refused: "queue_adds_full", found: foundOf({ issues: [issue(5)] }) });
+    await open(host);
+    await choose(host, "acme/web#5");
+    expect(stateOf(host, "acme/web#5")).toMatchObject({ role: "status", shown: "上限待ち", spoken: expect.stringContaining("頼んだ Issue は残っています") });
+    const refused = part(card(host)!, "own-refused") as HTMLElement;
+    expect(refused.querySelector(".nd-error")).toBeNull();
+    expect(refused.textContent).toContain("待てば空きます");
+    expect(ownRows(host)).toEqual(["acme/web#5"]);
+    const first = sent.at(-1)?.item;
+    accept();
+    click(buttonNamed(refused, "同じ内容でもう一度"));
+    await settle();
+    expect(sent.at(-1)?.item).toMatchObject({ number: first?.["number"], how: first?.["how"], github: first?.["github"] });
+    expect(stateOf(host, "acme/web#5")?.shown).not.toBe("上限待ち");
+  });
+
+  it("上限のために読んでいないリポジトリの数と、自分の Issue を全部見るリンクを出す。届かなければ出さない（#3687）", async () => {
+    const { host } = setup({ found: foundOf({ issues: [issue(5)], repositories_rest: 4 }) });
+    await open(host);
+    const note = part(card(host)!, "remaining") as HTMLElement;
+    expect(note.textContent).toContain("ほかに 4 件");
+    expect(note.querySelector("a")?.getAttribute("href")).toBe("https://github.com/issues/assigned");
+    unmountAll();
+    const before = setup({ found: foundOf({ issues: [issue(5)] }) });
+    await open(before.host);
+    expect(part(card(before.host)!, "remaining")).toBeNull();
+  });
+
   it("計画から外したリポジトリでは「この Issue だけ実行する」にし、ドラッグの持ち手を出さない", async () => {
     const { host, sent } = setup({ found: foundOf({ issues: [issue(5, { reason: "repo_left" }), issue(6)] }) });
     await open(host);

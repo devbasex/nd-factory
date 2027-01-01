@@ -4,6 +4,7 @@ import { type MachineRow, type RuntimeUpdate } from "@nd-factory/contracts/rows/
 import { isSelf } from "@nd-factory/core/auth";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
+import { runtimeReleaseFiles } from "../web-files/released.ts";
 import { ownerMachine } from "../local/inputs.ts";
 import { wakeMachines } from "../local/wake.ts";
 import { type RuntimeFacts, supportsFeature } from "./features.ts";
@@ -15,13 +16,15 @@ import { compareVersions, isOlder, isReleaseNumber } from "./version.ts";
 // runtime_update に重ねる。どの版を入れるかは、反映のステージが署名した配布のマニフェスト（RuntimeRelease か Release Manifest）だけが決め、
 // その中身は nd ランタイムが配布キーで確かめる（API は確かめない）
 
-// 配っている版。manifest は api-fn では持たない（署名は machine-fn だけが渡す）
-export type ReleasedRuntime = { readonly version: string; readonly manifest: string | null };
+// 年月日の番号で配っている版。番号が dev の番号に替わった後は、踏み台の版を指し続ける。manifest と url は api-fn では持たない（署名は machine-fn だけが渡す）
+export type ReleasedRuntime = { readonly version: string; readonly manifest: string | null; readonly url: string | null };
 
-// 環境変数 ND_RUNTIME_RELEASE の値（<版>,<マニフェスト>。api-fn は版だけ）を読む。空か、版の形でなければ null
-export function releaseOf(value: string | null): ReleasedRuntime | null {
-  const [version = "", manifest] = (value ?? "").split(",");
-  return compareVersions(version, version) === null ? null : { version, manifest: manifest === undefined || manifest === "" ? null : manifest };
+// 環境変数 ND_RUNTIME_RELEASE の値（<版>,<マニフェスト>。api-fn は版だけ）を読む。空か、版の形でなければ null。
+// 踏み台の版は今の配布物（downloadUrl）と違うファイルなので、取得の元はマニフェストの SHA-256 から決める
+export function releaseOf(value: string | null, downloadUrl: string | null): ReleasedRuntime | null {
+  const [version = "", manifest = ""] = (value ?? "").split(",");
+  if (compareVersions(version, version) === null) return null;
+  return manifest === "" || downloadUrl === null ? { version, manifest: null, url: null } : { version, manifest, url: new URL(`/${runtimeReleaseFiles(manifest)[0]}`, downloadUrl).href };
 }
 
 // dev のチャンネルが指す Release Manifest。url は署名したものの置き場、version はその nd ランタイムの版
