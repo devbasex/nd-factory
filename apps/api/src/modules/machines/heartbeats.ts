@@ -557,7 +557,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, request: HeartbeatRe
   const reply = await replyOf(beat, { planned, first, token, approvalsReply, sessions, asked });
   if (mark === null) return { kind: "ok", body: reply.body };
   // 応答に載せる値を決めた後の、最後の段。失敗しても、応答と短い道の控えは変わらない
-  const front = path.kind === "full" ? await frontCheck({ ...beat, approvals, runtime: context.runtime, mark, hasInputs: asked.hasInputs, mayHoldRecords: path.hasNoInputs !== true, log: context.log }) : NOT_CHECKED;
+  const front = path.kind === "full" ? await frontCheck({ ...beat, approvals, runtime: context.runtime, mark, askAudit: context.askAudit, hasInputs: asked.hasInputs, mayHoldRecords: path.hasNoInputs !== true, log: context.log }) : NOT_CHECKED;
   const body = { ...reply.body, ...front.reply };
   await endBeat(beat, path.base, mark, failures, { ...reply, body }, front.checked);
   return { kind: "ok", body };

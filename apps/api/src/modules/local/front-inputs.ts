@@ -2,6 +2,7 @@ import { FRONT_TARGETS, type FrontSeen, type FrontView } from "@nd-factory/contr
 import { FRONT_UNSETTLED_MAX, type HeartbeatRequest } from "@nd-factory/contracts/machine-endpoint";
 import { isSessionContainer, type LocalInputRow } from "@nd-factory/contracts/rows/local";
 import type { Db } from "@nd-factory/core/db";
+import { isFrontAsk } from "./front-asks.ts";
 import { isWaitingNotice, readInputs } from "./inputs.ts";
 
 // 照らし（docs/nd-factory/detail/decisions.md の「食い違いの照らし」）の、会話の文と問いへの答えの側の読み手。行は書かない
@@ -30,7 +31,8 @@ export async function frontInputs(db: Db, machineId: string, unsettled: Heartbea
   for (const row of await readInputs(db, machineId, nowMs)) {
     if (row.interrupt === true || !isSessionContainer(row.container_id)) continue;
     const reason = reasonOf(row);
-    if (reason !== null) seen.push({ ref: row.input_id, session_id: row.container_id as FrontSeen["session_id"], reason });
+    // 照らしが自分で頼んだ文は、期限で持ち主への知らせに進む。数えると、頼みについての頼みが続く
+    if (reason !== null && !isFrontAsk(row)) seen.push({ ref: row.input_id, session_id: row.container_id as FrontSeen["session_id"], reason });
     if (isMessage(row) && isOpen(row) && !isWaitingNotice(row)) busy.add(talkOf(row));
   }
   return { target, seen, isUnread: () => false };

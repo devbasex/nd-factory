@@ -101,8 +101,10 @@ const ruleOf = ({ reasons }: FrontTarget, reason: string): FrontReasonRule => (O
 // 入れ替わりの合計に数える理由か。それより長く待ってよい理由と、上限の無い理由は数えない
 const isSwapping = ({ limit_ms, holds }: FrontReasonRule): boolean => holds !== true && limit_ms !== null && limit_ms <= SWAPPING_LIMIT_MS;
 
-/** 照らした回に見えた、合わないもの 1 つ。head は PR の先頭（分からなければ省く） */
-export type FrontSeen = Pick<FrontCandidate, "ref" | "session_id" | "reason" | "head">;
+/** nd ランタイムの側の値と、サーバーの側の値。会話へ頼む文に書く。題・名前・文を入れない */
+export type FrontSides = { readonly runtime: string; readonly server: string };
+/** 照らした回に見えた、合わないもの 1 つ。head は PR の先頭（分からなければ省く）。sides は、理由の種類だけでは両側の値が分からない対象だけが持つ */
+export type FrontSeen = Pick<FrontCandidate, "ref" | "session_id" | "reason" | "head"> & { readonly sides?: FrontSides };
 
 /**
  * 合わないもの 1 つを、この回の分だけ数える。before は前の回の値で、初めて見たら null。
@@ -131,7 +133,7 @@ export function countFront(target: FrontTarget, before: FrontCandidate | null, s
   const over_rounds = isReasonOver || isTotalOver ? Math.min(before.over_rounds + 1, OVER_ROUNDS) : 0;
   // 食い違いは理由の種類でも見分けるので、別の理由になったら直し・頼み・知らせをやり直せる。入れ替わりの合計で超えている間と、止まっている間は同じものとして扱う
   const isContinued = isSame || isResumed || isTotalOver || rule.holds === true;
-  const { fixes, asked, noticed_at } = before;
+  const { fixes, restarted_at, asked, noticed_at } = before;
   return {
     ...ident,
     ...headOf,
@@ -142,6 +144,7 @@ export function countFront(target: FrontTarget, before: FrontCandidate | null, s
     ...(rule.holds === true && kept !== undefined ? { resumes: kept } : {}),
     over_rounds,
     fixes: isContinued ? fixes : 0,
+    ...(isContinued && restarted_at !== undefined ? { restarted_at } : {}),
     ...(isContinued && asked !== undefined ? { asked } : {}),
     ...(isContinued && noticed_at !== undefined ? { noticed_at } : {}),
   };
@@ -161,17 +164,23 @@ export type FrontView = {
 /** PC かセッションが動いていない間の理由か */
 export const isFrontHolding = (target: FrontTarget, reason: string): boolean => ruleOf(target, reason).holds === true;
 
+/** 終わった会話を始め直してから、頼める会話が現れるのを待つ長さ（ミリ秒） */
+export const FRONT_RESTART_WAIT_MS = 10 * MINUTE;
+
+/** 始め直した会話が現れるのを待っているか */
+export const isFrontRestarting = ({ restarted_at, asked, noticed_at }: FrontCandidate): boolean => restarted_at !== undefined && asked === undefined && noticed_at === undefined;
+
 /** 食い違いと決めたか */
 export const isFrontMismatch = ({ over_rounds }: FrontCandidate): boolean => over_rounds >= OVER_ROUNDS;
 
 /**
  * 次にすること。fix は自動で直す、ask は会話へ 1 回頼む、notice は持ち主に 1 回知らせる、null は待つ（食い違いでないか、済ませた段の結果を待っている）。
- * 頼む会話が無いときに知らせへ進むのは、会話を探す側が決める
+ * 頼む会話が無いときに知らせへ進むのは、会話を探す側が決める。canFix が偽なら（直しを頼めない版の nd ランタイム）、直しを飛ばして次の段へ進む
  */
-export function frontStepOf(target: FrontTarget, candidate: FrontCandidate, nowMs: number): { readonly kind: "fix"; readonly fix: FrontFix } | { readonly kind: "ask" } | { readonly kind: "notice" } | null {
+export function frontStepOf(target: FrontTarget, candidate: FrontCandidate, nowMs: number, canFix: (fix: FrontFix) => boolean = () => true): { readonly kind: "fix"; readonly fix: FrontFix } | { readonly kind: "ask" } | { readonly kind: "notice" } | null {
   const { reason, fixes, asked, noticed_at } = candidate;
   if (!isFrontMismatch(candidate) || noticed_at !== undefined) return null;
   if (asked !== undefined) return nowMs - Date.parse(asked.at) >= TRIAGE_WINDOW_MS[asked.to] ? { kind: "notice" } : null;
   const { fix } = ruleOf(target, reason);
-  return fix !== undefined && fixes < FIXES_MAX ? { kind: "fix", fix } : { kind: "ask" };
+  return fix !== undefined && fixes < FIXES_MAX && canFix(fix) ? { kind: "fix", fix } : { kind: "ask" };
 }

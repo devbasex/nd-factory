@@ -1,4 +1,4 @@
-import type { FrontSeen, FrontView } from "@nd-factory/contracts/front-check";
+import type { FrontSeen, FrontSides, FrontView } from "@nd-factory/contracts/front-check";
 import { FRONT_DIGEST_VERSION, FRONT_STATE_TARGETS, queueDigest, statusDigest } from "@nd-factory/contracts/front-states";
 import type { HeartbeatContainers, HeartbeatRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { SessionContainerRow } from "@nd-factory/contracts/rows/local";
@@ -22,13 +22,13 @@ const CONTAINER_REF = "container";
 const QUEUE_REF = "queue";
 const statusRef = (sessionId: string): string => `status:${sessionId}`;
 
-/** 行の今の値と違うもの。費用が半分の結果整合で読み、違ったものだけを強い整合で読み直す */
-async function differingOf<T extends { readonly digest: string }>(sent: readonly T[], stored: (asked: readonly T[], consistent: boolean) => Promise<readonly (string | null)[]>): Promise<readonly T[]> {
-  let left = sent;
+/** 行の今の値と違うものと、行の側の要約値（行が無ければ null）。費用が半分の結果整合で読み、違ったものだけを強い整合で読み直す */
+async function differingOf<T extends { readonly digest: string }>(sent: readonly T[], stored: (asked: readonly T[], consistent: boolean) => Promise<readonly (string | null)[]>): Promise<readonly (T & { readonly stored: string | null })[]> {
+  let left = sent.map((one) => ({ ...one, stored: null as string | null }));
   for (const consistent of [false, true]) {
     if (left.length === 0) break;
     const digests = await stored(left, consistent);
-    left = left.filter(({ digest }, n) => digests[n] !== digest);
+    left = left.map((one, n) => ({ ...one, stored: digests[n] ?? null })).filter(({ digest, stored: now }) => now !== digest);
   }
   return left;
 }
@@ -38,6 +38,10 @@ function isContainerDiffering(row: SessionContainerRow, reported: Reported | und
   if (row.instruction !== null || (row.state !== "running" && row.state !== "stopped" && row.state !== "paused")) return false;
   return reported?.state !== row.state || (reported.standby_at !== undefined && reported.standby_at !== (row.standby_at ?? null));
 }
+
+const digestSides = ({ digest, stored }: { readonly digest: string; readonly stored: string | null }): FrontSides => ({ runtime: `要約値 ${digest}`, server: stored === null ? "行が無い" : `要約値 ${stored}` });
+const containerWord = (state: string, standbyAt: string | null | undefined): string => (typeof standbyAt === "string" ? `${state}（待機モード）` : state);
+const containerSides = (row: SessionContainerRow, reported: Reported | undefined): FrontSides => ({ runtime: reported === undefined ? "コンテナが無い" : containerWord(reported.state, reported.standby_at), server: containerWord(row.state, row.standby_at) });
 
 /** nd ランタイムが最後に読んだ値の要約値と、フロントへ返す行を比べる。要約値を比べられなければ空 */
 export async function frontStates(db: Db, machineId: Id<"mch">, report: Report, sessions: Sessions, nowMs: number): Promise<readonly FrontView[]> {
@@ -65,7 +69,10 @@ export async function frontStates(db: Db, machineId: Id<"mch">, report: Report, 
       ),
     ),
   ]);
-  const containersDiffering = containers === undefined ? [] : [...sessions.values()].filter((row) => isContainerDiffering(row, containers.find(({ session_id }) => session_id === row.session_id)));
+  const containersDiffering = (containers === undefined ? [] : [...sessions.values()]).flatMap((row): FrontSeen[] => {
+    const reported = containers?.find(({ session_id }) => session_id === row.session_id);
+    return isContainerDiffering(row, reported) ? [{ ref: CONTAINER_REF, session_id: row.session_id, reason: "differs", sides: containerSides(row, reported) }] : [];
+  });
   const statusKeys = new Set(statuses.map(({ container_id, session_id }) => `${container_id}#${statusRef(session_id)}`));
   const queueKeys = new Set<string>(queues.map(({ session_id }) => session_id));
   const isStatusMissing = ({ session_id, ref }: Pick<FrontSeen, "session_id" | "ref">): boolean => ref !== CONTAINER_REF && !statusKeys.has(`${session_id}#${ref}`);
@@ -74,8 +81,8 @@ export async function frontStates(db: Db, machineId: Id<"mch">, report: Report, 
     {
       target: session,
       seen: [
-        ...containersDiffering.map(({ session_id }): FrontSeen => ({ ref: CONTAINER_REF, session_id, reason: "differs" })),
-        ...statusesDiffering.map(({ container_id, session_id }): FrontSeen => ({ ref: statusRef(session_id), session_id: container_id, reason: "differs" })),
+        ...containersDiffering,
+        ...statusesDiffering.map((one): FrontSeen => ({ ref: statusRef(one.session_id), session_id: one.container_id, reason: "differs", sides: digestSides(one) })),
       ],
       // Docker に聞けなかった回は、コンテナの状態が分からない
       isUnread: (held) => (held.ref === CONTAINER_REF && containers === undefined) || (isPartial && isStatusMissing(held)),
@@ -83,7 +90,7 @@ export async function frontStates(db: Db, machineId: Id<"mch">, report: Report, 
     },
     {
       target: queue,
-      seen: queuesDiffering.map(({ session_id }): FrontSeen => ({ ref: QUEUE_REF, session_id, reason: "differs" })),
+      seen: queuesDiffering.map((one): FrontSeen => ({ ref: QUEUE_REF, session_id: one.session_id, reason: "differs", sides: digestSides(one) })),
       isUnread: (held) => isPartial && isQueueMissing(held),
       isGone: (held) => !isPartial && isQueueMissing(held),
     },

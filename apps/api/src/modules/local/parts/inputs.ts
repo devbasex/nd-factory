@@ -2,6 +2,7 @@ import type { LocalInputRow } from "@nd-factory/contracts/rows/local";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { LocalDeps } from "../deps.ts";
+import { frontAsks } from "../front-asks.ts";
 import { frontInputs } from "../front-inputs.ts";
 import { localInputImagesCreateHandler, removeImages } from "../input-images.ts";
 import { hasInputs, inputResultsCreate, inputsList, localInputsCreateHandler, localInputsInterruptHandler, localInputsListHandler, localInputsWithdrawHandler } from "../inputs.ts";
@@ -12,6 +13,8 @@ type MachineRoutes = {
   readonly hasInputs: typeof hasInputs;
   // 照らし（#4009）の、文と答えの側の読み手
   readonly frontInputs: typeof frontInputs;
+  // 直らない食い違いを頼む会話と、頼む文の書き込みを返す。自分では書かない
+  readonly frontAsks: typeof frontAsks;
   // images は、呼んだ nd ランタイムが画像を受け取れるか
   readonly inputsList: (db: Db, machineId: Id<"mch">, body: unknown, nowMs: number, images: boolean, cancels: boolean) => ReturnType<typeof inputsList>;
   readonly inputResultsCreate: typeof inputResultsCreate;
@@ -23,6 +26,7 @@ type MachineRoutes = {
 export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
   hasInputs,
   frontInputs,
+  frontAsks,
   inputsList: (db, machineId, body, nowMs, images, cancels) => inputsList(db, machineId, body, nowMs, images ? (deps.images ?? null) : null, cancels),
   inputResultsCreate,
   removeInputImages: (ended) => removeImages(deps.images, ended),
