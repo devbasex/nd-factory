@@ -1,7 +1,7 @@
-import { settingPlanResponse } from "@nd-factory/contracts/machine-endpoint";
+import { type SettingPlanRequest, settingPlanResponse } from "@nd-factory/contracts/machine-endpoint";
 import { createRelayQueue } from "../../approval-triages.ts";
 import { callerRole } from "../../caller-role.ts";
-import { type PlacedSettingPlan, settingPlanRequestPath, settingPlanRequestsOf, type SettingPlanResult, writeSettingPlanResult } from "../../setting-plans.ts";
+import { holdResultOf, type PlacedSettingPlan, settingPlanRequestPath, settingPlanRequestsOf, type SettingPlanResult, writeSettingPlanResult } from "../../setting-plans.ts";
 import { failedOf, rejectedText } from "../../rejected-requests.ts";
 import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
@@ -23,8 +23,9 @@ export function createArea({ base: { log }, link: { exchange, finish }, readings
   const doSettingPlans = async (): Promise<Step> => {
     const item = plans.next();
     if (item === null) return {};
-    const { data, failed } = await exchange("setting_plans", "setting_plans/create", { session_id: item.container_id, changes: item.changes, ...(await roleOf(item)) }, settingPlanResponse, [item.container_id]);
-    const result: SettingPlanResult | null = data !== null ? data.result : failed.kind === "rejected" ? { result: "failed", text: rejectedText(failedOf(failed)) } : null;
+    const sender: Pick<SettingPlanRequest, "role"> = await roleOf(item);
+    const { data, failed } = await exchange("setting_plans", "setting_plans/create", { session_id: item.container_id, changes: item.changes, ...sender }, settingPlanResponse, [item.container_id]);
+    const result: SettingPlanResult | null = data !== null ? (item.hold === true ? holdResultOf(data.result, sender.role) : data.result) : failed.kind === "rejected" ? { result: "failed", text: rejectedText(failedOf(failed)) } : null;
     if (result !== null) {
       const place = (await sessions.places()).find((p) => p.container_id === item.container_id);
       if (place !== undefined) await writeSettingPlanResult(sessions.jobs, place.container_id, item.request_id, result);

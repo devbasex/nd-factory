@@ -48,7 +48,7 @@ export const secretTransferDeliverRequest = z
   .strictObject({ transfer_id: idOf("stf"), values: z.array(secretTransferValue).min(1).max(SECRET_TRANSFER_ENTRIES_MAX) })
   .refine((v) => new Set(v.values.map((value) => value.index)).size === v.values.length, { message: "index が重なる" });
 export type SecretTransferDeliverRequest = z.infer<typeof secretTransferDeliverRequest>;
-// recorded は登録を終えた（entries は確定の候補の並びの順の結果）。closed は、期限を過ぎたか、もう値を受けたか、無い確定で、何も登録していない
+// recorded は登録を終えた（entries は確定の候補の並びの順の結果）。closed は、期限を過ぎたか、もう値を受けたか、無い確定で、何も登録していない。預けた値の登録の結果がもうあれば、entries に入れる（初めの応答が届かなかった PC が、登録できた値を消せる）
 export const secretTransferDeliverResponse = z.strictObject({
   result: z.enum(["recorded", "closed"]),
   entries: z.array(heldTransferResult.nullable()).max(SECRET_TRANSFER_ENTRIES_MAX),

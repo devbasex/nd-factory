@@ -1,4 +1,4 @@
-// `nd-settings` が断るときの文の表（issues/3877/design.md の「断る文に必ず入れるもの」）。理由のコードは API が返し、文は nd ランタイムのコマンドが出す。
+// `nd-settings` が断るときの文の表（issues/3877/design.md の「断る文に必ず入れるもの」）。理由のコードは API か nd ランタイムが決め、文は nd ランタイムのコマンドが出す。
 // reason は断った理由、next は次に打つものか開く場所。別の道の無い断りを作らないよう、どの行も両方を持つ
 
 export type SettingRefusal = { readonly reason: string; readonly next: string };
@@ -28,7 +28,7 @@ const SETTING_REFUSALS = {
     next: "作るプロジェクトのセッションは、利用者が作成を確定した後に案を出し直してください。ほかのプロジェクトは、利用者にフロントで行うか、ミッションのセッションで頼むよう伝えてください",
   },
   role_read_only: {
-    reason: "この会話からは、設定の案を出せません。案を出せるのは、オーガナイザーとバトラーの会話だけです",
+    reason: "この会話からは、設定の案を出すことも、値を預けることもできません。できるのは、オーガナイザーとバトラーの会話だけです",
     next: "要る設定と理由を、ndf ask の質問で出してください。バトラーかオーガナイザーが先に受け取ります",
   },
   outside_project: {
@@ -73,6 +73,27 @@ const SETTING_REFUSALS = {
   primary_repository: { reason: "メインのリポジトリは外せません", next: "サブのリポジトリを指しているかを nd-settings show で確かめ、案を出し直してください" },
   member_not_identified: { reason: "その表示名の人を、チームの中で 1 人に決められません", next: "表示名を利用者に確かめて出し直すか、フロントの「設定」のチームのメンバーで変えるよう伝えてください" },
   cloud_federation_unconfigured: { reason: "この nd-factory は、クラウドの連携を使わない設定です", next: "クラウドの認証情報は、利用者にフロントの「設定」の「シークレット」を案内してください" },
+
+  // ---- 値を預ける（nd-settings hold）。文に、書かれた文字と値を入れない ----
+  hold_args_invalid: {
+    reason: "hold の引数が違います。値は預けていません。値を引数に書く形は無く、echo・printf で出す値も引数に残るので受けません。書かれた文字は、ここに出しません",
+    next: "値を出すコマンドなら nd-settings hold --name <名前> -- <コマンド>、ファイルなら nd-settings hold --name <名前> --from <ファイル> と打ってください。名前は英大文字・数字・_ です。環境変数の値は printenv <変数の名前> で渡せます",
+  },
+  hold_not_in_mission: {
+    reason: "値を預けられるのは、開発のセッションだけです。値は預けていません",
+    next: "ミッションのセッションでは、nd-settings --help の「API で直に変える設定」の secrets/create で登録するか、利用者が値を入れる案（secret_entry）を出してください",
+  },
+  hold_disabled: {
+    reason: "このセッションでは、値を預ける機能をまだ使えません。値は預けていません",
+    next: "利用者に、フロントの「設定」の「シークレット」で登録するよう頼んでください",
+  },
+  hold_command_not_started: { reason: "hold に渡したコマンドを始められません。値は預けていません", next: "-- の後ろに、値ではなく、値を標準出力に出すコマンドを書いて打ち直してください" },
+  hold_command_failed: { reason: "hold に渡したコマンドが失敗しました。値は預けていません。コマンドの出力は、値を含むかもしれないので出しません", next: "コマンドを直して打ち直してください" },
+  hold_file_unreadable: { reason: "--from のファイルを読めません。値は預けていません", next: "ファイルの場所と、読む権限を確かめて打ち直してください" },
+  hold_value_empty: { reason: "値が空です。値は預けていません", next: "コマンドが値を標準出力に出すか、ファイルに中身があるかを確かめて打ち直してください" },
+  hold_value_too_large: { reason: "値が、預けられる上限（32,768 バイト）を超えています。値は預けていません", next: "要る部分だけを出すコマンドかファイルにして打ち直してください" },
+  hold_value_not_text: { reason: "値が UTF-8 の文字ではないので、登録できません。値は預けていません", next: "base64 などで文字にする形のコマンドにして打ち直してください" },
+  hold_place_unavailable: { reason: "メモリの上の置き場に書けません。値は預けていません", next: "セッションを再開してから打ち直すか、利用者が値を入れる案（secret_entry）を出してください" },
 
   // ---- シークレット ----
   held_value_missing: { reason: "預けた値が、PC にもう残っていません", next: "nd-settings hold で値を作り直して預け、新しい ID で案（secret_entry）を出し直してください" },
