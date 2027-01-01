@@ -2,10 +2,10 @@ import { keepReplayed, unappliedOnFailure } from "@nd-factory/contracts/all-or-n
 import { isPending, missionClosedPath, resultSchemaOf, type OperationDef } from "@nd-factory/contracts/operation";
 import type { IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import { cognitoSubjectKey, sessionRevocationKey, type CognitoSubjectRow, type SessionRevocationRow } from "@nd-factory/contracts/rows/users";
-import { actorOfCreatedUser, auditItem, isAuditKept, type AuditActor, type AuditEntry, type AuditResult } from "../audit.ts";
+import { actorOfCreatedUser, auditItem, isAuditKept, type AuditActor, type AuditEntry } from "../audit.ts";
 import { auditWriteOf, flushAudits, recordAudit, type AuditWrite } from "../audit-folds.ts";
 import { authenticate, idempotencyPrincipalKey, isFromTab, isSelf, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
-import { authorize, type ItemAuthz, type ProjectId } from "../authorize.ts";
+import { authorize, type ItemAuthz } from "../authorize.ts";
 import { withMarks } from "../change-marks.ts";
 import { AuditAppendOnlyError, cond, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, writeOne, type ConflictRule, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
 import type { RowKey, StoredRow } from "../db.ts";
@@ -15,6 +15,7 @@ import { newId, type Id } from "../ids.ts";
 import { errorNameOf, type Logger } from "../log.ts";
 import { meterReads, readingOf, readWarningOf, writtenOf } from "../read-meter.ts";
 import { withStateChangeLog } from "../state-changes.ts";
+import { definedOnly, elementTargets, isRefusedItem, isRefusedRequest, itemAuditResult, okFactsOf, record, summaryPlace, summaryResult, summaryTargets } from "./audit-fields.ts";
 import { bodyFaultOf, problem, replayFingerprintOf } from "./http.ts";
 import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, RequesterVerdict, WriteConflict } from "./types.ts";
 
@@ -77,10 +78,6 @@ function operationOf(operations: readonly OperationDef[], name: string): Operati
 
 const failure = (status: number, reason: string, fields?: readonly string[]): ItemResult => (fields === undefined ? { ok: false, status, reason } : { ok: false, status, reason, fields });
 
-function record(value: unknown): Readonly<Record<string, unknown>> {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-}
-
 // 記録
 
 function actorOf(req: Request, principal: Principal | null, createdUserId: Id<"usr"> | null): AuditActor {
@@ -90,49 +87,6 @@ function actorOf(req: Request, principal: Principal | null, createdUserId: Id<"u
 
 function entryOf(req: Request, actor: AuditActor, fields: Pick<AuditEntry, "targetIds" | "projectId" | "ownerId" | "result" | "itemIndex" | "setting" | "settings" | "saas">): AuditEntry {
   return { auditId: req.auditId, requestId: req.call.requestId, at: req.at, actor, channel: req.call.channel, operation: req.op?.name ?? null, ...fields };
-}
-
-function itemAuditResult(result: ItemResult): AuditResult {
-  if (result.ok) return { outcome: "ok", status: 200, reasons: [] };
-  return { outcome: "rejected", status: typeof result["status"] === "number" ? result["status"] : 0, reasons: typeof result["reason"] === "string" ? [result["reason"]] : [] };
-}
-
-function summaryResult(result: DispatchResult): AuditResult {
-  if (result.kind === "problem") return { outcome: "rejected", status: result.status, reasons: result.reason === null ? [] : [result.reason] };
-  const reasons = [...new Set(result.items.flatMap((r) => (!r.ok && typeof r["reason"] === "string" ? [r["reason"]] : [])))];
-  return { outcome: result.items.every((r) => r.ok) ? "ok" : "partial", status: 200, reasons };
-}
-
-const isRefusedStatus = (status: number): boolean => status >= 400 && status < 500;
-const isRefusedItem = (result: ItemResult): boolean => isRefusedStatus(itemAuditResult(result).status);
-
-// 断っただけの要求か。書く操作は、1 つでも通るか失敗（5xx）した要素があれば、変えたかもしれないので当てない
-function isRefusedRequest(op: OperationDef | null, result: DispatchResult): boolean {
-  if (result.kind === "problem") return isRefusedStatus(result.status);
-  return op?.access === "read" ? result.items.some(isRefusedItem) : result.items.length > 0 && result.items.every(isRefusedItem);
-}
-
-// 要約の行の対象の ID の元。許した鍵（op.auditKeys）ごとに要素の値を集める（行へは ID の形の値だけを auditItem が写す）
-function summaryTargets(op: OperationDef | null, items: readonly unknown[]): Record<string, unknown[]> {
-  const out: Record<string, unknown[]> = {};
-  for (const key of op?.auditKeys ?? []) {
-    const values = items.flatMap((item) => {
-      const value = record(item)[key];
-      return Array.isArray(value) ? value : value === undefined ? [] : [value];
-    });
-    if (values.length > 0) out[key] = values;
-  }
-  return out;
-}
-
-// 要約の行の置き場。見られたプロジェクトが 1 つに決まるときだけ、その区切りに置く。本人にだけ見せる対象は、ほかの対象があれば数えず、
-// それだけの要求なら持ち主の区切りに置く
-type SummaryPlace = { readonly projectId: ProjectId; readonly ownerId: Id<"usr"> | undefined };
-function summaryPlace(authz: readonly (ItemAuthz | undefined)[]): SummaryPlace | null {
-  const allowed = authz.flatMap((a) => (a?.decision === "allow" && a.projectId !== null ? [{ projectId: a.projectId, ownerId: a.ownerId }] : []));
-  const shared = allowed.filter((a) => a.ownerId === undefined);
-  const [first, ...others] = shared.length > 0 ? shared : allowed;
-  return first !== undefined && others.every((a) => a.projectId === first.projectId && a.ownerId === first.ownerId) ? first : null;
 }
 
 // 要約の行の対象と結果。プロジェクトの区切りに置くときは、そのプロジェクトで許され、本人にだけ見せる対象でない要素だけから組む（そのプロジェクトを
@@ -231,30 +185,12 @@ type Entry = { readonly item: TransactItem; readonly owner: Owner };
 
 const sameRow = (a: TransactItem, b: TransactItem): boolean => a.table === b.table && a.key.pk === b.key.pk && a.key.sk === b.key.sk;
 
-// 要素の記録の対象の ID の元。作る操作の対象は要素に無いため、成功の結果の item も見る（行へは許した鍵の ID だけが写る）
-const elementTargets = (item: unknown, result: ItemResult): Record<string, unknown> => ({ ...(result.ok ? record(result["item"]) : {}), ...record(item) });
-
 // もう一方のプロジェクトの区切りに置く、同じ要素の記録。対象のプロジェクトをその側に替え、元の側のプロジェクトを書かない
 function counterpartItems(req: Request, op: OperationDef, entry: AuditEntry, counterparts: NonNullable<HandlerOutput["auditCounterparts"]>): TransactItem[] {
   return counterparts.map(({ projectId, hidesActor }) =>
     auditItem({ ...entry, projectId, targetIds: { ...entry.targetIds, project_id: projectId }, ...(hidesActor ? { actor: { principal: { kind: "system" }, mcpClientName: null } } : {}) }, op, req.deps.clock),
   );
 }
-
-// 値の無い列を落とす。記録の省ける列は、undefined を持たせずに列ごと省く
-const definedOnly = <T extends object>(fields: T) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
-
-// 成功した要素の記録だけに残す事実。断った要素でも残すもの（多要素認証のできごと）は partOf が足す
-const okFactsOf = (h: Handled) => ({
-  setting: h.auditSetting,
-  settings: h.auditSettings,
-  saas: h.auditSaas,
-  github: h.auditGithub,
-  browser: h.auditBrowser,
-  contextExtension: h.auditContextExtension,
-  plugin: h.auditPlugin,
-  feature: h.auditFeature,
-});
 
 function partOf(req: Request, principal: Principal, op: OperationDef, element: number, h: Handled, result: ItemResult, writes: readonly TransactItem[]): Part {
   const entry = entryOf(req, actorOf(req, principal, h.createdUserId), {
