@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pullCiOf } from "../src/pull-ci.ts";
+import { ciWaitingOn, pullCiOf } from "../src/pull-ci.ts";
 
 // PR の CI の状態に、nd-factory が付ける承認のチェックを数えない（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」、#3671）
 
@@ -35,5 +35,25 @@ describe("pullCiOf", () => {
     expect(pullCiOf({ status: null, statusCheckRollup: null })).toBe("none");
     expect(pullCiOf({ status: null, statusCheckRollup: { state: "SUCCESS" } })).toBeNull();
     expect(pullCiOf(undefined)).toBeNull();
+  });
+});
+
+describe("ciWaitingOn", () => {
+  it.each<[string, Checks, string | null]>([
+    ["承認のチェックだけが待ち", { state: "PENDING", own: "PENDING", runs: { SUCCESS: 18, SKIPPED: 2 }, statuses: { SUCCESS: 1 } }, "own"],
+    ["承認のチェックのほかに無い", { state: "PENDING", own: "PENDING" }, "own"],
+    ["ほかのチェックも動いている", { state: "PENDING", own: "PENDING", runs: { SUCCESS: 18, IN_PROGRESS: 1 } }, "others"],
+    ["承認は済み、ほかのチェックが動いている", { state: "PENDING", own: "SUCCESS", runs: { QUEUED: 1 } }, "others"],
+    ["承認のチェックが無く、ほかのチェックが動いている", { state: "EXPECTED", runs: { QUEUED: 1 } }, "others"],
+    ["読めなかったチェックがある", { state: "PENDING", own: "PENDING", runs: { SUCCESS: 100 }, total: 151 }, "others"],
+    ["どれも成功", { state: "SUCCESS", own: "SUCCESS", runs: { SUCCESS: 18 } }, null],
+    ["ほかのチェックが落ちた", { state: "FAILURE", own: "PENDING", runs: { FAILURE: 1 } }, null],
+  ])("%s", (_name, checks, expected) => {
+    expect(ciWaitingOn(commit(checks))).toBe(expected);
+  });
+
+  it("チェックの無い PR と、形の違う応答は null", () => {
+    expect(ciWaitingOn({ status: null, statusCheckRollup: null })).toBeNull();
+    expect(ciWaitingOn(undefined)).toBeNull();
   });
 });

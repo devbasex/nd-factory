@@ -1,4 +1,5 @@
 import { type ApprovalRequest, WAITING_APPROVALS_MAX } from "@nd-factory/contracts/machine-endpoint";
+import type { PullNow } from "@nd-factory/contracts/answerable";
 import type { HandlerContext } from "@nd-factory/core/dispatch";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
@@ -8,7 +9,9 @@ import type { z } from "zod";
 import { closeMachineApprovals } from "../../src/modules/decisions/index.ts";
 import { createApprovalMachineRoutes } from "../../src/modules/decisions/session.ts";
 import { approvalsAnswerHandler } from "../../src/modules/decisions/answer.ts";
+import { withheldReasonNow } from "../../src/modules/decisions/answerable.ts";
 import { materialParts } from "../../src/modules/decisions/material.ts";
+import { loadApproval, waitingApprovals } from "../../src/modules/decisions/waiting.ts";
 import { readinessOf } from "../../src/modules/notices/deliver.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { connectionCodec, localSessionCodec, type LocalInputRow } from "@nd-factory/contracts/rows/local";
@@ -281,7 +284,7 @@ describe("人が今答えられる承認だけを出す（#1107）", () => {
   // 資料の先頭は、NDF が書く短い SHA
   const MERGE: ApprovalMaterial["merge"] = { pulls: ["#80"], head: HEAD.slice(0, 8), into: "main", deploys_checked: [], risks: [], reask: null };
   const merging = (pullRequest: GithubApp["pullRequest"]) => requested(sessionWorld({ pullRequest }), { step: "approve_merge", material: { ...MATERIAL, merge: MERGE } });
-  const now = (over: Partial<{ head_sha: string; ci: "success" | "failure" | "pending" | "none" }>): GithubApp["pullRequest"] => async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success", ...over });
+  const now = (over: Partial<PullNow>): GithubApp["pullRequest"] => async () => ({ head_sha: HEAD, changed_files: 1, changed_lines: 1, ci: "success", ...over });
   const counted = async (w: World) => (await w.read(human(OWNER), "waiting_counts.get", {})).item;
 
   it("先頭が資料と同じで CI が success の承認は、答えられるとして一覧と詳細に出し、数え、知らせる", async () => {
@@ -290,6 +293,13 @@ describe("人が今答えられる承認だけを出す（#1107）", () => {
     expect(await detail(w, id)).toMatchObject({ answerable: true });
     expect(await counted(w)).toEqual({ waiting: 1, stopped: 0 });
     expect(w.table.rows("notices")).toHaveLength(1);
+  });
+
+  it("CI が待っている相手は判定の中だけで使い、詳細の返しに載せない", async () => {
+    const { w, id } = await merging(now({ waiting_on: "own" }));
+    const item = await detail(w, id);
+    expect(item).toMatchObject({ answerable: true });
+    expect(shapeOf("approvals.get").safeParse({ ok: true, item }).error).toBeUndefined();
   });
 
   it("待っている承認は、通知が期限で消えても、一覧と数に残り、答えられる", async () => {
@@ -303,14 +313,17 @@ describe("人が今答えられる承認だけを出す（#1107）", () => {
   });
 
   it.each([
-    ["先頭が資料と違う", now({ head_sha: "f".repeat(40) })],
-    ["CI が動いている", now({ ci: "pending" })],
-    ["CI が落ちた", now({ ci: "failure" })],
-    ["CI が無い", now({ ci: "none" })],
-    ["PR を読めない", async () => "unreadable" as const],
-    ["GitHub に届かない", async () => Promise.reject(new Error("届かない"))],
-  ])("%s承認は、答えられないとして返し、数えない", async (_name, pullRequest) => {
+    ["先頭が資料と違う", "head_moved", now({ head_sha: "f".repeat(40) })],
+    ["CI が動いている", "ci_pending", now({ ci: "pending", waiting_on: "others" })],
+    ["承認のチェックだけを待つのに、CI が待ちと読まれた（#3671）", "ci_pending_own", now({ ci: "pending", waiting_on: "own" })],
+    ["CI が落ちた", "ci_failure", now({ ci: "failure" })],
+    ["CI が無い", "ci_none", now({ ci: "none" })],
+    ["PR を読めない", "unreadable", async () => "unreadable" as const],
+    ["GitHub に届かない", "unreadable", async () => Promise.reject(new Error("届かない"))],
+  ])("%s承認は、答えられないとして返し、数えず、理由 %s が分かる", async (_name, reason, pullRequest) => {
     const { w, id } = await merging(pullRequest);
+    const row = (await loadApproval(w.db, PRJ, String(id)))!.row;
+    expect(await withheldReasonNow({ db: w.db, github: { pullRequest } as unknown as GithubApp }, row, await waitingApprovals(w.db, PRJ), w.now.ms)).toBe(reason);
     expect(await listed(w)).toEqual([expect.objectContaining({ approval_id: id, answerable: false })]);
     expect(await detail(w, id)).toMatchObject({ answerable: false });
     expect(await counted(w)).toEqual({ waiting: 0, stopped: 0 });
