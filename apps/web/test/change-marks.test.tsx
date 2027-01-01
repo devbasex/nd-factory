@@ -544,7 +544,8 @@ describe("印を読む部品だけを動かす", () => {
     api.gate = new Promise<void>((resolve) => (arrive = resolve));
     follow();
     const stop = marks.start();
-    await advance(RESPONSE_TIMEOUT_MS + second);
+    await advance(second);
+    vi.setSystemTime(Date.now() + RESPONSE_TIMEOUT_MS);
     expect(api.calls).toBe(1);
     Object.assign(api, { answer: { numbers: { b: 2 } }, gate: Promise.resolve() });
     show("hidden");

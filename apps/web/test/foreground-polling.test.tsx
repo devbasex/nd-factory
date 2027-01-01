@@ -170,10 +170,12 @@ describe("useForegroundPolling", () => {
   it("期限より長く終わらない読み出しは、visible に戻ったときに失敗として見切り、待たずに読む。見切った読み出しの結果は、後から届いても使わない（#3469）", async () => {
     const reads: { signal: AbortSignal; resolve: () => void; reject: (error: Error) => void }[] = [];
     mount((_resumed, signal) => new Promise<void>((resolve, reject) => void reads.push({ signal, resolve, reject })));
-    await advance(RESPONSE_TIMEOUT_MS - 1);
+    await advance(0);
+    // スリープの間はタイマーが進まず、時計だけが進む
+    vi.setSystemTime(Date.now() + RESPONSE_TIMEOUT_MS - 1);
     setVisibility("visible");
     expect(reads).toHaveLength(1);
-    await advance(1);
+    vi.setSystemTime(Date.now() + 1);
     setVisibility("visible");
     expect(reads.map(({ signal }) => signal.aborted)).toEqual([true, false]);
     expect(probe.online).toBe(false);
@@ -185,6 +187,30 @@ describe("useForegroundPolling", () => {
     expect(reads).toHaveLength(2);
     await act(async () => reads[1]!.resolve());
     expect(probe.online).toBe(true);
+  });
+
+  it("見えている間も、期限まで終わらない読み出しは失敗として見切り、次を始める。見切った読み出しの結果は、後から届いても使わない（#3736）", async () => {
+    const reads: { signal: AbortSignal; resolve: () => void }[] = [];
+    mount((_resumed, signal) => new Promise<void>((resolve) => void reads.push({ signal, resolve })));
+    await advance(RESPONSE_TIMEOUT_MS - 1);
+    expect(reads).toHaveLength(1);
+    await advance(1);
+    expect(reads.map(({ signal }) => signal.aborted)).toEqual([true, false]);
+    expect(probe.online).toBe(false);
+
+    await act(async () => reads[0]!.resolve());
+    expect(probe).toEqual({ lastReadAt: null, online: false });
+    await act(async () => reads[1]!.resolve());
+    expect(probe.online).toBe(true);
+  });
+
+  it("期限より長くかかる読み出しも、見切るたびに待つ長さを延ばし、いつかは読み終える（#3736）", async () => {
+    const read = vi.fn(() => new Promise<void>((resolve) => void setTimeout(resolve, RESPONSE_TIMEOUT_MS * 1.5)));
+    mount(read);
+    await advance(RESPONSE_TIMEOUT_MS * 2.5);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(probe.online).toBe(true);
+    expect(probe.lastReadAt).not.toBeNull();
   });
 
   it("読み出しの失敗で止まらず、online が偽になる", async () => {

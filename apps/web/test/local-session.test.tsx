@@ -21,6 +21,7 @@ import { WatchMachineContext } from "../src/screens/shared/machine-messages.tsx"
 import { NO_FEED, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { ChangeMarksContext, ChangeMarksReader, createChangeMarks } from "../src/screens/shared/change-marks.ts";
 import { RESPONSE_TIMEOUT_MS } from "../src/offline/deadline.ts";
+import { CACHE_WAIT_MS } from "../src/screens/local/session-cache.ts";
 import { forgetFrontFailures, frontFailures } from "../src/offline/front-failures.ts";
 import { BODY_STALL_MS } from "../src/screens/local/body-watch.ts";
 import { createTranscriptEngine, type WorkerRequest } from "../src/transcript/engine.ts";
@@ -566,7 +567,8 @@ describe("LocalSession", () => {
     const answers: ((item: unknown) => void)[] = [];
     const old = { ok: true, items: [sessionRow({ name: "old-name" })], next_cursor: null };
     world.replies = { "local_sessions.list": () => new Promise((resolve) => void answers.push(resolve)) };
-    await advance(2000 + RESPONSE_TIMEOUT_MS);
+    await advance(2000);
+    vi.setSystemTime(Date.now() + RESPONSE_TIMEOUT_MS);
     expect(answers).toHaveLength(1);
 
     const tail = world.main.at(-1)!;
@@ -591,7 +593,8 @@ describe("LocalSession", () => {
     const { host } = await open(world);
     const answers: ((item: unknown) => void)[] = [];
     world.replies = { "local_messages.list": () => new Promise((resolve) => void answers.push(resolve)) };
-    await advance(2000 + RESPONSE_TIMEOUT_MS);
+    await advance(2000);
+    vi.setSystemTime(Date.now() + RESPONSE_TIMEOUT_MS);
     expect(answers).toHaveLength(1);
     world.replies = {};
     const tail = world.main.at(-1)!;
@@ -603,6 +606,44 @@ describe("LocalSession", () => {
     await act(async () => answers[0]!({ ok: true, items: next, next_cursor: null }));
     await advance(0);
     expect(host.querySelectorAll('[data-kind="human"]')).toHaveLength(2);
+  });
+
+  it.each(["begin", "readSnapshot"] as const)("端末のキャッシュ（%s）が返らなくても、決めた時間で見切って会話を読み、その後も間隔ごとに読む（#3736）", async (stuck) => {
+    const world = worldOf({ main: chunks([human(1)], 1) });
+    const device = { ...deviceOf().device, [stuck]: () => new Promise(() => {}) } as unknown as ScreenDevice;
+    const { host } = await open(world, true, device);
+    expect(text(host)).not.toContain("発言 1");
+    // 開いたときの写しの読み出しは 2 回続くことがある
+    await advance(CACHE_WAIT_MS * 2);
+    expect(text(host)).toContain("発言 1");
+
+    // 返らないままの準備を、読み直しのたびに待ち直さない
+    const tail = world.main.at(-1)!;
+    world.main.push(...chunks([human(2)], 2, tail.offset + tail.length));
+    await advance(2000);
+    expect(text(host)).toContain("発言 2");
+  });
+
+  it("見切った写しの読み出しが後から届いても、サーバーから読んだ会話を上書きしない（#3736）", async () => {
+    const world = worldOf({ main: chunks([human(1), human(2)], 1) });
+    const { device, stored } = deviceOf();
+    const arrivals: (() => void)[] = [];
+    const late = async (kind: string) => {
+      await new Promise<void>((resolve) => void arrivals.push(resolve));
+      const value = kind === "local-sessions" ? { machine: machineRow(), session: sessionRow({ name: "old-name" }), agents: [] } : { items: chunks([human(9)], 1), older: false };
+      return { kind: "value", value, receivedAt: Date.now(), generation: 0 };
+    };
+    const { host } = await open(world, true, { ...device, readSnapshot: late } as unknown as ScreenDevice);
+    await advance(CACHE_WAIT_MS * 2);
+    expect(text(host)).toContain("発言 2");
+    while (arrivals.length > 0) {
+      arrivals.shift()!();
+      await advance(0);
+    }
+    await advance(20_000);
+    expect(text(host)).not.toContain("old-name");
+    expect(text(host)).not.toContain("発言 9");
+    expect(JSON.stringify(stored.get(`local-messages:${MACHINE}/dev-0/organizer-1`))).toBe(JSON.stringify({ items: world.main, older: false }));
   });
 
   it("会話の行が空のとき「まだ発言がありません」", async () => {
