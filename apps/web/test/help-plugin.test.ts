@@ -82,6 +82,17 @@ it("本文は文書ごとの塊に分け、目次の塊には入れない", asyn
   expect(held.sort()).toEqual(texts.map((text) => [text]).sort());
 });
 
+it("検索で見る文字を、見出しで区切って本文と同じ塊に入れる。ブラウザーでは解析しない", async () => {
+  writeFileSync(join(root, "docs/a.md"), "# 題\n\n前の文\n\n## 準備\n\n**端末**を\n開く\n");
+  const { load } = helpPlugin(root, ndf);
+  const code = (load as unknown as (id: string) => string)("\0virtual:nd-help/a");
+  const { texts } = (await import(`data:text/javascript,${encodeURIComponent(code)}`)) as { texts: unknown };
+  expect(texts).toEqual([
+    { text: "\n前の文" },
+    { slug: "準備", text: "準備\n端末を 開く" },
+  ]);
+});
+
 // plain.js は virtual:nd-help を読まない。ヘルプのパネルを作る前のフロントと、読み忘れた組み立ても失敗させる
 it("ai-plugins を取れなければ失敗し、何も出さない", async () => {
   await expect(buildFront("plain.js", join(dir, "none"))).rejects.toThrow("文書を取れない");

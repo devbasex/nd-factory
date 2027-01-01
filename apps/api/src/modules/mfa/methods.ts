@@ -5,15 +5,16 @@ import { STEP_UP_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
-import { checkStepUp, type StepUpPorts } from "@nd-factory/core/step-up";
+import { checkStepUp, type StepUpPorts, type StepUpVerdict } from "@nd-factory/core/step-up";
 import { load, type Loaded } from "../projects/rows.ts";
 import { failedAtLimit } from "../teams/rules.ts";
 import { issueChallenge, openChallenge } from "./challenges.ts";
 import { answerRefused, lastChange, recorded } from "./events.ts";
 import { methodsOf, summaryOf, summaryWrite } from "./method-rows.ts";
 import type { Passkeys } from "./passkeys.ts";
-import { refusal, refused, UNBUILT } from "./refusal.ts";
-import { confirmationWrite, signInOf } from "./sign-in-rows.ts";
+import { isRecovering, newRecoveryCodes } from "./recovery.ts";
+import { FLAG_OFF, refusal, refused } from "./refusal.ts";
+import { confirmationWrite, dropRecovery, signInOf } from "./sign-in-rows.ts";
 import { totpMethodIdOf, type TotpVerifier } from "./totp.ts";
 
 // 手段の一覧・追加・名前の変更・削除（docs/nd-factory/mfa.md の「API」）。種類で変わるのは、問いの中身と答えの確かめだけである
@@ -25,30 +26,47 @@ type MethodDeps = { readonly stepUp: StepUpPorts; readonly passkeys: Passkeys; r
 
 type Registration = {
   readonly ok: true;
-  /** 確認済みの人の 2 時間を数え直す。手段が 0 個の人なら null */
-  readonly extend: (() => Promise<boolean>) | null;
+  /** first は手段が 0 個の人の最初の登録、redo は控えのコードを使った後の登録し直し、add は確認済みの人の追加。extend は 2 時間を数え直す */
+  readonly mode: { readonly kind: "first" | "redo" } | { readonly kind: "add"; readonly extend: () => Promise<boolean> };
   readonly summary: Loaded<MfaSummaryRow> | null;
+  /** 登録した後も残る手段 */
   readonly methods: readonly MfaMethodRow[];
+  /** 登録し直しで消す、前の手段のすべて */
+  readonly replaced: readonly Loaded<MfaMethodRow>[];
 };
 type Refused = { readonly ok: false; readonly output: HandlerOutput };
+
+/** 読んだ手段を消す件 */
+const deletionOf = ({ row, stored }: Loaded<MfaMethodRow>): TransactItem => deleteIfVersion({ table: "users", key: mfaMethodKey(row), expect: stored, onConflict: "rebuild" });
 
 const refuse = (output: HandlerOutput): Refused => ({ ok: false, output });
 
 export function createMethodHandlers({ stepUp, passkeys, totp }: MethodDeps) {
   const shown = ({ method_id, name, created_at, last_used_at, credential }: MfaMethodRow) => ({ method_id, kind: credential.kind, name, created_at, last_used_at, usable: passkeys.isUsable(credential) });
 
-  /** 手段を足してよいか。通すのは、確認済みか、手段が 0 個のときだけ */
+  /** どの条件で手段を足すか。足せなければ null。登録し直しの途中なら、確認済みでも登録し直す */
+  async function modeOf(ctx: HandlerContext, summary: Loaded<MfaSummaryRow> | null, verdict: Exclude<StepUpVerdict, { kind: "off" }>): Promise<Registration["mode"] | null> {
+    if (verdict.kind === "reject" && verdict.reason === "mfa_not_registered") return { kind: "first" };
+    if (await isRecovering(ctx, summary)) return { kind: "redo" };
+    return verdict.kind === "confirmed" ? { kind: "add", extend: verdict.extend } : null;
+  }
+
+  /** 手段を足してよいか。通すのは、手段が 0 個・登録し直しの途中・確認済みのどれかのときだけ */
   async function registrationOf(ctx: HandlerContext, kind: MfaMethodKind): Promise<Registration | Refused> {
     const me = signInOf(ctx);
     // 判定より先に読む。判定の後に手段が増減すれば、この行の版が変わって書き込みが外れる
     const summary = await summaryOf(ctx.db, me.userId);
     const verdict = await checkStepUp(me, stepUp);
-    if (verdict.kind === "off") return refuse(UNBUILT);
-    if (verdict.kind === "reject" && verdict.reason !== "mfa_not_registered") return refuse(refused(verdict.reason));
-    const methods = (await methodsOf(ctx.db, me.userId)).map(({ row }) => row);
+    if (verdict.kind === "off") return refuse(FLAG_OFF);
+    if (verdict.kind === "reject" && (verdict.reason === "human_only" || verdict.reason === "browser_connected")) return refuse(refused(verdict.reason));
+    const mode = await modeOf(ctx, summary, verdict);
+    if (mode === null) return refuse(refused("step_up_required"));
+    const current = await methodsOf(ctx.db, me.userId);
+    const replaced = mode.kind === "redo" ? current : [];
+    const methods = mode.kind === "redo" ? [] : current.map(({ row }) => row);
     const held = methods.filter(({ credential }) => credential.kind === kind).length;
     if (held >= MFA_METHOD_LIMITS[kind]) return refuse({ result: failedAtLimit(409, "mfa_method_limit", held, MFA_METHOD_LIMITS[kind]), writes: [] });
-    return { ok: true, extend: verdict.kind === "confirmed" ? verdict.extend : null, summary, methods };
+    return { ok: true, mode, summary, methods, replaced };
   }
 
   /** 答えを確かめ、手段の行に書く鍵を返す。spend は、問いを使ったことにする件 */
@@ -104,28 +122,29 @@ export function createMethodHandlers({ stepUp, passkeys, totp }: MethodDeps) {
     const me = signInOf(ctx);
     const registration = await registrationOf(ctx, item.kind);
     if (!registration.ok) return registration.output;
-    const { extend, summary, methods } = registration;
-    if (extend !== null && !(await extend())) return refused("step_up_required");
+    const { mode, summary, methods, replaced } = registration;
+    if (mode.kind === "add" && !(await mode.extend())) return refused("step_up_required");
     const method_id = item.kind === "totp" ? totpMethodIdOf(item.challenge_id) : newId("mfa", ctx.clock);
     const checked = await checkAnswer(ctx, item, registration, method_id);
     if (!checked.ok) return checked.output;
 
-    const isFirst = extend === null;
+    // 最初の登録と登録し直しでは、控えのコードを新しくし、確かめも済んだことにする
+    const fresh = mode.kind === "add" ? null : newRecoveryCodes();
     const at = ctx.clock.iso();
     const columns = { user_id: me.userId, method_id, version: 1, name: item.name, created_at: at, last_used_at: null, credential: checked.credential };
     const writes = [
-      // 登録も本人の確かめなので、コードの失敗を数え直す。最初の登録どうしが重なれば 1 つだけを通し、もう 1 つには追加認証を求める。確認済みの人の追加は、読み直して続ける
-      summaryWrite(me.userId, summary, { method_count: methods.length + 1, failed_codes: 0, codes_locked_until: null, last_change: lastChange("method_added", at) }, isFirst ? "state_mismatch" : "rebuild"),
+      // 登録も本人の確かめなので、コードの失敗を数え直す。最初の登録どうしが重なれば 1 つだけを通し、もう 1 つには追加認証を求める。ほかは、読み直して続ける
+      summaryWrite(me.userId, summary, { method_count: methods.length + 1, failed_codes: 0, codes_locked_until: null, last_change: lastChange("method_added", at), ...(fresh === null ? {} : { recovery_code_hashes: fresh.hashes }) }, mode.kind === "first" ? "state_mismatch" : "rebuild"),
       checked.spend,
       putIfAbsent({ table: "users", item: rowToCreate(mfaMethodCodec, columns), onConflict: "fail" }),
-      // 最初の登録は、確かめも済んだことにする
-      ...(isFirst ? [await confirmationWrite(ctx, method_id)] : []),
+      ...(fresh === null ? [] : [await confirmationWrite(ctx, method_id), dropRecovery(me)]),
+      // 前の手段が消えるので、それで通したほかのブラウザーの確認済みも効かなくなる
+      ...replaced.map(deletionOf),
     ];
     const added = { method_id, kind: item.kind, name: item.name, created_at: at, last_used_at: null, usable: true };
     return recorded(
       { event: "method_added", kind: item.kind, method_id },
-      // 控えのコードは #3715 が作る。それまでは返さない
-      { result: { ok: true, item: { ...added, recovery_codes: null } }, writes, conflicts: [refusal("step_up_required"), refusal("code_invalid")] },
+      { result: { ok: true, item: { ...added, recovery_codes: fresh?.codes ?? null } }, writes, conflicts: [refusal("step_up_required"), refusal("code_invalid")] },
     );
   };
 
@@ -150,8 +169,9 @@ export function createMethodHandlers({ stepUp, passkeys, totp }: MethodDeps) {
       {
         result: { ok: true, item: { method_id } },
         writes: [
-          summaryWrite(userId, summary, { method_count: methods.length - 1, last_change: lastChange("method_deleted", ctx.clock.iso()) }, "rebuild"),
-          deleteIfVersion({ table: "users", key: mfaMethodKey(read.row), expect: read.stored, onConflict: "rebuild" }),
+          // 手段が無くなれば、前の控えのコードも使えなくする。次の最初の登録で新しく作る
+          summaryWrite(userId, summary, { method_count: methods.length - 1, ...(methods.length === 1 ? { recovery_code_hashes: [] } : {}), last_change: lastChange("method_deleted", ctx.clock.iso()) }, "rebuild"),
+          deletionOf(read),
         ],
       },
     );

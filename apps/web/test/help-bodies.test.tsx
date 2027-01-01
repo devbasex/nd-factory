@@ -8,21 +8,22 @@ import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./
 
 const network = vi.hoisted(() => ({ down: false }));
 
-// 検索で見る形を、どの回のタスクで作ったか。同じ回に 2 本を作ると、その間は入力も表示も止まる
+// 検索で見る形を、どの回のタスクでそろえたか。同じ回に 2 本をそろえると、その間は入力も表示も止まる
 const made = vi.hoisted(() => ({ turn: 0, turns: [] as number[] }));
 
 vi.mock("../src/screens/help/search.ts", async (original) => {
   const search = await original<typeof Search>();
-  const helpParts: typeof search.helpParts = (markdown) => {
+  const helpParts: typeof search.helpParts = (texts) => {
     made.turns.push(made.turn);
     setTimeout(() => (made.turn += 1));
-    return search.helpParts(markdown);
+    return search.helpParts(texts);
   };
   return { ...search, helpParts };
 });
 
-vi.mock("virtual:nd-help", () => {
-  const body = (text: string) => () => (network.down ? Promise.reject(new Error("offline")) : Promise.resolve({ default: text }));
+vi.mock("virtual:nd-help", async () => {
+  const { helpTexts } = await import("../src/screens/help/texts.ts");
+  const body = (text: string) => () => (network.down ? Promise.reject(new Error("offline")) : Promise.resolve({ default: text, texts: helpTexts(text) }));
   const rows = ["a", "b", "c"].map((id) => ({ id, path: `docs/${id}.md` }));
   return {
     catalog: { version: 1, include: [], documents: rows.map(({ id, path }) => ({ title: `文書 ${id}`, summary: "説明", section: "使い方", path, covers: ["src/**"] })) },

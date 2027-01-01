@@ -54,6 +54,11 @@
 {
 "ok": false,
 "status": 403,
+"reason": "browser_connected"
+},
+{
+"ok": false,
+"status": 403,
 "reason": "code_invalid"
 }
 ],
