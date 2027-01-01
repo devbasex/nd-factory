@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { z } from "zod";
-import { ndfSettingReportRequest, secretScanResultsRequest, secretTransferPlanRequest } from "../src/operations/machine-endpoint.ts";
-import { type NdfSettingReading, ndfValuesRow, secretScanRow } from "../src/rows/local.ts";
+import { z } from "zod";
+import { operationByName } from "../src/operations/index.ts";
+import { heartbeatRequest, ndfSettingReportRequest, secretScanResultsRequest, secretTransferPlanRequest } from "../src/operations/machine-endpoint.ts";
+import { type NdfSettingReading, ndfValuesRow, secretScanRow, sessionCommandsRow } from "../src/rows/local.ts";
 import { candidateOf } from "../src/secret-sources.ts";
+import { readTolerant } from "../src/tolerant.ts";
 import { ROW_CASES } from "./fixtures/rows.ts";
 
-// 上限で切った一覧の、残りの数の欄（docs/nd-factory/refusal-rules.md の「断る・待たせる・減らすときに出すもの」、#3689）。
+// 上限で切った一覧の、残りの数の欄（docs/nd-factory/refusal-rules.md の「断る・待たせる・減らすときに出すもの」、#3689・#4025）。
 // 数を送らない前の版のデータも、数を持つデータも、変えずに読める
 
 const SCAN = "scn_01890a5d-ac96-774b-bcce-000000000001";
@@ -14,6 +16,25 @@ const candidates = [candidateOf({ name: "ACME_TOKEN", kind: "env", location: "~/
 const value = { key: "sample.limit", scope: "pc", value: "3", path: null, merged: [], unused: [] };
 const definition = { key: "sample.limit", description: "", description_en: null, unit: null, class: "normal", scopes: ["pc"], pending: false };
 const reading: NdfSettingReading = { place: "pc", ndf_version: "12.3.19", definitions_digest: "d".repeat(64), problem: null, values: [value], unknown: [], read_at: "2026-12-10T00:00:00.000Z" };
+
+const TALK = { container_id: SESSION, session_id: "organizer-1" };
+const commands = { skills: [{ name: "ndf:release", description: "Release." }], builtins: ["compact"] };
+const beat = (count?: number) => ({
+  sessions: [{ ...TALK, name: "acme", role: "organizer", started_at: "2026-12-10T00:00:00.000Z", commands }],
+  paused: false,
+  collector: "running",
+  no_organizer: false,
+  rejected_sessions: 0,
+  key_storage: "secure_enclave",
+  ...(count === undefined ? {} : { session_skills_remaining: [{ ...TALK, count }] }),
+});
+const sessionsList = operationByName("local_sessions.list");
+const sessionsResult = sessionsList?.result as z.ZodType;
+const sessionsPage = (count?: number) => {
+  const page = structuredClone(sessionsList?.examples?.normal?.[0]) as { items: Record<string, unknown>[] };
+  if (count !== undefined) Object.assign(page.items[0]!, { skills_remaining: count, subagents_remaining: count });
+  return page;
+};
 
 const CASES: readonly [string, z.ZodType, (count?: number) => object][] = [
   [
@@ -27,6 +48,9 @@ const CASES: readonly [string, z.ZodType, (count?: number) => object][] = [
   ["ndf設定の行", ndfValuesRow, (count) => ({ ...ROW_CASES["ndf_values"]?.sample, ...(count === undefined ? {} : { rest: { values: count } }) })],
   ["探した候補の返し", secretScanResultsRequest, (count) => ({ scans: [{ scan_id: SCAN, candidates, ...(count === undefined ? {} : { candidates_rest: count }) }] })],
   ["会話から探した候補", secretTransferPlanRequest, (count) => ({ session_id: SESSION, candidates, entries: [], ...(count === undefined ? {} : { candidates_rest: count }) })],
+  ["ハートビートの使える命令", heartbeatRequest, beat],
+  ["使える命令の行", sessionCommandsRow, (count) => ({ ...ROW_CASES["session_commands"]?.sample, ...(count === undefined ? {} : { skills_remaining: count }) })],
+  ["会話の一覧", sessionsResult, sessionsPage],
   ["探した結果の行", secretScanRow, (count) => ({ ...ROW_CASES["secret_scan"]?.sample, ...(count === undefined ? {} : { candidates_rest: count }) })],
 ];
 
@@ -38,5 +62,30 @@ describe.each(CASES)("%s", (_name, schema, of) => {
   it("残りの数を読む。切っていないことを 0 では送らない", () => {
     expect(schema.parse(of(3))).toEqual(of(3));
     expect(schema.safeParse(of(0)).success).toBe(false);
+  });
+});
+
+describe("残りの数を知らない前の版（#4025）", () => {
+  it("API は、残りの数の付いたハートビートを断らず、使える命令も残りの中身も今と同じに読む。会話の中に足した項目は断るので、外に置く", () => {
+    const { session_skills_remaining: _added, ...olderShape } = heartbeatRequest.shape;
+    const older = z.object(olderShape);
+    expect(older.parse(beat(3))).toEqual(older.parse(beat()));
+    const [session] = beat().sessions;
+    expect(older.safeParse({ ...beat(), sessions: [{ ...session, skills_remaining: 3 }] }).success).toBe(false);
+  });
+
+  it("API は、残りの数の付いた使える命令の行を、付いていない行と同じに読む", () => {
+    const { skills_remaining: _added, ...olderShape } = sessionCommandsRow.shape;
+    const sample = ROW_CASES["session_commands"]?.sample;
+    expect(z.object(olderShape).parse({ ...sample, skills_remaining: 3 })).toEqual(sample);
+  });
+
+  it("フロントは、残りの数の付いた会話の一覧を断らず、使える命令とサブエージェントの会話を今と同じに読む", () => {
+    // 前の版の行の形。知らない項目を断る形のまま、応答を読む側の緩め方で読む
+    const row = (sessionsResult as unknown as { shape: { items: { element: z.ZodObject } } }).shape.items.element;
+    const { skills_remaining: _skills, subagents_remaining: _agents, ...olderRow } = row.shape;
+    const older = z.strictObject({ ok: z.literal(true), items: z.array(z.strictObject(olderRow)), next_cursor: z.null() });
+    expect(older.safeParse(sessionsPage(3)).success).toBe(false);
+    expect(readTolerant(older, sessionsPage(3)).data).toEqual(sessionsPage());
   });
 });

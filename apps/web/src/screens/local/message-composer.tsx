@@ -7,6 +7,7 @@ import type { MessageKey, Translator } from "../../i18n/translate.ts";
 import { useVisibleHeight } from "../../ui/visible-height.ts";
 import { useMedia } from "../documents/media.ts";
 import { SessionTabContext } from "../frame/session-tab.ts";
+import { RemainingNote } from "../shared/truncated-note.tsx";
 import type { ElementStore } from "./attached-elements.ts";
 import type { ComposerPreset } from "./composer-draft.ts";
 import { ComposerField } from "./composer-field.tsx";
@@ -87,6 +88,8 @@ export type MessageComposerProps = {
   recognizer?: RecognizerMaker;
   // この会話で使える命令（欄の先頭の / で出す候補）。一覧を受け取れない版の nd ランタイムの会話は null で、候補を出さない
   commands?: SessionCommands | null;
+  /** 命令の候補に入らなかった Skill の残りの数。切っていないか、数が届いていなければ undefined */
+  skillsRemaining?: number | undefined;
 };
 
 /** タッチの端末（指で触り、ポインターを浮かせられない）。ソフトウェアキーボードには Shift+Enter が無いので、Enter を改行にし、送るのはボタンだけにする（#1164） */
@@ -123,6 +126,14 @@ function typingLine({ t, writing, approvalPath }: LineSources): ReactNode {
       <p className="nd-dock-text" role="status" data-part="not-approval">
         {t("local.message.notApproval")} <Link to={approvalPath}>{t("local.message.answer")}</Link>
       </p>
+    );
+  }
+  // 候補を上限で切っていれば、候補に無くても Skill かもしれないので、命令でないとは言い切らない
+  if (writing.menu.unknown && writing.skillsRemaining !== undefined) {
+    return (
+      <DockLine part="unlisted-command" role="status" more={<RemainingNote remaining={writing.skillsRemaining} all={t("local.message.commands.rest")} />}>
+        {t("local.message.commands.unlisted")}
+      </DockLine>
     );
   }
   // 端末で打つときの ! と違うので知らせる。送ることは止めない

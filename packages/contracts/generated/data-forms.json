@@ -1,5 +1,5 @@
 {
-  "digest": "7e4bf691d54f91d0",
+  "digest": "2851038298702ae2",
   "forms": {
     "db-audit/audit": {"written":"9280b178f226008a","readable":["9280b178f226008a"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -37,7 +37,7 @@
     "db-local/local_env": {"written":"abe006f53a7e9c12","readable":["abe006f53a7e9c12"]},
     "db-local/local_input": {"written":"c7d51136cc09943c","readable":["a6f479c5b96ca059","c7d51136cc09943c"]},
     "db-local/local_session": {"written":"65559d892b361188","readable":["65559d892b361188","457d77c65c8bde4e"]},
-    "db-local/machine": {"written":"19cb00eb3a972949","readable":["19cb00eb3a972949","6ec72628821de042"]},
+    "db-local/machine": {"written":"a41f82d53efe93c6","readable":["a41f82d53efe93c6","d11403d6ab7e1fa5"]},
     "db-local/machine_auth": {"written":"7b0fe7d9b9e17e9b","readable":["7b0fe7d9b9e17e9b"]},
     "db-local/machine_bytes": {"written":"61e8151219488ac9","readable":["61e8151219488ac9"]},
     "db-local/machine_count": {"written":"678a31b95f8573a2","readable":["678a31b95f8573a2"]},
@@ -69,7 +69,7 @@
     "db-local/secret_transfer": {"written":"13361e57f92b3414","readable":["13361e57f92b3414"]},
     "db-local/session_branches": {"written":"bbefbf0b4308c8ee","readable":["bbefbf0b4308c8ee"]},
     "db-local/session_carry": {"written":"41d960a4bd1af5ee","readable":["41d960a4bd1af5ee"]},
-    "db-local/session_commands": {"written":"c88a190272eac8a9","readable":["c88a190272eac8a9"]},
+    "db-local/session_commands": {"written":"4c2f1bfccf6dd52b","readable":["4c2f1bfccf6dd52b"]},
     "db-local/session_container": {"written":"b9ea0cf277e8a929","readable":["68bc8ee67fa069fb","b9ea0cf277e8a929"]},
     "db-local/session_editor": {"written":"29413e84da4fdfd5","readable":["29413e84da4fdfd5"]},
     "db-local/session_handoff": {"written":"ebf943b92e3b437e","readable":["ebf943b92e3b437e"]},
@@ -78,7 +78,7 @@
     "db-local/session_position": {"written":"0a8f6558f290dc60","readable":["0a8f6558f290dc60"]},
     "db-local/session_queue": {"written":"d257d6253f52e544","readable":["d257d6253f52e544"]},
     "db-local/session_terminal": {"written":"77780cfb08a61670","readable":["77780cfb08a61670"]},
-    "db-local/setting_plan": {"written":"519e18427febf472","readable":["519e18427febf472"]},
+    "db-local/setting_plan": {"written":"358c5356e60340b3","readable":["358c5356e60340b3"]},
     "db-local/settings_backup": {"written":"83a1ddc2b13fcf2e","readable":["83a1ddc2b13fcf2e"]},
     "db-local/status": {"written":"a6fc83f6f6ee8e3b","readable":["a6fc83f6f6ee8e3b"]},
     "db-local/storage_record": {"written":"b96353a6e3e8dddd","readable":["b96353a6e3e8dddd"]},

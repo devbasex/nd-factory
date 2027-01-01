@@ -126,6 +126,16 @@
 {
 "ok": false,
 "status": 409,
+"reason": "primary_repository"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "cloud_federation_unconfigured"
+},
+{
+"ok": false,
+"status": 409,
 "reason": "repository_in_project"
 },
 {

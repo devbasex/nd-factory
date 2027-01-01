@@ -4,6 +4,8 @@
 export type SerialResults<W, R> = {
   /** 受け取った指示を、裏で 1 つずつ順に処理する。処理の途中のものと、skip が真のものは受けない */
   accept(wanted: readonly W[]): void;
+  /** 処理の途中の指示の ID */
+  working(): readonly string[];
   /** まだ送っていない結果 */
   results(): readonly R[];
   /** 結果をサーバーが受けた（か、受けないと分かった） */
@@ -52,6 +54,7 @@ export function createSerialResults<W, R>(deps: SerialResultsDeps<W, R>): Serial
           });
       }
     },
+    working: () => [...working],
     results: () => pending,
     sent: (results) => {
       pending = pending.filter((r) => !results.includes(r));

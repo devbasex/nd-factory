@@ -75,11 +75,17 @@ export async function sharedViews(db: Db, projectId: string, visible: ReadonlySe
 }
 
 // 渡すときの、元のプロジェクトのシークレット。指した名前が渡されたものなら、渡し直せない
-async function sourceOf(db: Db, name: Pick<SecretNameRow, "holder_id" | "name" | "team_id">): Promise<{ readonly ok: true; readonly source: Loaded<SecretRow> } | { readonly ok: false; readonly refused: HandlerOutput }> {
+export async function shareSourceOf(db: Db, name: Pick<SecretNameRow, "holder_id" | "name" | "team_id">): Promise<{ readonly ok: true; readonly source: Loaded<SecretRow> } | { readonly ok: false; readonly refused: HandlerOutput }> {
   const named = await load(db, secretNameCodec, secretNameKey(name), "secrets");
   const source = named === null ? null : await load(db, secretCodec, secretKey({ holder_id: name.holder_id, secret_id: named.row.secret_id }), "secrets");
   if (source === null) return { ok: false, refused: (await isReceivedName(db, name)) ? refuse(409, "received_secret") : NOT_FOUND };
   return source.row.has_value ? { ok: true, source } : { ok: false, refused: refuse(400, "value_required") };
+}
+
+/** 元のシークレットの渡し先が上限に達していて、足せない理由。まだ足せれば null。渡し先の様子によらない */
+export async function shareLimitRefusal(db: Db, { holder_id, secret_id }: Pick<SecretRow, "holder_id" | "secret_id">): Promise<HandlerOutput | null> {
+  const shared = await targetsOf(db, holder_id, secret_id);
+  return shared.length >= SECRET_SHARES_MAX ? { result: failedAtLimit(409, "too_many_projects", shared.length, SECRET_SHARES_MAX), writes: [] } : null;
 }
 
 // 渡し先に同じ名前があるか。渡し先で使っているチームのものも数える。渡すとプロジェクトのものとして勝ち、使っている値が黙って替わるため
@@ -95,7 +101,7 @@ const createShare: Handler = async (raw, ctx) => {
   if (!from.ok) return from.refused;
   const to = await ownedProject(ctx, to_project_id);
   if (!to.ok) return to.refused;
-  const found = await sourceOf(ctx.db, { holder_id: project_id, name, team_id: from.teamId });
+  const found = await shareSourceOf(ctx.db, { holder_id: project_id, name, team_id: from.teamId });
   if (!found.ok) return found.refused;
   const { source } = found;
   const { secret_id } = source.row;
@@ -106,8 +112,8 @@ const createShare: Handler = async (raw, ctx) => {
   // 使えなくなった渡しの行が残っている間は、同じ鍵の行を足せない。定期ジョブが消した後に渡せる
   if (held !== null) return (await sharedSecretRow(ctx.db, held.row, to.teamId)) === null ? refuse(409, "state_mismatch") : { result, writes: [] };
   if (await isNameUsed(ctx.db, share)) return refuse(409, "name_taken");
-  const shared = await targetsOf(ctx.db, project_id, secret_id);
-  if (shared.length >= SECRET_SHARES_MAX) return { result: failedAtLimit(409, "too_many_projects", shared.length, SECRET_SHARES_MAX), writes: [] };
+  const full = await shareLimitRefusal(ctx.db, source.row);
+  if (full !== null) return full;
 
   const received = { secret_id, holder_id: to_project_id, name, team_id: to.teamId };
   // 並んだ登録か渡しに先を越されたら、読み直して理由を選び直す

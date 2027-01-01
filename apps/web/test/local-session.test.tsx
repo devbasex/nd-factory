@@ -769,6 +769,20 @@ describe("LocalSession", () => {
     expect(world.calls.filter((c) => c.item["agent_id"] !== undefined).length).toBe(count);
   });
 
+  it("読んだ会話の残りの数を、一覧に無いサブエージェントのカードと命令の候補に出す（#4025）", async () => {
+    const world = worldWithAgents(1);
+    world.agents = [];
+    world.session = sessionRow({ subagents_remaining: 3, skills_remaining: 5, commands: { skills: [{ name: "ndf:release", description: "Release." }], builtins: [] } });
+    const { host } = await open(world);
+    click(buttonNamed(host, "サブエージェント: 調べる 0"));
+    await advance(0);
+    click(threads(host)[0]!);
+    await advance(0);
+    expect([...host.querySelectorAll('[data-part="remaining"]')].map((e) => e.textContent?.slice(0, 11))).toEqual(["ほかに 3 件あります"]);
+    typeInto(host.querySelector("textarea")!, "/");
+    expect(host.querySelector('[data-part="command-menu"] [data-part="remaining"]')?.textContent).toContain("ほかに 5 件あります");
+  });
+
   it("開いたサブエージェントの会話は、一覧を読み直しても購読を作り直さず、続きだけを読む", async () => {
     const world = worldWithAgents(1);
     const { host } = await open(world);

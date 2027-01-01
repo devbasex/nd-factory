@@ -150,3 +150,11 @@ export function fakeDocker() {
 }
 
 export type FakeDocker = ReturnType<typeof fakeDocker>;
+
+/** このマシンの動いているセッションのコンテナを `count` 個置く */
+export function seedSessions(docker: FakeDocker, count: number): void {
+  for (let n = 1; n <= count; n += 1) {
+    const session = `ses_01890a5d-ac96-774b-bcce-${String(n).padStart(12, "0")}`;
+    docker.containers.set(sessionNames(session, MACHINE_ID).container, { running: true, labels: { "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.role": "session", "dev.nd-factory.session": session }, args: [] });
+  }
+}

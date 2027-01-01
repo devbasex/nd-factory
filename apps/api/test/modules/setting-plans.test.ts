@@ -116,7 +116,7 @@ describe("今は AI が直に変える設定の、前に書いた案（#2541）"
   });
 });
 
-describe("後の版が書く種類（#3984）", () => {
+describe("自分のプロジェクトの設定を変える種類と、後の版が書く預けた値の登録（#3984）", () => {
   const SECRET = { target: { holder: "project", project_id: PRJ }, name: "ACME_API_KEY" } as const;
   const ENTRY = { kind: "secret_entry", place: { holder: "project", project_id: PRJ }, name: "ACME_SIGNING_KEY", secret_kind: "env", delivery: "ask" } as const;
   const LATER: readonly Change[] = [
@@ -136,14 +136,15 @@ describe("後の版が書く種類（#3984）", () => {
     expect((await w.list()).items).toMatchObject([{ changes: [...LATER, INVITE[0]].map((change) => ({ change, state: "open" })) }]);
   });
 
-  it("確定を試みると断られ、何も変わらない。預けた値の案は、held を外し、値のあるシークレットの ID を添えても確定できない", async () => {
+  it("預けた値の案は、held を外し、値のあるシークレットの ID を添えても確定できず、何も変わらない", async () => {
     const w = setup();
-    w.plan(LATER.map((change): Planned => [change]));
+    const held = LATER.at(-1)!;
+    w.plan([[held]]);
     const made = (await w.call(ME, "secrets.create", { holder: "project", project_id: PRJ, name: ENTRY.name, kind: "env", delivery: "ask", description: "見本の用途", value: "example-secret-value" })) as unknown as { item: { secret_id: string } };
     const everything = () => JSON.stringify([w.rows(), w.table.rows("secrets")]);
     const before = everything();
-    for (const [index, change] of LATER.entries()) expect(await w.apply(index, change), change.kind).toMatchObject({ ok: false });
-    expect(await w.apply(LATER.length - 1, { ...ENTRY, secret_id: made.item.secret_id })).toEqual(MISMATCH);
+    expect(await w.apply(0, held)).toMatchObject({ ok: false });
+    expect(await w.apply(0, { ...ENTRY, secret_id: made.item.secret_id })).toEqual(MISMATCH);
     expect(everything()).toBe(before);
   });
 });
@@ -205,9 +206,9 @@ describe("確定は、本人の操作だけで起きる（I47）", () => {
     // 取り込みの案は、PC とセッションを指す種類と PC から転送を持たない
     const imported = ["team_create", "team_rename", "project_create", "project_rename", "account", "ndf_user_setting", "notification_target", "solo_team_create", "repository_add"];
     expect(kindsOf(importSettingChange)).toEqual([...imported, "shared_document_place"].toSorted());
-    // 行は、このほかに PC から転送の案と、前に書いた案だけにある種類と、後の版が書く種類も読める
-    const later = ["secret_update", "secret_delete", "repository_remove", "repository_documents", "seat_update", "seat_delete", "cloud_federation"];
-    expect(kindsOf(settingChange)).toEqual([...confirmed, "secret_entry", "secret_move", "secret_transfer", ...imported, "machine_team", "machine_concurrency", "session_create", ...later].toSorted());
+    // 行は、このほかに PC から転送の案と、前に書いた案だけにある種類と、開発のセッションの AI だけが書く種類も読める
+    const own = ["secret_update", "secret_delete", "repository_remove", "repository_documents", "seat_update", "seat_delete", "cloud_federation"];
+    expect(kindsOf(settingChange)).toEqual([...confirmed, "secret_entry", "secret_move", "secret_transfer", ...imported, "machine_team", "machine_concurrency", "session_create", ...own].toSorted());
   });
 
   it("人に限ったままの操作は、案の種類に無い", () => {

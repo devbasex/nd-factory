@@ -318,8 +318,8 @@ describe("ndf-home が private でなくなったとき", () => {
     const at = setup();
     at.machine({ runtime_features: ["consultation", "consultation_diff", "images"] });
     const session = await at.running();
-    const beat = [{ container_id: session, session_id: "organizer-1", name: "main", role: "organizer", started_at: "2026-12-10T00:00:00.000Z" }] as Parameters<typeof buildSessionWrites>[2];
-    await at.db.transactWrite([...(await buildSessionWrites(at.db, MCH, beat, at.now.ms, await retentionOf(at.db, MCH)))]);
+    const beat = [{ container_id: session, session_id: "organizer-1", name: "main", role: "organizer", started_at: "2026-12-10T00:00:00.000Z" }] as Parameters<typeof buildSessionWrites>[2]["sessions"];
+    await at.db.transactWrite([...(await buildSessionWrites(at.db, MCH, { sessions: beat }, at.now.ms, await retentionOf(at.db, MCH)))]);
     const where = { machine_id: MCH, container_id: session, session_id: "organizer-1" };
 
     Object.assign(at.github, now);

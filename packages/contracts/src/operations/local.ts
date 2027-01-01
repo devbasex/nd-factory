@@ -5,7 +5,7 @@ import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { agentId, containerId, fileId, gapReason, heldInput, INPUT_IMAGES_MAX, inputAnswers, inputCause, inputFailure, inputHeld, inputImageFacts, inputOrigin, inputQuestionId, localInputState, localRole, localSessionStateShape, OPEN_QUESTIONS_MAX, questionId, sessionNumber, wrapperId } from "../rows/local.ts";
 import { localSessionStatusView } from "../local-session-status.ts";
 import { sessionCommands } from "../session-commands.ts";
-import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
+import { restCount, sha256Hex, uuid as uuidValue } from "../rows/common.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
 import { list, MACHINE, one, uuid } from "./samples.ts";
@@ -79,6 +79,10 @@ const localSessionRow = z.strictObject({
   // 会話で使える命令（入力欄の命令の候補）。1 つの会話を指して読んだとき（container_id と session_id を渡したとき）の本体の会話だけが持ち、
   // ほかの読み方・サブエージェントの会話・一覧を送らない版の nd ランタイムの会話は null。null なら、フロントは候補を出さない
   commands: sessionCommands.nullable(),
+  // commands の Skill を上限で切って載せなかった残りの数。切っていないときと、数を送らない版の nd ランタイムの会話には無い
+  skills_remaining: restCount,
+  // 1 つの会話を指して読んだとき、サブエージェントの会話を上限で切って返さなかった残りの数。返した先頭の行（ふつうは本体の会話）だけが持ち、切っていなければ無い
+  subagents_remaining: restCount,
 });
 type LocalSessionRow = z.infer<typeof localSessionRow>;
 

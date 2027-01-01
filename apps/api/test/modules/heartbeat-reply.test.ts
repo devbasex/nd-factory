@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
@@ -102,6 +102,18 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
     expect(await reply("default_branch_read")).toMatchObject({ default_branches_wanted: [DEFAULT_BRANCH] });
     for (const without of [await reply("editor"), await reply("default_branch_read", { paused: true })]) expect(without).not.toHaveProperty("default_branches_wanted");
   });
+});
+
+it("開いている質問の残りの数を、コンテナと会話の両方が合う会話にだけ合わせて、会話の書き込みへ渡す（#3932）", async () => {
+  const e = await newEnv();
+  const routes = createLocalMachineRoutes(e.localDeps);
+  const buildSessionWrites = vi.fn(routes.buildSessionWrites);
+  const handler = createMachineHandler(e.deps, { ...routes, buildSessionWrites }, createApprovalMachineRoutes({ github: null }));
+  const talk = (container_id: string, session_id: string) => ({ container_id, session_id, name: "main", role: "organizer", started_at: "2026-12-11T02:00:00.000Z" });
+  const sessions = [talk("dev-1", "organizer-1"), talk("dev-1", "organizer-2"), talk("dev-2", "organizer-1")];
+  const open_questions_remaining = [{ container_id: "dev-1", session_id: "organizer-1", remaining: 5 }];
+  expect((await send({ ...e, handler }, { body: heartbeatBody({ sessions, open_questions_remaining }, e.key) })).statusCode).toBe(200);
+  expect(buildSessionWrites.mock.calls[0]?.[2].sessions).toEqual([{ ...sessions[0], open_questions_remaining: 5 }, sessions[1], sessions[2]]);
 });
 
 // NOTE: 現状固定（#3061 のリファクタリングの前に、ハートビートが手元のマシンの経路の失敗をどこまで飲むかを固定する）。根拠は仕様でなく今の出力

@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>セッション</title><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="mock.css"></head>
+<body>
+<header><b>nd-factory</b><span>承認待ち <span class="badge">0</span></span></header>
+<div class="body"><aside><div class="on">セッション</div><div>承認待ち・問い合わせ</div><div>リポジトリ</div></aside><main>
+<h1>a-web-organizer</h1><div class="say me">昨日のエラーのログを調べて</div><div class="say tool">$ aws logs tail /acme/app
+AWS の認証が切れています。利用者に認証の依頼を出しました。済むと会話に届きます。</div><div class="say">AWS の認証が切れていたので、「承認待ち・問い合わせ」に依頼を出しました。先にコードの側を調べます。<p><button class="pri">認証</button></p></div><div class="say"><span class="note">nd-factory から</span><br>AWS の認証が済みました。続きを進めてください。</div><div class="say tool">$ aws logs tail /acme/app
+2027-01-01T00:12:04 ERROR timeout ...</div><div class="say">原因が分かりました。0 時 12 分に外部 API の応答なしが 3 件続いています。</div>
+</main></div>
+</body>
+</html>

@@ -125,6 +125,7 @@ export const RUNTIME_FEATURES = [
   "direct_transfer",
   "editor",
   "editor_rename",
+  "front_check",
   "handoff",
   "handoff_refusals",
   "handover",
@@ -162,5 +163,4 @@ export const RUNTIME_FEATURES = [
 /** API が見る機能の名前。今の nd ランタイムが知らせない名前も入る */
 export type RuntimeFeature =
   | (typeof RUNTIME_FEATURES)[number]
-  | "front_check"
   | "github_check";

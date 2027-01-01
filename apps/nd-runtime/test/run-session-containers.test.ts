@@ -1,6 +1,7 @@
 import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CloudTokens } from "@nd-factory/contracts/machine-endpoint";
+import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { afterEach, describe, expect, it } from "vitest";
 import { createClock } from "@nd-factory/core/clock";
 import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
@@ -12,7 +13,7 @@ import { createReserveKeeper } from "../src/storage-recovery.ts";
 import { type Harness, readRunState, START_MS } from "./fixtures/run-harness.ts";
 import { createStridedHarness } from "./fixtures/strided-harness.ts";
 import { MACHINE_ID } from "./support.ts";
-import { bad, fakeDocker, type Made, NAMES, ok, SES } from "./fixtures/fake-docker.ts";
+import { bad, fakeDocker, type Made, NAMES, ok, seedSessions, SES } from "./fixtures/fake-docker.ts";
 import { GIB, insideOf, instruction, manager, process, TEAM, UNSAVED } from "./fixtures/session-containers.ts";
 import { useSessionRoot } from "./fixtures/session-root.ts";
 
@@ -159,6 +160,20 @@ describe("runCommand: セッションのコンテナの指示", () => {
     expect(server.heartbeats[0]?.containers).toMatchObject({ state: "ready", sessions: [] });
     expect(server.heartbeats.at(-1)?.containers).toMatchObject({ state: "ready", sessions: [{ session_id: SES, state: "running" }] });
     expect(server.heartbeats[0]?.containers?.free_memory_bytes).toBeGreaterThanOrEqual(0);
+    expect(server.invalid).toBe(0);
+  });
+
+  it("コンテナの一覧を上限で切ったら、残りの数を containers の外に載せる（#3932）", async () => {
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const { server, dir } = h;
+    const docker = fakeDocker();
+    seedSessions(docker, SESSION_CONTAINERS_MAX + 2);
+    await writeFile(join(dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(docker.runner, {}, join(dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.heartbeats.some((beat) => beat.containers?.sessions?.length === SESSION_CONTAINERS_MAX));
+    const beat = server.heartbeats.find(({ containers }) => containers?.sessions !== undefined);
+    expect(beat?.session_containers_remaining).toBe(2);
+    expect(beat?.containers).not.toHaveProperty("sessions_remaining");
     expect(server.invalid).toBe(0);
   });
 

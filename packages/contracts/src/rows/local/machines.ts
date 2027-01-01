@@ -110,6 +110,8 @@ const machineColumns = {
   containers: containerHostState.optional(),
   // 最後に知らせた、空いているメモリ（バイト。まだ知らせていなければ無い）
   free_memory_bytes: z.int().min(0).optional(),
+  // 最後に届いたセッションのコンテナの一覧が、上限で切られて載せなかった残りの数。0 か無ければ、切られていない
+  session_containers_remaining: z.int().min(0).optional(),
   // 最後に知らせた、PC 本体のストレージ（まだ知らせていなければ無い）。出来事は持たない
   storage: machineStorage.optional(),
   // 最後のハートビートの値。予備タンクを作れていないか、Docker を起こせずに止めている
