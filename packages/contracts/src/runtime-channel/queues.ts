@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { NDF_SUPERVISOR_NAMES } from "../ndf-run.ts";
-import { ownIssuesWanted, queueAddResult, queueAddWanted } from "../operations/machine-endpoint.ts";
+import { defaultBranchFacts, defaultBranchWanted, ownIssuesWanted, queueAddResult, queueAddWanted } from "../operations/machine-endpoint.ts";
 import { deliveryFlow, ownIssue, OWN_ISSUES_ASSIGNEES_MAX, OWN_ISSUES_MAX, ownIssuesFound, QUEUE_TITLE_MAX, queueRunTarget, sessionQueue, storageStage } from "../rows/local.ts";
 import { ACCEPTANCE_TESTS_MAX, acceptanceTest, acceptanceTestsHeading } from "../rows/local/acceptance-tests.ts";
 import { githubRepo, utcDateTime } from "../values.ts";
@@ -101,6 +101,10 @@ export const JOBS = {
   order_queue: { params: z.strictObject({ session_id: sessionId, path: commandCwd, names: orderNames }), result: ndfResult },
   // 計画に無い自分の Issue / チケットを読む。more が真なら、読めた分だけの結果で、同じ頼みをもう一度送ると続きを返す
   read_own_issues: { params: z.strictObject({ wanted: ownIssuesWanted, now: nowMs, plan: planFacts.nullable() }), result: z.strictObject({ found: rawOwnIssues, more: z.boolean() }) },
+  // 既定のブランチの承認の範囲を読む（#4014）。読めなければ null
+  read_default_branch: { params: defaultBranchWanted, result: defaultBranchFacts.nullable() },
+  // NDF が勧める承認の範囲を調べる（`ndf project phase`）。勧める値が無ければ value が null、調べられなければ全体が null
+  recommend_phase: { params: z.strictObject({ session_id: sessionId }), result: z.strictObject({ value: defaultBranchFacts.shape.phase.unwrap().nullable() }).nullable() },
   // 計画に入れてよいかを確かめる。ask は、まだ計画に無いので NDF へ頼む
   check_queue_add: { params: z.strictObject({ add: queueAddWanted, now: nowMs }), result: z.discriminatedUnion("state", [addOutcome, z.strictObject({ state: z.literal("ask"), path: commandCwd }), orderNeeded]) },
   // 計画に入れるか、1 件だけを流すよう NDF へ頼む

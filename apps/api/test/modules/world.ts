@@ -176,7 +176,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
     ...createConnectorLimitHandlers({ flags }),
     ...(options.sealAppSecret === undefined ? {} : createConnectorAppHandlers({ flags, sealAppSecret: options.sealAppSecret })),
     ...createUnderstandingHandlers(flags),
-    ...firstGuideHandlers,
+    ...firstGuideHandlers(localDeps),
     ...createMfaHandlers({ flags, stepUp, webOrigin: options.webOrigin ?? "https://app.example.com", cipher: options.cipher ?? createDirectCipher("acme-key", fakeKms().client), log }),
     ...createAuditHandlers(),
     ...createSaasHandlers(flags, modules.visibleProjects),
