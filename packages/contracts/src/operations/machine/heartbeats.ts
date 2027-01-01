@@ -201,8 +201,8 @@ export const heartbeatRequest = z
     dev_container_input: z.boolean().optional(),
     // 利用者が PC を休ませた印の写し。印がある間は毎回載せる。この項目を知らない前の版は載せない
     stop: machineStopMark.optional(),
-    // stop の sessions（起こすセッション）と、broken のセッションごとの repositories（壊れたリポジトリ）を、上限で切って載せなかった残りの数（#4046・#4047 で使う）。
-    // stop と一緒に、切ったときだけ載せる。stop_progress と同じ理由で外に置く。まだどの版の nd ランタイムも載せない
+    // stop の sessions（起こすセッション）と、broken のセッションごとの repositories（壊れたリポジトリ）を、上限で切って載せなかった残りの数（#4047）。
+    // stop と一緒に、切ったときだけ載せる。stop_progress と同じ理由で外に置く。前の版の API は読み飛ばす
     stop_sessions_remaining: z.int().min(0).optional(),
     broken_repositories_remaining: z.array(z.strictObject({ session_id: idOf("ses"), remaining: z.int().min(0) })).max(SESSION_CONTAINERS_MAX).optional(),
     // フロントから受けた休ませる・戻す操作の、止める途中の進みと失敗。印（stop）は strictObject で前の版の API が知らない項目を断るので、分けて載せる

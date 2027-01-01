@@ -11,6 +11,7 @@ import { MenuGroup, type MenuIcon, MenuItem, MenuToggle } from "../../ui/menu.ts
 import { WorkingNote } from "../../ui/working-note.tsx";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { RemainingNote } from "../shared/truncated-note.tsx";
 import { DockerProblemNote } from "./docker-help.tsx";
 import { refusalOf } from "./message-delay.ts";
 import { preparingPath } from "./new-session-dialog.tsx";
@@ -455,6 +456,20 @@ function StopLeftNotes({ left }: { left: StopLeft }) {
 
 type ProjectImage = NonNullable<ContainerRow["project_image"]>;
 
+/** セッションの中で、壊れたリポジトリを全部探すコマンド。リポジトリごとに場所を出し、壊れていればその下に Git のエラーか index.lock の場所を出す */
+const FIND_BROKEN = "find /work -path /work/.nd -prune -o -name node_modules -prune -o -name .git -type d -print -exec git --git-dir={} fsck --connectivity-only --no-dangling --no-progress \\; -exec find {} -name index.lock \\;";
+
+/** 壊れた可能性のあるリポジトリの場所と、載せきれなかった残りの数 */
+function BrokenRepositories({ problem }: { problem: NonNullable<ContainerRow["problem"]> }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <pre className="nd-plain" data-part="control-broken-repositories">{problem.text}</pre>
+      <RemainingNote remaining={problem.repositories_remaining} all={t("local.control.brokenRemaining", { command: FIND_BROKEN })} />
+    </>
+  );
+}
+
 /** プロジェクトのイメージを用意できず、共通のイメージで始めたことと理由（project-images.md の「組み立ての失敗」）。答えを待つものではないので、承認の行にはしない */
 function ProjectImageNote({ problem }: { problem: ProjectImage }) {
   const { t } = useI18n();
@@ -536,6 +551,7 @@ export function ProgressNotices({ control }: { control: SessionControl }) {
         <div role="alert" data-part="control-problem" data-code={container.problem.code}>
           <p>{t(reasonKey(container.problem.code))}</p>
           {refusal === null ? null : <p>{t(refusal)}</p>}
+          {container.problem.code === "repository_broken" ? <BrokenRepositories problem={container.problem} /> : null}
           {/* 止めるのに失敗したら、次にすることとして、もう一度止めるボタンを添える */}
           {container.problem.code === "stop_failed" ? <ControlButtons control={control} only={["stop"]} /> : null}
         </div>

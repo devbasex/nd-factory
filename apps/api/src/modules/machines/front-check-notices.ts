@@ -13,7 +13,7 @@ import type { FeatureFlags } from "../saas/flags.ts";
 import { isResting } from "./machine-stops.ts";
 
 // 持ち主への知らせ（docs/nd-factory/detail/decisions.md の「持ち主への知らせ」）。通知の行と、見張りの行に残す知らせた印を組む。
-// 送るのは、通知の行ができたことで起きる関数（notices/deliver.ts）。直らない食い違いを noticeMismatches に渡すつなぎは、まだ無い
+// 送るのは、通知の行ができたことで起きる関数（notices/deliver.ts）。直らない食い違いは、照らす段（front-check-steps.ts）が noticeMismatches に渡す
 
 /** 最後のハートビートからこの長さ（ミリ秒）を超えたら、持ち主に知らせる */
 const SILENT_AFTER_MS = 60 * 60_000;

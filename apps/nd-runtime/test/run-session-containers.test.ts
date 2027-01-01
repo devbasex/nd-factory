@@ -5,6 +5,7 @@ import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { afterEach, describe, expect, it } from "vitest";
 import { createClock } from "@nd-factory/core/clock";
 import { makeInstallation } from "../../../packages/core/test/fakes/response-keys.ts";
+import { writeRunning } from "../src/pc-stops.ts";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { sessionNames } from "../src/session-containers.ts";
@@ -174,6 +175,20 @@ describe("runCommand: セッションのコンテナの指示", () => {
     const beat = server.heartbeats.find(({ containers }) => containers?.sessions !== undefined);
     expect(beat?.session_containers_remaining).toBe(2);
     expect(beat?.containers).not.toHaveProperty("sessions_remaining");
+    expect(server.invalid).toBe(0);
+  });
+
+  it("起こすセッションを上限で切ったら、残りの数を止めた印の写しの外に載せる（#4047）", async () => {
+    h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
+    const { server, dir } = h;
+    await writeRunning(dir, Array.from({ length: SESSION_CONTAINERS_MAX + 2 }, (_, i) => `ses_01890a5d-ac96-774b-bcce-${String(i).padStart(12, "0")}`));
+    await writeFile(join(dir, "nd-runtime.mjs"), "// runtime");
+    h.start({ collector: createCollectorContext(fakeDocker().runner, {}, join(dir, "nd-runtime.mjs")) });
+    await h.runUntil(() => server.heartbeats.some((beat) => beat.stop !== undefined));
+    const beat = server.heartbeats.find(({ stop }) => stop !== undefined);
+    expect(beat?.stop?.sessions).toHaveLength(SESSION_CONTAINERS_MAX);
+    expect(beat?.stop_sessions_remaining).toBe(2);
+    expect(JSON.stringify(beat?.stop)).not.toContain("remaining");
     expect(server.invalid).toBe(0);
   });
 

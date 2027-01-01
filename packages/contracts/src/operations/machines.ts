@@ -139,7 +139,8 @@ const machineRow = z.strictObject({
   stop: z.strictObject({
     supported: z.boolean(),
     quit_supported: z.boolean(),
-    reported: z.strictObject({ mark: machineStopMark, progress: machineStopProgress.nullable(), received_at: at }).nullable(),
+    // sessions_remaining は、mark の sessions を上限で切って載せなかった残りの数。切っていないときと、委任の AI には載せない（どのプロジェクトのものか分からないため）
+    reported: z.strictObject({ mark: machineStopMark, progress: machineStopProgress.nullable(), received_at: at, sessions_remaining: z.int().min(1).optional() }).nullable(),
     wanted: z.strictObject({ kind: z.enum(["rest", "quit", "start"]), force: z.boolean(), at }).nullable(),
   }),
   // つながっている PC の切り離し（docs/nd-factory/detail/pc-stops.md の「つながっている PC の切り離しの受け渡し」）。supported は、この PC の版が受けられるか。

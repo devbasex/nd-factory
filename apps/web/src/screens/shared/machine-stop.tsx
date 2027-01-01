@@ -13,6 +13,7 @@ import { CommandBlock } from "./run-on-machine.tsx";
 import { ReasonStep } from "./refusal-next-step.tsx";
 import { type SettingsAction, useSettingsAction } from "./settings-action.ts";
 import { ActionNotes, AskDialog } from "./settings-parts.tsx";
+import { RemainingNote } from "./truncated-note.tsx";
 
 // PC を休ませる・終了する・戻す（docs/nd-factory/pc-stop.md）。R19 の動作環境の状態の行とボタンと、枠の一覧と会話のトーストに添える「戻す」。
 // フロントは指示を送るだけで、止める・戻すのは PC の nd ランタイムが行う。どれも戻せる（終了した PC は PC で戻す）ので、確認のダイアログを出さない
@@ -276,6 +277,7 @@ export function MachineStop({ machine, client, io, reload }: Omit<Props<"R19">, 
           <strong>{text}</strong>
         </p>
       )}
+      <RemainingNote remaining={machine.stop?.reported?.sessions_remaining} all={t("local.rest.sessionsRemaining")} />
       {isWaiting && machine.state === "offline" ? (
         <>
           <p className="nd-note">{t("local.rest.waitsConnection")}</p>

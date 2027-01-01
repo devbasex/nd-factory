@@ -275,7 +275,7 @@ async function settleSessions({ auth, request, deps, local, context, nowMs, sett
   // 休ませた PC を戻したら、止めた印のセッションだけを再開する（pc-stop.md の「戻す」）。コンテナを起こせる（予備タンクを確かめてある）回に限り、止まったことを行に当ててから照らす。
   // 書けなければ受けたと返さず、nd ランタイムは印を残して次の回に送り直す
   const stop = request.stop;
-  const resumed = stop?.phase === "starting" && request.containers?.state === "ready" && request.containers.sessions !== undefined ? await settle("休ませた PC のセッションを再開できない", null, () => local.restedResumes(deps.db, row, stop, nowMs)) : null;
+  const resumed = stop?.phase === "starting" && request.containers?.state === "ready" && request.containers.sessions !== undefined ? await settle("休ませた PC のセッションを再開できない", null, () => local.restedResumes(deps.db, row, { ...stop, broken_remaining: request.broken_repositories_remaining }, nowMs)) : null;
   return {
     hasSessionInstructions: hasContainerInstructions || hasBrowsers || hasStatusLinks || resumes.started || resumed === true,
     resumesSettled: resumes.settled,
@@ -557,7 +557,7 @@ export async function heartbeatsCreate(auth: MachineAuthOk, request: HeartbeatRe
   const reply = await replyOf(beat, { planned, first, token, approvalsReply, sessions, asked });
   if (mark === null) return { kind: "ok", body: reply.body };
   // 応答に載せる値を決めた後の、最後の段。失敗しても、応答と短い道の控えは変わらない
-  const front = path.kind === "full" ? await frontCheck({ ...beat, approvals, runtime: context.runtime, mark, hasInputs: asked.hasInputs, mayHoldRecords: path.hasNoInputs !== true, log: context.log }) : NOT_CHECKED;
+  const front = path.kind === "full" ? await frontCheck({ ...beat, approvals, runtime: context.runtime, mark, askAudit: context.askAudit, hasInputs: asked.hasInputs, mayHoldRecords: path.hasNoInputs !== true, log: context.log }) : NOT_CHECKED;
   const body = { ...reply.body, ...front.reply };
   await endBeat(beat, path.base, mark, failures, { ...reply, body }, front.checked);
   return { kind: "ok", body };

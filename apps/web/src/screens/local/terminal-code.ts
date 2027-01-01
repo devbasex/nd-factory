@@ -85,6 +85,8 @@ export function openTerminalIn(host: HTMLElement, scheme: ColorScheme, inputLabe
     minimumContrastRatio: MIN_CONTRAST,
     theme: themeOf(scheme),
     linkHandler: { activate: (_event, href) => onLink(href) },
+    // 読めない並びの診断をブラウザーのコンソールに書かせない。縮まないファイルの cat では 1 MB ごとに数千件になる
+    logLevel: "off",
   });
   const fit = new FitAddon();
   term.loadAddon(fit);

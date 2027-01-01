@@ -7,6 +7,7 @@ import { isResting } from "../../machines/machine-stops.ts";
 import { readMachine } from "../../machines/rows.ts";
 import { readContainers } from "../consultations.ts";
 import type { LocalDeps } from "../deps.ts";
+import { frontTalkOf } from "../front-asks.ts";
 import { isClaudeEnded, isHumanAnswer, isHumanMessage, isResumeWanted } from "../held-inputs.ts";
 import { type MessageResume, readInputs } from "../inputs.ts";
 import { type AskAudit, askConversationWrites, talkOf } from "../queue-asks.ts";
@@ -114,6 +115,22 @@ export async function wantedResumes(deps: LocalDeps, ctx: CheckContext, { machin
     started ||= resume.kind === "started";
   }
   return started;
+}
+
+/**
+ * 照らし（docs/nd-factory/detail/decisions.md の「食い違いの照らし」）が頼む会話を、始め直す。コンテナが動いていて会話だけが終わっているセッションだけを、読み直してから始める。
+ * 始められなければ偽を返し、行を変えない。人が押した「再開」ではないので、断られた理由をセッションに出さない
+ */
+export async function restartEndedTalk(deps: LocalDeps, ctx: CheckContext, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }, sessionId: string): Promise<boolean> {
+  const [row, machine] = await Promise.all([readContainer(ctx.db, machineId, sessionId), readMachine(ctx.db, userId, machineId)]);
+  if (row === null || machine === null) return false;
+  const nowMs = ctx.clock.epochMs();
+  const [talks, inputs] = await Promise.all([readContainerSessions(ctx.db, machineId, [sessionId]), readInputs(ctx.db, machineId, nowMs)]);
+  if (frontTalkOf(row, talks, inputs, nowMs).kind !== "ended") return false;
+  const resume = await resumeOf(deps, ctx, machine, row, false);
+  if (resume.kind !== "started" || !(await writeAtomically(ctx.db, resume.writes)).ok) return false;
+  await resume.afterCommit?.();
+  return true;
 }
 
 // 再開を待っている、人の文か、問いへの人の答えか
