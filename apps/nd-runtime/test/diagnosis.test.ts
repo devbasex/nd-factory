@@ -104,6 +104,13 @@ describe("出す行を選ぶ", () => {
     expect((await read({ kinds: ["connection"] })).lines).toMatchObject([{ name: "chunks_held", fields: { session_id: MINE, reason: "backoff" } }]);
   });
 
+  it("食い違いの照らしの行は、種類 front で自分のセッションの分だけを返し、ほかのセッションの数を返さない", async () => {
+    const counts = { target: "talk", reason: "result_missing", found: 1, fixed: 0, asked: 0, noticed: 0, lasted_ms: 600_000 };
+    await place([line("10T00:00", "front_checked", { session_id: MINE, ...counts }), line("10T00:01", "front_checked", { session_id: OTHER, ...counts, found: 4242 }), line("10T00:02", "run_started")]);
+    expect(await read({ kinds: ["front"] })).toMatchObject({ lines: [{ kind: "front", name: "front_checked", fields: { session_id: MINE, ...counts } }] });
+    expect(JSON.stringify(await read({ kinds: ["front"] }))).not.toMatch(new RegExp(`${OTHER}|4242`));
+  });
+
   it("ほかのセッションの行が上限より多く残っていても、続きがあるとは言わない", async () => {
     await place([...Array.from({ length: 4_000 }, (_, i) => line(`09T${String(i % 24).padStart(2, "0")}:00`, "session_checked", { session_id: OTHER, runs: i })), ...OWN]);
     expect(await read()).toMatchObject({ lines: [{ name: "run_started" }, { name: "message_not_delivered" }], next_until: null });
@@ -190,6 +197,10 @@ describe("コンテナの中の nd-diagnose", () => {
     return { code, out: out.join("\n"), err: err.join("\n"), asked: asked[0] };
   }
   const page = { lines: [{ at: "2026-12-10T00:00:00.000Z", level: "warn", kind: "wake" as const, name: "wake_closed", fields: { reason: "closed" } }], next_until: "2026-12-10T00:00:00.000Z" };
+
+  it("使い方の文に、種類 front を挙げる", async () => {
+    expect((await command([])).err).toMatch(/<種類> は .*front/);
+  });
 
   it("期間と種類を依頼に書き、行と続きの読み方を出して、依頼と結果を消す", async () => {
     const { code, out, asked } = await command(["logs", "--since", "2h", "--until", "2026-12-10T01:00:00Z", "--kind", "wake", "--kind", "connection"], { result: "logs", page });
