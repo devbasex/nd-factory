@@ -10,6 +10,7 @@ import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { usePollWhile } from "../shared/poll.ts";
 import { refusalNextOf } from "../shared/refusal-next.ts";
 import { OpenStep, RefusalNextStep } from "../shared/refusal-next-step.tsx";
+import { RemainingNote } from "../shared/truncated-note.tsx";
 import { AddAskDialog, isPlanned, type OwnAdd, type OwnIssue, type OwnIssues, type OwnKind, ownKey, type QueueAdds } from "./queue-adds.tsx";
 import type { QueueEntry, SessionQueue } from "./queue-view.ts";
 
@@ -103,6 +104,7 @@ function OwnIssuesCard({ kind, own, queue }: CardsProps & { kind: OwnKind }) {
   const unread = reason === null ? null : refusalNextOf(reason, { machineId: own.machineId });
   const rests = (found?.repositories ?? []).flatMap(({ rest }) => rest ?? []);
   const total = rests.reduce((sum, { count }) => sum + count, issues.length);
+  const unlisted = found?.repositories_rest;
   const label = t(`local.queue.own.card.${kind}`);
   return (
     <section className="nd-queue-card" data-card={kind} data-later="" aria-label={label}>
@@ -113,7 +115,7 @@ function OwnIssuesCard({ kind, own, queue }: CardsProps & { kind: OwnKind }) {
             {found === null ? null : (
               <>
                 {" "}
-                <span className="nd-note" data-part="own-count">{`${total}${rests.some((rest) => rest.at_least) ? "+" : ""}`}</span>
+                <span className="nd-note" data-part="own-count">{`${total}${unlisted !== undefined || rests.some((rest) => rest.at_least) ? "+" : ""}`}</span>
               </>
             )}
           </span>
@@ -151,6 +153,17 @@ function OwnIssuesCard({ kind, own, queue }: CardsProps & { kind: OwnKind }) {
               </p>
             )}
             {found === null ? null : <Repositories kind={kind} found={found} issues={issues} own={own} adds={adds} onPlaced={() => summary.current?.focus()} />}
+            <RemainingNote
+              remaining={unlisted}
+              all={
+                <>
+                  {t("local.queue.own.repositoriesRest")}{" "}
+                  <a className="nd-inline" href={ALL_ISSUES[kind]} target="_blank" rel="noopener noreferrer">
+                    {t("local.queue.own.readAll")}
+                  </a>
+                </>
+              }
+            />
           </>
         ) : null}
       </details>
@@ -159,6 +172,12 @@ function OwnIssuesCard({ kind, own, queue }: CardsProps & { kind: OwnKind }) {
 }
 
 type RowsProps = { own: QueueAdds; adds: ReadonlyMap<string, OwnAdd>; onPlaced: () => void };
+
+/** GitHub の、すべてのリポジトリの自分の Issue の一覧。見る人の GitHub の権限で開くので、リポジトリの名前を入れない */
+const ALL_ISSUES: Readonly<Record<OwnKind, string>> = {
+  own: "https://github.com/issues/assigned",
+  authored: "https://github.com/issues/created",
+};
 
 /** リポジトリごとの行。並びは、最も新しく更新された Issue を持つリポジトリから */
 function Repositories({ kind, found, issues, ...rest }: { kind: OwnKind; found: OwnIssues; issues: readonly OwnIssue[] } & RowsProps) {
@@ -235,6 +254,8 @@ function useNotice(): (add: OwnAdd | undefined) => Notice | null {
     if (add?.state === "absent") return { role: "status", short: t("local.queue.own.state.absent"), full: t("local.queue.own.absent") };
     if (add?.state !== "failed") return null;
     const reason = add.problem ?? t("local.queue.own.unknown");
+    // 待てば空く上限は、失敗と出さない。頼んだ Issue は元の行に残り、「同じ内容でもう一度」で送れる（#3687）
+    if (add.next?.kind === "wait") return { role: "status", short: t("local.queue.own.state.full"), full: t("local.queue.own.full", { reason }) };
     return { role: "alert", short: t("local.queue.own.state.failed"), full: t(add.how.kind === "plan" ? "local.queue.own.addFailed" : "local.queue.own.runFailed", { reason }) };
   };
 }
@@ -312,7 +333,7 @@ function OwnRow({ issue, tracker, own, adds, onPlaced }: OwnDrag & RowsProps) {
       {/* つながっていない間は、押しても送れないので出さない */}
       {add?.state !== "failed" || add.next === null || own.block !== null ? null : (
         <li data-part="own-refused">
-          <p className="nd-error">{add.problem}</p>
+          <p className={add.next.kind === "wait" ? "nd-note" : "nd-error"}>{add.problem}</p>
           <RefusalNextStep next={add.next} busy={own.sending} onAgain={() => own.add(issue, tracker, add.how)} />
         </li>
       )}

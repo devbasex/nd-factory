@@ -54,13 +54,11 @@ export async function linkedGithubUsers(db: Db, userId: string): Promise<string[
   return githubUserIds.safeParse(logins.map(({ row }) => row.subject)).data ?? null;
 }
 
-/** プロジェクトのリポジトリ（メインが先） */
-async function repositoryNames(db: Db, projectId: string): Promise<string[]> {
+/** 読むプロジェクトのリポジトリ（メインが先）と、上限のために読まない数 */
+async function repositoryNames(db: Db, projectId: string): Promise<{ readonly names: string[]; readonly remaining: number }> {
   const rows = (await repositoriesOf(db, projectId)).map(({ row }) => row);
-  return rows
-    .sort((a, b) => Number(b.primary) - Number(a.primary) || a.added_at.localeCompare(b.added_at))
-    .slice(0, OWN_ISSUES_REPOSITORIES_MAX)
-    .map(({ github_repo }) => github_repo);
+  const names = rows.sort((a, b) => Number(b.primary) - Number(a.primary) || a.added_at.localeCompare(b.added_at)).map(({ github_repo }) => github_repo);
+  return { names: names.slice(0, OWN_ISSUES_REPOSITORIES_MAX), remaining: Math.max(0, names.length - OWN_ISSUES_REPOSITORIES_MAX) };
 }
 
 /** プロジェクトのリポジトリのものだけを残す */
@@ -86,10 +84,11 @@ const getHandler =
     const allowed = await allowedProject(db, machine, row.project_id);
     if ("reason" in allowed) return refuse(allowed.status, allowed.reason);
 
+    const listed = await repositoryNames(db, row.project_id);
     const target = { machine_id: row.machine_id, session_id: row.session_id };
     const shown = (found: OwnIssuesRow["found"], reading: boolean): HandlerOutput => {
       const { problem, repositories, issues } = found ?? { problem: null, repositories: [], issues: [] };
-      return { result: { ok: true, item: { ...target, reading, read_at: found?.at ?? null, problem, repositories, issues } }, writes: [] };
+      return { result: { ok: true, item: { ...target, reading, read_at: found?.at ?? null, problem, repositories, issues, ...(listed.remaining === 0 ? {} : { repositories_rest: listed.remaining }) } }, writes: [] };
     };
     const unread = (problem: NonNullable<OwnIssuesFound["problem"]>): HandlerOutput => ({ result: { ok: true, item: { ...target, reading: false, read_at: null, problem, repositories: [], issues: [] } }, writes: [] });
     const users = await linkedGithubUsers(db, principal.userId);
@@ -101,7 +100,7 @@ const getHandler =
     const stored = (await load<OwnIssuesRow>(db, ownIssuesCodec, ownIssuesKey({ ...target, ...authored }), "local"))?.row ?? null;
     // つなぐアカウントを変えたら、前のアカウントで読んだ結果を見せない
     const held = stored === null || isExpired(stored.expire_at, nowMs) || !sameMembers(stored.github_user_ids, users) ? null : stored;
-    const found = held?.found == null ? null : within(held.found, await repositoryNames(db, row.project_id));
+    const found = held?.found == null ? null : within(held.found, listed.names);
     if (held !== null && item.refresh !== true && isFresh(held, nowMs)) return shown(found, false);
     const blocked = blockedBy(opened, nowMs);
     if (blocked !== null) return unread(blocked);
@@ -181,7 +180,7 @@ export async function ownIssuesAsks(db: Db, machineId: string, nowMs: number): P
   const reads = await Promise.all(
     waiting.map(async ({ row: { session_id, read_id, github_user_ids, authored } }): Promise<OwnIssuesWanted[]> => {
       const container = running.get(session_id);
-      const repositories = container === undefined ? [] : await repositoryNames(db, container.project_id);
+      const repositories = container === undefined ? [] : (await repositoryNames(db, container.project_id)).names;
       return repositories.length === 0 ? [] : [{ session_id: session_id as Id<"ses">, read_id, github_user_ids, repositories, ...(authored === undefined ? {} : { authored }) }];
     }),
   );
@@ -197,7 +196,7 @@ export async function ownIssuesResults(db: Db, machineId: string, results: reado
     const [container, rows] = await Promise.all([readContainer(db, machineId, session_id), loadAll<OwnIssuesRow>(db, ownIssuesCodec, `MACHINE#${machineId}`, `OWN_ISSUES#${session_id}`, "local")]);
     const held = rows.find(({ row }) => row.read_id === read_id);
     if (container === null || held === undefined || isAnswered(held.row)) continue;
-    const value = { ...within(found, await repositoryNames(db, container.project_id)), read_id, at: new Date(nowMs).toISOString(), ...(more === undefined ? {} : { more }) };
+    const value = { ...within(found, (await repositoryNames(db, container.project_id)).names), read_id, at: new Date(nowMs).toISOString(), ...(more === undefined ? {} : { more }) };
     await writeAtomically(db, [
       {
         table: "local",

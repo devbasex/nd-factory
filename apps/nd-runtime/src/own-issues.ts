@@ -8,7 +8,7 @@ import type { CommandResult, CommandRunner } from "./command.ts";
 import { readPlanFacts } from "./ndf-runs.ts";
 import { createSerialResults, type SerialResults } from "./serial-results.ts";
 import type { SessionPlace } from "./session-approvals.ts";
-import { safeText } from "./session-queue-items.ts";
+import { limited, safeText } from "./session-queue-items.ts";
 import { githubOfOrigin, TITLE_MISSING, trackerOfProject } from "./session-queues.ts";
 import type { Mask } from "./session-secrets.ts";
 import { SESSION_ENV } from "./session-shell.ts";
@@ -125,8 +125,8 @@ export async function readAccount(place: SessionPlace, users: readonly string[],
 type Relation = "assigned" | "authored";
 /** 読んだ Issue / チケット 1 つ。assignees は自分が起票したものを読んだときだけ持つ */
 type Found = { readonly number: number; readonly title: string; readonly updated_at: string; readonly assignees?: readonly string[] };
-/** リポジトリ 1 つから読んだもの。total は読む対象の開いた数、next は続きの位置（読み終えたら null）、oldest は読んだうち最も古い更新の時刻（まだ読めていなければ null） */
-type Stream = { readonly github: string; readonly issues: Found[]; total: number; next: string | null; oldest: string | null; unread?: TitleMissing };
+/** リポジトリ 1 つから読んだもの。total は読む対象の開いた数、next は続きの位置（読み終えたら null）、oldest は読んだうち最も古い更新の時刻（まだ読めていなければ null）。isPartial は、読む回数の上限で止め、total が正しい数より少ないかもしれない印 */
+type Stream = { readonly github: string; readonly issues: Found[]; total: number; next: string | null; oldest: string | null; unread?: TitleMissing; isPartial?: true };
 
 const issuesNode = z.looseObject({
   issues: z.looseObject({
@@ -263,7 +263,7 @@ async function readTickets(place: SessionPlace, path: string, signal?: AbortSign
 
 /** 管理先が Redmine のリポジトリの、本人の（relation で選ぶ）開いたチケット。リンクを作れる URL が設定に無ければ読まない */
 async function readRedmine(place: SessionPlace, github: string, { path, tracker }: Clone, relation: Relation, signal?: AbortSignal): Promise<Stream> {
-  const stream = (issues: Found[], isAll: boolean): Stream => ({ github, issues, total: issues.length + (isAll ? 0 : 1), next: null, oldest: null });
+  const stream = (issues: Found[], isAll: boolean): Stream => ({ github, issues, total: issues.length + (isAll ? 0 : 1), next: null, oldest: null, ...(isAll ? {} : { isPartial: true as const }) });
   if (tracker?.url == null) return { ...stream([], true), unread: "other" };
   const [mine, tickets] = await Promise.all([readMine(place, path, relation, signal), readTickets(place, path, signal)]);
   if (typeof tickets === "string") return { ...stream([], true), unread: tickets };
@@ -316,18 +316,19 @@ const listUrl = (relation: Relation, github: string, tracker: IssueTracker | nul
 const issueUrl = (github: string, tracker: IssueTracker | null, number: number): string => `${tracker?.url ?? `https://github.com/${github}`}/issues/${number}`;
 
 /** 載せなかった分の件数。まだ読んでいない分は、計画にあるかもしれない数を引いた、少なくともある数だけを数える */
-function restOf(reading: Reading, { github, issues, total }: Stream, tracker: IssueTracker | null, hidden: number): { rest?: NonNullable<OwnIssuesFound["repositories"][number]["rest"]> } {
+function restOf(reading: Reading, { github, issues, total, isPartial }: Stream, tracker: IssueTracker | null, hidden: number): { rest?: NonNullable<OwnIssuesFound["repositories"][number]["rest"]> } {
   const read = new Set(issues.map(({ number }) => number));
   const unread = Math.max(0, total - read.size);
   const maybePlanned = [...(plannedIn(reading, github)?.numbers ?? [])].filter((number) => !read.has(number)).length;
   const count = hidden + Math.max(0, unread - maybePlanned);
-  return count === 0 ? {} : { rest: { count, url: listUrl(reading.relation, github, tracker), ...(unread > 0 && maybePlanned > 0 ? { at_least: true as const } : {}) } };
+  return count === 0 ? {} : { rest: { count, url: listUrl(reading.relation, github, tracker), ...(isPartial === true || (unread > 0 && maybePlanned > 0) ? { at_least: true as const } : {}) } };
 }
 
 function foundOf(reading: Reading, streams: readonly Stream[]): RawOwnIssues {
   const outside = outsideOf(reading, streams);
   const trackerOf = (github: string): IssueTracker | null => reading.clones.get(github.toLowerCase())?.tracker ?? null;
-  const hidden = outside.slice(OWN_ISSUES_MAX);
+  const { kept } = limited(outside, OWN_ISSUES_MAX);
+  const hidden = outside.slice(kept.length);
   return {
     problem: null,
     repositories: streams.map((stream) => {
@@ -336,7 +337,7 @@ function foundOf(reading: Reading, streams: readonly Stream[]): RawOwnIssues {
       const rest = restOf(reading, stream, tracker, hidden.filter((one) => one.github === github).length);
       return { github, ...(tracker === null ? {} : { tracker }), ...(unread === undefined ? {} : { unread }), ...rest };
     }),
-    issues: outside.slice(0, OWN_ISSUES_MAX).map(({ github, number, title, updated_at, assignees }) => ({
+    issues: kept.map(({ github, number, title, updated_at, assignees }) => ({
       github,
       number,
       title,

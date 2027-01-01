@@ -76,9 +76,7 @@ export function TruncatedNote({ material }: { material: Material | null }) {
 
 /**
  * 上限で切った一覧の下に、残りの数と、全部を見る方法を出す。all は全部を見る方法の文かリンク。
- * 残りの数が届いていないか、切っていなければ何も出さない。
- * 残りの数を返す API の一覧（#3687・#3688・#3689）が使う
- * @internal
+ * 残りの数が届いていないか、切っていなければ何も出さない
  */
 export function RemainingNote({ remaining, all }: { remaining: number | undefined; all: ReactNode }) {
   const { t, locale } = useI18n();

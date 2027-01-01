@@ -205,6 +205,12 @@ describe("計画に無い自分のチケットを Redmine から読む", () => {
     expect(queries.join()).not.toContain('name:"api"');
   });
 
+  it("読む回数の上限までに読み切れなければ、残りの件数がこれより多いかもしれない印を付ける（#3687）", async () => {
+    const many = Array.from({ length: 301 }, (_, i) => mine(i + 1));
+    const { found } = await read({ github: {}, clones: [redmine], tickets: { mine: many, listed: listed(11) } }, planOf({}), ["acme/api"]);
+    expect(found.repositories[0]?.rest).toEqual({ count: 1, url: expect.stringContaining(REDMINE), at_least: true });
+  });
+
   it.each([
     ["資格情報が無い", { error: "auth", items: [] }, REDMINE, "auth"],
     ["リンクを作れる URL が設定に無い", listed(11), null, "other"],

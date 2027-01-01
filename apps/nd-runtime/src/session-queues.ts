@@ -31,7 +31,7 @@ import { cut } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
 import { readDeliveryFlows } from "./delivery-flow.ts";
 import { planFactsOf } from "./plan-facts.ts";
-import { atLeast, looseInt, looseText, looseTime, queueItemOf, queueItemSchema, releaseItemOf, repoName, repoPathOf, safeText, slotOf, slotSchema, word } from "./session-queue-items.ts";
+import { atLeast, type Limited, limited, looseInt, looseText, looseTime, queueItemOf, queueItemSchema, releaseItemOf, repoName, repoPathOf, restsOf, safeText, slotOf, slotSchema, word } from "./session-queue-items.ts";
 import { SESSION_ENV } from "./session-shell.ts";
 
 // セッションのコンテナの中のキュー（`ndf supervisor --status`）と実行（`ndf run --status`）を読み、送る形にする
@@ -275,10 +275,12 @@ function queueTalkOf(raw: unknown, keep: (key: string) => boolean, { talkPaths: 
   const path = transcript == null || transcript === "" ? null : talkPathOf(transcript);
   const iso = (at: string | null | undefined): string | null => (at == null ? null : new Date(at).toISOString());
   const fallback = calls.findLast((call) => call.fallback != null && call.fallback !== "")?.fallback;
+  const steps = limited([...new Set(calls.flatMap(({ step }) => (step == null || step === "" ? [] : [cut(step, 64)])))], QUEUE_STEPS_MAX);
   const talk = queueTalk.safeParse({
     form: word(form),
     session: session == null || session === "" ? null : cut(session, 128),
-    steps: [...new Set(calls.flatMap(({ step }) => (step == null || step === "" ? [] : [cut(step, 64)])))].slice(0, QUEUE_STEPS_MAX),
+    steps: steps.kept,
+    ...(steps.rest === 0 ? {} : { steps_rest: steps.rest }),
     started_at: iso(started_at),
     ended_at: iso(ended_at),
     keep_until: iso(keep_until),
@@ -295,8 +297,8 @@ function queueTalkOf(raw: unknown, keep: (key: string) => boolean, { talkPaths: 
 /** 会話ログのパスを覚える所と、置き場の外と分かった会話 */
 type TalkFacts = Pick<IssueFacts, "talkPaths" | "talksOutside">;
 
-const talksOf = (raw: readonly unknown[] | undefined, keep: (key: string) => boolean, facts: TalkFacts): QueueTalk[] | null =>
-  raw === undefined ? null : raw.flatMap((one) => queueTalkOf(one, keep, facts) ?? []).slice(0, QUEUE_TALKS_MAX);
+const talksOf = (raw: readonly unknown[] | undefined, keep: (key: string) => boolean, facts: TalkFacts): Limited<QueueTalk> | null =>
+  raw === undefined ? null : limited(raw.flatMap((one) => queueTalkOf(one, keep, facts) ?? []), QUEUE_TALKS_MAX);
 
 /** 計画の判断の会話のキー（`supervisor:<リポジトリ>:judge`） */
 const isJudgeTalk = (key: string): boolean => key.startsWith("supervisor:") && key.endsWith(":judge");
@@ -314,7 +316,7 @@ function queueRunOf(repo: string, raw: unknown): QueueRun | null {
   if (!parsed.success) return null;
   const { name, result, step, reason, position, pr, usd, usd_metered, started_at, updated_at, step_progress } = parsed.data;
   const tokens = runTokensOf(parsed.data.tokens);
-  const steps = step_progress === undefined ? null : step_progress.flatMap((s) => stepOf(s) ?? []).slice(0, QUEUE_STEPS_MAX);
+  const steps = step_progress === undefined ? null : limited(step_progress.flatMap((s) => stepOf(s) ?? []), QUEUE_STEPS_MAX);
   const run = queueRun.safeParse({
     repo,
     issue: Number(name.slice(1)),
@@ -328,7 +330,8 @@ function queueRunOf(repo: string, raw: unknown): QueueRun | null {
     ...(usd_metered != null && usd_metered > 0 ? { usd_metered } : {}),
     started_at: started_at == null ? null : new Date(started_at).toISOString(),
     updated_at: new Date(updated_at).toISOString(),
-    steps,
+    steps: steps?.kept ?? null,
+    ...(steps === null || steps.rest === 0 ? {} : { steps_rest: steps.rest }),
     ...slotOf(parsed.data),
   });
   return run.success ? run.data : null;
@@ -384,7 +387,7 @@ const itemKey = (repo: string, name: string): string => `${repo}/${name}`;
  * patrols は、サブリポジトリの clone のパスごとの、次の巡回の時期。unsentWaits は、計画が待たせているのに上限のために送らない項目（itemKey の形）。none は、計画が無い（項目も作業場所も無い）か。
  * `ndf supervisor` を前の名前でも知らない版なら、計画の無いキュー
  */
-async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan" | "acceptance">, nowMs: number): Promise<Found<{ plan: Plan; none: boolean; paths: string[]; clones: ReadonlyMap<string, string>; patrols: ReadonlyMap<string, SubPatrolTimes>; unsentWaits: ReadonlySet<string> }>> {
+async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan" | "acceptance">, nowMs: number): Promise<Found<{ plan: Plan; none: boolean; paths: string[]; clones: ReadonlyMap<string, string>; patrols: ReadonlyMap<string, Patrols>; unsentWaits: ReadonlySet<string> }>> {
   const { command, read } = await readSupervisor(exec);
   if (!read.ok) return read.refused ? { value: { plan: NO_PLAN, none: true, paths: [], clones: new Map(), patrols: new Map(), unsentWaits: new Set() } } : { unread: read.reason };
   const output = statusOutput.safeParse(read.json);
@@ -394,10 +397,14 @@ async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan" | "acceptance
   facts.acceptance = metrics.acceptance_tests === undefined ? null : { at: nowMs, rows: metrics.acceptance_tests };
   const all = items.flatMap((raw) => queueItemOf(raw) ?? []);
   const planned = pickItems(all, QUEUE_ITEMS_MAX);
-  const omitted = omittedItems(all, planned).slice(0, QUEUE_OMITTED_MAX);
+  const groups = omittedItems(all, planned);
+  const omitted = groups.slice(0, QUEUE_OMITTED_MAX);
   const unsentWaits = new Set(all.filter((item) => isPlanWaiting(item) && !planned.includes(item)).map((item) => itemKey(item.repo, item.name)));
   // 送る名前（ディレクトリの名前）ごとの clone のパス。origin を読むのに使い、送らない
   const clones = new Map(items.flatMap((raw) => queueItemSchema.safeParse(raw).data?.repo ?? []).map((path) => [repoName(path), path] as const));
+  const patrols = patrolsOf(metrics.repos ?? []);
+  const talks = talksOf(metrics.talks, isJudgeTalk, exec.talks);
+  const rest = restsOf({ items: groups.slice(QUEUE_OMITTED_MAX).reduce((sum, { count }) => sum + count, 0), talks: talks?.rest ?? 0 });
   // 同じ名前の作業場所は 1 つにまとめる。送る値はディレクトリの名前で分けるため
   const named = new Map(
     (metrics.repos ?? []).flatMap((raw) => {
@@ -405,7 +412,7 @@ async function readPlan(exec: Exec, facts: Pick<IssueFacts, "plan" | "acceptance
       return path === null || path === "" ? [] : [[repoName(path), path] as const];
     }),
   );
-  return { value: { none: items.length === 0 && (metrics.repos ?? []).length === 0, paths: named.size < 2 ? [] : [...named.values()].slice(0, REPOS_MAX), clones, patrols: patrolsOf(metrics.repos ?? []), unsentWaits, plan: { ...planOf(command, metrics, planned, await takesOrder(exec, command, planned), exec.talks), ...(omitted.length === 0 ? {} : { omitted }) } } };
+  return { value: { none: items.length === 0 && (metrics.repos ?? []).length === 0, paths: named.size < 2 ? [] : [...named.values()], clones, patrols, unsentWaits, plan: { ...planOf(command, metrics, planned, await takesOrder(exec, command, planned), talks?.kept ?? null), ...(omitted.length === 0 ? {} : { omitted }), ...(rest === undefined ? {} : { rest }) } } };
 }
 
 /**
@@ -444,23 +451,28 @@ function outsideTotal(repos: readonly unknown[]): Pick<SessionQueue, "outside"> 
 
 const patrolTrigger = z.looseObject({ trigger: z.string().min(1).max(64), every: z.number(), at: looseTime, left: z.int().min(0).nullish().catch(null) });
 const patrolRepo = z.looseObject({ repo: z.string(), sub_patrols: z.looseObject({ error: z.null(), patrols: z.array(z.looseObject({ kind: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/), triggers: z.array(z.unknown()) })) }) });
+/** 1 つのサブリポジトリの次の巡回の時期。rest は、上限で切った時期（契機ごとに 1 件）の数 */
+type Patrols = { readonly times: SubPatrolTimes; readonly rest: number };
+/** 巡回の時期の数 */
+const timesIn = (times: SubPatrolTimes): number => times.reduce((sum, { triggers }) => sum + triggers.length, 0);
 /** サブリポジトリごとの次の巡回の時期。巡回の設定で決めないリポジトリ（null）・NDF が読めなかったもの（error）・返さない前の NDF では載せない */
-function patrolsOf(repos: readonly unknown[]): Map<string, SubPatrolTimes> {
+function patrolsOf(repos: readonly unknown[]): Map<string, Patrols> {
   return new Map(
     repos.flatMap((raw) => {
       const found = patrolRepo.safeParse(raw).data;
       if (found === undefined) return [];
-      const times = found.sub_patrols.patrols.slice(0, SUB_PATROL_KINDS_MAX).map(({ kind, triggers }) => ({
+      const times = found.sub_patrols.patrols.map(({ kind, triggers }) => ({
         kind,
-        triggers: triggers.flatMap((one) => patrolTrigger.safeParse(one).data ?? []).slice(0, SUB_PATROL_TRIGGERS_MAX).map(({ trigger, every, at, left }) => ({ trigger, every, at: at == null ? null : new Date(at).toISOString(), left: left ?? null })),
+        triggers: triggers.flatMap((one) => patrolTrigger.safeParse(one).data ?? []).map(({ trigger, every, at, left }) => ({ trigger, every, at: at == null ? null : new Date(at).toISOString(), left: left ?? null })),
       }));
-      return [[found.repo, times] as const];
+      const kept = limited(times, SUB_PATROL_KINDS_MAX).kept.map(({ kind, triggers }) => ({ kind, triggers: limited(triggers, SUB_PATROL_TRIGGERS_MAX).kept }));
+      return [[found.repo, { times: kept, rest: timesIn(times) - timesIn(kept) }] as const];
     }),
   );
 }
 
 /** 読んだキューの値から、送るキューの部分を作る。項目も作業場所も無ければ状態は null */
-function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput>["metrics"], planned: Plan["items"], order: boolean, talks: TalkFacts): Plan {
+function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput>["metrics"], planned: Plan["items"], order: boolean, talks: QueueTalk[] | null): Plan {
   const empty = planned.length === 0 && (metrics.repos ?? []).length === 0;
   return {
     command,
@@ -469,7 +481,7 @@ function planOf(command: NdfSupervisorName, metrics: z.infer<typeof statusOutput
     concurrency: atLeast(metrics.concurrency, 1),
     running: atLeast(metrics.running, 0),
     items: planned,
-    ...withTalks(talksOf(metrics.talks, isJudgeTalk, talks)),
+    ...withTalks(talks),
     ...(order ? { order: true as const } : {}),
     ...outsideOf(metrics.repos ?? []),
     ...outsideTotal(metrics.repos ?? []),
@@ -521,15 +533,15 @@ async function readTrackers(exec: Exec, paths: readonly string[]): Promise<Found
   };
 }
 
-/** 終わっていないものを先に、新しい順に並べ、上限で切る */
+/** 終わっていないものを先に、新しい順に並べる */
 const newestFirst = <T extends { readonly run: QueueRun }>(runs: readonly T[]): T[] =>
-  [...runs].sort((a, b) => Number(isFinished(a.run.result)) - Number(isFinished(b.run.result)) || b.run.updated_at.localeCompare(a.run.updated_at)).slice(0, QUEUE_RUNS_MAX);
+  [...runs].sort((a, b) => Number(isFinished(a.run.result)) - Number(isFinished(b.run.result)) || b.run.updated_at.localeCompare(a.run.updated_at));
 
 /** 読んだ実行と、読んだリポジトリ */
 type RepoRun = { readonly repo: Repo; readonly run: QueueRun };
 
 /**
- * 1 つのリポジトリの実行。キューにある Issue と、動いている・止まったもの・最近終わったものを、動いているものから新しい順に。
+ * 1 つのリポジトリの実行。キューにある Issue と、動いている・止まったもの・最近終わったものを、上限で切らずに返す。
  * main は、サブリポジトリとして読んだ作業場所が主リポジトリだったか（そのときは実行を読んでいない）。listed は、送らないものも含めて NDF の一覧にある Issue の番号。releases はリリースの行
  */
 async function readRuns(exec: Exec, repo: Repo, issues: ReadonlySet<number>, nowMs: number): Promise<Found<{ runs: RepoRun[]; main: boolean; listed: ReadonlySet<number>; releases: QueueItem[] }>> {
@@ -539,7 +551,7 @@ async function readRuns(exec: Exec, repo: Repo, issues: ReadonlySet<number>, now
   if (output === undefined) return { unread: "shape" };
   const all = output.items.flatMap((raw) => queueRunOf(repo.name, raw) ?? []);
   const kept = all.filter((run) => issues.has(run.issue) || !isFinished(run.result) || nowMs - Date.parse(run.updated_at) <= DONE_KEEP_MS);
-  return { value: { runs: newestFirst(kept.map((run) => ({ repo, run }))), main: output.main === true, listed: new Set(all.map(({ issue }) => issue)), releases: output.items.flatMap((raw) => releaseItemOf(repo.name, raw) ?? []) } };
+  return { value: { runs: kept.map((run) => ({ repo, run })), main: output.main === true, listed: new Set(all.map(({ issue }) => issue)), releases: output.items.flatMap((raw) => releaseItemOf(repo.name, raw) ?? []) } };
 }
 
 /** `ndf run` が流している実行の状態。CI かほかの Issue のマージの順番を待つ実行も `running` である */
@@ -563,7 +575,7 @@ export async function readFlowingIssues(sh: CommandRunner, clone: string): Promi
 }
 
 /** 1 件を指して読んだ値。steps は工程ごとの経過で、NDF が項目を返さなければ unsupported。talks は会話の要約で、NDF が返さなければ null */
-type Detail = { readonly steps: QueueStep[] | "unsupported"; readonly talks: QueueTalk[] | null };
+type Detail = { readonly steps: QueueStep[] | "unsupported"; readonly stepsRest: number; readonly talks: Limited<QueueTalk> | null };
 
 /** 1 件の工程ごとの経過と会話の要約。読めなければ null */
 async function readDetail(exec: Exec, repo: Repo, issue: number): Promise<Detail | null> {
@@ -573,14 +585,14 @@ async function readDetail(exec: Exec, repo: Repo, issue: number): Promise<Detail
   const run = item === undefined ? null : queueRunOf(repo.name, item);
   if (run === null) return null;
   const raw = z.looseObject({ talks: z.array(z.unknown()).optional().catch(undefined) }).parse(item).talks;
-  return { steps: run.steps ?? "unsupported", talks: talksOf(raw, (key) => key.startsWith("run:"), exec.talks) };
+  return { steps: run.steps ?? "unsupported", stepsRest: run.steps_rest ?? 0, talks: talksOf(raw, (key) => key.startsWith("run:"), exec.talks) };
 }
 
 /** 送る工程ごとの経過と、無いときの理由と、会話の要約。読まなかったか読めなかったものは not_read で、会話の要約を付けない */
-const detailOf = (read: Detail | null | undefined): Pick<QueueRun, "steps" | "steps_missing" | "talks"> =>
+const detailOf = (read: Detail | null | undefined): Pick<QueueRun, "steps" | "steps_rest" | "steps_missing" | "talks" | "talks_rest"> =>
   read == null
     ? { steps: null, steps_missing: "not_read" }
-    : { ...(Array.isArray(read.steps) ? { steps: read.steps } : { steps: null, steps_missing: "unsupported" as const }), talks: read.talks };
+    : { ...(Array.isArray(read.steps) ? { steps: read.steps, ...(read.stepsRest === 0 ? {} : { steps_rest: read.stepsRest }) } : { steps: null, steps_missing: "unsupported" as const }), talks: read.talks?.kept ?? null, ...(read.talks === null || read.talks.rest === 0 ? {} : { talks_rest: read.talks.rest }) };
 
 /** リポジトリの Issue の値。サブリポジトリの分は、初めて読むときに作る */
 function factsOf(facts: IssueFacts, repo: Repo): RepoFacts {
@@ -859,7 +871,7 @@ type RunsRead = Awaited<ReturnType<typeof readRuns>>;
 type RepoReads = {
   readonly plan: Plan | null;
   readonly clones: ReadonlyMap<string, string>;
-  readonly patrols: ReadonlyMap<string, SubPatrolTimes>;
+  readonly patrols: ReadonlyMap<string, Patrols>;
   /** 計画が待たせているのに、上限のために送らない項目（itemKey の形） */
   readonly unsentWaits: ReadonlySet<string>;
   readonly mainName: string | null;
@@ -867,6 +879,8 @@ type RepoReads = {
   readonly subs: readonly { readonly repo: Repo; readonly read: RunsRead }[];
   /** 主リポジトリとキューの、読めなかった理由。印はこの分だけで付ける */
   readonly unread: readonly string[];
+  /** 上限のために実行を読まなかったリポジトリの数 */
+  readonly reposRest: number;
   /** サブリポジトリの分も足した、ログに残す理由 */
   readonly logged: readonly string[];
 };
@@ -874,15 +888,15 @@ type RepoReads = {
 /** 計画を読み、そこにあるサブリポジトリと主リポジトリの実行を読む */
 async function readRepos(exec: Exec, facts: IssueFacts, nowMs: number): Promise<RepoReads> {
   const planRead = await readPlan(exec, facts, nowMs);
-  const { plan, none, paths, clones, patrols, unsentWaits } = "value" in planRead ? planRead.value : { plan: null, none: false, paths: [], clones: new Map<string, string>(), patrols: new Map<string, SubPatrolTimes>(), unsentWaits: new Set<string>() };
+  const { plan, none, paths, clones, patrols, unsentWaits } = "value" in planRead ? planRead.value : { plan: null, none: false, paths: [], clones: new Map<string, string>(), patrols: new Map<string, Patrols>(), unsentWaits: new Set<string>() };
   const issuesIn = (has: (repo: string) => boolean): Set<number> => new Set((plan?.items ?? []).flatMap((item) => (has(item.repo) ? (issueOf(item) ?? []) : [])));
   // 計画に無いサブリポジトリでも、停止で止めた実行があれば読む。人が直に流した実行の中断と、続けられなかった理由を出すため（#2450）
   const plannedRepos = paths.map((path): Repo => ({ path, name: repoName(path) }));
   const stoppedRepos = ((await readStopMarks(exec))?.paths ?? []).map(stoppedRepo).filter((repo, index, all) => ![...plannedRepos, ...all.slice(0, index)].some(({ name }) => name === repo.name));
   // サブリポジトリを先に読み、どれが主リポジトリの作業場所かを知る。計画の作業場所には、2 つ以上のときだけ主リポジトリが入っている
+  const readable = limited([...plannedRepos, ...stoppedRepos], plannedRepos.length === 0 ? REPOS_MAX - 1 : REPOS_MAX);
   const subReads = await Promise.all(
-    [...plannedRepos, ...stoppedRepos]
-      .slice(0, plannedRepos.length === 0 ? REPOS_MAX - 1 : REPOS_MAX)
+    readable.kept
       .map(async (repo) => ({ repo, read: await readRuns(exec, repo, issuesIn((name) => name === repo.name), nowMs) })),
   );
   const mainName = subReads.find(({ read }) => "value" in read && read.value.main)?.repo.name ?? null;
@@ -893,7 +907,7 @@ async function readRepos(exec: Exec, facts: IssueFacts, nowMs: number): Promise<
   const logged = [...unread, ...subs.flatMap(({ repo, read }) => ("unread" in read ? [`run:${repo.name}:${read.unread}`] : []))];
   // 計画があれば、手で始めたリリースも計画の項目に入っている。計画が無いときだけ実行の行から足し、二重に出さない（#3446）
   const withReleases = plan !== null && none && "value" in main ? { ...plan, items: main.value.releases } : plan;
-  return { plan: withReleases, clones, patrols, unsentWaits, mainName, main, subs, unread, logged };
+  return { plan: withReleases, clones, patrols, unsentWaits, mainName, main, subs, reposRest: readable.rest, unread, logged };
 }
 
 /** 読めなかった理由のうち、前の回に無かったものだけを知らせて覚える */
@@ -925,17 +939,19 @@ function namingOf({ plan, clones, mainName, subs }: RepoReads): Naming {
   };
 }
 
-/** 読めた実行を、リポジトリの名前を付けて新しい順に並べる */
-const foundRuns = ({ main, subs }: RepoReads, { mainRepoOf }: Naming): RepoRun[] =>
-  newestFirst([
+/** 読めた実行を、リポジトリの名前を付けて新しい順に並べ、上限で切る */
+const foundRuns = ({ main, subs }: RepoReads, { mainRepoOf }: Naming): Limited<RepoRun> =>
+  limited(newestFirst([
     ...("value" in main ? main.value.runs : []).map(({ repo, run }) => ({ repo, run: { ...run, repo: mainRepoOf(run.issue) } })),
     ...subs.flatMap(({ read }) => ("value" in read ? read.value.runs : [])),
-  ]);
+  ]), QUEUE_RUNS_MAX);
 
 type Places = {
   /** リポジトリの GitHub の owner/name と、チケットの管理先 */
   readonly placeOf: (name: string) => Pick<QueueRun, "github" | "tracker">;
   readonly sub_patrols: NonNullable<SessionQueue["sub_patrols"]>;
+  /** 送らなかった次の巡回の時期の数 */
+  readonly patrolsRest: number;
 };
 
 /** リポジトリの GitHub の名前とチケットの管理先を読み、覚えた題と状態を今の管理先に合わせる */
@@ -943,10 +959,12 @@ async function readPlaces(exec: Exec, facts: IssueFacts, { plan, patrols, subs }
   const paths = [...new Set([...(plan?.items ?? []).map((item) => pathOf(item.repo)), ...found.map(({ run }) => pathOf(run.repo))])];
   await readOrigins(exec, [...new Set([...paths, ...patrols.keys()])], facts.origins);
   // フロントはプロジェクトのリポジトリの名前で引くので、GitHub の名前の分からない clone は載せない
-  const sub_patrols = [...patrols].flatMap(([path, times]) => {
+  const located = [...patrols].flatMap(([path, { times, rest }]) => {
     const repository = facts.origins.get(path) ?? null;
-    return repository === null ? [] : [{ repository, times }];
-  }).slice(0, SUB_PATROL_REPOSITORIES_MAX);
+    return repository === null ? [] : [{ repository, times, rest }];
+  });
+  const sub_patrols = limited(located, SUB_PATROL_REPOSITORIES_MAX).kept.map(({ repository, times }) => ({ repository, times }));
+  const patrolsRest = located.reduce((sum, { times, rest }, index) => sum + rest + (index < SUB_PATROL_REPOSITORIES_MAX ? 0 : timesIn(times)), 0);
   // チケットの管理先。主リポジトリの題と状態の読み先は、キューの名前によらずセッションのリポジトリ（`.`）の設定で決める
   const trackersRead = await readTrackers(exec, [...new Set([".", ...subs.flatMap(({ repo }) => repo.path ?? []), ...paths])]);
   if ("unread" in trackersRead) return { unread: `tracker:${trackersRead.unread}` };
@@ -957,7 +975,7 @@ async function readPlaces(exec: Exec, facts: IssueFacts, { plan, patrols, subs }
     const [github, tracker] = [facts.origins.get(path) ?? null, trackers.get(path)];
     return { ...(github === null ? {} : { github }), ...(tracker === undefined ? {} : { tracker }) };
   };
-  return { value: { placeOf, sub_patrols } };
+  return { value: { placeOf, sub_patrols, patrolsRest } };
 }
 
 type PlannedIssue = { readonly item: PlanItem; readonly repo: Repo; readonly issue: number };
@@ -1044,13 +1062,13 @@ export async function readSessionQueue(
     return null;
   }
   const naming = namingOf(reads);
-  const found = foundRuns(reads, naming);
+  const { kept: found, rest: foundRest } = foundRuns(reads, naming);
   const places = await readPlaces(exec, facts, reads, naming, found);
   if ("unread" in places) {
     noteUnread(facts, onUnread, [...logged, places.unread]);
     return null;
   }
-  const { placeOf, sub_patrols } = places.value;
+  const { placeOf, sub_patrols, patrolsRest } = places.value;
   const planned = plannedIssues(reads.plan, naming);
   // 計画にある間に題を覚え、計画から消えた後も読み直さずに使う
   for (const { item, repo, issue } of planned) if (item.title !== null) remember(factsOf(facts, repo).titles, issue, item.title, TITLES_MAX);
@@ -1065,15 +1083,16 @@ export async function readSessionQueue(
   const unlisted = marks.unstarted.filter((one) => isUnlisted(reads, one));
   facts.unlisted = unlisted.map(({ repo, issue }) => ({ repo, issue }));
   const added = unlisted.slice(-QUEUE_RUNS_MAX).map((one) => unstartedRunOf(one, one.repo.path === null ? naming.mainRepoOf(one.issue) : one.repo.name, factsOf(facts, one.repo), placeOf));
-  runs.splice(QUEUE_RUNS_MAX - added.length, Infinity, ...added);
-  const plan = reads.plan ?? NO_PLAN;
+  const outrun = runs.splice(QUEUE_RUNS_MAX - added.length, Infinity, ...added);
+  const plan: Plan = reads.plan ?? NO_PLAN;
   const items = plan.items.map((item) => {
     const at = planned.find((one) => one.item === item);
     return { ...item, ...(item.title !== null || at === undefined ? {} : titleOf(factsOf(facts, at.repo), at.issue)), ...placeOf(item.repo) };
   });
+  const rest = { ...plan.rest, ...restsOf({ runs: foundRest + outrun.length + unlisted.length - added.length, repositories: reads.reposRest, sub_patrols: patrolsRest }) };
   const flows = await readDeliveryFlows([MAIN, ...subs.map(({ repo }) => repo)], facts.flows, nowMs, async (repo) => {
     const read = await readNdfIn(exec, repo, "run", "--report");
     return read.ok ? read.json : null;
   });
-  return sessionQueue.parse({ ...plan, items, ...(unread.length > 0 ? { unread: true } : {}), runs: runs.map((run) => withUnsentWait(run, reads.unsentWaits)), ...(flows.length === 0 ? {} : { delivery_flows: flows }), ...(sub_patrols.length === 0 ? {} : { sub_patrols }), ...(marks.subProblems.length === 0 ? {} : { sub_problems: marks.subProblems }) });
+  return sessionQueue.parse({ ...plan, items, ...(unread.length > 0 ? { unread: true } : {}), runs: runs.map((run) => withUnsentWait(run, reads.unsentWaits)), ...(flows.length === 0 ? {} : { delivery_flows: flows }), ...(sub_patrols.length === 0 ? {} : { sub_patrols }), ...(marks.subProblems.length === 0 ? {} : { sub_problems: marks.subProblems }), ...(Object.keys(rest).length === 0 ? {} : { rest }) });
 }

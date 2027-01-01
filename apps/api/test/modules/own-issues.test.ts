@@ -1,11 +1,13 @@
 import { heartbeatRequest, heartbeatResponse, type HeartbeatQueue, type OwnIssuesResult } from "@nd-factory/contracts/machine-endpoint";
 import { type OwnIssuesFound, QUEUE_ADDS_MAX, type QueueAdd } from "@nd-factory/contracts/rows/local";
+import { writeRow } from "@nd-factory/contracts/row-codec";
+import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { queuesHeartbeat, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { ownIssuesAsks, ownIssuesResults, queueAddResults } from "../../src/modules/local/own-issues.ts";
-import { delegation, human, linkGithub, MCH, MEMBER, mission, OUTSIDER, OWNER, PRJ, refusal, SES, uuid, world } from "./world.ts";
+import { delegation, human, INC, linkGithub, MCH, MEMBER, mission, OUTSIDER, OWNER, PRJ, refusal, SES, uuid, world } from "./world.ts";
 
 // 計画に無い自分の Issue / チケットを読む頼みと、計画に入れる頼み（#2275。own-issues.md）
 
@@ -279,5 +281,61 @@ describe("ハートビートの形", () => {
     expect(heartbeatRequest.safeParse(withRest("javascript:alert(1)")).success).toBe(false);
     const many = Array.from({ length: 51 }, (_, k) => issueOf("acme/web", k + 1));
     expect(heartbeatRequest.safeParse({ ...base, own_issues_results: [{ ...result, found: foundOf(...many) }] }).success).toBe(false);
+  });
+});
+
+describe("上限のために読まないリポジトリの数（#3687）", () => {
+  /** 初めからある 3 つに足して、プロジェクトのリポジトリを count 個にする */
+  const withRepositories = (at: ReturnType<typeof setup>, count: number) => {
+    for (let n = 3; n < count; n += 1) {
+      at.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: `repo_${uuid(0x3687_00 + n)}`, project_id: PRJ, github_repo: `acme/more-${n}`, installation_id: 1001, primary: false, added_at: "2026-12-10T00:00:00.000Z" }));
+    }
+  };
+
+  it("100 を超えたプロジェクトでは、読まない数だけを返し、名前とリンクは返さない。収まれば項目を付けない", async () => {
+    const at = setup();
+    expect((await at.get()).item).not.toHaveProperty("repositories_rest");
+    withRepositories(at, 104);
+    const { item } = await at.get();
+    expect(item).toMatchObject({ repositories_rest: 4, repositories: [] });
+    expect(JSON.stringify(item)).not.toContain("more-");
+    expect((await at.asks()).reads[0]?.repositories).toHaveLength(100);
+  });
+
+  it("見えない人には、残りの数も返さず、無いセッションと同じ返しにする", async () => {
+    const at = setup();
+    withRepositories(at, 104);
+    for (const principal of [human(MEMBER), human(OUTSIDER), delegation(OWNER)]) expect(await at.get({}, principal)).toEqual(NOT_FOUND);
+  });
+
+  it("プロジェクトの外のリポジトリの、残りの数とリンクは返さない", async () => {
+    const at = setup();
+    await at.get();
+    const rest = (github: string, count: number) => ({ github, rest: { count, url: `https://github.com/${github}/issues` } });
+    await at.answer({ problem: null, repositories: [rest("acme/web", 3), rest("other/secret", 77)], issues: [] });
+    const { item } = await at.get();
+    expect(item).toMatchObject({ repositories: [rest("acme/web", 3)] });
+    expect(JSON.stringify(item)).not.toMatch(/secret|"count":77/);
+  });
+});
+
+describe("セッションのキューの残りの数（#3687）", () => {
+  const readQueues = (at: ReturnType<typeof setup>, principal = human(OWNER)) => at.read(principal, "session_queues.list", { machine_id: MCH, session_id: SES });
+  const send = (at: ReturnType<typeof setup>, over: object) =>
+    queuesHeartbeat(at.machineDb, MCH, [{ session_id: SESSION, queue: { status_version: "1", state: "running", concurrency: 2, running: 0, items: [queued("#1")], runs: [], ...over } as HeartbeatQueue["queue"] }], at.now.ms);
+
+  it("受けた残りの数を、持ち主にだけ返す", async () => {
+    const at = setup();
+    await send(at, { rest: { runs: 5, repositories: 2 } });
+    expect((await readQueues(at)).items).toMatchObject([{ queue: { rest: { runs: 5, repositories: 2 } } }]);
+    for (const principal of [human(MEMBER), human(OUTSIDER)]) expect((await readQueues(at, principal)).items).toEqual([]);
+  });
+
+  it("残りの数を付けない前の版の送信も受け、項目を足さずに返す", async () => {
+    const at = setup();
+    await send(at, {});
+    const { items } = await readQueues(at);
+    expect(items).toMatchObject([{ queue: { items: [{ name: "#1" }] } }]);
+    expect(JSON.stringify(items)).not.toContain('"rest"');
   });
 });

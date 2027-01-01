@@ -28,6 +28,9 @@ export async function materialsVisible(db: Db, userId: string, workProjectId: st
   return (await Promise.all(projectIds.map((id) => visibleProject(db, userId, id, workProjectId)))).every((p) => p !== null);
 }
 
+/** 材料に載せるリポジトリの数の上限（契約の consultationMaterial の repositories と同じ） */
+const MATERIAL_REPOSITORIES_MAX = 100;
+
 const byUpdated = <T extends { readonly updated_at: string }>(a: T, b: T): number => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0);
 
 /** 持ち主のマシンにある、そのプロジェクトのセッションのキューを合わせたもの。実行は更新の新しい順に上限まで、工程の細目は載せない */
@@ -36,13 +39,16 @@ async function progressOf(db: Db, userId: string, projectId: string, nowMs: numb
   const sessions = (await Promise.all(machines.map((m) => readContainers(db, m.machine_id)))).flat().filter((row) => row.project_id === projectId && row.consultation === undefined && !isMovedAway(row));
   const queues = await Promise.all(sessions.map((row) => load<SessionQueueRow>(db, sessionQueueCodec, sessionQueueKey({ machine_id: row.machine_id, session_id: row.session_id }), "local")));
   const live = queues.flatMap((q) => (q === null || q.row.expire_at * 1000 <= nowMs ? [] : [q.row.queue]));
-  const items = pickItems(live.flatMap((q) => q.items), QUEUE_ITEMS_MAX);
-  const runs: QueueRun[] = live
-    .flatMap((q) => q.runs)
-    .sort(byUpdated)
-    .slice(0, QUEUE_RUNS_MAX)
-    .map((run) => ({ ...run, steps: null }));
-  return { items, runs };
+  const allItems = live.flatMap((q) => q.items);
+  const items = pickItems(allItems, QUEUE_ITEMS_MAX);
+  const allRuns = live.flatMap((q) => q.runs).sort(byUpdated);
+  const remaining = { items: allItems.length - items.length, runs: Math.max(0, allRuns.length - QUEUE_RUNS_MAX) };
+  const runs = allRuns.slice(0, QUEUE_RUNS_MAX).map(({ steps_rest: _rest, ...run }): QueueRun => ({ ...run, steps: null }));
+  // nd ランタイムが送る前に切った数も足す
+  const itemsRest = live.reduce((sum, { omitted, rest }) => sum + (omitted ?? []).reduce((count, one) => count + one.count, 0) + (rest?.items ?? 0), remaining.items);
+  const runsRest = live.reduce((sum, { rest }) => sum + (rest?.runs ?? 0), remaining.runs);
+  if (itemsRest + runsRest === 0) return { items, runs };
+  return { items, runs, rest: { ...(itemsRest === 0 ? {} : { items: itemsRest }), ...(runsRest === 0 ? {} : { runs: runsRest }) } };
 }
 
 /** 相談の start に添える材料。選んだうち、持ち主に今見えるものだけを、選んだ順に返す */
@@ -51,13 +57,14 @@ export async function materialsFor(db: Db, userId: string, workProjectId: string
     projectIds.map(async (projectId): Promise<ConsultationMaterial | null> => {
       const project = await visibleProject(db, userId, projectId, workProjectId);
       if (project === null) return null;
-      const repositories = (await repositoriesOf(db, projectId))
-        .map((r) => r.row)
+      const registered = (await repositoriesOf(db, projectId)).map((r) => r.row);
+      const repositories = registered
         .sort((a, b) => Number(b.primary) - Number(a.primary))
-        .slice(0, 100)
+        .slice(0, MATERIAL_REPOSITORIES_MAX)
         .map((r) => ({ github_repo: r.github_repo, primary: r.primary, branch: branchName.safeParse(r.doc_branch).data ?? null, doc_paths: [...(r.doc_paths ?? DEFAULT_DOC_PATHS)] }));
       if (repositories.length === 0) return null;
-      return { project_id: project.project_id, name: project.name.slice(0, 100), repositories, progress: await progressOf(db, userId, projectId, nowMs) };
+      const remaining = registered.length - repositories.length;
+      return { project_id: project.project_id, name: project.name.slice(0, 100), repositories, ...(remaining === 0 ? {} : { repositories_rest: remaining }), progress: await progressOf(db, userId, projectId, nowMs) };
     }),
   );
   return found.filter((m) => m !== null);
