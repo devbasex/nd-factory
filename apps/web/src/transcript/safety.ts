@@ -1,8 +1,8 @@
-import { lastJsonOf } from "./result-json.ts";
+import { jsonsFromLast } from "./result-json.ts";
 import type { AssistantBlock, ToolResult } from "./types.ts";
 
 // NDF の守りの検査（`ndf safety check`）の結果の読み方（docs/nd-factory/beginner-mode.md の「止めるときに出すもの」）。
-// 結果は標準出力の最後の 1 行の JSON（NDF の safety.result.schema.json）。「気をつける」と「止める」だけをカードにし、
+// 結果は標準出力の 1 行の JSON（NDF の safety.result.schema.json）。「気をつける」と「止める」だけをカードにし、
 // 受け止め・理由・別の道（1 つ以上）・次の一歩の 4 つの欄のどれかが欠けた項目は出さない
 
 type SafetyLevel = "care" | "stop";
@@ -31,9 +31,8 @@ function findingOf(item: unknown): SafetyFinding | null {
   return { rule: item["rule"], level: item["level"], where: filled(item["where"]) ? item["where"] : null, received, reason, alternatives: paths, nextStep };
 }
 
-/** ツールの結果が、カードに出す守りの検査の結果ならそれを返す。「通す」・調べていない・形が違うものは null */
-export function safetyResultOf(result: ToolResult | null): SafetyResult | null {
-  const json = lastJsonOf(result);
+/** 「通す」・調べていない・形が違うものは null */
+function safetyOf(json: unknown): SafetyResult | null {
   if (!isObject(json) || json["tool"] !== "safety" || !isObject(json["metrics"]) || !Array.isArray(json["items"])) return null;
   const verdict = json["metrics"]["verdict"];
   if (!isLevel(verdict)) return null;
@@ -43,6 +42,17 @@ export function safetyResultOf(result: ToolResult | null): SafetyResult | null {
   const valid = findings as SafetyFinding[];
   // 止めるものを先に並べる
   return { verdict, findings: [...valid.filter((f) => f.level === "stop"), ...valid.filter((f) => f.level === "care")] };
+}
+
+/** ツールの結果にある、カードに出す守りの検査の結果。続けて検査したときに止めた知らせが隠れないよう、一番厳しいものを、同じ厳しさなら後ろのほうを返す */
+export function safetyResultOf(result: ToolResult | null): SafetyResult | null {
+  let care: SafetyResult | null = null;
+  for (const json of jsonsFromLast(result)) {
+    const found = safetyOf(json);
+    if (found?.verdict === "stop") return found;
+    care ??= found;
+  }
+  return care;
 }
 
 /** 守りの検査の結果をカードで出す呼び出しか */
