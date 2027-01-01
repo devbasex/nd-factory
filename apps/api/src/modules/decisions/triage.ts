@@ -18,6 +18,7 @@ import { load, type Loaded } from "../projects/rows.ts";
 import { conversationLanguageOfUser } from "../users/profile.ts";
 import { answeredWrites } from "./answer.ts";
 import { validAnswer } from "./answer-rules.ts";
+import { headlineColumn } from "./items.ts";
 import { type ApprovalChange, replaceApprovals } from "./marks.ts";
 import { cleanRelay, materialParts, readMaterial } from "./material.ts";
 import { HOLD, holdOf } from "./answerable.ts";
@@ -316,8 +317,10 @@ async function applyEscalate({ db, log, found, by, recorded, applied }: Held, it
   const language = await conversationLanguageOfUser(db, userId);
   if (language !== null && language !== item.relay.language) return plain(refused(400, "language_mismatch"));
   const { triage_until: _until, ...rest } = row;
-  const next: ApprovalRow = { ...rest, triage: "human", triage_reason: "escalated", relay: true, relay_by: by };
-  const parts = materialParts(row.approval_id, cleanRelay(item.relay), RELAY_PART_FIRST).map((part) => putIfAbsent({ table: "decisions", item: rowToCreate(materialPartCodec, part), onConflict: "fail" }));
+  const relay = cleanRelay(item.relay);
+  // 書き直した資料が 1 文の要約を持てば、元の要約と入れ替える
+  const next: ApprovalRow = { ...rest, ...headlineColumn(relay.headline), triage: "human", triage_reason: "escalated", relay: true, relay_by: by };
+  const parts = materialParts(row.approval_id, relay, RELAY_PART_FIRST).map((part) => putIfAbsent({ table: "decisions", item: rowToCreate(materialPartCodec, part), onConflict: "fail" }));
   const written = await writeAtomically(db, [...(await replaceApprovals(db, [{ read: approval, next }], nowMs)), ...parts, recorded], log);
   return applied(written.ok ? RECORDED : refused(409, "state_mismatch"), "escalated");
 }

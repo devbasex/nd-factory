@@ -8,6 +8,12 @@ import { cleanMaterial, fitted, materialParts } from "./material.ts";
 
 const TITLE_MAX = 200;
 
+/** 依頼の行に置く 1 文の要約の欄。掃除した（伏せ字を通した）資料の値を渡す。無いか空白だけなら、欄を持たない */
+export function headlineColumn(headline: string | undefined): Pick<ApprovalRow, "headline"> {
+  const text = headline?.trim() ?? "";
+  return text === "" ? {} : { headline: fitted(text, TITLE_MAX).text };
+}
+
 /**
  * 依頼・引き当て・資料の行を作る書き込み。answer_id があれば、答えを持って作る（同じ問いへの前の答えを送り直す依頼。待ちに載せず、送達を待つ）。
  * 答えの行は呼び手が足す。marks は、依頼の行と一緒に進める変化の印
@@ -28,6 +34,7 @@ export function approvalItems(
       version: 1,
       gate: gateOf(request.step),
       title: fitted(redact(request.what) as string, TITLE_MAX).text,
+      ...headlineColumn(material.brief?.headline),
       ...(request.material.verify === undefined ? {} : { estimate: fitted(redact(request.material.verify.cost) as string, TITLE_MAX).text }),
       ...((material.merge?.reask ?? "") === "" ? {} : { reasked: true as const }),
       ...(material.verify?.acceptance_test_id === undefined ? {} : { acceptance_test_id: material.verify.acceptance_test_id }),

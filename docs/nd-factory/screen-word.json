@@ -1135,12 +1135,6 @@
         "other_product"
       ]
     },
-    "issues/3678/design.md": {
-      "lines": 2,
-      "reasons": [
-        "physical"
-      ]
-    },
     "packages/contracts/generated/dummy/approvals.get.json": {
       "lines": 70,
       "reasons": [

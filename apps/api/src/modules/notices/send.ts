@@ -2,7 +2,7 @@ import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
 import type { DestinationRow, NoticeRow } from "@nd-factory/contracts/rows/notices";
 import { callHttp, type OutboundDeps, type OutboundResult } from "@nd-factory/core/outbound";
 import { generateRequestDetails } from "web-push";
-import { type Language, type Message, messageText, pushTitle, reaskedMark, slackPlain } from "./text.ts";
+import { type Language, type Message, noticeText, slackPlain } from "./text.ts";
 
 // 通知先 1 つへ送る。宛先の値は秘密の器からだけ読み、ログに出さない
 
@@ -45,6 +45,9 @@ function openedFrom({ url, storage }: Message, kind: DestinationRow["kind"]): st
   return opened.href;
 }
 
+// 題を持たない通知（試し・まとめた 1 通）の、Web Push の題
+const SERVICE_NAME = "nd-factory";
+
 // できてから 60 分を過ぎた通知は送らない。Web Push の配信の側にも同じ時間で捨てさせる
 export const NOTICE_TTL_MS = 3_600_000;
 
@@ -58,7 +61,8 @@ export function createSender(deps: SenderDeps): Sender {
   const push = async (to: DestinationRow, message: Message, language: Language): Promise<SendResult> => {
     if (deps.vapid === null) return "unreachable";
     const { endpoint, p256dh, auth } = JSON.parse(await deps.secret(to.secret_name)) as { endpoint: string; p256dh: string; auth: string };
-    const { headers, body } = generateRequestDetails({ endpoint, keys: { p256dh, auth } }, JSON.stringify({ title: pushTitle(message, language), body: messageText(message, language, to, (text) => text), url: message.url, tag: message.tag, kind: message.kind }), {
+    const text = noticeText(message, language, to);
+    const { headers, body } = generateRequestDetails({ endpoint, keys: { p256dh, auth } }, JSON.stringify({ title: text.title ?? SERVICE_NAME, body: text.body, url: message.url, tag: message.tag, kind: message.kind }), {
       TTL: NOTICE_TTL_MS / 1000,
       urgency: "high",
       vapidDetails: { subject: deps.webOrigin, publicKey: deps.vapid.publicKey, privateKey: await deps.secret(deps.vapid.privateKeyId) },
@@ -74,9 +78,10 @@ export function createSender(deps: SenderDeps): Sender {
   };
   const slack = async (to: DestinationRow, message: Message, language: Language): Promise<SendResult> => {
     const { webhook_url } = JSON.parse(await deps.secret(to.secret_name)) as { webhook_url: string };
-    const title = message.storage === undefined ? reaskedMark(message, language) : `${slackPlain(pushTitle(message, language))}\n`;
+    const { title, body } = noticeText(message, language, to);
+    const lines = [...(title === null ? [] : [title]), body].map(slackPlain);
     const answer = await callHttp(
-      { method: "post", url: webhook_url, body: { text: `${title}${messageText(message, language, to, slackPlain)}\n${message.url}` }, idempotent: repeatable(message), peer: "slack" },
+      { method: "post", url: webhook_url, body: { text: [...lines, message.url].join("\n") }, idempotent: repeatable(message), peer: "slack" },
       "http-notify",
       deps.outbound,
     );
