@@ -150,22 +150,41 @@ describe("CPU ごとのイメージを置く", () => {
   });
 });
 
-describe("gwscli と、その案内の Skill（#3118）", () => {
-  it("層の組み立てで、公式の npm のパッケージを版を指定せずに入れる。失敗したら組み立てが止まる", () => {
-    expect(files.Dockerfile).toMatch(/&& npm install -g @googleworkspace\/gwscli &&/);
+describe("gwscli の入口と、その案内の Skill（#3118・#3956）", () => {
+  it("層の組み立てで、公式の npm のパッケージを版を指定せずに入れ、PATH の gwscli を入口に替える。失敗したら組み立てが止まる", () => {
+    expect(files.Dockerfile).toMatch(/&& npm install -g @googleworkspace\/gwscli \\\n {2}&& ln -s "\$\(readlink -e \/usr\/local\/bin\/gwscli\)" \/usr\/local\/lib\/gwscli && rm \/usr\/local\/bin\/gwscli && install -m 755 \/opt\/nd-session\/gwscli\.sh \/usr\/local\/bin\/gwscli &&/);
+    expect(files["project.Dockerfile"]).toContain("install -m 755 /opt/nd-session/gwscli.sh /usr/local/bin/gwscli");
     expect(files.Dockerfile).toContain('SHELL ["/bin/bash", "-euo", "pipefail", "-c"]');
   });
 
-  it("ドライブ・ドキュメント・スプレッドシートのファイルに gwscli を使う案内と、コネクタができたら外す条件を、管理の置き場の Skill に書く", () => {
-    expect(files.Dockerfile).toContain("COPY google-files.md /etc/claude-code/.claude/skills/google-files/SKILL.md");
-    const [, front, body] = files["google-files.md"].split(/^---$/m);
-    expect(front).toMatch(/^name: google-files$/m);
-    expect(front).toMatch(/^description: .*ドライブ.*ドキュメント.*スプレッドシート.*gwscli/m);
-    expect(body).toMatch(/ドライブ・ドキュメント・スプレッドシート.*`gwscli`.*を使う。.*\n\n.*外す条件.*コネクタ（devbasex\/nd-factory#2427）が使えるようになったら、この案内を外す/);
+  describe("案内", () => {
+    const guide = () => {
+      const [, front = "", body = ""] = files["google-files.md"].split(/^---$/m);
+      return { front, body };
+    };
+
+    it("管理の置き場の Skill に、コネクタの道具を先に使い、コマンドが要るときだけ gwscli を使うと書く", () => {
+      expect(files.Dockerfile).toContain("COPY google-files.md /etc/claude-code/.claude/skills/google-files/SKILL.md");
+      const { front, body } = guide();
+      expect(front).toMatch(/^name: google-files$/m);
+      expect(front).toMatch(/^description: .*ドライブ.*ドキュメント.*スプレッドシート.*gwscli/m);
+      expect(body).toMatch(/コネクタの道具.*を先に使い、コマンドが要るときだけ `gwscli` を使う/);
+      expect(body).not.toContain("この案内を外す");
+    });
+
+    it("頼まれた読み取りをそのまま打ち、つなぐ URL と渡る権限を会話へ出し、背景で打ち直して、通ったら続ける", () => {
+      const { body } = guide();
+      expect(body).toMatch(/頼まれた読み取りを、そのまま打つ[^]*\/connect\/google-workspace\?team=[^]*渡る権限」と一緒に会話へ出す[^]*背景で 5 秒ごとに打ち直す[^]*通ったら[^]*続きを進める/);
+      expect(body).toMatch(/### 渡る権限\n\n- ドライブ.*読む\n- .*作ったか開いたファイルにだけ書く/);
+    });
+
+    it("戻り先の URL を写して貼る手順も、その手順を持つ Skill へ進ませる文も無い", () => {
+      expect(guide().body).not.toMatch(/url-login|貼|127\.0\.0\.1|localhost/);
+    });
   });
 
-  it("案内の Skill を変えると、層のタグが変わる", () => {
-    expect(publishedTag({ ...files, "google-files.md": "" })).not.toBe(publishedTag(files));
+  it.each(["google-files.md", "gwscli.sh"] as const)("%s を変えると、層のタグが変わる", (name) => {
+    expect(publishedTag({ ...files, [name]: "" })).not.toBe(publishedTag(files));
   });
 });
 

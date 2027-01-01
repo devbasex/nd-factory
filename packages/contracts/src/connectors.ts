@@ -51,6 +51,8 @@ const oauthConnector = z
     partial_grants: z.literal(true).optional(),
     // token 1 つの取り消しが、本人が同じアプリに与えた許可をすべて無効にする相手。切断のときに 1 回だけ送り、保存しない token では送らない
     revokes_all: z.literal(true).optional(),
+    // 最初の許可が書く権限も含む相手。本人がつないだ接続を、初めから「書く」として保存する
+    starts_writable: z.literal(true).optional(),
     // 読むだけのときと、書くときに相手へ求める権限
     scopes: z.strictObject({ read: z.array(text), write: z.array(text) }),
     tools: uniqueTools(tool.extend({ server: text.optional(), rest: restCall.optional() })),
@@ -121,6 +123,9 @@ export const connectorToolOf = <T extends ConnectorTool>({ tools }: { readonly t
 
 /** 相手の許可のページが、許可の後に本人のブラウザーを戻すフロントの path。どの種類も同じで、相手に登録する戻り先（redirect_uri）になる */
 export const CONNECTOR_RETURN_PATH = "/connectors/return";
+
+/** セッションの gwscli の入口（apps/nd-runtime/session/gwscli.sh）が、中継に access token を求める path */
+export const GWSCLI_TOKEN_PATH = "/commands/gwscli";
 
 /** サーバーから送ってよい、宣言にある URL か。問い合わせの文字列・認証の欄・断片が付いたものも、宣言と違う URL として断る */
 export function isConnectorEndpoint({ endpoints }: Pick<OauthConnector, "endpoints">, url: string): boolean {

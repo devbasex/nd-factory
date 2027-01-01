@@ -21,7 +21,7 @@ export const SETTING_PROPOSALS_OPERATIONS = [
 
 // 依頼を出した会話の役。会話の申告は使わず、nd ランタイムが決める。見分けられなければ other
 const settingCallerRole = z.enum(["organizer", "butler", "other"]);
-// ミッションのセッションか開発のセッションが出す案。changes が空なら、今の設定を読むだけ。role は、受ける API を先に反映するための項目で、nd ランタイムはまだ載せない。無い要求は other と同じに扱う
+// ミッションのセッションか開発のセッションが出す案。changes が空なら、今の設定を読むだけ。nd ランタイムは、トグル session_settings が On のときだけ role を載せる。無い要求は other と同じに扱う
 export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), changes: z.array(proposedSettingChange).max(SETTING_PLAN_CHANGES_MAX), role: settingCallerRole.optional() });
 export type SettingPlanRequest = z.infer<typeof settingPlanRequest>;
 // 今の設定。持ち主本人が見られるものだけ。plans は、このセッションの期限の内の案と、変更ごとの状態（新しい順）
