@@ -88,6 +88,8 @@ Figma の道具は、ファイル（`figma-get-file`）・ファイルの一部�
 ### Google Workspace と Google Cloud
 
 - [Workspace の MCP サーバー](https://developers.google.com/workspace/guides/configure-mcp-servers) は、Gmail・ドライブ・ドキュメント・スプレッドシート・スライド・カレンダー・Chat・ToDo に分かれている。[Google Cloud の対応の一覧](https://docs.cloud.google.com/mcp/supported-products) に BigQuery などがある。[Google Cloud の側](https://docs.cloud.google.com/mcp/authenticate-mcp) は、自動の登録に対応しない
+- 宣言の値は、2027-01-01 に次から写した。MCP サーバーの URL と権限は上のつなぎ方、道具は [ドライブ](https://developers.google.com/workspace/drive/api/reference/mcp)・[ドキュメント](https://developers.google.com/workspace/docs/api/reference/mcp)・[スプレッドシート](https://developers.google.com/workspace/sheets/api/reference/mcp)・[スライド](https://developers.google.com/workspace/slides/api/reference/mcp) の一覧、許可・token・取り消しの URL は Google の公開の設定（`https://accounts.google.com/.well-known/openid-configuration`）である
+- URL は `/mcp/v1` でなく `/mcp/v1self` にする。`/mcp/v1` は、Google が求める承認を利用者に見せて答えられる相手のためのもので、中継はその形（form elicitation）を持たない。`/mcp/v1self` は、Google の承認が要る結果を [除いて返す](https://developers.google.com/workspace/guides/mcp-elicitation)
 - Gmail の本文とドライブの全体は、制限付きの権限である。不特定の人が使うアプリがサーバーで扱うと、[審査と、12 か月ごとのセキュリティ評価](https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification) が要る。評価の費用は、公式の文書に額が無い
 - [組織の中だけのアプリは、審査の例外](https://support.google.com/cloud/answer/13464323) である。初回はこの形だけを使う
 - [利用者データのポリシー](https://developers.google.com/terms/api-services-user-data-policy) は、データを、利用者に見える機能のためだけに使うことを求める
@@ -150,7 +152,7 @@ Figma の道具は、ファイル（`figma-get-file`）・ファイルの一部�
 - 書き込みの確認は、コマンドには掛からない。フロントは、読むだけの権限を勧める
 - Google Cloud の SDK の標準の読み方（ADC）は、`gcloud` の access token のファイルを読まない。SDK には連携かシークレットを使う
 - AWS の `aws` は、今のシークレットのテンプレート（SSO の設定ファイル）とクラウドの連携のまま使う
-- Google Workspace の `gwscli` へ渡す形と、会話に出た URL からつなぐ流れは、[Google への接続](google-connection.md) の設計（#3119、承認の前）が持つ
+- Google Workspace の `gwscli` へ渡す形と、会話に出た URL からつなぐ流れは、[Google への接続](google-connection.md) が持つ
 
 ## Google アカウント連携との関係
 

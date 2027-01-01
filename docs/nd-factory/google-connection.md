@@ -1,6 +1,6 @@
 # Google への接続を、URL を開いて許可するだけにする
 
-セッションの AI に Google のファイルを使わせるとき、利用者は会話に出た URL を開いて許可するだけで接続を終える。今は、許可の後に開けないページの URL を写し、会話に貼っている。デバイス認証では要る権限を取れないので、nd-factory のサーバーが Google からの戻りを受け、`gwscli` には 1 時間の access token だけを渡す。**設計だけがあり、作っていない。承認はまだ受けていない。** 比べた案は [接続の形](#接続の形) にある。
+セッションの AI に Google のファイルを使わせるとき、利用者は会話に出た URL を開いて許可するだけで接続を終える。今は、許可の後に開けないページの URL を写し、会話に貼っている。デバイス認証では要る権限を取れないので、nd-factory のサーバーが Google からの戻りを受け、`gwscli` には 1 時間の access token だけを渡す。**できているのは、種類 `google_workspace` の宣言と、サーバーの接続・読み取りの処理である。** トグル `connectors.google_workspace` は Off で、つなぐページと `gwscli` の入口はまだ無い。比べた案は [接続の形](#接続の形) にある。
 
 nd-factory が回す開発（B）のための製品の機能で、Issue は [#3119](https://github.com/devbasex/nd-factory/issues/3119)、見え方は [モック](mock/google-connection/README.md) にある。サーバーでの保管・更新・取り消し・証明は [コネクタ](connectors.md) が持ち、ここでは変えない。
 
@@ -131,7 +131,7 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 | token をファイル・引数・標準出力・標準エラーに書かない。エラーにも載せない | 会話の記録に残さない。引数は、プロセスの一覧から見える |
 | つないでいないときは、理由とつなぐ URL を標準エラーに出し、終了コード 1 で終わる | AI が、そのまま会話に URL を出せる |
 | 使わせないプロジェクトでは、理由だけを標準エラーに出し、終了コード 1 で終わる。つなぐ URL は出さず、本物も動かさない（[使わせないプロジェクト](#使わせないプロジェクト)） | つないでも使えないためである |
-| 証明が無いか、トグル `connectors`・`connectors.google-workspace` が Off なら、本物をそのまま動かす | 新しい形が使えるようになるまで、今の形で接続できる |
+| 証明が無いか、トグル `connectors`・`connectors.google_workspace` が Off なら、本物をそのまま動かす | 新しい形が使えるようになるまで、今の形で接続できる |
 | `auth`・`help`・`version` などの、Google を読まない操作は、本物にそのまま渡す | 入口が gwscli の操作を写して持たない |
 
 偽の値を `GWSCLI_OAUTH_TOKEN` に入れて `drive search_files` と `docs read_doc` を打つと、Google が資格情報の誤りを返し、終了コード 1 で終わった。出力に、入れた値は無かった（1.0.24、2026-12-28）。本物の token では確かめていない。
@@ -161,6 +161,7 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
   - 中継は、更新を求めるときの `scope` を、ファイルの組から `drive.file` を除いた 5 つに絞る。前に受け取った token を使い回すときも、`scope` を見る
   - **返った `scope` に `drive.file` があるか、`scope` が返らなければ、渡さない。** 絞れないと分かったら、「読むだけ」の間は `gwscli` を使えないとし、理由を出して終わる。読み取りはコネクタの道具で行う
 - Google での取り消しは、同じ Google Cloud のプロジェクトで許可したものを、[クライアントが違ってもすべて無効にする](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke)。1 つの組だけを外すときは、サーバーの token を消すだけにし、Google へ取り消しを求めるのは、Google Workspace を切断するときにする
+- 保存しない token でも、Google へ取り消しを求めない。求めると、前からつながっている接続まで切れる。2 つのアカウントグループに同じ Google アカウントをつないでいれば、片方の切断で、もう片方も再認証が要る
 - 同じ理由で、[Google Cloud のコネクタ](connector-services.md#gcloud-のコマンド) のアプリは、別の Google Cloud のプロジェクトに作る。同じにすると、片方の切断でもう片方も切れる
 
 ## OAuth クライアントと、今のものから替える手順
@@ -240,7 +241,7 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 | 順 | Issue | 作るもの | 待つもの |
 | --- | --- | --- | --- |
 | 1 | [#2421](https://github.com/devbasex/nd-factory/issues/2421) から分けて起票する | チームのアプリの登録（API・ページ・秘密の保管）と、登録したアプリで結んだ接続の token の更新 | #2417 |
-| 2 | [#3119](https://github.com/devbasex/nd-factory/issues/3119) | 種類 `google-workspace` の宣言（読む道具だけ）・つなぐ URL とページ・[公開のリポジトリを含むプロジェクトに渡さない判定](#使わせないプロジェクト)・コマンドに渡す token（「読むだけ」なら書けないもの）・`gwscli` の入口・Google の token の伏せ字 | 1・#2417・#3118 |
+| 2 | [#3119](https://github.com/devbasex/nd-factory/issues/3119) | 種類 `google_workspace` の宣言（読む道具だけ）・つなぐ URL とページ・[公開のリポジトリを含むプロジェクトに渡さない判定](#使わせないプロジェクト)・コマンドに渡す token（「読むだけ」なら書けないもの）・`gwscli` の入口・Google の token の伏せ字 | 1・#2417・#3118 |
 | 3 | devbasex/ai-plugins に起票する | [Skill の案内](#skill-の案内) | 2 が使えるようになること |
 | 4 | [#2427](https://github.com/devbasex/nd-factory/issues/2427) | メールと予定の組・コネクタの道具での書き込み・Google Cloud・`google-account.md` の片付け | 2・#2419・#2421 |
 
