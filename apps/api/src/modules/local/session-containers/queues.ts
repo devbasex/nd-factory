@@ -13,6 +13,7 @@ import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newIdempotencyKey } from "@nd-factory/core/ids";
 import { redact } from "@nd-factory/core/redact";
 import { stateOf } from "../../machines/limits.ts";
+import { recordFirstTask } from "../../first-guides/index.ts";
 import { load } from "../../projects/rows.ts";
 import type { LocalDeps } from "../deps.ts";
 import { readContainers } from "../consultations.ts";
@@ -217,9 +218,12 @@ export async function queuesHeartbeat(db: Db, machineId: Id<"mch">, queues: read
   if (queues.length === 0 && ask === undefined) return;
   const containers = await readContainers(db, machineId);
   const written = await writeSentQueues(db, machineId, queues, containers, nowMs);
-  if (ask === undefined) return;
-  const overdue = await readOverdueQueues(db, machineId, containers, new Set(queues.map((queue) => queue.session_id)), nowMs);
-  await askFailures(db, machineId, [...written, ...overdue], nowMs, ask);
+  if (ask !== undefined) {
+    const overdue = await readOverdueQueues(db, machineId, containers, new Set(queues.map((queue) => queue.session_id)), nowMs);
+    await askFailures(db, machineId, [...written, ...overdue], nowMs, ask);
+  }
+  // 最後に残す。書けなくても、キューと失敗の知らせを止めない
+  await recordFirstTask(db, written);
 }
 
 // 段を尽くした失敗の印と、次に段の期限を見る時刻を、セッションのコンテナの行に書く。変わらなければ書かない

@@ -30,6 +30,7 @@ import { createMfaHandlers, createStepUpPorts } from "../../src/modules/mfa/inde
 import { isSignInConnected } from "../../src/modules/local/browser-connections.ts";
 import { createPluginHandlers } from "../../src/modules/plugins/index.ts";
 import { createSaasHandlers } from "../../src/modules/saas/index.ts";
+import { firstGuideHandlers } from "../../src/modules/first-guides/index.ts";
 import { createUnderstandingHandlers } from "../../src/modules/understandings/index.ts";
 import { createAuditHandlers } from "../../src/modules/audit/index.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
@@ -175,6 +176,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
     ...createConnectorLimitHandlers({ flags }),
     ...(options.sealAppSecret === undefined ? {} : createConnectorAppHandlers({ flags, sealAppSecret: options.sealAppSecret })),
     ...createUnderstandingHandlers(flags),
+    ...firstGuideHandlers,
     ...createMfaHandlers({ flags, stepUp, webOrigin: options.webOrigin ?? "https://app.example.com", cipher: options.cipher ?? createDirectCipher("acme-key", fakeKms().client), log }),
     ...createAuditHandlers(),
     ...createSaasHandlers(flags, modules.visibleProjects),

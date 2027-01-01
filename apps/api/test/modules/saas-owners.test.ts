@@ -509,6 +509,7 @@ describe("フラグの値を変える", () => {
       { name: "connectors.google_workspace", kind: "ops", remove_by: null, global: null, users: [] },
       { name: "first_guide", kind: "release", remove_by: "2027-04-01", global: null, users: [] },
       { name: "session_settings", kind: "release", remove_by: "2027-04-01", global: null, users: [] },
+      { name: "front_check", kind: "ops", remove_by: null, global: null, users: [] },
     ]);
     expect(await w.call(human(A), "saas_flags.update", { name: "notice.slack", level: "user", user_id: B, value: "unset", version: 1 })).toEqual({ ok: true, item: { name: "notice.slack", level: "user", user_id: B, on: null, version: null } });
     expect(w.saasRecords().map((r) => r.saas)).toEqual([

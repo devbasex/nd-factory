@@ -42,6 +42,8 @@ const LOCAL_BROWSER_ROWS = ["local_browser", "browser_presence"];
 const PLUGIN_ROWS = ["plugin"];
 // 理解の記録（#1710）で足した行
 const UNDERSTANDING_ROWS = ["understanding"];
+// 最初の 1 件の案内（#4002）で足した行
+const FIRST_GUIDE_ROWS = ["first_guide"];
 // 多要素認証の行（#3499）
 const MFA_ROWS = ["mfa_summary", "mfa_method", "mfa_challenge", "mfa_confirmation", "mfa_recovery"];
 // アカウントグループ（#3252）で足した行
@@ -53,7 +55,7 @@ const PRIMARY_ROWS = ["primary_repository"];
 // ログインの連携の解除（#106）で足した行（解除の予約）
 const UNLINK_ROWS = ["login_delete"];
 // 手元のマシンと手元の会話（#399）の行。テーブル local に置く（マシンの行は teams から移した）
-const LOCAL_ROWS = ["machine_mark", "session_mark", "session_position", "machine_auth", "machine_pulse", "machine_bytes", "machine_proof", "machine_proofs_before", "local_env", "machine_status_link", "machine_status_read", "detach_changes", "machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "project_purge_mark", "purge_mark", "runs", "session_commands", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_branches", "session_queue", "session_editor", "session_terminal", "browser_connection", "session_handoff", "session_carry", "receiving_key", "mission_token", "consultation_diff", "auth_login", "auth_states", "secret_scan", "github_request", "secret_check", "secret_transfer", "setting_plan", "development_confirmation", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "sub_patrol_pointer", "own_issues", "acceptance_test", "acceptance_tests", "acceptance_start", "queue_view", "talk_view", "talk_chunk", "storage_watch", "storage_record", "ndf_user_settings", "settings_backup", "ndf_user_receipt", "ndf_change", "ndf_pull"];
+const LOCAL_ROWS = ["machine_mark", "front_watch", "session_mark", "session_position", "machine_auth", "machine_pulse", "machine_bytes", "machine_proof", "machine_proofs_before", "local_env", "machine_status_link", "machine_status_read", "detach_changes", "machine_count", "session_number", "registration", "retired_key", "connection", "read_mark", "user_purge_mark", "team_purge_mark", "project_purge_mark", "purge_mark", "runs", "session_commands", "status", "tail", "chunk", "local_session", "local_input", "session_container", "session_branches", "session_queue", "session_editor", "session_terminal", "browser_connection", "session_handoff", "session_carry", "receiving_key", "mission_token", "consultation_diff", "auth_login", "auth_states", "secret_scan", "github_request", "secret_check", "secret_transfer", "setting_plan", "development_confirmation", "dev_containers", "ndf_values", "ndf_schema", "ndf_view", "sub_patrol_pointer", "own_issues", "acceptance_test", "acceptance_tests", "acceptance_start", "queue_view", "talk_view", "talk_chunk", "storage_watch", "storage_record", "ndf_user_settings", "settings_backup", "ndf_user_receipt", "ndf_change", "ndf_pull"];
 // 廃止したスプリントの保存済みの行（#632）。枠・進めている課題の印・スプリントの ID の引き当て
 const SPRINT_ROWS = ["lane_slots", "issue_run", "sprint_ref"];
 // 承認の依頼が足す行の種類。詳細設計（decisions.md）の行
@@ -95,7 +97,7 @@ const cases = Object.entries(ROW_CASES);
 
 describe("行の形（受け入れ条件 8）", () => {
   it("行の形の見本がすべてそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
-    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...LOCAL_BROWSER_ROWS, ...PLUGIN_ROWS, ...UNDERSTANDING_ROWS, ...ACCOUNT_GROUP_ROWS, ...MFA_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS, ...SECRET_ROWS, ...SECRET_SHARE_ROWS, ...SAAS_ROWS, ...CONNECTOR_ROW_NAMES].sort());
+    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...LOCAL_BROWSER_ROWS, ...PLUGIN_ROWS, ...UNDERSTANDING_ROWS, ...FIRST_GUIDE_ROWS, ...ACCOUNT_GROUP_ROWS, ...MFA_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS, ...SECRET_ROWS, ...SECRET_SHARE_ROWS, ...SAAS_ROWS, ...CONNECTOR_ROW_NAMES].sort());
     const specRows = Object.values(TABLES).flatMap((t) => t.rows.map((r) => r.name));
     expect(specRows.sort()).toEqual(Object.keys(ROW_CASES).sort());
   });
