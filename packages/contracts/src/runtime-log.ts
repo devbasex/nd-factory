@@ -245,6 +245,8 @@ export const RUNTIME_LOG_LINES = {
   // 1 行が API の返した記録 1 つ。target は対象の種類、reason は理由の種類、found・fixed・asked・noticed は見つけた・直した・頼んだ・知らせた数、lasted_ms は続いた長さ。
   // 題・名前・文・依頼を指す値は書かない
   front_checked: { kind: "front", scope: "session", shown: ["session_id", "target", "reason", "found", "fixed", "asked", "noticed", "lasted_ms"] },
+  // 残した記録の ID を読めなかった。セッションごとの記録でないので、種類 front に混ぜない
+  front_records_unreadable: { kind: "service", scope: "none" },
 } as const satisfies Record<string, RuntimeLogLine>;
 
 type Lines = typeof RUNTIME_LOG_LINES;

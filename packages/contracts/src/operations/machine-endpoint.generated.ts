@@ -42,6 +42,7 @@ export * from "./machine/connector-proofs.ts";
 export * from "./machine/consultation-diffs.ts";
 export * from "./machine/context-extensions.ts";
 export * from "./machine/conversations.ts";
+export * from "./machine/default-branches.ts";
 export * from "./machine/feature-usage.ts";
 export * from "./machine/github-requests.ts";
 export * from "./machine/heartbeats.ts";
@@ -119,10 +120,12 @@ export const RUNTIME_FEATURES = [
   "context_extension",
   "continue_run",
   "current_settings",
+  "default_branch_read",
   "direct_github",
   "direct_transfer",
   "editor",
   "editor_rename",
+  "front_check",
   "handoff",
   "handoff_refusals",
   "handover",
@@ -160,5 +163,4 @@ export const RUNTIME_FEATURES = [
 /** API が見る機能の名前。今の nd ランタイムが知らせない名前も入る */
 export type RuntimeFeature =
   | (typeof RUNTIME_FEATURES)[number]
-  | "front_check"
   | "github_check";

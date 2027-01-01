@@ -12,6 +12,7 @@ import * as conversations from "./parts/conversations.ts";
 import * as devContainers from "./parts/dev-containers.ts";
 import * as developmentConfirmations from "./parts/development-confirmations.ts";
 import * as editors from "./parts/editors.ts";
+import * as firstGuideViews from "./parts/first-guide-views.ts";
 import * as githubRequests from "./parts/github-requests.ts";
 import * as inputs from "./parts/inputs.ts";
 import * as localEnvs from "./parts/local-envs.ts";
@@ -48,6 +49,7 @@ export const machineRoutes = (deps: LocalDeps) => ({
   ...conversations.machineRoutes(deps),
   ...devContainers.machineRoutes(deps),
   ...editors.machineRoutes(deps),
+  ...firstGuideViews.machineRoutes(deps),
   ...githubRequests.machineRoutes(deps),
   ...inputs.machineRoutes(deps),
   ...localEnvs.machineRoutes(deps),
@@ -82,6 +84,7 @@ export const handlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => 
   ...devContainers.handlers(deps),
   ...developmentConfirmations.handlers(deps),
   ...editors.handlers(deps),
+  ...firstGuideViews.handlers(deps),
   ...githubRequests.handlers(deps),
   ...inputs.handlers(deps),
   ...localEnvs.handlers(deps),
@@ -112,6 +115,7 @@ export const TARGETLESS_OPERATIONS: readonly string[] = [
   ...devContainers.TARGETLESS_OPERATIONS,
   ...developmentConfirmations.TARGETLESS_OPERATIONS,
   ...editors.TARGETLESS_OPERATIONS,
+  ...firstGuideViews.TARGETLESS_OPERATIONS,
   ...githubRequests.TARGETLESS_OPERATIONS,
   ...inputs.TARGETLESS_OPERATIONS,
   ...localEnvs.TARGETLESS_OPERATIONS,
