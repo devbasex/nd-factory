@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
-import { SECRET_TRANSFER_ENTRIES_MAX, secretTransferPlanEntry, secretTransferResult } from "../../rows/local.ts";
+import { heldTransferResult, SECRET_TRANSFER_ENTRIES_MAX, secretTransferPlanEntry } from "../../rows/local.ts";
 import { SECRET_VALUE_MAX_BYTES, secretKind, secretName } from "../../rows/secrets.ts";
 import { foundCandidatesShape, secretLocation } from "../../secret-sources.ts";
 import { ownedBy } from "../marks.ts";
@@ -27,8 +27,11 @@ export const secretTransferOrderEntry = z.strictObject({ index: z.int().min(0).m
 export type SecretTransferOrderEntry = z.infer<typeof secretTransferOrderEntry>;
 export const secretTransferOrder = z.strictObject({ transfer_id: idOf("stf"), entries: z.array(secretTransferOrderEntry).min(1).max(SECRET_TRANSFER_ENTRIES_MAX) });
 export type SecretTransferOrder = z.infer<typeof secretTransferOrder>;
-// まだ値を送っていない、期限の内の確定
-export const secretTransfersResponse = z.strictObject({ transfers: z.array(secretTransferOrder).max(SECRET_TRANSFER_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
+// 確定した、預けた値の登録 1 件の読み方。値は、そのセッションのコンテナのメモリの上にある。送るときの番号（index）は 0
+const heldTransferOrder = z.strictObject({ transfer_id: idOf("stf"), session_id: idOf("ses"), held: idOf("hld") });
+export type HeldTransferOrder = z.infer<typeof heldTransferOrder>;
+// まだ値を送っていない、期限の内の確定。held_transfers は、機能 held_secrets を知らせた nd ランタイムにだけ返す
+export const secretTransfersResponse = z.strictObject({ transfers: z.array(secretTransferOrder).max(SECRET_TRANSFER_BATCH_MAX), held_transfers: z.array(heldTransferOrder).max(SECRET_TRANSFER_BATCH_MAX).optional(), request_interval_seconds: requestIntervalSeconds });
 export type SecretTransfersResponse = z.infer<typeof secretTransfersResponse>;
 
 // 候補 1 件の値。読めなかったか上限を超えた候補は、値を持たずに problem を持つ。値の長さはバイトで数えるので、正しい上限は受け取りの関数が照らす。
@@ -37,7 +40,7 @@ export type SecretTransfersResponse = z.infer<typeof secretTransfersResponse>;
 const transferValue = z.string().min(1).max(SECRET_VALUE_MAX_BYTES).regex(/^[^\u0000]*$/);
 export const secretTransferValue = z.union([
   z.strictObject({ index: z.int().min(0).max(SECRET_TRANSFER_ENTRIES_MAX - 1), value: transferValue }),
-  z.strictObject({ index: z.int().min(0).max(SECRET_TRANSFER_ENTRIES_MAX - 1), problem: z.enum(["unreadable", "value_too_long"]) }),
+  z.strictObject({ index: z.int().min(0).max(SECRET_TRANSFER_ENTRIES_MAX - 1), problem: z.enum(["unreadable", "value_too_long", "held_value_missing"]) }),
 ]);
 export type SecretTransferValue = z.infer<typeof secretTransferValue>;
 // 確定 1 回の値。確定の候補の部分集合でなければ、受け取りの関数が全体を断る
@@ -48,7 +51,7 @@ export type SecretTransferDeliverRequest = z.infer<typeof secretTransferDeliverR
 // recorded は登録を終えた（entries は確定の候補の並びの順の結果）。closed は、期限を過ぎたか、もう値を受けたか、無い確定で、何も登録していない
 export const secretTransferDeliverResponse = z.strictObject({
   result: z.enum(["recorded", "closed"]),
-  entries: z.array(secretTransferResult.nullable()).max(SECRET_TRANSFER_ENTRIES_MAX),
+  entries: z.array(heldTransferResult.nullable()).max(SECRET_TRANSFER_ENTRIES_MAX),
   request_interval_seconds: requestIntervalSeconds,
 });
 export type SecretTransferDeliverResponse = z.infer<typeof secretTransferDeliverResponse>;

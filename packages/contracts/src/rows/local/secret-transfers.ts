@@ -6,6 +6,7 @@ import { utcDateTime } from "../../values.ts";
 import { heldAccountGroup, heldAccountGroupRef } from "../account-groups.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
 import { secretDelivery, secretDescription, secretKind, secretName } from "../secrets.ts";
+import { heldEntryChange } from "./secret-entries.ts";
 
 // PC の認証情報の転送の行
 
@@ -86,6 +87,30 @@ export const secretTransferEntry = z.strictObject({
 });
 export type SecretTransferEntry = z.infer<typeof secretTransferEntry>;
 
+// 預けた値の登録の結果。転送の候補の理由に、預けた値が PC にもう無い（held_value_missing）を足す
+const heldTransferProblem = z.enum([...secretTransferProblem.options, "held_value_missing"]);
+export type HeldTransferProblem = z.infer<typeof heldTransferProblem>;
+export const heldTransferResult = secretTransferResult.extend({ reason: heldTransferProblem.nullable() });
+export type HeldTransferResult = z.infer<typeof heldTransferResult>;
+
+// 本人が確定した、預けた値の登録 1 件（issues/3877/design.md の「値を出さずに登録の案へ渡す」）。change は本人がカードで読んだ案の中身で、案が後で置き換わっても、読んだとおりに登録する。
+// account_group は登録先のアカウントグループで、null は初めのものか、本人のほかの置き場
+const heldTransfer = z.strictObject({
+  session_id: idOf("ses"),
+  plan_id: idOf("spl"),
+  index: z.int().min(0),
+  change: heldEntryChange,
+  replace: z.boolean(),
+  account_group: heldAccountGroup.nullable(),
+  result: heldTransferResult.nullable(),
+});
+export type HeldTransfer = z.infer<typeof heldTransfer>;
+
+// 預けた値の登録の進み。確定していなければ無い。waiting は PC が値を送るのを待っている、expired は期限（deliver_by）までに結果が届かなかった、refused は登録できなかった（reason に理由）。
+// 登録できたら変更の state が applied になる。waiting のほかは、もう一度確定できる
+export const heldProgress = z.strictObject({ state: z.enum(["waiting", "expired", "refused"]), deliver_by: utcDateTime, reason: heldTransferProblem.nullable() });
+export type HeldProgress = z.infer<typeof heldProgress>;
+
 // 本人が確定した転送 1 回（MACHINE#<マシン> / SECRET_TRANSFER#<確定の ID>）。上書き。マシンが値を送れるのは deliver_by までの 1 回だけで、
 // 受けたら delivered にして候補ごとの結果を書く。名前と場所は探した結果と同じく 1 日で消す
 export const secretTransferRow = overwriteRow(1, {
@@ -93,14 +118,18 @@ export const secretTransferRow = overwriteRow(1, {
   transfer_id: idOf("stf"),
   // 確定した本人。受け取りの関数は、この人の書ける置き場にだけ登録する
   user_id: idOf("usr"),
-  scan_id: idOf("scn"),
+  // 探した結果。預けた値の登録には無い
+  scan_id: idOf("scn").optional(),
   state: secretTransferState,
-  entries: z.array(secretTransferEntry).min(1).max(SECRET_TRANSFER_ENTRIES_MAX),
+  // 預けた値の登録では空
+  entries: z.array(secretTransferEntry).max(SECRET_TRANSFER_ENTRIES_MAX),
   // entries と同じ順の、シークレットの用途。送られなかった候補は null。entries の中に足すと、前の版の読み手（知らない項目を断る）が行を読めなくなるので、
   // 行の直下に置く。前の版が書いた行には無い
   descriptions: z.array(secretDescription.nullable()).max(SECRET_TRANSFER_ENTRIES_MAX).optional(),
   // entries と同じ順の、登録先のアカウントグループ。null は、初めのものかチームの置き場。行の直下に置く理由は descriptions と同じで、前の版が書いた行には無い
   account_groups: z.array(heldAccountGroup.nullable()).max(SECRET_TRANSFER_ENTRIES_MAX).optional(),
+  // 預けた値の登録。前の版の API はこの欄のある行を読めないので、預けた値を扱える nd ランタイム（この版の後に配る）の PC にだけ書く
+  held: heldTransfer.optional(),
   deliver_by: utcDateTime,
   delivered_at: utcDateTime.nullable(),
   created_at: utcDateTime,

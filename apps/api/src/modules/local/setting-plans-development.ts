@@ -15,7 +15,7 @@ import { displayNameOf } from "../teams/seats.ts";
 // 自分のプロジェクトの設定の変更のうち、リポジトリの追加だけを書ける
 
 /** セッションの種類で書けると決めた変更 */
-export type WritableChange = SessionSettingChange | OwnProjectSettingChange | z.infer<typeof sessionCreateChange>;
+export type WritableChange = SessionSettingChange | Extract<ProposedSettingChange, { kind: "secret_entry" }> | OwnProjectSettingChange | z.infer<typeof sessionCreateChange>;
 /** secretId は、変えるか消すシークレット。toName は、渡し先のプロジェクトを指した、利用者が言った名前 */
 type PlacedChange =
   | { readonly change: WritableChange; readonly secretId?: string; readonly toName?: string }
@@ -26,7 +26,7 @@ const OWN_PROJECT_KINDS: ReadonlySet<string> = new Set(ownProjectSettingChange.o
 /** ミッションのセッションの変更。セッションの開始は、案にせず直に呼べる */
 export function missionChange(change: ProposedSettingChange): PlacedChange {
   if (change.kind === "session_create") return { reason: "starts_directly" };
-  if (OWN_PROJECT_KINDS.has(change.kind)) return { reason: "not_in_mission" };
+  if (OWN_PROJECT_KINDS.has(change.kind) || (change.kind === "secret_entry" && change.held !== undefined)) return { reason: "not_in_mission" };
   const parsed = sessionSettingChange.safeParse(change);
   return parsed.success ? { change: parsed.data } : { reason: "item_invalid" };
 }

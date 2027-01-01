@@ -47,7 +47,8 @@ export const MACHINE_SOCKET_GRANTS: TableGrants = {
 // PC から転送の値を受ける関数（secret-intake-fn。#1505）が触ってよいテーブルと操作。マシンの要求の照合（表 local と記録）と、
 // 確定した本人として登録するための席・プロジェクトの読み出しと照らし、表 secrets の書き込みだけ。復号の権限は KMS の側で持たない
 export const SECRET_INTAKE_GRANTS: TableGrants = {
-  local: READ_WRITE,
+  // 預けた値の登録の結果を知らせる会話を、索引で引く（#3976）
+  local: [...READ_WRITE, "QueryIndex"],
   audit: ["PutItem"],
   teams: ["GetItem", "Query", "QueryIndex", "ConditionCheckItem"],
   projects: ["GetItem", "Query", "QueryIndex", "ConditionCheckItem"],

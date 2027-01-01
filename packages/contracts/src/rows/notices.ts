@@ -4,6 +4,7 @@ import { idOf } from "../ids.ts";
 import { refusal } from "../refusal.ts";
 import { utcDateTime } from "../values.ts";
 import { approvalGate } from "./decisions.ts";
+import { frontNoticeKind } from "./local/front-watches.ts";
 import { storageItem, storageNoticeKind, storedStorageNoticeKind } from "./local.ts";
 import { expireAfterDays, expireAt, ISSUE_TITLE_MAX, overwriteRow, ROW_KEEP_DAYS, type RowKey, sha256Hex } from "./common.ts";
 
@@ -11,8 +12,13 @@ import { expireAfterDays, expireAt, ISSUE_TITLE_MAX, overwriteRow, ROW_KEEP_DAYS
 
 // question は `ndf ask` の質問（docs/nd-factory/detail/decisions.md の「質問を会話の中で受ける」）、verification は `ndf ask` の検証依頼（同じ文書の「検証依頼」）。
 // sprint_finished と sprint_stopped は、廃止したスプリントの通知（#632）。届いた通知を読むためだけに残し、新しい行には書かない。
-// storage は所有PC のストレージの通知（docs/nd-factory/disk-space.md の「知らせ方」）で、プロジェクトを持たず、「承認待ち・問い合わせ」と通知の一覧に並べない
-export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question", "verification", "storage"]);
+// storage は所有PC のストレージの通知（docs/nd-factory/disk-space.md の「知らせ方」）で、プロジェクトを持たず、「承認待ち・問い合わせ」と通知の一覧に並べない。
+// front は、フロントとの食い違いと、つながらない PC の知らせ（docs/nd-factory/detail/decisions.md の「持ち主への知らせ」）で、storage と同じ扱いにする
+export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question", "verification", "storage", "front"]);
+/** 所有PC の知らせの種類。プロジェクトを持たず、PC の持ち主本人だけに作る */
+export const MACHINE_NOTICE_KINDS = ["storage", "front"] as const satisfies readonly z.infer<typeof noticeKind>[];
+export type MachineNoticeKind = (typeof MACHINE_NOTICE_KINDS)[number];
+export const isMachineNotice = (kind: z.infer<typeof noticeKind>): kind is MachineNoticeKind => (MACHINE_NOTICE_KINDS as readonly string[]).includes(kind);
 // 1 つの通知に載せる Issue の番号の数の上限
 const NOTICE_ISSUES_MAX = 20;
 // 承認の通知に書いておくリリースの版と、変わる動作の 1 文の上限
@@ -51,17 +57,23 @@ export const storageNoticeFacts = z.object({
 });
 export type StorageNoticeFacts = z.infer<typeof storageNoticeFacts>;
 
+// 食い違いの通知の文の材料。題・名前・文など、食い違ったものの中身は持たない
+export const frontNoticeFacts = z.object({ machine_name: z.string().min(1).max(64), kinds: z.array(frontNoticeKind).min(1) });
+export type FrontNoticeFacts = z.infer<typeof frontNoticeFacts>;
+
 // 知らせ（USER#<利用者> / NOTICE#<時刻>#<ID>）。上書き（既読はフロント、送達は送り手が、読んだ行から作った行全体を replaceIfVersion で書く）
 export const noticeRow = overwriteRow(1, {
   notice_id: idOf("ntc"),
   user_id: idOf("usr"),
-  // storage の行だけが持たない
+  // 所有PC の知らせ（MACHINE_NOTICE_KINDS）の行だけが持たない
   project_id: idOf("prj").optional(),
   kind: noticeKind,
-  // 承認の依頼の ID。spr は廃止したスプリントの通知の行だけが、mch（マシンの ID）は storage の行だけが持つ
+  // 承認の依頼の ID。spr は廃止したスプリントの通知の行だけが、mch（マシンの ID）は所有PC の知らせの行だけが持つ
   target_id: z.union([idOf("apr"), idOf("spr"), idOf("mch")]),
   // storage の行だけが持つ、文の材料。送る関数はマシンの行を読めないので、行を作るときに書いておく
   storage: storageNoticeFacts.extend({ notice: storedStorageNoticeKind }).optional(),
+  // front の行だけが持つ、文の材料
+  front: frontNoticeFacts.optional(),
   // 知らせる Issue の番号と、その 1 つ目の題。前の版の書き手が作った行には無い
   issue_numbers: z.array(z.int().min(1)).min(1).max(NOTICE_ISSUES_MAX).optional(),
   issue_title: z.string().min(1).max(ISSUE_TITLE_MAX).optional(),

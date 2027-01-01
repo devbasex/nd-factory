@@ -17,7 +17,7 @@ import { createApiScope } from "../../src/entries/api-fn.ts";
 import { secretScansUpdate, secretTransferPlansCreate } from "../../src/modules/local/secret-scans.ts";
 import { hasSecretTransfers, secretTransfersDeliver, secretTransfersList } from "../../src/modules/local/secret-transfers.ts";
 import type { SecretEncryptor } from "../../src/modules/secrets/encrypt.ts";
-import { createTransferCheck, createTransferRegister } from "../../src/modules/secrets/index.ts";
+import { createHeldRegister, createTransferCheck, createTransferRegister } from "../../src/modules/secrets/index.ts";
 import { createLocalHandlers } from "../../src/modules/local/index.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { createOperate } from "../../src/modules/operate.ts";
@@ -58,7 +58,9 @@ const setup = () => {
   // 受け取りの関数は、スタックが許した表だけに触れる
   const intakeDb = grantedDb(w.db, SECRET_INTAKE_GRANTS);
   const scope = createApiScope(w.db);
-  const registerSecret = createTransferRegister({ visibleProjects: (p: Principal) => visibleProjectIds(p, scope), encrypt, isPrivateRepository: async () => true });
+  const secretDeps = { visibleProjects: (p: Principal) => visibleProjectIds(p, scope), encrypt, isPrivateRepository: async () => true };
+  const registerSecret = createTransferRegister(secretDeps);
+  const registerHeld = createHeldRegister(secretDeps);
   const scanned = async (machineId: Id<"mch"> = MCH, principal = human(OWNER)): Promise<string> => {
     const scanId = (await w.call(principal, "secret_scans.create", { machine_id: machineId })).item["scan_id"] as string;
     await secretScansUpdate(w.db, machineId, { scans: [{ scan_id: scanId as `scn_${string}`, candidates: CANDIDATES }] }, w.now.ms);
@@ -67,7 +69,7 @@ const setup = () => {
   const confirm = async (entries: Target[], principal = human(OWNER), machineId: Id<"mch"> = MCH, scanId?: string) =>
     w.call(principal, "secret_transfers.create", { machine_id: machineId, scan_id: scanId ?? (await scanned(machineId)), entries });
   const deliver = (transferId: string, values: SecretTransferDeliverRequest["values"], machine: { machine_id: Id<"mch">; user_id: Id<"usr"> } = { machine_id: MCH, user_id: OWNER }) =>
-    secretTransfersDeliver(intakeDb, w.clock, machine, { transfer_id: transferId as `stf_${string}`, values }, registerSecret);
+    secretTransfersDeliver(intakeDb, w.clock, machine, { transfer_id: transferId as `stf_${string}`, values }, registerSecret, registerHeld);
   const transfers = (principal = human(OWNER)) => w.read(principal, "secret_transfers.list", { machine_id: MCH });
   const userSecrets = async () => (await w.read(human(OWNER), "secrets.list", { holder: "user" })).items;
   const audit = (more: object) => machineAuditItem({ clock: w.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.secret_transfer_plans.create", status: 200, reasons: [], outcome: "ok", targetIds: {}, ...more });

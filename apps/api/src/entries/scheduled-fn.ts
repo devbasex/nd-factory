@@ -19,6 +19,7 @@ import { assembleMachines, type Machine } from "../modules/machines/machine-form
 // （docs/nd-factory/detail/secrets.md）も同じ回に行う。
 // 期限の過ぎた再開用のコピー（docs/nd-factory/session-move.md の「置き場と消える時」）も、同じ回に消す。
 // ストレージの空きが注意以上のまま連絡の途絶えたマシンの知らせ（docs/nd-factory/disk-space.md の「連絡が途絶えたとき」）も、同じ回に作る。
+// 待っている依頼か食い違いを持ったまま連絡の途絶えた PC の知らせ（docs/nd-factory/detail/decisions.md の「持ち主への知らせ」）も、同じ回に作る。
 // 消す処理は何度行っても同じ結果になり、フラグは残りが無いときだけ消すので、途中で止まっても次の回が続きを消す
 
 const TABLE = "local";
@@ -58,8 +59,10 @@ export type ScheduledDeps = {
   readonly purgeLeftConsultations: (machineId: string) => Promise<void>;
   // 手元の会話のモジュールの purgeExpiredCarries。期限の過ぎた再開用のコピーの、置き場の中身と行を消す
   readonly purgeExpiredCarries: (pending: readonly StoredRow[], outOfTime: () => boolean) => Promise<void>;
-  // プロジェクトのモジュールの settleTransfers。割り当てを移すプロジェクトのセッションを止め、取り下げた移しを片づける
+  // 手元のマシンのモジュールの noticeSilentMachines と noticeSilentFronts。連絡の途絶えた PC を持ち主へ知らせる
   readonly noticeSilentMachines: (watched: readonly StoredRow[], outOfTime: () => boolean) => Promise<void>;
+  readonly noticeSilentFronts: (watched: readonly StoredRow[], outOfTime: () => boolean) => Promise<void>;
+  // プロジェクトのモジュールの settleTransfers。割り当てを移すプロジェクトのセッションを止め、取り下げた移しを片づける
   readonly settleTransfers: (outOfTime: () => boolean) => Promise<void>;
   // シークレットのモジュールの purgeMovedProjectSecrets。移したかアーカイブしたプロジェクトのシークレットの行を消す
   readonly purgeMovedSecrets: (outOfTime: () => boolean) => Promise<void>;
@@ -125,7 +128,7 @@ async function deleteRow(deps: ScheduledDeps, key: RowKey): Promise<void> {
 }
 
 // スパースインデックス purge-pending から、ソートキーが sk の行（射影の列だけ）を全部引く。CARRY# だけは、セッションごとの行を頭の一致で引く
-async function listPending(deps: ScheduledDeps, sk: "PURGE" | "PURGE_USER" | "PURGE_TEAM" | "PURGE_PROJECT" | "STORAGE_WATCH" | "CARRY#"): Promise<StoredRow[]> {
+async function listPending(deps: ScheduledDeps, sk: "PURGE" | "PURGE_USER" | "PURGE_TEAM" | "PURGE_PROJECT" | "STORAGE_WATCH" | "FRONTCHECK" | "CARRY#"): Promise<StoredRow[]> {
   const out: StoredRow[] = [];
   let startKey: StoredRow | null = null;
   do {
@@ -546,6 +549,7 @@ export async function purgeArchivedProjects(deps: ScheduledDeps): Promise<PurgeR
 const JOBS: readonly { readonly name: string; readonly run: (deps: ScheduledDeps) => Promise<unknown> }[] = [
   // 時間に縛られる知らせなので、消す仕事より先にする
   { name: "notice_silent_machines", run: async (deps) => deps.noticeSilentMachines(await listPending(deps, "STORAGE_WATCH"), () => outOfTime(deps.remainingMs)) },
+  { name: "notice_silent_fronts", run: async (deps) => deps.noticeSilentFronts(await listPending(deps, "FRONTCHECK"), () => outOfTime(deps.remainingMs)) },
   { name: "settle_transfers", run: (deps) => deps.settleTransfers(() => outOfTime(deps.remainingMs)) },
   { name: "purge_expired_carries", run: async (deps) => deps.purgeExpiredCarries(await listPending(deps, "CARRY#"), () => outOfTime(deps.remainingMs)) },
   { name: "purge_deleted_users", run: purgeDeletedUsers },

@@ -26,6 +26,7 @@ import { useGive, useResume } from "./session-secrets.tsx";
 import { UnsavedCounts } from "./unsaved-counts.tsx";
 import type { SessionQueue } from "./queue-view.ts";
 import { SubProblemsNote } from "./sub-problems-note.tsx";
+import { SessionFrontNotices } from "./session-front-notices.tsx";
 import { SessionRefusalsNote } from "./session-refusals-note.tsx";
 import { UnregisteredHandoffsNote } from "./unregistered-handoffs-note.tsx";
 
@@ -576,6 +577,7 @@ function ContainerNotes({ container }: { container: ContainerRow }) {
       {container.docker_problem === undefined ? null : <DockerProblemNote text={container.docker_problem} />}
       {container.handoffs_unregistered === undefined ? null : <UnregisteredHandoffsNote count={container.handoffs_unregistered} projectId={container.project_id} />}
       {container.refusals === undefined ? null : <SessionRefusalsNote refusals={container.refusals} />}
+      {container.front_notices === undefined ? null : <SessionFrontNotices notices={container.front_notices} />}
     </>
   );
 }

@@ -12,7 +12,7 @@ import type { Retention } from "./consultations.ts";
 import { settledInput } from "./held-inputs.ts";
 import { assembleConversation, type Conversation, hasNews, type HeldPosition, IS_MOVED, isWorthSaving, moveConversation, positionWrite } from "./conversation-form.ts";
 
-/** ハートビートの会話と、開いている質問を上限で切って載せなかった残りの数。残りの数はまだ行に書かない（#4046・#4047） */
+/** ハートビートの会話と、開いている質問を上限で切って載せなかった残りの数 */
 export type ReportedSession = HeartbeatSession & { readonly open_questions_remaining?: number };
 
 // 手元の会話の行の読み取り。会話の本文（チャンクの行）は読まない。会話ごとの行はマシンのパーティション（MACHINE#<マシン>）に置く
@@ -68,8 +68,8 @@ export async function readCommands(db: Db, session: Conversation, nowMs: number)
 const SESSIONS_INDEX = "local-sessions";
 
 // 並べて読む会話の行。送り済みの位置（files・next_seq）と、前の形の行に残る使える命令（commands）は受け取らない（列を絞っても、読み取りの費用は行の大きさのまま減らない）
-export type ListedSessionRow = Omit<Conversation, "whole" | "commands">;
-const LISTED_COLUMNS = Object.keys(localSessionRowV2.shape).filter((column) => !["files", "next_seq", "commands"].includes(column));
+export type ListedSessionRow = Omit<Conversation, "whole" | "commands" | "open_questions_remaining">;
+const LISTED_COLUMNS = Object.keys(localSessionRowV2.shape).filter((column) => !["files", "next_seq", "commands", "open_questions_remaining"].includes(column));
 // 受け取らなかった位置の代わり。版 1 の行の形を通すためだけに補う
 const UNREAD_POSITION = { files: {}, next_seq: 0 };
 
@@ -274,7 +274,7 @@ async function moveCommands(db: Db, machineId: Id<"mch">, sessions: readonly Hea
 }
 
 // ハートビートのセッションファイル（コンテナの ID とラッパーの ID の組）ごとに、手元の会話の行をまとめて強整合で読み、行ごとの書き込みを返す。自分で書くのは、使える命令の行（moveCommands）と、前の形の会話を新しい形へ移す書き込み（moveConversation）だけ。
-// 行があり TTL を過ぎていなければ、値が変わったとき（確かめた時刻だけなら 60 秒ごと）だけ、読んだ版を条件に名前・役割・起動の時刻・開いている問い・会話の状態・NDF のバージョン・コンテナの名前だけを書き（会話の状態と NDF のバージョンは、載せなければ消す）、会話ログの ID ごとの位置（files）・連番・TTL は変えない。
+// 行があり TTL を過ぎていなければ、値が変わったとき（確かめた時刻だけなら 60 秒ごと）だけ、読んだ版を条件に名前・役割・起動の時刻・開いている問いとその残りの数・会話の状態・NDF のバージョン・コンテナの名前だけを書き（残りの数と会話の状態と NDF のバージョンは、載せなければ消す）、会話ログの ID ごとの位置（files）・連番・TTL は変えない。
 // 行が無ければ作り、TTL を過ぎていれば TTL を今から残す長さ（retention）にする（送り済みの位置の行は、その行の期限で空とみなす）。連番は、TTL を過ぎてまだ消えていない行では次の値を残し、行が無いときは今のミリ秒から始める
 export async function buildSessionWrites(db: Db, machineId: Id<"mch">, { sessions, session_skills_remaining }: Pick<HeartbeatRequest, "session_skills_remaining"> & { readonly sessions: readonly ReportedSession[] }, nowMs: number, retention: Retention): Promise<readonly TransactItem[]> {
   // 同じ組が 2 つ並ぶと 1 つのトランザクションで同じ行を 2 回書くので、後の値を取る
@@ -284,11 +284,14 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, { session
   const writes = await Promise.all(unique.map(async (session, index): Promise<TransactItem[]> => {
     const expireAt = Math.floor(nowMs / 1000) + retention(session.container_id);
     const read = existing[index] ?? null;
+    // 0 は切っていないこと
+    const questionsRemaining = session.open_questions_remaining || undefined;
     const shared = {
       name: session.name,
       role: session.role,
       started_at: session.started_at,
       open_questions: session.open_questions ?? [],
+      ...(questionsRemaining === undefined ? {} : { open_questions_remaining: questionsRemaining }),
       ...(session.state === undefined ? {} : { state: session.state }),
       ...(session.ndf_version === undefined ? {} : { ndf_version: session.ndf_version }),
       ...(session.container_name === undefined ? {} : { container_name: session.container_name }),
@@ -305,7 +308,7 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, { session
     }
     const key = { pk: partitionOf(machineId), sk: sessionSortOf(session.container_id, session.session_id, null) };
     const expired = isExpired(read.expire_at, nowMs);
-    const facts = { ...shared, state: session.state, ndf_version: session.ndf_version };
+    const facts = { ...shared, state: session.state, ndf_version: session.ndf_version, open_questions_remaining: questionsRemaining };
     if (!expired && read.commands === undefined && !isWorthSaving(read, facts)) return [];
     // 1 つのトランザクションの行の数を超えないよう、前の形の会話は 1 件ずつ先に移す
     const row = await moveConversation(db, read);
@@ -319,6 +322,8 @@ export async function buildSessionWrites(db: Db, machineId: Id<"mch">, { session
         ...(session.state === undefined ? [{ kind: "remove" as const, path: "state" }] : []),
         // NDF のバージョンも、最後のハートビートの値にそろえる。載せなくなった会話に、前のバージョンを残さない
         ...(session.ndf_version === undefined ? [{ kind: "remove" as const, path: "ndf_version" }] : []),
+        // 切らなくなった会話に、前の残りの数を残さない
+        ...(questionsRemaining === undefined ? [{ kind: "remove" as const, path: "open_questions_remaining" }] : []),
         // 使える命令は別の行へ移した（moveCommands）
         ...(row.commands === undefined ? [] : [{ kind: "remove" as const, path: "commands" }]),
         ...(expired ? [{ kind: "set" as const, path: "expire_at", value: expireAt }] : []),

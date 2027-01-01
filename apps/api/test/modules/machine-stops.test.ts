@@ -6,6 +6,7 @@ import type { Principal } from "@nd-factory/core/auth";
 import { dispatch, type DispatchDeps } from "@nd-factory/core/dispatch";
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
+import { createLocalHandlers, localTargetOf } from "../../src/modules/local/index.ts";
 import { createMachineHandlers, machineTargetOf } from "../../src/modules/machines/index.ts";
 import { bodyOf, heartbeatBody, INCARNATION, machineRowNow, MCH, newEnv, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
 import { mission } from "./world.ts";
@@ -47,16 +48,16 @@ async function connected(machine: Partial<MachineRow> = {}, features = "machine_
   for (const userId of [OWNER, OTHER]) e.table.seed("users", { pk: `COGNITO#${subOf(userId)}`, sk: "COGNITO", schema_version: 1, version: 1, cognito_sub: subOf(userId), user_id: userId, bound_auth_time: BOUND_AT });
   const deps: DispatchDeps = {
     operations: OPERATIONS,
-    handlers: createMachineHandlers(e.deps),
-    scope: { seatsOf: async () => [], projectsOfTeams: async () => [], projectOfTarget: async (op) => machineTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false, isMissionClosedItem: async () => true },
+    handlers: { ...createMachineHandlers(e.deps), ...createLocalHandlers(e.localDeps) },
+    scope: { seatsOf: async () => [], projectsOfTeams: async () => [], projectOfTarget: async (op) => machineTargetOf(op) ?? localTargetOf(op), laneOf: async () => [], transferTargetOf: async () => null, isHumanOnlyItem: async () => false, isMissionClosedItem: async () => true },
     auth: { cognito: null, webhookSecret: null, clock: e.deps.clock, readers: { userOfSubject: async () => null, loginState: async () => ({ binding: null, revocation: null }), cognitoIdentity: async () => null, delegation: async () => null, touchDelegation: async () => {}, machine: async () => null, mission: async () => null, connectedSession: async () => null } },
     db: e.userDb,
     clock: e.deps.clock,
     log: createLogger({ request_id: "req-1", fn: "test", endpoint: "user" }, () => {}),
   };
   let keys = 0;
-  const call = async (operation: string, item: object, principal: Principal = human()): Promise<Record<string, unknown>> => {
-    const result = await dispatch({ endpoint: "user", channel: "screen", operation, token: null, principal, items: [item], requestId: "req-1", remainingMs: () => 10_000 }, deps);
+  const call = async (operation: string, item: object, principal: Principal = human(), channel: "screen" | "mcp" = "screen"): Promise<Record<string, unknown>> => {
+    const result = await dispatch({ endpoint: "user", channel, operation, token: null, principal, items: [item], requestId: "req-1", remainingMs: () => 10_000 }, deps);
     return (result.kind === "items" ? result.items[0] : result) as Record<string, unknown>;
   };
   const key = () => ({ idempotency_key: `0193a1b2-0000-7000-8000-${String((keys += 1)).padStart(12, "0")}` });
@@ -69,6 +70,7 @@ async function connected(machine: Partial<MachineRow> = {}, features = "machine_
     quit: (force = false, principal?: Principal) => call("machine_stops.create", { machine_id: MCH, kind: "quit", force, ...key() }, principal),
     start: (generation: number, principal?: Principal) => call("machine_starts.create", { machine_id: MCH, generation, ...key() }, principal),
     listed,
+    talks: async (item: object, principal?: Principal, channel?: "screen" | "mcp") => (await call("local_sessions.list", item, principal, channel))["items"] as Record<string, unknown>[],
     view: async (principal?: Principal) => (await listed(principal))?.["stop"],
   };
 }
@@ -362,7 +364,7 @@ describe("一覧の残りの数（#3932）", () => {
     expect(await at.listed()).not.toHaveProperty(REMAINING);
   });
 
-  it("質問・壊れたリポジトリ・起こすセッションの残りの数は、断らずに受け、まだ行にも応答にも出さない", async () => {
+  it("壊れたリポジトリ・起こすセッションの残りの数と、会話の届いていない質問の残りの数は、断らずに受け、行にも応答にも出さない", async () => {
     const at = await connected();
     const broken = [{ session_id: SES, repositories: ["web"] }];
     await at.heartbeat({
@@ -373,5 +375,46 @@ describe("一覧の残りの数（#3932）", () => {
     });
     expect(at.row()).toMatchObject({ stop: { mark: mark({ broken }) } });
     expect(JSON.stringify([at.row(), await at.listed()])).not.toMatch(/_remaining/);
+  });
+});
+
+describe("開いている質問の残りの数（#4046）", () => {
+  const REMAINING = "open_questions_remaining";
+  const QUESTION = `${"a".repeat(32)}-1767398280000`;
+  const TALK = { container_id: SES, session_id: "organizer-1" };
+  const POINTED = { machine_id: MCH, ...TALK };
+  const talk = { ...TALK, name: "acme", role: "organizer", started_at: AT, open_questions: [QUESTION], state: { kind: "asking", at: AT } };
+  const cut = { sessions: [talk], [REMAINING]: [{ ...TALK, remaining: 5 }] };
+
+  it("指して読んだ会話に残りの数を付け、同じ質問のまま次の報告に数が無ければ消す。数の無い報告も断らない", async () => {
+    const at = await connected();
+    await at.heartbeat(cut);
+    expect(await at.talks(POINTED)).toMatchObject([{ open_questions: [QUESTION], [REMAINING]: 5 }]);
+    await at.heartbeat({ sessions: [talk] });
+    const [after] = await at.talks(POINTED);
+    expect(after).toMatchObject({ open_questions: [QUESTION] });
+    expect(after).not.toHaveProperty(REMAINING);
+  });
+
+  it("同じ質問のまま残りの数だけが変わっても書き直し、0 は切っていないものとして消す", async () => {
+    const at = await connected();
+    const read = async (remaining: number) => {
+      await at.heartbeat({ sessions: [talk], [REMAINING]: [{ ...TALK, remaining }] });
+      return (await at.talks(POINTED))[0]?.[REMAINING];
+    };
+    expect([await read(5), await read(4), await read(0)]).toEqual([5, 4, undefined]);
+  });
+
+  it.each(["screen", "mcp"] as const)("会話の見える持ち主と委任には返し、プロジェクトの見えない委任とほかの人には、会話も残りの数も出さない（%s）", async (channel) => {
+    const at = await connected();
+    const seed = (project_id: string) =>
+      at.e.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id: MCH, session_id: SES, project_id, team_id: "team_01890a5d-ac96-774b-bcce-000000000006", repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-000000000008", web: true }, created_at: AT, updated_at: AT } as never));
+    seed(PRJ);
+    await at.heartbeat(cut);
+    for (const who of [human(), delegation()]) expect(await at.talks(POINTED, who, channel)).toMatchObject([{ [REMAINING]: 5 }]);
+    expect(await at.talks(POINTED, human(OTHER), channel)).toEqual([]);
+    seed("prj_01890a5d-ac96-774b-bcce-000000000009");
+    for (const item of [POINTED, {}]) expect(await at.talks(item, delegation(), channel)).toEqual([]);
+    expect(await at.talks(POINTED, human(), channel)).toMatchObject([{ [REMAINING]: 5 }]);
   });
 });

@@ -9,6 +9,7 @@ import { Loading } from "../../ui/loading.tsx";
 import { ConversationFlow, type ConversationFlowProps } from "../conversation.tsx";
 import { openDocks } from "../frame/dock-places.ts";
 import { DevContainerInputNote } from "../shared/dev-container-input.tsx";
+import { RemainingNote } from "../shared/truncated-note.tsx";
 import { keepFieldFocus, passFieldFocus } from "./composer-press.ts";
 import { FirstGuidePanel } from "./first-guide.tsx";
 import { GithubRequests } from "./github-requests.tsx";
@@ -172,6 +173,7 @@ function TailNotes({ talk, state: { session, behind } }: ChatProps) {
           {t("local.answer.onTerminal")}
         </p>
       ) : null}
+      {stopped ? null : <RemainingNote remaining={session.open_questions_remaining} all={t("local.answer.rest")} />}
       {/* コマンドの案内は背が高いので、下端に固定せずに会話の末尾へ置く。固定すると、狭い画面で会話を隠す */}
       {refused && read.machine !== null && session.role !== "conductor" ? <DevContainerInputNote machine={read.machine} /> : null}
     </>
