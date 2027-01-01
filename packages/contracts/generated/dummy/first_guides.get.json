@@ -17,7 +17,8 @@
 },
 "seen_at": "2026-01-01T03:00:00.000Z",
 "created_at": "2026-01-01T00:00:00.000Z"
-}
+},
+"reads_default_branch": true
 }
 },
 {
@@ -28,7 +29,8 @@
 "task": null,
 "seen_at": null,
 "created_at": "2026-01-01T00:00:00.000Z"
-}
+},
+"reads_default_branch": null
 }
 }
 ],
@@ -41,7 +43,8 @@
 {
 "ok": true,
 "item": {
-"guide": null
+"guide": null,
+"reads_default_branch": null
 }
 }
 ],

@@ -5,17 +5,24 @@ import { type FirstGuideInput, firstGuideProgress } from "../src/first-guide.ts"
 
 const AT = "2027-01-01T00:00:00.000Z";
 const DECIDED = { ndf: true, phase: "initial", approval_elsewhere: false } as const;
-const progress = (input: Partial<FirstGuideInput> = {}) => firstGuideProgress({ facts: DECIDED, taskFinishedAt: null, resultSeenAt: null, ...input });
+const progress = (input: Partial<FirstGuideInput> = {}) => firstGuideProgress({ facts: DECIDED, readsDefaultBranch: true, taskFinishedAt: null, resultSeenAt: null, ...input });
 
 describe("設定を入れる段", () => {
   it.each([
     ["既定のブランチに .ndf/ がある", { ndf: true, approval_elsewhere: false }, "done"],
     ["既定のブランチに .ndf/ が無い", { ndf: false, approval_elsewhere: false }, "todo"],
-    ["前の nd ランタイムが、始めたときに .ndf/ を見つけた", { ndf: true }, "done"],
-    ["前の nd ランタイムが、始めたときに .ndf/ を見つけなかった", { ndf: false }, "todo"],
+    ["始めたときに .ndf/ があったが、既定のブランチを読めていない", { ndf: true }, "unknown"],
+    ["始めたときに .ndf/ が無く、既定のブランチを読めていない", { ndf: false }, "unknown"],
     ["リポジトリの値が届いていない", null, "unknown"],
   ] as const)("%s", (_name, facts, state) => {
     expect(progress({ facts }).states.setup).toBe(state);
+  });
+
+  it.each([
+    ["見つけた", true, "done"],
+    ["見つけなかった", false, "todo"],
+  ] as const)("既定のブランチを読まない前の nd ランタイムが、始めたときに .ndf/ を%s", (_name, ndf, state) => {
+    expect(progress({ facts: { ndf }, readsDefaultBranch: false }).states.setup).toBe(state);
   });
 });
 
@@ -47,7 +54,7 @@ describe("小さい 1 件を任せる段と、結果を見る段", () => {
   });
 
   it("残した時刻を読み直しても、実行の記録によらず、済んだ段と次の段が変わらない", () => {
-    const before: FirstGuideInput = { facts: DECIDED, taskFinishedAt: AT, resultSeenAt: null };
+    const before: FirstGuideInput = { facts: DECIDED, readsDefaultBranch: true, taskFinishedAt: AT, resultSeenAt: null };
     const reopened = JSON.parse(JSON.stringify(before)) as FirstGuideInput;
     expect(firstGuideProgress(reopened)).toEqual(firstGuideProgress(before));
     expect(firstGuideProgress(reopened)).toEqual({ states: { setup: "done", approval: "done", task: "done", result: "todo" }, next: "result" });

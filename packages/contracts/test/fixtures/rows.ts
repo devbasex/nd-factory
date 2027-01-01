@@ -1,5 +1,6 @@
 import { accountGroupsKey, accountGroupsRow } from "../../src/rows/account-groups.ts";
 import { firstGuideKey, firstGuideRow } from "../../src/rows/first-guides.ts";
+import { firstGuideViewKey, firstGuideViewRow } from "../../src/rows/local/first-guide-views.ts";
 import { mfaChallengeKey, mfaChallengeRow, mfaConfirmationKey, mfaConfirmationRow, mfaMethodKey, mfaMethodRow, mfaRecoveryKey, mfaRecoveryRow, mfaSummaryKey, mfaSummaryRow } from "../../src/rows/mfa.ts";
 import { subPatrolPointerKey, subPatrolPointerRow } from "../../src/rows/local/sub-patrols.ts";
 import { acceptanceStartKey, acceptanceStartRow, acceptanceTestKey, acceptanceTestRow, acceptanceTestsKey, acceptanceTestsRow } from "../../src/rows/local/acceptance-tests.ts";
@@ -1226,6 +1227,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: queueViewKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), session_id: id("ses", 9), repo: "acme-app", issue: 42, viewed_at: AT, expire_at: 1_900_000_000 },
+  },
+  first_guide_view: {
+    schema: firstGuideViewRow,
+    keyOf: firstGuideViewKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), session_id: id("ses", 9), viewed_at: AT, expire_at: 1_900_000_000 },
   },
   talk_view: {
     schema: talkViewRow,
