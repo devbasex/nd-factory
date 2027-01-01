@@ -329,7 +329,7 @@ sequenceDiagram
 
 - 取得・作成・更新とも配列で受け渡す（[Value 2](../../.ndf/mvv.md)）
 - 探した結果と確定の行はテーブル `local` に PC ごとに、案は設定の案の行として利用者ごとに置き、1 日の TTL で消す。シークレットそのものは今のテーブル `secrets` に置く。同じ事実を 2 か所に持たない（[Value 10](../../.ndf/mvv.md)）
-- 確定の行は、本人が [預けた値を使う登録の案](mission-setting-plans.md#預けた値を使う登録の案) を確定したときにも作る。探した結果の代わりに、預けた値の ID と登録先を持つ。`secret_transfers.list` には出さず、進みは設定の案のカードに出す
+- 確定の行は、本人が [預けた値を使う登録の案](mission-setting-plans.md#預けた値を使う登録の案) を確定したときにも作る。探した結果の代わりに、預けた値の ID と登録先を持つ。`secret_transfers.list` には出さず、進みは設定の案のカードに出す。PC が同じ値を送り直したときは、もう一度は登録せず（`closed`）、前の登録の結果を返す。初めの応答が届かなかった PC も、登録できた値を消せるようにするためである
 - [操作の記録](detail/audit-records.md#操作の記録) には、だれが・どの PC へ・何件を探したか、どの確定で・どのシークレットの ID を作るか置き換えたかを残す。名前・場所・用途・値は書かない
 - 転送を扱えない nd ランタイムは、[使える機能](detail/runtime-update.md#使える機能の知らせ) に `secret_transfer` を入れない。`secret_transfers.create` と案の確定は、その PC に 409 `runtime_outdated` を返し、フロントが更新を案内する。探す依頼（`secret_scans.create`）は、転送を扱えない版でも受けられるので断らない
 - 渡すプロジェクトにリポジトリを 1 つも登録していなければ、確定を書かずに 409 `repo_not_in_project` を返し、フロントが登録へ進む一手を出す（[PC](manual/images/secrets-transfer-refused.webp)・[スマートフォン](mock/issue-3658-transfer-register-phone.webp)）。見えないプロジェクトでは、そのことを知らせない

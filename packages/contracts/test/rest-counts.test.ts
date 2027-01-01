@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { operationByName } from "../src/operations/index.ts";
-import { heartbeatRequest, ndfSettingReportRequest, secretScanResultsRequest, secretTransferPlanRequest } from "../src/operations/machine-endpoint.ts";
+import { heartbeatRequest, ndfSettingReportRequest, secretScanResultsRequest, secretTransferPlanRequest, sessionNumbers, sessionProject } from "../src/operations/machine-endpoint.ts";
 import { type NdfSettingReading, ndfValuesRow, secretScanRow, sessionCommandsRow } from "../src/rows/local.ts";
+import { browserConnectionRow } from "../src/rows/local/browser-connections.ts";
 import { candidateOf } from "../src/secret-sources.ts";
 import { readTolerant } from "../src/tolerant.ts";
 import { ROW_CASES } from "./fixtures/rows.ts";
@@ -36,6 +37,22 @@ const sessionsPage = (count?: number) => {
   return page;
 };
 
+const connectionsList = operationByName("browser_connections.list");
+const connectionsPage = (count?: number) => {
+  const page = structuredClone(connectionsList?.examples?.normal?.[0]) as { items: Record<string, unknown>[] };
+  if (count !== undefined) page.items[0]!["origins_remaining"] = count;
+  return page;
+};
+const numbers = (count?: number) => ({ short_id: 12, sessions: [{ short_id: 3, name: null, repository: "acme/web", branch: null, state: "stopped" }], ...(count === undefined ? {} : { sessions_remaining: count }) });
+const project = (count?: number) => ({
+  name: "acme-web",
+  consultation: false,
+  repositories: [{ github_repo: "acme/web", primary: true }],
+  secrets: [],
+  clouds: [],
+  ...(count === undefined ? {} : { repositories_remaining: count, secrets_remaining: count }),
+});
+
 const CASES: readonly [string, z.ZodType, (count?: number) => object][] = [
   [
     "ndf設定の読み取り",
@@ -51,6 +68,9 @@ const CASES: readonly [string, z.ZodType, (count?: number) => object][] = [
   ["ハートビートの使える命令", heartbeatRequest, beat],
   ["使える命令の行", sessionCommandsRow, (count) => ({ ...ROW_CASES["session_commands"]?.sample, ...(count === undefined ? {} : { skills_remaining: count }) })],
   ["会話の一覧", sessionsResult, sessionsPage],
+  ["短いセッション ID の一覧（#4026）", sessionNumbers, numbers],
+  ["プロジェクトの設定の写し（#4026）", sessionProject, project],
+  ["ブラウザの接続の一覧（#4026）", connectionsList?.result as z.ZodType, connectionsPage],
   ["探した結果の行", secretScanRow, (count) => ({ ...ROW_CASES["secret_scan"]?.sample, ...(count === undefined ? {} : { candidates_rest: count }) })],
 ];
 
@@ -87,5 +107,18 @@ describe("残りの数を知らない前の版（#4025）", () => {
     const older = z.strictObject({ ok: z.literal(true), items: z.array(z.strictObject(olderRow)), next_cursor: z.null() });
     expect(older.safeParse(sessionsPage(3)).success).toBe(false);
     expect(readTolerant(older, sessionsPage(3)).data).toEqual(sessionsPage());
+  });
+
+  it("nd ランタイムは、残りの数の付いたセッションの一覧と設定の写しを断らず、今と同じに読む（#4026）", () => {
+    const { sessions_remaining: _sessions, ...olderNumbers } = sessionNumbers.shape;
+    expect(z.object(olderNumbers).parse(numbers(3))).toEqual(numbers());
+    const { repositories_remaining: _repositories, secrets_remaining: _secrets, ...olderProject } = sessionProject.shape;
+    expect(z.object(olderProject).parse(project(3))).toEqual(project());
+  });
+
+  it("API は、外したオリジンの付いた接続の行を、付いていない行と同じに読む（#4026）", () => {
+    const { dropped_origins: _dropped, ...olderShape } = browserConnectionRow.shape;
+    const sample = ROW_CASES["browser_connection"]?.sample;
+    expect(z.object(olderShape).parse({ ...sample, dropped_origins: ["https://docs.example.com"] })).toEqual(sample);
   });
 });
