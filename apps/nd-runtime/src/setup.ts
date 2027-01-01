@@ -26,6 +26,7 @@ import { type NodeEnv, RUNNING_NODE } from "./node-switch.ts";
 import { KEY_FILES, loadSigner } from "./keystore.ts";
 import { refusesForOwnService } from "./own-service.ts";
 import { acceptsDistributionKey, parseApi, sendFirstHeartbeat, type RegisterDeps } from "./register.ts";
+import { blockedByPc, type SetupCheckDeps } from "./setup-checks.ts";
 import { readState, STATE_FILE, writeState, type RuntimeState } from "./state.ts";
 import { confirmServiceReached } from "./status.ts";
 
@@ -54,10 +55,14 @@ export type SetupDeps = RegisterDeps &
     install?: (io: Io) => Promise<number>;
     /** 束ねた同梱の Node.js の版と CPU（テストが差し替える） */
     node?: NodeEnv;
+    /** PC の条件を調べる部品（テストが差し替える） */
+    checks?: SetupCheckDeps;
   };
 
 /** setup が求める Node.js の最小の版（配布物は Node.js 24 向けに束ねる） */
 const NODE_MAJOR_MIN = 24;
+
+const PROC_VERSION = "/proc/version";
 
 const systemClock = createClock();
 
@@ -177,10 +182,10 @@ function existingMachine(before: RuntimeState | null, code: string, io: Io): { i
 }
 
 /** 登録の申し込みの中身 */
-async function claimOf(name: string, state: RuntimeState, existingMachineId: string | undefined, io: Io, deps: SetupDeps): Promise<RegistrationClaimRequest> {
+function claimOf(name: string, state: RuntimeState, existingMachineId: string | undefined, os: MachineOs): RegistrationClaimRequest {
   return {
     name: name.slice(0, 64) || "machine",
-    os: await osOf(io, deps),
+    os,
     key_storage: state.key_storage ?? "file",
     registration_jwk: state.key_jwk ?? {},
     ...(existingMachineId === undefined ? {} : { existing_machine_id: existingMachineId }),
@@ -223,13 +228,16 @@ export async function setupCommand(dir: string, opts: SetupOptions, io: Io, deps
   const before = await readState(dir);
   const existing = existingMachine(before, opts.code, io);
   if (existing === null) return 1;
+  // 止まっても PC に何も残さないよう、端末キーを作る前に調べる
+  const os = await osOf(io, deps);
+  if (await blockedByPc(dir, io, os, deps.procVersion ?? PROC_VERSION, deps.checks)) return 1;
 
   const prepared = await prepareKey(dir, before, opts.keyStorage, io, deps);
   if ("code" in prepared) return prepared.code;
   const { state, created } = prepared;
 
   const sender = registrationSender(dir, api, opts, state, deps);
-  const claimed = await claimRegistration(sender, await claimOf(opts.name, state, existing.id, io, deps), api, io);
+  const claimed = await claimRegistration(sender, claimOf(opts.name, state, existing.id, os), api, io);
   const confirmed = claimed ? await confirmRegistration(sender, io) : null;
   if (confirmed === null) {
     await removeCreated(dir, created, io);
@@ -276,7 +284,7 @@ function missingPrerequisites(io: Io, deps: SetupDeps): string[] {
 async function osOf(io: Io, deps: SetupDeps): Promise<MachineOs> {
   if (io.platform === "darwin") return "macos";
   if (io.env.WSL_DISTRO_NAME !== undefined || io.env.WSL_INTEROP !== undefined) return "wsl";
-  const version = await readFile(deps.procVersion ?? "/proc/version", "utf8").catch(() => "");
+  const version = await readFile(deps.procVersion ?? PROC_VERSION, "utf8").catch(() => "");
   return /microsoft/i.test(version) ? "wsl" : "linux";
 }
 

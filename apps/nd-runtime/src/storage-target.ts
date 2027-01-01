@@ -142,6 +142,13 @@ const readWslDrives = async (io: TargetIo): Promise<WslDrives> => {
   return { docker: local === null ? null : driveOf(local), distro: base === undefined ? null : driveOf(base) };
 };
 
+/** 動いている Docker Desktop の仮想マシンの引数にある `Docker.raw`。読めなければ null */
+const runningDockerDisk = async (ps: CommandRunner): Promise<string | null> => {
+  // `-a` を付けないので、自分の利用者のプロセスだけが出る。`-x` は端末を持たないもの、`-ww` は長い引数を切らないため
+  const listed = await ps(["-xww", "-o", "args="], { timeoutMs: PS_TIMEOUT_MS }).catch(() => null);
+  return listed === null || listed.code !== 0 ? null : dockerDiskOf(listed.stdout);
+};
+
 /**
  * macOS の Docker Desktop が使っている `Docker.raw`。動いている仮想マシンの引数から読み、無ければ前に読めた場所にする。どちらも無ければ null。
  * Docker Desktop の設定のファイルは開かない（開くと、macOS がほかのアプリのデータへの許可を利用者に求める。#1965）。
@@ -158,9 +165,7 @@ function createMacDockerDisk(ps: CommandRunner, file: string): () => Promise<str
       savedDockerDisk = saved !== null && isDockerRaw(saved) ? saved : null;
       knownDockerDisk = savedDockerDisk;
     }
-    // `-a` を付けないので、自分の利用者のプロセスだけが出る。`-x` は端末を持たないもの、`-ww` は長い引数を切らないため
-    const listed = await ps(["-xww", "-o", "args="], { timeoutMs: PS_TIMEOUT_MS }).catch(() => null);
-    const inUse = listed === null || listed.code !== 0 ? null : dockerDiskOf(listed.stdout);
+    const inUse = await runningDockerDisk(ps);
     if (inUse !== null) {
       knownDockerDisk = inUse;
       if (inUse !== savedDockerDisk && (await writeSmall(file, inUse))) savedDockerDisk = inUse;
@@ -179,34 +184,56 @@ export type TargetResolverDeps = {
   ps?: CommandRunner;
 };
 
+/** `docker info` に答えさせて、測る場所を決めるのに使う欄を読む。Docker が応えなければ null */
+const askDocker = async (docker: CommandRunner, timeoutMs: number) => {
+  const info = await docker(["info", "--format", "{{json .}}"], { timeoutMs }).catch(() => null);
+  return info !== null && info.code === 0 ? parseInfo(info.stdout) : null;
+};
+
+/** `docker info` の答えと、OS ごとの置き場から、測る場所を決める。答えが空なら OS の既定の置き場になる */
+async function decideTarget(
+  os: TargetFacts["os"],
+  home: string,
+  info: NonNullable<ReturnType<typeof parseInfo>>,
+  read: { readonly macDockerDisk: () => Promise<string | null>; readonly wslDrives: () => Promise<WslDrives> },
+): Promise<StorageTarget> {
+  const operatingSystem = typeof info.OperatingSystem === "string" ? info.OperatingSystem : "";
+  const dockerRootDir = typeof info.DockerRootDir === "string" && info.DockerRootDir !== "" ? info.DockerRootDir : "/var/lib/docker";
+  const drives = os === "wsl" ? await read.wslDrives() : null;
+  return targetOf({
+    os,
+    home,
+    operatingSystem,
+    dockerRootDir,
+    macDockerDisk: os === "darwin" && isDockerDesktop(operatingSystem) ? await read.macDockerDisk() : null,
+    windowsDockerDrive: drives?.docker ?? null,
+    distroDrive: drives?.distro ?? null,
+  });
+}
+
+// launchd から起きると言語の設定が無く、`ps` が ASCII でない文字を別の表し方に替えるので、UTF-8 を渡す
+const psOf = (deps: Pick<TargetResolverDeps, "ps">): CommandRunner => deps.ps ?? createCommandRunner("/bin/ps", { LC_ALL: "en_US.UTF-8" });
+
 /** 測る場所を決める関数を作る。dockerDiskFile は、前に `ps` で読めた `Docker.raw` のパスを覚えるファイル。対応していない OS か、Docker が 1 度も応えていなければ null */
 export function createTargetResolver(deps: TargetResolverDeps, dockerDiskFile: string): () => Promise<StorageTarget | null> {
-  // launchd から起きると言語の設定が無く、`ps` が ASCII でない文字を別の表し方に替えるので、UTF-8 を渡す
-  const readMacDockerDisk = createMacDockerDisk(deps.ps ?? createCommandRunner("/bin/ps", { LC_ALL: "en_US.UTF-8" }), dockerDiskFile);
+  const macDockerDisk = createMacDockerDisk(psOf(deps), dockerDiskFile);
   /** WSL2 の Windows のドライブは変わらないので、1 度だけ読む */
-  let wslDrives: Promise<WslDrives> | null = null;
+  let drives: Promise<WslDrives> | null = null;
+  const wslDrives = (): Promise<WslDrives> => (drives ??= readWslDrives(deps.io));
   let lastTarget: StorageTarget | null = null;
 
   return async () => {
     const os = await pcOsOf(deps.io.platform, deps.procVersion);
     if (os === null) return null;
-    const info = await deps.docker(["info", "--format", "{{json .}}"], { timeoutMs: 30_000 }).catch(() => null);
-    const parsed = info !== null && info.code === 0 ? parseInfo(info.stdout) : null;
+    const info = await askDocker(deps.docker, 30_000);
     // Docker が応えないときは、前に決めた場所を測り続ける
-    if (parsed === null) return lastTarget;
-    const operatingSystem = typeof parsed.OperatingSystem === "string" ? parsed.OperatingSystem : "";
-    const dockerRootDir = typeof parsed.DockerRootDir === "string" && parsed.DockerRootDir !== "" ? parsed.DockerRootDir : "/var/lib/docker";
-    if (os === "wsl") wslDrives ??= readWslDrives(deps.io);
-    const drives = os === "wsl" ? await wslDrives : { docker: null, distro: null };
-    lastTarget = targetOf({
-      os,
-      home: deps.io.home,
-      operatingSystem,
-      dockerRootDir,
-      macDockerDisk: os === "darwin" && isDockerDesktop(operatingSystem) ? await readMacDockerDisk() : null,
-      windowsDockerDrive: drives?.docker ?? null,
-      distroDrive: drives?.distro ?? null,
-    });
+    if (info !== null) lastTarget = await decideTarget(os, deps.io.home, info, { macDockerDisk, wslDrives });
     return lastTarget;
   };
+}
+
+/** 測る場所を 1 度だけ決める（`setup` の確認）。PC に何も書かず、Docker が dockerTimeoutMs までに応えなければ、OS の既定の置き場にする */
+export async function peekTarget(deps: Pick<TargetResolverDeps, "io" | "docker" | "ps">, os: TargetFacts["os"], dockerTimeoutMs: number): Promise<StorageTarget> {
+  const info = await askDocker(deps.docker, dockerTimeoutMs);
+  return await decideTarget(os, deps.io.home, info ?? {}, { macDockerDisk: async () => await runningDockerDisk(psOf(deps)), wslDrives: async () => await readWslDrives(deps.io) });
 }

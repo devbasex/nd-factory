@@ -14,9 +14,10 @@ type Row = Record<string, unknown>;
 const sampleOf = (op: string): unknown => JSON.parse(readFileSync(new URL(`../../../packages/contracts/generated/dummy/${op}.json`, import.meta.url), "utf8"));
 const DETAILS = (sampleOf("approvals.get") as { normal: { item: Row }[] }).normal.map((sample) => sample.item);
 const ROWS = (sampleOf("approvals.list") as { normal: { items: Row[] }[] }).normal[0]!.items;
-const PROJECTS = listOf([(sampleOf("projects.list") as { normal: { items: unknown[] }[] }).normal[0]!.items[0]]);
 const detailOf = (gate: string, relayed = false): Row => DETAILS.find((d) => d["gate"] === gate && (d["relay"] !== null) === relayed)!;
 const RELAYED = detailOf("ask", true);
+// 資料のプロジェクトを含める。含めないと、見られるプロジェクトの一覧より先に送った資料の読み出しが退けられ、「見つからない」になる
+const PROJECTS = listOf((sampleOf("projects.list") as { normal: { items: Row[] }[] }).normal[0]!.items.filter((row) => row["project_id"] === RELAYED["project_id"]));
 
 const url = (name: string) => `https://files.example.com/${name}/${"very-long-name".repeat(12)}.zip`;
 const linked = (name: string) => `（${url(name)}）を保存する。`;
