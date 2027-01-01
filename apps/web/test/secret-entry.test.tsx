@@ -85,6 +85,25 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
+describe("預けた値を使う案（#3984）", () => {
+  const HELD = { ...NPM, name: "ACME_SIGNING_KEY", held: "hld_01935b4e-7c2a-7d10-8f3e-00000000c001" };
+
+  it("入力のカードを出さない", async () => {
+    const { host } = await open({ changes: [entry(HELD)] });
+    expect(host.querySelector('[data-part="secret-entries"]')).toBeNull();
+    expect(host.querySelectorAll("input")).toHaveLength(0);
+    expect(host.textContent).toContain("ACME_SIGNING_KEY");
+  });
+
+  it("本人が値を入れる案と混ざっていれば、カードには本人が入れるものだけを出す", async () => {
+    const { host } = await open({ changes: [entry(HELD), entry(NPM)] });
+    const card = host.querySelector('[data-part="secret-entries"]')!;
+    expect(card.textContent).toContain("NPM_TOKEN");
+    expect(card.textContent).not.toContain("ACME_SIGNING_KEY");
+    expect(registerButton(host)).toBeDefined();
+  });
+});
+
 describe("登録", () => {
   it("開いただけでは何も送らず、値は secrets.create だけが運び、案の確定には ID だけを送る", async () => {
     const { host, writes } = await open();
