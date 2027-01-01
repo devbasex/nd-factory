@@ -1,0 +1,6 @@
+{
+  "operations": {
+    "setting_changes.list": {},
+    "setting_changes.revert": { "sameTarget": ["change_id"] }
+  }
+}

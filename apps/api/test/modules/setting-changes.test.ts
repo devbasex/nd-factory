@@ -5,14 +5,14 @@ import { requestedSettingChange } from "@nd-factory/contracts/rows/local/setting
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { githubInstallationCodec } from "@nd-factory/contracts/rows/projects";
 import type { Id } from "@nd-factory/core/ids";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import type { LocalDeps } from "../../src/modules/local/index.ts";
 import { settingRequestsCreate } from "../../src/modules/local/setting-changes.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { createOperate } from "../../src/modules/operate.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
-import { human, id, INC, MCH, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, SES, T0, TEAM, uuid, world } from "./world.ts";
+import { human, id, INC, MEMBER, mission, MCH, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // 確認なしの変更と、前の値への戻し（#3977。issues/3877/design.md の「確認なしで変えられる設定の一覧」「データ構造」）。
 // PRJ が自分のプロジェクト。OTHER_PRJ は本人に見えないプロジェクト、SEEN_PRJ は本人に見えるほかのプロジェクト
@@ -289,5 +289,128 @@ describe("使えないセッション", () => {
     expect(await w.ask({ mode: "plan", changes: [RENAME] })).toMatchObject({ result: "planned" });
     expect([w.projectRow()["name"], w.records()]).toEqual(["acme-web", []]);
     expect(await w.ask({ mode: "read" })).toMatchObject({ result: "project_settings", settings: { project: { name: "acme-web" } } });
+  });
+});
+
+describe("本人の操作", () => {
+  const ME = human(OWNER);
+  const list = async (w: ReturnType<typeof setup>, session_id: string = SES, who = ME) => await w.read(who, "setting_changes.list", { machine_id: MCH, session_id });
+  const revert = async (w: ReturnType<typeof setup>, change_id: string, who = ME) => await w.call(who, "setting_changes.revert", { change_id });
+  const idsOf = (listed: Awaited<ReturnType<typeof list>>) => (listed.items ?? []).map((item) => (item as { change_id: string }).change_id);
+
+  it("そのセッションの記録だけが、今の値を添えて新しい順に返る。期限を過ぎたものは返らない", async () => {
+    const w = setup();
+    const first = (await w.change(RENAME)).changed[0]!;
+    w.now.ms += 1_000;
+    await w.ask({ mode: "change", changes: [NARROW], session_id: SES2 });
+    w.now.ms += 1_000;
+    const second = (await w.change({ ...RENAME, name: "acme-later" })).changed[0]!;
+    const listed = await list(w);
+    expect(idsOf(listed)).toEqual([second.change_id, first.change_id]);
+    expect(listed.items).toMatchObject([
+      { session_id: SES, project_id: PRJ, changed_by: "organizer", setting: second.setting, current: { name: "acme-later" } },
+      { setting: first.setting, current: { name: "acme-later" } },
+    ]);
+    expect((await list(w, SES2)).items).toMatchObject([{ session_id: SES2, current: { doc_branch: null, doc_paths: ["docs/guide", "docs/design"] } }]);
+    w.now.ms += 91 * 86_400_000;
+    expect(idsOf(await list(w))).toEqual([]);
+  });
+
+  it("戻すと前の値になり、本人が戻した記録と、プロジェクトの区切りの操作の記録が残る。操作の記録に値は無い", async () => {
+    const w = setup();
+    const { changed } = await w.change(RENAME, NARROW);
+    for (const { change_id, setting } of changed) {
+      const result = await revert(w, change_id);
+      const made = w.records().find(({ reverts }) => reverts === change_id)!;
+      expect(result).toMatchObject({ ok: true, item: { change_id: made.change_id, reverts: change_id, project_id: PRJ, session_id: SES } });
+      expect(made).toMatchObject({ changed_by: "person", session_id: SES, machine_id: MCH, setting: { before: setting.after, after: setting.before } });
+      expect(w.table.rows("audit").filter(({ pk, operation }) => pk === `PROJECT#${PRJ}` && operation === "setting_changes.revert")).toContainEqual(expect.objectContaining({ target_ids: expect.arrayContaining([change_id, PRJ]) }));
+    }
+    expect([w.projectRow()["name"], w.place()]).toEqual(["acme-web", { doc_branch: null, doc_paths: ["docs"] }]);
+    expect(JSON.stringify(w.table.rows("audit"))).not.toMatch(/acme-shop|acme-web|docs\/guide/);
+  });
+
+  it("ほかの人の変更の記録は読めず、戻せない。持ち主でなくなった本人の戻しは断り、席を失えば記録も見えない", async () => {
+    const w = setup();
+    const { change_id } = (await w.change(RENAME)).changed[0]!;
+    // 同じチームの持ち主でも、ほかの人の記録には届かない
+    w.seat(TEAM, MEMBER, "owner");
+    expect(idsOf(await list(w, SES, human(MEMBER)))).toEqual([]);
+    expect(await revert(w, change_id, human(MEMBER))).toMatchObject({ ok: false, status: 404, reason: "not_found" });
+    w.seat(TEAM, OWNER, "member");
+    expect(await revert(w, change_id)).toMatchObject({ ok: false, status: 403, reason: "role_insufficient" });
+    expect(idsOf(await list(w))).toEqual([change_id]);
+    w.unseat(TEAM, OWNER);
+    expect(idsOf(await list(w))).toEqual([]);
+    expect(await revert(w, change_id)).toMatchObject({ ok: false, status: 404, reason: "not_found" });
+    expect([w.projectRow()["name"], w.records().length]).toEqual(["acme-shop", 1]);
+  });
+
+  it("ミッションのセッションの証明では、読めず、戻せない", async () => {
+    const w = setup();
+    const { change_id } = (await w.change(RENAME)).changed[0]!;
+    expect(await list(w, SES, mission(OWNER))).toMatchObject({ ok: false, status: 404, reason: "not_found" });
+    expect(await revert(w, change_id, mission(OWNER))).toMatchObject({ status: 403, reason: "human_only" });
+    expect([w.projectRow()["name"], w.records().length]).toEqual(["acme-shop", 1]);
+  });
+
+  it("同じ戻しが 2 回届いても 1 回分だけを書き、同じ結果を返す。続けて届いても、同時に届いても同じ", async () => {
+    const w = setup();
+    const [rename, narrow] = (await w.change(RENAME, NARROW)).changed;
+    const first = await revert(w, rename!.change_id);
+    expect(first).toMatchObject({ ok: true });
+    expect(await revert(w, rename!.change_id)).toEqual(first);
+    const [one, other] = await Promise.all([revert(w, narrow!.change_id), revert(w, narrow!.change_id)]);
+    expect(one).toMatchObject({ ok: true });
+    expect(other).toEqual(one);
+    expect(w.records().filter(({ reverts }) => reverts !== undefined)).toHaveLength(2);
+    expect(w.projectRow()["name"]).toBe("acme-web");
+  });
+
+  it("後の変更で今の値が違えば断り、設定も記録も変えない。一覧で今の値が分かる", async () => {
+    const w = setup();
+    const { change_id } = (await w.change(RENAME)).changed[0]!;
+    expect(await w.call(ME, "projects.update", { project_id: PRJ, name: "acme-later", version: w.projectRow()["version"] }, false)).toMatchObject({ ok: true });
+    const before = JSON.stringify([w.table.rows("projects"), w.records()]);
+    expect(await revert(w, change_id)).toMatchObject({ ok: false, status: 409, reason: "state_mismatch" });
+    expect(JSON.stringify([w.table.rows("projects"), w.records()])).toBe(before);
+    expect((await list(w)).items).toMatchObject([{ change_id, current: { name: "acme-later" } }]);
+  });
+
+  it("設定・変更の記録・操作の記録を 1 回のトランザクションで書き、書けなければ 3 つとも前のまま", async () => {
+    const w = setup();
+    const { change_id } = (await w.change(RENAME)).changed[0]!;
+    const sent = w.table.transactions.length;
+    // 書けなかったことの記録（rejected）は残る。戻したことの記録だけを数える
+    const revertedAudits = () => w.table.rows("audit").filter(({ operation, result }) => operation === "setting_changes.revert" && (result as { outcome: string }).outcome === "ok");
+    const state = () => JSON.stringify([w.table.rows("projects"), w.records(), revertedAudits()]);
+    const before = state();
+    const { transactWrite } = w.db;
+    const spy = vi.spyOn(w.db, "transactWrite").mockImplementation(async (items) => {
+      if (items.some(({ key }) => String(key.sk).startsWith("SETTING_CHANGE#"))) throw new Error("書けない");
+      return await transactWrite.call(w.db, items);
+    });
+    await revert(w, change_id).catch(() => null);
+    expect(spy).toHaveBeenCalled();
+    expect(state()).toBe(before);
+    spy.mockRestore();
+    expect(await revert(w, change_id)).toMatchObject({ ok: true });
+    expect(revertedAudits()).not.toEqual([]);
+    const written = w.table.transactions.slice(sent).map((items) => items.filter(({ op }) => op !== "check").map(({ table, key }) => `${table}:${String(key.sk).split("#")[0]}`));
+    const together = written.find((rows) => rows.includes("local:SETTING_CHANGE"))!;
+    expect(together).toEqual(expect.arrayContaining(["projects:PROJECT", expect.stringMatching(/^audit:/)]));
+  });
+
+  it("トグルが Off の間は、読むのも戻すのも断り、設定も記録も変わらない", async () => {
+    const w = setup();
+    const { change_id } = (await w.change(RENAME)).changed[0]!;
+    const off = setup({ on: false });
+    for (const row of w.records()) off.table.seed("local", row as never);
+    off.table.seed("projects", w.projectRow() as never);
+    const before = JSON.stringify([off.table.rows("projects"), off.records()]);
+    expect(off.records()).toHaveLength(1);
+    expect(await list(off)).toMatchObject({ ok: false, reason: "feature_disabled" });
+    expect(await revert(off, change_id)).toMatchObject({ ok: false, reason: "feature_disabled" });
+    expect(JSON.stringify([off.table.rows("projects"), off.records()])).toBe(before);
   });
 });

@@ -9,16 +9,17 @@ import { secretShapeIn } from "@nd-factory/contracts/secret-shapes";
 import type { Clock } from "@nd-factory/core/clock";
 import { mergeByRow, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
-import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
-import type { Id } from "@nd-factory/core/ids";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import { type Id, newId } from "@nd-factory/core/ids";
 import { humanContextOf, type Operate, sessionPlanningContextOf } from "../operate.ts";
-import { load, repositoriesOf } from "../projects/rows.ts";
+import { load, loadAll, repositoriesOf } from "../projects/rows.ts";
+import { whenFlagOn } from "../saas/index.ts";
 import type { LocalDeps } from "./index.ts";
 import { isExpired } from "./rows.ts";
 import type { Call } from "./setting-plan-calls.ts";
 import { failedWith } from "./setting-plan-rows.ts";
 import { type OwnProject, ownProjectChange, ownProjectOf } from "./setting-plans-development.ts";
-import { openPlansOf, operateOf, type PlanAudit, plannedChange, type PlanScope, planWrites, prepare, type ReadableSettings, settingPlansCreate, settingSessionOf } from "./setting-plans.ts";
+import { callOf, openPlansOf, operateOf, type PlanAudit, plannedChange, type PlanScope, planWrites, prepare, type ReadableSettings, settingPlansCreate, settingSessionOf } from "./setting-plans.ts";
 
 // 確認なしの変更と、前の値への戻し（#3977。issues/3877/design.md の「確認なしで変えられる設定の一覧」「データ構造」）。
 // 設定の書き込みは持たず、フロントがふだん呼ぶ操作を本人の権限で呼ぶ。設定の行・変更の記録・操作の記録を、同じトランザクションで書く
@@ -156,7 +157,7 @@ async function changeBack(db: Db, { project_id, setting }: SettingChangeRow): Pr
   return repository === undefined ? null : { kind: setting.kind, project_id, github_repo: repository.github_repo, ...setting.before };
 }
 
-type Reverted = { readonly ok: true; readonly operation: Call["operation"]; readonly setting: ChangedSetting; readonly writes: readonly TransactItem[] } | { readonly ok: false; readonly output: HandlerOutput; readonly current?: Refused["current"] };
+type Reverted = { readonly ok: true; readonly operation: Call["operation"]; readonly setting: ChangedSetting; readonly of: SettingChangeRow; readonly writes: readonly TransactItem[] } | { readonly ok: false; readonly output: HandlerOutput; readonly current?: Refused["current"] };
 
 /**
  * 確認なしで変えた設定を、前の値へ戻す書き込み（設定の行と、戻しの記録の行）。本人の権限で、今の値が記録の新しい値と同じときだけ戻す。違えば、後の変更を消さないよう断り、今の値を返す。
@@ -171,7 +172,7 @@ async function revertedChange(operate: Operate, ctx: HandlerContext, userId: Id<
   const { machine_id, session_id, project_id } = row;
   const setting = settingOf(change, prepared.call);
   const record = recordOf(ctx.clock, { user_id: userId, machine_id, session_id, project_id, setting, reverts: row.change_id, ...made });
-  return { ok: true, operation: prepared.call.operation, setting, writes: [...prepared.output.writes, record] };
+  return { ok: true, operation: prepared.call.operation, setting, of: row, writes: [...prepared.output.writes, record] };
 }
 
 /** セッションのオーガナイザーの戻し。同じセッションが変えたものだけを戻す。ほかのセッションの変更は、在ることも教えない */
@@ -185,6 +186,77 @@ async function readyRevert(asked: Asked): Promise<Ready | Refused> {
   const reverted = await revertedChange(operateOf(deps), humanContextOf(db, clock, own.userId), own.userId, changeId, { change_id, changed_by: "organizer" });
   if (!reverted.ok) return { ...refused(reasonOf(reverted.output)), ...(reverted.current === undefined ? {} : { current: reverted.current }) };
   return { outcome: { result: "changed", changed: [{ change_id, setting: reverted.setting }] }, writes: [...reverted.writes, auditOf(asked, reverted.operation, change_id, 0)] };
+}
+
+// ---- 本人の操作 ----
+
+/** 本人の、期限の内の変更の記録（新しい順） */
+const openChangesOf = async (db: Db, userId: Id<"usr">, nowMs: number): Promise<SettingChangeRow[]> =>
+  (await loadAll(db, settingChangeCodec, `USER#${userId}`, "SETTING_CHANGE#", "local"))
+    .map(({ row }) => row)
+    .filter((row) => !isExpired(row.expire_at, nowMs))
+    .sort((a, b) => b.changed_at.localeCompare(a.changed_at) || b.change_id.localeCompare(a.change_id));
+
+/** 変えた設定の、今の値。対象がもう無ければ null */
+async function currentOf(db: Db, clock: Clock, userId: Id<"usr">, row: SettingChangeRow): Promise<ChangedSetting["before"] | null> {
+  const change = await changeBack(db, row);
+  const call = change === null ? null : await callOf({ db, clock, userId }, change);
+  return change === null || call === null ? null : settingOf(change, call).before;
+}
+
+/** 同じ対象は 1 回だけ読む */
+function readOnce<T>(read: (row: SettingChangeRow) => Promise<T>, keyOf: (row: SettingChangeRow) => string): (row: SettingChangeRow) => Promise<T> {
+  const reads = new Map<string, Promise<T>>();
+  return (row) => {
+    const key = keyOf(row);
+    const known = reads.get(key) ?? read(row);
+    reads.set(key, known);
+    return known;
+  };
+}
+
+/** そのセッションで変えた設定の記録。本人のログインだけに返す。席を失ったプロジェクトのものは、名前も今の値も出さない */
+const listHandler: Handler = async (raw, { principal, db, clock }) => {
+  const { machine_id, session_id } = raw as Pick<SettingChangeRow, "machine_id" | "session_id">;
+  if (principal.kind !== "human") return failedWith("not_found");
+  const { userId } = principal;
+  const projectOf = readOnce(({ project_id }) => ownProjectOf(db, userId, { project_id }), ({ project_id }) => project_id);
+  const valueOf = readOnce((row) => currentOf(db, clock, userId, row), ({ setting }) => setting.target_id);
+  const rows = (await openChangesOf(db, userId, clock.epochMs())).filter((row) => row.machine_id === machine_id && row.session_id === session_id);
+  const items = await Promise.all(
+    rows.map(async (row) => {
+      if ((await projectOf(row)) === null) return [];
+      const { change_id, project_id, changed_by, setting, reverts, changed_at } = row;
+      return [{ change_id, session_id, project_id, changed_by, setting, ...(reverts === undefined ? {} : { reverts }), current: await valueOf(row), changed_at }];
+    }),
+  );
+  return { result: { ok: true, items: items.flat(), next_cursor: null }, writes: [] };
+};
+
+/** 本人の「元に戻す」。設定と変更の記録は、dispatch が操作の記録と同じトランザクションで書く */
+const revertHandler =
+  (deps: LocalDeps): Handler =>
+  async (raw, ctx) => {
+    const { change_id: reverts } = raw as Pick<SettingChangeRow, "change_id">;
+    if (ctx.principal.kind !== "human") return failedWith("not_found");
+    const { userId } = ctx.principal;
+    const answer = (change_id: string, { project_id, session_id }: Pick<SettingChangeRow, "project_id" | "session_id">) => ({
+      result: { ok: true as const, item: { change_id, reverts, project_id, session_id } },
+      auditCounterparts: [{ projectId: project_id as Id<"prj">, hidesActor: false }],
+    });
+    // もう戻してあれば、別のキーで届いても 2 回目は書かない
+    const made = (await openChangesOf(ctx.db, userId, ctx.clock.epochMs())).find((row) => row.reverts === reverts);
+    if (made !== undefined) return { ...answer(made.change_id, made), writes: [] };
+    const change_id = newId("scg", ctx.clock);
+    const reverted = await revertedChange(operateOf(deps), ctx, userId, reverts, { change_id, changed_by: "person" });
+    if (!reverted.ok) return reverted.output;
+    // 並んだ書き込みで外れたら読み直す。同時に届いた同じ戻しは「もう戻してある」に、ほかの変更は state_mismatch になる
+    return { ...answer(change_id, reverted.of), writes: reverted.writes.map((write) => ({ ...write, onConflict: "rebuild" as const })) };
+  };
+
+export function settingChangeHandlers(deps: LocalDeps): Readonly<Record<string, Handler>> {
+  const whenOn = (handler: Handler): Handler => whenFlagOn(deps.flags ?? { isOn: async () => false }, "session_settings", handler);
+  return { "setting_changes.list": whenOn(listHandler), "setting_changes.revert": whenOn(revertHandler(deps)) };
 }
 
 // ---- 要求 ----

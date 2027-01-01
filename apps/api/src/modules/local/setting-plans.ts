@@ -308,7 +308,7 @@ const CALL_READERS: { readonly [Kind in CalledChange["kind"]]: CallReader<Kind> 
 };
 
 /** 確定のときに呼ぶ操作と、今の値。対象が無ければ null（見えない対象は、操作の認可が同じ理由で断る） */
-async function callOf(from: CallSource, change: CalledChange): Promise<Call | null> {
+export async function callOf(from: CallSource, change: CalledChange): Promise<Call | null> {
   // 表は種類ごとに型を照らしてある。引いた読み手と変更の種類が同じことは、型では表せない
   const read = CALL_READERS[change.kind] as CallReader<CalledChange["kind"]>;
   return await read(from, change);

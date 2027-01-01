@@ -127,6 +127,7 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   // もう確定したか戻した変更は、2 回目は断られる
   "setting_plans.apply": REPEATABLE,
   "setting_plans.import": REPEATABLE,
+  "setting_changes.revert": REPEATABLE,
   // 2 つ付いても、同じ中身と渡す先の印が 2 つ残るだけである
   "development_confirmations.create": REPEATABLE,
   "machine_registrations.confirm_code": REPEATABLE,

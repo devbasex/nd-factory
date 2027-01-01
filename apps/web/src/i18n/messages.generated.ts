@@ -49,6 +49,7 @@ import enLocalSecretEntry from "./messages/en/local/secret-entry.json";
 import enLocalSessionActions from "./messages/en/local/session-actions.json";
 import enLocalSessionMessages from "./messages/en/local/session-messages.json";
 import enLocalSession from "./messages/en/local/session.json";
+import enLocalSettingChanges from "./messages/en/local/setting-changes.json";
 import enLocalSettingPlans from "./messages/en/local/setting-plans.json";
 import enLocalStart from "./messages/en/local/start.json";
 import enLocalStatus from "./messages/en/local/status.json";
@@ -138,6 +139,7 @@ import jaLocalSecretEntry from "./messages/ja/local/secret-entry.json";
 import jaLocalSessionActions from "./messages/ja/local/session-actions.json";
 import jaLocalSessionMessages from "./messages/ja/local/session-messages.json";
 import jaLocalSession from "./messages/ja/local/session.json";
+import jaLocalSettingChanges from "./messages/ja/local/setting-changes.json";
 import jaLocalSettingPlans from "./messages/ja/local/setting-plans.json";
 import jaLocalStart from "./messages/ja/local/start.json";
 import jaLocalStatus from "./messages/ja/local/status.json";
@@ -229,6 +231,7 @@ export const en = {
   ...enLocalSessionActions,
   ...enLocalSessionMessages,
   ...enLocalSession,
+  ...enLocalSettingChanges,
   ...enLocalSettingPlans,
   ...enLocalStart,
   ...enLocalStatus,
@@ -351,6 +354,7 @@ export const en = {
     ...enLocalSessionActions["local"],
     ...enLocalSessionMessages["local"],
     ...enLocalSession["local"],
+    ...enLocalSettingChanges["local"],
     ...enLocalSettingPlans["local"],
     ...enLocalStart["local"],
     ...enLocalStatus["local"],
@@ -447,6 +451,7 @@ export const ja = {
   ...jaLocalSessionActions,
   ...jaLocalSessionMessages,
   ...jaLocalSession,
+  ...jaLocalSettingChanges,
   ...jaLocalSettingPlans,
   ...jaLocalStart,
   ...jaLocalStatus,
@@ -569,6 +574,7 @@ export const ja = {
     ...jaLocalSessionActions["local"],
     ...jaLocalSessionMessages["local"],
     ...jaLocalSession["local"],
+    ...jaLocalSettingChanges["local"],
     ...jaLocalSettingPlans["local"],
     ...jaLocalStart["local"],
     ...jaLocalStatus["local"],

@@ -4,7 +4,7 @@ import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
 import type { LocalDeps } from "../deps.ts";
 import { settingPlanImportHandler } from "../setting-plans-import.ts";
-import { settingRequestsCreate } from "../setting-changes.ts";
+import { settingChangeHandlers, settingRequestsCreate } from "../setting-changes.ts";
 import { type PlanAudit, type ReadableSettings, settingPlanHandlers } from "../setting-plans.ts";
 
 type MachineRoutes = {
@@ -19,6 +19,7 @@ export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
 export const handlers = (deps: LocalDeps) => ({
   ...settingPlanHandlers(deps),
   "setting_plans.import": settingPlanImportHandler(deps),
+  ...settingChangeHandlers(deps),
 });
 
-export const TARGETLESS_OPERATIONS = ["setting_plans.list", "setting_plans.apply", "setting_plans.import"] as const;
+export const TARGETLESS_OPERATIONS = ["setting_plans.list", "setting_plans.apply", "setting_plans.import", "setting_changes.list", "setting_changes.revert"] as const;

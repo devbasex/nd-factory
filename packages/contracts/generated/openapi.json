@@ -11082,6 +11082,104 @@
 }
 },
 
+"/v1/setting_changes/list": {
+"post": {
+"operationId": "setting_changes.list",
+"description": "list setting_changes",
+"x-same-target": "item",
+"requestBody": {
+"required": true,
+"content": {
+"application/json": {
+"schema": {
+"minItems": 1,
+"maxItems": 100,
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/setting_changes.list.item"
+}
+}
+}
+}
+},
+"responses": {
+"200": {
+"description": "results per item",
+"content": {
+"application/json": {
+"schema": {
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/setting_changes.list.result"
+}
+}
+}
+}
+},
+"default": {
+"description": "request error",
+"content": {
+"application/problem+json": {
+"schema": {
+"$ref": "#/components/schemas/problem"
+}
+}
+}
+}
+}
+}
+},
+
+"/v1/setting_changes/revert": {
+"post": {
+"operationId": "setting_changes.revert",
+"description": "revert setting_changes",
+"x-same-target": [
+"change_id"
+],
+"requestBody": {
+"required": true,
+"content": {
+"application/json": {
+"schema": {
+"minItems": 1,
+"maxItems": 100,
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/setting_changes.revert.item"
+}
+}
+}
+}
+},
+"responses": {
+"200": {
+"description": "results per item",
+"content": {
+"application/json": {
+"schema": {
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/setting_changes.revert.result"
+}
+}
+}
+}
+},
+"default": {
+"description": "request error",
+"content": {
+"application/problem+json": {
+"schema": {
+"$ref": "#/components/schemas/problem"
+}
+}
+}
+}
+}
+}
+},
+
 "/v1/development_confirmations/list": {
 "post": {
 "operationId": "development_confirmations.list",
@@ -21991,6 +22089,44 @@
 "required": [
 "commit",
 "items",
+"idempotency_key"
+],
+"additionalProperties": false
+},
+
+"setting_changes.list.item": {
+"type": "object",
+"properties": {
+"machine_id": {
+"type": "string",
+"pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"session_id": {
+"type": "string",
+"pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"machine_id",
+"session_id"
+],
+"additionalProperties": false
+},
+
+"setting_changes.revert.item": {
+"type": "object",
+"properties": {
+"change_id": {
+"type": "string",
+"pattern": "^scg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"idempotency_key": {
+"type": "string",
+"pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"change_id",
 "idempotency_key"
 ],
 "additionalProperties": false
@@ -103252,6 +103388,676 @@
 "reason": {
 "type": "string",
 "const": "github_rate_limited"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+}
+]
+}
+]
+},
+
+"setting_changes.list.result": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": true
+},
+"items": {
+"type": "array",
+"items": {
+"type": "object",
+"properties": {
+"change_id": {
+"type": "string",
+"pattern": "^scg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"session_id": {
+"type": "string",
+"pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"project_id": {
+"type": "string",
+"pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"changed_by": {
+"type": "string",
+"enum": [
+"organizer",
+"person"
+]
+},
+"setting": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"kind": {
+"type": "string",
+"const": "project_rename"
+},
+"target_id": {
+"type": "string",
+"pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"before": {
+"type": "object",
+"properties": {
+"name": {
+"type": "string",
+"minLength": 1,
+"maxLength": 100
+}
+},
+"required": [
+"name"
+],
+"additionalProperties": false
+},
+"after": {
+"type": "object",
+"properties": {
+"name": {
+"type": "string",
+"minLength": 1,
+"maxLength": 100
+}
+},
+"required": [
+"name"
+],
+"additionalProperties": false
+}
+},
+"required": [
+"kind",
+"target_id",
+"before",
+"after"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"kind": {
+"type": "string",
+"const": "repository_documents"
+},
+"target_id": {
+"type": "string",
+"pattern": "^repo_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"github_repo": {
+"type": "string",
+"pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+},
+"before": {
+"type": "object",
+"properties": {
+"doc_branch": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 255,
+"pattern": "^[^\\s~^:?*[\\\\]+$"
+},
+{
+"type": "null"
+}
+]
+},
+"doc_paths": {
+"minItems": 1,
+"maxItems": 10,
+"type": "array",
+"items": {
+"type": "string",
+"pattern": "^(?:\\.|\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}(?:\\/\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}){0,31})$"
+}
+}
+},
+"required": [
+"doc_branch",
+"doc_paths"
+],
+"additionalProperties": false
+},
+"after": {
+"type": "object",
+"properties": {
+"doc_branch": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 255,
+"pattern": "^[^\\s~^:?*[\\\\]+$"
+},
+{
+"type": "null"
+}
+]
+},
+"doc_paths": {
+"minItems": 1,
+"maxItems": 10,
+"type": "array",
+"items": {
+"type": "string",
+"pattern": "^(?:\\.|\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}(?:\\/\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}){0,31})$"
+}
+}
+},
+"required": [
+"doc_branch",
+"doc_paths"
+],
+"additionalProperties": false
+}
+},
+"required": [
+"kind",
+"target_id",
+"github_repo",
+"before",
+"after"
+],
+"additionalProperties": false
+}
+]
+},
+"reverts": {
+"type": "string",
+"pattern": "^scg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"current": {
+"anyOf": [
+{
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"name": {
+"type": "string",
+"minLength": 1,
+"maxLength": 100
+}
+},
+"required": [
+"name"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"doc_branch": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 255,
+"pattern": "^[^\\s~^:?*[\\\\]+$"
+},
+{
+"type": "null"
+}
+]
+},
+"doc_paths": {
+"minItems": 1,
+"maxItems": 10,
+"type": "array",
+"items": {
+"type": "string",
+"pattern": "^(?:\\.|\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}(?:\\/\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}){0,31})$"
+}
+}
+},
+"required": [
+"doc_branch",
+"doc_paths"
+],
+"additionalProperties": false
+}
+]
+},
+{
+"type": "null"
+}
+]
+},
+"changed_at": {
+"type": "string",
+"format": "date-time",
+"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+}
+},
+"required": [
+"change_id",
+"session_id",
+"project_id",
+"changed_by",
+"setting",
+"current",
+"changed_at"
+],
+"additionalProperties": false
+}
+},
+"next_cursor": {
+"type": [
+"string",
+"null"
+]
+}
+},
+"required": [
+"ok",
+"items",
+"next_cursor"
+],
+"additionalProperties": false
+},
+{
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "item_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "not_found"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "role_insufficient"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+}
+]
+}
+]
+},
+
+"setting_changes.revert.result": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": true
+},
+"item": {
+"type": "object",
+"properties": {
+"change_id": {
+"type": "string",
+"pattern": "^scg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"reverts": {
+"type": "string",
+"pattern": "^scg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"project_id": {
+"type": "string",
+"pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"session_id": {
+"type": "string",
+"pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"change_id",
+"reverts",
+"project_id",
+"session_id"
+],
+"additionalProperties": false
+}
+},
+"required": [
+"ok",
+"item"
+],
+"additionalProperties": false
+},
+{
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "item_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "not_found"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "role_insufficient"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "version_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "state_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 422
+},
+"reason": {
+"type": "string",
+"const": "idempotency_key_reused"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "in_progress"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
 },
 "fields": {
 "type": "array",

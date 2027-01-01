@@ -125,10 +125,11 @@ function useTalkQueue({ client, io }: Pick<TalkSource, "client" | "io">, machine
 /** 会話の末尾に出しているカードのうち、出したことをページが知るもの。鍵が変わったら、末尾を見ている人には末尾へ送る */
 function useTailCards() {
   const [planKey, setPlanKey] = useState("");
+  const [changesKey, setChangesKey] = useState("");
   const [browserKey, setBrowserKey] = useState("");
   // 別のページでつながっている、手元の Chrome への接続。カードが読み、帯が出す
   const [browserElsewhere, setBrowserElsewhere] = useState<ComponentProps<typeof BrowserBar>["elsewhere"]>(null);
-  return { planKey, setPlanKey, browserKey, setBrowserKey, browserElsewhere, setBrowserElsewhere };
+  return { planKey, setPlanKey, changesKey, setChangesKey, browserKey, setBrowserKey, browserElsewhere, setBrowserElsewhere };
 }
 
 /** 停止・再開・削除の口。見出しと入力欄の場所の「再開」で 1 つを使い、押した後の確かめと準備を同じにする */

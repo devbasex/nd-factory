@@ -1576,6 +1576,20 @@
 
 {
 "method": "POST",
+"path": "/v1/setting_changes/list",
+"operation": "setting_changes.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/setting_changes/revert",
+"operation": "setting_changes.revert",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/development_confirmations/list",
 "operation": "development_confirmations.list",
 "endpoint": "user"
