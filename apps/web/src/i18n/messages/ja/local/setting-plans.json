@@ -3,7 +3,6 @@
     "settingPlans": {
       "title": "設定の案",
       "lead": "AI が書いた案です。確定するまで何も変わりません。",
-      "notYet": "次の登録は、まだここで確定できません。設定のページで登録してください。",
       "changes": {
         "team_create": "チーム「{{name}}」を作成",
         "team_rename": "チーム「{{team}}」の名前を「{{name}}」にする",

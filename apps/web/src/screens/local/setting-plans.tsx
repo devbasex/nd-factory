@@ -21,6 +21,7 @@ import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import type { KeptDrafts } from "./kept-draft.ts";
+import { HeldEntries, hasHeldEntry, hasOpenHeldEntry, heldDuesOf } from "./held-entry.tsx";
 import { ownValueLines, ReachNote, type ValueLine } from "./own-project-changes.tsx";
 import { type LinkedRepositories, PlanGithub, type TeamNeed } from "./plan-github.tsx";
 import { hasOpenSecretEntry, hasSecretEntry, SecretEntryCard } from "./secret-entry.tsx";
@@ -35,20 +36,18 @@ import { UnsavedCounts } from "./unsaved-counts.tsx";
 type Plan = ListRow<"setting_plans.list">;
 type PlanChange = Plan["changes"][number];
 type Change = Extract<PlanChange["change"], { kind: Exclude<SessionSettingChange, SecretEntryChange>["kind"] | OwnProjectSettingChange["kind"] | "session_create" }>;
-/** 後の版が書く、預けた値（held）を使う登録。題だけを出し、確定の操作は出さない */
-type LaterChange = Extract<PlanChange["change"], { kind: "secret_entry" }>;
 /** 案の変更 1 件と、案の中の番号。moveTo は、シークレットを移す先に本人が選んだアカウントグループ */
 type Entry = PlanChange & { readonly index: number; readonly change: Change; readonly moveTo?: HeldAccountGroupRef | undefined };
 /** シークレットを渡す変更の、確かめるものの欄。すべて読めたかを onRead で受ける */
 type ShareField = { readonly target: ShareTarget; readonly onRead: (isRead: boolean) => void };
 type Values = PlanChange["before"];
 /** 見出しと値の文を持つ変更。会話のカードの種類と、設定の控えの取り込みの案（ndf-home-import.tsx）が使う種類 */
-type Described = Pick<PlanChange, "names" | "before"> & { readonly change: Extract<PlanChange["change"], { kind: Change["kind"] | "team_create" | "team_rename" | "project_rename" | "account" | LaterChange["kind"] }> };
+type Described = Pick<PlanChange, "names" | "before"> & { readonly change: Extract<PlanChange["change"], { kind: Change["kind"] | "team_create" | "team_rename" | "project_rename" | "account" | "secret_entry" }> };
 
 /** 案を読み直す間隔（ミリ秒） */
 const POLL_MS = 5_000;
 
-/** カードで確定しない種類。PC から転送は件数だけを、シークレットの入力は別のカード（secret-entry.tsx）を出す。ほかは、設定の控えの取り込みの案か、前に書いた案だけにある種類で、このカードには出さない */
+/** カードで確定しない種類。PC から転送は件数だけを、シークレットの登録は別のカード（secret-entry.tsx・held-entry.tsx）を出す。ほかは、設定の控えの取り込みの案か、前に書いた案だけにある種類で、このカードには出さない */
 const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], Change["kind"]>, "count" | "entry" | "hidden">> = {
   secret_transfer: "count",
   secret_entry: "entry",
@@ -66,8 +65,7 @@ const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], 
 const isConfirmedHere = (change: PlanChange["change"]): change is Change => !(change.kind in NOT_CONFIRMED_HERE) && !("team_change" in change) && !("project_change" in change);
 
 const entriesOf = (plan: Plan): Entry[] => plan.changes.flatMap((entry, index) => (isConfirmedHere(entry.change) ? [{ ...entry, change: entry.change, index }] : []));
-const isTitleOnly = (change: PlanChange["change"]): change is LaterChange => change.kind === "secret_entry" && change.held !== undefined;
-const isOpen = (plan: Plan): boolean => !plan.direct && plan.changes.some(({ change, state }) => state === "open" && (isConfirmedHere(change) || isTitleOnly(change) || NOT_CONFIRMED_HERE[change.kind] === "count"));
+const isOpen = (plan: Plan): boolean => !plan.direct && plan.changes.some(({ change, state }) => state === "open" && (isConfirmedHere(change) || NOT_CONFIRMED_HERE[change.kind] === "count"));
 
 /** アカウントの設定の変更が、今どの値にしたか。確定を待つ間は null */
 function accountValuesOf({ change, before, state }: PlanChange): Values | null {
@@ -134,8 +132,8 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
     [machineId, sessionId, pathname],
   );
   const read = useScreenRead(spec, client, io);
-  // 確定を待つ案の期限が過ぎたら、番号が進まなくても読み直す
-  const dues = (valueOf(read) ?? []).filter(isOpen).map(({ expires_at }) => Date.parse(expires_at));
+  // 確定を待つ案か、預けた値の登録の期限が過ぎたら、番号が進まなくても読み直す
+  const dues = (valueOf(read) ?? []).flatMap((plan) => [...(isOpen(plan) || hasOpenHeldEntry(plan) ? [Date.parse(plan.expires_at)] : []), ...heldDuesOf(plan)]);
   useMarkedReload(read, { machineId, containerId: sessionId, number: "cards", dueAt: dues.length === 0 ? null : Math.min(...dues) }, POLL_MS, io);
   const action = useSettingsAction(client, io, { returnTo: pathname, failed: "local.settingPlans.failed", reload: read.reload });
   const plans = valueOf(read);
@@ -145,6 +143,8 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
   // シークレットの入力のカード。入れ終えた後も、次の案が出るまでは「登録済み」を出す
   const entriesOn = useContext(FeatureFlagsContext).get("mission_scenarios") === true;
   const secretPlans = entriesOn ? (plans ?? []).filter((plan, at) => hasSecretEntry(plan) && (at === 0 || hasOpenSecretEntry(plan))) : [];
+  // 預けた値の登録のカード。登録した後も、次の案が出るまでは「登録済み」を出す
+  const heldPlans = (plans ?? []).filter((plan, at) => hasHeldEntry(plan) && (at === 0 || hasOpenHeldEntry(plan)));
   // チームごとの、導入で許したリポジトリ。読めるまでは無い
   const [linked, setLinked] = useState<LinkedRepositories>(new Map());
   const onLinked = useCallback((teamId: string, repositories: ReadonlySet<string> | null) => {
@@ -156,7 +156,7 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
     });
   }, []);
   // 導入を読み終えて接続の欄が増えたときも、末尾へ送る
-  const shownKey = [...shown.map((plan) => plan.plan_id), ...secretPlans.map((plan) => `secret:${plan.plan_id}`), ...linked.keys()].join(" ");
+  const shownKey = [...shown.map((plan) => plan.plan_id), ...secretPlans.map((plan) => `secret:${plan.plan_id}`), ...heldPlans.map((plan) => `held:${plan.plan_id}`), ...linked.keys()].join(" ");
   useEffect(() => onShown(shownKey), [shownKey, onShown]);
   // 会話の AI がこのページを開いた後に作ったチームと、その後にできたプロジェクトは、枠の一覧に無い。使う案が出たら読み直す
   const creating = shown.filter((plan) => entriesOf(plan).some(({ change }) => change.kind === "project_create" || change.kind === "repository_add")).map((plan) => plan.plan_id).join(" ");
@@ -164,7 +164,7 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
   useEffect(() => {
     if (creating !== "") reloadFrame?.();
   }, [creating, reloadFrame]);
-  if (shown.length + secretPlans.length === 0 && action.note === null) return null;
+  if (shown.length + secretPlans.length + heldPlans.length === 0 && action.note === null) return null;
 
   // 入力のカードは、ほかの案の有無によらず同じ所に置く。置く所が変わると、書きかけの値が消える
   return (
@@ -173,6 +173,13 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
         <div className="nd-setting-plans" data-part="secret-entries">
           {secretPlans.map((plan) => (
             <SecretEntryCard key={plan.plan_id} client={client} io={io} frame={frame} plan={plan} kept={kept} returnTo={pathname} />
+          ))}
+        </div>
+      )}
+      {heldPlans.length === 0 ? null : (
+        <div className="nd-setting-plans" data-part="held-entries">
+          {heldPlans.map((plan) => (
+            <HeldEntries key={plan.plan_id} client={client} io={io} frame={frame} plan={plan} returnTo={pathname} />
           ))}
         </div>
       )}
@@ -346,7 +353,7 @@ function OpenPlan({ plan, online, busy, linked, kept, teams, projectTeams, conne
   const [readShares, onShareRead] = useReadShares();
   const owned = ownedOf(teams);
   const entries = editedEntries(plan, edits, owned);
-  if (entries.length === 0) return plan.changes.some(({ change }) => isTitleOnly(change)) ? <TitleOnlyChanges plan={plan} /> : <TransferPlan plan={plan} />;
+  if (entries.length === 0) return <TransferPlan plan={plan} />;
   const selected = entries.filter(({ index, state }) => state === "open" && !edits.skipped.includes(index));
   const chosen = selected.filter((entry) => isReady(entry, linked, projectTeams, readShares)).map((entry) => ({ index: entry.index, change: sentChange(entry) }));
   const toggle = (index: number, on: boolean) => setEdits({ ...edits, skipped: on ? edits.skipped.filter((other) => other !== index) : [...edits.skipped, index] });
@@ -372,30 +379,10 @@ function OpenPlan({ plan, online, busy, linked, kept, teams, projectTeams, conne
           </PlanChangeRow>
         );
       })}
-      <TitleOnlyChanges plan={plan} />
       {needsOf(selected, teams, projectTeams).map(connection)}
       <Button variant="primary" needsConnection={!online} disabled={busy || chosen.length === 0 || chosen.some(({ change }) => hasBlank(change))} onClick={() => onConfirm(chosen)}>
         {t("local.settingPlans.confirm", { count: chosen.length })}
       </Button>
-    </div>
-  );
-}
-
-/** まだ確定できない変更の題と、確定できないこと。無ければ何も出さない */
-function TitleOnlyChanges({ plan }: { plan: Plan }) {
-  const { t } = useI18n();
-  const entries = plan.changes.flatMap(({ change, ...entry }, index) => (isTitleOnly(change) ? [{ ...entry, change, index }] : []));
-  if (entries.length === 0) return null;
-  return (
-    <div data-part="title-only">
-      <p className="nd-note">{t("local.settingPlans.notYet")}</p>
-      {entries.map((entry) => (
-        <div key={entry.index} className="nd-setting-change" data-change={entry.change.kind} data-state={entry.state}>
-          <p>
-            {titleOf(t, entry)} {entry.state === "applied" ? <StatusBadge tone="done" labelKey="local.settingPlans.applied" /> : null}
-          </p>
-        </div>
-      ))}
     </div>
   );
 }

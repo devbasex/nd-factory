@@ -55,7 +55,7 @@
 
 | 変えるもの | 種類 | 確定で呼ぶ操作 |
 | --- | --- | --- |
-| シークレットの登録・値の入れ直し | `secret_entry` | `secrets.create`・`secrets.update`。値は本人がカードに入れる |
+| シークレットの登録・値の入れ直し | `secret_entry` | `secrets.create`・`secrets.update`。値は本人がカードに入れる。AI が用意した値は、[預けた値を使う登録の案](#預けた値を使う登録の案) にする |
 | シークレットの用途・渡し方、削除 | `secret_update`・`secret_delete` | `secrets.update`・`secrets.delete` |
 | シークレットの渡し先の追加 | `secret_share` | `secret_shares.create` |
 | リポジトリの追加・削除、文書の場所 | `repository_add`・`repository_remove`・`repository_documents` | `repositories.add`・`repositories.remove`・`repositories.update` |
@@ -80,7 +80,40 @@
 
 カードの例は、[シークレットと役割の変更](mock/issue-3975-secrets-and-roles.webp)・[リポジトリと文書の場所とクラウドの連携の変更](mock/issue-3975-project.webp)・[渡し先を決められない案](mock/issue-3975-share-unresolved.webp)・[スマートフォンの幅](manual/images/conversation-plan-secret-delete.webp) にある。
 
-プロジェクトの名前の変更（`project_rename`）は、まだ案にできない。`secret_update`・`secret_delete`・`repository_remove`・`repository_documents`・`seat_update`・`seat_delete`・`cloud_federation` は開発のセッションだけの種類で、ミッションのセッションが出すと `not_in_mission` で断る。トグルが Off になっても、受けてあった案は本人が確定できる。
+プロジェクトの名前の変更（`project_rename`）は、まだ案にできない。`secret_update`・`secret_delete`・`repository_remove`・`repository_documents`・`seat_update`・`seat_delete`・`cloud_federation` は開発のセッションだけの種類で、ミッションのセッションが出すと `not_in_mission` で断る。トグルが Off になっても、受けてあった案は本人が確定できる。例外は [預けた値を使う登録の案](#預けた値を使う登録の案) で、Off の間は確定も `feature_disabled` で断る。
+
+## 預けた値を使う登録の案
+
+AI が作った鍵やコマンドの出力を、会話・引数・ログに出さずに登録するための案である。値は、AI が案を出したセッションのコンテナのメモリに預け、案は預けた値の ID（`held`）と大きさ（`held_bytes`）だけを持つ。API とカードはできているが、**値を預けるコマンドと、nd ランタイムが値を送る側はまだ無い**。できるまで、この案は出せない。
+
+```mermaid
+sequenceDiagram
+    actor U as 本人（カード）
+    participant A as API
+    participant N as nd ランタイム（値のある PC）
+    participant I as 受け取りの関数（暗号化だけ）
+    U->>A: setting_plans.apply（預けた値の ID・置き換えるか）
+    A->>A: 転送の行を作る（10 分の期限）
+    N->>A: machine.secret_transfers.list（held_transfers）
+    N->>I: machine.secret_transfers.deliver（値か、値が無いこと）
+    I->>I: 登録し、結果を案の行と会話へ書く
+```
+
+| 決まり | 理由 |
+| --- | --- |
+| 受けるのは、トグル `session_settings` が On の開発のセッションからだけ。ミッションのセッションは `not_in_mission`、トグルが Off の間は `not_in_development`、使える機能 [`held_secrets`](detail/runtime-update.md#使える機能の知らせ) を知らせない nd ランタイムは `runtime_outdated` で断る | 値を送れない PC の案を、本人に確定させない |
+| カードに、名前・登録先・渡し方・渡すとき・大きさと、値をこのセッションの AI が用意したことを出す。値は出さない | 値は PC の中だけにあり、フロントには届かない |
+| PC がオフラインの間と、オンラインかがまだ分からない間は、確定を押せず、理由を出す | 確定したのに登録されないことを減らす |
+| 同じ名前の登録済みの値があれば、カードにそのことを出し、確定すると値だけを替える。渡し方と渡すプロジェクトは変えない。カードを読んだ後に登録されていれば、替えずに `name_taken` を返す | 本人が読んでいない置き換えをしない。本人が値を入れるカードと同じ扱いにする |
+| 確定しても、登録できるまで案は「確定前」のままにし、カードに「PC からの登録を待っています」を出す。その間は、もう一度は確定できない | 登録されていないものを、AI にも本人にも登録されたと見せない |
+| 値は [PC から転送](secret-transfer.md#値の届け方) と同じ転送の行・受け取りの関数・断る決まりで登録する | 値を受けて暗号化する道を 2 つ持たない |
+| 登録の結果は、案の行・転送の行・会話への文に、1 回のトランザクションで書く。会話の文には、登録できなかった理由と次にすることを添える | 会話だけが知っている、または案だけが進んだ状態を作らない |
+| 値が PC にもう無ければ、登録せずに `held_value_missing` を返す。セッションのコンテナが止まっていれば、確定の時点で返す。次にすることは、値を預け直して案を出し直すこと | 預けた値は、コンテナが止まると消える |
+| 期限までに結果が届かないか、登録できなければ、カードに理由を出し、もう一度確定できる | 値が残っていれば、作り直さずに済む |
+
+カードの例は、[確定を待つ間](mock/issue-3976-ready.png)（[スマートフォンの幅](mock/issue-3976-ready-phone.png)）・[PC がオフラインの間](mock/issue-3976-offline.png)・[PC からの登録を待つ間](mock/issue-3976-waiting.png)・[預けた値が無くなっていたとき](mock/issue-3976-missing.png) にある。
+
+転送の行の `held` と案の行の `held_bytes`・`transfer_id` は、前の版の API が読めない。書き始めるのは `held_secrets` を知らせる nd ランタイムを配った後なので、読める版が先に反映される。
 
 ## 開発のセッションから読む設定
 

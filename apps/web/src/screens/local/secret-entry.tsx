@@ -74,7 +74,7 @@ function holderOf(place: SecretEntryPlace): SecretHolder {
   return place.holder === "project" ? { holder: "project", project_id: place.project_id } : { holder: "team", team_id: place.team_id };
 }
 
-function placeLabel({ t }: Pick<I18n, "t">, frame: FrameState, place: SecretEntryPlace): string {
+export function placeLabel({ t }: Pick<I18n, "t">, frame: FrameState, place: SecretEntryPlace): string {
   if (place.holder === "user") return t("local.secretEntry.places.user");
   if (place.holder === "project") return t("local.secretEntry.places.project", { name: projectNameOf(frame, place.project_id) });
   return t("local.secretEntry.places.team", { name: frame.teams?.find(({ team_id }) => team_id === place.team_id)?.name ?? place.team_id });
@@ -138,7 +138,7 @@ function outlineOf(planned: SecretEntryChange, edits: Edits, locale: I18n["local
 }
 
 /** このカードで登録済みの行。アカウントグループが 2 つ以上か、読めていなければ、選んだものの中だけを見る。選んだものが分からない登録済みの変更は、同じ名前が 1 つのときだけ決める */
-function existingOf(secrets: readonly Secret[], name: string, groups: CardRead["groups"], group: AccountGroupRef | null, isOpen: boolean): Secret | undefined {
+export function existingOf(secrets: readonly Secret[], name: string, groups: CardRead["groups"], group: AccountGroupRef | null, isOpen: boolean): Secret | undefined {
   const named = secrets.filter((secret) => secret.name === name);
   if (groups !== null && groups.length < 2) return named[0];
   if (group === null) return !isOpen && named.length === 1 ? named[0] : undefined;
@@ -189,7 +189,7 @@ function sendEntries(action: SettingsAction, plan: Plan, [first, ...rest]: reado
 }
 
 /** カードが読むものと、そこから決まるアカウントグループの選び方。chosen は、人が選んだアカウントグループ */
-function useCardRead({ client, io, returnTo }: Pick<Props, "client" | "io" | "returnTo">, place: SecretEntryPlace, chosen: AccountGroupRef | null) {
+export function useCardRead({ client, io, returnTo }: Pick<Props, "client" | "io" | "returnTo">, place: SecretEntryPlace, chosen: AccountGroupRef | null) {
   const holderKey = JSON.stringify(holderOf(place));
   // 登録先を本人に替えたときに分かっているよう、登録先によらず読む
   const readsGroups = useContext(FeatureFlagsContext).get("account_groups") === true;
@@ -311,7 +311,7 @@ function EntryDone({ name }: { name: string }) {
 }
 
 /** アカウントグループの一覧を読めなかった知らせ。もう一度読めるまで、登録させない。読んでいる間は出さない */
-function GroupsUnread({ read }: { read: ReturnType<typeof useCardRead>["read"] }) {
+export function GroupsUnread({ read }: { read: ReturnType<typeof useCardRead>["read"] }) {
   const { t, guideMode } = useI18n();
   if (read.kind === "loading" || read.kind === "held") return null;
   const happened = t("local.secretEntry.groupsUnread");
@@ -450,7 +450,6 @@ type EntrySettingsProps = { frame: FrameState; places: readonly SecretEntryPlace
 function EntrySettings({ frame, places, common: { place, delivery, purpose }, tool, groups, group, busy, edit }: EntrySettingsProps) {
   const i18n = useI18n();
   const { t } = i18n;
-  const projectIds = projectIdsOf(place);
   return (
     <>
       <SelectField label={t("local.secretEntry.place")} value={place.holder} disabled={busy} options={places.map((one) => ({ value: one.holder, label: placeLabel(i18n, frame, one) }))} onChange={(holder) => edit({ holder: holder as SecretEntryPlace["holder"] })} />
@@ -463,9 +462,7 @@ function EntrySettings({ frame, places, common: { place, delivery, purpose }, to
           onChange={(next) => edit({ group: next as AccountGroupRef })}
         />
       )}
-      {place.holder === "project" ? null : (
-        <p className="nd-note">{t("local.secretEntry.projects", { names: projectIds.length === 0 ? t("local.settingPlans.none") : projectIds.map((id) => projectNameOf(frame, id)).join("・") })}</p>
-      )}
+      <ProjectsNote frame={frame} place={place} />
       <SelectField label={t("fields.secrets_create.delivery.label")} value={delivery} disabled={busy} options={(["always", "ask"] as const).map((one) => ({ value: one, label: t(DELIVERY_KEYS[one]) }))} onChange={(next) => edit({ delivery: next as Secret["delivery"] })} />
       {purpose === undefined ? null : <p className="nd-note">{t("local.secretEntry.purpose", { text: purpose })}</p>}
       {tool === null ? null : (
@@ -477,6 +474,14 @@ function EntrySettings({ frame, places, common: { place, delivery, purpose }, to
       <p className="nd-note">{t("screens.secrets.risk")}</p>
     </>
   );
+}
+
+/** 登録したシークレットを渡すプロジェクト。プロジェクトの置き場では、登録先と同じなので出さない */
+export function ProjectsNote({ frame, place }: { frame: FrameState; place: SecretEntryPlace }) {
+  const { t } = useI18n();
+  if (place.holder === "project") return null;
+  const names = place.project_ids.map((id) => projectNameOf(frame, id)).join("・");
+  return <p className="nd-note">{t("local.secretEntry.projects", { names: names === "" ? t("local.settingPlans.none") : names })}</p>;
 }
 
 /** PC にある値を移すページへのリンク */

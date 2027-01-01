@@ -215,6 +215,11 @@
 },
 {
 "ok": false,
+"status": 409,
+"reason": "held_value_missing"
+},
+{
+"ok": false,
 "status": 400,
 "reason": "not_copyable"
 },

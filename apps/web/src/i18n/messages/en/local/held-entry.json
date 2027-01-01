@@ -1,0 +1,24 @@
+{
+  "local": {
+    "heldEntry": {
+      "prepared": "The AI in this session prepared the value. It stays on the PC until you confirm, and can’t be shown here.",
+      "place": "Registered to: {{place}}",
+      "kind": "Passed as: {{kind}}",
+      "delivery": "When passed: {{delivery}}",
+      "size": "Size: {{bytes}} bytes",
+      "confirm": "Confirm and register",
+      "confirmed": "Confirmed. The PC will register the value",
+      "waiting": "Waiting for the PC to register the value",
+      "checkingPc": "Checking whether the PC is connected. You can confirm once it is.",
+      "pcOffline": "You can’t confirm because the PC that holds the value isn’t connected. Start the PC and connect it to confirm.",
+      "openPcs": "See PC status",
+      "expired": "No result came back from the PC. Check that the PC is connected, then confirm again.",
+      "problems": {
+        "name_taken": "A secret with the same name already exists. If you’re happy to replace its value, confirm again.",
+        "not_found": "The place to register was not found, or you can’t register there. Ask the AI to make a new proposal.",
+        "unreadable": "The PC couldn’t read the held value. Confirm again.",
+        "conflict": "Something else changed while registering. Confirm again."
+      }
+    }
+  }
+}

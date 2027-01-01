@@ -308,7 +308,7 @@ describe("自分のプロジェクトの設定を変える種類（#3975）", ()
   const REPOSITORY = { project_id: WORK, github_repo: "acme/docs" };
   const ROLE_ARN = "arn:aws:iam::123456789012:role/acme-deploy";
   const SEAT = { team_id: TEAM, user_id: id("usr", "b001") };
-  const HELD = { kind: "secret_entry", place: { holder: "project", project_id: WORK }, name: "ACME_SIGNING_KEY", secret_kind: "env", delivery: "ask", held: id("hld", "c001") };
+  const HELD = { kind: "secret_entry", place: { holder: "project", project_id: WORK }, name: "ACME_SIGNING_KEY", secret_kind: "env", delivery: "ask", held: id("hld", "c001"), held_bytes: 64 };
   const OWN: [Row, string, string][] = [
     [{ kind: "secret_update", ...SECRET, delivery: "always" }, "シークレット「ACME_API_KEY」の用途・渡し方・渡すときを変更", "Change how the secret “ACME_API_KEY” is described or passed"],
     [{ kind: "secret_delete", ...SECRET }, "シークレット「ACME_API_KEY」を削除", "Delete the secret “ACME_API_KEY”"],
@@ -329,7 +329,6 @@ describe("自分のプロジェクトの設定を変える種類（#3975）", ()
   it("どの種類も、選んで確定できる。送るのは案と同じ変更", async () => {
     const { host, applied } = await open(OWN.map(([change]) => rowOf(change)));
     expect(titles(host)).toEqual(OWN.map(([, ja]) => ja));
-    expect(host.textContent).not.toContain("まだここで確定できません");
     await confirm(host, OWN.length);
     expect(applied()[0]).toMatchObject({ index: 0, change: OWN[0]![0] });
   });
@@ -353,16 +352,10 @@ describe("自分のプロジェクトの設定を変える種類（#3975）", ()
     expect(buttonNamed(host, "確定する（0 件）")!.disabled).toBe(true);
   });
 
-  it("預けた値の登録は、題と、まだ確定できないことだけを出し、確定のボタンも出さない", async () => {
-    const { host } = await open([rowOf(HELD)]);
-    expect([...host.querySelectorAll("[data-change] p")].map((one) => one.textContent?.trim())).toEqual([HELD_TITLE]);
-    expect(host.textContent).toContain("まだここで確定できません");
-    expect(host.querySelectorAll("input, textarea, select, button")).toHaveLength(0);
-  });
-
-  it("預けた値の登録が混ざっていれば、確定できる変更だけを、案の中の番号のまま送る", async () => {
+  it("預けた値の登録が混ざっていれば、別のカードに出し、ほかの変更だけを、案の中の番号のまま送る", async () => {
     const { host, applied } = await open([rowOf(HELD), inviting()]);
     expect(titles(host)).toEqual([INVITE_TITLE]);
+    expect(host.querySelectorAll('[data-part="held-entry"]')).toHaveLength(1);
     await confirm(host, 1);
     expect(applied()).toEqual([expect.objectContaining({ index: 1, change: INVITE })]);
   });
