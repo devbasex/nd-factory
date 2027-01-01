@@ -223,6 +223,30 @@ function tappedGet(db: DispatchDeps["db"], before: (...args: Parameters<DbGet>) 
   };
 }
 
+// 現状固定テスト（#3930）: 記録の内訳は、多要素認証のできごとのほかは、成功した要素だけに残る
+describe("dispatch: 要素の記録の内訳", () => {
+  it.each([
+    ["setting", { auditSetting: { scope: "pc", key: "flow.turns", action: "change" } }, false],
+    ["settings", { auditSettings: [{ scope: "repo", key: "flow.turns", action: "add" }] }, false],
+    ["saas", { auditSaas: [{ kind: "flag", name: "local_environment", level: "global", before: null, after: true }] }, false],
+    ["github", { auditGithub: { repository_id: null, kind: "issue", outcome: "allowed" } }, false],
+    ["browser", { auditBrowser: { event: "requested", origins: ["https://example.com"], reason: null } }, false],
+    ["context_extension", { auditContextExtension: { wait_id: "a".repeat(64), answer: "extend" } }, false],
+    ["plugin", { auditPlugin: { name: "notes", repository: "acme/skills", path: "skills/notes", before_commit_sha: null, after_commit_sha: "a".repeat(40) } }, false],
+    ["mfa", { auditMfa: { event: "codes_locked" } }, true],
+    ["feature", { auditFeature: "local_environment" }, false],
+  ])("要素の記録の %s は、成功した要素に残す。断った要素に残すのは多要素認証だけ", async (column, fact, isKeptOnRefusal) => {
+    const rowOf = async (result: ItemResult) => {
+      const { table, deps } = setup({ handlers: { ...noteHandlers, "notes.create": async () => ({ result, writes: [], ...fact }) as HandlerOutput } });
+      await dispatch(call("notes.create", [{ project_id: P_A, title: "one", idempotency_key: IDEM_1 }]), deps);
+      expect(elementRows(table)).toHaveLength(1);
+      return elementRows(table)[0]!;
+    };
+    expect((await rowOf({ ok: true, item: { title: "one" } }))[column]).toEqual(Object.values(fact)[0]);
+    expect(column in (await rowOf({ ok: false, status: 409, reason: "version_mismatch" }))).toBe(isKeptOnRefusal);
+  });
+});
+
 describe("dispatch: 書く要素と記録（I9・受け入れ条件 4）", () => {
   it("書く要素ごとに、状態・要素の記録の行・冪等の鍵の済みの行・要求元の照らしを 1 つのトランザクションで確定する", async () => {
     const { table, deps } = setup();
@@ -244,28 +268,6 @@ describe("dispatch: 書く要素と記録（I9・受け入れ条件 4）", () =>
     expect(elementRows(table)).toHaveLength(2);
     expect(summaryRows(table)).toHaveLength(1);
     expect(summaryRows(table)[0]).toMatchObject({ operation: "notes.create", result: { outcome: "ok", status: 200 }, pk: `PROJECT#${P_A}` });
-  });
-
-  // 現状固定テスト（#3930）: 記録の内訳は、多要素認証のできごとのほかは、成功した要素だけに残る
-  it.each([
-    ["setting", { auditSetting: { scope: "pc", key: "flow.turns", action: "change" } }, false],
-    ["settings", { auditSettings: [{ scope: "repo", key: "flow.turns", action: "add" }] }, false],
-    ["saas", { auditSaas: [{ kind: "flag", name: "local_environment", level: "global", before: null, after: true }] }, false],
-    ["github", { auditGithub: { repository_id: null, kind: "issue", outcome: "allowed" } }, false],
-    ["browser", { auditBrowser: { event: "requested", origins: ["https://example.com"], reason: null } }, false],
-    ["context_extension", { auditContextExtension: { wait_id: "a".repeat(64), answer: "extend" } }, false],
-    ["plugin", { auditPlugin: { name: "notes", repository: "acme/skills", path: "skills/notes", before_commit_sha: null, after_commit_sha: "a".repeat(40) } }, false],
-    ["mfa", { auditMfa: { event: "codes_locked" } }, true],
-    ["feature", { auditFeature: "local_environment" }, false],
-  ])("要素の記録の %s は、成功した要素に残す。断った要素に残すのは多要素認証だけ", async (column, fact, isKeptOnRefusal) => {
-    const rowOf = async (result: ItemResult) => {
-      const { table, deps } = setup({ handlers: { ...noteHandlers, "notes.create": async () => ({ result, writes: [], ...fact }) as HandlerOutput } });
-      await dispatch(call("notes.create", [{ project_id: P_A, title: "one", idempotency_key: IDEM_1 }]), deps);
-      expect(elementRows(table)).toHaveLength(1);
-      return elementRows(table)[0]!;
-    };
-    expect((await rowOf({ ok: true, item: { title: "one" } }))[column]).toEqual(Object.values(fact)[0]);
-    expect(column in (await rowOf({ ok: false, status: 409, reason: "version_mismatch" }))).toBe(isKeptOnRefusal);
   });
 
   it("要素の記録を書けないと 503 audit_unavailable を返し、状態も書かれず、残りの要素を処理しない", async () => {

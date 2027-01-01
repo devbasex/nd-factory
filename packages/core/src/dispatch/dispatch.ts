@@ -241,8 +241,30 @@ function counterpartItems(req: Request, op: OperationDef, entry: AuditEntry, cou
   );
 }
 
+// 値の無い列を落とす。記録の省ける列は、undefined を持たせずに列ごと省く
+const definedOnly = <T extends object>(fields: T) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
+
+// 成功した要素の記録だけに残す事実。断った要素でも残すもの（多要素認証のできごと）は partOf が足す
+const okFactsOf = (h: Handled) => ({
+  setting: h.auditSetting,
+  settings: h.auditSettings,
+  saas: h.auditSaas,
+  github: h.auditGithub,
+  browser: h.auditBrowser,
+  contextExtension: h.auditContextExtension,
+  plugin: h.auditPlugin,
+  feature: h.auditFeature,
+});
+
 function partOf(req: Request, principal: Principal, op: OperationDef, element: number, h: Handled, result: ItemResult, writes: readonly TransactItem[]): Part {
-  const entry = entryOf(req, actorOf(req, principal, h.createdUserId), { targetIds: elementTargets(h.item, result), projectId: h.authz.projectId, ...(h.authz.ownerId === undefined ? {} : { ownerId: h.authz.ownerId }), result: itemAuditResult(result), itemIndex: element, ...(result.ok && h.auditSetting !== undefined ? { setting: h.auditSetting } : {}), ...(result.ok && h.auditSettings !== undefined ? { settings: h.auditSettings } : {}), ...(result.ok && h.auditSaas !== undefined ? { saas: h.auditSaas } : {}), ...(result.ok && h.auditGithub !== undefined ? { github: h.auditGithub } : {}), ...(result.ok && h.auditBrowser !== undefined ? { browser: h.auditBrowser } : {}), ...(result.ok && h.auditContextExtension !== undefined ? { contextExtension: h.auditContextExtension } : {}), ...(result.ok && h.auditPlugin !== undefined ? { plugin: h.auditPlugin } : {}), ...(h.auditMfa === undefined ? {} : { mfa: h.auditMfa }), ...(result.ok && h.auditFeature !== undefined ? { feature: h.auditFeature } : {}) });
+  const entry = entryOf(req, actorOf(req, principal, h.createdUserId), {
+    targetIds: elementTargets(h.item, result),
+    projectId: h.authz.projectId,
+    result: itemAuditResult(result),
+    itemIndex: element,
+    ...definedOnly({ ownerId: h.authz.ownerId, mfa: h.auditMfa }),
+    ...(result.ok ? definedOnly(okFactsOf(h)) : {}),
+  });
   return { element, writes, audit: isAuditKept(entry, op) ? auditWriteOf(req.deps.db, entry, op, req.deps.clock, isRefusedItem(result)) : NO_AUDIT, counterparts: result.ok ? counterpartItems(req, op, entry, h.auditCounterparts ?? []) : [], settle: h.leased === null ? null : settleIdempotency(h.leased, result, op, req.deps.clock) };
 }
 
