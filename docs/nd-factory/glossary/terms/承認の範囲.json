@@ -1,0 +1,6 @@
+{
+  "term": "承認の範囲",
+  "context": "project",
+  "meaning": "人がどこで承認するか。リポジトリの設定 .ndf/project.json の phase（初期開発・立ち上げ・運用中）で決まり、承認の要り方を別に設定したリポジトリでは、その設定が先に効く",
+  "source": "issues/3953/design.md"
+}
