@@ -73,6 +73,33 @@ const isAnswered = ({ read_id, found }: Pick<OwnIssuesRow, "read_id" | "found">)
 const isWaiting = (row: OwnIssuesRow, nowMs: number): boolean => !isAnswered(row) && nowMs - Date.parse(row.asked_at) < ASK_WAIT_MS;
 const isFresh = (row: OwnIssuesRow, nowMs: number): boolean => isAnswered(row) && row.found !== null && nowMs - Date.parse(row.found.at) < FOUND_KEEP_MS;
 
+type Target = Pick<OwnIssuesRow, "machine_id" | "session_id">;
+
+/** 読めた結果を返す。remaining は、上限のために読まないリポジトリの数 */
+function shownOf(target: Target, found: OwnIssuesRow["found"], remaining: number, reading: boolean): HandlerOutput {
+  const { problem, repositories, issues } = found ?? { problem: null, repositories: [], issues: [] };
+  return { result: { ok: true, item: { ...target, reading, read_at: found?.at ?? null, problem, repositories, issues, ...(remaining === 0 ? {} : { repositories_rest: remaining }) } }, writes: [] };
+}
+
+/** 読めない理由だけを返す */
+const unreadOf = (target: Target, problem: NonNullable<OwnIssuesFound["problem"]>): HandlerOutput => ({ result: { ok: true, item: { ...target, reading: false, read_at: null, problem, repositories: [], issues: [] } }, writes: [] });
+
+/** 覚えている行。期限を過ぎたか、つなぐアカウントを変えていれば null（前のアカウントで読んだ結果を見せない） */
+async function heldRow(db: Db, key: Parameters<typeof ownIssuesKey>[0], users: readonly string[], nowMs: number): Promise<OwnIssuesRow | null> {
+  const stored = (await load<OwnIssuesRow>(db, ownIssuesCodec, ownIssuesKey(key), "local"))?.row ?? null;
+  return stored === null || isExpired(stored.expire_at, nowMs) || !sameMembers(stored.github_user_ids, users) ? null : stored;
+}
+
+/** この nd ランタイムが、自分の（authored なら、自分が起票した）Issue を読めるか */
+const canRead = ({ machine, isOutdated }: Opened, authored: true | undefined): boolean => !isOutdated && supportsFeature(machine, authored === true ? "authored_issues" : "own_issues");
+
+/** 読む頼みを残し、マシンを起こす。今の結果があれば、新しい結果が届くまで持ち続ける */
+async function askToRead(deps: LocalDeps, { db, clock }: HandlerContext, userId: Id<"usr">, asked: Pick<OwnIssuesRow, "machine_id" | "session_id" | "authored" | "github_user_ids" | "found">, nowMs: number): Promise<void> {
+  const row = rowToCreate(ownIssuesCodec, { version: 1, ...asked, read_id: newIdempotencyKey(clock), asked_at: clock.iso(), expire_at: Math.floor(nowMs / 1000) + ROW_TTL_SECONDS });
+  await writeAtomically(db, [{ ...putIfAbsent({ table: "local", item: row, onConflict: "fail" }), condition: ANY }]);
+  await wakeMachines(deps, db, userId, { type: "wake", machineId: asked.machine_id });
+}
+
 const getHandler =
   (deps: LocalDeps): Handler =>
   async (raw, ctx) => {
@@ -86,30 +113,21 @@ const getHandler =
 
     const listed = await repositoryNames(db, row.project_id);
     const target = { machine_id: row.machine_id, session_id: row.session_id };
-    const shown = (found: OwnIssuesRow["found"], reading: boolean): HandlerOutput => {
-      const { problem, repositories, issues } = found ?? { problem: null, repositories: [], issues: [] };
-      return { result: { ok: true, item: { ...target, reading, read_at: found?.at ?? null, problem, repositories, issues, ...(listed.remaining === 0 ? {} : { repositories_rest: listed.remaining }) } }, writes: [] };
-    };
-    const unread = (problem: NonNullable<OwnIssuesFound["problem"]>): HandlerOutput => ({ result: { ok: true, item: { ...target, reading: false, read_at: null, problem, repositories: [], issues: [] } }, writes: [] });
     const users = await linkedGithubUsers(db, principal.userId);
-    if (users === null) return unread("not_linked");
+    if (users === null) return unreadOf(target, "not_linked");
     const authored = item.authored === undefined ? {} : { authored: item.authored };
-    if (opened.isOutdated || !supportsFeature(machine, item.authored === true ? "authored_issues" : "own_issues")) return unread("runtime_outdated");
+    if (!canRead(opened, item.authored)) return unreadOf(target, "runtime_outdated");
 
     const nowMs = ctx.clock.epochMs();
-    const stored = (await load<OwnIssuesRow>(db, ownIssuesCodec, ownIssuesKey({ ...target, ...authored }), "local"))?.row ?? null;
-    // つなぐアカウントを変えたら、前のアカウントで読んだ結果を見せない
-    const held = stored === null || isExpired(stored.expire_at, nowMs) || !sameMembers(stored.github_user_ids, users) ? null : stored;
+    const held = await heldRow(db, { ...target, ...authored }, users, nowMs);
     const found = held?.found == null ? null : within(held.found, listed.names);
-    if (held !== null && item.refresh !== true && isFresh(held, nowMs)) return shown(found, false);
+    if (held !== null && item.refresh !== true && isFresh(held, nowMs)) return shownOf(target, found, listed.remaining, false);
     const blocked = blockedBy(opened, nowMs);
-    if (blocked !== null) return unread(blocked);
-    if (held !== null && isWaiting(held, nowMs)) return shown(found, true);
+    if (blocked !== null) return unreadOf(target, blocked);
+    if (held !== null && isWaiting(held, nowMs)) return shownOf(target, found, listed.remaining, true);
 
-    const asked = rowToCreate(ownIssuesCodec, { version: 1, ...target, ...authored, read_id: newIdempotencyKey(ctx.clock), asked_at: ctx.clock.iso(), github_user_ids: users, found: held?.found ?? null, expire_at: Math.floor(nowMs / 1000) + ROW_TTL_SECONDS });
-    await writeAtomically(db, [{ ...putIfAbsent({ table: "local", item: asked, onConflict: "fail" }), condition: ANY }]);
-    await wakeMachines(deps, db, principal.userId, { type: "wake", machineId: row.machine_id });
-    return shown(found, true);
+    await askToRead(deps, ctx, principal.userId, { ...target, ...authored, github_user_ids: users, found: held?.found ?? null }, nowMs);
+    return shownOf(target, found, listed.remaining, true);
   };
 
 type AddItem = Pick<QueueAdd, "github" | "tracker" | "number" | "how"> & { readonly machine_id: string; readonly session_id: string };
