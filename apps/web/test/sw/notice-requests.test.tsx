@@ -8,7 +8,8 @@ import { render, unmountAll } from "../support/render.tsx";
 
 type Props = Parameters<typeof useNoticeRequests>[0];
 const TAG = "apr_y";
-let worker: EventTarget & { getRegistration?: () => Promise<unknown> };
+let worker: EventTarget & { getRegistration?: () => Promise<unknown>; ready: Promise<unknown> };
+const told = vi.fn();
 
 function Page(props: Props) {
   useNoticeRequests(props);
@@ -22,7 +23,9 @@ const send = async (data: unknown) => {
 };
 
 beforeEach(() => {
-  worker = new EventTarget();
+  told.mockClear();
+  window.sessionStorage.clear();
+  worker = Object.assign(new EventTarget(), { ready: Promise.resolve({ active: { postMessage: told } }) });
   Object.defineProperty(navigator, "serviceWorker", { value: worker, configurable: true });
 });
 afterEach(() => {
@@ -62,6 +65,23 @@ describe("一覧の読み直しの頼み", () => {
   it("依頼を読めなければ返事をせず、上限に任せる", async () => {
     render(<Page {...pageOf({ isClosed: async () => Promise.reject(new Error("offline")) })} />);
     expect(await send({ type: "notice-listed", tag: TAG })).not.toHaveBeenCalled();
+  });
+});
+
+describe("タブの印（#3678）", () => {
+  it("ページを開くたびに知らせ、読み込み直しても同じタブなら同じ値にし、別のタブでは変える", async () => {
+    const openPage = async () => {
+      render(<Page {...pageOf()} />);
+      await act(async () => {});
+      unmountAll();
+      return told.mock.lastCall![0] as { type: string; tab: string };
+    };
+    const first = await openPage();
+    expect(first).toEqual({ type: "notice-tab", tab: expect.stringMatching(/./) });
+    expect(await openPage()).toEqual(first);
+    expect(told).toHaveBeenCalledTimes(2);
+    window.sessionStorage.clear();
+    expect((await openPage()).tab).not.toBe(first.tab);
   });
 });
 
