@@ -121,8 +121,8 @@ export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { 
   const addGroup = async (name: string) => (await w.call(ME, "account_groups.create", { name })).item["account_group"] as `acg_${string}`;
   const dropGroup = (account_group: string) => w.read(ME, "account_groups.delete", { account_group });
 
-  // セッションの Claude Code が、中継を通して呼ぶ
-  async function session(over: Partial<SessionContainerRow> = {}): Promise<Client> {
+  /** 動いているセッションと証明を置き、中継の起点を呼ぶ fetch を返す */
+  function relayFor(over: Partial<SessionContainerRow> = {}) {
     const session_id = over.session_id ?? SES;
     w.session(over);
     const proof = `proof-${session_id}`;
@@ -137,6 +137,11 @@ export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { 
       await handler(event as unknown as LambdaFunctionURLEvent, (given) => ((head = given), new Writable({ write: (chunk: Buffer, _encoding, done) => (chunks.push(Buffer.from(chunk)), done()) })), () => 300_000);
       return new Response(chunks.every((chunk) => chunk.length === 0) ? null : Buffer.concat(chunks), { status: head!.statusCode, headers: head!.headers });
     };
+    return { proof, invoke };
+  }
+  // セッションの Claude Code が、中継を通して呼ぶ
+  async function session(over: Partial<SessionContainerRow> = {}): Promise<Client> {
+    const { proof, invoke } = relayFor(over);
     const client = new Client({ name: "session", version: "1.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL("https://relay.example.com/mcp"), { requestInit: { headers: { authorization: `Bearer ${proof}` } }, fetch: invoke }));
     return client;
@@ -144,5 +149,5 @@ export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { 
   const use = async (client: Client, tool = "notion-search") => textsOf(await client.callTool({ name: "connectors_call", arguments: { connector: "notion", tool, arguments: {} } }));
   // 相手の MCP サーバーへ届いた要求の token
   const sent = () => upstream.requests.filter(({ url }) => url === MCP_URL).map(({ authorization }) => authorization);
-  return { ...w, ...customFetch, upstream, lines, cipher, start, approve, finish, connect, connected, rows, held, row, list, update, remove, addGroup, dropGroup, session, use, sent, beforeWriting, addProject: project, publish: (repo: string) => hidden.add(repo) };
+  return { ...w, ...customFetch, upstream, lines, cipher, start, approve, finish, connect, connected, rows, held, row, list, update, remove, addGroup, dropGroup, relayFor, session, use, sent, beforeWriting, addProject: project, publish: (repo: string) => hidden.add(repo) };
 }

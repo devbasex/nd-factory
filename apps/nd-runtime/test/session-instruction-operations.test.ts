@@ -20,7 +20,7 @@ import { MACHINE_ID } from "./support.ts";
 const OWN = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
 const OTHER = "ses_01890a5d-ac96-774b-bcce-0000000000a2";
 const VALUE = "作り物のシークレットの値";
-const FILES = { "base.Dockerfile": "FROM a\nRUN 1", Dockerfile: "FROM b\nRUN 1\nRUN 2", "project.Dockerfile": "FROM c", "clis.sh": "clis", "kiro.sh": "kiro", "session.sh": "手順", "tmux.conf": "tmux", "google-files.md": "google", "nd-relay-container-setup.sh": "relay" } satisfies SessionFiles;
+const FILES = { "base.Dockerfile": "FROM a\nRUN 1", Dockerfile: "FROM b\nRUN 1\nRUN 2", "project.Dockerfile": "FROM c", "clis.sh": "clis", "kiro.sh": "kiro", "gwscli.sh": "gwscli", "session.sh": "手順", "tmux.conf": "tmux", "google-files.md": "google", "nd-relay-container-setup.sh": "relay" } satisfies SessionFiles;
 const session = { session_id: OWN };
 const received = { ...session, generation: 2 };
 const failed = (text: string) => ({ ...received, kind: "failed", step: "claude", problem: { code: "claude_failed", text } });

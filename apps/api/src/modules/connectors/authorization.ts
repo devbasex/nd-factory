@@ -81,5 +81,5 @@ export async function exchangeCode(deps: PeerDeps, connector: OauthConnector, cl
   const { access_token, refresh_token, expires_in, scope } = response.data;
   const missing = missingScopes(connector, access, scope);
   if (missing.length > 0) return { kind: "insufficient", missing };
-  return { kind: "issued", tokens: { access_token, ...(refresh_token === undefined ? {} : { refresh_token }) }, expiresIn: expires_in };
+  return { kind: "issued", tokens: { access_token, ...(refresh_token === undefined ? {} : { refresh_token }), ...(scope === undefined ? {} : { scope }) }, expiresIn: expires_in };
 }

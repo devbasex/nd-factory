@@ -5,7 +5,7 @@ import { KMSClient } from "@aws-sdk/client-kms";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- GitHub App の秘密鍵の読み手へ渡す Secrets Manager のクライアントを作る（横断の部品に Secrets Manager の呼び出しは無い）
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { CONNECTORS, customConnectorOf, isCustomConnector } from "@nd-factory/contracts/connectors";
+import { CONNECTORS, customConnectorOf, GWSCLI_TOKEN_PATH, isCustomConnector } from "@nd-factory/contracts/connectors";
 import { appendAudit } from "@nd-factory/core/audit";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { createDb, type Db, dynamoDocumentClient } from "@nd-factory/core/db";
@@ -19,6 +19,7 @@ import { clientOf } from "../modules/connectors/clients.ts";
 import { type ConnectionRef, readToolsOf, type ToolsReading } from "../modules/connectors/connection-tools.ts";
 import type { TeamCode, TeamTokens } from "../modules/connectors/connections.ts";
 import type { ConfirmationRef } from "../modules/connectors/confirmations.ts";
+import { createGwscliTokens, GOOGLE_ID, type GwscliAdmission } from "../modules/connectors/gwscli.ts";
 import type { Admission, ConnectorCallRecord, ConnectorGrant, ConnectorRelayDeps } from "../modules/connectors/ports.ts";
 import { purgeConnectors } from "../modules/connectors/purge.ts";
 import { disconnect, type DisconnectTarget, type Removal, revokeTokens } from "../modules/connectors/removal.ts";
@@ -96,6 +97,18 @@ async function admit(deps: ConnectorFnDeps, proof: string): Promise<Admission | 
   return { userId: caller.userId, sessionId: caller.sessionId, projectId: caller.projectId, grants: grants.filter((grant) => grant !== null) };
 }
 
+/** gwscli の token を求める要求を、道具の呼び出しと同じ確かめに通す */
+async function admitGwscli(deps: ConnectorFnDeps, proof: string): Promise<GwscliAdmission | null> {
+  const caller = await readConnectorCaller(deps.db, deps.flags, proof, deps.clock.epochMs());
+  if (caller === null) return null;
+  const { userId, sessionId, projectId, teamId } = caller;
+  let open: Promise<boolean> | undefined;
+  const isOpen = () => (open ??= isOpenProject(deps.db, deps.privateRepositories(), projectId));
+  const connector = CONNECTORS.find(({ id }) => id === GOOGLE_ID);
+  const grant = connector?.type === "oauth" ? await grantOf(deps, caller, connector, isOpen) : null;
+  return { userId, sessionId, projectId, teamId, isOpen, grant: grant !== null && connector?.type === "oauth" ? { ...grant, connector } : null };
+}
+
 /** 呼び出し 1 回を操作の記録に足す。主体は、証明を示したセッションの AI */
 const record = ({ db, clock }: ConnectorFnDeps, requestId: string, { at, userId, sessionId, projectId, connector, tool, outcome, feature }: ConnectorCallRecord): Promise<void> =>
   appendAudit(
@@ -151,20 +164,24 @@ export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: Lam
     }
     const { requestId } = event.requestContext;
     const log = ready.logFor(requestId);
-    const relay = createConnectorRelay({
-      admit: (proof) => admit(ready, proof),
+    const shared = {
       store: createConnectorStore(ready.db),
       cipher: ready.cipher,
-      record: (call) => record(ready, requestId, call),
-      settingsUrl: `${ready.webOrigin}/me?item=plugins`,
+      record: (call: ConnectorCallRecord) => record(ready, requestId, call),
       clock: ready.clock,
       log,
       ...(ready.fetch === undefined ? {} : { fetch: ready.fetch }),
+      ...(ready.wait === undefined ? {} : { wait: ready.wait }),
+    };
+    const relay = createConnectorRelay({
+      ...shared,
+      admit: (proof) => admit(ready, proof),
+      settingsUrl: `${ready.webOrigin}/me?item=plugins`,
       ...(ready.customFetch === undefined ? {} : { customFetch: ready.customFetch }),
       browser: ready.browser,
-      ...(ready.wait === undefined ? {} : { wait: ready.wait }),
     });
-    const response = await relay(requestOf(event));
+    const gwscli = createGwscliTokens({ ...shared, admit: (proof) => admitGwscli(ready, proof), webOrigin: ready.webOrigin });
+    const response = await (event.rawPath === GWSCLI_TOKEN_PATH ? gwscli : relay)(requestOf(event));
     const headers = Object.fromEntries(response.headers);
     if (response.body === null) {
       respondEmpty(start, response.status, headers);

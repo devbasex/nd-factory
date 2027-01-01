@@ -73,6 +73,8 @@ describe("SECRET_SHAPES", () => {
     private_key: fake("-----BEGIN RSA ", "PRIVATE KEY-----"),
     url_with_credentials: fake("postgres://acme:", "example@db.example.com/acme"),
     aws_temporary_key: fake("ASIA", "EXAMPLE0EXAMPLE0"),
+    google_access_token: fake("ya29.", "a0EXAMPLE_example-EXAMPLE"),
+    google_refresh_token: fake("1//", "0gEXAMPLEexampleEXAMPLE-example_EXAMPLE"),
   };
 
   const misses: Record<string, string> = {
@@ -87,6 +89,8 @@ describe("SECRET_SHAPES", () => {
     private_key: "-----BEGIN PUBLIC KEY-----",
     url_with_credentials: "https://db.example.com/acme",
     aws_temporary_key: "ASIAshort",
+    google_access_token: "ya29-EXAMPLE",
+    google_refresh_token: "http://127.0.0.1//acme-example-path-to-page",
   };
 
   it("鍵の名前に含む語を持つ", () => {

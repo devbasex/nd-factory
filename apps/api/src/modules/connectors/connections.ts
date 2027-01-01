@@ -1,5 +1,5 @@
 import { cookiesOf, type ServiceCookie } from "@nd-factory/contracts/connector-login";
-import { customConnectorOf, type OauthConnector } from "@nd-factory/contracts/connectors";
+import { CONNECTORS, customConnectorOf, type OauthConnector } from "@nd-factory/contracts/connectors";
 import type { HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { connectorConnectionCodec, connectorConnectionKey, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorFlowCodec, connectorFlowKey, type ConnectorFlowRow, connectorLimitCodec, connectorLimitKey, connectorLoginCodec, connectorLoginKey, connectorValueCodec, connectorValueKey, isChosenProject } from "@nd-factory/contracts/rows/connectors";
@@ -212,6 +212,12 @@ function destinationToReconnect({ account_group, connection_id, team_id }: Creat
   return { ok: true, target: { connection_id: row.connection_id, reconnects: true, access: row.access }, teamId, customUrl: row.custom?.url };
 }
 
+/** 新しい接続で使える範囲。書く範囲を選べるのは、変えるときと同じく本人のログインだけ */
+function startingAccess(id: string, { principal }: HandlerContext): ConnectorConnectionRow["access"] {
+  const declared = CONNECTORS.find((one) => one.id === id);
+  return principal.kind === "human" && declared?.type === "oauth" && declared.starts_writable === true ? "write" : "read";
+}
+
 /** 新しく足す接続 */
 async function destinationToAdd(deps: ConnectionModuleDeps, ctx: HandlerContext, { account_group, team_id, project_ids }: Create, id: string, customUrl: string | undefined, caller: Caller): Promise<Destination> {
   if (caller.isDelegated && caller.shown.size === 0) return { ok: false, refusal: SCOPE_INSUFFICIENT };
@@ -219,7 +225,7 @@ async function destinationToAdd(deps: ConnectionModuleDeps, ctx: HandlerContext,
   if (!entering.ok) return entering;
   const usage = await usageOfNew(deps, ctx.db, caller, project_ids);
   if (usage === null) return { ok: false, refusal: SCOPE_INSUFFICIENT };
-  const target = { connection_id: newId("cnn", ctx.clock), reconnects: false, access: "read" as const, ...usage, ...groupColumn(entering.column) };
+  const target = { connection_id: newId("cnn", ctx.clock), reconnects: false, access: startingAccess(id, ctx), ...usage, ...groupColumn(entering.column) };
   return { ok: true, target, teamId: team_id, customUrl };
 }
 

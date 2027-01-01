@@ -14,6 +14,8 @@ export const SECRET_SAMPLES: Record<string, string> = {
   private_key: fake("-----BEGIN RSA ", "PRIVATE KEY-----\nMIIEXAMPLE\n-----END RSA PRIVATE KEY-----"),
   url_with_credentials: fake("postgres://acme:", "example@db.example.com/acme"),
   aws_temporary_key: fake("ASIA", "EXAMPLE0EXAMPLE0"),
+  google_access_token: fake("ya29.", "a0EXAMPLE_example-EXAMPLE"),
+  google_refresh_token: fake("1//", "0gEXAMPLEexampleEXAMPLE-example_EXAMPLE"),
 };
 
 // 出力の文字列に秘密の値のどれかが（一部でも）残るか。頭と、頭を除いた中身の両方で探す

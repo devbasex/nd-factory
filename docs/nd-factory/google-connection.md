@@ -1,6 +1,6 @@
 # Google への接続を、URL を開いて許可するだけにする
 
-セッションの AI に Google のファイルを使わせるとき、利用者は会話に出た URL を開いて許可するだけで接続を終える。今は、許可の後に開けないページの URL を写し、会話に貼っている。デバイス認証では要る権限を取れないので、nd-factory のサーバーが Google からの戻りを受け、`gwscli` には 1 時間の access token だけを渡す。**できているのは、種類 `google_workspace` の宣言と、サーバーの接続・読み取りの処理である。** トグル `connectors.google_workspace` は Off で、つなぐページと `gwscli` の入口はまだ無い。比べた案は [接続の形](#接続の形) にある。
+セッションの AI に Google のファイルを使わせるとき、利用者は会話に出た URL を開いて許可するだけで接続を終える。今は、許可の後に開けないページの URL を写し、会話に貼っている。デバイス認証では要る権限を取れないので、nd-factory のサーバーが Google からの戻りを受け、`gwscli` には 1 時間の access token だけを渡す。**できているのは、種類 `google_workspace` の宣言と、サーバーの接続・読み取りの処理と、`gwscli` の入口とそれに token を渡す中継の口である。** トグル `connectors.google_workspace` は Off で、つなぐページはまだ無い。比べた案は [接続の形](#接続の形) にある。
 
 nd-factory が回す開発（B）のための製品の機能で、Issue は [#3119](https://github.com/devbasex/nd-factory/issues/3119)、見え方は [モック](mock/google-connection/README.md) にある。サーバーでの保管・更新・取り消し・証明は [コネクタ](connectors.md) が持ち、ここでは変えない。
 
@@ -132,7 +132,19 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 | つないでいないときは、理由とつなぐ URL を標準エラーに出し、終了コード 1 で終わる | AI が、そのまま会話に URL を出せる |
 | 使わせないプロジェクトでは、理由だけを標準エラーに出し、終了コード 1 で終わる。つなぐ URL は出さず、本物も動かさない（[使わせないプロジェクト](#使わせないプロジェクト)） | つないでも使えないためである |
 | 証明が無いか、トグル `connectors`・`connectors.google_workspace` が Off なら、本物をそのまま動かす | 新しい形が使えるようになるまで、今の形で接続できる |
-| `auth`・`help`・`version` などの、Google を読まない操作は、本物にそのまま渡す | 入口が gwscli の操作を写して持たない |
+| `auth`・`help`・`version` などの、Google を読まない操作は、本物にそのまま渡す。サービスの名前だけを打ったときと、`--help`・`--show-scopes` を付けたときも同じ | 入口が、サービスごとの操作を写して持たない |
+| 中継に届かないか、中継が失敗したら、理由を出して終了コード 1 で終わる | 本物を動かすと、つないであるのにログインを求める |
+
+入口は `apps/nd-runtime/session/gwscli.sh` で、証明と中継の宛先を `/run/nd-secrets/connector/` から読む。中継の口は `POST /commands/gwscli`（`apps/api/src/modules/connectors/gwscli.ts`）である。
+
+| 中継の答え | 入口がすること |
+| --- | --- |
+| 200 と `access_token` | 本物の環境変数に入れて動かす |
+| 401（証明が通らない。`connectors` が Off のときを含む）・404（`connectors.google_workspace` が Off） | 本物をそのまま動かす |
+| 403 と `message`（つないでいない・再認証・止めている・使わせないプロジェクト・渡せる権限の token が無い） | `message` を出し、1 で終わる |
+| 503 | 理由を出し、1 で終わる |
+
+渡したことと断ったことは、道具の呼び出しと同じ操作の記録（`connectors.call`、道具の名前は `gwscli`）に残す。
 
 偽の値を `GWSCLI_OAUTH_TOKEN` に入れて `drive search_files` と `docs read_doc` を打つと、Google が資格情報の誤りを返し、終了コード 1 で終わった。出力に、入れた値は無かった（1.0.24、2026-12-28）。本物の token では確かめていない。
 
@@ -157,8 +169,11 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 - **1 つにまとめない。** コマンドに渡した token で Gmail が読めると、[決めたラベルのメールだけを返す守り](connectors.md#外から来た文の守り) を AI が通り抜けられる
 - 前の許可をまとめる `include_granted_scopes` は付けない。付けると、新しい token が前に許可した権限も持つ
 - **中継は、渡す前に、Google が返した `scope` がファイルの組の中に収まるかを見る。** 外れていれば渡さない。上の 2 つの決まりが Google の側の変更で崩れても、メールの権限は渡らない
-- **使える範囲が「読むだけ」なら、`drive.file` を含まない token だけを渡す。** 使える範囲は、本人が選んだ範囲と [チームの上限](connectors.md#コネクタの証明) の狭い方で、中継が渡すたびに見る（`readUsableConnector` の `access`）。つなぐ URL から結んだ接続は、許可に `drive.file` を含むので、本人が選んだ範囲を「書く」として保存する
-  - 中継は、更新を求めるときの `scope` を、ファイルの組から `drive.file` を除いた 5 つに絞る。前に受け取った token を使い回すときも、`scope` を見る
+- **使える範囲が「読むだけ」なら、`drive.file` を含まない token だけを渡す。** 使える範囲は、本人が選んだ範囲と [チームの上限](connectors.md#コネクタの証明) の狭い方で、中継が渡すたびに見る（`readUsableConnector` の `access`）。本人がつないだ接続は、許可に `drive.file` を含むので、初めから「書く」として保存する（宣言の `starts_writable`）。今のフロントからは「読むだけ」にできない
+  - コネクタの道具には書くものが無いので、アカウントのページには範囲を選ぶ欄が出ない。本人の選択は、API の `connections.update` で変える
+  - **チームのページには「読み取りだけ」が出るが、選んでも上限は無しのままで、`gwscli` の書き込みは止まらない。** 書く道具の無い種類では、フロントが「読み取りだけ」を上限無しとして扱う。書き込みを止めるには、API の `connector_limits.update` で `limit` を `read_only` にする。フロントの「停止」は、読み取りも含めて止める
+  - 中継は、更新を求めるときの `scope` を、ファイルの組から `drive.file` を除いた 5 つに絞る。前に受け取った token を使い回すときも、`scope` を見る。`scope` は token と一緒に暗号化して保存し、コネクタの道具と同じ token を使う
+  - Google が絞り込みを `invalid_scope` で断っても、接続は「再認証が要る」にしない
   - **返った `scope` に `drive.file` があるか、`scope` が返らなければ、渡さない。** 絞れないと分かったら、「読むだけ」の間は `gwscli` を使えないとし、理由を出して終わる。読み取りはコネクタの道具で行う
 - Google での取り消しは、同じ Google Cloud のプロジェクトで許可したものを、[クライアントが違ってもすべて無効にする](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke)。1 つの組だけを外すときは、サーバーの token を消すだけにし、Google へ取り消しを求めるのは、Google Workspace を切断するときにする
 - 保存しない token でも、Google へ取り消しを求めない。求めると、前からつながっている接続まで切れる。2 つのアカウントグループに同じ Google アカウントをつないでいれば、片方の切断で、もう片方も再認証が要る
@@ -208,7 +223,7 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 | 場所 | 守り | 確かめ方 |
 | --- | --- | --- |
 | 会話の記録 | 入口が token を出力しない | 接続と読み取りの後に、渡した token の値と、Google の token の形を記録のファイルから探す。見つけた数だけを出し、値は出さない |
-| サーバーとセッションのログ | 中継は、送信の失敗を例外の名前だけで残す。Google の token の形を、ログの伏せ字（`packages/contracts/src/secret-shapes.ts`）に足す | 同じ形でログを探す |
+| サーバーとセッションのログ | 中継は、送信の失敗を例外の名前だけで残す。Google の access token と更新用の token の形は、ログの伏せ字（`packages/contracts/data/secret-shapes.json`）が伏せる | 同じ形でログを探す |
 | Issue | AI の手元に token の値が出てこないので、書き写すものが無い | 同じ形で、接続の後に書いた Issue の本文とコメントを探す |
 | 操作の記録 | だれの・どのセッションに・いつ渡したかだけを残す | API のテスト |
 

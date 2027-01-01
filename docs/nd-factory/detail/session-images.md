@@ -4,6 +4,7 @@ covers:
   - "apps/nd-runtime/session/*Dockerfile"
   - "apps/nd-runtime/session/clis.sh"
   - "apps/nd-runtime/session/kiro.sh"
+  - "apps/nd-runtime/session/gwscli.sh"
   - "apps/nd-runtime/session/google-files.md"
   - "apps/nd-runtime/src/session-image.ts"
   - "apps/nd-runtime/src/build-cache.ts"
@@ -276,7 +277,8 @@ Claude Code の全画面の表示は、環境変数（`CLAUDE_CODE_NO_FLICKER=0`
 | 本体を、配布元の HTTPS だけで受ける | 配布元が照合の材料を出しておらず、公式の入れ方もどれも HTTPS だけに頼る。途中のすり替えは HTTPS が防ぐ。配布元が乗っ取られたときは止められないが、これは要約値を配布元から取るほかの CLI と変わらない |
 | 配布元が要約値を出したら、照合はパッケージに任せる | パッケージが照合を足す予定を書いていて、イメージの組み立てのたびに最新のパッケージが入る |
 | 使い方は、Claude Code の Skill（`session/google-files.md`）で案内する。管理の置き場 `/etc/claude-code/.claude/skills/` に置く | どのセッションの Claude Code も読み、利用者の設定やプロジェクトの Skill を変えない。`gwscli` の無い前のイメージのコンテナには、案内も出ない |
-| Google の [コネクタ](../connectors.md) が使えるようになったら、この案内を外す | コネクタができるまでのつなぎである。外す条件は Skill の中にも書いてある |
+| 案内は、コネクタの道具を先に使い、コマンドが要るときだけ `gwscli` を使う、とする | コネクタができても、ファイルを作るときなどにコマンドは残る（[Google への接続](../google-connection.md#gwscli-のコマンド)） |
+| PATH の `gwscli` は小さな入口（`session/gwscli.sh`）にし、本物は `/usr/local/lib/gwscli` からリンクする。プロジェクトのイメージでも、仕上げの段で入口を置き直す | 打たれるたびに、中継から 1 時間の access token を受け取って本物に渡す。つなげないときとトグルが Off のときの動きは [gwscli のコマンド](../google-connection.md#gwscli-のコマンド) にある |
 
 | 案 | 選ばない理由 |
 | --- | --- |

@@ -5,8 +5,8 @@ FROM ${PROJECT}
 USER root
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 ENV HOME=/work/.nd/home LANG=C.UTF-8 DOCKER_HOST=unix:///work/.nd/run/docker.sock DISABLE_UPDATES=1 CLAUDE_CODE_NO_FLICKER=0 CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1
-COPY clis.sh kiro.sh session.sh nd-relay-container-setup.sh /opt/nd-session/
-RUN install -m 755 /opt/nd-session/kiro.sh /usr/local/bin/kiro-cli
+COPY clis.sh kiro.sh gwscli.sh session.sh nd-relay-container-setup.sh /opt/nd-session/
+RUN install -m 755 /opt/nd-session/kiro.sh /usr/local/bin/kiro-cli && rm -f /usr/local/bin/gwscli && install -m 755 /opt/nd-session/gwscli.sh /usr/local/bin/gwscli
 COPY tmux.conf /etc/tmux.conf
 USER node
 WORKDIR /work
