@@ -6,7 +6,7 @@ import { v4 } from "uuid";
 import { cond, type MarkChange, TRANSACT_MAX_ITEMS, type TransactItem, type UpdateAction, WriteSpecError } from "./conditional-write.ts";
 import type { RowKey } from "./db.ts";
 
-// 変化の印（docs/nd-factory/change-marks.md の「印を進める場所」）。書く行の種類から進める番号を決め、印の行の書き込みを同じトランザクションに足す。
+// 変化の印（docs/nd-factory/detail/database.md の「印を進める場所」）。書く行の種類から進める番号を決め、印の行の書き込みを同じトランザクションに足す。
 // Db の 2 つの書き込みの口（transactWrite・writeOne）が呼ぶので、書き手は印のことを知らなくてよい。フィーチャートグル change_marks は見ない
 
 /** 行の種類 1 つの決まり */

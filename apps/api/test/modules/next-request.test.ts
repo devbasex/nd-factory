@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { loginOf } from "./read-units-harness.ts";
 import { human, INC, MCH, MEMBER, OWNER, PRJ, TEAM, world } from "./world.ts";
 
-// サインアウトと席の削除が、済んだ後の次の要求から効くこと（docs/nd-factory/change-marks.md の「認証と認可」、#3521）。
+// サインアウトと席の削除が、済んだ後の次の要求から効くこと（docs/nd-factory/detail/cost.md の「変わったときの読み直し」、#3521）。
 // 認証か認可の結果を要求をまたいで使い回すと落ちる
 
 type World = ReturnType<typeof world>;
