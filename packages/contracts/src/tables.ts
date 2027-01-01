@@ -29,6 +29,7 @@ import { receivingKeyCodec } from "./rows/local/receiving-keys.ts";
 import { sessionCarryCodec } from "./rows/local/session-carries.ts";
 import { sessionTerminalCodec } from "./rows/local/session-terminals.ts";
 import { developmentConfirmationCodec } from "./development/confirmation.ts";
+import { settingChangeCodec } from "./rows/local/setting-changes.ts";
 import { settingPlanCodec } from "./rows/local/setting-proposals.ts";
 import { settingsBackupCodec } from "./rows/local/settings-backups.ts";
 import { issueRunCodec, laneCodec, laneSlotsCodec, sprintCodec, sprintRefCodec } from "./rows/sprints.ts";
@@ -327,6 +328,7 @@ export const TABLES = defineTables([
       { name: "secret_transfer", skPattern: new RegExp(`^SECRET_TRANSFER#${ID}$`), codec: secretTransferCodec, writes: "overwrite" },
       { name: "secret_check", skPattern: new RegExp(`^SECRET_CHECK#${ID}$`), codec: secretCheckCodec, writes: "overwrite" },
       { name: "setting_plan", skPattern: new RegExp(`^SETTING_PLAN#${ID}$`), codec: settingPlanCodec, writes: "overwrite" },
+      { name: "setting_change", skPattern: new RegExp(`^SETTING_CHANGE#${ID}$`), codec: settingChangeCodec, writes: "append" },
       { name: "development_confirmation", skPattern: new RegExp(`^DEVELOPMENT_CONFIRMATION#[0-9a-f]{64}#${ID}$`), codec: developmentConfirmationCodec, writes: "append" },
       { name: "dev_containers", skPattern: /^DEV_CONTAINERS$/, codec: devContainersCodec, writes: "overwrite" },
       { name: "tail", skPattern: new RegExp(`^TAIL#${ID}#${ID}#${ID}$`), codec: tailCodec, writes: "overwrite" },

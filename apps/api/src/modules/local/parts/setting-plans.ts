@@ -4,7 +4,8 @@ import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
 import type { LocalDeps } from "../deps.ts";
 import { settingPlanImportHandler } from "../setting-plans-import.ts";
-import { type PlanAudit, type ReadableSettings, settingPlanHandlers, settingPlansCreate } from "../setting-plans.ts";
+import { settingRequestsCreate } from "../setting-changes.ts";
+import { type PlanAudit, type ReadableSettings, settingPlanHandlers } from "../setting-plans.ts";
 
 type MachineRoutes = {
   // 設定の案（setting-plans.ts）。要求の照合と記録が確定した後に呼び、行を自分で書く
@@ -12,7 +13,7 @@ type MachineRoutes = {
 };
 
 export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
-  settingPlansCreate: (...args) => settingPlansCreate(deps, ...args),
+  settingPlansCreate: (...args) => settingRequestsCreate(deps, ...args),
 });
 
 export const handlers = (deps: LocalDeps) => ({
