@@ -46,7 +46,7 @@ covers:
 | 要件のファイル | `requirements-file.ts` | オンボーディングの途中の状態 [`requirements.md`](../onboarding.md#途中の状態を残す) の読み書き |
 | 要件の 4 つの見出し | `requirements-body.ts` | `requirements.md` の本文と、[要件の案のカード](../onboarding.md#要件の案を見せて決める) が会話へ送る文の、同じ形の読み書き。フロントも使うので、YAML の部品を入れない |
 | オンボーディングの答え | `onboarding-answers.ts` | 聞き取りと掘り下げの答えを `requirements.md` の中身へ足す規則（[NDF との分担](../onboarding.md#ndf-との分担)） |
-| 最初の 1 件の案内の段 | `first-guide.ts` | 4 つの段が済んだかと、次の段を決める [規則](#最初の-1-件の案内の段) |
+| 最初の 1 件の案内の段 | `first-guide.ts` | 4 つの段が済んだかと、次の段を決める [規則](#最初の-1-件の案内の段)。フロントも使うので、Node.js の組み込みを使わない |
 | 開発を始める順 | `development/next-step.ts` | ミッションの会話から開発を始めるとき、次にすることと、だれが動くかを決める [規則](development-start.md#次にすることの規則) |
 | 渡す文書 | `development/document-check.ts`・`development/decisions.ts` | 新しいリポジトリに入れる文書の [検査](development-start.md#渡す文書の検査) と、決定の文書の組み立て |
 | 開発に要るもの | `development/needs.ts` | 要求の文書から、要るシークレットとほかのリポジトリの名前と用途を読む（[足りないもの](development-start.md#足りないもの)） |
