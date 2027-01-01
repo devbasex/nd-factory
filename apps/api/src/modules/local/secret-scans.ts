@@ -23,7 +23,8 @@ import { readSessions } from "./rows.ts";
 import type { LocalDeps } from "./index.ts";
 import { ownerMachine } from "./inputs.ts";
 import { isExpired } from "./rows.ts";
-import { NO_NAMES, openPlansOf, operateOf, type PlanAudit, planWrites } from "./setting-plans.ts";
+import { openPlansOf, operateOf, type PlanAudit, planWrites } from "./setting-plans.ts";
+import { NO_NAMES } from "./setting-plan-calls.ts";
 import { wakeMachines } from "./wake.ts";
 
 // PC の認証情報の候補を探す（#1505。docs/nd-factory/secret-transfer.md の「操作と行」）。持ち主の 2 つの操作と、エンドポイント machine が照合の後に呼ぶ 3 つの部品。

@@ -101,6 +101,9 @@ export const SETTING_PLAN_OPERATIONS = [
       { code: "ndf_setting_changed", status: 409, when: "always", ground: "corruption" },
       { code: "ndf_setting_not_read", status: 409, when: "always", ground: "wait" },
       { code: "repository_not_private", status: 409, when: "always", ground: "visibility" },
+      // サブのリポジトリを外すとき（repositories.remove）と、クラウドの連携を変えるとき（cloud_federations.update）
+      { code: "primary_repository", status: 409, when: "always", ground: "corruption" },
+      { code: "cloud_federation_unconfigured", status: 409, when: "always", ground: "off" },
       { code: "repository_in_project", status: 409, when: "always", ground: "visibility" },
       { code: "team_solo", status: 409, when: "always", ground: "corruption" },
       { code: "team_not_solo", status: 409, when: "always", ground: "visibility" },

@@ -4,7 +4,7 @@ import { readRow } from "../src/row-codec.ts";
 import { appliedSettingChange, developmentSettingChange, importSettingChange, proposedSettingChange, sessionSettingChange, settingPlanCodec } from "../src/rows/local/setting-proposals.ts";
 import { ROW_CASES } from "./fixtures/rows.ts";
 
-// 後の版が書く設定の案の種類（#3984）。案の行としては読め、案の要求と確定の形では受けないことを固定する
+// 開発のセッションの AI だけが書く設定の案の種類（#3984・#3975）と、後の版が書く預けた値の登録。どのセッションのどの形で受けるかを固定する
 
 const id = (kind: string) => `${kind}_01890a5d-ac96-774b-bcce-000000000011`;
 const [project_id, team_id, user_id] = [id("prj"), id("team"), id("usr")];
@@ -29,13 +29,31 @@ const LATER: readonly (readonly [change: { readonly kind: string; readonly [key:
 const PLAN_ROW = ROW_CASES["setting_plan"]!.sample;
 const rowWith = (change: object, before: object = {}) => ({ ...PLAN_ROW, changes: [{ change, before, names: { team: null, project: null, machine: null }, state: "open" }] });
 
-describe("後の版が書く設定の案", () => {
+const isHeld = ([{ kind }]: (typeof LATER)[number]): boolean => kind === "secret_entry";
+const CLOUD_BOTH = LATER.find(([{ kind }]) => kind === "cloud_federation")![0];
+const OWN = LATER.filter((one) => !isHeld(one) && one[0] !== CLOUD_BOTH);
+const asked = (change: object): boolean => settingPlanRequest.safeParse({ session_id: id("ses"), changes: [change] }).success;
+
+describe("自分のプロジェクトの設定を変える案と、預けた値の登録の案", () => {
   it.each(LATER)("%j の行を読める", (change, before) => {
     expect(readRow(settingPlanCodec, rowWith(change, before))).toMatchObject({ ok: true, row: { changes: [{ change, before }] } });
   });
 
-  it.each(LATER)("%j は、案の要求でも確定でも受けない", (change) => {
-    expect(settingPlanRequest.safeParse({ session_id: id("ses"), changes: [change] }).success).toBe(false);
+  it.each(OWN)("%j は、案の要求と確定で受ける。ミッションのセッションの種類と、トグルが Off の間の種類と、取り込みの種類には入らない", (change) => {
+    expect([asked(change), appliedSettingChange.safeParse(change).success]).toEqual([true, true]);
+    for (const shape of [sessionSettingChange, developmentSettingChange, importSettingChange]) expect(shape.safeParse(change).success).toBe(false);
+  });
+
+  it("1 件で 2 つのクラウドを変える案・何も変えない案・人か渡し先を 1 つに指さない案は受けない", () => {
+    const share = { kind: "secret_share", project_id, name: "ACME_API_KEY" };
+    const refused = [CLOUD_BOTH, { kind: "cloud_federation", project_id }, { kind: "secret_update", ...SECRET }, { kind: "seat_delete", team_id }, { kind: "seat_delete", team_id, user_id, display_name: "acme-dev" }, share, { ...share, to_project_id: project_id, to_project: "acme-batch" }];
+    for (const change of refused) expect(asked(change), JSON.stringify(change)).toBe(false);
+    for (const change of [{ kind: "cloud_federation", project_id, aws: null }, { kind: "seat_delete", team_id, display_name: "acme-dev" }, { ...share, to_project: "acme-batch" }]) expect(asked(change), JSON.stringify(change)).toBe(true);
+  });
+
+  it("預けた値を使う登録は、案の要求でも確定でも受けない", () => {
+    const change = HELD;
+    expect(asked(change)).toBe(false);
     for (const shape of [proposedSettingChange, sessionSettingChange, developmentSettingChange, importSettingChange, appliedSettingChange]) expect(shape.safeParse(change).success).toBe(false);
     expect(appliedSettingChange.safeParse({ ...change, secret_id: id("sec") }).success).toBe(false);
   });

@@ -48,7 +48,8 @@
         "machine_delete": "Conversations on this PC can no longer be read. This cannot be undone.",
         "session_delete": "The container and the work inside it are deleted. This cannot be undone.",
         "unsaved": "Changes you will lose:",
-        "unsavedKept": "If there are unsaved changes, the session is kept instead."
+        "unsavedKept": "If there are unsaved changes, the session is kept instead.",
+        "secret_delete": "The value is deleted, and sessions and projects that use this secret can no longer use it. This cannot be undone."
       },
       "unknown": "(name unavailable)",
       "projectName": "Project name",
@@ -94,7 +95,18 @@
           "value_required": "This secret has no value yet. Register a value in the settings of the original project, then share it",
           "role_insufficient": "Only an owner of both teams can share it. Ask someone who owns both teams",
           "state_mismatch": "Not shared, because the secret or a project changed after the proposal. Ask in the conversation for a new proposal"
-        }
+        },
+        "unresolved": "The destination project could not be narrowed down to one, so this cannot be confirmed. The name may be wrong, more than one project may share it, or you may not be able to see it. Check the destination in the conversation and ask for a new proposal."
+      },
+      "own": {
+        "place": "Stored in: {{place}}",
+        "otherProjects": "If other projects use it, it changes there too.",
+        "documents": "Members who cannot read the repository on GitHub can read what is in the document location.",
+        "team": "This also changes who can see the other projects of the team “{{team}}”.",
+        "branch": "Branch to read",
+        "defaultBranch": "Default branch",
+        "folders": "Document folders",
+        "role": "Role"
       }
     }
   }
