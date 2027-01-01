@@ -1,5 +1,5 @@
 {
-  "digest": "0c7da9be27238d86",
+  "digest": "f19febc29dd8ccaf",
   "forms": {
     "db-audit/audit": {"written":"9280b178f226008a","readable":["9280b178f226008a"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -125,6 +125,7 @@
     "db-users/cognito_subject": {"written":"3fd30edefb76dcce","readable":["3fd30edefb76dcce"]},
     "db-users/delegation": {"written":"29d6910f0143d5d9","readable":["29d6910f0143d5d9"]},
     "db-users/delegation_used": {"written":"63a6493dd07de1e7","readable":["63a6493dd07de1e7"]},
+    "db-users/first_guide": {"written":"53c3bfe2e6595ca5","readable":["53c3bfe2e6595ca5"]},
     "db-users/github_code": {"written":"d6f937b1ce57be5a","readable":["d6f937b1ce57be5a"]},
     "db-users/local_browser": {"written":"566ea689e7489fa5","readable":["566ea689e7489fa5"]},
     "db-users/login": {"written":"0e37a20c2c8ec2cf","readable":["0e37a20c2c8ec2cf"]},
