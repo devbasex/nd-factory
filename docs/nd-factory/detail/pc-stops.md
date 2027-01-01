@@ -269,7 +269,7 @@ stateDiagram-v2
 
 起こすセッションの残りの数に入るのは、動いていた記録（`running-sessions.json`）か止めた印にあるセッションだけである。動いている間の記録は、先に 64 件で切ったセッションのコンテナの一覧から作る。OS の終了では止めたセッションをすべて記録に足すが、Docker だけが止まったときと電源が急に切れたときは、一覧から漏れたセッションが記録に無く、自動では再開せず、この数にも入らない。漏れた数は、セッションのコンテナの一覧の残りの数として出る。
 
-フロントの見た目は [壊れたリポジトリ](../mock/issue-4047-broken.webp)（[スマートフォン](../mock/issue-4047-broken-phone.webp)）と [起こすセッション](../mock/issue-4047-resume.webp)（[スマートフォン](../mock/issue-4047-resume-phone.webp)）のとおりである。
+フロントの見た目は [壊れたリポジトリ](../manual/images/sessions-broken-remaining.webp)（[スマートフォン](../mock/issue-4047-broken-phone.webp)）と [起こすセッション](../manual/images/pc-stop-resume-remaining.webp)（[スマートフォン](../mock/issue-4047-resume-phone.webp)）のとおりである。
 
 **OS の終了。** 常駐が SIGTERM を受け、利用者が休ませていなければ、動いているセッションへ強制の止める手順を並べて打ち、サイドカーとコンテナを止める。macOS は 17 秒、Linux は 87 秒で切り上げる（SIGKILL までの 3 秒前）。止まる理由を載せた [最後のハートビート](storage-notices.md) は、止めている間に送る。止めたセッションは記録に残すので、次に Docker を見られた回に、上の決まりで確かめてから再開する。インストールと更新の入れ替え（`apply-pending` か `update.json` がある間）と、`uninstall`（外す間だけ `apply-pending` を置く）と、[`restart`](#起こし直すrestart)と、Ctrl+C（SIGINT）では止めない。印に `os` を書く案は採らなかった。記録で同じことができ、休ませた印と分ける要が無いためである。
 
