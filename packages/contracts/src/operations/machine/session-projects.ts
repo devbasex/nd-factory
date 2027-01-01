@@ -61,7 +61,8 @@ export type SessionProjectOf = z.infer<typeof sessionProjectOf>;
 // manifest は、フォルダに plugin.json の無いプラグインに nd ランタイムが作る plugin.json の中身。知らない版の nd ランタイムは読み落とし、そのプラグインだけを置けない
 export const sessionPlugin = z.object({ name: pluginName, repository: githubRepo, path: pluginPath, commit_sha: commitSha, manifest: pluginManifest.optional() });
 export type SessionPlugin = z.infer<typeof sessionPlugin>;
-export const sessionPluginsOf = z.object({ session_id: idOf("ses"), plugins: z.array(sessionPlugin).max(PLUGINS_MAX) });
+// plugins_remaining は、plugins を上限で切って載せなかった残りの数。前の版の nd ランタイムは読み落とす
+export const sessionPluginsOf = z.object({ session_id: idOf("ses"), plugins: z.array(sessionPlugin).max(PLUGINS_MAX), plugins_remaining: restCount });
 export type SessionPluginsOf = z.infer<typeof sessionPluginsOf>;
 
 // セッションごとの、今プロジェクトを割り当てているチームのメンバー（docs/nd-factory/detail/session-claude.md の「チームのメンバーの一覧」）。呼び名とメールアドレスは入れない。

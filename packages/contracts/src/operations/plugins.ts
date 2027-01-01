@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, okItem, okList } from "../operation.ts";
 import { PLUGIN_CONTENTS_MAX, PLUGIN_FOLDERS_MAX, PLUGIN_PROBLEMS, PLUGIN_UNPLACED_REASONS, type PluginProblem, mcpServerName, mcpServerUrl, pluginName, pluginPath } from "../plugins.ts";
 import type { ReasonDef } from "../reasons.ts";
-import { uuid as uuidValue } from "../rows/common.ts";
+import { restCount, uuid as uuidValue } from "../rows/common.ts";
 import { secretName } from "../rows/secrets.ts";
 import { pluginRow } from "../rows/users.ts";
 import { commitSha, githubRepo } from "../values.ts";
@@ -43,6 +43,8 @@ const listedRow = z.strictObject({
   added_by_agent: z.boolean(),
   // 呼び出した人に見えるプロジェクトのセッションに、この SHA を置けなかった理由の種類。どの PC・セッション・プロジェクトで起きたかと、件数は返さない
   unplaced_reasons: z.array(z.enum(PLUGIN_UNPLACED_REASONS)),
+  // 呼び出した人に見えるプロジェクトのセッションに置けなかったのに、上限で切って unplaced_reasons に出していない残りの数（プラグインとセッションの組）。最初のページの先頭の行だけが持ち、切っていなければ無い
+  unplaced_remaining: restCount,
   created_at: at,
   version,
 });

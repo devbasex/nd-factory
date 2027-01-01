@@ -144,6 +144,8 @@ function machineSet({ auth, request, context, nowMs }: Beat, devRequests: Return
     node_switch_problem: request.node_switch_problem ?? null,
     own_service: request.own_service ?? null,
     unplaced_plugins: request.unplaced_plugins ?? null,
+    // 切っていなければ、前の値があるときだけ消す
+    ...(request.unplaced_plugins_remaining === undefined && (auth.row.unplaced_plugins_remaining ?? null) === null ? {} : { unplaced_plugins_remaining: request.unplaced_plugins_remaining ?? null }),
     terminals: request.terminals === undefined ? null : machineTerminals.strip().parse(request.terminals),
   };
   Object.assign(set, disconnectedSet(auth.row, nowMs));

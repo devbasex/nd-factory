@@ -44,6 +44,7 @@ const PARTS: Readonly<Record<keyof HeartbeatRequest, PartKind>> = {
   terminals: "standing",
   acceptance_tests: "standing",
   unplaced_plugins: "standing",
+  unplaced_plugins_remaining: "standing",
   session_members: "standing",
   dev_container_input: "standing",
   paused: "standing",

@@ -27,6 +27,7 @@
       "closeLook": "Hide contents",
       "unplaced": {
         "title": "Couldn't be fetched on this PC.",
+        "all": "These plugins could not be placed in a session and are not shown above (the same plugin counts once per session). To see them all, send “Run ls /opt/nd-session/plugins” in each session’s conversation and compare the names with the plugins turned on here.",
         "not_fetched": "The download from GitHub failed. Check that the session's GitHub login can read the repository",
         "refused": "Its contents don't follow the plugin rules, so it can't be used. Fix the repository, then delete it and add it again",
         "not_placed": "It couldn't be placed in the session. It will be tried again automatically in a while"

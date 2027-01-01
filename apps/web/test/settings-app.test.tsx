@@ -146,6 +146,15 @@ describe("「プラグイン」の一覧", () => {
     expect(all('[data-part="unplaced"]', area())).toEqual([]);
   });
 
+  it("置けなかったものを切っていたら、残りの数と全部を見る方法を出す。残りの数が無ければ出さない（#4027）", async () => {
+    const server = await open(PAGE, { rows: [pluginRow(1, { unplaced_remaining: 3 }), pluginRow(2, { name: "other" })] });
+    await shows(() => one('[data-part="remaining"]', area()), "ほかに 3 件あります。", "ls /opt/nd-session/plugins");
+    server.rows = server.rows.map(({ unplaced_remaining: _rest, ...row }) => row);
+    await openWorld(PAGE, server.world);
+    await settle(() => void row("other")());
+    expect(all('[data-part="remaining"]', area())).toEqual([]);
+  });
+
   it("読み込み中と、読めないときの表示を出し、「もう一度読む」で読み直す", async () => {
     const server = serverOf();
     const listing = server.world.replies["plugins.list"];

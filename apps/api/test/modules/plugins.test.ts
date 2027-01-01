@@ -905,6 +905,33 @@ describe("PC が置けなかったもの", () => {
   });
 });
 
+describe("上限で切られた、置けなかったものの残りの数（#4027）", () => {
+  const cut = (at: ReturnType<typeof setup>, ...rest: [on: number, remaining: number][]) =>
+    at.w.machine(MCH, OWNER, { unplaced_plugins_remaining: rest.map(([on, remaining]) => ({ session_id: ses(on), remaining })) as never });
+  const remaining = async (at: ReturnType<typeof setup>, who: Principal = ME) => (await at.list(who)).map((row) => row["unplaced_remaining"]);
+
+  it("見えるセッションの分を合わせ、先頭の行だけに付ける。終わったセッションの分と、数の無い前の版の報告では付けない", async () => {
+    const at = setup();
+    await at.added(ME, "acme-open/tools");
+    const [row] = at.w.table.rows("users").filter((one) => String(one["sk"]).startsWith("PLUGIN#"));
+    at.w.table.seed("users", { ...row!, plugin_id: `plg_${uuid(0xfff)}`, sk: `PLUGIN#plg_${uuid(0xfff)}`, name: "other" });
+    cut(at, [1, 2], [2, 3], [9, 4]);
+    expect((await remaining(at)).filter((count) => count !== undefined)).toEqual([5]);
+    expect((await at.list(ME))[0]).toHaveProperty("unplaced_remaining", 5);
+    at.w.machine(MCH, OWNER, {});
+    expect((await at.list(ME)).filter((one) => "unplaced_remaining" in one)).toEqual([]);
+  });
+
+  it("委任には、範囲の外のプロジェクトの分を数えない", async () => {
+    const at = setup();
+    await at.added(ME, "acme-open/tools");
+    cut(at, [2, 3]);
+    expect([await remaining(at), await remaining(at, AGENT)]).toEqual([[3], [undefined]]);
+    cut(at, [1, 2], [2, 3]);
+    expect(await remaining(at, AGENT)).toEqual([2]);
+  });
+});
+
 describe("操作の記録", () => {
   it("だれが・いつ・どの経路で・どの SHA を選んだかを残し、シークレットの値を残さない", async () => {
     const at = setup();

@@ -73,6 +73,9 @@ export type OfflineReason = z.infer<typeof offlineReason>;
 // セッションに置けなかったプラグインと、置けなかったセッション（docs/nd-factory/plugins.md の「1 つを置くまで」）。名前・SHA・理由の組ごとに 1 件
 export const unplacedPlugins = z.array(z.strictObject({ name: pluginName, commit_sha: commitSha, reason: z.enum(PLUGIN_UNPLACED_REASONS), session_ids: z.array(idOf("ses")).min(1).max(SESSION_CONTAINERS_MAX) })).max(PLUGINS_MAX);
 export type UnplacedPlugins = z.infer<typeof unplacedPlugins>;
+// 置けなかったもののうち、unplacedPlugins にも、API が渡す一覧にも、上限で載せなかった残りの数（#4027）。プラグインとセッションの組を、セッションごとに数える。見る人に見えるプロジェクトの分だけを足せるようにするため
+export const unplacedPluginsRemaining = z.array(z.strictObject({ session_id: idOf("ses"), remaining: z.int().min(1) })).max(SESSION_CONTAINERS_MAX);
+export type UnplacedPluginsRemaining = z.infer<typeof unplacedPluginsRemaining>;
 
 // 1 つのマシンの値。版 1 は、すべてを 1 つの行に置く
 const machineColumns = {
@@ -148,6 +151,8 @@ const machineColumns = {
   own_service: machineOwnService.nullable().optional(),
   // 最後のハートビートの値。セッションに置けなかったプラグイン。無いか、知らせない前の版では null
   unplaced_plugins: unplacedPlugins.nullable().optional(),
+  // 置けなかったもののうち、上限で載せなかった残りの数。無いか null なら、切られていない
+  unplaced_plugins_remaining: unplacedPluginsRemaining.nullable().optional(),
   // 最後に読めた、形に合わない質問と検証依頼（#3490）。told は、オーガナイザーの会話へ知らせたか。知らせない前の版では無いか空
   malformed_asks: z.array(malformedAsk.extend({ told: z.boolean() })).optional(),
   // 最後のハートビートの値。ターミナルパネルのシェルの数。知らせない前の版では null

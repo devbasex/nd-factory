@@ -14,6 +14,7 @@
       "missionReading": "Checking ndf-home",
       "repository": "Repository",
       "handoff": {
+        "all": "These are older handoff documents that are not shown. To see them all, send “List the handoff documents in .ndf/handoff/” in the conversation of each previous session. Resume a stopped session first.",
         "title": "Continue from a previous session",
         "none": "Do not continue (start fresh)",
         "outdated": "The selected PC's nd runtime cannot handle handoff documents. Update the nd runtime to choose one",

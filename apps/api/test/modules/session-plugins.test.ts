@@ -1,3 +1,4 @@
+import { PLUGINS_MAX } from "@nd-factory/contracts/plugins";
 import { type SessionContainerRow, sessionContainerWriterOf } from "@nd-factory/contracts/rows/local";
 import { projectCodec } from "@nd-factory/contracts/rows/projects";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
@@ -60,6 +61,14 @@ describe("ハートビートの session_plugins", () => {
       { session_id: ses(1), plugins: [given("release-notes")] },
       { session_id: ses(2), plugins: [given("release-notes"), given("style")] },
     ]);
+  });
+
+  it("上限で切ったセッションにだけ、載せなかった残りの数を付ける（#4027）", async () => {
+    const at = await setup();
+    for (let n = 0; n < PLUGINS_MAX; n += 1) at.plugin(`skill-${n}`, ALL);
+    for (let n = 0; n < 2; n += 1) at.plugin(`extra-${n}`, only(PRJ));
+    const listed = (await at.listed()) as { plugins: unknown[]; plugins_remaining?: number }[];
+    expect(listed.map(({ plugins, plugins_remaining }) => [plugins.length, plugins_remaining])).toEqual([[PLUGINS_MAX, 2], [PLUGINS_MAX, undefined]]);
   });
 
   it("アカウントグループの違うセッションにも、同じものを載せる", async () => {
@@ -168,6 +177,16 @@ describe("置けなかったプラグインの報告", () => {
     const next = await send(at.e, { body: heartbeatBody({}), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
     expect([next.statusCode, saved(at)]).toEqual([200, null]);
     expect(bodyOf(next)).toHaveProperty("session_plugins");
+  });
+
+  it("上限で載せなかった残りの数をマシンの行に残し、載せない報告で消す（#4027）", async () => {
+    const at = await setup();
+    const rest = () => at.e.table.rows("local").find((row) => row["sk"] === `MACHINE#${MCH}`)?.["unplaced_plugins_remaining"];
+    const unplaced_plugins_remaining = [{ session_id: ses(1), remaining: 3 }];
+    const first = await send(at.e, { body: heartbeatBody({ unplaced_plugins, unplaced_plugins_remaining }, at.e.key) });
+    expect([first.statusCode, rest()]).toEqual([200, unplaced_plugins_remaining]);
+    const next = await send(at.e, { body: heartbeatBody({ unplaced_plugins }), token: bodyOf(first)["token"] as string, nonce: serverNonceOf(first) });
+    expect([next.statusCode, rest(), saved(at)]).toEqual([200, null, unplaced_plugins]);
   });
 
   it("決まった種類でない理由か、余分な項目を持つ報告は 400 で断る", async () => {
