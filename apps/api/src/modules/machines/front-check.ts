@@ -69,6 +69,8 @@ type Round = {
   readonly writes: readonly TransactItem[];
   /** 書いた後に会話を始め直すセッション */
   readonly restarts: readonly SessionContainerRow[];
+  /** 頼みと知らせを次の回に回したセッションの数 */
+  readonly remaining: number;
 };
 type Sessions = ReadonlyMap<string, SessionContainerRow>;
 
@@ -168,7 +170,7 @@ function pausedRound(row: FrontWatchRow | null, nowMs: number): Round {
     const target = TARGETS.find(({ name }) => name === before.target);
     return target === undefined ? [] : [counted(target, before, { ...before, reason: "paused" }, null, nowMs)];
   });
-  return { candidates, isWaiting: row?.purge_pending !== undefined, fixes: [], isWoken: false, records: [], hasStates: false, writes: [], restarts: [] };
+  return { candidates, isWaiting: row?.purge_pending !== undefined, fixes: [], isWoken: false, records: [], hasStates: false, writes: [], restarts: [], remaining: 0 };
 }
 
 /** 両側の値を比べ、前の回からの続きを数え、次にすることを決める。書き込みは返すだけにする */
@@ -238,6 +240,7 @@ async function compare(beat: FrontBeat, row: FrontWatchRow | null, sessions: Ses
     hasStates: states !== null && hasFrontDigests(beat.request),
     writes: steps.writes,
     restarts: steps.restarts,
+    remaining: steps.remaining,
   };
 }
 
@@ -306,6 +309,7 @@ async function check(beat: FrontBeat, isExpired: () => boolean): Promise<FrontRe
   const writes = [...(write === null ? [] : [write]), ...(round?.writes ?? [])];
   if (writes.length > 0 && !(await writeAtomically(deps.db, writes, log)).ok) return NOT_CHECKED;
   logRecords(log, round?.records ?? []);
+  if (round !== null && round.remaining > 0) log.info("食い違いの頼みと知らせの一部を、次の回に回した", { machine_id: auth.machineId, remaining: round.remaining });
   if (round?.isWoken === true) await local.wakeForInput(deps.db, auth.userId, auth.machineId);
   for (const row of round?.restarts ?? []) await restart(beat, row);
   return {

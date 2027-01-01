@@ -5,6 +5,7 @@ import { connectionCodec, localInputCodec, type LocalInputRow, localSessionCodec
 import { frontWatchWrite } from "@nd-factory/core/front-watch";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FRONT_CHECK_LIMIT_MS } from "../../src/modules/machines/front-check.ts";
+import { type FrontDue, frontSteps } from "../../src/modules/machines/front-check-steps.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { NOW } from "./machine-harness.ts";
 import { pcOf } from "./short-heartbeat-harness.ts";
@@ -443,6 +444,27 @@ describe("直らない食い違いを、会話へ頼み、持ち主に知らせ�
     expect(at.asks()).toHaveLength(1);
     for (const digest of [DIGEST, other]) expect(at.asks()[0]!.answers[0]).toContain(digest);
     expect([at.notices().length, sumOf(bodies, "asked"), sumOf(bodies, "noticed")]).toEqual([1, 2, 2]);
+  });
+
+  it("1 つの文に書くのは 10 件までで、残りは件数を書く", async () => {
+    const at = await stuck();
+    at.talk("organizer");
+    const others = Array.from({ length: 11 }, (_, n) => (n + 16).toString(16).repeat(32));
+    for (const [n, digest] of others.entries()) await at.ask({ digest, issue: 13 + n, pr: 101 + n });
+    for (const row of at.w.table.rows("decisions").filter(({ sk, state }) => String(sk).startsWith("APPROVAL#") && state === "waiting")) at.w.table.seed("decisions", { ...row, state: "canceled", waiting_since: undefined } as never);
+    await at.minutes(10, at.waits(DIGEST, ...others));
+    expect(at.asks()).toHaveLength(1);
+    const text = at.asks()[0]!.answers[0]!;
+    expect([text.split("- 対象: ").length - 1, text.includes("- ほかに 2 件")]).toEqual([10, true]);
+  });
+
+  it("1 回に扱うのは 40 セッションまでで、残りの数を返し、残りには印を付けない", async () => {
+    const ids = Array.from({ length: 42 }, (_, n) => `ses_${uuid(n + 1)}`);
+    const due = ids.map((session_id) => ({ kind: "ask", target: { name: "request", reasons: {} }, candidate: { session_id, reason: "settled" } }) as unknown as FrontDue);
+    const sessions = new Map(ids.map((session_id) => [session_id, { session_id } as unknown as SessionContainerRow]));
+    const local = { frontAsks: async () => ({ talkOf: () => ({ kind: "talk", to: "organizer" }), writes: () => [] }) };
+    const steps = await frontSteps({ auth: { machineId: MCH, row: {} }, request: {}, deps: {}, local, audit: {}, nowMs: NOW } as never, due, sessions);
+    expect([steps.asked.length, steps.next.size, steps.remaining]).toEqual([40, 40, 2]);
   });
 
   it("頼んで知らせるまで通しても、依頼の中身・状態・答えを変えない", async () => {

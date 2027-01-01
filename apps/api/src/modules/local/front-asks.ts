@@ -66,8 +66,11 @@ function lineOf({ target, candidate, sides }: FrontAsked, nowMs: number): string
 }
 
 /** 頼む文。同じセッションの同じ回の分を 1 つにまとめる */
-const frontAskText = (asked: readonly FrontAsked[], to: Triager, nowMs: number): string =>
-  `${HEAD}\n${[...asked.slice(0, LINES_MAX).map((one) => lineOf(one, nowMs)), ...(asked.length > LINES_MAX ? [`- ほかに ${String(asked.length - LINES_MAX)} 件`] : [])].join("\n")}\n\`nd-approvals\` を打つと、今の依頼と、フロントに出ていない理由を読めます。原因を調べ、直せるものだけを直してください。${TAIL}${String(TRIAGE_WINDOW_MS[to] / 60_000)} 分のうちに直らなければ、PC の持ち主に知らせます。`;
+function frontAskText(asked: readonly FrontAsked[], to: Triager, nowMs: number): string {
+  const remaining = asked.length - LINES_MAX;
+  const lines = [...asked.slice(0, LINES_MAX).map((one) => lineOf(one, nowMs)), ...(remaining > 0 ? [`- ほかに ${String(remaining)} 件`] : [])];
+  return `${HEAD}\n${lines.join("\n")}\n\`nd-approvals\` を打つと、今の依頼と、フロントに出ていない理由を読めます。原因を調べ、直せるものだけを直してください。${TAIL}${String(TRIAGE_WINDOW_MS[to] / 60_000)} 分のうちに直らなければ、PC の持ち主に知らせます。`;
+}
 
 /** 照らしが頼んだ文の行か */
 export const isFrontAsk = ({ origin, question_id, answers }: Pick<LocalInputRow, "origin" | "question_id" | "answers">): boolean => origin === "ask_conversation" && question_id === null && (answers[0] ?? "").startsWith(HEAD);

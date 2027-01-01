@@ -20,6 +20,8 @@ type FrontSteps = {
   readonly noticed: readonly FrontCandidate[];
   readonly writes: readonly TransactItem[];
   readonly restarts: readonly SessionContainerRow[];
+  /** 上限を超えて、次の回に回したセッションの数 */
+  readonly remaining: number;
 };
 type StepDeps = {
   readonly auth: MachineAuthOk;
@@ -32,7 +34,7 @@ type StepDeps = {
 
 /** 1 回に扱うセッションの数。頼む文と印を 1 つのトランザクション（100 件まで）で書くため。残りは次の回に扱う */
 const SESSIONS_MAX = 40;
-const NO_STEPS: FrontSteps = { next: new Map(), asked: [], noticed: [], writes: [], restarts: [] };
+const NO_STEPS: FrontSteps = { next: new Map(), asked: [], noticed: [], writes: [], restarts: [], remaining: 0 };
 
 /** 始め直した会話を、まだ待ってよいか */
 const isAwaited = ({ restarted_at }: FrontCandidate, nowMs: number): boolean => restarted_at !== undefined && nowMs - Date.parse(restarted_at) < FRONT_RESTART_WAIT_MS;
@@ -41,7 +43,9 @@ const isAwaited = ({ restarted_at }: FrontCandidate, nowMs: number): boolean => 
 export async function frontSteps({ auth, request, deps, local, audit, nowMs }: StepDeps, due: readonly FrontDue[], sessions: ReadonlyMap<string, SessionContainerRow>): Promise<FrontSteps> {
   if (due.length === 0) return NO_STEPS;
   const at = new Date(nowMs).toISOString();
-  const rows = [...new Set(due.map(({ candidate }) => candidate.session_id))].flatMap((id) => sessions.get(id) ?? []).slice(0, SESSIONS_MAX);
+  const dueRows = [...new Set(due.map(({ candidate }) => candidate.session_id))].flatMap((id) => sessions.get(id) ?? []);
+  const rows = dueRows.slice(0, SESSIONS_MAX);
+  const remaining = dueRows.length - rows.length;
   // 止まっているセッションへは頼まず、始め直しもしない
   const isAsk = ({ kind, target, candidate }: FrontDue): boolean => kind === "ask" && !isFrontHolding(target, candidate.reason);
   const asking = rows.filter(({ session_id }) => due.some((one) => one.candidate.session_id === session_id && isAsk(one)));
@@ -80,5 +84,5 @@ export async function frontSteps({ auth, request, deps, local, audit, nowMs }: S
   }
   const told = noticeMismatches(auth.row, noticed, nowMs);
   for (const [index, candidate] of told.candidates.entries()) next.set(noticed[index]!, candidate);
-  return { next, asked, noticed, writes: [...writes, ...told.writes], restarts };
+  return { next, asked, noticed, writes: [...writes, ...told.writes], restarts, remaining };
 }
