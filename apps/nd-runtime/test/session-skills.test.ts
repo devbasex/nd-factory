@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import missionScenarioFiles from "@nd-factory/contracts/generated/mission-scenario-files.json" with { type: "json" };
 import sessionSkillFiles from "@nd-factory/contracts/generated/session-skill-files.json" with { type: "json" };
+import { proposedSettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { SETTING_REFUSAL_CODES } from "@nd-factory/contracts/setting-refusals";
 import { afterEach, describe, expect, it } from "vitest";
 import { createCollectorContext } from "../src/collect.ts";
@@ -25,23 +26,29 @@ afterEach(async () => {
 });
 
 describe("Skill の中身", () => {
+  /** 案に書ける変更の種類 */
+  const KINDS: ReadonlySet<string> = new Set(proposedSettingChange.options.map((option) => option.shape.kind.value));
   const body = sessionSkillFiles["skills/nd-settings/SKILL.md"];
   const section = (heading: string): string => body.split(/^## /m).find((part) => part.startsWith(`${heading}\n`)) ?? "";
   /** 本文のコードの中の `nd-` で始まるコマンド */
   const commands = [...body.matchAll(/^(nd-[a-z]+.*)$|`(nd-[a-z]+ [^`]*)`/gm)].map(([, line, inline]) => String(line ?? inline));
   /** 本文が名指しする、応答の項目でない理由のコード */
-  const codesOf = (text: string): string[] => [...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map(([, code]) => String(code)).filter((code) => code !== "has_value");
+  const codesOf = (text: string): string[] => [...text.matchAll(/`([a-z]+(?:_[a-z]+)+)`/g)].map(([, code]) => String(code)).filter((code) => code !== "has_value" && code !== "to_project" && !KINDS.has(code));
 
-  it("「読む」に打つコマンドと読めないときの理由が、「できないこと」に断る理由がある。まだ無い口の章は持たない", () => {
-    expect([...body.matchAll(/^## (.+)$/gm)].map(([, heading]) => heading)).toEqual(["読む", "できないこと"]);
+  it("「読む」と「案を出す」に打つコマンドと断られたときの理由が、「できないこと」に断る理由がある。まだ無い口の章は持たない", () => {
+    expect([...body.matchAll(/^## (.+)$/gm)].map(([, heading]) => heading)).toEqual(["読む", "案を出す", "できないこと"]);
     expect(section("読む")).toContain("\nnd-settings show\n");
     expect(codesOf(section("読む"))).toEqual(expect.arrayContaining(["not_mission", "not_found"]));
+    expect(section("案を出す")).toMatch(/^nd-settings plan --file /m);
+    expect(codesOf(section("案を出す"))).toEqual(expect.arrayContaining(["role_read_only", "role_insufficient", "not_found"]));
     expect(codesOf(section("できないこと"))).toEqual(expect.arrayContaining(["approval_human_only", "secret_value_unreadable"]));
   });
 
   it("書いてあるコマンドは、どれも引数の誤りにも断りにもならず、コンテナの中かを確かめる所まで進む", async () => {
-    expect(commands).not.toEqual([]);
-    for (const command of commands) {
+    // 使い方を読むだけのものは除く
+    const run = commands.filter((command) => command !== "nd-settings --help");
+    expect(run).not.toEqual([]);
+    for (const command of run) {
       const [name, ...args] = command.split(" ");
       expect(name, command).toBe("nd-settings");
       const err: string[] = [];
@@ -49,6 +56,12 @@ describe("Skill の中身", () => {
       await ndSettingsCommand(args, { home: root, out: () => {}, err: (line: string) => err.push(line) } as unknown as Io, { relayRoot: join(root, "relay") });
       expect(err, command).toEqual(["nd-settings は、セッションのコンテナの中で実行します"]);
     }
+  });
+
+  it("案の例は、そのまま案の形に合い、挙げた種類はどれも案に書ける", () => {
+    const [, example = ""] = /```json\n(.*?)\n```/s.exec(section("案を出す")) ?? [];
+    const { changes } = JSON.parse(example.replace("<プロジェクトの ID>", "prj_01890a5d-ac96-774b-bcce-000000000007")) as { changes: unknown[] };
+    expect(changes.map((change) => proposedSettingChange.safeParse(change).success)).toEqual([true]);
   });
 
   it("理由のコードは、どれも断る文の表にある", () => {

@@ -32,8 +32,8 @@ import { developmentRefused } from "./starts.ts";
 const QUEUE_RETENTION_SECONDS = 30 * 86_400;
 
 // セッション 1 つの、最後に届いたキュー。まだ届いていないか期限を過ぎていれば null
-export async function readQueue(db: Db, machineId: string, sessionId: string, nowMs: number): Promise<SessionQueueRow | null> {
-  const row = (await load<SessionQueueRow>(db, sessionQueueCodec, sessionQueueKey({ machine_id: machineId, session_id: sessionId }), "local"))?.row ?? null;
+export async function readQueue(db: Db, machineId: string, sessionId: string, nowMs: number, consistent = true): Promise<SessionQueueRow | null> {
+  const row = (await load<SessionQueueRow>(db, sessionQueueCodec, sessionQueueKey({ machine_id: machineId, session_id: sessionId }), "local", consistent))?.row ?? null;
   return row === null || row.expire_at * 1000 <= nowMs ? null : row;
 }
 

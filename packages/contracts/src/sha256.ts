@@ -1,6 +1,6 @@
 // SHA-256（FIPS 180-4）を依存なしで計算する。形の正本は zod だけに依存する決まり（.dependency-cruiser.cjs の
 // contracts-depends-on-zod-only）のため node:crypto を読まず、フロントの束ね（ブラウザー）でも同じ値を出す。
-// 使うのは秘密を扱わない、鍵から決まる値（row-codec.ts の旧形式の補いの incarnation）だけで、秘密の要約・比べには使わない
+// 使うのは秘密を扱わない値（row-codec.ts の旧形式の補いの incarnation・問いと照らしの要約値）だけで、秘密の要約・比べには使わない
 // （秘密の SHA-256 は core の auth が node:crypto で計算する）。値は node:crypto の createHash("sha256") と同じ（sha256.test.ts が照らす）
 
 const K = new Uint32Array([
@@ -64,3 +64,6 @@ export function sha256(data: Uint8Array): Uint8Array {
   for (let i = 0; i < 8; i++) outView.setUint32(i * 4, h[i] ?? 0);
   return out;
 }
+
+/** 文字列の UTF-8 の SHA-256 の、16 進の 64 字 */
+export const sha256HexOf = (text: string): string => Array.from(sha256(new TextEncoder().encode(text)), (byte) => byte.toString(16).padStart(2, "0")).join("");

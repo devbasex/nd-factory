@@ -21,7 +21,8 @@ export const SETTING_PROPOSALS_OPERATIONS = [
 
 // 依頼を出した会話の役。会話の申告は使わず、nd ランタイムが決める。見分けられなければ other
 const settingCallerRole = z.enum(["organizer", "butler", "other"]);
-// ミッションのセッションか開発のセッションが出す案。changes が空なら、今の設定を読むだけ。nd ランタイムは、トグル session_settings が On のときだけ role を載せる。無い要求は other と同じに扱う
+// ミッションのセッションか開発のセッションが出す案。changes が空なら、今の設定を読むだけ。nd ランタイムは、トグル session_settings が On のときだけ role を載せる。無い要求は other と同じに扱う。
+// トグルが On の開発のセッションで、案を出せるのは organizer と butler だけである
 export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), changes: z.array(proposedSettingChange).max(SETTING_PLAN_CHANGES_MAX), role: settingCallerRole.optional() });
 export type SettingPlanRequest = z.infer<typeof settingPlanRequest>;
 // 今の設定。持ち主本人が見られるものだけ。plans は、このセッションの期限の内の案と、変更ごとの状態（新しい順）
@@ -92,7 +93,7 @@ const projectSettings = z.strictObject({
 });
 export type ProjectSettings = z.infer<typeof projectSettings>;
 // planned は案を残した（フロントでの確定を待つ）。refused の reason は断った理由（not_mission・starts_directly・
-// not_in_development・not_own_project と、変更ごとの操作の理由）で、index は断った変更の番号（案の全体なら null）
+// not_in_development・not_own_project・role_read_only・outside_project・not_in_mission と、変更ごとの操作の理由）で、index は断った変更の番号（案の全体なら null）
 export const settingPlanResponse = z.strictObject({
   result: z.discriminatedUnion("result", [
     z.strictObject({ result: z.literal("settings"), settings: currentSettings }),

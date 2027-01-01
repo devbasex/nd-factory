@@ -11,6 +11,8 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { groupNameOf } from "../shared/account-groups.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
+import { FirstGuideMenuItem } from "./first-guide.tsx";
+import type { FirstGuide } from "./first-guide-state.tsx";
 import { GithubDialog, GithubMenuItem } from "./github-requests.tsx";
 import { dataOf, type NamedSessionRow, placementLabel, type SessionData, stateAsOf } from "./group-sessions.ts";
 import type { SessionQueue } from "./queue-view.ts";
@@ -73,6 +75,8 @@ type HeadProps = {
   detailToggle: ReactNode;
   // サブパネルの「シナリオ」を開く。出さない会話では null
   onScenarios: (() => void) | null;
+  // 最初の 1 件の案内。閉じていれば、開き直す項目を「⋯」に出す
+  guide?: FirstGuide | null;
 };
 
 // ワークスペースの表示。ブランチの届いていない会話では、会話ログから取ったものを添える
@@ -149,7 +153,7 @@ function ExposedLine({ client, projectId, online }: { client: LocalClient; proje
   );
 }
 
-export function LocalSessionHead({ project = null, client, io, machine, session, branch, state, ended, container, control, noticesDocked, queue = null, reload, panelToggle, detailToggle, onScenarios }: HeadProps) {
+export function LocalSessionHead({ project = null, client, io, machine, session, branch, state, ended, container, control, noticesDocked, queue = null, reload, panelToggle, detailToggle, onScenarios, guide = null }: HeadProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const feed = useContext(SessionFeedContext);
@@ -219,6 +223,7 @@ export function LocalSessionHead({ project = null, client, io, machine, session,
                       {t(setsUp ? "screens.mission.setupTitle" : "local.panel.scenarios")}
                     </MenuItem>
                   )}
+                  <FirstGuideMenuItem guide={guide} online={io.online()} onSelect={close} />
                   {githubProps === null ? null : (
                     <GithubMenuItem
                       {...githubProps}

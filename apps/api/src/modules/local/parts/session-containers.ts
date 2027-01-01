@@ -5,6 +5,7 @@ import type { Logger } from "@nd-factory/core/log";
 import { containersHeartbeat, firstMessagesHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, readableSessions, restedResumes, type SecretsGivenNotice, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionPlugins, sessionProjects, sessionReportsCreate, sessionSecretsWanted, sessionsResume } from "../containers.ts";
 import type { LocalDeps } from "../deps.ts";
 import { wantedResumes } from "../session-containers/message-resumes.ts";
+import { frontStates } from "../front-states.ts";
 import { sessionMembers } from "../session-members.ts";
 import type { AskAudit } from "../queue-asks.ts";
 import { queueRunViewed } from "../queue-views.ts";
@@ -37,6 +38,8 @@ type MachineRoutes = {
   readonly queueOrderResults: typeof queueOrderResults;
   // 進捗のページで詳細を開いている実行（queue-views.ts）。読むだけ
   readonly queueRunViewed: typeof queueRunViewed;
+  // 照らし（#3990）の、セッションと会話の状態・計画と実行の側の読み手。読むだけ
+  readonly frontStates: typeof frontStates;
 };
 
 export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
@@ -58,6 +61,7 @@ export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
   queueOrdersWanted,
   queueOrderResults,
   queueRunViewed,
+  frontStates,
 });
 
 export const handlers = (deps: LocalDeps) => sessionContainersHandlers(deps);

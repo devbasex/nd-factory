@@ -39,6 +39,7 @@
 @import "./styles/approval-material.css"; /* 承認の行と承認資料 */
 @import "./styles/conversation-status.css"; /* 会話の status と送りの余白 */
 @import "./styles/setup.css"; /* セットアップ */
+@import "./styles/first-guide.css"; /* 最初の 1 件の案内 */
 @import "./styles/documents.css"; /* 文書ビューア */
 @import "./styles/help.css"; /* ヘルプ */
 @import "./styles/report.css"; /* 「問題を伝える」のダイアログ */

@@ -54,6 +54,8 @@ export const machineMarkRow = overwriteRow(1, {
   settled_beat: settledBeat.optional(),
   // 照らし（front-check.ts）を、5 分ごとの対象で最後に行った時刻。照らす回かを決めるのに読む行を増やさないよう、見張りの行でなくここに置く。利用者には返さない
   front_checked_at: utcDateTime.optional(),
+  // 同じく、15 分ごとの対象（front-states.ts）で最後に行った時刻
+  front_states_checked_at: utcDateTime.optional(),
 });
 export type MachineMarkRow = z.infer<typeof machineMarkRow>;
 export const machineMarkKey = (row: Pick<MachineMarkRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "MARK" });

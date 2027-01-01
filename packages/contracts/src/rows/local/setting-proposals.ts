@@ -121,8 +121,48 @@ const ownSessionCreate = sessionCreateChange.omit({ machine_id: true }).partial(
 export const developmentSettingChange = z.discriminatedUnion("kind", [projectCreate, ownRepositoryAdd, ownSessionCreate]);
 export type DevelopmentSettingChange = z.infer<typeof developmentSettingChange>;
 
+// 開発のセッションの AI だけが書く、自分のプロジェクトの設定を変える種類（#3975。docs/nd-factory/mission-setting-plans.md の「自分のプロジェクトの設定を変える案」）。
+// ミッションのセッションの AI は、書けるものを元の操作で直に変える
+const secretTarget = z.discriminatedUnion("holder", [
+  z.strictObject({ holder: z.literal("user") }),
+  z.strictObject({ holder: z.literal("project"), project_id: idOf("prj") }),
+  z.strictObject({ holder: z.literal("team"), team_id: idOf("team") }),
+]);
+// クラウドの連携の、1 つのクラウドの値。null は、案では連携を消すこと、変える前の値では連携が無かったことを指す
+const awsFederation = z.strictObject({ role_arn: awsRoleArn, delivery: secretDelivery }).nullable();
+const gcpFederation = z.strictObject({ provider: gcpProvider, service_account: gcpServiceAccount.nullable(), delivery: secretDelivery }).nullable();
+// 用途と渡し方だけを変える。無い項目は変えず、用途の null は消す。値の欄は持たない（値の入れ直しは secret_entry）
+const secretUpdate = z.strictObject({ kind: z.literal("secret_update"), target: secretTarget, name: secretName, secret_kind: secretKind.optional(), delivery: secretDelivery.optional(), description: secretDescription.nullable().optional() });
+const seatUpdate = z.strictObject({ kind: z.literal("seat_update"), team_id: idOf("team"), user_id: idOf("usr"), role: seatRole });
+const seatDelete = z.strictObject({ kind: z.literal("seat_delete"), team_id: idOf("team"), user_id: idOf("usr") });
+// 無いクラウドは変えない
+const cloudFederation = z.strictObject({ kind: z.literal("cloud_federation"), project_id: idOf("prj"), aws: awsFederation.optional(), gcp: gcpFederation.optional() });
+const TARGETED_CHANGES = [
+  z.strictObject({ kind: z.literal("secret_delete"), target: secretTarget, name: secretName }),
+  z.strictObject({ kind: z.literal("repository_remove"), project_id: idOf("prj"), github_repo: githubRepo }),
+  z.strictObject({ kind: z.literal("repository_documents"), project_id: idOf("prj"), github_repo: githubRepo, doc_branch: docBranch, doc_paths: docPaths }),
+] as const;
+const OWN_PROJECT_CHANGES = [secretUpdate, ...TARGETED_CHANGES, seatUpdate, seatDelete, cloudFederation] as const;
+export const ownProjectSettingChange = z.discriminatedUnion("kind", OWN_PROJECT_CHANGES);
+export type OwnProjectSettingChange = z.infer<typeof ownProjectSettingChange>;
+
+// 案の要求だけで受ける書き方。AI は自分のプロジェクトのほかを読めないので、渡し先のプロジェクトとチームの人は、利用者が言った名前でも指せる。
+// どれを指すかはサーバーが決め、案の行には ID を残す
+const hasOne = (...values: readonly unknown[]): boolean => values.filter((value) => value !== undefined).length === 1;
+const ONE_TARGET = "ID か名前の、どちらか 1 つで指してください";
+const byName = { user_id: idOf("usr").optional(), display_name: z.string().min(1).max(32).optional() };
+const proposedShare = secretShareChange.extend({ to_project_id: idOf("prj").optional(), to_project: settingName.optional() }).refine((share) => hasOne(share.to_project_id, share.to_project), ONE_TARGET);
+const PROPOSED_OWN_CHANGES = [
+  secretUpdate.refine((change) => change.secret_kind !== undefined || change.delivery !== undefined || change.description !== undefined, "secret_kind・delivery・description のどれかを書いてください"),
+  ...TARGETED_CHANGES,
+  seatUpdate.extend(byName).refine((seat) => hasOne(seat.user_id, seat.display_name), ONE_TARGET),
+  seatDelete.extend(byName).refine((seat) => hasOne(seat.user_id, seat.display_name), ONE_TARGET),
+  // 確定で呼ぶ操作が 1 回に 1 つのクラウドだけを変えるので、両方を変えるときは変更を 2 件に分ける
+  cloudFederation.refine((change) => hasOne(change.aws, change.gcp), "aws か gcp の、どちらか 1 つを書いてください"),
+] as const;
+
 // 案の要求で受ける形。どちらのセッションから来たかで書ける種類が違うことは、サーバーが確かめる
-export const proposedSettingChange = z.discriminatedUnion("kind", [projectCreate, ownRepositoryAdd, ownSessionCreate, ...CONFIRMED_CHANGES, secretEntryChange, secretMoveChange]);
+export const proposedSettingChange = z.discriminatedUnion("kind", [projectCreate, ownRepositoryAdd, ownSessionCreate, ...ACCESS_CHANGES, ...DELETE_CHANGES, proposedShare, ...PROPOSED_OWN_CHANGES, secretEntryChange, secretMoveChange]);
 export type ProposedSettingChange = z.infer<typeof proposedSettingChange>;
 
 // PC から転送の案（secret-transfer.md の「相談しながら送る」）。書くのは machine.secret_transfer_plans.create だけで、設定の案の経路では受けない。
@@ -151,7 +191,7 @@ export const importSettingChange = z.discriminatedUnion("kind", [teamCreate, tea
 export type ImportSettingChange = z.infer<typeof importSettingChange>;
 
 // 確定できる種類のうち、送る形が案の行と同じもの
-const APPLIED_CHANGES = [teamCreate, teamRename, projectCreate, projectRename, account, ...CONFIRMED_CHANGES, ...IMPORT_ONLY_CHANGES, repositoryAdd, sessionCreateChange] as const;
+const APPLIED_CHANGES = [teamCreate, teamRename, projectCreate, projectRename, account, ...CONFIRMED_CHANGES, ...IMPORT_ONLY_CHANGES, repositoryAdd, sessionCreateChange, ...OWN_PROJECT_CHANGES] as const;
 
 // 前にミッションのセッションの AI が書いた案の行に残る種類。読めるだけで、もう書けず、確定もできない。session_create だけは、sessionCreateChange の形なら今も書け、確定できる
 const madeByChange = z.int().min(0).max(SETTING_PLAN_CHANGES_MAX - 1).optional();
@@ -167,32 +207,11 @@ const FORMER_CHANGES = [
   }),
 ] as const;
 
-// 後の版が書く種類（#3984。issues/3877/design.md の「案になる変更」）。案の一覧は読めない行が 1 つでもあると全体が失敗するので、書く版より先に読めるようにする。
-// 読めるだけで、案の要求でも確定でも受けない
-const secretTarget = z.discriminatedUnion("holder", [
-  z.strictObject({ holder: z.literal("user") }),
-  z.strictObject({ holder: z.literal("project"), project_id: idOf("prj") }),
-  z.strictObject({ holder: z.literal("team"), team_id: idOf("team") }),
-]);
-// クラウドの連携の、1 つのクラウドの値。null は、案では連携を消すこと、変える前の値では連携が無かったことを指す
-const awsFederation = z.strictObject({ role_arn: awsRoleArn, delivery: secretDelivery }).nullable();
-const gcpFederation = z.strictObject({ provider: gcpProvider, service_account: gcpServiceAccount.nullable(), delivery: secretDelivery }).nullable();
-const LATER_CHANGES = [
-  // 用途と渡し方だけを変える。無い項目は変えず、用途の null は消す。値の欄は持たない（値の入れ直しは secret_entry）
-  z.strictObject({ kind: z.literal("secret_update"), target: secretTarget, name: secretName, secret_kind: secretKind.optional(), delivery: secretDelivery.optional(), description: secretDescription.nullable().optional() }),
-  z.strictObject({ kind: z.literal("secret_delete"), target: secretTarget, name: secretName }),
-  z.strictObject({ kind: z.literal("repository_remove"), project_id: idOf("prj"), github_repo: githubRepo }),
-  z.strictObject({ kind: z.literal("repository_documents"), project_id: idOf("prj"), github_repo: githubRepo, doc_branch: docBranch, doc_paths: docPaths }),
-  z.strictObject({ kind: z.literal("seat_update"), team_id: idOf("team"), user_id: idOf("usr"), role: seatRole }),
-  z.strictObject({ kind: z.literal("seat_delete"), team_id: idOf("team"), user_id: idOf("usr") }),
-  // 無いクラウドは変えない
-  z.strictObject({ kind: z.literal("cloud_federation"), project_id: idOf("prj"), aws: awsFederation.optional(), gcp: gcpFederation.optional() }),
-] as const;
-// 預けた値を使う secret_entry も、後の版が書く。held は預けた値の ID で、値は持たない
+// 預けた値を使う secret_entry は、後の版が書く（#3984）。読めるだけで、案の要求でも確定でも受けない。held は預けた値の ID で、値は持たない
 const storedEntryChange = secretEntryChange.extend({ held: idOf("hld").optional() });
 
 // 案の行が持つ変更の種類の全部。project_create の team_change（同じ案で作るチームの番号）も、前に書いた行にだけある
-export const settingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.extend({ team_change: madeByChange }), projectRename, account, ...CONFIRMED_CHANGES, storedEntryChange, secretMoveChange, secretTransferChange, ...IMPORT_ONLY_CHANGES, repositoryAdd, ...FORMER_CHANGES, ...LATER_CHANGES]);
+export const settingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.extend({ team_change: madeByChange }), projectRename, account, ...CONFIRMED_CHANGES, storedEntryChange, secretMoveChange, secretTransferChange, ...IMPORT_ONLY_CHANGES, repositoryAdd, ...FORMER_CHANGES, ...OWN_PROJECT_CHANGES]);
 export type SettingChange = z.infer<typeof settingChange>;
 
 // 確定で受ける変更。PC から転送の行は、人が書いたシークレットの用途（description）も持てる。用途は転送の確定の行だけに書き、案の行には残さない
@@ -233,7 +252,7 @@ const settingBefore = z.strictObject({
   team_id: idOf("team").optional(),
   to_team_id: idOf("team").optional(),
   to_name: settingBeforeValue,
-  // 後の版が書く種類（LATER_CHANGES）の前の値。シークレットの名前は name、席の人の表示名は display_name
+  // 自分のプロジェクトの設定を変える種類（OWN_PROJECT_CHANGES）の前の値。シークレットの名前は name、席の人の表示名は display_name
   secret_kind: secretKind.optional(),
   delivery: secretDelivery.optional(),
   description: secretDescription.nullable().optional(),
@@ -263,6 +282,8 @@ export const settingPlanRow = overwriteRow(1, {
   plan_id: idOf("spl"),
   machine_id: idOf("mch").optional(),
   session_id: idOf("ses").optional(),
+  // 案を書いた会話の役。開発のセッションで、トグル session_settings が On のときだけある。新しい案は、同じ役の前の案だけを置き換える
+  role: z.enum(["organizer", "butler"]).optional(),
   direct: z.boolean(),
   changes: z.array(settingPlanChange).min(1).max(SETTING_PLAN_CHANGES_MAX),
   created_at: utcDateTime,

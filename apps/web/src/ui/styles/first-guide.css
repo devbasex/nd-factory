@@ -1,0 +1,42 @@
+/* 最初の 1 件の案内。開いた形は会話の流れの上、畳んだ 1 行は見出しの下に置く */
+.nd-first-guide,
+.nd-local-top > .nd-first-guide-bar {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-2) var(--space-3);
+}
+.nd-first-guide {
+  margin-block: var(--space-2);
+  /* 上に留まる見出しの下に隠さない */
+  scroll-margin-block-start: calc(var(--nd-top-space) + 8rem);
+}
+.nd-first-guide-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.nd-first-guide-bar > :first-child {
+  flex: 1;
+  min-inline-size: 0;
+  margin: 0;
+}
+.nd-first-guide ol {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.nd-first-guide li {
+  min-inline-size: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-2) var(--space-3);
+}
+.nd-first-guide li[aria-current="step"] {
+  border-color: var(--color-focus);
+}
+.nd-first-guide li h3 {
+  margin: 0;
+}
