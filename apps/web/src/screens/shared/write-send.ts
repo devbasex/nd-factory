@@ -53,9 +53,11 @@ export function classifyDirect(reply: Exclude<ApiReply, { kind: "aborted" }>, re
   if (!result.ok) {
     if (reply.status === 401) return { kind: "auth" };
     if (reply.status === 429) {
+      // API Gateway が流量の上限で直に返す 429 は、本文が決めたエラーの形でなく、理由を読めない
+      const reason = result.reason === "response_invalid" ? "too_many_requests" : result.reason;
       return resent
-        ? unknown("wait", "request", 429, result.reason)
-        : { kind: "rejected", scope: "request", status: 429, reason: result.reason, retryAfter: reply.retryAfter };
+        ? unknown("wait", "request", 429, reason)
+        : { kind: "rejected", scope: "request", status: 429, reason, retryAfter: reply.retryAfter };
     }
     // HTTP 200 の response_invalid（status 0）と 5xx は、サーバーで済んだかを確かめられない
     if (result.status === 0 || reply.status >= 500 || result.status >= 500) return unknown("again", "request", result.status, result.reason);
