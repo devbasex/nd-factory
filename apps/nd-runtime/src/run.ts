@@ -283,7 +283,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
   );
   const saveSnapshot = createSnapshot(base, link, readings, startedAtIso);
   const areas: RunArea[] = [polls.area, dev.area, storage.area, stops.area, queues.area, approvals.area, refusedRequests.area, inputs.area, chunks.area, heartbeat.area, updates.area, { heard: (response) => featureFlags.accept(response.feature_flags) }, localEnvs.area];
-  areas.push(...(await createAreas({ base, link, collector, runtimeContainer, containersAllowed, readings, dev, sessions, approvals, inputs, queues, stops, storage, featureFlags, tellRefusal: refusalNotices.tell })));
+  areas.push(...(await createAreas({ base, link, collector, runtimeContainer, containersAllowed, readings, dev, sessions, notices, approvals, inputs, queues, stops, storage, featureFlags, tellRefusal: refusalNotices.tell })));
   return { base, link, socket, updater, updates, runtimeContainer, dev, notices, storage, stops, polls, inputs, pauses, chunks, heartbeat, areas, steps: stepsOf(areas), saveSnapshot, clockMoved: createClockWatch() };
 }
 

@@ -103,8 +103,8 @@ function placeStateOf(machine: MachineRow, containerId: string): "running" | "st
   return machine.places?.find((place) => place.container_id === containerId)?.state ?? "unknown";
 }
 
-// 応答にする会話の行。使える命令は長いので、1 つの会話を指して読んだ本体の行にだけ付ける
-type ViewedSessionRow = ListedSessionRow & Pick<Conversation, "commands"> & { readonly skills_remaining?: number | undefined; readonly subagents_remaining?: number | undefined };
+// 応答にする会話の行。使える命令は長く、開いている質問の残りの数は一覧の索引に写していないので、1 つの会話を指して読んだ本体の行にだけ付ける
+type ViewedSessionRow = ListedSessionRow & Pick<Conversation, "commands" | "open_questions_remaining"> & { readonly skills_remaining?: number | undefined; readonly subagents_remaining?: number | undefined };
 
 // 行に無い任意の項目は null で返す。keys の順に並べる
 function nullsOf<K extends keyof ViewedSessionRow>(row: ViewedSessionRow, keys: readonly K[]): Record<K, ViewedSessionRow[K] | null> {
@@ -128,6 +128,7 @@ function sessionView(machine: MachineRow, row: ViewedSessionRow, statuses: Reado
     status: status === undefined ? null : status.status,
     status_received_at: status === undefined ? null : status.received_at,
     open_questions: row.open_questions ?? [],
+    ...(row.open_questions_remaining === undefined ? {} : { open_questions_remaining: row.open_questions_remaining }),
     ...nullsOf(row, ["state", "continues", "ndf_version"]),
     commands: row.commands ?? null,
     ...(row.skills_remaining === undefined ? {} : { skills_remaining: row.skills_remaining }),

@@ -46,17 +46,17 @@ const endedSignature = (notice: SessionNotice): string => JSON.stringify(["ended
 
 /** 会話の開いている問いと、`ndf ask` の質問 */
 function createQuestions({ readings, placeApprovals }: Pick<NoticesDeps, "readings" | "placeApprovals">) {
-  const openQuestions = (containerId: string, sessionId: string): string[] =>
-    readings.questions
-      .filter((q) => q.open && q.container_id === containerId && q.session_id === sessionId)
-      .map((q) => q.question_id)
-      .slice(-OPEN_QUESTIONS_MAX);
+  const everyOpen = (containerId: string, sessionId: string): string[] =>
+    readings.questions.filter((q) => q.open && q.container_id === containerId && q.session_id === sessionId).map((q) => q.question_id);
+  const openQuestions = (containerId: string, sessionId: string): string[] => everyOpen(containerId, sessionId).slice(-OPEN_QUESTIONS_MAX);
+  /** 上限で切って `openQuestions` に入れなかった数 */
+  const questionsRemaining = (containerId: string, sessionId: string): number => Math.max(0, everyOpen(containerId, sessionId).length - OPEN_QUESTIONS_MAX);
   /** その会話か、続きを受けた前の会話が `ndf ask` で出し、回答を待っている質問があるか。要対応に数える */
   const asksWaiting = ({ containerId, sessionId, continues = [] }: SessionNotice): boolean => {
     const sessionIds = [...continues, sessionId];
     return placeApprovals()?.some((place) => place.container_id === containerId && place.approvals.some((approval) => approval.asker != null && sessionIds.includes(approval.asker))) === true;
   };
-  return { openQuestions, asksWaiting };
+  return { openQuestions, questionsRemaining, asksWaiting };
 }
 
 /** 会話ごとの Claude Code のプロセスの有無 */
@@ -177,11 +177,11 @@ type ProcessChecks = ReturnType<typeof createProcessChecks>;
 type Waits = ReturnType<typeof createWaits>;
 
 /** 会話ごとの今の様子。最後に知らせたものから変わったかと、知らせる状態 */
-function createSessionStates({ openQuestions, asksWaiting }: Questions, processes: ProcessChecks, waits: Waits, reported: Reported) {
+function createSessionStates({ openQuestions, questionsRemaining, asksWaiting }: Questions, processes: ProcessChecks, waits: Waits, reported: Reported) {
   const { isGone } = processes;
   /** 会話の手元の様子。最後に知らせたときから変われば、次の間隔を待たずにハートビートを送る */
   const signatureOf = (notice: SessionNotice): string =>
-    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, notice.workingSince ?? null, notice.background ?? null, openQuestions(notice.containerId, notice.sessionId), asksWaiting(notice)]);
+    isGone(notice) ? endedSignature(notice) : JSON.stringify([notice.process ?? null, notice.working === true, notice.workingSince ?? null, notice.background ?? null, openQuestions(notice.containerId, notice.sessionId), questionsRemaining(notice.containerId, notice.sessionId), asksWaiting(notice)]);
   const isUnreported = (notice: SessionNotice): boolean => processes.isUnchecked(notice) || reported.get(noticeKey(notice))?.signature !== signatureOf(notice);
   /** 知らせる会話の状態。確かめられない間は、最後に知らせた状態と時刻のままにする。一度も確かめられていなければ、分からない */
   const sessionStateOf = (notice: SessionNotice, at: string): HeartbeatSession["state"] => {
@@ -275,6 +275,13 @@ export function createNotices({ initial, keep, now, log }: RunBase, deps: Notice
       return count === 0 ? [] : [{ container_id, session_id, count }];
     });
 
+  /** 開いている質問を載せる会話のうち、上限で切ったものの残りの数 */
+  const questionsRemainingOf = (sessions: HeartbeatRequest["sessions"]): NonNullable<HeartbeatRequest["open_questions_remaining"]> =>
+    sessions.flatMap(({ container_id, session_id, open_questions }) => {
+      const remaining = open_questions === undefined ? 0 : questions.questionsRemaining(container_id, session_id);
+      return remaining === 0 ? [] : [{ container_id, session_id, remaining }];
+    });
+
   /** 知らせた会話を覚え直す。終わったと知らせた後に消えたファイルの分は、もう覚えておかない。セッションのコンテナがある間は、再開の途中で止まったことを知らせる先として、最後の会話だけを残す */
   const rememberReported = ({ sessions, session_skills_remaining = [] }: Pick<HeartbeatRequest, "sessions" | "session_skills_remaining">, containers: HeartbeatContainers | undefined): void => {
     const kept = ({ session }: ReportedSession): boolean =>
@@ -312,6 +319,7 @@ export function createNotices({ initial, keep, now, log }: RunBase, deps: Notice
     openQuestions: questions.openQuestions,
     unsentCommandsOf,
     skillsRemainingOf,
+    questionsRemainingOf,
     sessionStateOf,
     blockedSessions,
     endedSessions,

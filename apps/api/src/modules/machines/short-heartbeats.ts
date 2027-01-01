@@ -52,6 +52,7 @@ const PARTS: Readonly<Record<keyof HeartbeatRequest, PartKind>> = {
   rejected_sessions: "standing",
   key_storage: "standing",
   front_unsettled: "standing",
+  front_digests: "standing",
   front_records_taken: "standing",
   statuses: "changed",
   session_skills_remaining: "changed",

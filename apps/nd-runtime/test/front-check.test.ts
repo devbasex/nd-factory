@@ -1,6 +1,8 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { FRONT_DIGEST_VERSION, statusDigest } from "@nd-factory/contracts/front-states";
+import type { LocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import { FRONT_UNSETTLED_MAX, type HeartbeatResponse, type MachineInput, RUNTIME_FEATURES } from "@nd-factory/contracts/machine-endpoint";
 import { afterEach, describe, expect, it } from "vitest";
 import { createCollectorContext } from "../src/collect.ts";
@@ -12,8 +14,9 @@ import { type ApprovalsDeps, createApprovals } from "../src/run/approvals.ts";
 import type { RunBase } from "../src/run/base.ts";
 import { createInputs, type InputsDeps } from "../src/run/inputs.ts";
 import { createResends } from "../src/run/resends.ts";
+import { addContainerSession, makeContainer } from "./fixtures/collector.ts";
 import { CONTAINER_ID, createHarness, type Harness } from "./fixtures/run-harness.ts";
-import { jsonlLine, writeSessionFile } from "./fixtures/sessions.ts";
+import { jsonlLine, sampleStatus, writeSessionFile, writeStatusFile } from "./fixtures/sessions.ts";
 
 // 食い違いの照らしの、nd ランタイムの側（docs/nd-factory/detail/decisions.md の「nd ランタイムの側」）。API は偽物で、応答に頼みと記録を載せる
 
@@ -154,6 +157,37 @@ describe("照らしの材料", { timeout: 30_000 }, () => {
   });
 });
 
+/** 会話の状態を持つセッションが 1 つ動いている。計画の側は run-queues.test.ts が確かめる */
+async function startStatus() {
+  h = await createHarness({ server: { interval: 60 } });
+  const container = await makeContainer(h.docker.root, SES);
+  await addContainerSession(container, "w-ses", { content: "{}\n" });
+  await writeStatusFile(container.dir, "w-ses", sampleStatus());
+  h.start({ sessionDocker: fakeSession().docker });
+  const sent = () => h!.server.heartbeats.flatMap(({ statuses = [] }) => statuses.map(({ container_id, status }) => [container_id, status]));
+  await h.runUntil(() => sent().length === 1);
+  return { container, sent };
+}
+
+describe("会話の状態の要約値", { timeout: 30_000 }, () => {
+  it("値を送らない回も、最後に読んだ値の要約値を毎回載せる。値は変わるまで送り直さない", async () => {
+    const { sent } = await startStatus();
+    const before = beats();
+    await h!.runUntil(() => beats() >= before + 3);
+    expect(sent()).toHaveLength(1);
+    const digests = { version: FRONT_DIGEST_VERSION, statuses: [{ container_id: SES, session_id: "w-ses", digest: statusDigest(sampleStatus() as LocalSessionStatus) }], queues: [] };
+    expect(h!.server.heartbeats.slice(before).map((beat) => beat.front_digests)).toEqual(Array.from({ length: beats() - before }, () => digests));
+  });
+
+  it("送り直しを頼まれたら、変わっていなくても次のハートビートで 1 回だけ送る", async () => {
+    const { sent } = await startStatus();
+    await ask({ kind: "state", session_id: SES });
+    const asked = beats();
+    await h!.runUntil(() => beats() >= asked + 3);
+    expect(sent()).toEqual([[SES, sampleStatus()], [SES, sampleStatus()]]);
+  });
+});
+
 describe("直しの頼み", { timeout: 30_000 }, () => {
   it("返し終えた文は、結果だけを次の要求で送り直し、会話へ渡し直さない", async () => {
     const { isPlaced, consume, open } = await startTalk();
@@ -280,7 +314,7 @@ describe("記録", { timeout: 30_000 }, () => {
     const warned: string[] = [];
     const logger = { info: () => undefined, warn: (msg: string) => warned.push(msg), failed: () => false };
     const quiet = { unsettled: () => [] } as never;
-    const start = async () => await createArea({ base: { dir, logger } as never, approvals: quiet, inputs: quiet });
+    const start = async () => await createArea({ base: { dir, logger, status: { paused: true } } as never, approvals: quiet, inputs: quiet, readings: quiet, notices: quiet, queues: quiet });
     await start();
     expect(warned).toEqual([]);
     await writeFile(join(dir, "front-records.json"), "{");
@@ -297,7 +331,7 @@ describe("記録", { timeout: 30_000 }, () => {
     let isFull = true;
     const logger = { ...real, failed: () => isFull };
     const quiet = { unsettled: () => [] } as never;
-    const area = await createArea({ base: { dir, logger } as never, approvals: quiet, inputs: quiet });
+    const area = await createArea({ base: { dir, logger, status: { paused: true } } as never, approvals: quiet, inputs: quiet, readings: quiet, notices: quiet, queues: quiet });
     const hear = (...front_records: FrontRecord[]): void => area.heard?.({ request_interval_seconds: 60, front_records } as HeartbeatResponse, []);
     hear(recordOf(1, { session_id: OTHER as never, found: 4242 }));
     expect(area.heartbeat?.()).not.toHaveProperty("front_records_taken");

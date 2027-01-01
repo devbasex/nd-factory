@@ -29,6 +29,7 @@ import enLocalEditor from "./messages/en/local/editor.json";
 import enLocalEnv from "./messages/en/local/env.json";
 import enLocalFiles from "./messages/en/local/files.json";
 import enLocalGithub from "./messages/en/local/github.json";
+import enLocalGuide from "./messages/en/local/guide.json";
 import enLocalHandoff from "./messages/en/local/handoff.json";
 import enLocalHeldEntry from "./messages/en/local/held-entry.json";
 import enLocalLearn from "./messages/en/local/learn.json";
@@ -116,6 +117,7 @@ import jaLocalEditor from "./messages/ja/local/editor.json";
 import jaLocalEnv from "./messages/ja/local/env.json";
 import jaLocalFiles from "./messages/ja/local/files.json";
 import jaLocalGithub from "./messages/ja/local/github.json";
+import jaLocalGuide from "./messages/ja/local/guide.json";
 import jaLocalHandoff from "./messages/ja/local/handoff.json";
 import jaLocalHeldEntry from "./messages/ja/local/held-entry.json";
 import jaLocalLearn from "./messages/ja/local/learn.json";
@@ -205,6 +207,7 @@ export const en = {
   ...enLocalEnv,
   ...enLocalFiles,
   ...enLocalGithub,
+  ...enLocalGuide,
   ...enLocalHandoff,
   ...enLocalHeldEntry,
   ...enLocalLearn,
@@ -325,6 +328,7 @@ export const en = {
     ...enLocalEnv["local"],
     ...enLocalFiles["local"],
     ...enLocalGithub["local"],
+    ...enLocalGuide["local"],
     ...enLocalHandoff["local"],
     ...enLocalHeldEntry["local"],
     ...enLocalLearn["local"],
@@ -419,6 +423,7 @@ export const ja = {
   ...jaLocalEnv,
   ...jaLocalFiles,
   ...jaLocalGithub,
+  ...jaLocalGuide,
   ...jaLocalHandoff,
   ...jaLocalHeldEntry,
   ...jaLocalLearn,
@@ -539,6 +544,7 @@ export const ja = {
     ...jaLocalEnv["local"],
     ...jaLocalFiles["local"],
     ...jaLocalGithub["local"],
+    ...jaLocalGuide["local"],
     ...jaLocalHandoff["local"],
     ...jaLocalHeldEntry["local"],
     ...jaLocalLearn["local"],

@@ -1,0 +1,112 @@
+{
+  "local": {
+    "guide": {
+      "saved": "Guide updated",
+      "title": "Your first issue",
+      "count": "{{n}} of {{all}} done",
+      "separator": " · ",
+      "next": "Next: {{step}}",
+      "now": "{{step}}: {{view}}",
+      "fold": "Collapse",
+      "unfold": "Open",
+      "close": "Close",
+      "reopen": "Open the first issue guide ({{n}} of {{all}} done)",
+      "reread": "Read again",
+      "step": {
+        "setup": "Add the settings",
+        "approval": "Decide where you approve",
+        "task": "Hand over one small issue",
+        "result": "See the result"
+      },
+      "view": {
+        "done": "Done",
+        "unknown": "Unknown",
+        "next": "Do this next",
+        "later": "Later",
+        "put_off": "Decide later",
+        "running": "In progress",
+        "answer": "Waiting for your answer",
+        "stopped": "Stopped"
+      },
+      "unread": {
+        "offline": "Your PC is offline, so the current state can't be read. The guide continues once it reconnects.",
+        "outdated": "Update the nd runtime on this PC to see this. You can go on to the next step without it.",
+        "reading": "The current state hasn't been read yet. It can take about a minute."
+      },
+      "setup": {
+        "reading": "Checking the settings pull request",
+        "unread": "Couldn't read the state of the settings pull request. It will be read again automatically.",
+        "preparing": "AI is examining this repository and preparing a pull request that adds the NDF settings. It appears here when it's ready.",
+        "open": "AI examined this repository and created a pull request that adds the NDF settings. Review it, then merge it to finish this step. The merge shows up here in about a minute.",
+        "applied": "The settings are in the default branch. This step turns to Done in about a minute.",
+        "missing": "There is no open settings pull request. Ask AI in the conversation to create it again.",
+        "openPull": "Open pull request #{{n}}"
+      },
+      "phase": {
+        "initial": {
+          "name": "Initial development",
+          "who": "Only the people building it use it",
+          "where": "AI runs the checks and goes as far as merging to the production branch and releasing. It may not ask for your approval before a release. To always approve before a release, choose Early use."
+        },
+        "early": {
+          "name": "Early use",
+          "who": "Others use it besides the people building it",
+          "where": "You approve each issue before it is merged to the production branch. You also approve before a release."
+        },
+        "production": {
+          "name": "In operation",
+          "who": "Many people use it for work",
+          "where": "You approve at the same points as Early use."
+        }
+      },
+      "approval": {
+        "lead": "Your choice decides where a person approves. Until you decide, you are asked to approve every merge.",
+        "always": "With any choice, you may be asked to approve the requirements or design of a new feature.",
+        "recommended": "Recommended: based on NDF's check of this repository.",
+        "after": "When you press the button, AI asks you to confirm in the conversation. After you answer, it creates a pull request that changes the setting, and merging it makes the decision. You can change it later.",
+        "proceed": "Continue with {{phase}}",
+        "later": "Decide later",
+        "now": "Decide where you approve",
+        "change": "Change",
+        "elsewhere": "Approval is set up separately.",
+        "waiting": "Waiting for a merge. Merging the pull request that changes the setting makes the decision.",
+        "again": "Choose again",
+        "prompt": "I want to set where approval is needed in this repository to \"{{phase}}\" (phase {{value}} in .ndf/project.json). Follow the NDF steps to ask me to confirm, then create a pull request that changes the setting after I answer."
+      },
+      "task": {
+        "lead": "Choose just one issue. Something small, such as a wording fix, works well for the first one.",
+        "reading": "Reading open issues",
+        "unread": "Couldn't read the list of issues.",
+        "none": "There are no open issues. Write one thing you want to fix.",
+        "mine": "Assigned to you",
+        "unassigned": "No assignee",
+        "fills": "Choosing one puts a request in the message box. Read it before you send it.",
+        "prompt": "Use NDF to work on issue #{{n}} only. Don't add other issues to the plan.",
+        "help": "Get help choosing a small one",
+        "helpPrompt": "From the open issues in this repository, list 3 small ones that suit a first hand-over. Don't start until I choose one.",
+        "own": "Write what you want to fix",
+        "ownLabel": "What you want to fix (one thing)",
+        "ownFill": "Put it in the message box",
+        "ownPrompt": "Create an issue for just this one thing and work on it with NDF. Don't add other issues to the plan.\n\n{{text}}",
+        "running": "It keeps going even if you close this. You'll be notified when your answer is needed.",
+        "answer": "It is waiting for your answer. Work continues once you answer.",
+        "stopped": "See why it stopped and decide how to continue.",
+        "elsewhere": "The run for this issue isn't in this conversation's queue. If it is running in another conversation, you can see it there.",
+        "openAnswer": "Answer the question",
+        "openProgress": "See progress",
+        "openStopped": "See where it stopped",
+        "openGithub": "Open on GitHub"
+      },
+      "result": {
+        "lead": "{{name}} is finished. See what changed.",
+        "open": "See the result"
+      },
+      "finished": {
+        "title": "Your first issue is finished",
+        "lead": "From now on, just ask for an issue in this conversation and it goes the same way. To hand over several, ask for a suggested order.",
+        "next": "Choose the next one",
+        "plan": "Ask for a suggested order"
+      }
+    }
+  }
+}

@@ -101,7 +101,7 @@ export const MARK_RULES: Readonly<Record<string, MarkRule>> = {
   runs: { none: "書く所がもう無い" },
   // 記録と片付け
   read_mark: { none: "ページを見た時刻" },
-  front_watch: { none: "照らす側だけが読む" },
+  front_watch: { writer: "持ち主への知らせが増えるか消えたときだけ、セッションの一覧が変わる" },
   storage_watch: { none: "途絶えを見張る索引" },
   storage_record: { none: NOT_LISTED },
   sub_patrol_pointer: { none: "プロジェクトの区切りにあり、PC に渡さない" },
@@ -302,7 +302,7 @@ const markValuesWrite = (mark: MachineMarkRow, values: Partial<MachineMarkRow>):
 });
 
 /** ハートビートの終わりに、短い道の控えと、最後に照らした時刻を書く。無いものは前の値のまま残す。mark は、受け取るものを読む前に読んだ印 */
-export const beatEndWrite = (mark: MachineMarkRow, values: Partial<Pick<MachineMarkRow, "settled_beat" | "front_checked_at">>): TransactItem => markValuesWrite(mark, values);
+export const beatEndWrite = (mark: MachineMarkRow, values: Partial<Pick<MachineMarkRow, "settled_beat" | "front_checked_at" | "front_states_checked_at">>): TransactItem => markValuesWrite(mark, values);
 
 /**
  * PC の印に持つ事実（動いているセッションのチームと、最も早い捌く期限）を、今の値に合わせる書き込み。同じなら null。番号は進めない。

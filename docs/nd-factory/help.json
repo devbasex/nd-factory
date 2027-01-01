@@ -17,7 +17,6 @@
         "docs/nd-factory/manual/guide-mode.md",
         "docs/nd-factory/manual/local-environment.md",
         "docs/nd-factory/manual/problem-report.md",
-        "docs/nd-factory/manual/start-choice.md",
         "docs/nd-factory/manual/status-panel.md",
         "docs/nd-factory/manual/terminal.md",
         "docs/nd-factory/manual/verification-repositories.md"
@@ -48,6 +47,24 @@
         "apps/web/src/screens/me-ndf-auth-*",
         "apps/web/src/screens/project-new*.tsx",
         "apps/web/src/screens/local/new-session-dialog.tsx"
+      ]
+    },
+    {
+      "title": "始め方を選んで、最初のセッションを始める",
+      "summary": "今あるリポジトリを任せるか、新しく作成するかを選んで、最初の会話を始める",
+      "section": "セットアップ",
+      "path": "docs/nd-factory/manual/start-choice.md",
+      "covers": [
+        "apps/web/src/screens/setup/start-choice.tsx"
+      ]
+    },
+    {
+      "title": "最初の 1 件を進める",
+      "summary": "会話に出る案内に従って、設定から最初の 1 件の結果まで進める",
+      "section": "セットアップ",
+      "path": "docs/nd-factory/manual/first-guide.md",
+      "covers": [
+        "apps/web/src/screens/local/first-guide*"
       ]
     },
     {
