@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { LOCAL_ENV_ROUTES, type LocalEnvDevice, type LocalEnvRoute, sshForwardCommand, wslForwardCommand } from "@nd-factory/contracts/local-env-routes";
 import { localEnvStatus } from "@nd-factory/contracts/rows/local/local-envs";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
@@ -47,7 +48,7 @@ export type NdAppOutcome = z.infer<typeof resultFile>;
 const USAGE = `使い方:
   nd-app up             リポジトリの ${DEFINITION_FILE} で検証環境を立ち上げ、今のコードを写す。終わるまで待つ
   nd-app status [--json] 状態を出す
-  nd-app open           同じ PC から開く URL を出す
+  nd-app open           同じ PC から開く URL と、ほかの端末から開く道を試す順に出す
   nd-app stop           止める（データは残る）
   nd-app remove         データも消す（戻せない）
 検証環境は、プロジェクトと PC の組に 1 つで、同じプロジェクトのほかのセッションと共に使う。1 時間使わないか、最後のセッションが止まると止まる`;
@@ -89,6 +90,34 @@ const statusLines = ({ name, state, reason, memory_mb, urls, code_at }: LocalEnv
   ...(state === "running" && urls.local !== null ? [`URL: ${urls.local}`] : []),
 ];
 
+/** 道ごとの案内。SSH の宛先は会話に書かせず、本人がターミナルで埋める */
+const ROUTE_GUIDES: Readonly<Record<LocalEnvRoute, (port: number, tailnet: string | null) => string>> = {
+  ssh: (port) => `SSH のポートフォワード（所有PC へ SSH で入れるとき）。利用者が、手元のターミナルで <宛先> を書き替えて打つ:
+     ${sshForwardCommand({ port })}
+     Windows に ssh が無ければ、PowerShell で WSL の中の ssh を使う:
+     ${wslForwardCommand({ port })}
+     何も出ずに待ったままならつながっている。フロントの「アプリを開く」を押し、どこで見ているかを聞かれたら「このPC で動いている」を選ぶ（前に「別の PC で見ている」と答えていたら、「くわしく」の「選び直す」で消してから押す）
+     「Address already in use」と出たら、手元で ${port} を使っているプログラムを止めて打ち直す`,
+  tailscale: (_port, tailnet) => `すでに入っている Tailscale（所有PC と手元の端末の両方に入り、同じアカウントのとき）。${tailnet === null ? "今は Tailscale の URL が無いので、この道では開けない。次へ進む" : `開く URL: ${tailnet}`}`,
+  enable_ssh: () => "所有PC の SSH を有効にして、SSH のポートフォワードへ戻る。同じネットワークから入れる口が増えるので、そのことを先に伝え、利用者が選んだときだけ進む",
+  ssh_app: (port) => `ポートを転送できる SSH のアプリ（すでに使っているときだけ）。手元の ${port} を、所有PC の 127.0.0.1:${port} へ転送する。フロントの「アプリを開く」は、スマートフォンではまだアプリを開けないので、今は次へ進む`,
+  install_tailscale: (_port, tailnet) => `Tailscale を両方の端末に入れ、同じアカウントでログインして、Tailscale の道へ戻る${tailnet === null ? "。今は Tailscale の URL が無いので、入れても開けない" : ""}`,
+};
+const DEVICES: Readonly<Record<LocalEnvDevice, string>> = { pc: "別の PC から", phone: "スマートフォンから" };
+
+/** `nd-app open` の、URL に添える次の一手。順はフロントと同じ元（local-env-routes.ts）から取る */
+const openGuide = (local: string, tailnet: string | null): string =>
+  [
+    "この URL は、検証環境が動いている PC（所有PC）のブラウザーでだけ、そのまま開ける",
+    "初めて開くときは、利用者がフロントの「アプリを開く」を押す。開いたタブがあれば、新しいタブを開かずにそのタブを操作する",
+    "ほかの端末で見ているなら、次の順に 1 つずつ案内し、開けなければ次へ進む。SSH の宛先・パスワード・鍵は、会話に書かせない",
+    ...(Object.keys(DEVICES) as LocalEnvDevice[]).flatMap((device) => [
+      `${DEVICES[device]}:`,
+      ...LOCAL_ENV_ROUTES[device].map((route, index) => `  ${index + 1}. ${ROUTE_GUIDES[route](Number(new URL(local).port), tailnet)}`),
+    ]),
+    "どれでも開けなければ、所有PC のブラウザーで開くか、AI が表示を撮って見せる",
+  ].join("\n");
+
 const OPERATIONS = ["up", "status", "open", "stop", "remove"] as const;
 type Operation = (typeof OPERATIONS)[number];
 const isOperation = (word: string | undefined): word is Operation => (OPERATIONS as readonly (string | undefined)[]).includes(word);
@@ -128,7 +157,7 @@ function show(operation: Operation, outcome: NdAppOutcome | null, isJson: boolea
     return 1;
   }
   io.out(env.urls.local);
-  io.err("初めて開くときは、利用者がフロントの「アプリを開く」を押す。開いたタブがあれば、新しいタブを開かずにそのタブを操作する");
+  io.err(openGuide(env.urls.local, env.urls.tailnet));
   return 0;
 }
 
