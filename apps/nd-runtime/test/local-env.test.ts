@@ -1,9 +1,11 @@
 import { createServer, type Server } from "node:net";
 import { type LocalEnvService, parseLocalEnvDefinition } from "@nd-factory/contracts/local-env-definition";
+import { localEnvOpenedNumber } from "@nd-factory/contracts/rows/local/local-envs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { serviceRunArgs } from "../src/local-env/containers.ts";
 import { gateConfig, gateRunArgs } from "../src/local-env/gate.ts";
+import { createOpenedWatch } from "../src/local-env/opened.ts";
 import { undeclaredVolumes } from "../src/local-env/images.ts";
 import { ensureGatePort, freeHosts } from "../src/local-env/port.ts";
 
@@ -57,6 +59,36 @@ describe("受付", () => {
   it("設定に埋める名前と合言葉の形が違えば、作らない", () => {
     expect(() => gateConfig({ ...gate, env: "shop\n respond 200" })).toThrow();
     expect(() => gateConfig({ ...gate, key: `${"k".repeat(43)}\n` })).toThrow();
+  });
+  // 受付が設定のとおりに断る・残すことは、本物の Caddy で local-env.integration.test.ts が確かめる
+  it("オリジンは、決まったポートでなく、届いた Host と比べる", () => {
+    const config = gateConfig(gate);
+    expect(config).not.toContain(String(gate.port));
+    expect(config).toContain("not vars {http.request.header.Origin} http://{http.request.hostport}");
+    expect(config).toContain("@other_host not host shop.localhost");
+  });
+  it("番号として記録に残す形に、合言葉は当てはまらない", () => {
+    expect(localEnvOpenedNumber.safeParse("2718281828459045").success).toBe(true);
+    for (const text of ["1".repeat(32), gate.key, "1234567", "12345678\n", "12345678&key=x"]) expect(localEnvOpenedNumber.safeParse(text).success).toBe(false);
+  });
+});
+
+describe("受付に届いた番号の読み取り", () => {
+  /** 渡したかたまりを順に流して終わる `docker logs --follow` */
+  const numbersIn = async (...chunks: readonly string[]): Promise<string[]> => {
+    const found: string[] = [];
+    const docker: CommandRunner = async (_args, opts) => {
+      for (const chunk of chunks) opts?.takeStdout?.(Buffer.from(chunk));
+      return { code: 0, stdout: "", stderr: "" };
+    };
+    await createOpenedWatch(docker, undefined).follow("shop", (number) => found.push(number));
+    return found;
+  };
+  it("行の途中で切れて届いても読み、番号の無い行・形の違う番号・JSON でない行は飛ばす", async () => {
+    expect(await numbersIn('{"status":200}\n{"opened_num', 'ber":"12345678"}\nbroken\n{"opened_number":"secret"}\n')).toEqual(["12345678"]);
+  });
+  it("さかのぼって読んだ中に何件もあれば、最後の番号だけを渡す", async () => {
+    expect(await numbersIn('{"opened_number":"11111111"}\n{"opened_number":"22222222"}\n')).toEqual(["22222222"]);
   });
 });
 

@@ -4,6 +4,7 @@ import type { RelayResultJobs } from "../approval-triages.ts";
 import type { CommandRunner } from "../command.ts";
 import type { FeatureFlagHolder } from "../feature-flags.ts";
 import { createLocalEnvs } from "../local-env/envs.ts";
+import { createOpenedWatch } from "../local-env/opened.ts";
 import type { LocalEnvDeps } from "../local-env/start.ts";
 import { createEnvSessions } from "../local-env/sessions.ts";
 import type { RunArea } from "./area.ts";
@@ -40,7 +41,8 @@ export async function createLocalEnvKeeper(base: RunBase, { docker: anyDocker, c
   const isOn = (): boolean => featureFlags.isOn("local_environment");
   const reports = createReports();
   const names = createEnvNames(envs);
-  const work = createEnvWork({ base, docker, envs, names, reports, isOn, containersAllowed });
+  const openedWatch = createOpenedWatch(anyDocker, signal);
+  const work = createEnvWork({ base, docker, envs, names, reports, openedWatch, isOn, containersAllowed });
   const ndAppAsks = createNdAppAsks({ base, docker, envs, names, work, tracked, jobs, containerOf, isOn });
   const apiAsks = createApiAsks({ base, names, work, reports });
   const checks = createEnvChecks({ base, space, envs, names, work, tracked });
@@ -103,6 +105,7 @@ export async function createLocalEnvKeeper(base: RunBase, { docker: anyDocker, c
         return false;
       },
       answersWhilePaused: true,
+      close: openedWatch.close,
     } satisfies RunArea as RunArea,
   };
 }

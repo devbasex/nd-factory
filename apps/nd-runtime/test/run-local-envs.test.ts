@@ -299,6 +299,52 @@ describe("立ち上げる", () => {
   });
 });
 
+describe("受付に届いた番号", () => {
+  const NUMBER = "2718281828459045";
+  const shown = (sent: { local_envs?: readonly { env: { opened_number?: string | undefined } | null }[] | undefined }) => sent.local_envs?.map(({ env }) => env?.opened_number);
+
+  it("届いたら、次の間隔を待たずにハートビートで知らせ、同じ番号は 2 回送らない", async () => {
+    const at = await boot();
+    await at.app("up");
+    await at.beat();
+    expect(at.area.unreported?.()).toBe(false);
+    fake.opened(NUMBER);
+    expect(at.area.unreported?.()).toBe(true);
+    expect(shown(await at.beat())).toEqual([NUMBER]);
+    expect(at.area.unreported?.()).toBe(false);
+    expect((await at.beat()).local_envs).toBeUndefined();
+    fake.opened("3141592653589793");
+    expect(shown(await at.beat())).toEqual(["3141592653589793"]);
+  });
+
+  it("止めて起こし直した受付でも、nd ランタイムを起こし直した後でも読み、終えるときは読むのをやめる", async () => {
+    const first = await boot();
+    await first.app("up");
+    await first.app("stop");
+    expect(fake.followed()).toEqual([]);
+    await first.app("up");
+    expect(fake.followed()).toHaveLength(1);
+    first.area.close?.();
+    await settle();
+    expect(fake.followed()).toEqual([]);
+    // 起こし直す間に届いた番号も拾う
+    fake.opened(NUMBER);
+    const second = await boot();
+    await second.pass(MINUTE);
+    expect(shown(await second.beat())).toEqual([NUMBER]);
+  });
+
+  it("フィーチャートグルが Off になると、知らせない", async () => {
+    const at = await boot();
+    await at.app("up");
+    isOn = false;
+    await at.beat();
+    fake.opened(NUMBER);
+    expect(at.area.unreported?.()).toBe(false);
+    expect((await at.beat()).local_envs).toBeUndefined();
+  });
+});
+
 describe("止まるか動き続けるか", () => {
   it("最後のセッションを止めると止まって名前を返し、同じプロジェクトのほかのセッションが動いていれば止まらない", async () => {
     addSecond();

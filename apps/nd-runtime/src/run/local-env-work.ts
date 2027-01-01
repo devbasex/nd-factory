@@ -4,6 +4,7 @@ import { LocalEnvFailure } from "../local-env/containers.ts";
 import type { LocalEnvs } from "../local-env/envs.ts";
 import { readGateKey } from "../local-env/gate.ts";
 import type { NdAppOutcome } from "../local-env/nd-app.ts";
+import type { OpenedWatch } from "../local-env/opened.ts";
 import { isMachineStopped } from "../pc-stops.ts";
 import type { RunBase } from "./base.ts";
 import type { LocalEnvReports } from "./local-env-reports.ts";
@@ -52,12 +53,13 @@ type EnvWorkDeps = {
   readonly envs: LocalEnvs;
   readonly names: EnvNames;
   readonly reports: LocalEnvReports;
+  readonly openedWatch: OpenedWatch;
   readonly isOn: () => boolean;
   readonly containersAllowed: () => boolean;
 };
 export type EnvWork = ReturnType<typeof createEnvWork>;
 
-export function createEnvWork({ base: { dir, log, signal, waker }, docker, envs, names: { nameOf, forget }, reports, isOn, containersAllowed }: EnvWorkDeps) {
+export function createEnvWork({ base: { dir, log, signal, waker }, docker, envs, names: { nameOf, forget }, reports, openedWatch, isOn, containersAllowed }: EnvWorkDeps) {
   let working = 0;
 
   /** 今の状態を、次のハートビートで知らせる。合言葉は動いているときだけ添える */
@@ -67,10 +69,19 @@ export function createEnvWork({ base: { dir, log, signal, waker }, docker, envs,
     if (nameOf(project_id) !== name) return;
     reports.put({ project_id: project_id as LocalEnvReport["project_id"], env: { ...status, gate_key: status.state === "running" ? await readGateKey(docker, name) : null } });
     if (reports.isUrgent()) waker.wake();
+    if (status.state === "running" && isOn()) void watchOpened(name, project_id);
   };
   const failed = (step: string, error: unknown): void => {
     if (signal?.aborted !== true) log("local_env_failed", { step, reason: error instanceof LocalEnvFailure ? error.code : "error" });
   };
+  /** 受付に番号が届いたら、すぐ知らせる。読めずに終わっても、次に状態を知らせるときに読み直す */
+  const watchOpened = async (name: string, project_id: string): Promise<void> =>
+    await openedWatch
+      .follow(name, (number) => {
+        reports.opened(project_id, number);
+        if (reports.isUrgent()) waker.wake();
+      })
+      .catch((error: unknown) => failed("opened", error));
 
   /** 立ち上げてよいか。断るなら、その理由 */
   const startRefusal = async (): Promise<NdAppOutcome | null> => {
