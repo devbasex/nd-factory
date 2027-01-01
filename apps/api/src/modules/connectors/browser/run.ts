@@ -52,7 +52,7 @@ function watchLeaving(page: Page, origin: string): () => "stayed" | "left" | "ma
 }
 
 function stepsOf(page: Page, origin: string): ProcedureSteps {
-  const heading = (text: string) => page.getByRole("heading", { name: text, exact: true }).first().waitFor();
+  const heading = (text: string) => page.getByRole("heading", { name: `${text}（わざと壊した）`, exact: true }).first().waitFor();
   return {
     page,
     heading,
