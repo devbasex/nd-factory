@@ -1,3 +1,4 @@
+import { DEV_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { splitImageLines } from "@nd-factory/contracts/image-lines";
 import type { MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { createHash } from "node:crypto";
@@ -3251,23 +3252,25 @@ describe("runCommand: 会話のタイトルを送らない（#1328）", () => {
 
 describe("runCommand: 開発コンテナの一覧（#792）", () => {
   const [MINE, THEIRS] = ["a".repeat(64), "b".repeat(64)];
+  /** `mine` のほかに、自分で選んだコンテナの ID */
+  const moreIds = (count: number) => Array.from({ length: count }, (_, i) => (i + 1).toString(16).padStart(64, "0"));
   /** 自分で選んだ `mine` と、だれのものか分からない `secret-db` がある Docker。中でコマンドを動かしたコンテナの ID を `execs` に残す */
   const prepare = async (state: Parameters<typeof createHarness>[0] = {}) => {
     h = await createHarness(state);
     const harness = h;
     await writeFile(join(harness.dir, "dev-containers.json"), JSON.stringify({ added: [MINE], rechecked_at: 1, input: false }));
     const execs: string[] = [];
-    const world = { running: true };
+    const world = { running: true, more: 0 };
     const dev = { containerId: "" };
     const documents: { target: string; places: unknown }[] = [];
     const docker: CommandRunner = async (args, opts) => {
       const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
-      if (args[0] === "ps" && args.includes("--quiet")) return ok(`${MINE}\n${THEIRS}\n`);
+      if (args[0] === "ps" && args.includes("--quiet")) return ok(`${[MINE, THEIRS, ...moreIds(world.more)].join("\n")}\n`);
       if (args[0] === "container" && args[1] === "inspect") {
         const line = (id: string, name: string, running: boolean) => JSON.stringify({ id, name: `/${name}`, running, paused: false, started_at: "t1", read_only: false, labels: {} });
-        return ok(`${line(MINE, "mine", world.running)}\n${line(THEIRS, "secret-db", true)}\n`);
+        return ok(`${[line(MINE, "mine", world.running), line(THEIRS, "secret-db", true), ...moreIds(world.more).map((id, i) => line(id, `more-${i}`, true))].join("\n")}\n`);
       }
-      const target = args.find((arg) => arg === MINE || arg === THEIRS);
+      const target = args.find((arg) => arg === MINE || arg === THEIRS || moreIds(world.more).includes(arg));
       if (args[0] !== "exec" || target === undefined) return await harness.docker.run(args, opts);
       execs.push(target);
       if (args.includes(DEV_DOCUMENT_PLACE_FILE)) {
@@ -3316,6 +3319,21 @@ describe("runCommand: 開発コンテナの一覧（#792）", () => {
     expect(at.execs).toEqual([MINE]);
     expect(JSON.stringify(at.harness.server.heartbeats)).not.toContain("secret-db");
     expect(JSON.stringify(at.harness.server.heartbeats)).not.toContain(THEIRS);
+  });
+
+  it("一覧を上限で切ったら、残りの数を載せる。残りの数だけが変わっても送り直し、切らなくなれば載せない（#3931）", async () => {
+    const at = await prepare();
+    await writeFile(join(at.harness.dir, "dev-containers.json"), JSON.stringify({ added: [MINE, ...moreIds(DEV_CONTAINERS_MAX + 1)], rechecked_at: 1, input: false }));
+    const sent = () => at.harness.server.heartbeats.flatMap((b) => (b.dev_containers === undefined ? [] : [[b.dev_containers.length, b.dev_containers_remaining]]));
+    at.world.more = DEV_CONTAINERS_MAX + 1;
+    at.start();
+    await at.harness.runUntil(() => sent().length === 1);
+    // 名前の順で最後の、一覧に載っていないものだけが消える
+    at.world.more = DEV_CONTAINERS_MAX;
+    await at.harness.runUntil(() => sent().length === 2);
+    at.world.more = 0;
+    await at.harness.runUntil(() => sent().length === 3);
+    expect(sent()).toEqual([[DEV_CONTAINERS_MAX, 2], [DEV_CONTAINERS_MAX, 1], [1, undefined]]);
   });
 
   it("一時停止の間と、会話を送らない設定では、調べも送りもしない", async () => {

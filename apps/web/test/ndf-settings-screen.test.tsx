@@ -672,3 +672,27 @@ describe("値の変更", () => {
     expect(pulls.querySelector("a")!.getAttribute("href")).toBe("https://github.com/acme/web/pull/42");
   });
 });
+
+describe("上限で切った一覧の残りの数", () => {
+  const notes = (host: HTMLElement) => [...host.querySelectorAll('[data-part="remaining"]')].map((note) => note.textContent);
+  const openFirst = async (host: HTMLElement) => {
+    click(host.querySelector('[data-ndf-key="flow.everywhere"] button'));
+    await settle();
+  };
+
+  it("値・定義・知らないキーと、開いた行の使わなかった値・重ねたスコープ・置けるスコープに、残りの数と全部を見る方法を出す", async () => {
+    const row = reading(DEFINITIONS.map((d) => ({ ...d, scopes_rest: 6 })));
+    const values = (row["values"] as Row[]).map((value) => ({ ...value, rest: { unused: 4, merged: 5 } }));
+    const host = await open("/me/ndf-settings?scope=pc", { row: { ...row, values, rest: { values: 1, definitions: 2, unknown: 3 } } });
+    expect(notes(host)).toEqual([expect.stringMatching(/1 件.*ndf settings list/), expect.stringMatching(/2 件.*ndf settings schema/), expect.stringMatching(/3 件.*unknown-setting/)]);
+    await openFirst(host);
+    expect(notes(host).slice(0, 3)).toEqual([expect.stringMatching(/4 件.*unused/), expect.stringMatching(/5 件.*merged/), expect.stringMatching(/6 件.*scopes/)]);
+  });
+
+  it("残りの数の無い前の版のデータでは、一覧をそのまま出し、残りの数を出さない", async () => {
+    const host = await open("/me/ndf-settings?scope=pc");
+    await openFirst(host);
+    expect(keys(host)).toContain("everywhere");
+    expect(notes(host)).toEqual([]);
+  });
+});

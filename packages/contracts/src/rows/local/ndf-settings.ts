@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
 import { utcDateTime } from "../../values.ts";
-import { expireAt, overwriteRow, type RowKey, sha256Hex } from "../common.ts";
+import { expireAt, overwriteRow, restCount, type RowKey, sha256Hex } from "../common.ts";
 import { containerId } from "./conversation-ids.ts";
 
 // ndf設定の、読んだ値と定義の行
@@ -43,6 +43,8 @@ export const ndfSettingDefinition = z.strictObject({
   unit: z.string().min(1).max(64).nullable(),
   class: ndfSettingWord,
   scopes: z.array(ndfSettingWord).max(NDF_SCOPES_MAX),
+  // 上限で切った、値を置けるスコープの数
+  scopes_rest: restCount,
   pending: z.boolean(),
   settable: z.boolean().optional(),
   rule: ndfSettingRule.optional(),
@@ -68,6 +70,8 @@ export const ndfSettingValue = z
     merged: z.array(ndfSettingWord).max(NDF_SCOPES_MAX),
     unused: z.array(z.strictObject({ ...ndfScopeValue, reason: ndfSettingWord }).refine(checkOmitted, OMITTED)).max(NDF_SCOPES_MAX),
     after_removal: z.array(z.strictObject({ ...ndfScopeValue, removed: ndfSettingWord }).refine(checkOmitted, OMITTED)).max(NDF_SCOPES_MAX).optional(),
+    // 上限で切った、重ねたスコープ（merged）と使わなかった値（unused）の数
+    rest: z.strictObject({ merged: restCount, unused: restCount }).optional(),
   })
   .refine(checkOmitted, OMITTED);
 export type NdfSettingValue = z.infer<typeof ndfSettingValue>;
@@ -87,6 +91,8 @@ export const ndfSettingReading = z.strictObject({
   values: z.array(ndfSettingValue).max(NDF_SETTINGS_MAX),
   unknown: z.array(z.strictObject({ key: ndfSettingKey, scope: ndfSettingWord, path: ndfSettingPath })).max(NDF_SETTINGS_MAX),
   undelivered: z.array(z.strictObject({ scope: ndfSettingWord, text: z.string().max(NDF_SETTING_TEXT_MAX) })).max(NDF_SCOPES_MAX).optional(),
+  // 上限で切った、定義・値・知らないキーの数
+  rest: z.strictObject({ definitions: restCount, values: restCount, unknown: restCount }).optional(),
   read_at: utcDateTime,
 });
 export type NdfSettingReading = z.infer<typeof ndfSettingReading>;

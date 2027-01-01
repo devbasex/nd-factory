@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
-import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../../secret-sources.ts";
+import { foundCandidatesShape, SECRET_CANDIDATES_MAX, secretLocation } from "../../secret-sources.ts";
 import { utcDateTime } from "../../values.ts";
 import { heldAccountGroup, heldAccountGroupRef } from "../account-groups.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
@@ -55,7 +55,7 @@ export const secretScanRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   scan_id: idOf("scn"),
   state: secretScanState,
-  candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
+  ...foundCandidatesShape,
   scanned_at: utcDateTime.nullable(),
   // 前の版が書いた AI の案。今は設定の案の行（setting-proposals.ts の secret_transfer）に書き、ここには書かない。期限で消えるまで読む
   plan: secretTransferPlan.optional(),

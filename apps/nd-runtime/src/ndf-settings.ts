@@ -24,6 +24,7 @@ import { redact } from "@nd-factory/core/redact";
 import { z } from "zod";
 import { cut } from "./approvals.ts";
 import type { CommandResult, CommandRunner } from "./command.ts";
+import { type Limited, limited } from "./session-queue-items.ts";
 import { isErrno } from "./state.ts";
 
 // NDF の設定（`ndf settings schema`・`list`）を見る場所ごとに読み、送る形にする（docs/nd-factory/detail/ndf-settings.md）。
@@ -206,24 +207,32 @@ function ruleOf(definition: Readonly<Record<string, unknown>>): Pick<NdfSettingD
   return rule === undefined ? {} : { rule };
 }
 
-function definitionsOf(items: readonly unknown[]): NdfSettingDefinition[] {
-  const read = parseAll(definitionItem, items).slice(0, NDF_SETTINGS_MAX);
-  return fit((max) =>
-    read.flatMap((d) => {
+function definitionsOf(items: readonly unknown[]): Limited<NdfSettingDefinition> {
+  const { kept, rest } = limited(parseAll(definitionItem, items), NDF_SETTINGS_MAX);
+  const definitions = fit((max) =>
+    kept.flatMap((d) => {
+      const scopes = limited(d.scopes, NDF_SCOPES_MAX);
       const text = (value: string): string => cut(value, Math.min(max, NDF_SETTING_TEXT_MAX));
-      return ndfSettingDefinition.safeParse({ key: d.key, description: text(d.description), description_en: d.description_en == null ? null : text(d.description_en), unit: d.unit || null, class: d.class, scopes: d.scopes.slice(0, NDF_SCOPES_MAX), pending: d.pending, settable: d.settable, ...ruleOf(d), ...(d.key === CONCURRENCY_KEY ? { managed: "concurrency" } : {}) }).data ?? [];
+      return ndfSettingDefinition.safeParse({ key: d.key, description: text(d.description), description_en: d.description_en == null ? null : text(d.description_en), unit: d.unit || null, class: d.class, scopes: scopes.kept, ...(scopes.rest === 0 ? {} : { scopes_rest: scopes.rest }), pending: d.pending, settable: d.settable, ...ruleOf(d), ...(d.key === CONCURRENCY_KEY ? { managed: "concurrency" } : {}) }).data ?? [];
     }),
   );
+  return { kept: definitions, rest };
+}
+
+/** 上限で切った一覧ごとの、載せなかった数の欄。どれも切っていなければ付けない */
+function restCounts<K extends string>(counts: Readonly<Record<K, number>>): { rest?: Partial<Record<K, number>> } {
+  const cutLists = Object.entries<number>(counts).filter(([, count]) => count > 0);
+  return cutLists.length === 0 ? {} : { rest: Object.fromEntries(cutLists) as Partial<Record<K, number>> };
 }
 
 type Item = z.infer<typeof valueItem>;
 /** その値が、スコープ `scope` に書いてあるか */
 const isSetIn = (item: Item, scope: string): boolean => item.scope === scope || item.unused?.some((u) => u.scope === scope) === true || item.merged?.includes(scope) === true;
 
-function valuesOf(items: readonly unknown[], classes: ReadonlyMap<string, string>, removals: ReadonlyMap<NdfWritableScope, ReadonlyMap<string, Item>>): NdfSettingValue[] {
-  const read = parseAll(valueItem, items).slice(0, NDF_SETTINGS_MAX);
-  return fit((max) =>
-    read.flatMap((item) => {
+function valuesOf(items: readonly unknown[], classes: ReadonlyMap<string, string>, removals: ReadonlyMap<NdfWritableScope, ReadonlyMap<string, Item>>): Limited<NdfSettingValue> {
+  const { kept, rest } = limited(parseAll(valueItem, items), NDF_SETTINGS_MAX);
+  const values = fit((max) =>
+    kept.flatMap((item) => {
       const open = SENT_CLASSES.has(classes.get(item.key) ?? "");
       const sent = (v: { scope: string; value?: unknown; path?: string | null | undefined }): object => {
         const place = { scope: v.scope, path: pathOf(v.path) };
@@ -232,17 +241,20 @@ function valuesOf(items: readonly unknown[], classes: ReadonlyMap<string, string
         const text = JSON.stringify(redact(value));
         return text.length > max ? { ...place, value: null, omitted: "too_large" } : { ...place, value: text };
       };
-      const unused = (item.unused ?? []).slice(0, NDF_SCOPES_MAX).map((u) => ({ ...sent(u), reason: u.reason }));
+      const merged = limited(item.merged ?? [], NDF_SCOPES_MAX);
+      const unused = limited(item.unused ?? [], NDF_SCOPES_MAX);
+      const cutCounts = restCounts({ merged: merged.rest, unused: unused.rest });
       const after_removal = [...removals].flatMap(([removed, after]) => {
         const next = isSetIn(item, removed) ? after.get(item.key) : undefined;
         return next === undefined ? [] : [{ removed, ...sent(next) }];
       });
-      return ndfSettingValue.safeParse({ key: item.key, ...sent(item), merged: (item.merged ?? []).slice(0, NDF_SCOPES_MAX), unused, ...(after_removal.length === 0 ? {} : { after_removal }) }).data ?? [];
+      return ndfSettingValue.safeParse({ key: item.key, ...sent(item), merged: merged.kept, unused: unused.kept.map((u) => ({ ...sent(u), reason: u.reason })), ...(after_removal.length === 0 ? {} : { after_removal }), ...cutCounts }).data ?? [];
     }),
   );
+  return { kept: values, rest };
 }
 
-export type Definitions = { readonly version: string; readonly digest: string; readonly items: NdfSettingDefinition[] };
+export type Definitions = { readonly version: string; readonly digest: string; readonly items: NdfSettingDefinition[]; /** 上限で切った定義の数 */ readonly rest: number };
 type Read = { readonly reading: Omit<NdfSettingReading, "place" | "read_at">; readonly definitions: Definitions | null };
 
 const failedRead = (code: NdfSettingProblem["code"], version: string | null, text = ""): Read => ({
@@ -267,8 +279,8 @@ async function readDefinitions(run: SettingsRunner, version: string | null): Pro
   const schema = result.code === 0 ? outputOf(result) : null;
   if (schema === null) return null;
   if (schema.metrics.format !== FORMAT) return "format_unknown";
-  const items = definitionsOf(schema.items);
-  return { version: version ?? "", digest: createHash("sha256").update(JSON.stringify(items)).digest("hex"), items };
+  const { kept: items, rest } = definitionsOf(schema.items);
+  return { version: version ?? "", digest: createHash("sha256").update(JSON.stringify(items)).digest("hex"), items, rest };
 }
 
 // 値を消した後に効く値も、重ね方を計算せずに NDF に答えさせる。キーごとに独立なので、スコープごとに 1 回でそろう
@@ -298,9 +310,20 @@ export async function readNdfSettings(run: SettingsRunner, known: Definitions | 
   if (definitions === null) return null;
   if (definitions === "format_unknown") return failedRead(definitions, version);
   const classes = new Map(definitions.items.map((d) => [d.key, d.class]));
-  const unknown = parseAll(unknownItem, list.items).slice(0, NDF_SETTINGS_MAX).map(({ key, scope, path }) => ({ key, scope, path: pathOf(path) }));
+  const unknown = limited(parseAll(unknownItem, list.items), NDF_SETTINGS_MAX);
   const removals = await readRemovals(run, parseAll(valueItem, list.items));
-  return { reading: { ndf_version: version, definitions_digest: definitions.digest, problem: null, values: valuesOf(list.items, classes, removals), unknown }, definitions };
+  const values = valuesOf(list.items, classes, removals);
+  return {
+    reading: {
+      ndf_version: version,
+      definitions_digest: definitions.digest,
+      problem: null,
+      values: values.kept,
+      unknown: unknown.kept.map(({ key, scope, path }) => ({ key, scope, path: pathOf(path) })),
+      ...restCounts({ definitions: definitions.rest, values: values.rest, unknown: unknown.rest }),
+    },
+    definitions,
+  };
 }
 
 export type NdfSettingsReader = {

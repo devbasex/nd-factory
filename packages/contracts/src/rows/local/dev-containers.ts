@@ -34,6 +34,8 @@ export type DevContainerRequest = z.infer<typeof devContainerRequest>;
 export const devContainersRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   items: z.array(devContainer).max(DEV_CONTAINERS_MAX),
+  // 上限で切って items に入れなかった残りの数（#3931）。切っていない報告と、前の版の nd ランタイムの報告には無い
+  remaining: z.int().min(0).optional(),
   reported_at: utcDateTime,
 });
 export type DevContainersRow = z.infer<typeof devContainersRow>;

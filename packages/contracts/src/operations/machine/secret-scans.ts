@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { idOf } from "../../ids.ts";
-import { SECRET_CANDIDATES_MAX, secretCandidate } from "../../secret-sources.ts";
+import { foundCandidatesShape } from "../../secret-sources.ts";
 import { ownedBy } from "../marks.ts";
 import { batchItemResult, requestIntervalSeconds } from "./shared.ts";
 
@@ -21,7 +21,7 @@ export const secretScansRequest = z.strictObject({});
 export const secretScansResponse = z.strictObject({ scans: z.array(z.strictObject({ scan_id: idOf("scn") })).max(SECRET_SCAN_BATCH_MAX), request_interval_seconds: requestIntervalSeconds });
 export type SecretScansResponse = z.infer<typeof secretScansResponse>;
 // 依頼ごとの候補。候補は名前・種類・場所・大きさ・推す扱いだけで、値の欄を形の上で持たない
-export const secretScanResult = z.strictObject({ scan_id: idOf("scn"), candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX) });
+export const secretScanResult = z.strictObject({ scan_id: idOf("scn"), ...foundCandidatesShape });
 export type SecretScanResult = z.infer<typeof secretScanResult>;
 export const secretScanResultsRequest = z
   .strictObject({ scans: z.array(secretScanResult).min(1).max(SECRET_SCAN_BATCH_MAX) })

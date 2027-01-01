@@ -1618,10 +1618,10 @@ describe("R19 の NDF の認証（#626）", () => {
 
 describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#931・#956）", () => {
   const container = (name: string, state: string, source: Row | null = null, over: Row = {}): Row => ({ docker_container_id: name, name, source, state, requested: null, ...over });
-  const listOfContainers = (items: Row[] | null) => () => list(items === null ? [] : [{ machine_id: MACHINE, items, reported_at: "2026-01-02T23:59:00.000Z" }]);
-  const opened = (items: Row[] | null, o: { machine?: Row; sessions?: Row[]; at?: string } = {}) =>
+  const listOfContainers = (items: Row[] | null, over: Row = {}) => () => list(items === null ? [] : [{ machine_id: MACHINE, items, reported_at: "2026-01-02T23:59:00.000Z", ...over }]);
+  const opened = (items: Row[] | null, o: { machine?: Row; sessions?: Row[]; at?: string; list?: Row } = {}) =>
     machinesScreen({
-      handler: machinesHandler([machineRow({ places: [], ...o.machine })], { "dev_containers.list": listOfContainers(items), "local_sessions.list": () => list(o.sessions ?? []) }),
+      handler: machinesHandler([machineRow({ places: [], ...o.machine })], { "dev_containers.list": listOfContainers(items, o.list), "local_sessions.list": () => list(o.sessions ?? []) }),
       at: `/me/machines?item=${o.at ?? "dev-containers"}`,
     });
   const ndf = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-item="containers"]')!;
@@ -1702,6 +1702,18 @@ describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#93
     expect(send!.textContent).toContain("dev-containers input on");
     expect(send!.textContent).toContain("「ndfコンテナ」になります");
     expect(others(host).textContent).toContain("nd-runtime dev-containers");
+  });
+
+  it.each(["containers", "dev-containers"])("PC が一覧を上限で切ったら、残りの数と全部を見る方法を出す。数が届かなければ、一覧だけを出す: %s（#3931）", async (at) => {
+    const item = (host: HTMLElement) => (at === "containers" ? ndf(host) : others(host));
+    const items = [container("batch-dev-1", "not_installed"), container("web-dev-1", "shown")];
+    const open = async (list: Row) => {
+      const { host } = opened(items, { at, list, machine: { dev_container_input: true } });
+      await until(() => expect(names(item(host))).toEqual([at === "containers" ? "web-dev-1" : "batch-dev-1"]));
+      return item(host).querySelector('[data-part="remaining"]')?.textContent;
+    };
+    expect(await open({ remaining: 3 })).toMatch(/ほかに 3 件.*docker ps --all/);
+    expect(await open({})).toBeUndefined();
   });
 
   it("まだ届いていない PC と、届いて 0 件の PC を、別の文で出す", async () => {

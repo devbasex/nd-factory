@@ -45,6 +45,9 @@ export const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
 // 冪等の鍵の UUID（答えの ID にそのまま使う）
 export const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
 
+// 上限で切った一覧の、載せなかった数（docs/nd-factory/refusal-rules.md の「断る・待たせる・減らすときに出すもの」）。切っていないときと、数を送らない前の版では無い
+export const restCount = z.int().min(1).optional();
+
 // 並びの鍵に入れる連番の桁。文字の並びが数の並びと同じになるよう 0 で埋める
 export const SEQ_DIGITS = 10;
 

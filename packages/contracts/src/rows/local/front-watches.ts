@@ -39,7 +39,7 @@ const frontCandidate = z.object({
   noticed_at: utcDateTime.optional(),
 });
 export type FrontCandidate = z.infer<typeof frontCandidate>;
-const FRONT_CANDIDATES_MAX = 100;
+export const FRONT_CANDIDATES_MAX = 100;
 
 /** 照らした記録 1 つ。題・名前・文・依頼を指す値は持たない。nd ランタイムが診断のログの front_checked に 1 行で残す */
 export const frontRecord = z.object({
@@ -70,6 +70,6 @@ export const frontWatchRow = overwriteRow(1, {
   // PC が受け取ったと返すまで送り直す記録
   records: z.array(frontRecord).max(FRONT_RECORDS_MAX).optional(),
 });
-type FrontWatchRow = z.infer<typeof frontWatchRow>;
+export type FrontWatchRow = z.infer<typeof frontWatchRow>;
 export const frontWatchKey = (row: Pick<FrontWatchRow, "machine_id">): RowKey => ({ pk: `MACHINE#${row.machine_id}`, sk: "FRONTCHECK" });
 export const frontWatchCodec = rowCodec({ latest: { version: 1, schema: frontWatchRow }, writeVersion: 1, keyOf: frontWatchKey });

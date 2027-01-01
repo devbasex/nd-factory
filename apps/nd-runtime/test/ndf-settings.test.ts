@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { NDF_SCOPES_MAX, NDF_SETTINGS_MAX } from "@nd-factory/contracts/rows/local";
 import { describe, expect, it } from "vitest";
 import type { CommandResult } from "../src/command.ts";
 import { createNdfSettingsReader, devSettingsRunner, readNdfSettings, pcSettingsRunner, readPcSettings, sessionSettingsReceiver, type SettingsCommand, type SettingsQuery, type SettingsPlace, type SettingsRunner, shortPath } from "../src/ndf-settings.ts";
@@ -109,6 +110,39 @@ describe("readNdfSettings", () => {
     const many = await readNdfSettings(runner({ list: big(3_000, 400), schema }).run, null);
     expect(many?.reading.values).toHaveLength(400);
     expect(Buffer.byteLength(JSON.stringify(many?.reading))).toBeLessThan(350_000);
+  });
+
+  describe("上限で切った一覧の残りの数", () => {
+    const many = <T>(length: number, of: (i: number) => T): T[] => Array.from({ length }, (_, i) => of(i));
+    const scopes = (length: number) => many(length, (i) => `scope${i}`);
+    const readWith = async (settings: number, scopeCount: number) => {
+      const unused = scopes(scopeCount).map((scope) => ({ scope, value: 1, reason: "overridden" }));
+      const list = ok({ items: [...many(settings, (i) => value(`sample.k${i}`, { merged: scopes(scopeCount), unused })), ...many(settings, (i) => ({ kind: "unknown-setting", key: `old.k${i}`, scope: "user", path: null }))], metrics });
+      const schema = ok({ items: many(settings, (i) => define(`sample.k${i}`, { scopes: scopes(scopeCount) })), metrics });
+      return readNdfSettings(runner({ list, schema }).run, null);
+    };
+
+    it("上限を超えた分の数を、定義・値・知らないキーと、キーごとのスコープ・重ねたスコープ・使わなかった値に付ける", async () => {
+      const read = await readWith(NDF_SETTINGS_MAX + 2, NDF_SCOPES_MAX + 1);
+      expect(read?.reading.rest).toEqual({ definitions: 2, values: 2, unknown: 2 });
+      expect([read?.reading.values.length, read?.reading.unknown.length, read?.definitions?.items.length]).toEqual([NDF_SETTINGS_MAX, NDF_SETTINGS_MAX, NDF_SETTINGS_MAX]);
+      expect(read?.reading.values[0]?.rest).toEqual({ merged: 1, unused: 1 });
+      expect(read?.definitions?.items[0]?.scopes_rest).toBe(1);
+    });
+
+    it("上限ちょうどなら付けない", async () => {
+      const read = await readWith(NDF_SETTINGS_MAX, NDF_SCOPES_MAX);
+      expect(read?.reading.values).toHaveLength(NDF_SETTINGS_MAX);
+      expect(read?.reading).not.toHaveProperty("rest");
+      expect(read?.reading.values[0]).not.toHaveProperty("rest");
+      expect(read?.definitions?.items[0]).not.toHaveProperty("scopes_rest");
+    });
+
+    it("前に読んだ定義を使うときも、定義の残りの数を付ける", async () => {
+      const first = await readWith(NDF_SETTINGS_MAX + 2, 1);
+      const again = await readNdfSettings(runner({ list: LIST }).run, first?.definitions ?? null);
+      expect(again?.reading.rest).toEqual({ definitions: 2 });
+    });
   });
 
   it.each<[string, Partial<Record<SettingsCommand, CommandResult>>, object | null]>([
