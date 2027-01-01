@@ -1,5 +1,5 @@
 import type { SessionSettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
-import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
+import { globalFlagCodec, type UsageCount } from "@nd-factory/contracts/rows/saas";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { createLogger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
@@ -8,6 +8,7 @@ import { createApiScope } from "../../src/entries/api-fn.ts";
 import { settingPlansCreate } from "../../src/modules/local/setting-plans.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { createOperate } from "../../src/modules/operate.ts";
+import { countFeatureUsage } from "../../src/modules/saas/feature-usage.ts";
 import { FLAG_CACHE_MS, featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { createShareHandlers } from "../../src/modules/secrets/shares.ts";
 import { delegation, human, id, INC, MCH, mission, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
@@ -86,6 +87,16 @@ describe("シークレットを別のプロジェクトへ渡す案", () => {
       expect(rows[0]!["target_ids"]).toEqual(expect.arrayContaining([mine, w.secret_id]));
       expect(JSON.stringify(rows)).not.toContain(other);
     }
+  });
+
+  it("機能の使われ方では、カードから渡した 1 回を、元と渡し先の記録があっても secret_shares の 1 回と数える（#3913）", async () => {
+    const w = await setup();
+    await w.apply(await w.planned());
+    expect([...w.audits(PRJ), ...w.audits(OTHER_PRJ)]).toHaveLength(2);
+    w.now.ms += 86_400_000;
+    await countFeatureUsage(w);
+    const counted = w.table.rows("saas").filter((row) => String(row["sk"]).startsWith("DAY#")).flatMap((row) => row["flags"] as UsageCount[]);
+    expect(counted.filter(({ name, uses }) => name === "secret_shares" && uses > 0)).toEqual([{ name: "secret_shares", uses: 1, people: 1 }]);
   });
 
   it("登録から案と確定まで、値は案・応答・ログ・操作の記録・冪等の記録のどこにも出ない。記録には名前も用途も書かない", async () => {

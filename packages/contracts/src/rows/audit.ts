@@ -123,7 +123,7 @@ export const auditRow = auditRecordRow(1, {
   plugin: auditPlugin.optional(),
   // 多要素認証の手段を足した・消した・追加認証を通した・コードを止めた要素だけが持つ
   mfa: auditMfa.optional(),
-  // 専用の操作を持たない機能を使った行だけが持つ、フィーチャートグルの名前。機能の使われ方を数えるのに使う（docs/nd-factory/feature-usage.md）。
+  // 専用の操作を呼ばずに機能を使った行だけが持つ、フィーチャートグルの名前。機能の使われ方を数えるのに使う（docs/nd-factory/feature-usage.md）。
   // 表から外したトグルの名前を持つ前の行も読めるよう、名前の形だけを見る
   feature: flagName.optional(),
   // SaaS 管理の変更。持つ行は区切り SAAS に置き、SaaS オーナーだけが読む。成功した要素の行と移行の行だけが持つ
