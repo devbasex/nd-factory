@@ -53,8 +53,9 @@ export type ScreenDevice = {
   apply: Sync["apply"];
   deny: Sync["deny"];
   readSnapshot(kind: SnapshotKind, targetId: string): Promise<SnapshotRead>;
-  // 送る列に置いた件の答えの ID を返す。保存できなければ null
-  press(draft: Draft): Promise<string | null>;
+  // 送る列に置いた件の答えの ID を返す。保存できなければ null。
+  // more は、まとめて送る件がこの後に続くこと。置くだけにし、続きの最後の件を置いたときに 1 つの回で送る
+  press(draft: Draft, more?: boolean): Promise<string | null>;
   // 送る列の件を取り下げる。会話の投稿の先映しした行も写しから外す。
   // 結果は送り手の取り下げの結果（QueueSender.withdraw）のままで、フロントは "removed" のときだけ項目を消す
   // reason は利用者が取り下げに添えた理由。送信が始まっていた件では、投稿の成功の後の取り下げに載る

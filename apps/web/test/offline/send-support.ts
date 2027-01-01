@@ -47,6 +47,8 @@ export type Answer = Response | Error | undefined;
 
 // 成功のアイテム。会話への投稿の成功は、作った項目の ID を message_id に持つ
 export const ok = (id = "id-example") => json([{ ok: true, item: { id, message_id: id } }]);
+// まとめて送った要求の、アイテムごとの成功
+const okEach = ({ items }: Request) => json(items.map(() => ({ ok: true, item: { id: "id-example", message_id: "id-example" } })));
 export const denied = (status: number, reason: string) => json([{ ok: false, status, reason }]);
 export function json(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), { ...init, headers: { date: new Date(NOW).toUTCString(), ...init.headers } });
@@ -73,7 +75,7 @@ export async function sendSetup() {
     const [, , entity, verb] = new URL(String(url)).pathname.split("/");
     const request: Request = { name: `${entity}.${verb}`, items: JSON.parse(String(init?.body)) as Request["items"] };
     requests.push(request);
-    const answer = request.name === "projects.list" ? time() : ((await replies.shift()?.(request)) ?? ok());
+    const answer = request.name === "projects.list" ? time() : ((await replies.shift()?.(request)) ?? okEach(request));
     if (answer instanceof Error) throw answer;
     return answer!;
   };

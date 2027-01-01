@@ -375,7 +375,7 @@
     },
     {
       "title": "「承認待ち・問い合わせ」に答えるマニュアル",
-      "summary": "AI が答えを待っているものを選んで答え、直してほしいことを返し、通知を受け取る",
+      "summary": "AI が答えを待っているものを一覧から選び、内容を読んで答え、AI に聞き返す",
       "section": "使い方",
       "path": "docs/nd-factory/manual/approvals.md",
       "covers": [
@@ -383,6 +383,53 @@
         "apps/web/src/screens/waiting-list.tsx",
         "apps/web/src/screens/waiting-detail.tsx",
         "apps/web/src/screens/me-notifications.tsx"
+      ]
+    },
+    {
+      "title": "承認待ち・問い合わせの通知を受け取り、開くマニュアル",
+      "summary": "依頼が来たことを端末か Slack の通知で受け取り、届いた通知から依頼を開く",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/approvals-notices.md",
+      "covers": [
+        "apps/web/src/screens/me-notifications.tsx"
+      ]
+    },
+    {
+      "title": "承認の依頼に答えるマニュアル",
+      "summary": "承認の種類ごとに読む所を確かめ、承認・却下するか、直してほしいことを返す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/approvals-gates.md",
+      "covers": [
+        "apps/web/src/screens/waiting-detail.tsx"
+      ]
+    },
+    {
+      "title": "質問と検証依頼に答えるマニュアル",
+      "summary": "AI の質問に答えを選んで返し、頼まれた確かめを行って結果を知らせる",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/approvals-questions.md",
+      "covers": [
+        "apps/web/src/screens/waiting-detail.tsx"
+      ]
+    },
+    {
+      "title": "承認待ち・問い合わせで、いつもと違う表示が出たときのマニュアル",
+      "summary": "依頼にいつもは出ない印や文が出たときに、することを選ぶ",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/approvals-cases.md",
+      "covers": [
+        "apps/web/src/screens/waiting-detail.tsx",
+        "apps/web/src/screens/waiting-list.tsx"
+      ]
+    },
+    {
+      "title": "承認待ち・問い合わせに答えた後に確かめるマニュアル",
+      "summary": "答えが AI に届いたかを確かめ、届いていないときに答え直す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/approvals-after.md",
+      "covers": [
+        "apps/web/src/screens/approvals.tsx",
+        "apps/web/src/screens/waiting-list.tsx"
       ]
     },
     {

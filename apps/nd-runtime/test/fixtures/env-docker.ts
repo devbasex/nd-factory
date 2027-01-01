@@ -21,6 +21,8 @@ export function fakeEnvDocker(now: () => number) {
   const containers = new Map<string, Fake>();
   const labeled = { volume: new Map<string, string>(), network: new Map<string, string>(), image: new Map<string, string>() };
   const ports = new Map<string, string>();
+  /** `logs --follow` で読み続けているもの。受付のコンテナの名前で引く */
+  const followers = new Map<string, { take: (text: string) => void; end: () => void }>();
   const state = {
     containers,
     labeled,
@@ -50,6 +52,14 @@ export function fakeEnvDocker(now: () => number) {
     alive: (): string[] => [...containers].filter(([, { status }]) => status === "running").map(([name]) => name),
     /** PC か Docker の再起動 */
     reboot: (): void => containers.forEach((container) => (container.status = "exited")),
+    /** 開く URL が受付に届いた */
+    opened: (number: string): void => {
+      const line = `${JSON.stringify({ msg: "handled request", ts: now() / 1000, duration: 0, status: 303, opened_number: number })}\n`;
+      state.gateLog += line;
+      for (const { take } of followers.values()) take(line);
+    },
+    /** 受付の記録を読み続けているコンテナ */
+    followed: (): string[] => [...followers.keys()],
     requested: (atMs: number, tookMs = 0): void => {
       state.gateLog += `${JSON.stringify({ msg: "handled request", ts: (atMs + tookMs) / 1000, duration: tookMs / 1000, status: 200 })}\n`;
     },
@@ -114,7 +124,7 @@ export function fakeEnvDocker(now: () => number) {
   };
   const volumeKind = (args: readonly string[]): string | undefined => args.find((arg) => arg.startsWith(`label=${LOCAL_ENV_LABEL}.kind=`))?.split("=")[2];
 
-  const docker: CommandRunner = async (args) => {
+  const docker: CommandRunner = async (args, opts) => {
     const [first = "", second = ""] = args;
     const kind = labeled[first as keyof typeof labeled];
     if (kind !== undefined && second === "ls" && args.includes("--quiet")) return lines([...kind].filter(([name, env]) => env === envOf(args) && (volumeKind(args) ?? state.volumes.get(name)?.kind) === state.volumes.get(name)?.kind).map(([name]) => name));
@@ -155,9 +165,20 @@ export function fakeEnvDocker(now: () => number) {
         if (args[3] === "{{.State.FinishedAt}}") return ok(state.finishedAt);
         return lines(args.slice(4).map((name) => ({ name, ...containers.get(name)! })).map(({ name, status, exit, restarts, startedAt }) => (args[3]!.startsWith("{{.Name}}") ? `/${name} ${status} ${exit} ${restarts} ${startedAt}` : `${status} ${exit}`)));
       case "rm":
-        args.slice(2).forEach((name) => containers.delete(name));
+        args.slice(2).forEach((name) => (containers.delete(name), followers.get(name)?.end()));
         return ok();
       case "logs":
+        if (args.includes("--follow")) {
+          const name = args.at(-1)!;
+          await new Promise<void>((resolve) => {
+            const take = (text: string): void => void opts?.takeStdout?.(Buffer.from(text));
+            followers.set(name, { take, end: resolve });
+            opts?.signal?.addEventListener("abort", () => resolve(), { once: true });
+            take(state.gateLog);
+          });
+          followers.delete(name);
+          return ok();
+        }
         return ok(state.gateLog);
       case "stats":
         return lines(args.slice(4).map((name) => `${name} ${name.endsWith("_db") ? "60.4MiB" : "0.25GiB"} / 16GiB`));

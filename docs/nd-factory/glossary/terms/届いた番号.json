@@ -1,0 +1,7 @@
+{
+  "term": "届いた番号",
+  "identifier": "opened_number",
+  "context": "local",
+  "meaning": "ローカル検証環境の「アプリを開く」を押すたびに作り、開く URL に付ける数字のうち、受付に最後に届いたもの。付けた番号と同じなら、開けたと分かる。秘密ではないが、本人にだけ見せる",
+  "source": "docs/nd-factory/local-environment-routes.md"
+}

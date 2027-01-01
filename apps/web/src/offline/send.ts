@@ -1,4 +1,5 @@
 import { keepsAccessReason } from "@nd-factory/contracts/operation";
+import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import type { ApiReply } from "./api-transport.ts";
 import { CREATE, WITHDRAW, withdrawnRow } from "./conversation.ts";
 import { type Owner, prepareGuard } from "./guarded-commit.ts";
@@ -6,6 +7,7 @@ import { rebuildLegacy } from "./item-build.ts";
 import { missingChecks, type OperationClass, operationClassOf } from "./operation-classes.ts";
 import type { OutboxItem } from "./outbox.ts";
 import { withSigninLock } from "./quarantine.ts";
+import { replyAt } from "./reply-at.ts";
 import { checkDeadline } from "./resend-time.ts";
 import { holdDenied } from "./revocation.ts";
 import { defOf, giveUp, idempotentOf, type Next, note, rateLimit, readTime, report, type Round, type SendDeps, type TimeRead } from "./send-round.ts";
@@ -100,6 +102,9 @@ export type QueueSender = {
 
 // アカウントの設定は、表示の保留の対象にしない
 const OWN_SETTINGS = new Set(["users.update", "notices.mark_read"]);
+
+// 続けて並んだ件を 1 つの要求で送る操作。件どうしの順に意味が無く、2 回送っても結果が変わらず、取り下げと期限を持たないものだけを入れる
+const SENT_TOGETHER = new Set(["notices.mark_read"]);
 
 // 送るアイテム。共通の組み立てが検査したアイテムを持つ件はそのまま送り、何も足さない。
 // item を持たない旧形式の件は、まだ送っていなければ組み直し、組めないか送り始めた件は保留にする
@@ -296,12 +301,71 @@ async function sendOne(d: SendDeps, round: Round, original: OutboxItem): Promise
   return "stop";
 }
 
+// 同じ操作の件を 1 つの要求で送り、応答を件ごとに反映する。取り下げも期限も持たない件だけなので、送る直前の照合はセッションだけになる
+async function sendTogether(d: SendDeps, round: Round, originals: readonly OutboxItem[]): Promise<Next> {
+  const { operation } = originals[0]!;
+  const sending: { item: OutboxItem; resent: boolean; body: Record<string, unknown> }[] = [];
+  for (const original of originals) {
+    const prepared = await prepareSend(d, round, original, operationClassOf(operation), idempotentOf(d, operation));
+    if (typeof prepared === "string") continue;
+    const resent = original.sendStarted;
+    const item = resent ? original : await d.outbox.markSendStarted(original, round.apiNow);
+    if (item !== null) sending.push({ item, resent, body: prepared.body });
+  }
+  if (sending.length === 0) return "next";
+  const unmark = async (some: typeof sending) => {
+    for (const { item, resent } of some) if (!resent) await d.outbox.unmarkSendStarted(item);
+  };
+
+  const waitSeen = await d.wait.seen();
+  const reply = await d.send({ name: operation, items: sending.map(({ body }) => body), round: round.owner });
+  if (reply.kind === "aborted") {
+    await unmark(sending);
+    return "stop";
+  }
+  const whole = reply.kind === "network" || !reply.result.ok;
+  let next: Next = "next";
+  for (const [index, { item, resent }] of sending.entries()) {
+    if ((await settleAnswered(d, round, item, resent, replyAt(reply, index), waitSeen)) === "next") continue;
+    next = "stop";
+    if (!whole) continue;
+    // 要求全体の失敗は 1 回だけ扱い、待機の期限を件の数だけ延ばさない。実行していないと分かる 401 と 429 は、残りの件の印も戻す
+    if (reply.kind === "response" && (reply.status === 401 || reply.status === 429)) await unmark(sending.slice(index + 1));
+    break;
+  }
+  return next;
+}
+
+// 送る順の件を、1 つの要求で送るまとまりに分ける。API は同じ対象を 2 つ持つ要求を断るので、同じ対象は次のまとまりに入れる
+function groupsOf(items: readonly OutboxItem[]): OutboxItem[][] {
+  const groups: OutboxItem[][] = [];
+  for (const item of items) {
+    const last = groups.at(-1);
+    const joins =
+      last !== undefined &&
+      last.length < MAX_ITEMS &&
+      SENT_TOGETHER.has(item.operation) &&
+      last[0]!.operation === item.operation &&
+      last[0]!.projectId === item.projectId &&
+      last.every((other) => other.targetId !== item.targetId);
+    if (joins) last.push(item);
+    else groups.push([item]);
+  }
+  return groups;
+}
+
 async function sendQueue(d: SendDeps, round: Round, batch: OutboxItem[]): Promise<"done" | "stopped"> {
-  for (const item of [...batch].sort((a, b) => a.seq - b.seq)) {
-    if (item.projectId !== null && round.mismatchProjectIds.has(item.projectId)) return "stopped";
-    const found = await d.outbox.find(item.answerTag);
-    if (found === null || found.held) continue;
-    if ((await sendOne(d, round, found.item)) === "stop") return "stopped";
+  for (const group of groupsOf([...batch].sort((a, b) => a.seq - b.seq))) {
+    const { projectId } = group[0]!;
+    if (projectId !== null && round.mismatchProjectIds.has(projectId)) return "stopped";
+    const left: OutboxItem[] = [];
+    for (const { answerTag } of group) {
+      const found = await d.outbox.find(answerTag);
+      if (found !== null && !found.held) left.push(found.item);
+    }
+    if (left.length === 0) continue;
+    const next = left.length === 1 ? await sendOne(d, round, left[0]!) : await sendTogether(d, round, left);
+    if (next === "stop") return "stopped";
   }
   return "done";
 }

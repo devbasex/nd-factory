@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>スマートフォンで確かめるのモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と寸法は apps/web/src/ui/tokens.generated.css を写した */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#fff, #30302d); --side: light-dark(#ebe7db, #383733);
+  --ink: light-dark(#1f1e1c, #f2f0e8); --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a);
+  --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#fff, #262624);
+  --link: light-dark(#9c4424, #eb9a7b); --focus: light-dark(#2563eb, #93c5fd);
+  --okbg: light-dark(#dcfce7, #14532d); --ok: light-dark(#14532d, #dcfce7);
+  --warnbg: light-dark(#fef9c3, #713f12); --warn: light-dark(#713f12, #fef9c3);
+  --badbg: light-dark(#fee2e2, #7f1d1d); --bad: light-dark(#7f1d1d, #fee2e2);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, p, ol, dl, dd { margin: 0 }
+h1 { font-size: 18px } h2 { font-size: 16px }
+small { color: var(--mute); font-size: 12px }
+button, select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 0 14px }
+button { cursor: pointer }
+button:disabled { cursor: not-allowed; opacity: .55 }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+.text { border: 0; background: none; color: var(--link); text-decoration: underline; padding: 0 4px }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+.mocknote { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 4px 14px; background: var(--ink); color: var(--ground); font-size: 12px }
+.mocknote select { color: var(--ink) }
+.mocknote label { display: flex; gap: 6px; align-items: center }
+.page { max-width: 900px; margin: 0 auto; padding: 16px; display: grid; gap: 12px }
+.open { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 14px 16px; display: grid; gap: 12px }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.note { padding: 10px 14px; border-radius: 8px; background: var(--side) }
+.note.ok { background: var(--okbg); color: var(--ok) } .note.warn { background: var(--warnbg); color: var(--warn) } .note.bad { background: var(--badbg); color: var(--bad) }
+.shade { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / .45); overflow: auto }
+.dialog { width: 100%; max-width: 440px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: grid; gap: 14px }
+.dialog:focus, .phone:focus { outline: none }
+.wide { width: 100% }
+.mono { font-family: ui-monospace, monospace }
+.mockop { border-style: dashed; font-size: 12px }
+.device { border: 1px dashed var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 8px; text-align: center }
+.number { font: 700 64px/1.2 ui-monospace, monospace; letter-spacing: .15em; text-align: center; padding-left: .15em }
+.or { display: flex; gap: 10px; align-items: center; color: var(--mute); font-size: 12px }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--line) }
+.phone { width: 100%; max-width: 440px; min-height: calc(100dvh - 60px); margin: 0 auto; padding: 16px; display: grid; gap: 14px; align-content: start }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px }
+.facts dt { color: var(--mute) } .facts dd { font-weight: 600 }
+.slots { display: flex; gap: 12px; justify-content: center }
+.slots span { width: 60px; height: 68px; display: grid; place-items: center; border: 2px solid var(--line); border-radius: 8px; background: var(--surface); font: 700 34px/1 ui-monospace, monospace }
+.slots .now { border-color: var(--pri) }
+.pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px }
+.pad button { min-height: 56px; font-size: 22px; font-weight: 600 }
+.pad .word { font-size: 14px }
+.lock { max-width: 440px; margin: 0 auto; padding: 96px 12px; display: grid; gap: 40px; text-align: center }
+.clock { font-size: 64px; line-height: 1 }
+.push { text-align: left; display: grid; gap: 2px; padding: 12px 14px; height: auto; border-radius: 16px }
+@media (max-width: 639px) { .shade { place-items: end center; padding: 0 } .dialog { max-width: none; border-radius: 12px 12px 0 0 } }
+</style>
+</head>
+<body>
+<div class="mocknote"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"></select></label>
+<label>配色 <select id="color"><option value="">端末に合わせる</option><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<script type="module">
+const SCENES = {
+  choose: 'PC: 手段を選ぶ', wait: 'PC: 答えを待つ', sending: 'PC: 依頼を送っている', denied: 'PC: 断られた', mismatch: 'PC: 番号が違った', expired: 'PC: 期限が切れた', replaced: 'PC: ほかの依頼に替わった', limited: 'PC: 続けて出しすぎた', prepare: 'PC: 準備が要る', offline: 'PC: オフライン', passed: 'PC: 通った',
+  notice: 'スマートフォン: 通知', enter: 'スマートフォン: 番号を入れる', again: 'スマートフォン: 1 回押して始める', checking: 'スマートフォン: 指紋か顔で確かめている', answered: 'スマートフォン: 答えた', wrong: 'スマートフォン: 番号が違った', refused: 'スマートフォン: 断った', ended: 'スマートフォン: 終わった依頼', loading: 'スマートフォン: 読み込み中', error: 'スマートフォン: 読めない', cut: 'スマートフォン: オフライン',
+};
+const NUMBER = '47';
+const params = new URLSearchParams(location.search);
+let scene = SCENES[params.get('scene')] ? params.get('scene') : 'choose';
+const initial = scene;
+const color = params.get('color') ?? '';
+if (color) document.documentElement.dataset.theme = color;
+let digits = ['again', 'checking'].includes(scene) ? NUMBER : '';
+const btn = (act, text, cls = '', more = '') => `<button type="button" class="${cls}" data-act="${act}" ${more}>${text}</button>`;
+const WHY = '<p>「NPM_TOKEN」の値を表示する前に、本人であることを確かめます。</p>';
+const KEEP = '<small>確かめると、このブラウザーでは、最後の重要な操作から 2 時間は求めません。</small>';
+const others = `<div class="or">ほかの方法</div><div class="acts">${btn('passkey', 'この PC のパスキー')}${btn('code', '認証アプリのコード')}</div>`;
+const again = (text) => `${btn('wait', text, 'pri wide')}${others}<div class="acts">${btn('close', 'キャンセル')}</div>`;
+const title = (text) => `<h1 id="title">${text}</h1>`;
+
+// PC のダイアログ
+const PC = {
+  choose: () => `${title('本人の確認')}${WHY}<div class="device"><b>パスキーで答えてください</b><small>指紋・顔・PIN を求める表示が、端末に出ています</small>${btn('pass', '（モック）指紋で答えた', 'mockop')}</div>
+${btn('wait', 'スマートフォンで確かめる', 'pri wide')}<small>登録したスマートフォンへ通知を送ります。QR コードは読み取りません。</small>
+${btn('code', '認証アプリのコードを使う', 'wide')}${KEEP}<div class="acts">${btn('close', 'キャンセル')}</div>`,
+  sending: () => `${title('スマートフォンで確認')}<p role="status">スマートフォンへ送っています…</p>${others}<div class="acts">${btn('close', 'キャンセル')}</div>`,
+  wait: () => `${title('スマートフォンで確認')}<p>スマートフォンに届いた通知を開き、次の番号を入れてください。</p>
+<p class="number" aria-label="番号 4 7">${NUMBER}</p><p role="status" style="text-align:center">答えを待っています（残り 4:52）</p>
+<small>通知が来ないときは、スマートフォンで nd-factory を開いてください。同じページが出ます。</small>
+<div class="device"><small>答えると、元の操作がそのまま進みます</small>${btn('pass', '（モック）スマートフォンで答えた', 'mockop')}</div>${others}<div class="acts">${btn('close', 'キャンセル')}</div>`,
+  denied: () => `${title('スマートフォンで断られました')}<p class="note bad" role="alert">✕ 操作は行っていません。この依頼は、もう使えません。</p>${again('新しい依頼を送る')}`,
+  mismatch: () => `${title('番号が違いました')}<p class="note bad" role="alert">✕ スマートフォンで入れた番号が違いました。この依頼は、もう使えません。</p><p>新しい番号で、もう一度送れます。</p>${again('新しい番号で送る')}`,
+  expired: () => `${title('時間が過ぎました')}<p class="note warn" role="alert">◆ 5 分の間に答えが無かったので、依頼を取り消しました。</p>${again('もう一度送る')}`,
+  replaced: () => `${title('新しい依頼に替わりました')}<p class="note warn" role="alert">◆ ほかのブラウザーから新しい依頼を送ったので、この依頼は使えません。</p>${again('このブラウザーから送る')}`,
+  limited: () => `${title('スマートフォンへは、今は送れません')}<p class="note warn" role="alert">◆ 通らなかった依頼が 5 回続いたので、14:32 まで送れません。</p><p>急ぐときは、ほかの方法を使ってください。</p>${others}<div class="acts">${btn('close', '閉じる')}</div>`,
+  prepare: () => `${title('本人の確認')}${WHY}<div class="device"><b>パスキーで答えてください</b><small>指紋・顔・PIN を求める表示が、端末に出ています</small>${btn('pass', '（モック）指紋で答えた', 'mockop')}</div>
+${btn('code', '認証アプリのコードを使う', 'wide')}${KEEP}<div class="note"><p>スマートフォンで確かめるには準備が要ります。</p>${btn('noop', '準備の手順を見る', 'text')}</div><div class="acts">${btn('close', 'キャンセル')}</div>`,
+  offline: () => `${title('本人の確認')}<p class="note warn" role="alert">◆ オフラインです。確認は、つながってから行えます。</p><div class="acts">${btn('close', '閉じる')}</div>`,
+  passkey: () => `${title('本人の確認')}${WHY}<div class="device"><b>パスキーで答えてください</b><small>指紋・顔・PIN を求める表示が、端末に出ています</small>${btn('pass', '（モック）指紋で答えた', 'mockop')}</div><div class="acts">${btn('wait', 'スマートフォンで確かめる')}${btn('close', 'キャンセル')}</div>`,
+  code: () => `${title('本人の確認')}${WHY}<p>認証アプリに出ている 6 桁のコードを入れます（見た目は、多要素認証のモックと同じ）。</p>${btn('pass', '（モック）コードで答えた', 'mockop')}<div class="acts">${btn('wait', 'スマートフォンで確かめる')}${btn('close', 'キャンセル')}</div>`,
+};
+
+// スマートフォンのページ
+const FACTS = '<dl class="facts"><dt>操作</dt><dd>シークレットの値を表示</dd><dt>PC</dt><dd>Windows の Chrome</dd><dt>日時</dt><dd>今日 14:17</dd></dl>';
+const slots = () => `<div class="slots" role="status" aria-label="入れた番号 ${digits.split('').join(' ') || 'なし'}">${[0, 1].map((i) => `<span class="${i === digits.length ? 'now' : ''}">${digits[i] ?? ''}</span>`).join('')}</div>`;
+const pad = () => `<div class="pad" role="group" aria-label="番号">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => btn('digit', n, '', `data-arg="${n}"`)).join('')}<span></span>${btn('digit', 0, '', 'data-arg="0"')}${btn('erase', '消す', 'word')}</div>`;
+const DENY = `<div class="acts">${btn('deny', '身に覚えがない（断る）', 'wide')}</div>`;
+const CAUTION = '<p>心当たりがなければ、サインインに使う Google や GitHub のパスワードを変えてください。</p>';
+const PHONE = {
+  enter: () => `${title('PC の操作を確かめます')}${FACTS}<p><b>PC に出ている 2 桁の番号を入れてください。</b></p>${slots()}${pad()}<small>2 桁目を入れると、指紋か顔の確認が始まります。答えると、この PC では 2 時間、重要な操作を続けられます。</small>${DENY}`,
+  again: () => `${title('PC の操作を確かめます')}${FACTS}${slots()}${btn('start', '指紋か顔で確かめる', 'pri wide')}<small>確認が始まらなかったか、途中で閉じられました。ボタンを押すと始まります。</small>${btn('retype', '番号を入れ直す', 'wide')}${DENY}`,
+  checking: () => `${title('PC の操作を確かめます')}${FACTS}${slots()}<div class="device"><b>指紋か顔で答えてください</b><small>確認の表示が、端末に出ています</small>${btn('sign', '（モック）指紋で答えた', 'mockop')}${btn('block', '（モック）始まらなかった', 'mockop')}</div>`,
+  answered: () => `${title('確かめました')}<p class="note ok" role="status">✓ PC の操作が進みます。PC に戻ってください。</p><div class="acts">${btn('leave', '閉じる')}</div>`,
+  wrong: () => `${title('番号が違いました')}<p class="note bad" role="alert">✕ この依頼は、もう使えません。PC の操作は進みません。</p><p>PC で新しい番号を出して、やり直してください。</p><div class="acts">${btn('leave', '閉じる')}</div>`,
+  refused: () => `${title('断りました')}<p class="note ok" role="status">✓ PC の操作を止めました。</p>${CAUTION}<div class="acts">${btn('leave', '閉じる')}</div>`,
+  ended: () => `${title('この依頼は終わっています')}<p>答えが済んだか、時間が過ぎたか、新しい依頼に替わりました。</p><p>まだ必要なら、PC からもう一度送ってください。</p><div class="acts">${btn('leave', '閉じる')}</div>`,
+  loading: () => `${title('PC の操作を確かめます')}<p role="status">読み込んでいます…</p>`,
+  error: () => `${title('PC の操作を確かめます')}<p class="note bad" role="alert">✕ 依頼を読めませんでした。</p><div class="acts">${btn('reload', '読み直す', 'pri')}${btn('leave', '閉じる')}</div>`,
+  cut: () => `${title('PC の操作を確かめます')}<p class="note warn" role="alert">◆ オフラインです。つながると、番号を入れられます。</p><div class="acts">${btn('leave', '閉じる')}</div>`,
+  closed: () => '<p>閉じると、開いていたページに戻ります。</p>',
+};
+const notice = () => `<div class="lock"><div><p>1 月 5 日 火曜日</p><p class="clock">14:17</p></div>${btn('opened', '<b>nd-factory: PC の操作を確かめてください</b><span>開いて、PC に出ている番号を入れてください</span>', 'push')}</div>`;
+const secret = () => `<div class="page"><h1>シークレット</h1><section class="open"><h2>NPM_TOKEN</h2><div class="acts"><span class="mono">${scene === 'passed' ? 'npm_EXAMPLE_ONLY' : '••••••••'}</span>${btn('choose', '値を表示')}</div>${scene === 'passed' ? '<small>このブラウザーは確認済みです。</small>' : ''}</section></div>`;
+
+const render = () => {
+  const main = document.querySelector('#main');
+  if (scene === 'notice') main.innerHTML = notice();
+  else if (PHONE[scene]) main.innerHTML = `<section class="phone" aria-labelledby="title" tabindex="-1">${PHONE[scene]()}</section>`;
+  else main.innerHTML = `${secret()}${PC[scene] ? `<div class="shade"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="title" tabindex="-1">${PC[scene]()}</div></div>` : ''}`;
+  document.querySelector('.dialog, .phone')?.focus({ preventScroll: true });
+};
+const to = (next) => () => { scene = next; };
+const digit = (n) => {
+  if (scene !== 'enter' || digits.length === 2) return;
+  digits += n;
+  // 2 桁目を押した操作の中で、そのまま端末の確かめを始める
+  if (digits.length === 2) scene = 'checking';
+};
+const ACTS = {
+  wait: to('wait'), choose: to('choose'), close: to('closedPc'), passkey: to('passkey'), code: to('code'), pass: to('passed'), noop: () => {},
+  opened: to('enter'), digit, erase: () => { digits = digits.slice(0, -1); }, retype: () => { digits = ''; scene = 'enter'; }, start: to('checking'),
+  sign: () => { scene = digits === NUMBER ? 'answered' : 'wrong'; }, block: to('again'), deny: to('refused'), leave: to('closed'), reload: to('enter'),
+};
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-act]');
+  if (!el) return;
+  ACTS[el.dataset.act](el.dataset.arg ?? '');
+  render();
+});
+document.addEventListener('keydown', (event) => {
+  if (/^\d$/.test(event.key)) digit(event.key);
+  else if (event.key === 'Backspace' && scene === 'enter') ACTS.erase();
+  else if (event.key === 'Escape' && PC[scene]) ACTS.close();
+  else return;
+  render();
+});
+const pick = (id, options, value) => {
+  const el = document.querySelector(id);
+  if (options) el.innerHTML = Object.entries(options).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+  el.value = value;
+  el.addEventListener('change', () => { params.set(id.slice(1), el.value); location.search = params; });
+};
+pick('#scene', SCENES, initial);
+pick('#color', null, color);
+render();
+</script>
+</body>
+</html>

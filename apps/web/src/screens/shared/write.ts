@@ -1,6 +1,7 @@
 import type { Capacity } from "@nd-factory/contracts/capacity";
 import { IDEMPOTENCY_TTL_SECONDS, keepsAccessReason, type OperationDef, PROJECT_FIELD } from "@nd-factory/contracts/operation";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
+import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
@@ -11,6 +12,7 @@ import { lockNameOf } from "../../offline/direct-records.ts";
 import { buildItem } from "../../offline/item-build.ts";
 import { missingChecks, operationClassOf } from "../../offline/operation-classes.ts";
 import type { Draft, HeldCheck, Together } from "../../offline/outbox.ts";
+import { replyAt } from "../../offline/reply-at.ts";
 import { retryUntilFrom } from "../../offline/send-wait.ts";
 import type { ReadTicket } from "../../offline/sync.ts";
 import type { RouteId } from "../../routes/route-table.ts";
@@ -412,8 +414,8 @@ export function createUnconfirmedStore(d: UnconfirmedStoreDeps): UnconfirmedStor
 
 // 冪等キーを持たないが、繰り返し送っても結果が増えない操作。会話の項目の取り下げは、渡す前で取り下げ前の項目にだけ
 // 掛かる（docs/nd-factory/detail/organizer.md の「会話」）。アカウントの設定・シークレット・プロジェクトの名前・共有文書の置き場・クラウドの連携の変更は
-// 見ていた版が今の版のときだけ掛かり、結果はすぐ保存の部品（instant-save.tsx）が読み直して確かめる。結果が分からなくても記録を残さず、押し直せるようにする
-const REPEATABLE: ReadonlySet<string> = new Set([WITHDRAW, "users.update", "secrets.update", "projects.update", "shared_document_places.update", "cloud_federations.update"]);
+// 見ていた版が今の版のときだけ掛かり、結果はすぐ保存の部品（instant-save.tsx）が読み直して確かめる。通知の既読は、初めに読んだ時刻を残す。結果が分からなくても記録を残さず、押し直せるようにする
+const REPEATABLE: ReadonlySet<string> = new Set([WITHDRAW, "users.update", "notices.mark_read", "secrets.update", "projects.update", "shared_document_places.update", "cloud_federations.update"]);
 
 export type WriteOutcome =
   // item は createOperationClient が検証した成功のアイテム。tokenLost は 1 度だけ返す値を受け取れなかった
@@ -456,6 +458,8 @@ export type SubmitContext = {
 
 export type Writer<R extends RouteId> = {
   submit(op: Parameters<RouteClient<R>["call"]>[0], values: unknown, ctx: SubmitContext): Promise<WriteOutcome>;
+  // 入力欄の値を持たない同じ操作を、対象ごとにまとめて送る。1 つの要求には API の上限（MAX_ITEMS）までを載せ、結果は ctxs の順に返す
+  submitAll(op: Parameters<RouteClient<R>["call"]>[0], ctxs: readonly SubmitContext[]): Promise<WriteOutcome[]>;
   recheck(pending: UnconfirmedWrite): Promise<WriteOutcome>;
   // 残った件か、照合できない間に聞いた押下を、確認のダイアログの後に新しいキーで送る
   startAnew(from: UnconfirmedWrite | { op: string; values: unknown; ctx: SubmitContext }): Promise<WriteOutcome>;
@@ -652,24 +656,15 @@ async function resend(tools: WriteTools, sending: Sending, pending: UnconfirmedW
   return stopAndReread(tools, sending, current);
 }
 
-// 直に送る。初回の送信の前に記録を登録し、キーを持つ操作だけ初回の前に API の時刻を読む
-async function direct(tools: WriteTools, owner: SessionOwner, def: OperationDef, built: BuiltItem, input: unknown, ctx: SubmitContext, anew: boolean): Promise<WriteOutcome> {
-  const { store, io, options, perfNow } = tools;
-  const pending = unsentWrite(owner, def, built, input, ctx.ids, options.routeProjectId ?? null);
-  const got = await store.claim(pending, { anew });
-  if (got.kind !== "claimed") return unclaimedOutcome(got);
-  const { claim } = got;
+// 押した 1 件。input は入力欄の値
+type Press = { readonly built: BuiltItem; readonly input: unknown; readonly ctx: SubmitContext };
 
-  const sending: Sending = { owner, def, claim, item: built.item, ticket: await beginRead(io) };
-  const time = built.idempotencyKey === null ? null : await io.readTime();
-  const sentPerf = perfNow();
-  const reply = await send(tools, def.name, built.item);
-  if (reply === null || reply.kind === "aborted") {
-    await store.release(claim);
-    return { kind: "aborted" } as const;
-  }
+// 直に送った 1 件の応答を、記録と結果に反映する
+async function settleDirect(tools: WriteTools, sending: Sending, sent: UnconfirmedWrite, reply: Exclude<ApiReply, { kind: "aborted" }>, ctx: SubmitContext): Promise<WriteOutcome> {
+  const { store } = tools;
+  const { owner, def, claim } = sending;
   const verdict = classifyDirect(reply, false);
-  const current: UnconfirmedWrite = { ...pending, sentAt: sentAtOf(reply, time?.apiNow ?? null), sentPerf, lastReply: verdict };
+  const current: UnconfirmedWrite = { ...sent, lastReply: verdict };
   if (verdict.kind === "confirmed") {
     await store.settle(claim);
     return confirmedOutcome(def, verdict, false);
@@ -685,9 +680,41 @@ async function direct(tools: WriteTools, owner: SessionOwner, def: OperationDef,
   }
   await store.update(claim, current);
   // キーを持たない操作は送り直さず、対象を読み直す。セッションが替わっていれば、記録だけを残して止める
-  if (built.idempotencyKey === null || (await isAway(tools, owner))) return stopAndReread(tools, sending, current);
+  if (current.idempotencyKey === null || (await isAway(tools, owner))) return stopAndReread(tools, sending, current);
   ctx.onChecking?.();
   return resend(tools, sending, current, reply, RESEND_LIMIT);
+}
+
+// 直に送る。初回の送信の前に件ごとに記録を登録し、登録できた件を 1 つの要求で送る。キーを持つ操作だけ初回の前に API の時刻を読む
+async function direct(tools: WriteTools, owner: SessionOwner, def: OperationDef, presses: readonly Press[], anew: boolean): Promise<WriteOutcome[]> {
+  const { store, io, options, perfNow } = tools;
+  const outcomes: WriteOutcome[] = [];
+  const claimed: { at: number; press: Press; pending: UnconfirmedWrite; claim: Claim }[] = [];
+  for (const [at, press] of presses.entries()) {
+    const pending = unsentWrite(owner, def, press.built, press.input, press.ctx.ids, options.routeProjectId ?? null);
+    const got = await store.claim(pending, { anew });
+    if (got.kind === "claimed") claimed.push({ at, press, pending, claim: got.claim });
+    else outcomes[at] = unclaimedOutcome(got);
+  }
+  if (claimed.length === 0) return outcomes;
+
+  const ticket = await beginRead(io);
+  const time = claimed.every(({ press }) => press.built.idempotencyKey === null) ? null : await io.readTime();
+  const sentPerf = perfNow();
+  const reply = await send(tools, def.name, claimed.map(({ press }) => press.built.item));
+  await Promise.all(
+    claimed.map(async ({ at, press, pending, claim }, index) => {
+      if (reply === null || reply.kind === "aborted") {
+        await store.release(claim);
+        outcomes[at] = { kind: "aborted" };
+        return;
+      }
+      const own = replyAt(reply, index);
+      const sent = { ...pending, sentAt: sentAtOf(own, time?.apiNow ?? null), sentPerf };
+      outcomes[at] = await settleDirect(tools, { owner, def, claim, item: press.built.item, ticket }, sent, own, press.ctx);
+    }),
+  );
+  return outcomes;
 }
 
 // 照合できない間の押下を、聞かずに送れるか確かめる。送れるなら null
@@ -707,15 +734,15 @@ async function pressAsk({ io, call, frameClient }: WriteTools, name: string, ite
   }
 }
 
-// 端末の送る列に置く。queued は、キャッシュして送る操作か。偽なら確定待ちに置く
-async function pressQueued(device: NonNullable<ScreenIo["device"]>, { routeProjectId = null }: WriterOptions, def: OperationDef, queued: boolean, built: BuiltItem, values: unknown, ctx: SubmitContext): Promise<WriteOutcome> {
+// 端末の送る列に置く。queued は、キャッシュして送る操作か。偽なら確定待ちに置く。more は、まとめて送る件がこの後に続くこと
+async function pressQueued(device: NonNullable<ScreenIo["device"]>, { routeProjectId = null }: WriterOptions, def: OperationDef, queued: boolean, { built, input, ctx }: Press, more: boolean): Promise<WriteOutcome> {
   const { name } = def;
   if (missingChecks(name, ctx.check).length > 0) return { kind: "failed" };
   const draft: Draft = {
     operation: name,
     targetId: targetIdOf(def, ctx.ids),
     projectId: ctx.ids[PROJECT_FIELD] ?? routeProjectId,
-    input: values,
+    input,
     ...(ctx.check === undefined ? {} : { check: { ...ctx.check } }),
     ...(ctx.transfer === undefined ? {} : { transfer: ctx.transfer }),
     ...(ctx.together === undefined ? {} : { together: ctx.together }),
@@ -723,11 +750,13 @@ async function pressQueued(device: NonNullable<ScreenIo["device"]>, { routeProje
     localId: built.localId,
     idempotencyKey: built.idempotencyKey,
   };
-  const answerTag = await device.press(draft);
+  const answerTag = await (more ? device.press(draft, true) : device.press(draft));
   // 端末に保存できなかった。結果は端末の帯の結果の一覧に出る
   if (answerTag === null) return { kind: "failed" };
   return queued ? { kind: "queued", answerTag } : { kind: "pending" };
 }
+
+const isAnswered = ({ kind }: WriteOutcome): boolean => kind === "confirmed" || kind === "rejected" || kind === "unconfirmed";
 
 export function createWriter<R extends RouteId>(client: RouteClient<R>, io: ScreenIo, options: WriterOptions): Writer<R> {
   const ops = options.ops ?? (OPERATIONS as readonly OperationDef[]);
@@ -739,35 +768,65 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
     const owner = io.auth.current();
     if (owner === null) return { kind: "aborted" };
     const outcome = await run(owner);
-    const answered = outcome.kind === "confirmed" || outcome.kind === "rejected" || outcome.kind === "unconfirmed";
-    return answered && !(await io.auth.isCurrent(owner)) ? { kind: "aborted" } : outcome;
+    return isAnswered(outcome) && !(await io.auth.isCurrent(owner)) ? { kind: "aborted" } : outcome;
   }
 
-  async function submitWith(name: string, values: unknown, ctx: SubmitContext, anew: boolean): Promise<WriteOutcome> {
-    const def = ops.find((o) => o.name === name);
-    if (def === undefined) return { kind: "failed" };
-    const cls = operationClassOf(name);
-    const online = io.online();
-    const device = io.device;
-    const queueable = device !== null && (cls.class === "queued" || (cls.class === "confirm" && !online));
-    if (!online && !queueable) return { kind: "offline" };
+  // 1 つの要求で送る。セッションが替わったときの扱いは forSession と同じ
+  async function sendTogether(def: OperationDef, presses: readonly Press[], anew: boolean): Promise<WriteOutcome[]> {
+    const owner = io.auth.current();
+    if (owner === null) return presses.map(() => ({ kind: "aborted" }));
+    const outcomes = await direct(tools, owner, def, presses, anew);
+    if (!outcomes.some(isAnswered) || (await io.auth.isCurrent(owner))) return outcomes;
+    return outcomes.map((outcome) => (isAnswered(outcome) ? { kind: "aborted" } : outcome));
+  }
 
+  // 送る前にアイテムを組む。送れなければ、その結果を返す。asks は、照合できない間に聞く押下か
+  async function readyPress(def: OperationDef, values: unknown, ctx: SubmitContext, asks: boolean): Promise<Press | WriteOutcome> {
+    const { name } = def;
     const built = buildItem({ operation: name, fields: values, ids: ctx.ids, check: ctx.check }, { clock: io.clock, ops });
     if (!built.ok) return { kind: "failed" };
 
     // 照合の値を持たない冪等キーつきの操作は、照合できない間はフロントが確かめ、送ってよいと決められなければ聞く
     const noCheck = ctx.check?.["version"] === undefined;
-    if (!queueable && !anew && def.idempotencyKey && noCheck && store.blinded()) {
+    if (asks && def.idempotencyKey && noCheck && store.blinded()) {
       const ask = await pressAsk(tools, name, built.item);
       if (ask !== null) return { kind: "ask", ask };
     }
-
-    if (queueable) return pressQueued(device, options, def, cls.class === "queued", built, values, ctx);
-    return forSession((owner) => direct(tools, owner, def, built, values, ctx, anew));
+    return { built, input: values, ctx };
   }
+
+  async function submitEach(name: string, values: unknown, ctxs: readonly SubmitContext[], anew: boolean): Promise<WriteOutcome[]> {
+    const def = ops.find((o) => o.name === name);
+    if (def === undefined) return ctxs.map(() => ({ kind: "failed" }));
+    const cls = operationClassOf(name);
+    const online = io.online();
+    const device = io.device;
+    const queueable = device !== null && (cls.class === "queued" || (cls.class === "confirm" && !online));
+    if (!online && !queueable) return ctxs.map(() => ({ kind: "offline" }));
+
+    const outcomes: WriteOutcome[] = [];
+    const ready: (Press & { at: number })[] = [];
+    for (const [at, ctx] of ctxs.entries()) {
+      const press = await readyPress(def, values, ctx, !queueable && !anew);
+      if ("kind" in press) outcomes[at] = press;
+      else ready.push({ ...press, at });
+    }
+    if (queueable) {
+      for (const [n, press] of ready.entries()) outcomes[press.at] = await pressQueued(device, options, def, cls.class === "queued", press, n < ready.length - 1);
+      return outcomes;
+    }
+    for (let from = 0; from < ready.length; from += MAX_ITEMS) {
+      const some = ready.slice(from, from + MAX_ITEMS);
+      for (const [n, outcome] of (await sendTogether(def, some, anew)).entries()) outcomes[some[n]!.at] = outcome;
+    }
+    return outcomes;
+  }
+
+  const submitWith = async (name: string, values: unknown, ctx: SubmitContext, anew: boolean): Promise<WriteOutcome> => (await submitEach(name, values, [ctx], anew))[0]!;
 
   return {
     submit: (op, values, ctx) => submitWith(op as string, values, ctx, false),
+    submitAll: (op, ctxs) => submitEach(op as string, undefined, ctxs, false),
 
     async recheck(pending) {
       const def = ops.find((o) => o.name === pending.operation);
@@ -793,7 +852,7 @@ export function createWriter<R extends RouteId>(client: RouteClient<R>, io: Scre
       const ids = idsOfTarget(from.target);
       const built = buildItem({ operation: from.operation, fields, ids: {} }, { clock: io.clock, ops });
       if (!built.ok) return { kind: "failed" };
-      return forSession((owner) => direct(tools, owner, def, built, from.input, { ids }, true));
+      return (await sendTogether(def, [{ built, input: from.input, ctx: { ids } }], true))[0]!;
     },
   };
 }

@@ -105,7 +105,7 @@ export function createDeviceQueue(d: QueueDeps) {
       );
   };
 
-  async function press(draft: Draft): Promise<string | null> {
+  async function press(draft: Draft, more = false): Promise<string | null> {
     let answerTag: string;
     try {
       const item = await outbox.enqueue(owner, { ...draft, pressedFloor: await d.pressedFloor() }, await projectionOf(d, draft));
@@ -117,6 +117,7 @@ export function createDeviceQueue(d: QueueDeps) {
       state.addResult({ kind, operation: draft.operation, targetId: draft.targetId });
       return null;
     }
+    if (more) return answerTag;
     await d.reading.refresh();
     d.post();
     if (d.online()) sendNow();

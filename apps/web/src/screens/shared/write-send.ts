@@ -4,7 +4,7 @@ import type { ApiReply } from "../../offline/api-transport.ts";
 import { checkDeadline } from "../../offline/resend-time.ts";
 import { capacityOf, handleAuthReply, missingScopesOf } from "./reply-verdict.ts";
 
-// フロントの書き込み（write.ts）が API へ 1 件を送る所と、その応答の分け方
+// フロントの書き込み（write.ts）が API へ送る所と、その応答の分け方
 
 // 認証の取り直しの後に、同じ送信を送り直す回数
 const AUTH_RETRY = 1;
@@ -86,12 +86,12 @@ export type SendPort = { readonly call: Caller; readonly io: ScreenIo; readonly 
 type SentTimes = { readonly sentAt: number | null; readonly sentPerf: number | null };
 
 // 401 を共通の関数で扱い、取り直せたら同じ本文で 1 回だけ送り直す。サインインへ移るか前のセッションなら null
-export async function send({ call, io, returnTo }: SendPort, name: string, item: Row, callOptions?: CallOptions): Promise<ApiReply | null> {
-  let reply = await call(name, [item], callOptions);
+export async function send({ call, io, returnTo }: SendPort, name: string, items: readonly Row[], callOptions?: CallOptions): Promise<ApiReply | null> {
+  let reply = await call(name, items, callOptions);
   for (let attempt = 0; reply.kind !== "aborted" && classifyDirect(reply, false).kind === "auth"; attempt++) {
     const handled = await handleAuthReply(reply, io.auth, returnTo);
     if (handled !== "retry" || attempt >= AUTH_RETRY) return null;
-    reply = await call(name, [item], callOptions);
+    reply = await call(name, items, callOptions);
   }
   return reply;
 }
@@ -111,7 +111,7 @@ export async function sendTimed(port: SendPort, name: string, item: Row, { sentA
       perfNow(),
     );
     if (deadline !== "send" || time === null) return "expired";
-    reply = await send(port, name, item, { timed: { since: time.since } });
+    reply = await send(port, name, [item], { timed: { since: time.since } });
     if (reply === null || reply.kind !== "aborted" || reply.reason !== "stale-time") return reply;
   }
   return reply;

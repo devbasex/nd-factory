@@ -44,13 +44,19 @@ export const localEnvStatus = z.strictObject({
 // 合言葉。受付が照らす乱数で、起こすたびに替わる
 export const localEnvGateKey = z.string().regex(/^[A-Za-z0-9_-]{32,128}$/);
 
+// 届いた番号。フロントが「アプリを開く」を押すたびに作り、開く URL に付ける。受付の記録に残すので、合言葉（32 文字以上）の入らない短い数字に限る
+export const LOCAL_ENV_OPENED_NUMBER = /^[0-9]{8,20}$/;
+export const localEnvOpenedNumber = z.string().regex(LOCAL_ENV_OPENED_NUMBER);
+
 // 検証環境（MACHINE#<マシン> / LOCAL_ENV#<プロジェクト>）。プロジェクトと所有PC の組に 1 行で、消し終えると行も消す。
-// gate_key は、本人が local_envs.open を呼んだときだけ返す。一覧とログには出さない。動いていなければ null
+// gate_key は、本人が local_envs.open を呼んだときだけ返す。一覧とログには出さない。動いていなければ null。
+// opened_number は、受付に最後に届いた番号。まだ届いていないか、知らせない版の nd ランタイムなら省く
 export const localEnvRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   project_id: idOf("prj"),
   ...localEnvStatus.shape,
   gate_key: localEnvGateKey.nullable(),
+  opened_number: localEnvOpenedNumber.optional(),
   request: localEnvRequest.nullable(),
   reported_at: utcDateTime,
 });

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { okItem, type OperationDef } from "@nd-factory/contracts/operation";
+import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { createClock } from "@nd-factory/core/clock";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -421,6 +422,28 @@ describe("Writer.submit の送り分け", () => {
     expect(await writer.submit("notices.mark_read", undefined, { ids: { notice_id: "n-1" } })).toEqual({ kind: "queued", answerTag: "tag-1" });
     expect(pressed[0]).toMatchObject({ operation: "notices.mark_read", targetId: "n-1", idempotencyKey: null });
     expect(calls).toEqual([]);
+  });
+
+  it("まとめて送る操作は、API の上限までを 1 つの要求に載せ、結果を件の順に返す（#3833）", async () => {
+    const { io } = ioOf();
+    const { client, calls } = clientOf((_name, items) =>
+      response(200, { ok: true, results: items.map(({ notice_id }) => (notice_id === "n-1" ? { ok: false, status: 404, reason: "not_found" } : { ok: true, item: { notice_id } })) }),
+    );
+    const { writer } = writerOf(client, io);
+    const ids = Array.from({ length: MAX_ITEMS + 1 }, (_, n) => `n-${n}`);
+    const outcomes = await writer.submitAll("notices.mark_read", ids.map((notice_id) => ({ ids: { notice_id } })));
+    expect(calls.map((c) => c.items.map((item) => item["notice_id"]))).toEqual([ids.slice(0, MAX_ITEMS), ids.slice(MAX_ITEMS)]);
+    expect(outcomes.map((o) => o.kind)).toEqual(ids.map((id) => (id === "n-1" ? "rejected" : "confirmed")));
+  });
+
+  it("結果の分からない既読は記録を残さず、もう一度送れる（#3833）", async () => {
+    const { io } = ioOf();
+    const { client, calls } = clientOf((_name, items, n) => (n === 1 ? NETWORK : response(200, { ok: true, results: items.map((item) => ({ ok: true, item })) })));
+    const { writer } = writerOf(client, io);
+    const ctxs = ["n-1", "n-2"].map((notice_id) => ({ ids: { notice_id } }));
+    expect((await writer.submitAll("notices.mark_read", ctxs)).map((o) => o.kind)).toEqual(["unconfirmed", "unconfirmed"]);
+    expect((await writer.submitAll("notices.mark_read", ctxs)).map((o) => o.kind)).toEqual(["confirmed", "confirmed"]);
+    expect(calls).toHaveLength(2);
   });
 
   it("端末のデータが無くつながっていなければ送る列へ置かず offline", async () => {

@@ -67,7 +67,8 @@ export async function lastRequestAt(docker: CommandRunner, env: string): Promise
   });
   return times.length === 0 ? null : Math.max(...times);
 }
-function jsonOrNull(line: string): unknown {
+/** 受付の記録の 1 行。JSON でなければ null */
+export function jsonOrNull(line: string): unknown {
   try {
     return JSON.parse(line);
   } catch {
