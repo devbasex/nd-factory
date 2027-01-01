@@ -61,7 +61,7 @@ nd ランタイムと、nd ランタイムが使う API が、依頼・質問・
 | 次にすること | 直し方か、待てばよいこと。上限なら、今の値・上限・減らし方。無ければ「できることは無い」と出す |
 | 対象 | 出した側が付けた番号か題。伏せた値と、相手が見られないものの名前は入れない |
 
-減らしたとき（一覧や文を上限で切ったとき）は、残りの数と、全部を見る方法を出す。フロントの部品は `apps/web/src/screens/shared/truncated-note.tsx` の `RemainingNote` で、[セッションのキュー](detail/session-queues.md)・[受け入れテスト](detail/acceptance-tests.md#nd-ランタイムの読み取り)・[自分の Issue](detail/own-issues.md) の一覧と、[所有PC のストレージの内訳](detail/storage-notices.md#フロント)・[開発コンテナの一覧](detail/dev-containers.md#サービスへ送るもの)・[セッションのコンテナの一覧](detail/machine-setup.md#マシンが知らせること)・[ndf設定](detail/ndf-settings.md#保存するもの)・[PC から転送の候補](secret-transfer.md#見つける場所) が使う。相談の材料の写しでは、会話の AI が読む案内に書く。残りの数には、見る人に見えないプロジェクトとリポジトリの分を入れない。
+減らしたとき（一覧や文を上限で切ったとき）は、残りの数と、全部を見る方法を出す。フロントの部品は `apps/web/src/screens/shared/truncated-note.tsx` の `RemainingNote` で、[セッションのキュー](detail/session-queues.md)・[受け入れテスト](detail/acceptance-tests.md#nd-ランタイムの読み取り)・[自分の Issue](detail/own-issues.md) の一覧と、[所有PC のストレージの内訳](detail/storage-notices.md#フロント)・[開発コンテナの一覧](detail/dev-containers.md#サービスへ送るもの)・[セッションのコンテナの一覧](detail/machine-setup.md#マシンが知らせること)・[壊れたリポジトリと起こすセッション](detail/pc-stops.md#操作せずに止まるとき)・[ndf設定](detail/ndf-settings.md#保存するもの)・[PC から転送の候補](secret-transfer.md#見つける場所) が使う。相談の材料の写しでは、会話の AI が読む案内に書く。残りの数には、見る人に見えないプロジェクトとリポジトリの分を入れない。
 
 結果・理由・次にすること・数を持つデータの形は、[契約](detail/contracts.md#断った待たせた減らした結果の形) にある。
 

@@ -13,7 +13,7 @@ import { inputFromSession } from "./inputs.ts";
 import { continueFrom, SESSION_HANDOFFS_MAX } from "./session-handoffs.ts";
 import { sessionNumber } from "./session-numbers.ts";
 import { sessionRefusals } from "./session-refusals.ts";
-import { dockerProblem, projectImageProblem, sessionProblem } from "./session-problems.ts";
+import { containerProblem, dockerProblem, projectImageProblem } from "./session-problems.ts";
 import { localEnvName } from "./local-envs.ts";
 import { QUEUE_ADDS_MAX, queueAdd } from "./own-issues.ts";
 import { continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, escalatedFailure, queueOrder } from "./session-queues.ts";
@@ -213,7 +213,7 @@ const sessionContainerColumns = {
   state: sessionContainerState,
   // 今進めている段階か、失敗した段階。進めていなければ null
   step: sessionStep.nullable(),
-  problem: sessionProblem.nullable(),
+  problem: containerProblem.nullable(),
   // 停止したときに残っていたか、確認の無い削除を止めた未保存の変更。無いか、まだ数えていなければ null
   unsaved: unsavedWork.nullable(),
   // 指示のたびに 1 つ進める。マシンは受けた指示の世代を付けて知らせ、前の世代の知らせは捨てる

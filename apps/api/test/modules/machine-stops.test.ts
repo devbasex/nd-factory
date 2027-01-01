@@ -362,16 +362,22 @@ describe("一覧の残りの数（#3932）", () => {
     expect(await at.listed()).not.toHaveProperty(REMAINING);
   });
 
-  it("質問・壊れたリポジトリ・起こすセッションの残りの数は、断らずに受け、まだ行にも応答にも出さない", async () => {
+  it("起こすセッションの残りの数を、持ち主とミッションには返し、見えないプロジェクトの分を含みうる委任とほかの人には出さない。載せない報告では前の数を消す（#4047）", async () => {
     const at = await connected();
-    const broken = [{ session_id: SES, repositories: ["web"] }];
-    await at.heartbeat({
-      stop: mark({ broken }),
-      stop_sessions_remaining: 2,
-      broken_repositories_remaining: [{ session_id: SES, remaining: 4 }],
-      open_questions_remaining: [{ container_id: SES, session_id: "organizer-1", remaining: 5 }],
-    });
-    expect(at.row()).toMatchObject({ stop: { mark: mark({ broken }) } });
+    const starting = mark({ phase: "starting" });
+    await at.heartbeat({ stop: starting, stop_sessions_remaining: 2 });
+    for (const principal of [human(), mission(OWNER)]) expect(await at.view(principal)).toMatchObject({ reported: { mark: starting, sessions_remaining: 2 } });
+    const delegated = await at.view(delegation());
+    expect(delegated).toMatchObject({ reported: { mark: starting } });
+    expect(JSON.stringify(delegated)).not.toContain("remaining");
+    expect(await at.view(human(OTHER))).toBeUndefined();
+    await at.heartbeat({ stop: starting });
+    expect(JSON.stringify(await at.view())).not.toContain("remaining");
+  });
+
+  it("質問の残りの数は、断らずに受け、まだ行にも応答にも出さない", async () => {
+    const at = await connected();
+    await at.heartbeat({ open_questions_remaining: [{ container_id: SES, session_id: "organizer-1", remaining: 5 }] });
     expect(JSON.stringify([at.row(), await at.listed()])).not.toMatch(/_remaining/);
   });
 });
