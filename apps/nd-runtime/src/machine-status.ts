@@ -8,9 +8,10 @@ import type { MachineLoad, MemoryLoad } from "./machine-load.ts";
 import { COUNT_COMMAND, type Counted, parseCounts } from "./machine-roles.ts";
 import { LABEL, SESSION_LABEL } from "./session-containers.ts";
 import type { ContainerSizes } from "./storage.ts";
+import type { WorkspaceSizes } from "./workspace-sizes.ts";
 
 // 「ステータス」パネルに返す値を、頼まれたときだけ 1 回分測る（docs/nd-factory/detail/machine-status.md の「測り方」）。
-// 1 つを測れなくても、ほかの値は返す。測れない欄は null にし、まだ測らない欄（A/B テストの状況と、コンテナの中の大きさ）は省く
+// 1 つを測れなくても、ほかの値は返す。測れない欄は null にし、まだ測らない欄（A/B テストの状況）は省く
 
 type SessionStatus = NonNullable<MachineStatus["sessions"]>[number];
 
@@ -25,6 +26,8 @@ type MachineStatusDeps = {
   readonly storage: () => MachineStorage | null;
   /** 最後の内訳での、セッションのコンテナの大きさ。測れなかったら null、まだ測っていなければ undefined */
   readonly containerSizes: (sessionId: string) => ContainerSizes | null | undefined;
+  /** コンテナの中の大きさ。測り終わるのを待たず、最後に測った値を返す */
+  readonly workspaceSizes: Pick<WorkspaceSizes, "of" | "refresh">;
   /** 最後に読んだ計画の、実行中の `ndf run` の数。分からなければ null */
   readonly runsOf: (sessionId: string) => number | null;
   readonly now: () => number;
@@ -89,15 +92,19 @@ async function readContainers(deps: MachineStatusDeps, attempt: Attempt): Promis
     const counted = isRunning ? await attempt("roles", async () => await countRoles(deps, session_id, container), session_id) : null;
     if (counted !== null && counted.load !== null) loads.push(counted.load);
     const sizes = deps.containerSizes(session_id);
+    const inner = await deps.workspaceSizes.of(session_id, isRunning);
     return {
       session_id,
       running: isRunning,
       attached_containers: attached,
       ...(isRunning ? { roles: counted?.roles ?? null } : {}),
       ...(sizes === undefined ? {} : { container_sizes: sizes }),
+      ...(inner === undefined ? {} : { workspace_sizes: inner }),
     };
   };
-  const sessions = grouped === null ? null : await Promise.all([...grouped.sessions].slice(0, SESSION_CONTAINERS_MAX).map(statusOf));
+  const shown = grouped === null ? null : [...grouped.sessions].slice(0, SESSION_CONTAINERS_MAX);
+  const sessions = shown === null ? null : await Promise.all(shown.map(statusOf));
+  await deps.workspaceSizes.refresh((shown ?? []).flatMap(([session_id, { container }]) => (container?.running === true ? [{ session_id, container: container.id }] : [])));
   const remaining = (grouped?.sessions.size ?? 0) - (sessions?.length ?? 0);
   return {
     // macOS の Docker は仮想マシンの中で動き、コンテナが使えるのはその分である

@@ -32,6 +32,6 @@ export const FLAG_DEFINITIONS = {
   "connectors.custom": { descriptionKey: "feature_flag.connectors_custom", defaultValue: true, kind: "ops", removeBy: null, issue: "#2965" },
   "connectors.hubspot": { descriptionKey: "feature_flag.connectors_hubspot", defaultValue: false, kind: "ops", removeBy: null, issue: "#3738" },
   "development_start": { descriptionKey: "feature_flag.development_start", defaultValue: true, requires: "mission_scenarios", kind: "release", removeBy: "2027-03-31", issue: "#3476" },
-  "status_panel": { descriptionKey: "feature_flag.status_panel", defaultValue: false, kind: "release", removeBy: "2027-03-31", issue: "#3553" },
+  "status_panel": { descriptionKey: "feature_flag.status_panel", defaultValue: true, kind: "release", removeBy: "2027-03-31", issue: "#3553" },
   "secret_shares": { descriptionKey: "feature_flag.secret_shares", defaultValue: false, kind: "release", removeBy: "2027-03-31", issue: "#3674" },
 } as const;

@@ -10,7 +10,8 @@ export function createArea({ link, sessions: { secretReceiver } }: RunContext): 
     link.mark("session_secrets");
     let failed: SendFailure | null = null;
     await secretReceiver.exchange(async (request) => {
-      const answer = await link.request("session_secrets/list", request, sessionSecretsResponse, [request.session_id]);
+      // 断られても、ここでは何もしない: 会話への知らせは要求の列が出し、いつ頼み直すかは、答えが無かったことを受けた部品（session-secrets.ts）が決める
+      const answer = await link.request("session_secrets/list", request, sessionSecretsResponse, [request.session_id], () => undefined);
       failed = answer.failed ?? failed;
       return answer.data;
     });

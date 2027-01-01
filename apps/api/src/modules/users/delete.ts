@@ -7,6 +7,7 @@ import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import type { AuditSaasChange } from "@nd-factory/contracts/rows/audit";
 import { isPlanning } from "../operate.ts";
+import { type Failed, failed, failedAtLimit } from "../teams/rules.ts";
 import type { SaasOwnerHooks, UserModuleDeps } from "./index.ts";
 import { load } from "./load.ts";
 import { partitionRows } from "./move.ts";
@@ -22,17 +23,17 @@ export const USER_DELETE_MAX_WRITES = 80;
 
 type DeleteItem = { readonly version: number; readonly idempotency_key: string };
 
-// 利用者の席をすべて外す件を組む関数（チームのモジュールの releaseSeatsOf。api-fn の配線が渡す）
-export type ReleaseSeats = (db: Db, userId: Id<"usr">) => Promise<readonly TransactItem[] | "last_owner">;
+// 利用者の席をすべて外す件を、チームごとに組む関数（チームのモジュールの releaseSeatsOf。api-fn の配線が渡す）
+export type ReleaseSeats = (db: Db, userId: Id<"usr">) => Promise<readonly (readonly TransactItem[])[] | "last_owner">;
 
-type Refusal = { readonly status: number; readonly reason: string };
+type Refusal = { readonly result: Failed };
 
 // 消すログイン。username は Cognito の利用者の名前（対応の行が無ければ null で、Cognito を呼ばない）
 type DeletedLogin = { readonly cognitoSub: string; readonly username: string | null };
 
 type UserDeletePlan = { readonly ok: true; readonly writes: TransactItem[]; readonly logins: readonly DeletedLogin[]; readonly saas: readonly AuditSaasChange[] } | ({ readonly ok: false } & Refusal);
 
-const refuse = (status: number, reason: string): UserDeletePlan => ({ ok: false, status, reason });
+const refuse = (status: number, reason: string): UserDeletePlan => ({ ok: false, result: failed(status, reason) });
 
 const deleteRead = <L>(loaded: Loaded<L>, onConflict: "version_mismatch" | "state_mismatch"): TransactItem =>
   deleteIfVersion({
@@ -57,6 +58,12 @@ async function planLoginDelete(db: Db, userId: Id<"usr">, raw: StoredRow): Promi
   return { writes, login: { cognitoSub: login.cognito_sub, username: bound?.row.cognito_username ?? null } };
 }
 
+/** 1 回の退会で抜けられるチームの数。件の多いチームから数えるので、どのチームを残しても、この数までなら収まる */
+function teamsThatFit(seats: readonly (readonly TransactItem[])[], room: number): number {
+  let used = 0;
+  return seats.map((items) => items.length).sort((a, b) => b - a).filter((count) => (used += count) <= room).length;
+}
+
 /**
  * 書く前の照合と、確定の書き込みの組み立て。上から順に、最初に当たった理由で断る。
  * 版の食い違い → ログインの連携の解除の途中 → ほかに持ち主のいないチーム → 最後の SaaS オーナー → 書き込みの件の上限
@@ -79,7 +86,7 @@ async function planUserDelete(db: Db, userId: Id<"usr">, version: number, nowIso
   // 席はチームのモジュールが外す件を組む（ほかに持ち主のいないチームがあれば last_owner）
   const seats = await releaseSeats(db, userId);
   if (seats === "last_owner") return refuse(409, "last_owner");
-  writes.push(...seats);
+  writes.push(...seats.flat());
   // SaaS オーナーなら SaaS 管理のモジュールが外す件を組む（最後の SaaS オーナーは退会できない）
   const saas = (await saasOwners?.release(db, userId)) ?? { writes: [], changes: [] };
   if (saas === "last_saas_owner") return refuse(409, "last_saas_owner");
@@ -88,11 +95,14 @@ async function planUserDelete(db: Db, userId: Id<"usr">, version: number, nowIso
   writes.push(
     putIfAbsent({ table: "local", item: rowToCreate(userPurgeMarkCodec, { user_id: userId, requested_at: nowIso, purge_pending: PURGE_PENDING }), onConflict: "state_mismatch" }),
   );
-  if (writes.length > USER_DELETE_MAX_WRITES) return refuse(409, "too_many_teams");
+  if (writes.length > USER_DELETE_MAX_WRITES) {
+    const others = writes.length - seats.flat().length;
+    return { ok: false, result: failedAtLimit(409, "too_many_teams", seats.length, teamsThatFit(seats, USER_DELETE_MAX_WRITES - others)) };
+  }
   return { ok: true, writes, logins, saas: saas.changes };
 }
 
-const refused = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
+const refused = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
 // users.delete。(1) 読んで照合し書き込みを組む、(2) 要求元の照合を打つ、(3) Cognito の利用者を消す、(4) 確定の書き込みを返す。
 // Cognito の失敗は投げる（何も確定せず、要求全体の 503）。Cognito を消した後に確定が外れても、同じアカウントでサインインし直せば
@@ -108,8 +118,8 @@ export const usersDeleteHandler =
     if (isPlanning(ctx)) return (await deps.releaseSeats(ctx.db, principal.userId)) === "last_owner" ? refused(409, "last_owner") : { result: { ok: true, item: { user_id: principal.userId } }, writes: [] };
     const plan = await planUserDelete(ctx.db, principal.userId, item.version, ctx.clock.iso(), deps.releaseSeats, deps.saasOwners);
     if (!plan.ok) {
-      deps.log?.info("退会を断った", { result: "rejected", reason: plan.reason });
-      return refused(plan.status, plan.reason);
+      deps.log?.info("退会を断った", { result: "rejected", reason: plan.result.reason });
+      return { result: plan.result, writes: [] };
     }
     if (!(await ctx.checkRequester())) return refused(409, "state_mismatch");
     let skipped = 0;

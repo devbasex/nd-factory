@@ -39,12 +39,13 @@ export function createArea({ base: { deps, dir, io, log, machineId, now, waker }
     }
     const item = pending;
     if (item === null) return {};
-    const { data, failed } = await link.exchange("detach_changes", "detach_changes/update", item.body, detachChangesUpdateResponse);
-    // 届かなかったものは、待ってから同じものを送り直す
-    if (data !== null || failed.kind === "rejected") {
+    const settle = (result: Sent): void => {
       pending = null;
-      item.done(data?.result ?? null);
-    }
+      item.done(result);
+    };
+    const { data, failed } = await link.exchange("detach_changes", "detach_changes/update", item.body, detachChangesUpdateResponse, [], () => settle(null));
+    // 届かなかったものは、待ってから同じものを送り直す
+    if (data !== null) settle(data.result);
     return await link.finish(failed);
   };
   return {

@@ -161,6 +161,8 @@ function machine({ engine = {}, load = {}, platform = "linux", runs = 3 }: Overr
     collectorName: "nd-relay-collector",
     storage: () => STORAGE,
     containerSizes: (id) => (id === SES_A ? SIZES : undefined),
+    // コンテナの中の大きさは workspace-sizes.test.ts で確かめる
+    workspaceSizes: { of: async () => undefined, refresh: async () => undefined },
     runsOf: () => runs,
     now: () => clock.ms,
     log: (name, fields) => void logs.push(JSON.stringify({ name, ...fields })),
@@ -193,11 +195,8 @@ describe("1 回分の測定", () => {
     expect((await machine({ engine: { containers } }).measure()).other_containers).toEqual({ nd_factory: 2, others: 1 });
   });
 
-  it("まだ測らない A/B テストの状況とコンテナの中の大きさは、null でも空の並びでもなく、欄を省く", async () => {
-    for (const session of (await machine().measure()).sessions ?? []) {
-      expect(session).not.toHaveProperty("comparisons");
-      expect(session).not.toHaveProperty("workspace_sizes");
-    }
+  it("まだ測らない A/B テストの状況は、null でも空の並びでもなく、欄を省く", async () => {
+    for (const session of (await machine().measure()).sessions ?? []) expect(session).not.toHaveProperty("comparisons");
   });
 
   it("一部を測れなければ、その欄だけを null にする。続いている間は、理由のコードを 1 回だけログに残す", async () => {

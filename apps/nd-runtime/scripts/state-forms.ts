@@ -59,4 +59,5 @@ export const UNCHECKED_STATE_FILES: Readonly<Record<string, string>> = {
   "reserve.json": "予備のファイルの場所 1 つだけで、読めなければ探し直す",
   "runtime-status.json": "nd-runtime status が見せる今の様子で、常駐が書き直し続ける",
   "settings.json": "Claude Code の設定のファイルで、形は Claude Code が決める",
+  "workspace-sizes.json": "コンテナの中の大きさの最後の値だけで、読めなければ無いものとして扱い、次に頼まれたときに測り直す",
 };

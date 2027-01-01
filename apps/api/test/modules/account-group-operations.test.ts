@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { sessionSecretsWanted } from "../../src/modules/local/containers.ts";
 import { createSecretEntryCheck, createTransferCheck } from "../../src/modules/secrets/index.ts";
 import { humanContextOf } from "../../src/modules/operate.ts";
-import { delegation, human, INC, MCH, MEMBER, mission, OWNER, PRJ, refusal, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MEMBER, mission, OWNER, PRJ, refusal, refusalAtLimit, TEAM, uuid, world } from "./world.ts";
 
 // アカウントグループを足す・消す操作と、シークレットを入れる・移す操作（docs/nd-factory/work-teams.md の「保存する形と操作」）。
 // 渡るものの判定は account-groups.test.ts が確かめる
@@ -66,7 +66,7 @@ describe("アカウントグループを足す・名前を変える・消す", (
   it("足せるのは 20 までで、次は 409 account_group_limit", async () => {
     const w = setup();
     for (let n = 0; n < 20; n += 1) await w.add(`acme-${n}`);
-    expect(await w.call(ME, "account_groups.create", { name: "acme-21" })).toEqual(refusal(409, "account_group_limit"));
+    expect(await w.call(ME, "account_groups.create", { name: "acme-21" })).toEqual(refusalAtLimit("account_group_limit", { now: 20, limit: 20, unit: "items", reduce: "remove" }));
     expect(await w.groups()).toHaveLength(21);
   });
 

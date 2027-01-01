@@ -95,8 +95,8 @@ export type SecretsGivenNotice = { readonly userId: string; readonly clock: Cloc
  */
 async function placedSecrets(db: Db, row: SessionContainerRow, report: ReportOf<"secrets_placed">, nowMs: number, notice: SecretsGivenNotice | undefined, branchesOf: () => Promise<BranchesWrite>): Promise<"recorded" | "closed"> {
   if (row.state !== "running" || row.secrets_revision !== report.revision || (row.secrets_placed?.revision ?? 0) >= report.revision) return "closed";
-  const given = notice === undefined ? [] : await addedSecrets(db, notice.userId, row);
-  const added = given.map((secret) => secret.secret_id);
+  const given = notice === undefined ? { rows: [], remaining: 0 } : await addedSecrets(db, notice.userId, row);
+  const added = given.rows.map((secret) => secret.secret_id);
   const noticed = row.secrets_noticed ?? [];
   const writes: TransactItem[] = [];
   let sent = false;

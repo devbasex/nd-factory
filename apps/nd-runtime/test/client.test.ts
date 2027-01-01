@@ -273,6 +273,21 @@ describe("sendSigned", () => {
     expect(server.requests).toHaveLength(1);
   });
 
+  it.each([
+    [200, 0],
+    [400, 1],
+    [409, 0],
+    [429, 0],
+    [503, 0],
+  ])("%i の応答を受けると、断られたときの処理を %i 回呼ぶ。渡しても渡さなくても、同じ結果を返す", async (status, calls) => {
+    server = await startServer((_req, res) => reply(res, status, { reason: "body_invalid" }));
+    await seed(server.origin);
+    const rejected: unknown[] = [];
+    const result = await sendSigned("heartbeats/create", BODY, context(), (failed) => rejected.push(failed));
+    expect(rejected).toEqual(Array.from({ length: calls }, () => result));
+    expect(await sendSigned("heartbeats/create", BODY, context())).toEqual(result);
+  });
+
   it("同じ 401 dpop_invalid が 3 回続いたら終了コード 3 で止める。時計のずれは終了コード 1", async () => {
     server = await startServer((_req, res) => reply(res, 401, { reason: "dpop_invalid" }));
     await seed(server.origin);

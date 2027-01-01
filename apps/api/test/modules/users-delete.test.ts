@@ -233,7 +233,23 @@ describe("users.delete（退会。#131）", () => {
     const table = fakeTable();
     seedUser(table);
     for (let n = 0; n < USER_DELETE_MAX_WRITES; n += 1) seedTeam(table, id("team", 100 + n) as Id<"team">, [{ userId: USER, role: "member" }]);
-    expect((await call(table, noCalls())).result).toEqual({ ok: false, status: 409, reason: "too_many_teams" });
+    // 席のほかに、利用者・ログイン・IdP の主体・Cognito の対応・削除待ちの 5 件を書く
+    const capacity = { now: 80, limit: 75, unit: "items", reduce: "remove" };
+    expect((await call(table, noCalls())).result).toEqual({ ok: false, status: 409, reason: "too_many_teams", capacity });
+  });
+
+  it("抜けられるチームの数は、書き込みの多いチームから数え、その数までチームを減らせば退会できる", async () => {
+    const table = fakeTable();
+    seedUser(table);
+    // 持ち主の席は、残る持ち主の照らしも書くので 1 チームで 2 件になる
+    const seatsOf = (n: number) => (n < 30 ? [{ userId: USER, role: "owner" }, { userId: OTHER, role: "owner" }] as const : [{ userId: USER, role: "member" }] as const);
+    for (let n = 0; n < 50; n += 1) seedTeam(table, id("team", 100 + n) as Id<"team">, seatsOf(n));
+    expect((await call(table, noCalls())).result).toMatchObject({ reason: "too_many_teams", capacity: { now: 50, limit: 45 } });
+
+    const left = fakeTable();
+    seedUser(left);
+    for (let n = 0; n < 45; n += 1) seedTeam(left, id("team", 100 + n) as Id<"team">, seatsOf(n));
+    expect((await call(left, noCalls())).result).toMatchObject({ ok: true });
   });
 
   // 現状固定（#1884 のリファクタリングの前に、今の振る舞いを記録する）

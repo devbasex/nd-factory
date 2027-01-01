@@ -298,7 +298,8 @@ export function createHeartbeat(base: RunBase, deps: HeartbeatDeps) {
     link.mark("heartbeat");
     link.wakePending = false;
     for (const area of areas()) area.sending?.();
-    const result = await sendSigned("heartbeats/create", body, ctx);
+    // 断られても、ここでは何もしない: 送れなかった理由によらず、下で送る前の印に戻し、間を空けて今の様子を送り直す
+    const result = await sendSigned("heartbeats/create", body, ctx, () => undefined);
     await updater.responded(result);
     if (result.kind !== "ok") {
       stops.notSent(body);
@@ -329,7 +330,8 @@ export function createHeartbeat(base: RunBase, deps: HeartbeatDeps) {
     try {
       // 印の無いハートビートは休ませていないことを表すので、最後の回にも印の写しを載せる
       const body: HeartbeatRequest = { ...heartbeatBody({}, false), ...stops.facts(await readStopMark(dir).catch(() => null)), offline_reason: (await isMachineStopped(dir)) ? "user_stopped" : "shutdown" };
-      const sent = await Promise.race([sendSigned("heartbeats/create", body, ctx).then((result) => result.kind), new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), GOODBYE_WAIT_MS).unref())]);
+      // 断られても、ここでは何もしない: 終わる直前なので送り直さず、下で goodbye_not_sent に残す
+      const sent = await Promise.race([sendSigned("heartbeats/create", body, ctx, () => undefined).then((result) => result.kind), new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), GOODBYE_WAIT_MS).unref())]);
       if (sent !== "ok") log("goodbye_not_sent", { reason: sent });
     } catch {
       log("goodbye_not_sent", { reason: "error" });

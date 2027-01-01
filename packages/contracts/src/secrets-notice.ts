@@ -8,6 +8,8 @@ const HEAD = "このセッションにシークレットが追加されました
 const AGAIN = "次のシークレットは、前に知らせたものをもう一度渡しました。";
 const USAGE = "次の Bash の呼び出しと、新しいシェル・ターミナルから環境変数として使えます。動いているサーバーとスーパーバイザーは、起動し直すと読みます。";
 const MISSING = " を入れられませんでした。値は SDK とほかの道具から使えます。CLI は次の再開で入れ直します。";
+// 上限で切ったときの行。切るのはミッションのセッションだけで、そこでは nd-settings が使える
+const remainingLine = (count: number): string => `ほかに ${count} 件のシークレットも追加されました。全部の名前と種類は、\`nd-settings show\` で見られます。`;
 const KIND_WORDS: Readonly<Record<SecretKind, string>> = { env: "環境変数", file: "ファイル（環境変数がパスを持つ）" };
 // 種類の前の「ツールの名前 の 何の値か。」は、ツールの分からないものと、会話ログに残る前の形の行には無い
 const SECRET_LINE = new RegExp(`^- ([A-Z_][A-Z0-9_]*)（(?:.+。)?(?:${Object.values(KIND_WORDS).join("|")})）`);
@@ -26,13 +28,14 @@ const missingOf = (cli: string, failed: FailedCli | undefined): string => `\`${c
 
 const lineOf = ({ name, kind, label, description }: NoticedSecret): string => `- ${name}（${label === undefined ? "" : `${label}。`}${KIND_WORDS[kind]}）${description === undefined ? "" : `: ${description}`}`;
 
-/** 知らせの文を組む。AI には、前に知らせたものも名前・ツール・種類・用途を書く */
-export function secretsNoticeText(secrets: readonly NoticedSecret[], missing: readonly string[], failures: readonly FailedCli[] = []): string {
+/** 知らせの文を組む。AI には、前に知らせたものも名前・ツール・種類・用途を書く。remaining は、上限で切って secrets に入れなかった数 */
+export function secretsNoticeText(secrets: readonly NoticedSecret[], missing: readonly string[], failures: readonly FailedCli[] = [], remaining = 0): string {
   const again = secrets.filter((secret) => secret.again);
   return [
     HEAD,
     ...secrets.filter((secret) => !secret.again).map(lineOf),
     ...(again.length === 0 ? [] : [AGAIN, ...again.map(lineOf)]),
+    ...(remaining === 0 ? [] : [remainingLine(remaining)]),
     USAGE,
     ...(missing.length === 0 ? [] : [`${missing.map((cli) => missingOf(cli, failures.find((failed) => failed.cli === cli))).join("・")}${MISSING}`]),
   ].join("\n");

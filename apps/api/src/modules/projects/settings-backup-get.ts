@@ -26,7 +26,7 @@ async function readFile<F extends SettingsBackupFile>(github: GithubContents, co
   const blob = recordOf(commit[file])["object"];
   if (blob === null || blob === undefined) return { state: { file, state: "missing" }, items: [], refused: [] };
   const body = await blobTextOf(github, recordOf(blob));
-  if ("refused" in body) return refusedFile(body.refused === "document_too_large" ? "too_large" : "not_json");
+  if ("refused" in body) return refusedFile(body.refused.reason === "document_too_large" ? "too_large" : "not_json");
   const read = readSettingsBackup(file, body.text);
   if (!read.ok) return refusedFile(read.reason);
   const { items, refused, server_id, written_at } = read;

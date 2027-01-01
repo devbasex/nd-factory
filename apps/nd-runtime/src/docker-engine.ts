@@ -34,10 +34,10 @@ async function socketPathOf(docker: CommandRunner): Promise<string> {
 }
 
 /** API を 1 回呼び、答えの中身を返す。`maxBytes` を超えたら、続きを読まずに投げる。失敗の文には状態の番号だけを書く */
-async function send(socketPath: string, method: "GET" | "POST", path: string, body?: unknown, maxBytes = Infinity): Promise<Buffer> {
+async function send(socketPath: string, method: "GET" | "POST", path: string, body?: unknown, { maxBytes = Infinity, timeoutMs = REQUEST_MS, signal }: { readonly maxBytes?: number; readonly timeoutMs?: number; readonly signal?: AbortSignal } = {}): Promise<Buffer> {
   const text = body === undefined ? "" : JSON.stringify(body);
   return await new Promise((resolve, reject) => {
-    const req = httpRequest({ socketPath, method, path, headers: { host: "docker", "content-type": "application/json", "content-length": Buffer.byteLength(text) }, signal: AbortSignal.timeout(REQUEST_MS) }, (res) => {
+    const req = httpRequest({ socketPath, method, path, headers: { host: "docker", "content-type": "application/json", "content-length": Buffer.byteLength(text) }, signal: AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal === undefined ? [] : [signal])]) }, (res) => {
       const chunks: Buffer[] = [];
       let bytes = 0;
       res.on("data", (chunk: Buffer) => {
@@ -121,8 +121,8 @@ export type EngineContainer = { readonly id: string; readonly names: readonly st
 export type DockerEngine = {
   /** 止まっているものも含む、すべてのコンテナ */
   containers(): Promise<EngineContainer[]>;
-  /** コンテナの中の user でコマンドを打ち、標準出力を返す。終了コードは見ない */
-  output(container: string, options: { readonly user: string; readonly command: readonly string[] }): Promise<string>;
+  /** コンテナの中の user でコマンドを打ち、標準出力を返す。終了コードは見ない。30 秒より長くかかるコマンドには、待つ長さを渡す */
+  output(container: string, options: { readonly user: string; readonly command: readonly string[]; readonly timeoutMs?: number; readonly signal?: AbortSignal }): Promise<string>;
 };
 
 /** かたまりの頭を除いて、中身をつなぐ */
@@ -150,10 +150,10 @@ export function createDockerEngine(docker: CommandRunner): DockerEngine {
         throw error;
       }
     },
-    output: async (container, { user, command }) => {
+    output: async (container, { user, command, ...limits }) => {
       const path = await socket();
       const created = (await call(path, "POST", `/containers/${encodeURIComponent(container)}/exec`, { Tty: false, AttachStdout: true, User: user, Cmd: command })) as { readonly Id: string };
-      return framesText(await send(path, "POST", `/exec/${created.Id}/start`, { Detach: false, Tty: false }, OUTPUT_MAX));
+      return framesText(await send(path, "POST", `/exec/${created.Id}/start`, { Detach: false, Tty: false }, { maxBytes: OUTPUT_MAX, ...limits }));
     },
   };
 }

@@ -5,6 +5,7 @@ import { type Id, newId, parseId } from "@nd-factory/core/ids";
 import { supportsFeature } from "../machines/features.ts";
 import { load } from "../projects/rows.ts";
 import { whenFlagOn } from "../saas/index.ts";
+import { failedAtLimit } from "../teams/rules.ts";
 import { readContainer } from "./containers.ts";
 import { createLink, linkRowExpiry, openableSession, readLiveEditor, sessionCheck } from "./editors.ts";
 import type { LocalDeps } from "./index.ts";
@@ -60,7 +61,7 @@ function openHandler(deps: LocalDeps): Handler {
     let write: TransactItem;
     if (item.terminal_id === undefined) {
       const opened = (await readTerminals(ctx.db, machine.machine_id)).filter((row) => row.session_id === container.session_id && row.state === "open" && !isExpired(row.expire_at, nowMs));
-      if (opened.length >= TERMINALS_PER_SESSION) return refuse(409, "terminal_limit");
+      if (opened.length >= TERMINALS_PER_SESSION) return { result: failedAtLimit(409, "terminal_limit", opened.length, TERMINALS_PER_SESSION), writes: [] };
       terminalId = newId("trm", ctx.clock);
       const row: Omit<SessionTerminalRow, "incarnation" | "schema_version"> = { version: 1, machine_id: machine.machine_id, terminal_id: terminalId, session_id: container.session_id, team_id: container.team_id, ...opener, state: "open", created_at: ctx.clock.iso() };
       write = putIfAbsent({ table: "local", item: rowToCreate(sessionTerminalCodec, row), onConflict: "fail" });

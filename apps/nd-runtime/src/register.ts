@@ -138,7 +138,8 @@ export async function sendFirstHeartbeat(
     ...(deps.nowMs === undefined ? {} : { nowMs: deps.nowMs }),
     ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
   };
-  const result = await sendSigned("heartbeats/create", body, ctx);
+  // 断られても、ここでは何もしない: 下の分岐が、ほかの送れなかった理由と並べて、理由と次にすることを出して終わる
+  const result = await sendSigned("heartbeats/create", body, ctx, () => undefined);
 
   switch (result.kind) {
     case "ok":
