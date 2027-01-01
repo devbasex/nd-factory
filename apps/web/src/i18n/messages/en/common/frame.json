@@ -187,6 +187,9 @@
     "browserPage": {
       "title": "Chrome connection"
     },
+    "connectGoogle": {
+      "title": "Connect to Google"
+    },
     "help": {
       "title": "Help"
     }

@@ -7,7 +7,7 @@ import { legacyUserKey } from "../auth.ts";
 import { type ApiSession, type SessionOwner, SessionUnavailableError } from "../offline/api-transport.ts";
 import { type LoginStore, sessionFingerprint } from "../offline/login-store.ts";
 import { withSigninLock } from "../offline/quarantine.ts";
-import { isMapPath, matchReturn, pluginsPath, type ReturnKind, routePath } from "../routes/route-table.ts";
+import { connectGooglePath, isMapPath, matchReturn, pluginsPath, type ReturnKind, routePath } from "../routes/route-table.ts";
 import { loadRuntimeConfig } from "../runtime-config.ts";
 import { keepConnectorReturn } from "./connector-flow.ts";
 import { handGithubReturn, keepGithubReturn } from "./github-flow.ts";
@@ -415,10 +415,10 @@ async function returnFromGithub(flow: Flow): Promise<BootState> {
   return resumeHere(flow);
 }
 
-// コネクタの相手の許可のページからの戻り。同じく保存 → 履歴の置き換えの順にし、「プラグイン」のページが受け取って続ける
+// コネクタの相手の許可のページからの戻り。同じく保存 → 履歴の置き換えの順にし、始めたページ（「プラグイン」か、Google につなぐページ）が受け取って続ける
 async function returnFromConnector(flow: Flow): Promise<BootState> {
-  keepConnectorReturn(flow.deps.sessionStorage, flow.url.search);
-  flow.here = pluginsPath;
+  const team = keepConnectorReturn(flow.deps.sessionStorage, flow.url.search);
+  flow.here = team === null ? pluginsPath : connectGooglePath(team);
   return resumeHere(flow);
 }
 

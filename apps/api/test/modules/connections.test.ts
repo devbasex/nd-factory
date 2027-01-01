@@ -372,6 +372,14 @@ describe("委任", () => {
     expect(w.rows("")).toEqual([]);
   });
 
+  it.each([["委任", AGENT], ["ミッションの証明", AI]] as const)("%sがつなぐときに書く範囲を選ぶと断り、途中の行を残さない。選ばなければ「読むだけ」で始まる", async (_name, by) => {
+    const w = setup();
+    for (const access of ["write", "read"]) expect(await w.start({ access }, by)).toEqual(SCOPE);
+    expect(w.rows("FLOW#")).toEqual([]);
+    expect(await w.start({}, by)).toMatchObject({ ok: true });
+    expect(w.rows("FLOW#")).toMatchObject([{ access: "read" }]);
+  });
+
   it("範囲の外でも使う接続の切り替え・つなぎ直し・切断は、一覧に出れば 403、出なければ 404 で、行も相手も変わらない", async () => {
     const w = setup();
     const connection = await w.connected();
