@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
-import { sessionReport } from "../operations/machine-endpoint.ts";
-import { handoffName, sessionProblemCode, sessionStep } from "../rows/local.ts";
+import { cliFailure, sessionCli, sessionInstruction, sessionReport } from "../operations/machine-endpoint.ts";
+import { handoffName, SESSION_CONTAINERS_MAX, sessionProblemCode, sessionStep } from "../rows/local.ts";
 import { localEnvName } from "../rows/local/local-envs.ts";
 import { commitSha, githubRepo } from "../values.ts";
 
@@ -11,7 +11,6 @@ import { commitSha, githubRepo } from "../values.ts";
 
 const session = { session_id: idOf("ses") };
 const received = { ...session, generation: z.int().min(1) };
-const step = z.int().min(0).max(1_000);
 
 // 記録に残す文。本体が、渡した値を伏せてから残す
 const text = z.string().max(65_536);
@@ -19,7 +18,7 @@ const trouble = { step: sessionStep, problem: sessionProblemCode, text, relaunch
 // 本体のログに残すこと。行の名前とレベルは本体が決める
 const logEntry = z.discriminatedUnion("kind", [
   // 続けられる失敗。reason は失敗の種類の名前で、文は書けない
-  z.strictObject({ kind: z.literal("problem"), reason: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/), session_id: idOf("ses").optional(), exit_code: z.int().optional() }),
+  z.strictObject({ kind: z.literal("problem"), reason: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/), session_id: idOf("ses").optional(), exit_code: z.int().optional(), cli_failures: z.array(cliFailure).min(1).max(sessionCli.options.length).optional() }),
   z.strictObject({ kind: z.literal("start_trouble"), ...session, ...trouble }),
   z.strictObject({ kind: z.literal("instruction_failed"), ...session, instruction: z.enum(["stop", "delete", "run"]), ...trouble }),
   z.strictObject({ kind: z.literal("stop_progress"), ...session, phase: z.enum(["received", "stopped"]) }),
@@ -29,8 +28,19 @@ const logEntry = z.discriminatedUnion("kind", [
 ]);
 export type SessionLogEntry = z.infer<typeof logEntry>;
 
-// 組み立てる Dockerfile の前にある段の数と、全体の段の数
-export const buildSteps = z.strictObject({ offset: step, total: step });
+// 始めるか消すか一時停止するかなどの指示の処理。本体がコンテナの部分に任せる（#3535）。1 つでも名乗りに無ければ、本体が同じ実装で行う
+export const INSTRUCTION_JOBS = {
+  // 届いた指示を、行う番が来る前に伝える。前の世代の指示を処理していれば打ち切る
+  announce_instruction: { params: z.strictObject({ instruction: sessionInstruction }), result: z.null() },
+  // 指示を 1 つ、終わりまで行う。結果は、答える前に session_report で本体へ渡してある。前に終えた指示と、古い世代の指示は行わない
+  handle_instruction: { params: z.strictObject({ instruction: sessionInstruction, enabled_teams: z.array(idOf("team")) }), result: z.null() },
+  // サービスへ結果を送り終えた指示。本体が行った分も含む。もう一度頼まれても行わない
+  settle_instructions: { params: z.strictObject({ ended: z.array(z.strictObject({ ...received, deleted: z.boolean() })).min(1).max(SESSION_CONTAINERS_MAX) }), result: z.null() },
+} as const;
+export type EndedInstruction = z.infer<(typeof INSTRUCTION_JOBS)["settle_instructions"]["params"]>["ended"][number];
+
+// 本体の見回りと覚えを共にするので、本体が置くもの。本人のプラグイン・プロジェクトの設定の写し・今の版の hook と、置いた一覧を忘れること
+const keptPlacement = z.enum(["plugins", "project", "hook", "forget"]);
 
 // 結果を書いていない頼みの結果は null
 export const INSTRUCTION_OPERATIONS = [
@@ -42,8 +52,10 @@ export const INSTRUCTION_OPERATIONS = [
   // 止めたか消した。連れて止めた検証環境の名前を、止まった知らせに添える。結果は sessionStopped
   z.strictObject({ name: z.literal("session_stopped"), ...session, restart: z.boolean() }),
   z.strictObject({ name: z.literal("session_log"), entry: logEntry }),
-  // イメージの組み立ての進み具合。始めるときの段の数と、終わった（null）こと。途中の進みは、steps を付けた session_image_build の出力から本体が読む
-  z.strictObject({ name: z.literal("session_image_progress"), progress: z.strictObject({ step, total: step }).nullable() }),
+  // 共通のイメージを用意する・主リポジトリのセッションに使うイメージを選ぶ（結果は projectChoice）。裏の用意と同じ組み立てを 2 回しないよう、本体が行う
+  z.strictObject({ name: z.literal("session_image_ensure") }),
+  z.strictObject({ name: z.literal("project_image_choose"), repository: githubRepo }),
+  z.strictObject({ name: z.literal("session_kept_place"), ...session, placement: keptPlacement }),
 
   // 証明の入れ替えを止め、置いた分を消す（クラウドは止めるだけ）・始める途中のセッションの、最初のコネクタの証明を受け取って置く。
   // クラウドとミッションの証明を置くのは、session_cloud_tokens_place と session_mission_token_prepare

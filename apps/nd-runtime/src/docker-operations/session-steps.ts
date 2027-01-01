@@ -89,7 +89,9 @@ export const STEP_OPERATIONS = {
   session_step_run: async (deps, { session_id, step }) =>
     await settled(async () => {
       const { args, timeoutMs, input } = execOf(await ownSessionId(deps, session_id), session_id, step);
-      return await shown(deps, session_id, await hostOf(deps).run(args, timeoutMs, undefined, deps.onOutput, input));
+      // 通り道の答えは 1 回なので、止める前の支度の段階は、本体が出力から読んで知らせる
+      const onOutput = deps.onOutput ?? (step.kind === "stop" && deps.masksLater !== true ? deps.sessionParts.instructionParts().stopOutput(session_id) : undefined);
+      return await shown(deps, session_id, await hostOf(deps).run(args, timeoutMs, undefined, onOutput, input));
     }),
   session_hook_replace: async (deps, { session_id }) => await settled(async () => await replaceHook(deps, session_id)),
   sidecar_log_read: async (deps, { session_id }) => await settled(async () => await shown(deps, session_id, await hostOf(deps).run(["logs", "--tail", "20", await partId(deps, session_id, "sidecar")]))),

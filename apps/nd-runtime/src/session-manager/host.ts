@@ -20,8 +20,8 @@ export const [commandResult] = sessionOutcome.options;
 
 /** 省ける部品を補った、セッションの管理の部品 */
 export type ManagerDeps = SessionManagerDeps & Required<Pick<SessionManagerDeps, "now" | "wait">>;
-/** 指示の処理に渡す部品。`docker` を打つ手段・本体の状態ディレクトリ・シークレットと証明の値の受け取りは持たせず、本体の中でもコンテナの部分でも同じ実装で動かせるようにする */
-export type InstructionDeps = Omit<ManagerDeps, "docker" | "dir" | "bundlePath" | "collectorName" | "jobs" | "receiveSecrets" | "receiveGivenSecrets" | "receiveCloudTokens">;
+/** 指示の処理に渡す部品。`docker` を打つ手段・マシンの ID・本体の状態ディレクトリ・シークレットと証明の値の受け取りは持たせず、本体の中でもコンテナの部分でも同じ実装で動かせるようにする */
+export type InstructionDeps = Omit<ManagerDeps, "docker" | "machineId" | "instructionPart" | "dir" | "bundlePath" | "collectorName" | "jobs" | "receiveSecrets" | "receiveGivenSecrets" | "receiveCloudTokens">;
 /** `docker` の呼び出しに要る部品。Docker の決めた操作（docker-operations/session-host.ts）も、同じ守りを通す */
 type HostDeps = Pick<ManagerDeps, "docker" | "machineId" | "signal" | "onProblem"> & Partial<Pick<ManagerDeps, "operate">>;
 export type Names = ReturnType<typeof sessionNames>;

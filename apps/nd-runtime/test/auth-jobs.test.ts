@@ -74,7 +74,7 @@ beforeEach(async () => {
   part.agent = async ({ stdin, stdout, scriptPath }) => {
     stdin.on("data", (chunk: Buffer) => (channel += chunk.toString()));
     stdout.on("data", (chunk: Buffer) => (channel += chunk.toString()));
-    return await containerMain(["agent"], { stdin, stdout, scriptPath, relayRoot: relay });
+    return await containerMain(["agent"], { stdin, stdout, scriptPath, relayRoot: relay, stateRoot: `${relay}-state` });
   };
   [calls, channel, localWorks, imagePresent, beforeStep] = [[], "", 0, true, () => undefined];
   const values = { receivedCloudTokens: () => TOKENS } as never;

@@ -5,14 +5,14 @@ import type { ContainerState } from "../container-state.ts";
 import type { SessionManagerDeps } from "../session-containers.ts";
 
 // 起き直した後に続きから始めるための、指示の状態（docs/nd-factory/detail/session-container-operations.md の「指示の状態の引き継ぎ」）。
-// まだどこからも渡さず、本体は状態を残さずに動く
+// 残すのはコンテナの部分だけで、本体は状態を残さずに動く
 
 const generation = z.int().min(1);
 const instructionRecord = z.strictObject({
   /** セッションごとの、最後に受けた指示の世代 */
   generations: z.record(z.string(), generation),
-  /** 受けて、まだ終えていない指示 */
-  underway: z.array(z.strictObject({ session_id: idOf("ses"), generation })),
+  /** 受けて、まだ終えていない指示。begun は、手順を始めたか */
+  underway: z.array(z.strictObject({ session_id: idOf("ses"), generation, begun: z.boolean() })),
   /** まだ送っていない知らせ */
   reports: z.array(sessionReport),
 });

@@ -1,7 +1,7 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
 import { sessionLanguageText } from "../session-language.ts";
 import { CarryRefused } from "../session-carry-git.ts";
-import { exitCodeOf, missionBranchOf, SessionFailure, sessionNames, Superseded } from "../session-containers.ts";
+import { exitCodeOf, missionBranchOf, SessionFailure, Superseded } from "../session-containers.ts";
 import { type InstructionDeps, script, type SessionOperations } from "./host.ts";
 import type { Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
@@ -14,7 +14,7 @@ import type { CollectorSetup } from "./collector.ts";
 const RELAUNCHED_PREFIX = "relaunched: ";
 /** 始める前の用意 */
 export function createPreparation(deps: InstructionDeps, { operate, mustOperate, findPart, runStep }: SessionOperations, { refreshFiles, placeFile }: ContainerFiles, { updateNdf, updateClis }: ContainerTools, { ensureCollector }: CollectorSetup) {
-  const { machineId, signal } = deps;
+  const { signal } = deps;
 
   /** 認証と会話の受け渡しのボリュームを用意し、マシンの GitHub のアカウントで書き込めるかを確かめる */
   const prepareAccess = async (i: SessionInstruction): Promise<void> => {
@@ -53,7 +53,7 @@ export function createPreparation(deps: InstructionDeps, { operate, mustOperate,
   };
 
   /** Claude Code を起動する前に渡し、最初の工程から効かせる */
-  const deliverSettings = (i: SessionInstruction): Promise<void> => deps.deliverSettings(i.session_id, sessionNames(i.session_id, machineId).container).catch((error: unknown) => deps.onProblem("ndf_settings_not_delivered", { session_id: i.session_id, ...exitCodeOf(error) }));
+  const deliverSettings = (i: SessionInstruction): Promise<void> => deps.deliverSettings(i.session_id).catch((error: unknown) => deps.onProblem("ndf_settings_not_delivered", { session_id: i.session_id, ...exitCodeOf(error) }));
 
   /**
    * Claude Code を起動する前に、手順と AI の CLI と NDF を今の版にし、設定と対話の言語を渡す。対話の言語は、指示に無ければ前に置いたものを消す。

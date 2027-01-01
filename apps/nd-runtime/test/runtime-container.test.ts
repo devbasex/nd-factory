@@ -288,7 +288,7 @@ describe("前の実装へ戻す", () => {
       });
       docker.agent = async (io) => {
         await gate;
-        return await containerMain(["agent"], { ...io, relayRoot: volume });
+        return await containerMain(["agent"], { ...io, relayRoot: volume, stateRoot: `${volume}-state` });
       };
       const keeping = container.keep();
       await vi.waitFor(() => expect(container.open()).toBe(false));
@@ -409,7 +409,7 @@ describe("開く途中の分かれ道と記録（現状固定。#3194）", () =>
     });
     docker.agent = async (io) => {
       await gate;
-      return await containerMain(["agent"], { ...io, relayRoot: volume });
+      return await containerMain(["agent"], { ...io, relayRoot: volume, stateRoot: `${volume}-state` });
     };
     const { container, written } = await recorded();
     await place(container);

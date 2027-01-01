@@ -131,7 +131,7 @@ it("本体より新しい版が配られていれば、コンテナの部分を�
 const partOf =
   (volume: string, old: string): NonNullable<FakePartDocker["agent"]> =>
   async (io) => {
-    if ((await readFile(io.scriptPath, "utf8")) !== old) return await containerMain(["agent"], { ...io, relayRoot: volume });
+    if ((await readFile(io.scriptPath, "utf8")) !== old) return await containerMain(["agent"], { ...io, relayRoot: volume, stateRoot: `${volume}-state` });
     const stdin = new PassThrough();
     createInterface({ input: io.stdin })
       .on("line", (line) => {
@@ -140,7 +140,7 @@ const partOf =
         else io.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id, error: { code: RPC_ERROR.invalidParams, message: "引数の形が違います" } })}\n`);
       })
       .on("close", () => stdin.end());
-    return await containerMain(["agent"], { ...io, stdin, relayRoot: volume });
+    return await containerMain(["agent"], { ...io, stdin, relayRoot: volume, stateRoot: `${volume}-state` });
   };
 
 it("更新で起き直した直後でも、応答が前面のコマンドを実行している間に送った文を取り消すと、コマンドの終わりを待たずに外れ、応答は止めない（#2438）", async () => {

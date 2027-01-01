@@ -122,8 +122,8 @@ export function createArea({ base: { deps, io, log, machineId, now, persist, sle
       if (type === "session") sessionInstructionsDue = true;
     },
     busy: () => browserLinks.busy(),
-    // コンテナの部分が替わると、その中で開いているシェルが終わる
-    usesPart: () => browserLinks.busy() || terminals.report().open > 0,
+    // コンテナの部分が替わると、その中で開いているシェルが終わり、処理している指示が途中で切れる
+    usesPart: () => browserLinks.busy() || terminals.report().open > 0 || sessionContainers.entrusting(),
     close: () => {
       terminals.closeAll();
       editorLinks.closeAll();
