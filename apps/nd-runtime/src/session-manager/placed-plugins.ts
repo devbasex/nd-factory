@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { SessionPlugin } from "@nd-factory/contracts/machine-endpoint";
 import { type PluginUnplacedReason, PLUGINS_MAX, RESERVED_PLUGIN_NAMES } from "@nd-factory/contracts/plugins";
 import { type AuditPlacedPlugins, PLACED_SESSIONS_MAX } from "@nd-factory/contracts/rows/audit";
-import { SESSION_CONTAINERS_MAX, type UnplacedPlugins } from "@nd-factory/contracts/rows/local";
+import { SESSION_CONTAINERS_MAX, type UnplacedPlugins, type UnplacedPluginsRemaining } from "@nd-factory/contracts/rows/local";
 import { pluginsKept } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { exitCodeOf, type ProblemFacts, type SessionManager } from "../session-containers.ts";
 import { orMissing, writeFileAtomic } from "../state.ts";
@@ -180,6 +180,8 @@ function createPlacer({ signal, now }: ManagerDeps, { operate, isPaused }: Sessi
 export function createPlacedPlugins(deps: ManagerDeps, host: SessionHost) {
   /** 最後に受け取った、セッションごとの一覧。まだ受け取っていなければ null */
   let received: ReadonlyMap<string, readonly SessionPlugin[]> | null = null;
+  /** サーバーが上限で切って渡さなかったプラグインの、セッションごとの数 */
+  let undelivered: ReadonlyMap<string, number> = new Map();
   /** サーバーが受けた報告（JSON） */
   const reported = new Map<string, string>();
 
@@ -194,8 +196,13 @@ export function createPlacedPlugins(deps: ManagerDeps, host: SessionHost) {
 
   const placeSessionPlugins: SessionManager["placeSessionPlugins"] = async (lists, sessions) => {
     const going: Promise<void>[] = [];
-    if (!isUsed()) received = null;
-    else if (lists !== undefined) received = new Map(lists.map(({ session_id, plugins }) => [session_id, plugins]));
+    if (!isUsed()) {
+      received = null;
+      undelivered = new Map();
+    } else if (lists !== undefined) {
+      received = new Map(lists.map(({ session_id, plugins }) => [session_id, plugins]));
+      undelivered = new Map(lists.flatMap(({ session_id, plugins_remaining }) => (plugins_remaining === undefined ? [] : [[session_id, plugins_remaining] as const])));
+    }
     for (const { session_id, state } of sessions) {
       if (state === "paused") continue;
       if (state !== "running") forget(session_id);
@@ -226,20 +233,28 @@ export function createPlacedPlugins(deps: ManagerDeps, host: SessionHost) {
     for (const { session_id, plugins } of reports) reported.set(session_id, JSON.stringify(plugins));
   };
 
-  /** 今使う一覧のうち、置けなかったもの。名前・SHA・理由の組ごとに、置けなかったセッションをまとめる */
-  const unplacedNow = (): UnplacedPlugins => {
-    const found = new Map<string, UnplacedPlugins[number]>();
-    for (const [sessionId, reasons] of unplaced) {
+  /**
+   * 今使う一覧のうち、置けなかったもの。名前・SHA・理由の組ごとに、置けなかったセッションをまとめる。
+   * remaining は、上限で plugins に載せなかったものと、サーバーが上限で渡さなかったものの、セッションごとの残りの数
+   */
+  const unplacedNow = (): { readonly plugins: UnplacedPlugins; readonly remaining: UnplacedPluginsRemaining } => {
+    type Failure = UnplacedPlugins[number];
+    const found = new Map<string, Failure>();
+    const rest = new Map(undelivered);
+    for (const [id, reasons] of unplaced) {
+      const sessionId = id as Failure["session_ids"][number];
       for (const plugin of wantedOf(sessionId)) {
         const reason = reasons.get(copyOf(plugin));
         if (reason === undefined) continue;
         const { name, commit_sha } = plugin;
         const key = JSON.stringify([name, commit_sha, reason]);
-        const session_ids = [...(found.get(key)?.session_ids ?? []), sessionId as UnplacedPlugins[number]["session_ids"][number]].slice(0, SESSION_CONTAINERS_MAX);
-        found.set(key, { name, commit_sha, reason, session_ids });
+        const listed = found.get(key);
+        const hasRoom = listed === undefined ? found.size < PLUGINS_MAX : listed.session_ids.length < SESSION_CONTAINERS_MAX;
+        if (hasRoom) found.set(key, { name, commit_sha, reason, session_ids: [...(listed?.session_ids ?? []), sessionId] });
+        else rest.set(sessionId, (rest.get(sessionId) ?? 0) + 1);
       }
     }
-    return [...found.values()].slice(0, PLUGINS_MAX);
+    return { plugins: [...found.values()], remaining: [...rest].map(([id, remaining]) => ({ session_id: id as Failure["session_ids"][number], remaining })) };
   };
 
   return { placeSessionPlugins, placeForStart, unreported, sent, unplacedNow };

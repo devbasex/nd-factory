@@ -173,7 +173,7 @@ describe("コンテナの部分との受け渡し", () => {
     const lines: string[] = [];
     world.part.agent = async ({ stdin, stdout, scriptPath }) => {
       stdin.on("data", (chunk: Buffer) => lines.push(chunk.toString("utf8")));
-      return await containerMain(["agent"], { stdin, stdout, scriptPath, relayRoot: out });
+      return await containerMain(["agent"], { stdin, stdout, scriptPath, relayRoot: out, stateRoot: `${out}-state` });
     };
     await world.renew();
     expect(world.container.open()).toBe(true);

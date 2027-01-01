@@ -1,0 +1,17 @@
+{
+  "mfaBanner": {
+    "line": "{{at}}: {{what}}",
+    "kinds": {
+      "passkey": "パスキー",
+      "totp": "認証アプリ"
+    },
+    "method_added": "{{kind}}「{{name}}」が登録されました",
+    "method_deleted": "{{kind}}「{{name}}」が削除されました",
+    "recovery_code_used": "控えのコードが使われました",
+    "recovery_codes_created": "控えのコードが再作成されました",
+    "codes_locked_until": "コードの失敗が続いたため、認証アプリのコードを {{until}} まで受け付けません",
+    "codes_locked": "コードの失敗が続いたため、認証アプリのコードを、パスキーか控えのコードで確認するまで受け付けません",
+    "unknown": "心当たりがなければ、サインインに使う Google や GitHub のパスワードを変更し、登録したシークレットを元のサービスで再作成してください。",
+    "open": "多要素認証の設定を開く"
+  }
+}

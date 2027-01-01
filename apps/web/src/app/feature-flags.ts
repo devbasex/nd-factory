@@ -1,6 +1,7 @@
 import { evaluatedFlag, type EvaluatedFlag } from "@nd-factory/contracts/feature-flags";
 import { createContext, useEffect, useState } from "react";
 import { z } from "zod";
+import { useAskedAgain } from "./asked-again.ts";
 import { STATE_TARGET } from "./device-copies.ts";
 import type { ScreenDevice } from "./device-view.ts";
 import type { RouteClient } from "./operations.ts";
@@ -45,16 +46,7 @@ export async function readFeatureFlags(client: RouteClient<"R2">, device: Screen
 /** 起動の時・フォーカスが戻ったとき・5 分ごとに読み直す。skip の間（サインインのページ）は読まない */
 export function useFeatureFlags(client: RouteClient<"R2">, device: ScreenDevice | null, skip: boolean, online: boolean): FeatureFlagValues {
   const [values, setValues] = useState(NONE);
-  const [asked, setAsked] = useState(0);
-  useEffect(() => {
-    const again = () => setAsked((n) => n + 1);
-    const timer = window.setInterval(again, FLAG_REFRESH_MS);
-    window.addEventListener("focus", again);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", again);
-    };
-  }, []);
+  const asked = useAskedAgain(FLAG_REFRESH_MS);
   useEffect(() => {
     if (skip) return;
     let live = true;

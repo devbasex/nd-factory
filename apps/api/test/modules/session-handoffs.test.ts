@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { SessionHandoffDocument, SessionReport } from "@nd-factory/contracts/machine-endpoint";
-import type { MachineRow } from "@nd-factory/contracts/rows/local";
+import { type MachineRow, SESSION_HANDOFFS_LIST_MAX } from "@nd-factory/contracts/rows/local";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { sessionInstructions, sessionReportsCreate } from "../../src/modules/local/containers.ts";
@@ -19,7 +19,7 @@ const setup = () => {
   // 前のセッションは MCH、続きは別の PC の MCH2 で始める
   for (const machine of [MCH, MCH2]) w.machine(machine, OWNER, { containers: "ready", runtime_features: ["handoff"] });
   w.machine(MEMBER_MCH, MEMBER, { containers: "ready", runtime_features: ["handoff"] });
-  const send = (handoffs: readonly SessionHandoffDocument[], machine: Id<"mch"> = MCH, session_id = SES) => sessionHandoffsCreate(w.db, machine, { session_id: session_id as Id<"ses">, handoffs: [...handoffs] }, w.now.ms);
+  const send = (handoffs: readonly SessionHandoffDocument[], machine: Id<"mch"> = MCH, session_id: string = SES) => sessionHandoffsCreate(w.db, machine, { session_id: session_id as Id<"ses">, handoffs: [...handoffs] }, w.now.ms);
   /** 全部ではない印を付けて送る */
   const sendPart = (handoffs: readonly SessionHandoffDocument[]) => sessionHandoffsCreate(w.db, MCH, { session_id: SES as Id<"ses">, handoffs: [...handoffs], complete: false }, w.now.ms);
   const handoffs = async (repository = "acme/web", principal = human(OWNER)) => (await w.read(principal, "session_handoffs.list", { project_id: PRJ, repository })).items;
@@ -47,6 +47,23 @@ describe("写しの受け取りと一覧", () => {
     const second = await at.handoffs();
     expect(second.map((h) => h["name"])).toEqual(["organizer-acme"]);
     expect(second[0]?.["received_at"]).toBe(first.find((h) => h["name"] === "organizer-acme")?.["received_at"]);
+  });
+
+  it("上限を超えたら、新しい順に上限まで返し、先頭の行に残りの数を付ける。見えないリポジトリの分は数えず、上限以下なら付けない（#4027）", async () => {
+    const at = setup();
+    const OTHER = `ses_${uuid(0x77)}` as Id<"ses">;
+    at.session();
+    at.session({ session_id: OTHER });
+    const docs = (from: number, count: number, over = {}) => Array.from({ length: count }, (_, k) => doc(`d${from + k}`, "a", { written_at: new Date(Date.UTC(2026, 10, 1, from + k)).toISOString(), ...over }));
+    await at.send(docs(0, 12));
+    await at.send([...docs(12, 8), ...docs(40, 5, { repository: "acme/api" })], MCH, OTHER);
+    const full = await at.handoffs();
+    expect([full.length, full.filter((h) => "handoffs_remaining" in h)]).toEqual([SESSION_HANDOFFS_LIST_MAX, []]);
+
+    await at.send([...docs(12, 11), ...docs(40, 5, { repository: "acme/api" })], MCH, OTHER);
+    const cut = await at.handoffs();
+    expect([cut.length, cut[0]?.["name"], cut[0]?.["handoffs_remaining"]]).toEqual([SESSION_HANDOFFS_LIST_MAX, "d22", 3]);
+    expect(cut.slice(1).filter((h) => "handoffs_remaining" in h)).toEqual([]);
   });
 
   it("最後に書いた時刻の新しい順に並べる", async () => {

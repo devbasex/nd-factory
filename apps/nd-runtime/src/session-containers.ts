@@ -2,7 +2,7 @@ import type { ApprovalEvidence } from "@nd-factory/contracts/approval-evidence";
 import { type CliFailure, cliFailure } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import type { CloudTokens, ConnectorProof, HeartbeatContainers, SessionDocumentPlace, SessionInstruction, SessionMembersAsk, SessionMembersOf, SessionNumbersOf, SessionPluginsOf, SessionProjectOf, SessionReport, SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
-import { issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep, type UnplacedPlugins } from "@nd-factory/contracts/rows/local";
+import { issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep, type UnplacedPlugins, type UnplacedPluginsRemaining } from "@nd-factory/contracts/rows/local";
 import type { DockerOperation, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import type { SessionPartFound } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { redact } from "@nd-factory/core/redact";
@@ -12,6 +12,8 @@ import type { CommandResult, CommandRunner } from "./command.ts";
 import type { SettingsCommand } from "./ndf-settings.ts";
 import type { SessionFiles } from "./session-image.ts";
 import type { CarryReceiver } from "./session-carry-receiver.ts";
+import type { InstructionPart } from "./session-manager/entrusted.ts";
+import type { InstructionImages, KeptParts } from "./session-manager/instruction-handling.ts";
 import type { InstructionState } from "./session-manager/instruction-state.ts";
 import type { HandedHandoff } from "./session-handoffs.ts";
 import { type Mask, type ReceivedSecrets, type ScreenMask, SECRETS_TMPFS, type SessionValues } from "./session-secrets.ts";
@@ -106,6 +108,8 @@ export type SessionManagerDeps = {
   files?: SessionFiles;
   /** 起き直した後に続きから始めるための、指示の状態（session-manager/instruction-state.ts）。省くと、状態を残さない */
   instructionState?: InstructionState;
+  /** 指示の処理を任せる相手（runtime-container.ts）。省くと、すべて本体の中で行う */
+  instructionPart?: InstructionPart;
   signal?: AbortSignal | undefined;
   wait?: (ms: number) => Promise<void>;
   /** 今の時刻（ミリ秒）。省くと横断の部品の時計。裏での用意を試し直す間隔に使う */
@@ -125,7 +129,7 @@ export type SessionManagerDeps = {
   /** クラウドの証明の入れ替えをやめる */
   forgetCloudTokens: (sessionId: string) => void;
   /** 始めるか再開するコンテナの NDF に、ユーザーと所有PC の設定を渡す。渡せなくても、セッションは始める */
-  deliverSettings: (sessionId: string, container: string) => Promise<void>;
+  deliverSettings: (sessionId: string) => Promise<void>;
   /** 利用者が PC を休ませているか（止めた印 stop.json がある）。真の間は、始める指示（start・run）を行わずに machine_stopped で返す。省くと休ませていない */
   machineStopped?: () => Promise<boolean>;
   /** 送る知らせができた */
@@ -188,8 +192,13 @@ export type SessionInstructionParts = Pick<
 > & {
   /** 段階と結果の知らせを、送る列に入れる */
   report(report: SessionReport): void;
-  /** イメージの組み立ての進み具合を、待っている人へ渡す。戻る向きには渡さない。null は組み立ての終わり */
-  imageProgress(progress: ImageProgress | null): void;
+  /** 共通のイメージの用意と、主リポジトリのイメージの選び方。裏の用意と、組み立てと失敗の覚えを共にする */
+  ensureImage: InstructionImages["ensureImage"];
+  projectImageOf: InstructionImages["projectImageOf"];
+  /** 本体の見回りと覚えを共にするものを置く */
+  readonly kept: Pick<KeptParts, "placeForStart" | "placeReceivedProject" | "refreshHook" | "forgetPlaced">;
+  /** コンテナの部分が止めているセッションの、止める前の支度の出力を受け、段階を知らせる。任せていなければ undefined */
+  stopOutput(sessionId: string): ((text: string) => void) | undefined;
 };
 
 /** ハートビートに載せるコンテナと、`sessions` を上限で切って載せなかった残りの数。切っていなければ無い */
@@ -235,6 +244,8 @@ export type SessionManager = {
   sent(reports: readonly SessionReport[]): void;
   /** 受け取った指示をすべて処理し終えるまで待つ */
   idle(): Promise<void>;
+  /** コンテナの部分に任せた指示が、まだ終わっていない */
+  entrusting(): boolean;
   /** 指示の処理か、イメージの用意を進めている */
   busy(): boolean;
   /** NDF の認証のログインの前に、セッションのイメージを用意する。まだ無ければ、段を知らせながら組み立てる */
@@ -330,6 +341,8 @@ export type SessionManager = {
   placedPluginsSent(sent: AuditPlacedPlugins): void;
   /** セッションに置けなかったプラグインと理由の今の全部（ハートビートの unplaced_plugins） */
   unplacedPlugins(): UnplacedPlugins;
+  /** 置けなかったもののうち、上限で載せなかった、セッションごとの残りの数（ハートビートの unplaced_plugins_remaining） */
+  unplacedPluginsRemaining(): UnplacedPluginsRemaining;
   /**
    * 後から渡したシークレットを、動いているセッションのコンテナの置き場へ入れ替えて置く（docs/nd-factory/detail/secrets.md の「届ける道」）。
    * 今の組のすべてを受け取り、伏せる値に足してから置き、置けたら知らせ secrets_placed を送る。そのセッションの指示の処理の後に順に打つ。

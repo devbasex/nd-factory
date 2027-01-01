@@ -54,11 +54,12 @@ export async function sessionPlugins(db: Db, { machineId, userId }: { readonly m
   if (chosen.length === 0) return [];
   const rows = (await readContainers(db, machineId)).filter(isActive);
   return (await withSeatedProject(db, userId, rows)).flatMap(({ row: { session_id, project_id } }) => {
-    const plugins = chosen
-      .filter(({ scope }) => isInScope(scope, project_id))
-      .slice(0, PLUGINS_MAX)
-      .map(({ name, repository, path, commit_sha, manifest }) => ({ name, repository, path, commit_sha, ...(manifest === undefined ? {} : { manifest }) }));
-    return plugins.length === 0 ? [] : [{ session_id, plugins }];
+    const { kept, remaining } = cutTo(
+      chosen.filter(({ scope }) => isInScope(scope, project_id)),
+      PLUGINS_MAX,
+    );
+    const plugins = kept.map(({ name, repository, path, commit_sha, manifest }) => ({ name, repository, path, commit_sha, ...(manifest === undefined ? {} : { manifest }) }));
+    return plugins.length === 0 ? [] : [{ session_id, plugins, ...(remaining === undefined ? {} : { plugins_remaining: remaining }) }];
   });
 }
 

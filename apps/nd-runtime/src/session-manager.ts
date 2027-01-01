@@ -2,8 +2,9 @@ import { createClock } from "@nd-factory/core/clock";
 import { type SessionManager, type SessionManagerDeps } from "./session-containers.ts";
 import { createSessionHost, type ManagerDeps } from "./session-manager/host.ts";
 import { createInstructionQueue } from "./session-manager/queue.ts";
-import { createInstructionHandling } from "./session-manager/instruction-handling.ts";
-import { createProjectUpkeep } from "./session-manager/project-images.ts";
+import { createInstructionHandling, type KeptParts } from "./session-manager/instruction-handling.ts";
+import { createImageBuilder, createSessionImages } from "./session-manager/images.ts";
+import { createProjectBuilds, createProjectImages, createProjectUpkeep } from "./session-manager/project-images.ts";
 import { createImageUpkeep } from "./session-manager/image-upkeep.ts";
 import { createContainerFiles } from "./session-manager/container-files.ts";
 import { createHooks } from "./session-manager/hooks.ts";
@@ -40,8 +41,11 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
   const placedPlugins = createPlacedPlugins(deps, host);
   const secrets = createSecretPlacer(deps, host, queue);
   const tokens = createTokenPlacer(deps, files, values);
+  const builder = createImageBuilder(deps, host);
 
-  const { instructions, builder, images, projectImages, collectorSetup, sidecarMemory } = createInstructionHandling(deps, { operations: host, queue, files, values }, {
+  const images = createSessionImages(deps, host, builder);
+  const projectImages = createProjectImages(deps, host, createProjectBuilds(deps, host, builder));
+  const kept: KeptParts = {
     masked: secrets.masked,
     maskOf: secrets.maskOf,
     placeForStart: placedPlugins.placeForStart,
@@ -51,7 +55,9 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
       placedMembers.forget(sessionId);
     },
     refreshHook: hooks.refreshHook,
-  });
+  };
+  const { instructions, collectorSetup, sidecarMemory } = createInstructionHandling(deps, { operations: host, queue, files, values, images: { ensureImage: images.ensureImage, projectImageOf: projectImages.projectImageOf } }, kept, deps.instructionPart);
+  const { entrusted } = instructions;
 
   const upkeep = createImageUpkeep(deps, host, images, createProjectUpkeep(deps, host, images, projectImages));
   const collector = createCollector(deps, host, collectorSetup);
@@ -78,13 +84,29 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
     },
     instructionParts: {
       ...deps,
-      report: queue.report,
-      imageProgress: (progress) => (progress === null ? builder.settle() : builder.advance(progress)),
+      report: entrusted.receive,
+      ensureImage: images.ensureImage,
+      projectImageOf: projectImages.projectImageOf,
+      kept,
+      stopOutput: entrusted.stopOutput,
+      onSessionStopped: async (sessionId, isRestarting) => {
+        entrusted.stopped(sessionId);
+        return (await deps.onSessionStopped?.(sessionId, isRestarting)) ?? null;
+      },
+      beforeSidecar: async (sessionId) => {
+        // 起こすのはコンテナの部分で、強制終了の数を数えるのは本体の見回り
+        sidecarMemory.started(sessionId);
+        await deps.beforeSidecar?.(sessionId);
+      },
     },
     giveSecrets: secrets.giveSecrets,
     accept: instructions.accept,
     reports: queue.reports,
-    sent: queue.sent,
+    sent: (reports) => {
+      queue.sent(reports);
+      entrusted.sent(reports);
+    },
+    entrusting: entrusted.entrusting,
     idle: queue.idle,
     busy: () => queue.working() || upkeep.preparing(),
     prepareImage: upkeep.prepareImage,
@@ -102,7 +124,8 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
     placeSessionPlugins: placedPlugins.placeSessionPlugins,
     placedPlugins: placedPlugins.unreported,
     placedPluginsSent: placedPlugins.sent,
-    unplacedPlugins: placedPlugins.unplacedNow,
+    unplacedPlugins: () => placedPlugins.unplacedNow().plugins,
+    unplacedPluginsRemaining: () => placedPlugins.unplacedNow().remaining,
     keepCollector: collector.keepCollector,
     restoreCollector: collector.restoreCollector,
     removeCollector: collector.removeCollector,

@@ -1,11 +1,11 @@
-import { mfaContextOf, mfaMethodKey, type MfaSummaryRow } from "@nd-factory/contracts/rows/mfa";
+import { mfaContextOf, mfaMethodKey, type MfaChange, type MfaSummaryRow } from "@nd-factory/contracts/rows/mfa";
 import { cond, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, parseId } from "@nd-factory/core/ids";
 import { Secret, TOTP } from "otpauth";
 import type { Loaded } from "../projects/rows.ts";
 import type { DirectCipher } from "../secrets/encrypt.ts";
-import { answerRefused, lastChange, recorded } from "./events.ts";
+import { answerRefused, recorded, reported, withChange } from "./events.ts";
 import { methodsOf, summaryWrite } from "./method-rows.ts";
 import { codeLocked } from "./refusal.ts";
 import { signInOf } from "./sign-in-rows.ts";
@@ -66,9 +66,11 @@ function countFailure(ctx: HandlerContext, summary: Summary): Refused {
   if (failed_codes % FAILURES_PER_LOCK !== 0) return { ok: false, output: answerRefused([count({ codes_locked_until: null })]) };
   const isFirst = failed_codes === FAILURES_PER_LOCK;
   const until = failed_codes >= MAX_FAILURES ? null : new Date(ctx.clock.epochMs() + (isFirst ? FIRST_LOCK_MS : NEXT_LOCK_MS)).toISOString();
-  // 最後の変更（帯に出す）に書くのは、24 時間以上止めたときだけ
-  const write = count({ codes_locked_until: until, ...(isFirst ? {} : { last_change: lastChange("codes_locked", ctx.clock.iso()) }) });
-  return { ok: false, output: recorded({ event: "codes_locked" }, { result: codeLocked(until), writes: [write] }) };
+  const locked = (change: Partial<MfaSummaryRow>): HandlerOutput => ({ result: codeLocked(until), writes: [count({ codes_locked_until: until, ...change })] });
+  // 本人に知らせるのは、24 時間以上止めたときだけ
+  if (isFirst) return { ok: false, output: recorded({ event: "codes_locked" }, locked({})) };
+  const change: MfaChange = { kind: "codes_locked", locked_until: until };
+  return { ok: false, output: reported(ctx, { event: "codes_locked" }, change, locked(withChange(ctx, summary, change))) };
 }
 
 export function createTotpVerifier({ webOrigin, cipher }: { readonly webOrigin: string; readonly cipher: DirectCipher }): TotpVerifier {

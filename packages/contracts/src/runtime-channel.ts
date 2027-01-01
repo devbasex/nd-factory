@@ -5,6 +5,7 @@ import * as devContainers from "./runtime-channel/dev-containers.ts";
 import * as editor from "./runtime-channel/editor.ts";
 import * as queues from "./runtime-channel/queues.ts";
 import * as sessionContainers from "./runtime-channel/session-containers.ts";
+import { INSTRUCTION_JOBS } from "./runtime-channel/session-instructions.ts";
 import * as sessions from "./runtime-channel/sessions.ts";
 
 // nd ランタイムの本体と nd ランタイムのコンテナの通り道の形（docs/nd-factory/runtime-split.md の「本体とコンテナの通信」。#1765）。
@@ -12,7 +13,7 @@ import * as sessions from "./runtime-channel/sessions.ts";
 // 仕事（JOBS）と Docker の決めた操作（OPERATIONS）の形は、機能のまとまりごとに runtime-channel/ のファイルが持つ。足すときは、そのまとまりのファイルだけを変える
 
 // 取り決めの版。Docker の決めた操作を足すか、形を変えたら 1 つ上げる。仕事を足すだけなら、名乗りの jobs で分かるので上げない
-export const CHANNEL_PROTOCOL = 13;
+export const CHANNEL_PROTOCOL = 14;
 // 本体が受ける取り決めか。今の版と、1 つ前の版を受ける
 export const acceptsProtocol = (protocol: number, own: number = CHANNEL_PROTOCOL): boolean => protocol === own || protocol === own - 1;
 
@@ -43,6 +44,8 @@ export type DockerOperation = z.infer<typeof dockerOperation>;
 /** まとまり 1 つの、Docker の決めた操作 */
 export type AreaOperation<A extends ChannelArea> = z.infer<Areas[A]["OPERATIONS"][number]>;
 
+export { INSTRUCTION_JOBS };
+
 // セッションの仕事。本体がコンテナの部分に頼む（#1766）。頼みの名前は、JSON-RPC の method にする
 export const SESSION_JOBS = { ...auth.JOBS, ...carries.JOBS, ...devContainers.JOBS, ...editor.JOBS, ...queues.JOBS, ...sessionContainers.JOBS, ...sessions.JOBS } as const;
 type JobsOf<T extends Record<string, { params: z.ZodType; result: z.ZodType }>> = { readonly [N in keyof T]: (params: z.infer<T[N]["params"]>) => Promise<z.infer<T[N]["result"]>> };
@@ -50,5 +53,7 @@ export type SessionJobs = JobsOf<typeof SESSION_JOBS>;
 /** まとまり 1 つの、セッションの仕事 */
 export type AreaJobs<A extends ChannelArea> = JobsOf<Areas[A]["JOBS"]>;
 export type SessionJobName = keyof SessionJobs;
+/** コンテナの部分が行える仕事のすべて。指示の処理（INSTRUCTION_JOBS）は、やり直し方がほかの仕事と違うので、セッションの仕事に入れない */
+export const CHANNEL_JOBS = [...Object.keys(SESSION_JOBS), ...Object.keys(INSTRUCTION_JOBS)] as readonly string[];
 export type SessionJobParams<N extends SessionJobName> = z.infer<(typeof SESSION_JOBS)[N]["params"]>;
 export type SessionJobResult<N extends SessionJobName> = z.infer<(typeof SESSION_JOBS)[N]["result"]>;

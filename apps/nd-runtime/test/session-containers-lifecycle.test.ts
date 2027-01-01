@@ -17,8 +17,8 @@ describe("始める・停止・再開・削除", () => {
     const docker = fakeDocker();
     const started: boolean[] = [];
     const problems: string[] = [];
-    const deliverSettings = async (sessionId: string, container: string): Promise<void> => {
-      expect([sessionId, container]).toEqual([SES, NAMES.container]);
+    const deliverSettings = async (sessionId: string): Promise<void> => {
+      expect(sessionId).toBe(SES);
       started.push(docker.calls.some((c) => c.includes("/opt/nd-session/session.sh") && c.includes("start")));
       docker.calls.length = 0;
       throw new Error("docker が応えない");

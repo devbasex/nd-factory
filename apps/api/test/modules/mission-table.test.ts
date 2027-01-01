@@ -305,6 +305,7 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["session_messages.dismiss", { machine_id: MCH, input_id: `inp_${uuid(0x74)}` }],
   ["setting_plans.apply", { plan_id: PLAN, index: 0, change: { kind: "team_delete", team_id: TEAM } }],
   ["setting_plans.import", { commit: "a".repeat(40), items: [{ file: "account", index: 0 }] }],
+  ["setting_changes.revert", { change_id: `scg_${uuid(0x73)}` }],
   ["development_confirmations.create", { digest: "a".repeat(64), repository_id: null, project_id: null }],
 ];
 

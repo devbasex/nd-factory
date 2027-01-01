@@ -242,6 +242,8 @@ const LOCAL_USER_OPERATIONS: readonly string[] = [
   "setting_plans.list",
   "setting_plans.apply",
   "setting_plans.import",
+  "setting_changes.list",
+  "setting_changes.revert",
   "development_confirmations.list",
   "development_confirmations.create",
 ];

@@ -1,0 +1,18 @@
+{
+  "local": {
+    "settingChanges": {
+      "title": "AI が変更した設定",
+      "value": "{{label}}: {{before}} → {{after}}",
+      "name": "名前",
+      "branch": "{{repository}} の文書のブランチ",
+      "folders": "{{repository}} の文書の場所",
+      "undo": "元に戻す",
+      "undoOf": "元に戻す（{{change}}）",
+      "reverted": "元に戻しました",
+      "changedLater": "この後に別の変更があったため、元に戻せません。今の値: {{current}}",
+      "gone": "対象がもう無いため、元に戻せません",
+      "refused": "別の変更があったため、元に戻しませんでした",
+      "failed": "元に戻せませんでした"
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+"operation": "setting_changes.revert",
+"normal": [
+{
+"ok": true,
+"item": {
+"change_id": "scg_01935b4e-7c2a-7d10-8f3e-00000000f703",
+"reverts": "scg_01935b4e-7c2a-7d10-8f3e-00000000f701",
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e801"
+}
+}
+],
+"empty": null,
+"edge": [],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "version_mismatch"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "state_mismatch"
+},
+{
+"ok": false,
+"status": 422,
+"reason": "idempotency_key_reused"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "in_progress"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

@@ -18,7 +18,7 @@ type BuildOperation = Extract<DockerOperation, { name: "session_image_build" | "
 type BuildSteps = { readonly offset: number; readonly total: number };
 
 /** 組み立ての出力から段の番号を拾い、前に組み立てた Dockerfile の段の数を足して知らせる */
-export function buildStepWatch({ offset, total }: BuildSteps, onStep: (progress: ImageProgress) => void): (text: string) => void {
+function buildStepWatch({ offset, total }: BuildSteps, onStep: (progress: ImageProgress) => void): (text: string) => void {
   let tail = "";
   return (text) => {
     tail = `${tail}${text}`.slice(-4_000);

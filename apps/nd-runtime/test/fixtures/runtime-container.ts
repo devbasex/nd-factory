@@ -37,11 +37,14 @@ export type FakePartDocker = {
   agent: ((io: { stdin: PassThrough; stdout: PassThrough; scriptPath: string }) => Promise<unknown>) | null;
   /** 今開いている通り道を切る（コンテナが消された・止まった） */
   cut(): void;
+  /** 動かしたコンテナの部分が、すべて終わるまで待つ。本体が通り道を閉じた後に呼ぶ */
+  ended(): Promise<void>;
 };
 
 export function fakePartDocker(volume: string): FakePartDocker {
   let copied = "";
   let cut = (): void => undefined;
+  const agents: Promise<unknown>[] = [];
   const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
   const fake: FakePartDocker = {
     calls: [],
@@ -49,6 +52,7 @@ export function fakePartDocker(volume: string): FakePartDocker {
     down: false,
     agent: null,
     cut: () => cut(),
+    ended: async () => void (await Promise.allSettled(agents)),
     run: async (args) => {
       fake.calls.push([...args]);
       if (fake.down) return { code: 1, stdout: "", stderr: "Cannot connect to the Docker daemon" };
@@ -85,7 +89,7 @@ export function fakePartDocker(volume: string): FakePartDocker {
       const io = { stdin: toAgent, stdout: fromAgent, scriptPath: copied };
       cut = () => void fromAgent.end();
       // `docker exec` の子が終わると、標準出力も閉じる
-      void (fake.agent === null ? containerMain(["agent"], { ...io, relayRoot: volume }) : fake.agent(io)).finally(() => fromAgent.end());
+      agents.push((fake.agent === null ? containerMain(["agent"], { ...io, relayRoot: volume, stateRoot: `${volume}-state` }) : fake.agent(io)).finally(() => fromAgent.end()));
       const stream = Duplex.from({ readable: fromAgent, writable: toAgent });
       stream.on("error", () => undefined);
       return { stream, kill: () => void fromAgent.end() };

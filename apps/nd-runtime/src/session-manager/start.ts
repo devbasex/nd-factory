@@ -5,10 +5,9 @@ import { githubLogin } from "@nd-factory/contracts/values";
 import { exitCodeOf, isThemeTalk, missionBranchOf, SessionFailure } from "../session-containers.ts";
 import { type InstructionDeps, type SessionOperations } from "./host.ts";
 import type { InstructionQueue, Step } from "./queue.ts";
-import type { SessionImages } from "./images.ts";
-import type { ProjectChoice, ProjectImages } from "./project-images.ts";
+import type { ProjectChoice } from "./project-images.ts";
 import type { ContainerFiles } from "./container-files.ts";
-import type { KeptParts } from "./instruction-handling.ts";
+import type { InstructionImages, KeptParts } from "./instruction-handling.ts";
 import type { Sidecars } from "./sidecar.ts";
 import type { ValuePlacement } from "./value-placement.ts";
 import type { Materials } from "./materials.ts";
@@ -35,8 +34,7 @@ function repositoryFactsOf(stdout: string): RepositoryFacts | undefined {
 export type StartParts = {
   readonly operations: SessionOperations;
   readonly queue: InstructionQueue;
-  readonly images: SessionImages;
-  readonly projectImages: ProjectImages;
+  readonly images: InstructionImages;
   readonly files: ContainerFiles;
   readonly preparation: Preparation;
   readonly containers: Containers;
@@ -71,7 +69,7 @@ function createStartStages(deps: InstructionDeps, parts: StartParts) {
   const chooseImage = async (i: SessionInstruction, step: Step): Promise<ProjectChoice> => {
     if (isThemeTalk(i)) return { project: null };
     step("project_image");
-    return await parts.projectImages.projectImageOf(i.repository);
+    return await parts.images.projectImageOf(i.repository);
   };
 
   /** Docker を使うリポジトリに、サイドカーを付ける。`cloned` は clone の出力。テーマの相談には付けない。Docker の無いまま始めるなら、その理由を返す */

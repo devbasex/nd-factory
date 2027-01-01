@@ -1,0 +1,18 @@
+{
+  "local": {
+    "settingChanges": {
+      "title": "Settings the AI changed",
+      "value": "{{label}}: {{before}} → {{after}}",
+      "name": "Name",
+      "branch": "Document branch of {{repository}}",
+      "folders": "Document folders of {{repository}}",
+      "undo": "Undo",
+      "undoOf": "Undo ({{change}})",
+      "reverted": "Undone",
+      "changedLater": "This can't be undone because the setting was changed again later. Current value: {{current}}",
+      "gone": "This can't be undone because the target no longer exists",
+      "refused": "Not undone because the setting was changed elsewhere",
+      "failed": "Couldn't undo the change"
+    }
+  }
+}
