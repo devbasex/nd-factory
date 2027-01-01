@@ -26,7 +26,8 @@ export async function takePreviousRun({ dir, log, now }: RunBase): Promise<{ las
 
 export function createSnapshot({ deps, dir, log, logger, now, status }: RunBase, link: Link, readings: Readings, startedAtIso: string): (stopped?: RuntimeSnapshot["stopped"]) => Promise<void> {
   const { reportedAll, pendingStatuses } = readings;
-  const snapshotSessions = (): SnapshotSession[] => {
+  /** 上限で切ったセッションの一覧と、切ったときだけ、載せなかった残りの数 */
+  const snapshotSessions = (): Pick<RuntimeSnapshot, "sessions" | "sessions_remaining"> => {
     const names = new Map((readings.containerScan?.containers ?? []).map((c) => [c.container_id, c.container_name ?? undefined]));
     const nameOf = (containerId: string): { container_name?: string } => {
       const name = names.get(containerId);
@@ -55,7 +56,9 @@ export function createSnapshot({ deps, dir, log, logger, now, status }: RunBase,
     const rejected = (readings.containerScan?.rejected ?? [])
       .filter((item) => item.scope === "session")
       .map((item): SnapshotSession => ({ container_id: item.containerId, ...nameOf(item.containerId), session_id: item.sessionId, state: "rejected", reason: item.reason }));
-    return [...sending, ...quiet, ...rejected].slice(0, SNAPSHOT_SESSIONS_MAX);
+    const all = [...sending, ...quiet, ...rejected];
+    const remaining = all.length - SNAPSHOT_SESSIONS_MAX;
+    return { sessions: all.slice(0, SNAPSHOT_SESSIONS_MAX), ...(remaining > 0 ? { sessions_remaining: remaining } : {}) };
   };
 
   let aliveAtMs = Number.NEGATIVE_INFINITY;
@@ -75,7 +78,7 @@ export function createSnapshot({ deps, dir, log, logger, now, status }: RunBase,
       last_ok_at: iso(link.lastOkAtMs),
       signing_failed: link.signingFailed,
       last_failure: link.lastFailure,
-      sessions: snapshotSessions(),
+      ...snapshotSessions(),
       collector: readings.collectorState,
       containers: readings.lastPlaces.map((p): SnapshotContainer => ({
         container_id: p.container_id,

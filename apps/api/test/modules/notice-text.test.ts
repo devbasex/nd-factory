@@ -131,6 +131,12 @@ describe("フロントとの食い違いと、つながらない PC の通知", 
     expect(noticeText(front("offline"), "en", SLACK_OFF)).toEqual({ title: "PC is not connected: dev-mac", body: "Check the power, the network, and the nd runtime of the PC. Sessions on this PC wait until it reconnects." });
   });
 
+  it("nd ランタイムが古いことと、更新することを書く。同じ回の食い違いと重なっても、次にすることは更新だけにする", () => {
+    expect(noticeText(front("outdated"), "ja", SLACK_OFF)).toEqual({ title: "nd ランタイムが古くなっています: dev-mac", body: "設定の「所有PC」で nd ランタイムを更新してください。古いままでは、フロントとの食い違いを自動で直せません。" });
+    expect(noticeText(front("outdated"), "en", SLACK_OFF)).toEqual({ title: "nd runtime is outdated: dev-mac", body: 'Update the nd runtime in "Your machines" in settings. Until then, mismatches with this site are not fixed automatically.' });
+    expect(noticeText(front("outdated", "request"), "ja", PUSH_ON).body).toBe("設定の「所有PC」で nd ランタイムを更新してください。古いままでは、フロントとの食い違いを自動で直せません。回答を待つ依頼が出ていません。");
+  });
+
   it("次にすることを 1 つと、何が出ていないかを並べ、どれを合わせても上限で切れない", () => {
     expect(noticeText(front("request", "talk"), "ja", PUSH_ON).body).toBe("知らせの出ているセッションを開き、何を待っているかを会話で聞いてください。回答を待つ依頼が出ていません。送信したメッセージか回答の結果が出ていません。");
     expect(noticeText(front("request"), "en", PUSH_ON).body).toBe("Open the session with the notice and ask it what it is waiting for. A request for you is missing.");

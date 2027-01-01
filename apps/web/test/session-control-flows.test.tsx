@@ -318,10 +318,10 @@ describe("API が断り、会話へ知らせたこと（#3830）", () => {
 
 describe("フロントとの食い違いと PC の途絶えの知らせ（#3991）", () => {
   const at = new Date(NOW - 60_000).toISOString();
-  const KINDS = ["offline", "request", "talk", "settled_request", "other"];
+  const KINDS = ["offline", "outdated", "request", "talk", "settled_request", "other"];
   const words = {
-    ja: { missing: ["PC がつながっていません", "依頼が、フロントに出ていません", "回答の結果が、フロントに出ていません", "済んだ依頼が、フロントに残っています", "今の様子が、フロントに出ていません"], next: "次にすること: ", check: "PC の電源・ネットワーク・nd ランタイムを確認してください" },
-    en: { missing: ["The PC is not connected", "is waiting for you to answer is not shown", "message or answer sent to this session is not shown", "finished request of this session is still listed", "latest state of this session is not shown"], next: "Next: ", check: "check the power, the network, and the nd runtime of the PC" },
+    ja: { missing: ["PC がつながっていません", "nd ランタイムが古い", "依頼が、フロントに出ていません", "回答の結果が、フロントに出ていません", "済んだ依頼が、フロントに残っています", "今の様子が、フロントに出ていません"], next: "次にすること: ", check: "PC の電源・ネットワーク・nd ランタイムを確認してください", update: "nd ランタイムを更新してください" },
+    en: { missing: ["The PC is not connected", "nd runtime on the PC is outdated", "is waiting for you to answer is not shown", "message or answer sent to this session is not shown", "finished request of this session is still listed", "latest state of this session is not shown"], next: "Next: ", check: "check the power, the network, and the nd runtime of the PC", update: "update the nd runtime" },
   };
 
   it.each(["ja", "en"] as const)("%s で、何が出ていないかと、次にすることを 1 つずつ出す", (locale) => {
@@ -333,6 +333,7 @@ describe("フロントとの食い違いと PC の途絶えの知らせ（#3991�
       expect(text.split(words[locale].next)).toHaveLength(2);
     }
     expect(rows[0]).toContain(words[locale].check);
+    expect(rows[1]).toContain(words[locale].update);
   });
 
   it("見出しに出し、項目が無くなれば消す", () => {

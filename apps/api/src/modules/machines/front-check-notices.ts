@@ -20,6 +20,9 @@ const SILENT_AFTER_MS = 60 * 60_000;
 /** PC から連絡があるのに、この長さ（ミリ秒）を超えて照らせていなければ、運用のログに誤りを残す */
 const UNCHECKED_AFTER_MS = 30 * 60_000;
 
+/** 古い nd ランタイムの状態がこの長さ（ミリ秒）続いたら、持ち主に更新を知らせる */
+const OUTDATED_AFTER_MS = 24 * 60 * 60_000;
+
 const isoOf = (ms: number): string => new Date(ms).toISOString();
 const kindOf = (target: string): FrontNoticeKind => frontNoticeKind.safeParse(target).data ?? "other";
 
@@ -34,21 +37,33 @@ function noticeWrite({ user_id, machine_id, name }: Pick<MachineRow, "user_id" |
 /**
  * 同じ回に見つかった 1 台の PC の食い違いを、持ち主への 1 通にまとめる。知らせたことのあるものは、続いている間は知らせない。
  * candidates は知らせた印を付けた候補で、writes と同じトランザクションで見張りの行に書く。一致して候補が消えれば、再び起きたときにまた知らせる。
+ * isOutdated は、nd ランタイムの更新も知らせる回か。端末では同じ PC の知らせが 1 つに置き換わるので、別の通知にせず同じ 1 通に入れる。
  * トグル front_check は、呼ぶ側が確かめる
  */
-export function noticeMismatches(machine: Pick<MachineRow, "user_id" | "machine_id" | "name">, due: readonly FrontCandidate[], nowMs: number): { readonly candidates: readonly FrontCandidate[]; readonly writes: readonly TransactItem[] } {
+export function noticeMismatches(machine: Pick<MachineRow, "user_id" | "machine_id" | "name">, due: readonly FrontCandidate[], nowMs: number, isOutdated = false): { readonly candidates: readonly FrontCandidate[]; readonly writes: readonly TransactItem[] } {
   const fresh = due.filter(({ noticed_at }) => noticed_at === undefined);
+  const kinds: readonly FrontNoticeKind[] = [...(isOutdated ? (["outdated"] as const) : []), ...fresh.map(({ target }) => kindOf(target))];
   return {
     candidates: due.map((candidate) => ({ noticed_at: isoOf(nowMs), ...candidate })),
-    writes: fresh.length === 0 ? [] : [noticeWrite(machine, fresh.map(({ target }) => kindOf(target)), nowMs)],
+    writes: kinds.length === 0 ? [] : [noticeWrite(machine, kinds, nowMs)],
   };
 }
 
-/** セッションの欄に出す知らせ。出すものが無ければ undefined。PC の途絶えは、つながらない間だけ、動いているはずのセッションに出す */
+/** 古い nd ランタイムの控えの次の値と、この回に更新を知らせるか。PC がつながらない間も、続いているものとして数える */
+export function outdatedStep(before: FrontWatchRow["outdated"], isOutdated: boolean, nowMs: number): { readonly outdated: FrontWatchRow["outdated"]; readonly isNoticed: boolean } {
+  if (!isOutdated) return { outdated: undefined, isNoticed: false };
+  const outdated = before ?? { since: isoOf(nowMs) };
+  const isNoticed = outdated.noticed_at === undefined && nowMs - Date.parse(outdated.since) >= OUTDATED_AFTER_MS;
+  return { outdated: isNoticed ? { ...outdated, noticed_at: isoOf(nowMs) } : outdated, isNoticed };
+}
+
+/** セッションの欄に出す知らせ。出すものが無ければ undefined。PC の途絶え（つながらない間だけ）と nd ランタイムの更新は、動いているはずのセッションに出す */
 export function frontNoticesOf(watch: FrontWatchRow | null, { last_heartbeat_at }: Pick<MachineRow, "last_heartbeat_at">, session: Pick<SessionContainerRow, "session_id" | "state" | "step">): FrontNotice[] | undefined {
   const offline = watch?.offline_noticed;
   const noticed = new Map<FrontNoticeKind, string>();
   if (offline !== undefined && offline.since === last_heartbeat_at && isContainerActive(session)) noticed.set("offline", offline.at);
+  const updateNoticedAt = watch?.outdated?.noticed_at;
+  if (updateNoticedAt !== undefined && isContainerActive(session)) noticed.set("outdated", updateNoticedAt);
   for (const { session_id, target, noticed_at } of watch?.candidates ?? []) {
     if (session_id === session.session_id && noticed_at !== undefined) noticed.set(kindOf(target), noticed_at);
   }
@@ -56,9 +71,9 @@ export function frontNoticesOf(watch: FrontWatchRow | null, { last_heartbeat_at 
 }
 
 /** 知らせが増えるか消えたときに、開いているフロントがセッションの一覧を読み直すための印。変わらなければ空 */
-export function frontNoticeMarks(before: FrontWatchRow | null, after: Pick<FrontWatchRow, "machine_id" | "candidates" | "offline_noticed"> | null, machineId: string): readonly MarkChange[] {
-  const shownOf = (row: Pick<FrontWatchRow, "candidates" | "offline_noticed"> | null): string =>
-    JSON.stringify([row?.offline_noticed?.since, ...(row?.candidates ?? []).flatMap(({ session_id, target, noticed_at }) => (noticed_at === undefined ? [] : [[session_id, target, noticed_at]]))]);
+export function frontNoticeMarks(before: FrontWatchRow | null, after: Pick<FrontWatchRow, "machine_id" | "candidates" | "offline_noticed" | "outdated"> | null, machineId: string): readonly MarkChange[] {
+  const shownOf = (row: Pick<FrontWatchRow, "candidates" | "offline_noticed" | "outdated"> | null): string =>
+    JSON.stringify([row?.offline_noticed?.since, row?.outdated?.noticed_at, ...(row?.candidates ?? []).flatMap(({ session_id, target, noticed_at }) => (noticed_at === undefined ? [] : [[session_id, target, noticed_at]]))]);
   return shownOf(before) === shownOf(after) ? [] : [{ machine_id: machineId, machine: ["containers"] }];
 }
 

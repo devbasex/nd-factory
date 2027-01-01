@@ -67,7 +67,7 @@ describe("重要な操作の前の追加認証", () => {
 
   it("控えのコードを使っただけ（登録し直しの途中）では通さない", async () => {
     const w = setup({ isConfirmed: false });
-    w.table.seed("users", writeRow(mfaRecoveryCodec, { schema_version: 1, incarnation: INC, user_id: OWNER, ...SIGN_IN, started_at: iso(T0), expire_at: Math.floor(T0 / 1000) + 900 }));
+    w.table.seed("users", writeRow(mfaRecoveryCodec, { schema_version: 1, incarnation: INC, user_id: OWNER, ...SIGN_IN, started_at: iso(T0), recovery_code_hashes: [], expire_at: Math.floor(T0 / 1000) + 900 }));
     expect(await w.act()).toBe("step_up_required");
   });
 
@@ -93,7 +93,7 @@ describe("サインアウト", () => {
   it("取り消しと同じトランザクションで、そのサインインの確認済みと登録し直しの行だけを消す", async () => {
     const w = setup();
     const other = { ...SIGN_IN, session_id: "session-2" };
-    const recovery = { schema_version: 1, incarnation: INC, user_id: OWNER, started_at: iso(T0), expire_at: Math.floor(T0 / 1000) + 900 } as const;
+    const recovery = { schema_version: 1, incarnation: INC, user_id: OWNER, started_at: iso(T0), recovery_code_hashes: [] as string[], expire_at: Math.floor(T0 / 1000) + 900 } as const;
     for (const signIn of [SIGN_IN, other]) w.table.seed("users", writeRow(mfaRecoveryCodec, { ...recovery, ...signIn }));
     const written: string[][] = [];
     const { transactWrite } = w.db;
@@ -119,21 +119,5 @@ describe("サインアウト", () => {
     expect(await w.act()).toBe("step_up_required");
     expect(w.confirmation()).toBeUndefined();
     expect(w.done).toEqual([]);
-  });
-});
-
-describe("処理をまだ作っていない操作（控えのコード）", () => {
-  const idempotency_key = uuid(0xa3);
-  it.each([
-    ["mfa_recovery_codes.create", { idempotency_key }],
-    ["mfa_recoveries.create", { code: "EXAMPLECODE00000", idempotency_key }],
-  ])("%s %o は、トグルが On でも Off でも断り、手段も確認済みも作らない", async (operation, item) => {
-    for (const isOn of [true, false]) {
-      const w = setup({ isOn });
-      const rows = () => w.table.rows("users").map((row) => row["sk"]).toSorted();
-      const before = rows();
-      expect(await w.read(ME, operation, item)).toMatchObject({ ok: false, status: 404, reason: "feature_disabled" });
-      expect(rows()).toEqual(before);
-    }
   });
 });

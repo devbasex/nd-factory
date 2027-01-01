@@ -170,6 +170,23 @@ describe("ローカル検証環境の入口（#2948）", () => {
   });
 });
 
+describe("会話の hook が読むフィーチャートグル（#3978）", () => {
+  it("On の間だけ、動いているセッションに置く。切り替わったときだけ打ち、Off になれば消す", async () => {
+    const file = "/opt/nd-session/features.json";
+    const docker = fakeDocker();
+    let isOn = true;
+    const m = manager(docker, { usesSettingsSkill: () => isOn });
+    const keep = (state: "running" | "stopped"): void => m.placeSessionFeatures([{ session_id: SES, state }]);
+    const placed = () => docker.inputs.filter((c) => c.args.includes(file)).map((c) => c.input);
+    keep("stopped");
+    keep("running");
+    keep("running");
+    isOn = false;
+    keep("running");
+    await vi.waitFor(() => expect(placed()).toEqual(['{"session_settings":true}', ""]));
+  });
+});
+
 describe("短いセッション ID の一覧（#989）", () => {
   const RUNNING = [{ session_id: SES, state: "running" as const }];
   const NUMBERS_FILE = "/opt/nd-session/session-numbers.json";

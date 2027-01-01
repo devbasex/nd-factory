@@ -2,5 +2,5 @@
   "term": "食い違い",
   "context": "local",
   "meaning": "nd ランタイムの側の値と、サーバーがフロントへ返す値が、待ってよい長さを超えて合わないこと。承認・質問・検証依頼、回答と依頼の文、済んだ依頼を比べる",
-  "source": "issues/3676/design.md"
+  "source": "docs/nd-factory/detail/decisions.md"
 }

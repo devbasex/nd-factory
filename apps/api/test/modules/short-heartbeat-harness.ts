@@ -43,7 +43,11 @@ export async function pcOf(w: ReturnType<typeof world>, { on, report = {}, signR
   const handler = createMachineHandler({ ...e.deps, db, clock: w.clock, featureFlags, ...(signResponse === undefined ? {} : { signResponse }) }, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github, flags: featureFlags }));
   let requestNonce = "";
   const pc = { ...e, handler: async (event: HttpEvent) => ((requestNonce = event.headers?.["nd-request-nonce"] ?? ""), await handler(event)) };
+  // 登録の要求は使える機能を載せないので、その間は食い違いを照らさない。照らす周期は、登録の後の初めの 1 回から始まる
+  flag("front_check", false);
   let { token, nonce } = await register(pc, report);
+  const FRONT_FLAG = globalFlagCodec.keyOf({ name: "front_check" } as never);
+  await w.db.transactWrite([{ table: "saas", op: "delete", key: FRONT_FLAG, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
   const meter = meterOf(db);
   const request = async (path: string, body: object, options: SendOptions = {}) => {
     e.clock.ms = w.now.ms;

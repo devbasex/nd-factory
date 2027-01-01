@@ -1,12 +1,13 @@
 import { expect, it } from "vitest";
 import type { HelpEntry } from "../src/screens/help/catalog.ts";
 import { excerptOf, findHelp, helpParts, markWords } from "../src/screens/help/search.ts";
+import { helpTexts } from "../src/screens/help/texts.ts";
 
 // ヘルプの検索（docs/nd-factory/help.md の「検索」）
 
 const entry = (id: string, title: string, audience: HelpEntry["audience"] = "user", summary = ""): HelpEntry => ({ id, title, summary, audience, repository: undefined, path: `docs/${id}.md`, first: false });
 const found = (docs: readonly (readonly [HelpEntry, string])[], query: string) => {
-  const parts = new Map(docs.map(([{ id }, markdown]) => [id, helpParts(markdown)]));
+  const parts = new Map(docs.map(([{ id }, markdown]) => [id, helpParts(helpTexts(markdown))]));
   return findHelp(docs.map(([each]) => each), (id) => parts.get(id)!, query).map(({ entry: { id }, part }) => [id, part?.slug]);
 };
 const hitsIn = (text: string, words: readonly string[]) => markWords(text, words).filter(({ hit }) => hit).map((piece) => piece.text);

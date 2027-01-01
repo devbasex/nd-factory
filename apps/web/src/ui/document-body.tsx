@@ -1,14 +1,12 @@
 import { REDACTED } from "@nd-factory/contracts/secret-shapes";
-import type { Code, Image, ImageReference, ListItem, Nodes, Root, Table } from "mdast";
-import { fromMarkdown } from "mdast-util-from-markdown";
-import { gfmFromMarkdown } from "mdast-util-gfm";
-import { gfm } from "micromark-extension-gfm";
+import type { Code, Image, ImageReference, ListItem, Nodes, Table } from "mdast";
 import { createElement, Fragment, type ReactNode } from "react";
 import { Link } from "react-router";
 import { useI18n } from "../i18n/context.ts";
 import { isMapPath } from "../routes/route-table.ts";
 import { CopyButton } from "./copy-button.tsx";
 import { useExternalLink } from "./external-link.ts";
+import { parseMarkdown } from "./parse-markdown.ts";
 
 // 資料の本文（信頼しない入力）を、Markdown の構文木の許した節だけから React の要素にする。HTML の文字列は作らない
 
@@ -246,13 +244,4 @@ export function DocumentBody({ markdown, links = "app-or-github", origin = windo
       {dialog}
     </div>
   );
-}
-
-/** Markdown を構文木にする。解析が投げたら null */
-export function parseMarkdown(markdown: string): Root | null {
-  try {
-    return fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
-  } catch {
-    return null;
-  }
 }

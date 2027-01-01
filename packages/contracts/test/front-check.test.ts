@@ -4,7 +4,7 @@ import { countFront, FRONT_TARGETS, type FrontSeen, frontStepOf, type FrontTarge
 import type { FrontCandidate } from "../src/rows/local/front-watches.ts";
 import { TRIAGE_WINDOW_MS } from "../src/triage-window.ts";
 
-// 照らしの決まり（issues/3676/design.md の「待ってよい長さ」「見つけた後の流れ」）
+// 照らしの決まり（docs/nd-factory/detail/decisions.md の「待ってよい長さ」「見つけた後の段」）
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const T0 = Date.parse("2027-01-01T00:00:00.000Z");
