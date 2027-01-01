@@ -181,6 +181,8 @@ export const CONNECTOR_APP_OPERATIONS: readonly string[] = ["connector_apps.list
 export const CONNECTOR_LIMIT_OPERATIONS: readonly string[] = ["connector_limits.list", "connector_limits.update"];
 // 同じく api-fn へ経路をつなぐ、理解の記録の操作（#1710）
 export const UNDERSTANDING_OPERATIONS: readonly string[] = ["understandings.list", "understandings.advance", "understandings.revert"];
+// 同じく api-fn へ経路をつなぐ、最初の 1 件の案内の操作（#4002）
+export const FIRST_GUIDE_OPERATIONS: readonly string[] = ["first_guides.get", "first_guides.update"];
 // 同じく api-fn へ経路をつなぐ、フィーチャートグルの操作（#1750）と SaaS 管理の操作（#1751）
 export const FEATURE_FLAG_OPERATIONS: readonly string[] = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_developer_modes.list", "saas_developer_modes.update", "saas_audit_records.list", "saas_feature_usage.get"];
-export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...MFA_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...CONNECTION_OPERATIONS, ...CONNECTOR_CONFIRMATION_OPERATIONS, ...CONNECTOR_APP_OPERATIONS, ...CONNECTOR_LIMIT_OPERATIONS, ...UNDERSTANDING_OPERATIONS, ...SECRET_OPERATIONS, ...ACCOUNT_GROUP_OPERATIONS, ...FEATURE_FLAG_OPERATIONS];
+export const API_FN_OPERATIONS: readonly string[] = [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...MFA_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...CONNECTION_OPERATIONS, ...CONNECTOR_CONFIRMATION_OPERATIONS, ...CONNECTOR_APP_OPERATIONS, ...CONNECTOR_LIMIT_OPERATIONS, ...UNDERSTANDING_OPERATIONS, ...FIRST_GUIDE_OPERATIONS, ...SECRET_OPERATIONS, ...ACCOUNT_GROUP_OPERATIONS, ...FEATURE_FLAG_OPERATIONS];

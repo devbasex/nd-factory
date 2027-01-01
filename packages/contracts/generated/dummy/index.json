@@ -43,6 +43,8 @@
 "understandings.list": "understandings.list.json",
 "understandings.advance": "understandings.advance.json",
 "understandings.revert": "understandings.revert.json",
+"first_guides.get": "first_guides.get.json",
+"first_guides.update": "first_guides.update.json",
 "teams.list": "teams.list.json",
 "teams.get": "teams.get.json",
 "teams.create": "teams.create.json",

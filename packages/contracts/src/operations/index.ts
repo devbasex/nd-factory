@@ -52,6 +52,7 @@ export const HIDDEN_FROM_DELEGATION = [...ACCOUNT_GROUPS_HIDDEN_FROM_DELEGATION,
 import { SESSION_CONTAINER_OPERATIONS } from "./session-containers.ts";
 import { TEAM_OPERATIONS } from "./teams.ts";
 import { THEME_OPERATIONS } from "./themes.ts";
+import { FIRST_GUIDE_OPERATIONS } from "./first-guides.ts";
 import { UNDERSTANDING_OPERATIONS } from "./understandings.ts";
 import { USAGE_OPERATIONS } from "./usage.ts";
 import { USER_OPERATIONS } from "./users.ts";
@@ -67,6 +68,7 @@ export const OPERATIONS = [
   ...CONNECTION_TOOL_OPERATIONS,
   ...CONNECTOR_CONFIRMATION_OPERATIONS,
   ...UNDERSTANDING_OPERATIONS,
+  ...FIRST_GUIDE_OPERATIONS,
   ...TEAM_OPERATIONS,
   ...CONNECTOR_APP_OPERATIONS,
   ...CONNECTOR_LIMIT_OPERATIONS,
