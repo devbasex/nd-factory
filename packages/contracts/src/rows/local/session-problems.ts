@@ -63,6 +63,8 @@ export type SessionProblemCode = z.infer<typeof sessionProblemCode>;
 export const SESSION_PROBLEM_TEXT_MAX = 1_000;
 // text は、打ったコマンドの出力の末尾
 export const sessionProblem = z.strictObject({ code: sessionProblemCode, text: z.string().max(SESSION_PROBLEM_TEXT_MAX) });
+/** セッションのコンテナの行に残す理由。repositories_remaining は、repository_broken の text に載せなかった、壊れたリポジトリの残りの数（#4047）。載せきったか、前の版の行なら無い */
+export const containerProblem = sessionProblem.extend({ repositories_remaining: z.int().min(1).optional() });
 // サイドカーを起こせず、Docker の無いままミッションのセッションを始めた理由（docs/nd-factory/detail/session-containers.md の「サイドカーを起こせないとき」）。サイドカーの出力の末尾
 export const dockerProblem = z.string().max(SESSION_PROBLEM_TEXT_MAX);
 // プロジェクトのイメージを用意できず、共通のイメージで始めた理由（docs/nd-factory/detail/project-images.md の「組み立ての失敗」）。invalid は守りの検査に外れた（text は外れた行と決まり）、

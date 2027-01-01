@@ -132,6 +132,7 @@
       },
       "failed": "The last operation could not finish. Check that Docker is running on the PC, then try again",
       "left": "Some containers did not stop: {{names}}",
+      "sessionsRemaining": "These sessions were running before the PC stopped and have not started resuming yet. They resume in turn after the current ones. To see all session containers, run `docker ps --all --filter label=dev.nd-factory.role=session` in a terminal on the PC.",
       "backSessions": "\"Bring back\" resumes only the sessions that were running: {{names}}",
       "backNone": "No sessions were running. \"Bring back\" lets you start new sessions",
       "backCommand": "You can also run `node nd-runtime.mjs start` on the PC",

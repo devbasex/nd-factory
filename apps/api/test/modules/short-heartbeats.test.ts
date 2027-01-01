@@ -203,6 +203,51 @@ describe("利用者の区切りに置く行", () => {
   });
 });
 
+describe("進め方の変更（#3814）", () => {
+  const SAVED = { display_name: "acme-dev", locale: "ja", time_zone: "UTC" } as const;
+  const save = async (w: World, over: Record<string, unknown>) => {
+    const { version } = w.table.row("users", { pk: `USER#${OWNER}`, sk: "USER" })!;
+    expect(await w.read(ME, "users.update", { ...SAVED, ...over, version })).toMatchObject({ ok: true });
+  };
+  /** トグル guide.beginner_mode が On で、動いているセッションのある PC */
+  async function guided(on: boolean) {
+    const w = world();
+    session(w);
+    const pc = await pcOf(w, { on, report: running(SES) });
+    pc.flag("guide.beginner_mode", true);
+    // 登録のときに読んだトグルの値の控え（30 秒）が切れるまで進める
+    await pc.beat({}, 60_000);
+    await pc.quiet();
+    return { w, pc };
+  }
+
+  it.each([
+    ["On で短い道が続いていても", true],
+    ["Off でも今までどおり", false],
+  ])("change_marks が %s、次のハートビートの応答が新しい guide_mode を返す", async (_name, on) => {
+    const { w, pc } = await guided(on);
+    for (const guide_mode of ["beginner", "standard"]) {
+      await save(w, { guide_mode });
+      expect((await pc.beat()).body["guide_mode"]).toBe(guide_mode);
+      await pc.quiet();
+    }
+    expect("settled_beat" in pc.mark()).toBe(on);
+  });
+
+  it("進め方が変わらない設定の更新では asks を進めず、短い道が続く", async () => {
+    const { w, pc } = await guided(true);
+    await save(w, { guide_mode: "beginner" });
+    await pc.quiet();
+    const { asks } = pc.mark();
+    for (const over of [{ color_theme: "monokai" }, { guide_mode: "beginner" }]) {
+      await save(w, over);
+      expect(pc.mark()["asks"]).toBe(asks);
+      await pc.beat();
+      expect(pc.isShort()).toBe(true);
+    }
+  });
+});
+
 describe("asks を進めない変化", () => {
   it.each([
     ["フィーチャートグルの切り替え", (_w: World, pc: Awaited<ReturnType<typeof pcOf>>) => pc.flag("plugins", false), (body: Record<string, unknown>) => (body["feature_flags"] as { name: string; on: boolean }[]).some(({ name, on }) => name === "plugins" && !on)],

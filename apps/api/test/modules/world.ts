@@ -158,7 +158,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
     ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
     ...createDecisionHandlers({ ...modules, flags, answerResume: createAnswerResume(localDeps), ...(options.connections === undefined ? {} : { connections: options.connections }) }),
     ...createTeamHandlers({ clock, log, projectsOf }),
-    "users.update": usersUpdateHandler({ log } as never),
+    "users.update": usersUpdateHandler({ log, beginnerModeOn: (userId: Id<"usr">) => flags.isOn("guide.beginner_mode", userId) } as never),
     "users.delete": users["users.delete"],
     "sessions.create": users["sessions.create"],
     "login_links.create": users["login_links.create"],

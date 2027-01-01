@@ -9,8 +9,9 @@ import { personOf, workProjectOf } from "../projects/rows.ts";
 import { type Difference, sameGithubRepository, type SettingsBackupResult } from "../projects/settings-backup-diff.ts";
 import { readingBackup } from "../projects/settings-backup-get.ts";
 import type { LocalDeps } from "./index.ts";
-import { failedWith, newProjectRefusal, operateOf, planWrites, prepare } from "./setting-plans.ts";
+import { newProjectRefusal, operateOf, planWrites, prepare } from "./setting-plans.ts";
 import { NO_NAMES } from "./setting-plan-calls.ts";
+import { failedWith } from "./setting-plan-rows.ts";
 
 // setting_plans.import。控えとの差分から本人が選んだ項目を、どのセッションにも結ばない取り込みの案にする（docs/nd-factory/detail/settings-backup.md の
 // 「差分から案を作る」）。受けるのは項目を指す値だけで、案の中身は控えを読み直して検査したものから作る。確定は setting_plans.apply が持つ。

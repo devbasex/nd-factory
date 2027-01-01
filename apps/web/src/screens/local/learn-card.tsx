@@ -21,11 +21,12 @@ const START: Step = { picked: null, reason: null, told: false, later: false };
 
 const nameOf = (option: Option): string => option.shown ?? option.label;
 
-/** 問いの Issue の owner/name#番号。リポジトリが分からないときと、課題を Redmine で管理するときは無し */
-function issueRefOf({ repo: directory, issue }: LearnQuestion, { repo, repositories = [], redmine }: RefRepo): string | undefined {
-  const name = directory.split("/").at(-1);
+/** 問いの Issue の owner/name#番号。まだ Issue の無い問いと、リポジトリが分からないときと、課題を Redmine で管理するときは無し */
+function issueRefOf({ about }: LearnQuestion, { repo, repositories = [], redmine }: RefRepo): string | undefined {
+  if (about === null) return undefined;
+  const name = about.repo.split("/").at(-1);
   const found = [...(repo === null ? [] : [repo]), ...repositories].find((one) => one.split("/")[1] === name);
-  return found === undefined || redmine !== null ? undefined : `${found}#${issue}`;
+  return found === undefined || redmine !== null ? undefined : `${found}#${about.issue}`;
 }
 
 /** 起きることと理由。NDF の問いは正解の印を持たないので、どれを選んでいても、選択肢ごとに同じ形で出す */

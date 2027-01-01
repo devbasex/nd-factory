@@ -764,6 +764,8 @@ export class AppStack extends Stack {
       environment: { ...props.environment, [API_ENV_NAMES.secretsKeyId]: props.secrets.key.keyId },
     });
     fn.addToRolePolicy(new PolicyStatement({ actions: TABLE_ACTIONS, resources: [props.local.table.tableArn] }));
+    // 預けた値の登録の結果を知らせる会話を引く（#3976）
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${props.local.table.tableArn}/index/*`] }));
     props.key.grant(fn, ...LOCAL_KEY_ACTIONS);
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [props.audit.table.tableArn] }));
     const [teams, projects] = [props.shared.teams.table.tableArn, props.shared.projects.table.tableArn];

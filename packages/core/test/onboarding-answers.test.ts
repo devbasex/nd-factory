@@ -99,6 +99,24 @@ describe("上限で残った点", () => {
   });
 });
 
+describe("ビギナーモードで聞かない問い", () => {
+  const easy = recordAnswers(startRequirements(game), game, "beginner", { answers: Object.fromEntries(["play", "look", "goal", "share"].map((id) => [id, mine(id)])) });
+
+  it("次に問うものに、AI が決める問いとして添え、決めるまで終えられない", () => {
+    const next = nextStep(game, easy.meta, "beginner");
+    expect(next.step === "probe" && next.undecided?.map((q) => q.id)).toEqual(["control", "save"]);
+    expect(() => finishProbing(easy, game, "beginner", "none", {})).toThrow(/control・save/);
+    const done = finishProbing(easy, game, "beginner", "none", { decided: { answers: { control: { text: "両方" }, save: { text: "残す" } } } });
+    expect(done.meta.answers["control"]).toEqual({ text: "両方", ai: true });
+  });
+
+  it("通常モードで本人が答えた後に替えても、その答えを AI の案で置き換えない", () => {
+    const answered = recordAnswers(easy, game, "standard", { answers: { control: mine("キーボード") } });
+    const done = finishProbing(answered, game, "beginner", "none", { decided: { answers: { control: { text: "両方" }, save: { text: "残す" } } } });
+    expect(done.meta.answers["control"]).toEqual(mine("キーボード"));
+  });
+});
+
 describe("秘密の形の文字", () => {
   it("秘密の形の文字がある答えも断らずに残す（#2392）", () => {
     const secret = SECRET_SAMPLES["github_personal_token"] ?? "";

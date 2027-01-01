@@ -299,6 +299,7 @@ export function createHeartbeat(base: RunBase, deps: HeartbeatDeps) {
     const body: HeartbeatRequest = {
       ...base,
       ...stops.facts(stopMark),
+      ...interruptions.remaining(),
       ...(containers === undefined ? {} : containersToSend(containers)),
       ...(resuming.length === 0 ? {} : { resume_sessions: [...resuming] }),
       ...Object.assign({}, ...areas().map((area) => area.heartbeat?.())) as Partial<HeartbeatRequest>,

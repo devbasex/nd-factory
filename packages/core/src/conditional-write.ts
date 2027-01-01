@@ -69,7 +69,7 @@ export type TransactItem = {
   readonly onConflict: ConflictRule;
   // この件でセッションの状態が変わるときの、前と後。表には書かず、確定した後のログだけに使う
   readonly stateChange?: StateChange;
-  // この件で進める変化の印の番号。省けば、行の種類の表（change-marks.ts の MARK_RULES）が決める。空なら進めない
+  // この件で進める変化の印の番号。省けば、行の種類の表（change-marks.ts の MARK_RULES）が決める。空なら進めない。指定は、どの表の行でも効く
   readonly marks?: readonly MarkChange[];
 };
 

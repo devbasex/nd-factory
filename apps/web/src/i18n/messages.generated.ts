@@ -31,6 +31,7 @@ import enLocalFiles from "./messages/en/local/files.json";
 import enLocalGithub from "./messages/en/local/github.json";
 import enLocalGuide from "./messages/en/local/guide.json";
 import enLocalHandoff from "./messages/en/local/handoff.json";
+import enLocalHeldEntry from "./messages/en/local/held-entry.json";
 import enLocalLearn from "./messages/en/local/learn.json";
 import enLocalList from "./messages/en/local/list.json";
 import enLocalMachines from "./messages/en/local/machines.json";
@@ -118,6 +119,7 @@ import jaLocalFiles from "./messages/ja/local/files.json";
 import jaLocalGithub from "./messages/ja/local/github.json";
 import jaLocalGuide from "./messages/ja/local/guide.json";
 import jaLocalHandoff from "./messages/ja/local/handoff.json";
+import jaLocalHeldEntry from "./messages/ja/local/held-entry.json";
 import jaLocalLearn from "./messages/ja/local/learn.json";
 import jaLocalList from "./messages/ja/local/list.json";
 import jaLocalMachines from "./messages/ja/local/machines.json";
@@ -207,6 +209,7 @@ export const en = {
   ...enLocalGithub,
   ...enLocalGuide,
   ...enLocalHandoff,
+  ...enLocalHeldEntry,
   ...enLocalLearn,
   ...enLocalList,
   ...enLocalMachines,
@@ -309,6 +312,7 @@ export const en = {
   },
   "beginner": {
     ...enCommonGuide["beginner"],
+    ...enLocalRequirements["beginner"],
     ...enScreensProjectSettings["beginner"],
     ...enScreensSetup["beginner"],
     "screens": {
@@ -327,6 +331,7 @@ export const en = {
     ...enLocalGithub["local"],
     ...enLocalGuide["local"],
     ...enLocalHandoff["local"],
+    ...enLocalHeldEntry["local"],
     ...enLocalLearn["local"],
     ...enLocalList["local"],
     ...enLocalMachines["local"],
@@ -421,6 +426,7 @@ export const ja = {
   ...jaLocalGithub,
   ...jaLocalGuide,
   ...jaLocalHandoff,
+  ...jaLocalHeldEntry,
   ...jaLocalLearn,
   ...jaLocalList,
   ...jaLocalMachines,
@@ -523,6 +529,7 @@ export const ja = {
   },
   "beginner": {
     ...jaCommonGuide["beginner"],
+    ...jaLocalRequirements["beginner"],
     ...jaScreensProjectSettings["beginner"],
     ...jaScreensSetup["beginner"],
     "screens": {
@@ -541,6 +548,7 @@ export const ja = {
     ...jaLocalGithub["local"],
     ...jaLocalGuide["local"],
     ...jaLocalHandoff["local"],
+    ...jaLocalHeldEntry["local"],
     ...jaLocalLearn["local"],
     ...jaLocalList["local"],
     ...jaLocalMachines["local"],

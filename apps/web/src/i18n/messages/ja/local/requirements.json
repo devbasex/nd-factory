@@ -34,5 +34,14 @@
       "answered": "この案への回答を送信しました。",
       "replaced": "この後に、新しい案があります。"
     }
+  },
+  "beginner": {
+    "local": {
+      "requirements": {
+        "title": "こんなものを作ります（要件の案）",
+        "noRepository": "{{term_repository}}はまだありません。作り始めるときに、AI が名前を質問します。",
+        "public": "{{term_repository}}が公開なので、作成する Issue はだれでも読めます。"
+      }
+    }
   }
 }
