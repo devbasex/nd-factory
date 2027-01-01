@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { RouterProvider } from "react-router";
 import { type SaasAdmin, SaasAdminContext } from "../screens/admin/saas-admin.ts";
 import { connectorsOn, customConnectorsOn } from "@nd-factory/contracts/connectors";
@@ -21,11 +21,9 @@ import { createSystemMessages, SystemMessagesContext } from "../ui/system-messag
 import { useKeptState } from "../sw/kept-state.ts";
 import { useAllowedDomains } from "./allowed-domains.ts";
 import { FeatureFlagsContext, useFeatureFlags } from "./feature-flags.ts";
-import { type DeviceProblem, keepOpening } from "./device-problem.tsx";
-import type { DeviceView } from "./device-view.ts";
+import { OpenedDeviceProvider, useOpenedDevice } from "./opened-device.tsx";
 import { frameClientOf, routeClientOf } from "./operations.ts";
 import type { AppDeps, ReadyState } from "./app-deps.ts";
-import { DeviceContext, DeviceOpeningContext, DeviceProblemContext } from "./device-context.ts";
 import { AllowFailedContext } from "./frame-banner.tsx";
 import { FrameChoiceContext, ProjectsEntryContext } from "./frame-choice.ts";
 import { FrameSourceContext, useFrameData } from "./frame-data.ts";
@@ -41,75 +39,73 @@ import { GuideModeContext, LinkContext } from "./settings-context.ts";
 import { useOnline } from "./use-online.ts";
 import { WatchedContext } from "./watched-machines.ts";
 
+/** 今のページと、移るたびに変わる場所の鍵 */
+function useRoutePlace(router: ReturnType<typeof createAppRouter>) {
+  const routeId = useSyncExternalStore(
+    (listener) => router.subscribe(listener),
+    () => router.state.matches.at(-1)?.route.id,
+  );
+  const location = useSyncExternalStore(
+    (listener) => router.subscribe(listener),
+    () => router.state.location.key,
+  );
+  return { routeId, location };
+}
+
+/** SaaS オーナーかは、起動が読んだ users.get で決める。自分を外したら区分を消す */
+function SaasOwnerProvider({ self, children }: { self: ReadyState["self"]; children: ReactNode }) {
+  const [saas, setSaas] = useState(() => ({ environment: self.kind === "ok" ? (self.user.saas_admin ?? null) : null, left: false }));
+  const saasAdmin = useMemo((): SaasAdmin | null => (saas.environment === null ? null : { environmentKind: saas.environment.environment_kind, leave: () => setSaas({ environment: null, left: true }) }), [saas.environment]);
+  const saasLeft = useMemo(() => ({ left: saas.left }), [saas.left]);
+  return (
+    <SaasAdminContext value={saasAdmin}>
+      <SaasLeftContext value={saasLeft}>{children}</SaasLeftContext>
+    </SaasAdminContext>
+  );
+}
+
+/** 会話を開いた PC を、ページを移っても覚えておく */
+function WatchedMachinesProvider({ children }: { children: ReactNode }) {
+  const [watched, setWatched] = useState<WatchedMachines>(new Map());
+  const watch = useCallback((machineId: string, saysOffline: boolean) => setWatched((before) => withWatched(before, machineId, saysOffline)), []);
+  return (
+    <WatchMachineContext value={watch}>
+      <WatchedContext value={watched}>{children}</WatchedContext>
+    </WatchMachineContext>
+  );
+}
+
 export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [router] = useState(() =>
     createAppRouter((route) => <Screen route={route} deps={deps} state={state} />, <FrameFailed reload={deps.reload} />, undefined, <MovedRoute />, <ProblemReport deps={deps} state={state} />),
   );
   const [frameClient] = useState(() => frameClientOf(deps.sender(state.api)));
   const online = useOnline(deps.connectivity);
-  const routeId = useSyncExternalStore(
-    (listener) => router.subscribe(listener),
-    () => router.state.matches.at(-1)?.route.id,
-  );
+  const { routeId, location } = useRoutePlace(router);
   const frameless = FRAMELESS.has(routeId);
-  const location = useSyncExternalStore(
-    (listener) => router.subscribe(listener),
-    () => router.state.location.key,
-  );
   const frameSource = useFrameData(frameClient, frameless, online);
   const [projectsClient] = useState(() => routeClientOf("R27", deps.sender(state.api)));
   const projectsEntry = useProjectsEntry(projectsClient, frameSource.teams, frameSource.projects, online);
   const [clock] = useState(() => deps.clock ?? createClock());
   const [linkClient] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const allowed = useAllowedDomains(linkClient, frameless, online, clock);
-  const [device, setDevice] = useState<DeviceView>();
+  // 接続専用のページ（R29）は端末のデータを使わない。開くと、見られる範囲をそろえるために枠の一覧を読む
+  const opened = useOpenedDevice(routeId === "R29" ? undefined : deps.offlineData, state.api);
+  const { device, deviceOpening } = opened;
   const [feed, setFeed] = useState(NO_FEED);
   const [mode, setMode] = useKeptState<ListMode>("list-mode", "state");
   const [teamId, setTeam] = useSelectedTeam(device?.screen ?? null);
   const marks = useSessionMarks(device?.screen ?? null);
   const flags = useFeatureFlags(linkClient, device?.screen ?? null, frameless, online);
   const [changeMarks] = useState(() => createChangeMarks({ client: linkClient, clock, online: () => deps.connectivity.online() }));
-  // SaaS オーナーかは、起動が読んだ users.get で決める。自分を外したら区分を消す
-  const [saas, setSaas] = useState(() => ({ environment: state.self.kind === "ok" ? (state.self.user.saas_admin ?? null) : null, left: false }));
-  const saasAdmin = useMemo((): SaasAdmin | null => (saas.environment === null ? null : { environmentKind: saas.environment.environment_kind, leave: () => setSaas({ environment: null, left: true }) }), [saas.environment]);
-  const saasLeft = useMemo(() => ({ left: saas.left }), [saas.left]);
   const [history] = useState(() => createSystemMessageHistory(clock));
   const [systemMessages] = useState(() => createSystemMessages(undefined, history.record));
-  const [watched, setWatched] = useState<WatchedMachines>(new Map());
-  const watch = useCallback((machineId: string, saysOffline: boolean) => setWatched((before) => withWatched(before, machineId, saysOffline)), []);
   useNoticePage({ deps, state, feed, route: routeId as RouteId | undefined, go: (to) => void router.navigate(to), messages: systemMessages });
   const side = useSidePane();
   const newSessionDraft = useState<NewSessionDraft | null>(null);
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);
   const [linkLogin] = useState(() => deps.linkLogin ?? deps.linkLoginOf?.(state.api, state.linkReturn));
-  // 接続専用のページ（R29）は端末のデータを使わない。開くと、見られる範囲をそろえるために枠の一覧を読む
-  const offlineData = routeId === "R29" ? undefined : deps.offlineData;
-  const [deviceOpening, setDeviceOpening] = useState(offlineData !== undefined);
-  const [deviceProblem, setDeviceProblem] = useState<DeviceProblem | null>(null);
   useEffect(() => history.attach(device?.screen ?? null, deviceOpening), [history, device, deviceOpening]);
-  useEffect(() => {
-    if (offlineData === undefined) return;
-    let stop: (() => void) | undefined;
-    // 開けない間は端末のデータを使わずに続け、間を空けて開き直す。直らなければ帯で理由を示す
-    const stopOpening = keepOpening({
-      open: () => offlineData.open(state.api),
-      opened(view) {
-        stop = view.start();
-        setDevice(view);
-        setDeviceOpening(false);
-        setDeviceProblem(null);
-      },
-      failed(shown) {
-        setDeviceOpening(false);
-        setDeviceProblem(shown);
-      },
-      timers: window,
-    });
-    return () => {
-      stopOpening();
-      stop?.();
-    };
-  }, [offlineData, state.api]);
   const [setupClient] = useState(() => routeClientOf("R18", deps.sender(state.api)));
   const guideOn = flags.get("guide.beginner_mode") === true;
   const { mode: guideMode } = useContext(GuideModeContext);
@@ -127,60 +123,52 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   });
   return (
     <GuideWording on={guideOn}>
-    <ChangeMarksContext value={changeMarks}>
-    <ChangeMarksReader isOn={!frameless && flags.get("change_marks") === true} online={online} />
-    <DeviceContext value={device}>
-      <DeviceOpeningContext value={deviceOpening}>
-        <DeviceProblemContext value={deviceProblem}>
-        <FrameSourceContext value={frameSource}>
-        <ProjectsEntryContext value={projectsEntry}>
-          <LinkContext value={linkLogin}>
-            {frameless ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} followsMoves={flags.get("session_move") === true} hasConnectors={connectorsOn(flags).length > 0 || customConnectorsOn(flags)} onFeed={setFeed} />}
-            <SessionFeedContext value={feed}>
-              <SetupContext value={setup}>
-                <FrameChoiceContext value={choice}>
-                  <AllowedDomainsContext value={allowed.value}>
-                    <AllowFailedContext value={allowed}>
-                      <SessionCleanupProvider deps={deps} state={state}>
-                        <ThemeSaver deps={deps} state={state}>
-                          <SessionMarksContext value={marks}>
-                            <FeatureFlagsContext value={flags}>
-                              <SaasAdminContext value={saasAdmin}>
-                                <SaasLeftContext value={saasLeft}>
-                                  <SystemMessagesContext value={systemMessages}>
-                                  <SystemMessageHistoryContext value={history}>
-                                    <ContextExtension deps={deps} state={state} />
-                                    {frameless ? null : <TerminalKeeper deps={deps} state={state} online={online} />}
-                                    {frameless || flags.get("local_browser") !== true ? null : <ChromePresence deps={deps} state={state} />}
-                                    <WatchMachineContext value={watch}>
-                                      <WatchedContext value={watched}>
-                                        <NewSessionDraftContext value={newSessionDraft}>
-                                          <StatusSourceProvider deps={deps} state={state} online={online}>
-                                            <RouterProvider router={router} />
-                                          </StatusSourceProvider>
-                                        </NewSessionDraftContext>
-                                      </WatchedContext>
-                                    </WatchMachineContext>
-                                  </SystemMessageHistoryContext>
-                                  </SystemMessagesContext>
-                                </SaasLeftContext>
-                              </SaasAdminContext>
-                            </FeatureFlagsContext>
-                          </SessionMarksContext>
-                        </ThemeSaver>
-                      </SessionCleanupProvider>
-                    </AllowFailedContext>
-                  </AllowedDomainsContext>
-                </FrameChoiceContext>
-              </SetupContext>
-            </SessionFeedContext>
-          </LinkContext>
-        </ProjectsEntryContext>
-        </FrameSourceContext>
-        </DeviceProblemContext>
-      </DeviceOpeningContext>
-    </DeviceContext>
-    </ChangeMarksContext>
+      <ChangeMarksContext value={changeMarks}>
+        <ChangeMarksReader isOn={!frameless && flags.get("change_marks") === true} online={online} />
+        <OpenedDeviceProvider value={opened}>
+          <FrameSourceContext value={frameSource}>
+            <ProjectsEntryContext value={projectsEntry}>
+              <LinkContext value={linkLogin}>
+                {frameless ? null : <SessionFeedReader deps={deps} state={state} source={frameSource} online={online} followsMoves={flags.get("session_move") === true} hasConnectors={connectorsOn(flags).length > 0 || customConnectorsOn(flags)} onFeed={setFeed} />}
+                <SessionFeedContext value={feed}>
+                  <SetupContext value={setup}>
+                    <FrameChoiceContext value={choice}>
+                      <AllowedDomainsContext value={allowed.value}>
+                        <AllowFailedContext value={allowed}>
+                          <SessionCleanupProvider deps={deps} state={state}>
+                            <ThemeSaver deps={deps} state={state}>
+                              <SessionMarksContext value={marks}>
+                                <FeatureFlagsContext value={flags}>
+                                  <SaasOwnerProvider self={state.self}>
+                                    <SystemMessagesContext value={systemMessages}>
+                                      <SystemMessageHistoryContext value={history}>
+                                        <ContextExtension deps={deps} state={state} />
+                                        {frameless ? null : <TerminalKeeper deps={deps} state={state} online={online} />}
+                                        {frameless || flags.get("local_browser") !== true ? null : <ChromePresence deps={deps} state={state} />}
+                                        <WatchedMachinesProvider>
+                                          <NewSessionDraftContext value={newSessionDraft}>
+                                            <StatusSourceProvider deps={deps} state={state} online={online}>
+                                              <RouterProvider router={router} />
+                                            </StatusSourceProvider>
+                                          </NewSessionDraftContext>
+                                        </WatchedMachinesProvider>
+                                      </SystemMessageHistoryContext>
+                                    </SystemMessagesContext>
+                                  </SaasOwnerProvider>
+                                </FeatureFlagsContext>
+                              </SessionMarksContext>
+                            </ThemeSaver>
+                          </SessionCleanupProvider>
+                        </AllowFailedContext>
+                      </AllowedDomainsContext>
+                    </FrameChoiceContext>
+                  </SetupContext>
+                </SessionFeedContext>
+              </LinkContext>
+            </ProjectsEntryContext>
+          </FrameSourceContext>
+        </OpenedDeviceProvider>
+      </ChangeMarksContext>
     </GuideWording>
   );
 }
