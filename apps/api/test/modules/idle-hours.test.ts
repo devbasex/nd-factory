@@ -1,4 +1,7 @@
+import { FRONT_DIGEST_VERSION, queueDigest, statusDigest } from "@nd-factory/contracts/front-states";
+import type { LocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import { writeRow } from "@nd-factory/contracts/row-codec";
+import { type SessionQueue, statusCodec } from "@nd-factory/contracts/rows/local";
 import { conversationColumn, machineMarkCodec, sessionMarkCodec } from "@nd-factory/contracts/rows/local/change-marks";
 import { dispatch } from "@nd-factory/core/dispatch";
 import { readFileSync } from "node:fs";
@@ -50,6 +53,21 @@ it.each([
   expect(total).toBeLessThanOrEqual(limit);
 }, 30_000);
 
+/** 動いているセッションの会話の状態と計画の行を置き、nd ランタイムが載せる要約値を返す */
+function seedStates(w: ReturnType<typeof world>, live: readonly string[]) {
+  seedQueues(w);
+  const status: LocalSessionStatus = { schema: 1, updated_at: isoOf(NOW), effort: "high", context: { used_tokens: 100_000, used_percentage: 50, window_size: 200_000 }, workspace: { repository: "acme/web", branch: "main" } };
+  for (const container_id of live) w.table.seed("local", writeRow(statusCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id, session_id: "talk-0", status, received_at: isoOf(NOW), expire_at: Math.floor((NOW + DAY) / 1000) }));
+  const queues = w.table.rows("local").filter(({ sk }) => String(sk).startsWith("QUEUE#"));
+  // 計画の行が期限を過ぎていれば、食い違いになる
+  for (const row of queues) w.table.seed("local", { ...row, expire_at: Math.floor((NOW + DAY) / 1000) });
+  return {
+    version: FRONT_DIGEST_VERSION,
+    statuses: live.map((container_id) => ({ container_id, session_id: "talk-0", digest: statusDigest(status) })),
+    queues: queues.map(({ session_id, queue }) => ({ session_id, digest: queueDigest(queue as SessionQueue) })),
+  };
+}
+
 /** 見ている間の PC 1 台が、変化の無い 1 時間に状態を送り続けたときの、読んだ量と要求の数 */
 async function idlePc(isFrontChecked: boolean) {
   const w = world();
@@ -59,18 +77,22 @@ async function idlePc(isFrontChecked: boolean) {
   const live = Array.from({ length: RUNNING }, (_, n) => sesOf(n));
   const sessions = live.map((container_id) => ({ container_id, session_id: "talk-0", name: "acme", role: "organizer", started_at: isoOf(NOW - DAY), state: { kind: "working", at: isoOf(NOW) } }));
   const waiting = live.map((container_id) => ({ container_id, repository: "acme/web", digests: [] }));
-  const report = { sessions, containers: { state: "ready", sessions: live.map((session_id) => ({ session_id, state: "running" })) }, approvals_waiting: waiting, front_unsettled: { inputs: [], answers: [] } };
+  const report = { sessions, containers: { state: "ready", sessions: live.map((session_id) => ({ session_id, state: "running" })) }, approvals_waiting: waiting, front_unsettled: { inputs: [], answers: [] }, front_digests: seedStates(w, live) };
   const pc = await pcOf(w, { features: ["front_check"], report });
   if (isFrontChecked) pc.flag("front_check", true);
   await pc.quiet();
   const requests = 3_600_000 / BEAT_MS;
   let units = 0;
+  /** 読んだ行の種類ごとの数 */
+  const rows: Record<string, number> = {};
   for (let sent = 0; sent < requests; sent += 1) {
     const { status, body } = await pc.beat();
     expect([status, body["front_fixes_wanted"], body["front_records"]]).toEqual([200, undefined, undefined]);
-    units += pc.read().units;
+    const { units: read, kinds } = pc.read();
+    units += read;
+    for (const [kind, held] of Object.entries(kinds)) rows[kind] = (rows[kind] ?? 0) + held.rows;
   }
-  return { units, isShort: pc.isShort(), checkedAt: pc.mark()["front_checked_at"] };
+  return { units, rows, isShort: pc.isShort(), checkedAt: pc.mark()["front_checked_at"] };
 }
 
 // 見込みは 11,781 単位で、照らしで 11 単位増える。だれもトグルを切り替えていないときの値で数える。
@@ -80,6 +102,8 @@ it("変化が無い 1 時間に、見ている間の PC 1 台が状態を送る�
   expect([off.checkedAt, on.checkedAt]).toEqual([undefined, expect.any(String)]);
   expect(off.units).toBeLessThanOrEqual(12_000);
   expect(on.units).toBeLessThanOrEqual(12_000);
-  expect(on.units - off.units).toBeGreaterThan(0);
+  // 15 分ごとに、動いているセッションの会話の状態と計画の行を読んでいる
+  expect([off.rows["local STATUS"], off.rows["local QUEUE"]]).toEqual([undefined, undefined]);
+  expect([on.rows["local STATUS"], on.rows["local QUEUE"]]).toEqual([4 * RUNNING, 4 * 8]);
   expect(on.units - off.units).toBeLessThanOrEqual(240);
 }, 240_000);

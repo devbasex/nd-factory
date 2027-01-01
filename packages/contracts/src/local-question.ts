@@ -1,4 +1,4 @@
-import { sha256 } from "./sha256.ts";
+import { sha256HexOf } from "./sha256.ts";
 
 // Claude Code の問い（AskUserQuestion）の入力の読み方。手元の hook とフロントが同じ関数を使い、同じ問いに同じ要約値を出す。
 // hook の入力には会話ログの呼び出しの ID が無いので、問いは中身の要約値で結ぶ（docs/nd-factory/detail/machine-inputs.md の「答えの渡し方」）
@@ -26,7 +26,7 @@ export function localQuestionsOf(input: unknown): LocalQuestion[] {
 // 問いの中身の要約値（16 進の 32 字）。問いの ID の前半になる。説明・見本・見出しを含めない（足す前の nd ランタイムと同じ値を出す）
 export function localQuestionDigest(questions: readonly LocalQuestion[]): string {
   const text = JSON.stringify(questions.map((q) => [q.question, q.multiSelect, q.options.map((o) => o.label)]));
-  return Array.from(sha256(new TextEncoder().encode(text)), (byte) => byte.toString(16).padStart(2, "0")).join("").slice(0, 32);
+  return sha256HexOf(text).slice(0, 32);
 }
 
 // その問いの ID が、この中身の問いのものか

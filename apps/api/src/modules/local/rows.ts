@@ -197,12 +197,12 @@ export function withShownStatus(rows: readonly ListedSessionRow[]): readonly Lis
 
 const STATUS_COLUMNS = Object.keys(statusRow.shape);
 
-// 状態は 5 秒ごとに読み直す表示の値なので、結果整合で読む（読み取りの費用が半分になる）。
+// 状態は 5 秒ごとに読み直す表示の値なので、いつもは結果整合で読む（読み取りの費用が半分になる）。
 // 渡した会話のセッションの状態の行を <コンテナの ID>#<ラッパーの ID> から行への写像にして返す。TTL を過ぎてまだ消えていない行は除く
-export async function readStatuses(db: Db, machineId: Id<"mch">, sessions: readonly Pick<ListedSessionRow, "container_id" | "session_id">[], nowMs: number): Promise<ReadonlyMap<string, StatusRow>> {
+export async function readStatuses(db: Db, machineId: Id<"mch">, sessions: readonly Pick<ListedSessionRow, "container_id" | "session_id">[], nowMs: number, consistent = false): Promise<ReadonlyMap<string, StatusRow>> {
   const keys = sessions.map((row) => ({ pk: partitionOf(machineId), sk: `STATUS#${row.container_id}#${row.session_id}` }));
   const map = new Map<string, StatusRow>();
-  for (const raw of await db.getMany("local", keys, false, STATUS_COLUMNS)) {
+  for (const raw of await db.getMany("local", keys, consistent, STATUS_COLUMNS)) {
     const read = readRow(statusCodec, raw);
     if (read.ok && !isExpired(read.row.expire_at, nowMs)) map.set(`${read.row.container_id}#${read.row.session_id}`, read.row);
   }

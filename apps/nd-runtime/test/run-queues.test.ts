@@ -1,9 +1,11 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { queueDigest } from "@nd-factory/contracts/front-states";
 import type { SessionQueue } from "@nd-factory/contracts/rows/local";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RefusalNotice } from "../src/refusal-notices.ts";
+import { createArea } from "../src/run/areas/front-check.ts";
 import type { RunBase } from "../src/run/base.ts";
 import { createQueues, type QueuesDeps } from "../src/run/queues.ts";
 import { type IssueFacts, newIssueFacts } from "../src/session-queues.ts";
@@ -66,6 +68,28 @@ const paused = (...ids: string[]) => ids.map((session_id) => ({ session_id, stat
 const unsent = (queues: Queues): string[] => (queues.area.heartbeat?.()?.queues ?? []).map(({ session_id }) => session_id);
 const titled = (title: string): IssueFacts => ({ ...newIssueFacts(), titles: new Map([[7, title]]) });
 const savedIds = async (): Promise<string[]> => Object.keys(JSON.parse(await readFile(join(dir, "issue-titles.json"), "utf8")) as object);
+
+describe("照らし（front-check.ts）へ渡すキュー", () => {
+  it("最後に読んだキューの要約値を毎回載せ、送り直しを頼まれたら、変わっていなくても次の回に 1 回だけ送る", async () => {
+    const queues = make();
+    listed = running(A, B);
+    await queues.read(1);
+    const none = { unsettled: () => [] };
+    const context = { base: { dir, logger: {}, muted: false, status: { paused: false } }, approvals: none, inputs: none, readings: { reportedAll: () => [], containerScan: null }, notices: { noticeKey: () => "", isGone: () => false }, queues };
+    const front = await createArea(context as unknown as Parameters<typeof createArea>[0]);
+    /** 応答に頼みを載せた 1 回。送ったキューの、セッションの ID を返す */
+    const beat = (...front_fixes_wanted: object[]): string[] => {
+      const body = { ...queues.area.heartbeat?.(), ...front.heartbeat?.() };
+      expect(body.front_digests?.queues).toEqual([A, B].map((session_id) => ({ session_id, digest: queueDigest(queueOf(2)) })));
+      for (const area of [queues.area, front]) area.heard?.({ front_fixes_wanted } as never, []);
+      for (const area of [queues.area, front]) area.reported?.(body as never);
+      return (body.queues ?? []).map(({ session_id }) => session_id);
+    };
+    const fix = { kind: "queue", session_id: A };
+    // 送った回の応答で頼まれても、送り終えたことにしない
+    expect([beat(fix), beat(), beat(fix), beat(), beat()]).toEqual([[A, B], [A], [], [A], []]);
+  });
+});
 
 describe("キューを 1 回分読む", () => {
   it("サブリポジトリの理由を、API へ送るキューに載せ、そのセッションの会話へ知らせる（#3684）", async () => {

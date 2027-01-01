@@ -18,7 +18,7 @@ import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
 import { containersOnce } from "./containers-once.ts";
 import { supportsFeature } from "./features.ts";
-import { frontCheck } from "./front-check.ts";
+import { type FrontChecked, frontCheck, NOT_CHECKED } from "./front-check.ts";
 import type { RuntimeFacts } from "./features.ts";
 import { detachWantedFor, dropDetachChanges, isDetachOver } from "./detach-rows.ts";
 import { stopColumns, stopOrderFor } from "./machine-stops.ts";
@@ -499,11 +499,11 @@ async function replyOf(beat: Beat, { planned, first, token, approvalsReply, sess
   return { body, guideMode, concurrency };
 }
 
-// 次の回を短い道で返すための控えと、照らした時刻（照らさなかった回は null）を書く。切り離しの途中と、受け取るものが残っている回では控えを残さず、次の回も全部を読む
-async function endBeat({ auth, deps, settle }: Beat, base: LongPath["base"], mark: MachineMarkRow, failures: readonly string[], { body, guideMode, concurrency }: Awaited<ReturnType<typeof replyOf>>, checkedAt: string | null): Promise<void> {
+// 次の回を短い道で返すための控えと、照らした時刻を書く。切り離しの途中と、受け取るものが残っている回では控えを残さず、次の回も全部を読む
+async function endBeat({ auth, deps, settle }: Beat, base: LongPath["base"], mark: MachineMarkRow, failures: readonly string[], { body, guideMode, concurrency }: Awaited<ReturnType<typeof replyOf>>, checked: FrontChecked): Promise<void> {
   const settled = base === null || failures.length > 0 || auth.row.detach !== undefined || !isSettled(body) ? null : { ...base, ...(guideMode === null ? {} : { guide_mode: guideMode }), concurrency };
-  if (settled === null && checkedAt === null) return;
-  const values = { ...(settled === null ? {} : { settled_beat: settled }), ...(checkedAt === null ? {} : { front_checked_at: checkedAt }) };
+  const values = { ...(settled === null ? {} : { settled_beat: settled }), ...checked };
+  if (Object.keys(values).length === 0) return;
   await settle("短い道の控えを書けない", undefined, async () => void (await writeOne(deps.db, beatEndWrite(mark, values))));
 }
 
@@ -541,8 +541,8 @@ export async function heartbeatsCreate(auth: MachineAuthOk, request: HeartbeatRe
   const reply = await replyOf(beat, { planned, first, token, approvalsReply, sessions, asked });
   if (mark === null) return { kind: "ok", body: reply.body };
   // 応答に載せる値を決めた後の、最後の段。失敗しても、応答と短い道の控えは変わらない
-  const front = path.kind === "full" ? await frontCheck({ ...beat, approvals, runtime: context.runtime, mark, hasInputs: asked.hasInputs, mayHoldRecords: path.hasNoInputs !== true, log: context.log }) : { reply: {}, checkedAt: null };
+  const front = path.kind === "full" ? await frontCheck({ ...beat, approvals, runtime: context.runtime, mark, hasInputs: asked.hasInputs, mayHoldRecords: path.hasNoInputs !== true, log: context.log }) : NOT_CHECKED;
   const body = { ...reply.body, ...front.reply };
-  await endBeat(beat, path.base, mark, failures, { ...reply, body }, front.checkedAt);
+  await endBeat(beat, path.base, mark, failures, { ...reply, body }, front.checked);
   return { kind: "ok", body };
 }

@@ -47,6 +47,8 @@ export type Readings = {
   pendingStatuses(): ChangedStatus[];
   noteSkills(reads: CollectResult["reads"]): void;
   markStatusesSent(sent: readonly ChangedStatus[]): void;
+  /** 置き場の会話の status を、変わっていなくても次のハートビートで送る */
+  resendStatuses(containerId: string): void;
 };
 
 export function createReadings({ initial, keep, now }: RunBase): Readings {
@@ -68,6 +70,10 @@ export function createReadings({ initial, keep, now }: RunBase): Readings {
       ...readings.sentStatuses.filter((r) => !sent.some((s) => s.containerId === r.container_id && s.sessionId === r.session_id)),
       ...sent.map((s) => ({ container_id: s.containerId, session_id: s.sessionId, sha256: s.sha256 })),
     ];
+  };
+
+  const resendStatuses = (containerId: string): void => {
+    readings.sentStatuses = readings.sentStatuses.filter((r) => r.container_id !== containerId);
   };
 
   const readings: Readings = {
@@ -94,6 +100,7 @@ export function createReadings({ initial, keep, now }: RunBase): Readings {
     pendingStatuses,
     noteSkills,
     markStatusesSent,
+    resendStatuses,
   };
   keep(() => ({ transcripts: readings.records, status_sent: readings.sentStatuses }));
   return readings;
