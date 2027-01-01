@@ -1145,6 +1145,10 @@
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {
+      "path": "docs/nd-factory/manual/start-choice.md",
+      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
+    },
+    {
       "path": "docs/nd-factory/manual/status-panel.md",
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },

@@ -16,6 +16,9 @@ type InstallationRow = Pick<ListRow<"github_installations.list">, "team_id" | "s
  */
 export type SetupStepId = "team" | "join" | "home" | "account" | "repository" | "github" | "machine" | "auth" | "session";
 
+/** 始まりの選択。existing は今あるリポジトリを任せる、new は新しく作る */
+export type StartKind = "existing" | "new";
+
 /** done は済んだ、open は今進められる、blocked は前のステップを待つ（blockedBy が待つステップ） */
 export type SetupStep = { id: SetupStepId; state: "done" | "open" | "blocked"; blockedBy?: SetupStepId };
 
@@ -32,8 +35,12 @@ export type SetupFacts = {
   sessions: number | null;
   // この端末で ndf-home の「GitHub で作る」か「あとで作る」を押したか
   homePassed: boolean;
-  // ビギナーモードの印。通常モードなら null。account は GitHub でサインインしたか「持っている」を押したか、repository は「作成した」を押したか
-  beginner: { account: boolean; repository: boolean } | null;
+  // この端末で、最初のリポジトリの「作成した」を押したか
+  repositoryPassed: boolean;
+  // ビギナーモードの印。通常モードなら null。account は GitHub でサインインしたか「持っている」を押したか
+  beginner: { account: boolean } | null;
+  // 始まりの選択で選んだもの。選んでいなければ null
+  start: StartKind | null;
 };
 
 export type SetupProgress = {
@@ -44,7 +51,7 @@ export type SetupProgress = {
   steps: readonly SetupStep[];
   // 済んでいないステップの数
   remaining: number;
-  // 参加したチームの名前（招待された人に見せる）
+  // 参加したチームの名前（招待された人に見せる）。自分で始める道を選んだ後も持つ
   joined: readonly string[];
 };
 
@@ -70,8 +77,15 @@ export function readyMachines(machines: readonly MachineRow[]): MachineRow[] {
   return machines.filter((m) => !machineNeedsAction(m));
 }
 
+/** 道順のステップの並び。「新しく作る」を選んだ人には、最初のリポジトリのステップを GitHub との接続の前に足す */
+function stepIds(path: SetupProgress["path"], { beginner, start }: SetupFacts): readonly SetupStepId[] {
+  const ids = STEP_IDS[path][beginner === null ? "standard" : "beginner"];
+  if (path !== "first" || start !== "new" || ids.includes("repository")) return ids;
+  return ids.flatMap((id) => (id === "github" ? ["repository", id] : [id]));
+}
+
 /** 招待された人か。席はあるが、持ち主のチームが 1 つも無い */
-function isInvited(teams: readonly TeamRow[]): boolean {
+export function isInvited(teams: readonly { my_role: string }[]): boolean {
   return teams.length > 0 && teams.every((t) => t.my_role !== "owner");
 }
 
@@ -79,19 +93,23 @@ function isInvited(teams: readonly TeamRow[]): boolean {
 export function setupProgress(facts: SetupFacts): SetupProgress | null {
   const { teams, machines, sessions, beginner } = facts;
   if (teams === null || machines === null || sessions === null) return null;
-  const invited = isInvited(teams);
+  const joined = isInvited(teams);
+  // 招待された人も、始まりを選ぶと、自分のチームを作る所から始める
+  const invited = joined && facts.start === null;
+  const path = invited ? "invited" : "first";
+  const ids = stepIds(path, facts);
   const owned = new Set(teams.filter((t) => t.my_role === "owner").map((t) => t.team_id));
   const usable = readyMachines(machines);
   // 組織の管理者の承認を待つ間は、導入がまだ無いので済んでいない
   const connected = (facts.installations ?? []).some((i) => owned.has(i.team_id) && i.state === "active");
   const githubAuthed = usable.some((m) => facts.auths.get(m.machine_id)?.statuses.some((s) => s.kind === "github" && s.state === "ready") === true);
   const done: Record<SetupStepId, boolean> = {
-    team: teams.length > 0,
-    join: invited,
+    team: teams.length > 0 && !joined,
+    join: joined,
     home: facts.homePassed,
     // GitHub の側の結果を読めれば、本人の印が無くても済んだと決まる
     account: beginner?.account === true || connected || githubAuthed,
-    repository: beginner?.repository === true || connected,
+    repository: facts.repositoryPassed || connected,
     github: connected,
     machine: usable.length > 0,
     auth: usable.some((m) => authsReady(facts.auths.get(m.machine_id))),
@@ -103,14 +121,13 @@ export function setupProgress(facts: SetupFacts): SetupProgress | null {
     join: [],
     home: [],
     account: [],
-    repository: ["account"],
-    github: beginner === null ? ["team"] : ["team", "account", "repository"],
+    repository: beginner === null ? [] : ["account"],
+    github: (["team", "account", "repository"] as const).filter((id) => ids.includes(id)),
     machine: [],
     auth: ["machine"],
     session: invited ? ["machine", "auth"] : ["team", "github", "machine", "auth"],
   };
-  const path = invited ? "invited" : "first";
-  const steps = STEP_IDS[path][beginner === null ? "standard" : "beginner"].map((id): SetupStep => {
+  const steps = ids.map((id): SetupStep => {
     if (done[id]) return { id, state: "done" };
     const waiting = needs[id].find((need) => !done[need]);
     return waiting === undefined ? { id, state: "open" } : { id, state: "blocked", blockedBy: waiting };
@@ -120,7 +137,7 @@ export function setupProgress(facts: SetupFacts): SetupProgress | null {
     beginner: beginner !== null,
     steps,
     remaining: steps.filter((s) => s.state !== "done").length,
-    joined: invited ? teams.map((t) => t.name) : [],
+    joined: joined ? teams.map((t) => t.name) : [],
   };
 }
 
@@ -168,6 +185,8 @@ export type FirstSessionFacts = {
   chosen: string | null;
   // セットアップで作ったプロジェクト。枠の一覧に載る前でも、作り直さずにそれで始める
   created: { projectId: string; teamId: string; projectName: string; repository: string } | null;
+  // 「新しく作る」で、今使えるようにしたリポジトリ。無ければ null
+  made: string | null;
 };
 
 /** リポジトリの名前（owner/name の name）を、作るプロジェクトの名前にする */
@@ -177,15 +196,17 @@ const projectNameOf = (repository: string): string => repository.slice(repositor
  * 最初のセッションをどう始めるかを決める。プロジェクトがあれば、作らずにそれで始める（招待された人と、作った後に開始が失敗したとき）。
  * プロジェクトを二重に作らないよう、セットアップで作ったものは一覧に載る前から使う
  */
-export function firstSession({ projects, repositories, owned, available, chosen, created }: FirstSessionFacts): FirstSession {
+export function firstSession({ projects, repositories, owned, available, chosen, created, made }: FirstSessionFacts): FirstSession {
   if (created !== null) return { kind: "start", projectId: created.projectId, projectName: created.projectName, repository: created.repository };
   const primaryOf = (projectId: string) => repositories.find((r) => r.project_id === projectId && r.primary === true) ?? repositories.find((r) => r.project_id === projectId);
-  for (const project of projects) {
+  // 新しく作ったリポジトリは、前からあるプロジェクトで始めず、そのプロジェクトを作る
+  const isNew = made !== null && available.includes(made) && !repositories.some((r) => r.github_repo === made);
+  for (const project of isNew ? [] : projects) {
     const repository = primaryOf(project.project_id);
     if (repository !== undefined) return { kind: "start", projectId: project.project_id, projectName: project.name ?? project.project_id, repository: repository.github_repo };
   }
   const teamId = owned[0];
-  const repository = chosen !== null && available.includes(chosen) ? chosen : available[0];
+  const repository = [chosen, made].find((repo) => repo !== null && available.includes(repo)) ?? available[0];
   if (teamId === undefined || repository === undefined) return { kind: "none" };
   return { kind: "create", teamId, projectName: projectNameOf(repository), repository, candidates: available };
 }

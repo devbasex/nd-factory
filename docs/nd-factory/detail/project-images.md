@@ -114,7 +114,7 @@ sequenceDiagram
 | `FROM` は共通のイメージに限る | どの段の `FROM` も、`${ND_SESSION_IMAGE}`（か `$ND_SESSION_IMAGE`）か、前の段の名前に限る。`COPY --from` と `RUN --mount` の `from` も前の段の名前に限る。`# syntax=` の指示（任意の組み立て器のイメージを取ることになる）と `ONBUILD`（仕上げの段で検査の外の手順として動く）は断る。大きさは 64 KiB まで。Dockerfile は広く使われる構文の部品（`dockerfile-ast`。VS Code の Dockerfile の言語サーバーが使う）で読み、正規表現で自前に読まない（Value 15） |
 | 秘密の値を書かせない | 組み立ての引数は `ND_SESSION_IMAGE` だけで、利用者が足す口を作らない。`--secret`・`--ssh`・権限の許し（`--allow`）は渡さない。中身を `packages/core` の秘密の形の検査に通し、当たれば組み立てない |
 | PC のファイルに届かせない | 1 回目の組み立てに文脈を渡さず、Dockerfile は標準入力で渡す |
-| `USER`・`ENTRYPOINT`・`/opt/nd-session` を変えても壊れない | 仕上げの段で、層の終わり（`session/Dockerfile`）と同じ `ENV`・`/opt/nd-session` の手順・`kiro-cli` の入口・`/etc/tmux.conf`・`USER node`・`WORKDIR`・`ENTRYPOINT []`・`CMD` を置き直す。仕上げの段のファイルはタグの要約値に入る |
+| `USER`・`ENTRYPOINT`・`/opt/nd-session` を変えても壊れない | 仕上げの段で、層の終わり（`session/Dockerfile`）と同じ `ENV`・`/opt/nd-session` の手順・`kiro-cli` と `gwscli` の入口・`/etc/tmux.conf`・`USER node`・`WORKDIR`・`ENTRYPOINT []`・`CMD` を置き直す。仕上げの段のファイルはタグの要約値に入る |
 | 権限を広げさせない | コンテナを作る引数（管理者でない利用者・`--cap-drop ALL`・`no-new-privileges`・[I29](machine-security.md) の検査）は変わらず、イメージからは変えられない。Dockerfile が setuid のファイルを置いても、`no-new-privileges` で上がらない |
 | どのブランチの、誰が変えたものを使うか | 宛て先のブランチに入ったものだけを使う。開いた Pull Request のブランチとフォークのものは使わない。宛て先へ入れられる人は、今もセッションの AI が打つコード（`npm` の手順など）を変えられるので、信頼の範囲は広がらない |
 

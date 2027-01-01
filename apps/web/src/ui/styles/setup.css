@@ -98,3 +98,25 @@ li[data-step-state="done"] .nd-setup-no {
 .nd-setup-figure p[data-pick="true"] {
   outline: 2px solid var(--color-focus);
 }
+/* 始まりの選択。狭い幅では縦に積む */
+.nd-starts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--space-2);
+}
+.nd-start {
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  padding: var(--space-3);
+  background: none;
+  color: inherit;
+  text-align: start;
+}
+.nd-start[aria-pressed="true"] {
+  border-color: var(--color-focus);
+  background: var(--color-tone-neutral-bg);
+}

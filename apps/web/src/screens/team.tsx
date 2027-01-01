@@ -32,6 +32,8 @@ import type { Secret } from "./secret-parts.tsx";
 import { SecretList } from "./secrets.tsx";
 import { SecretTransfer } from "./secret-transfer.tsx";
 import { countItem, type SettingsItem, SettingsFrame } from "./settings/settings-frame.tsx";
+import { forgetInvitation, rememberInvitation } from "./setup/opened-invitation.ts";
+import { SetupContext } from "./setup/setup-feed.ts";
 import { ReasonField } from "./shared/decision.tsx";
 import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
@@ -106,10 +108,30 @@ function InvitationAccept({ client, io, frameClient, teamId, invitationId }: Inv
     changedIsDone: true,
   });
   const online = io.online();
+  // 途中で離れても、始まりの選択からここへ戻れるように覚える
+  const { chooseStart } = useContext(SetupContext);
+  const startOn = useContext(FeatureFlagsContext).get("first_guide") === true;
+  const userId = io.auth.current()?.userId;
+  useEffect(() => {
+    if (startOn && userId !== undefined) rememberInvitation({ userId, teamId, invitationId });
+  }, [startOn, userId, teamId, invitationId]);
   const accept = () =>
-    action.run("invitations.accept", {}, { ids: { invitation_id: invitationId, team_id: teamId } }, "screens.team.states.joined", () => {
-      void navigate(teamPath(teamId), { replace: true });
-    });
+    action.run(
+      "invitations.accept",
+      {},
+      { ids: { invitation_id: invitationId, team_id: teamId } },
+      "screens.team.states.joined",
+      () => {
+        forgetInvitation();
+        // 参加したチームで始める手順を続ける。前に選んだ始まりは残さない
+        if (startOn) chooseStart(null);
+        void navigate(teamPath(teamId), { replace: true });
+      },
+      (reason) => {
+        if (reason === "not_found" || INVITATION_STATE_REASONS.has(reason)) forgetInvitation();
+        return false;
+      },
+    );
   return (
     <>
       <TopBar title={t("screens.team.invitation.title")} />

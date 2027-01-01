@@ -50,7 +50,7 @@
 | `connectors.figma` | `recorded`: Figma の道具を呼び、相手が答えた |
 | `connectors.custom` | `recorded`: 自分で足したコネクタの道具を呼び、相手が答えた |
 | `connectors.hubspot` | `recorded`: HubSpot の道具を呼び、相手が答えた |
-| `connectors.google_workspace` | `recorded`: Google Workspace の道具を呼び、相手が答えた |
+| `connectors.google_workspace` | `recorded`: Google Workspace の道具を呼び、相手が答えた。またはセッションの `gwscli` に token を渡した |
 | `acceptance_tests` | `acceptance_tests.start`（「テスト開始」と「このテストは要らない」）。一覧の受け取りと読み取りは、ひとりでに呼ばれるので数えない |
 | `message_history` | `unmeasured`: 履歴は端末から読むだけで、開いても API に何も送らない |
 | `terminal_panel` | `session_terminals.open` |
@@ -68,6 +68,7 @@
 | `account_groups` | `account_groups.create` |
 | `mfa` | `mfa_methods.create` |
 | `secret_shares` | `secret_shares.create`。渡す入口の [会話のカード](mission-setting-plans.md#シークレットを別のプロジェクトへ渡す案) は `setting_plans.apply` で確定し、操作の記録にもその名前で残るので、**カードで渡した分はまだ数えられない**。トグルは既定で Off なので、On にするまで `recent` になる。On にした後の 0 回と `low` は、使われていないことを表さない |
+| `first_guide` | `unmeasured`: 始まりを選んだことは端末だけが覚え、始める操作はほかの道と同じなので、どちらの分かを見分けられない |
 | `development_start` | `unmeasured`: 移行を進めるコマンドはコンテナの中で動く。[渡してよい印](detail/development-start.md#渡してよい印) を付ける操作は、オンボーディングの「作り始める」も使うので、どちらの分かを見分けられない |
 | `session_settings` | `unmeasured`: [読む口](mission-setting-plans.md#開発のセッションから読む設定) は、ミッションのセッションの読み取りと案の受け取りと同じ操作を使うので、どちらの分かを見分けられない |
 | `status_panel` | `unmeasured`: 中継を開く操作は、パネルが見えている間フロントがひとりでにくり返すので、数が使われ方を表さない |

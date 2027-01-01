@@ -120,6 +120,7 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
     location,
     beginner: guideOn && guideMode === "beginner",
     githubSignIn: state.self.kind === "ok" && state.self.user.github_signin === true,
+    startOn: flags.get("first_guide") === true,
   });
   return (
     <GuideWording on={guideOn}>

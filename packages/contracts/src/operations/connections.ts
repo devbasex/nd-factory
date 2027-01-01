@@ -116,7 +116,7 @@ export const CONNECTION_OPERATIONS = [
   // チームのアプリでつなぐ種類は、つなぐときに team_id（アプリを登録したチーム）を指す。つなぎ直すときは指さず、前と同じチームのアプリを使う。
   // 自分で足したコネクタは、足すときに connector の代わりに url を指す（つなぎ直すときは connector と connection_id）。project_ids は使うプロジェクトで、本人のログインだけが、url と一緒に選べる。
   // 省けば、ほかの種類と同じく、公開のリポジトリを含まないプロジェクトで使う。フィーチャートグル connectors.custom が Off の間は断る。
-  // access は、新しい接続の書く範囲で、本人のログインだけが選べる。省けば read。つなぎ直しは今の範囲のままなので指さない
+  // access は、新しい接続の書く範囲で、本人のログインだけが選べる。省けば read（宣言に starts_writable のある種類を本人がつなぐときは write）。つなぎ直しは今の範囲のままなので指さない
   write("connections.create", ["F2"], "manage", { ...IDEMPOTENT, ...AUDITED }, {
     item: z.strictObject({ connector: connectorId.optional(), url: customConnectorUrl.optional(), account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), team_id: idOf("team").optional(), project_ids: projectIds.optional(), access: access.optional(), idempotency_key: uuidValue }),
     sameTarget: "item",

@@ -73,6 +73,7 @@ import enScreensSecretTransfer from "./messages/en/screens/secret-transfer.json"
 import enScreensSecrets from "./messages/en/screens/secrets.json";
 import enScreensSetup from "./messages/en/screens/setup.json";
 import enScreensSharedDocuments from "./messages/en/screens/shared-documents.json";
+import enScreensStart from "./messages/en/screens/start.json";
 import enScreensSubPatrols from "./messages/en/screens/sub-patrols.json";
 import enScreensTeam from "./messages/en/screens/team.json";
 import enScreensUsage from "./messages/en/screens/usage.json";
@@ -158,6 +159,7 @@ import jaScreensSecretTransfer from "./messages/ja/screens/secret-transfer.json"
 import jaScreensSecrets from "./messages/ja/screens/secrets.json";
 import jaScreensSetup from "./messages/ja/screens/setup.json";
 import jaScreensSharedDocuments from "./messages/ja/screens/shared-documents.json";
+import jaScreensStart from "./messages/ja/screens/start.json";
 import jaScreensSubPatrols from "./messages/ja/screens/sub-patrols.json";
 import jaScreensTeam from "./messages/ja/screens/team.json";
 import jaScreensUsage from "./messages/ja/screens/usage.json";
@@ -245,6 +247,7 @@ export const en = {
   ...enScreensSecrets,
   ...enScreensSetup,
   ...enScreensSharedDocuments,
+  ...enScreensStart,
   ...enScreensSubPatrols,
   ...enScreensTeam,
   ...enScreensUsage,
@@ -364,6 +367,7 @@ export const en = {
     ...enScreensSecrets["screens"],
     ...enScreensSetup["screens"],
     ...enScreensSharedDocuments["screens"],
+    ...enScreensStart["screens"],
     ...enScreensSubPatrols["screens"],
     ...enScreensTeam["screens"],
     ...enScreensUsage["screens"],
@@ -455,6 +459,7 @@ export const ja = {
   ...jaScreensSecrets,
   ...jaScreensSetup,
   ...jaScreensSharedDocuments,
+  ...jaScreensStart,
   ...jaScreensSubPatrols,
   ...jaScreensTeam,
   ...jaScreensUsage,
@@ -574,6 +579,7 @@ export const ja = {
     ...jaScreensSecrets["screens"],
     ...jaScreensSetup["screens"],
     ...jaScreensSharedDocuments["screens"],
+    ...jaScreensStart["screens"],
     ...jaScreensSubPatrols["screens"],
     ...jaScreensTeam["screens"],
     ...jaScreensUsage["screens"],

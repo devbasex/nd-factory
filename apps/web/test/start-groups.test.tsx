@@ -253,7 +253,7 @@ describe("セットアップからの開始", () => {
     const { client, sent } = serve();
     const steps = [{ id: "session" as const, state: remaining === 0 ? ("done" as const) : ("open" as const) }];
     const auths = new Map([[MACHINE, { statuses: READY }]]) as never;
-    const setup = { progress: { path: "first" as const, steps, remaining, joined: [], beginner: false }, active: true, reload: () => {}, installations: [], auths, passHome: () => {}, passAccount: () => {}, passRepository: () => {} };
+    const setup = { progress: { path: "first" as const, steps, remaining, joined: [], beginner: false }, active: true, reload: () => {}, installations: [], auths, passHome: () => {}, passAccount: () => {}, passRepository: () => {}, start: null, chooseStart: () => {} };
     const { host } = within(
       <SetupContext value={setup}>
         <SetupScreen client={client} clients={{ team: client, machine: client, session: client, account: client }} io={io} frame={{ teams: [{ team_id: TEAM, name: "acme", my_role: "owner" }] } as never} online />
