@@ -87,16 +87,23 @@ export const heartbeatRefusal = sessionRefusal.extend({ session_id: idOf("ses") 
 export type HeartbeatRefusal = z.infer<typeof heartbeatRefusal>;
 export const HEARTBEAT_REFUSALS_MAX = 100;
 
-// 照らしの直しの頼み 1 つ。material は承認資料の送り直し、result は渡した文か回答の結果だけの送り直し、waiting は待っている一覧の読み直し。
+// 照らしの直しの頼み 1 つ。material は承認資料の送り直し、result は渡した文か回答の結果だけの送り直し、waiting は待っている一覧の読み直し、
+// state は会話の状態の、queue は計画と実行の、変わっていなくても行う送り直し。state と queue は、front_digests を載せる版にだけ頼む（前の版は、知らない種類を受けると応答ごと読めない）。
 // 文と回答の中身は送り直させない（会話に 2 度入るおそれがある）。依頼を閉じることと答えることは頼まない
 const frontFixWanted = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("material"), session_id: idOf("ses"), digest: sha256Hex }),
   z.object({ kind: z.literal("result"), session_id: idOf("ses"), of: z.enum(["input", "answer"]), id: z.string().min(1).max(64) }),
   z.object({ kind: z.literal("waiting"), session_id: idOf("ses") }),
+  z.object({ kind: z.literal("state"), session_id: idOf("ses") }),
+  z.object({ kind: z.literal("queue"), session_id: idOf("ses") }),
 ]);
 const FRONT_FIXES_MAX = 100;
 /** front_unsettled の文と回答の、それぞれの上限。この数まで載っていれば、載せきれなかったものがありうる */
 export const FRONT_UNSETTLED_MAX = 200;
+/** front_digests に載せる会話の状態の上限 */
+export const FRONT_STATUS_DIGESTS_MAX = 50;
+// ほかの版の要約値は比べないので、値の形は縛らない。縛ると、作り方を変えた版の要求を断る
+const frontDigest = z.string().min(1).max(64);
 
 /** ハートビートに載せる会話の上限 */
 const HEARTBEAT_SESSIONS_MAX = 50;
@@ -127,8 +134,7 @@ export const heartbeatRequest = z
     // containers の sessions を上限で切って載せなかった残りの数（#3932）。切ったときだけ、containers と一緒に載せる。containers の中に足すと、
     // 前の版の API が要求ごと断る（heartbeatContainers は知らない項目を断る）ので、外に置く。前の版の API は読み飛ばす
     session_containers_remaining: z.int().min(0).optional(),
-    // 会話の open_questions を上限で切って載せなかった残りの数（#4046 で使う）。切った会話だけを載せる。heartbeatSession も知らない項目を断るので、外に置く。
-    // まだどの版の nd ランタイムも載せない
+    // 会話の open_questions を上限で切って載せなかった残りの数（#4046）。切った会話だけを載せ、載せない会話は切っていないとみなす。heartbeatSession も知らない項目を断るので、外に置く。
     open_questions_remaining: z.array(z.strictObject({ container_id: containerId, session_id: wrapperId, remaining: z.int().min(0) })).max(HEARTBEAT_SESSIONS_MAX).optional(),
     // PC 本体のストレージ（disk-space.md）。まだ測っていなければ載せない。一時停止の間も載せる。この項目を知らない前の版は載せず、
     // この項目を知らない前の版の API は読み飛ばす（形が z.object なので、知らない項目で断らない）
@@ -206,6 +212,17 @@ export const heartbeatRequest = z
     // 照らし（front-check.ts）のために、受け取って結果を返していない文（inputs）と回答（answers）の ID。毎回載せる。上限を超えた分は載せない。
     // 使える機能 front_check を知らせない版は載せない
     front_unsettled: z.object({ inputs: z.array(idOf("inp")).max(FRONT_UNSETTLED_MAX), answers: z.array(uuid).max(FRONT_UNSETTLED_MAX) }).optional(),
+    // 照らしのために、最後に読んだ会話の状態と計画の要約値（front-states.ts）と、その作り方の版。毎回載せる。会話の状態は、動いている会話の分だけを載せる。
+    // この項目を知らない前の版と、一時停止の間は載せない（サーバーは、セッションと会話の状態・計画と実行を照らさない）
+    front_digests: z
+      .object({
+        version: z.int().min(1),
+        statuses: z.array(z.object({ container_id: idOf("ses"), session_id: wrapperId, digest: frontDigest })).max(FRONT_STATUS_DIGESTS_MAX),
+        queues: z.array(z.object({ session_id: idOf("ses"), digest: frontDigest })).max(SESSION_CONTAINERS_MAX),
+        // statuses か queues は全部ではない（上限で切った）。サーバーは、載っていない会話と計画を無くなったとみなさない
+        partial: z.literal(true).optional(),
+      })
+      .optional(),
     // 応答の front_records のうち、受け取ってログに残したもの。応答に載らなくなるまで載せる
     front_records_taken: z.array(uuid).max(FRONT_RECORDS_MAX).optional(),
     paused: z.boolean(),

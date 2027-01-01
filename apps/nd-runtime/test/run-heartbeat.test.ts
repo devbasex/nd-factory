@@ -1,6 +1,7 @@
 import { appendFile, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { OPEN_QUESTIONS_MAX } from "@nd-factory/contracts/rows/local";
 import { SESSION_SKILLS_MAX } from "@nd-factory/contracts/session-commands";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
@@ -106,6 +107,31 @@ describe("現状固定: ハートビートの sessions", () => {
     const ended = harness.server.heartbeats.flatMap((beat) => beat.sessions).find((s) => s.state?.kind === "ended");
     expect(ended).not.toHaveProperty("open_questions");
     await rm(open);
+  });
+
+  it("開いている質問を上限で切ったら、残りの数を会話の外に並べて載せる。載せる質問が同じで残りの数だけが変わっても、次の間隔を待たずに知らせ、切らなくなれば載せない（#4046）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const harness = h;
+    const path = join(harness.fake.projects, "-work-app", "w-org.jsonl");
+    await writeFile(path, jsonlLine(1));
+    await writeSessionFile(harness.fake.relay, { id: "w-org", containerId: CONTAINER_ID, role: "organizer", transcriptPath: path });
+    const ids = Array.from({ length: OPEN_QUESTIONS_MAX + 2 }, (_, n) => `${String(n).padStart(32, "0")}-1767398280000`);
+    const fileOf = (id: string) => join(harness.fake.relay, "questions", `w-org.${id}.open`);
+    await mkdir(join(harness.fake.relay, "questions"), { recursive: true });
+    for (const id of ids) await writeFile(fileOf(id), "");
+    const sent = () => harness.server.heartbeats.flatMap((beat) => beat.sessions.flatMap(({ open_questions }) => (open_questions === undefined ? [] : [[open_questions, beat.open_questions_remaining]])));
+    const remaining = (count: number) => [{ container_id: CONTAINER_ID, session_id: "w-org", remaining: count }];
+    const listed = ids.slice(2);
+    harness.start();
+    await harness.runUntil(() => sent().length > 0);
+    expect(sent().at(-1)).toEqual([listed, remaining(2)]);
+    for (const [n, expected] of [[0, remaining(1)], [1, undefined]] as const) {
+      const before = { beats: sent().length, at: harness.clock.now() };
+      await rm(fileOf(ids[n]!));
+      await harness.runUntil(() => sent().length > before.beats);
+      expect(sent().at(-1)).toEqual([listed, expected]);
+      expect(harness.clock.now() - before.at).toBeLessThan(60_000);
+    }
   });
 
   it("使える命令の Skill を上限で切ったら、残りの数を会話の外に並べて載せる。残りの数だけが変わっても送り直し、切らなくなれば載せない（#4025）", async () => {

@@ -69,6 +69,8 @@ const localSessionRow = z.strictObject({
   status_received_at: at.nullable(),
   // 今開いていて、フロントから答えられる問いの ID（サブエージェントの会話は常に空）
   open_questions: z.array(questionId).max(OPEN_QUESTIONS_MAX),
+  // open_questions を上限で切って載せなかった残りの数。1 つの会話を指して読んだときの本体の会話だけが持ち、切っていないときと、数を送らない版の nd ランタイムの会話には無い
+  open_questions_remaining: restCount,
   // 会話の状態と、マシンがそれを最後に確かめた時刻。分からなければ null（サブエージェントの会話は常に null）。
   // マシンとつながらない間は、最後に受けた値のまま変わらない
   state: z.strictObject(localSessionStateShape).nullable(),

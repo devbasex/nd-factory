@@ -224,12 +224,15 @@ test(`${FIRST_SESSION.name} はアクション ${FIRST_SESSION.actions} で終�
   test.setTimeout(120_000);
   await stubNetwork(page, { loginReady: true, finishLogin: true });
   const world = await firstSetupWorld(page);
+  // 始まりの選択を出しても、選ばずに進めるので、数は変わらない（first-guide.md の「始まりの選択」）
+  world.replies["feature_flags.get"] = { ok: true, item: { flags: [{ name: "first_guide", on: true }] } };
   await serveLocal(page, world);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(`${PROD}/`);
   const step = (id: string) => main(page).locator(`[data-setup-step="${id}"]`);
   // 1. サインイン
   await user.press(page.locator('[data-state="signin"]').getByRole("button", { name: /Google/ }));
+  await expect(main(page).locator("[data-start]")).toHaveCount(2);
   // 2. チームの名前が入った欄の「作成」
   await user.press(step("team").getByRole("button", { name: "作成", exact: true }));
   // 3. GitHub App のインストール。戻るとセットアップへ戻り、接続まで済む

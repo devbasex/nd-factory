@@ -80,7 +80,7 @@ export const sessionName = z.string().min(1).max(SESSION_NAME_MAX);
 // マシンがクローンして確かめた、リポジトリの値。GitHub App には中身を読む権限が無いので、始めるたびに nd ランタイムが知らせる。
 // ndf は .ndf/ のファイルがあるか、branches はリモートのブランチ（最後のコミットの新しい順）、github_login はセッションに連携した GitHub の
 // アカウントの名前（本人が担当者の Issue を数えるのに使う。#2235）。読めなかったときと、前の nd ランタイムでは無い。
-// 次の 3 つは、承認の範囲の値（issues/3953/design.md の「データ構造」）。phase は既定のブランチの .ndf/project.json の値、approval_elsewhere は承認の要り方を
+// 次の 3 つは、承認の範囲の値（docs/nd-factory/detail/users-and-teams.md の「既定のブランチの承認の範囲」）。phase は既定のブランチの .ndf/project.json の値、approval_elsewhere は承認の要り方を
 // 別に設定してあるか、phase_recommended は NDF が勧める値である。読めなかった値と、前の nd ランタイムでは無い。
 // approval_elsewhere があれば、既定のブランチを読んだ知らせで、ndf も既定のブランチの値である。そのとき phase が無ければ、phase は設定されていない。
 // phase が読めない値だったときは、設定されていないことと混ざらないよう、approval_elsewhere の false も付けない

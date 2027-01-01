@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { countFront, FRONT_TARGETS, type FrontFix, type FrontSeen, frontStepOf, type FrontTarget, type FrontView, isFrontHolding, isFrontMismatch } from "@nd-factory/contracts/front-check";
+import { FRONT_STATE_TARGETS, isFrontStateTarget } from "@nd-factory/contracts/front-states";
 import type { HeartbeatRequest, HeartbeatResponse } from "@nd-factory/contracts/machine-endpoint";
 import { isPausedContainer, PURGE_PENDING, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import type { MachineMarkRow } from "@nd-factory/contracts/rows/local/change-marks";
@@ -11,18 +12,21 @@ import { errorNameOf, type Logger } from "@nd-factory/core/log";
 import type { ApprovalMachineRoutes } from "../decisions/session.ts";
 import { readContainers } from "../local/consultations.ts";
 import type { LocalMachineRoutes } from "../local/index.ts";
+import { hasFrontDigests } from "../local/front-states.ts";
 import { isAnswerHeld } from "../local/session-pauses.ts";
 import { load, type Loaded } from "../projects/rows.ts";
 import { type RuntimeFacts, supportsFeature } from "./features.ts";
 import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 
-// 照らし（docs/nd-factory/detail/decisions.md の「食い違いの照らし」）の段。全部を読むハートビートの最後に 5 分ごとに行い、食い違いを数え、直しを頼み、見張りの行と記録を書く。
+// 照らし（docs/nd-factory/detail/decisions.md の「食い違いの照らし」）の段。全部を読むハートビートの最後に 5 分ごと（セッションの状態と計画は 15 分ごと）に行い、食い違いを数え、直しを頼み、見張りの行と記録を書く。
 // 依頼の中身・答え・状態と、会話の文は書き換えない。会話への頼みと持ち主への知らせは、まだ作っていないので出さない。
 // 照らす対象を足すときは、FrontView を返す読み手を別のファイルに作り、viewsOf に足す
 
 /** この段に使う時間の上限（ミリ秒）。超えたら次の回に回す */
 export const FRONT_CHECK_LIMIT_MS = 3_000;
 const ROUND_MS = FRONT_TARGETS.request.every_ms;
+const STATES_ROUND_MS = FRONT_STATE_TARGETS.session.every_ms;
+const TARGETS: readonly FrontTarget[] = [...Object.values(FRONT_TARGETS), ...Object.values(FRONT_STATE_TARGETS)];
 
 type FrontRecord = NonNullable<FrontWatchRow["records"]>[number];
 type FixWanted = NonNullable<HeartbeatResponse["front_fixes_wanted"]>[number];
@@ -41,9 +45,11 @@ type FrontBeat = {
   readonly nowMs: number;
   readonly log: Logger;
 };
-/** 応答に足す項目と、照らした時刻（照らさなかった回は null） */
-type FrontReply = { readonly reply: Pick<HeartbeatResponse, "front_fixes_wanted" | "front_records">; readonly checkedAt: string | null };
-const NOTHING: FrontReply = { reply: {}, checkedAt: null };
+/** PC の変化の印に書く、照らした時刻。照らさなかった対象の分は持たない */
+export type FrontChecked = Pick<MachineMarkRow, "front_checked_at" | "front_states_checked_at">;
+/** 応答に足す項目と、照らした時刻 */
+type FrontReply = { readonly reply: Pick<HeartbeatResponse, "front_fixes_wanted" | "front_records">; readonly checked: FrontChecked };
+export const NOT_CHECKED: FrontReply = { reply: {}, checked: {} };
 
 /** 1 回の照らしの結果 */
 type Round = {
@@ -52,6 +58,8 @@ type Round = {
   readonly fixes: readonly FixWanted[];
   readonly isWoken: boolean;
   readonly records: readonly FrontRecord[];
+  /** 15 分ごとの対象も照らしたか */
+  readonly hasStates: boolean;
 };
 type Sessions = ReadonlyMap<string, SessionContainerRow>;
 
@@ -63,14 +71,23 @@ function disconnectedFrom({ auth, nowMs }: FrontBeat): number | null {
   return last !== undefined && last.to === isoOf(nowMs) ? Date.parse(last.from) : null;
 }
 
-/** 照らす回か。つながり直した後と再開した後は、間隔を待たない */
-function isDue(beat: FrontBeat, sessions: Sessions): boolean {
-  const checkedAt = beat.mark.front_checked_at;
-  if (checkedAt === undefined || beat.nowMs - Date.parse(checkedAt) >= ROUND_MS || disconnectedFrom(beat) !== null) return true;
+/** 前に照らした時刻から見て、照らす回か。つながり直した後と再開した後は、間隔を待たない */
+function isDue(beat: FrontBeat, sessions: Sessions, checkedAt: string | undefined, everyMs: number): boolean {
+  if (checkedAt === undefined || beat.nowMs - Date.parse(checkedAt) >= everyMs || disconnectedFrom(beat) !== null) return true;
   return [...sessions.values()].some(({ resumed_at = "", unpaused_at = "" }) => resumed_at > checkedAt || unpaused_at > checkedAt);
 }
 
-/** 対象ごとに、両側の値を読む */
+/**
+ * 15 分ごとの対象の、両側の値を読む。この回に照らさないなら null で、前の候補はそのまま残す。要約値を比べられない版では空で、前の候補を外す。
+ * 5 分ごとの対象を照らす回にだけ呼ぶ。間隔を待たない回は両方に当たるので、2 つの周期はずれない
+ */
+async function stateViewsOf(beat: FrontBeat, sessions: Sessions): Promise<readonly FrontView[] | null> {
+  const { auth, request, deps, local, mark, nowMs } = beat;
+  if (!hasFrontDigests(request)) return [];
+  return isDue(beat, sessions, mark.front_states_checked_at, STATES_ROUND_MS) ? await local.frontStates(deps.db, auth.machineId, request, sessions, nowMs) : null;
+}
+
+/** 5 分ごとの対象ごとに、両側の値を読む */
 async function viewsOf(beat: FrontBeat, held: readonly FrontCandidate[], sessions: Sessions, isWatched: boolean): Promise<{ readonly views: readonly FrontView[]; readonly isWaiting: boolean }> {
   const { auth, request, deps, local, approvals, runtime, hasInputs, nowMs } = beat;
   const { talk } = FRONT_TARGETS;
@@ -86,10 +103,10 @@ async function viewsOf(beat: FrontBeat, held: readonly FrontCandidate[], session
   return { views: hasTalks ? all : all.filter(({ target }) => target.name !== talk.name), isWaiting };
 }
 
-/** PC かセッションが動いていない理由。動いていれば null。待機モードは、待つものがあれば自分で起きるので数えない */
-function holdOf({ request }: FrontBeat, session: SessionContainerRow | undefined): string | null {
+/** PC かセッションが動いていないので、食い違っていてよい理由。無ければ null。待機モードは、待つものがあれば自分で起きるので数えない */
+function holdOf({ request }: FrontBeat, target: FrontTarget, session: SessionContainerRow | undefined): string | null {
   if (request.stop !== undefined) return "rested";
-  if (session === undefined) return null;
+  if (session === undefined || target.compares_stopped === true) return null;
   if (isPausedContainer(session)) return "paused";
   return isAnswerHeld(session) ? "container_stopped" : null;
 }
@@ -112,7 +129,7 @@ function wantedOf(fix: FrontFix, { session_id, ref }: FrontCandidate): FixWanted
   const session = session_id as FixWanted["session_id"];
   if (fix === "material") return { kind: "material", session_id: session, digest: ref };
   if (fix === "result") return { kind: "result", session_id: session, of: ref.startsWith("inp_") ? "input" : "answer", id: ref };
-  return fix === "waiting" ? { kind: "waiting", session_id: session } : null;
+  return fix === "waiting" || fix === "state" || fix === "queue" ? { kind: fix, session_id: session } : null;
 }
 
 /** 見つけた数と直した数を、セッション・対象・理由ごとにまとめる */
@@ -130,16 +147,16 @@ function tallying({ deps, nowMs }: FrontBeat) {
 const byTarget = (views: readonly FrontView[]): readonly FrontView[] =>
   [...new Set(views.map(({ target }) => target))].map((target) => {
     const same = views.filter((view) => view.target === target);
-    return { target, seen: same.flatMap(({ seen }) => seen), isUnread: (held) => same.some(({ isUnread }) => isUnread(held)) };
+    return { target, seen: same.flatMap(({ seen }) => seen), isUnread: (held) => same.some(({ isUnread }) => isUnread(held)), isGone: (held) => same.some(({ isGone }) => isGone?.(held) === true) };
   });
 
 /** 送信の一時停止の間の回。PC の側の値が届かないので、前に見えたものの時間を止めておく */
 function pausedRound(row: FrontWatchRow | null, nowMs: number): Round {
   const candidates = (row?.candidates ?? []).flatMap((before) => {
-    const target = Object.values(FRONT_TARGETS).find(({ name }) => name === before.target);
+    const target = TARGETS.find(({ name }) => name === before.target);
     return target === undefined ? [] : [counted(target, before, { ...before, reason: "paused" }, null, nowMs)];
   });
-  return { candidates, isWaiting: row?.purge_pending !== undefined, fixes: [], isWoken: false, records: [] };
+  return { candidates, isWaiting: row?.purge_pending !== undefined, fixes: [], isWoken: false, records: [], hasStates: false };
 }
 
 /** 両側の値を比べ、前の回からの続きを数え、次にすることを決める。何も書かない */
@@ -148,7 +165,7 @@ async function compare(beat: FrontBeat, row: FrontWatchRow | null, sessions: Ses
   const held = row?.candidates ?? [];
   const tells = supportsFeature(runtime, "front_check");
   const brokenMs = disconnectedFrom(beat);
-  const { views, isWaiting } = await viewsOf(beat, held, sessions, row !== null);
+  const [{ views, isWaiting }, states] = await Promise.all([viewsOf(beat, held, sessions, row !== null), stateViewsOf(beat, sessions)]);
   const tally = tallying(beat);
   const fixes = new Map<string, FixWanted>();
   let isWoken = false;
@@ -165,22 +182,23 @@ async function compare(beat: FrontBeat, row: FrontWatchRow | null, sessions: Ses
     return { ...candidate, fixes: candidate.fixes + 1 };
   };
   const nextOf = (target: FrontTarget, before: FrontCandidate | null, seen: FrontSeen): FrontCandidate => {
-    const reason = holdOf(beat, sessions.get(seen.session_id)) ?? seen.reason;
+    const reason = holdOf(beat, target, sessions.get(seen.session_id)) ?? seen.reason;
     const next = counted(target, before, { ...seen, reason }, brokenMs, nowMs);
     if (next === before) return before;
     if (isFrontMismatch(next) && !wasFound(before)) tally.add("found", next);
     return fixed(target, next);
   };
   // 今は見えない候補。読めなかったものは残し、一致したものは直ったと数えて外す。セッションごと無くなったものは、直ったと数えない
-  const unseenOf = ({ target, isUnread }: FrontView, before: FrontCandidate): FrontCandidate[] => {
+  const unseenOf = ({ target, isUnread, isGone }: FrontView, before: FrontCandidate): FrontCandidate[] => {
     const session = sessions.get(before.session_id);
-    if (session === undefined) return [];
-    if (isUnread(before)) return holdOf(beat, session) === null ? [before] : [nextOf(target, before, before)];
+    if (session === undefined || isGone?.(before) === true) return [];
+    if (isUnread(before)) return holdOf(beat, target, session) === null ? [before] : [nextOf(target, before, before)];
     if (wasFound(before)) tally.add("fixed", before);
     return [];
   };
 
-  const candidates = byTarget(views).flatMap((view) => {
+  const waiting = states === null ? held.filter(({ target }) => isFrontStateTarget(target)) : [];
+  const compared = byTarget([...views, ...(states ?? [])]).flatMap((view) => {
     const { target, seen } = view;
     const now = new Map(seen.map((one) => [keyOf(one), one]));
     const before = held.filter((one) => one.target === target.name);
@@ -191,7 +209,7 @@ async function compare(beat: FrontBeat, row: FrontWatchRow | null, sessions: Ses
     });
     return [...kept, ...[...now].flatMap(([key, one]) => (known.has(key) ? [] : [nextOf(target, null, one)]))];
   });
-  return { candidates, isWaiting, fixes: [...fixes.values()], isWoken, records: tally.records() };
+  return { candidates: [...compared, ...waiting], isWaiting, fixes: [...fixes.values()], isWoken, records: tally.records(), hasStates: states !== null && hasFrontDigests(beat.request) };
 }
 
 /** 見張りの行の書き込み。変わらなければ null。待っているものも食い違いも渡す記録も無ければ、読んだときから変わっていないときだけ消す */
@@ -227,11 +245,11 @@ function logRecords(log: Logger, records: readonly FrontRecord[]): void {
 
 async function check(beat: FrontBeat, isExpired: () => boolean): Promise<FrontReply> {
   const { auth, request, deps, local, runtime, nowMs, log } = beat;
-  if ((await deps.featureFlags?.isOn("front_check", auth.userId)) !== true) return NOTHING;
+  if ((await deps.featureFlags?.isOn("front_check", auth.userId)) !== true) return NOT_CHECKED;
   const tells = supportsFeature(runtime, "front_check");
   const sessions: Sessions = new Map((await readContainers(deps.db, auth.machineId)).map((row) => [row.session_id, row]));
-  const due = isDue(beat, sessions);
-  if (!due && !(tells && beat.mayHoldRecords)) return NOTHING;
+  const due = isDue(beat, sessions, beat.mark.front_checked_at, ROUND_MS);
+  if (!due && !(tells && beat.mayHoldRecords)) return NOT_CHECKED;
 
   const read = await load(deps.db, frontWatchCodec, frontWatchKey({ machine_id: auth.machineId }), "local");
   const row = read?.row ?? null;
@@ -239,16 +257,16 @@ async function check(beat: FrontBeat, isExpired: () => boolean): Promise<FrontRe
   const taken = new Set<string>(request.front_records_taken);
   // 受け取れない版には渡さないので、残さない
   const records = tells ? [...(row?.records ?? []).filter(({ record_id }) => !taken.has(record_id)), ...(round?.records ?? [])].slice(-FRONT_RECORDS_MAX) : [];
-  if (isExpired()) return NOTHING;
+  if (isExpired()) return NOT_CHECKED;
   // 照らさない回は、受け取ったと返った記録だけを消す
   const write = watchWrite(beat, read, round ?? { candidates: row?.candidates ?? [], isWaiting: row?.purge_pending !== undefined }, records);
   // 読んだ後に依頼が作られていれば外れる。この回は無かったことにし、次の回に同じ行から続ける
-  if (write !== null && !(await writeAtomically(deps.db, [write], log)).ok) return NOTHING;
+  if (write !== null && !(await writeAtomically(deps.db, [write], log)).ok) return NOT_CHECKED;
   logRecords(log, round?.records ?? []);
   if (round?.isWoken === true) await local.wakeForInput(deps.db, auth.userId, auth.machineId);
   return {
     reply: { ...(round === null || round.fixes.length === 0 ? {} : { front_fixes_wanted: [...round.fixes] }), ...(records.length === 0 ? {} : { front_records: records }) },
-    checkedAt: round === null ? null : isoOf(nowMs),
+    checked: { ...(round === null ? {} : { front_checked_at: isoOf(nowMs) }), ...(round?.hasStates === true ? { front_states_checked_at: isoOf(nowMs) } : {}) },
   };
 }
 
@@ -271,5 +289,5 @@ export async function frontCheck(beat: FrontBeat): Promise<FrontReply> {
   } finally {
     clearTimeout(timer);
   }
-  return NOTHING;
+  return NOT_CHECKED;
 }

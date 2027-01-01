@@ -6,7 +6,7 @@ import { at } from "./fields.ts";
 import { ownedBy } from "./marks.ts";
 import { one, PROJECT_A } from "./samples.ts";
 
-// 最初の 1 件の案内（issues/3953/design.md の「入出力のコントラクト」）。どれも呼んだ本人の案内だけを読み書きし、ほかの人の案内を指す項目を持たない
+// 最初の 1 件の案内（docs/nd-factory/detail/users-and-teams.md の「最初の 1 件の案内の行」）。どれも呼んだ本人の案内だけを読み書きし、ほかの人の案内を指す項目を持たない
 const { read, write } = ownedBy("#4002");
 
 const firstGuide = z.strictObject({

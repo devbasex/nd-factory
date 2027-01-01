@@ -201,5 +201,8 @@ export function suggestionFor(situation: RepoSituation): { heading: MessageKey; 
   return { heading, suggestion: { title, note, action }, params };
 }
 
+/** 最初の 1 件の案内と重なるので、案内が開いている間は勧めない状態。前のセッションの続きと、ほかのセッションを開く・再開する勧めは残す */
+export const GUIDED: ReadonlySet<RepoSituation["kind"]> = new Set(["ndfMissing", "noIssues", "openIssues", "unassigned"]);
+
 /** ほかの作業（1 件だけ実装・調査・相談・質問）。押すと文を入力欄に入れる */
 export const OTHER_WORK = ["one", "investigate", "consult", "question"] as const;
