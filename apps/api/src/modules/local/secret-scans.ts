@@ -50,6 +50,9 @@ function planOf(row: ScanFields, plans: readonly SettingPlanRow[]) {
   return row.plan === undefined ? null : { ...row.plan, plan_id: null };
 }
 
+/** 上限で切った候補の数の欄。切っていないときと、数を送らない前の nd ランタイムでは付けない */
+const restOf = ({ candidates_rest }: Pick<ScanFields, "candidates_rest">): Pick<ScanFields, "candidates_rest"> => (candidates_rest === undefined ? {} : { candidates_rest });
+
 // フロントに出す探した結果
 function scanView(row: ScanFields, plans: readonly SettingPlanRow[] = []) {
   return {
@@ -57,6 +60,7 @@ function scanView(row: ScanFields, plans: readonly SettingPlanRow[] = []) {
     machine_id: row.machine_id,
     state: row.state,
     candidates: row.candidates,
+    ...restOf(row),
     scanned_at: row.scanned_at,
     plan: planOf(row, plans),
     created_at: row.created_at,
@@ -134,6 +138,7 @@ export async function secretScansUpdate(db: Db, machineId: Id<"mch">, request: S
       update: [
         { kind: "set", path: "state", value: "scanned" },
         { kind: "set", path: "candidates", value: scan.candidates },
+        ...(scan.candidates_rest === undefined ? [] : [{ kind: "set" as const, path: "candidates_rest", value: scan.candidates_rest }]),
         { kind: "set", path: "scanned_at", value: now },
         { kind: "set", path: "updated_at", value: now },
         { kind: "increment", path: "version", by: 1 },
@@ -185,6 +190,7 @@ export async function secretTransferPlansCreate(deps: LocalDeps, db: Db, machine
     scan_id: newId("scn", writing.clock),
     state: "scanned",
     candidates: request.candidates,
+    ...restOf(request),
     scanned_at: now,
     created_at: now,
     updated_at: now,

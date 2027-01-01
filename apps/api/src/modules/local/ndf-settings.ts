@@ -101,8 +101,8 @@ export function ndfSettingsListHandler(deps: LocalDeps): Handler {
     const row = await readValues(ctx.db, machine.machine_id, place);
     if (row === null || row.expire_at * 1000 <= nowMs) return EMPTY_LIST;
     const schema = row.definitions_digest === null ? null : await readSchema(ctx.db, machine.machine_id, row.definitions_digest);
-    const { machine_id, ndf_version, problem, values, unknown, undelivered, read_at, received_at } = row;
-    return { result: { ok: true, items: [{ machine_id, place, ndf_version, definitions: schema?.definitions ?? null, problem, values, unknown, ...(undelivered === undefined ? {} : { undelivered }), read_at, received_at }], next_cursor: null }, writes: [] };
+    const { machine_id, ndf_version, problem, values, unknown, undelivered, rest, read_at, received_at } = row;
+    return { result: { ok: true, items: [{ machine_id, place, ndf_version, definitions: schema?.definitions ?? null, problem, values, unknown, ...(undelivered === undefined ? {} : { undelivered }), ...(rest === undefined ? {} : { rest }), read_at, received_at }], next_cursor: null }, writes: [] };
   };
 }
 

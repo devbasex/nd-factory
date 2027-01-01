@@ -3,7 +3,7 @@ import { idOf } from "../ids.ts";
 import { itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { secretScanState, secretTransferPlan, type SecretTransferPlan } from "../rows/local.ts";
-import { candidateOf, SECRET_CANDIDATES_MAX, secretCandidate } from "../secret-sources.ts";
+import { candidateOf, foundCandidatesShape } from "../secret-sources.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { list, one, PROJECT_A, uuid } from "./samples.ts";
@@ -22,7 +22,7 @@ const scan = z.strictObject({
   scan_id: idOf("scn"),
   machine_id: idOf("mch"),
   state: secretScanState,
-  candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
+  ...foundCandidatesShape,
   scanned_at: at.nullable(),
   plan: secretTransferPlan.extend({ plan_id: idOf("spl").nullable() }).nullable(),
   created_at: at,

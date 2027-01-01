@@ -26,11 +26,11 @@ export function createArea({ base: { io, log }, link: { exchange, finish }, sess
       return {};
     }
     const { data, failed } = await exchange("secret_plans", "secret_transfer_plans/create", prepared.send, secretTransferPlanResponse, [item.container_id]);
-    const outcome = data !== null ? secretPlans.outcomeOf(item, prepared.candidates, data.result) : failed.kind === "rejected" ? { result: "failed" as const, text: rejectedText(failedOf(failed)) } : null;
+    const outcome = data !== null ? secretPlans.outcomeOf(item, prepared.found, data.result) : failed.kind === "rejected" ? { result: "failed" as const, text: rejectedText(failedOf(failed)) } : null;
     if (outcome !== null) {
       if (place !== undefined) await writeSecretPlanOutcome(sessions.jobs, place.container_id, item.request_id, outcome);
       secretPlans.settle(item);
-      log("secret_planned", { action: item.action, candidates: prepared.candidates.length, entries: prepared.send.entries.length, result: outcome.result });
+      log("secret_planned", { action: item.action, candidates: prepared.found.candidates.length, entries: prepared.send.entries.length, result: outcome.result });
     }
     return await finish(failed);
   };

@@ -33,10 +33,10 @@ const B = "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01";
 /** 2 つ以上の人がページで選んでいるもの */
 const scope = (selected: GroupScope["selected"], name: string): GroupScope => ({ selected, name, places: [{ value: "default", label: "自社" }, { value: B, label: "取引先 B" }, { value: "any", label: "どのグループでも使う" }] });
 
-type Options = { holder?: Parameters<typeof SecretTransfer>[0]["holder"]; plan?: Row | null; secrets?: Row[]; candidates?: Row[]; transfers?: Row[]; group?: GroupScope; state?: string; scanState?: string; reply?: () => unknown };
-async function open({ holder = { holder: "user" }, plan = null, secrets = [], candidates = CANDIDATES, transfers = [], group, state = "online", scanState = "scanned", reply = () => ({ ok: true, item: {} }) }: Options = {}) {
+type Options = { holder?: Parameters<typeof SecretTransfer>[0]["holder"]; plan?: Row | null; secrets?: Row[]; candidates?: Row[]; rest?: Row; transfers?: Row[]; group?: GroupScope; state?: string; scanState?: string; reply?: () => unknown };
+async function open({ holder = { holder: "user" }, plan = null, secrets = [], candidates = CANDIDATES, rest = {}, transfers = [], group, state = "online", scanState = "scanned", reply = () => ({ ok: true, item: {} }) }: Options = {}) {
   const { client, calls } = clientOf({
-    "secret_scans.list": () => list([{ scan_id: SCAN, machine_id: MACHINE, state: scanState, candidates, scanned_at: AT, plan, created_at: AT, expires_at: "2099-01-01T00:00:00.000Z" }]),
+    "secret_scans.list": () => list([{ scan_id: SCAN, machine_id: MACHINE, state: scanState, candidates, ...rest, scanned_at: AT, plan, created_at: AT, expires_at: "2099-01-01T00:00:00.000Z" }]),
     "secret_transfers.list": () => list(transfers),
     "secrets.list": () => list(secrets),
     "secret_transfers.create": reply,
@@ -75,6 +75,13 @@ it("候補の種類・場所・大きさ・推す扱いを出し、コピーで�
   // 書く欄は、選んである候補の「何のキーか」だけ
   expect([...host.querySelectorAll('textarea, input:not([type="checkbox"])')].map((field) => (field as HTMLInputElement).labels?.[0]?.textContent)).toEqual([expect.stringContaining("何のキーか")]);
   expect(writes()).toEqual([]);
+});
+
+it("切った候補の残りの数と、全部を見る方法（探す場所）を出す。数が届いていなければ出さない", async () => {
+  const note = (host: HTMLElement) => host.querySelector('[data-part="remaining"]');
+  const { host } = await open({ rest: { candidates_rest: 12 } });
+  expect(note(host)!.textContent).toMatch(/12 件.*全部は.*~\/\.zshrc.*~\/\.ssh/);
+  expect(note((await open()).host)).toBeNull();
 });
 
 it("チームの置き場ではチームを登録先にし、登録済みの名前は選んだときだけ、用途を送らずに置き換える", async () => {

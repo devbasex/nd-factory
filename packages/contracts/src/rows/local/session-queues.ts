@@ -3,7 +3,7 @@ import { idOf } from "../../ids.ts";
 import { NDF_SUPERVISOR_NAMES } from "../../ndf-run.ts";
 import { rowCodec } from "../../row-codec.ts";
 import { githubRepo, issueTracker, utcDateTime } from "../../values.ts";
-import { expireAt, overwriteRow, type RowKey, uuid } from "../common.ts";
+import { expireAt, overwriteRow, restCount, type RowKey, uuid } from "../common.ts";
 import { sessionProblem } from "./session-problems.ts";
 import { SUB_PATROL_REPOSITORIES_MAX, SUB_PROBLEMS_MAX, subPatrolTimes, subProblem } from "./sub-patrols.ts";
 
@@ -74,8 +74,6 @@ export const QUEUE_VERIFIES_MAX = 50;
 export const QUEUE_TOGETHER_MAX = 50;
 // NDF の状態と種類の語
 const queueWord = z.string().min(1).max(32);
-// 上限で切った一覧の、送らなかった数（docs/nd-factory/refusal-rules.md の「断る・待たせる・減らすときに出すもの」）。切っていないときと、前の nd ランタイムでは無い（#3687）
-const restCount = z.int().min(1).optional();
 // 待っている理由。issues は blocked by の完了を待つ相手（GitHub の owner/name と番号）
 export const queueWait = z.strictObject({ kind: queueWord, issues: z.array(z.strictObject({ repo: z.string().min(1).max(141), number: z.int().min(1) })).max(10), issues_rest: restCount });
 // 流している実行の、`ndf supervisor` のスロットの状態（slot。held 使っている・freed マージを待つ間返した・wanted 取り直しを待っている・no_slot 持たない）と、

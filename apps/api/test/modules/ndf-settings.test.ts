@@ -76,6 +76,17 @@ describe("読み取りを残して返す", () => {
     expect(await at.report({ reading: reading("pc") })).toMatchObject({ definitions_wanted: true });
   });
 
+  it("nd ランタイムが数えた残りの数を、持ち主にだけ返す。数を送らない前の版の読み取りでは付けない", async () => {
+    const at = setup();
+    const rest = { definitions: 1, values: 2, unknown: 3 };
+    const values = reading("pc").values.map((value) => ({ ...value, rest: { unused: 4 } }));
+    await at.report({ reading: reading("pc", { values, rest }), definitions: DEFINITIONS.map((d) => ({ ...d, scopes_rest: 5 })) });
+    expect(await at.read("pc")).toMatchObject([{ rest, values: [{ rest: { unused: 4 } }], definitions: [{ scopes_rest: 5 }] }]);
+    expect(await at.read("pc", human(MEMBER))).toEqual([]);
+    await at.report({ reading: reading("pc"), definitions: DEFINITIONS });
+    expect((await at.read("pc"))[0]).not.toHaveProperty("rest");
+  });
+
   it("読めなかった場所は、理由と版を返す", async () => {
     const at = setup();
     const problem = { code: "unsupported", text: "" } as const;

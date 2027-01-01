@@ -1,5 +1,6 @@
 import { FIRST_ACCOUNT_GROUP, type HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
 import { SECRET_DESCRIPTION_MAX } from "@nd-factory/contracts/rows/secrets";
+import { SECRET_SOURCES } from "@nd-factory/contracts/secret-sources";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { FrameState, ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -18,6 +19,7 @@ import { usePollWhile } from "./shared/poll.ts";
 import { OfflineNote } from "./shared/refusal-next-step.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { RemainingNote } from "./shared/truncated-note.tsx";
 
 // 設定の「アカウント」と「チーム」の「シークレット」の「PC から転送」（docs/nd-factory/secret-transfer.md の「フロント」）。PC を選んで探すよう頼み、
 // PC が返した候補の名前・種類・見つけた場所・大きさ・推す扱いを並べ、選んだ候補の登録先（名前・渡すプロジェクト・渡し方）を決めて確定する。
@@ -307,6 +309,7 @@ function Candidates({ scan, registered, frame, holder, group, online, busy, onCo
           </div>
         );
       })}
+      <RemainingNote remaining={scan.candidates_rest} all={t("screens.secretTransfer.rest", { places: SECRET_SOURCES.map(({ path }) => path).join(t("screens.secretTransfer.placeSeparator")) })} />
       {drafts.size === 0 ? null : (
         <>
           <fieldset className="nd-choices" data-part="transfer-projects">

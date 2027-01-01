@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SECRET_VALUE_MAX_BYTES } from "@nd-factory/contracts/rows/secrets";
+import { SECRET_CANDIDATES_MAX } from "@nd-factory/contracts/secret-sources";
 import { scanSecretCandidates } from "../src/secret-scan.ts";
 
 // PC の認証情報の候補を、決めた場所だけから探す（docs/nd-factory/secret-transfer.md の「見つける場所」「推す扱い」、T1・T4・T5）。
@@ -43,14 +44,14 @@ afterEach(async () => {
 
 describe("scanSecretCandidates", () => {
   it("候補には名前・種類・場所・大きさ・推す扱いだけが出て、作り物の値はどこにも出ない", async () => {
-    const candidates = await scanSecretCandidates(home);
+    const { candidates } = await scanSecretCandidates(home);
     const shown = JSON.stringify(candidates);
     for (const value of VALUES) expect(shown).not.toContain(value);
     expect(candidates.find((c) => c.name === "OPENAI_API_KEY")).toEqual({ name: "OPENAI_API_KEY", kind: "env", location: "~/.zshrc", bytes: null, advice: "copy", reason: "known_tool", tool: "openai", delivery: "always", selected: true });
   });
 
   it("環境変数は、ツールの名前と秘密らしい語尾を「写す」、PC だけの設定を「要らない」、断る名前を「写せない」にする。同じ名前は先に見つけた場所の 1 件", async () => {
-    const env = Object.fromEntries((await scanSecretCandidates(home)).filter((c) => c.kind === "env").map((c) => [c.name, [c.location, c.advice, c.reason, c.selected]]));
+    const env = Object.fromEntries((await scanSecretCandidates(home)).candidates.filter((c) => c.kind === "env").map((c) => [c.name, [c.location, c.advice, c.reason, c.selected]]));
     expect(env).toEqual({
       OPENAI_API_KEY: ["~/.zshrc", "copy", "known_tool", true],
       ACME_TOKEN: ["~/.zshrc", "copy", "secret_suffix", true],
@@ -64,7 +65,7 @@ describe("scanSecretCandidates", () => {
   });
 
   it("ファイルは場所ごとに推す扱いを決め、上限を超えるもの・長く使えるキー・OS の保管庫・NDF の認証は「写せない」、ログインの状態は「セッションでログインする」にする", async () => {
-    const files = (await scanSecretCandidates(home)).filter((c) => c.kind === "file").map(({ name, location, advice, reason, tool, selected }) => ({ name, location, advice, reason, tool, selected }));
+    const files = (await scanSecretCandidates(home)).candidates.filter((c) => c.kind === "file").map(({ name, location, advice, reason, tool, selected }) => ({ name, location, advice, reason, tool, selected }));
     expect(files).toEqual([
       { name: "AWS_CONFIG_FILE", location: "~/.aws/config", advice: "copy", reason: "config_file", tool: "aws_sso", selected: true },
       { name: null, location: "~/.aws/credentials", advice: "refused", reason: "cloud_key_not_allowed", tool: "aws_access_key", selected: false },
@@ -81,19 +82,33 @@ describe("scanSecretCandidates", () => {
   it("サービスアカウントのキーの ADC と、キーを書いた AWS の設定は「写せない」", async () => {
     await put(".config/gcloud/application_default_credentials.json", JSON.stringify({ type: "service_account", private_key: "acme" }));
     await put(".aws/config", "[default]\naws_secret_access_key = acme\n");
-    const reasons = Object.fromEntries((await scanSecretCandidates(home)).map((c) => [c.location, c.reason]));
+    const reasons = Object.fromEntries((await scanSecretCandidates(home)).candidates.map((c) => [c.location, c.reason]));
     expect(reasons["~/.config/gcloud/application_default_credentials.json"]).toBe("cloud_key_not_allowed");
     expect(reasons["~/.aws/config"]).toBe("cloud_key_not_allowed");
   });
 
   it("一覧の外の場所は候補に出ず、何も無いホームでは候補が空", async () => {
-    const locations = (await scanSecretCandidates(home)).map((c) => c.location);
+    const locations = (await scanSecretCandidates(home)).candidates.map((c) => c.location);
     expect(locations.filter((l) => l.includes("acme-secrets") || l.includes("work/"))).toEqual([]);
     const empty = await mkdtemp(join(tmpdir(), "nd-runtime-secret-scan-empty-"));
     try {
-      expect(await scanSecretCandidates(empty)).toEqual([]);
+      expect(await scanSecretCandidates(empty)).toEqual({ candidates: [] });
     } finally {
       await rm(empty, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["上限ちょうどなら、残りの数を付けない", 0],
+    ["上限を超えたら、載せなかった数を付ける", 3],
+  ])("%s", async (_name, over) => {
+    const many = await mkdtemp(join(tmpdir(), "nd-runtime-secret-many-"));
+    try {
+      await writeFile(join(many, ".zshrc"), Array.from({ length: SECRET_CANDIDATES_MAX + over }, (_, i) => `export ACME_${i}_TOKEN=x`).join("\n"));
+      const { candidates, candidates_rest } = await scanSecretCandidates(many);
+      expect([candidates.length, candidates_rest]).toEqual([SECRET_CANDIDATES_MAX, over === 0 ? undefined : over]);
+    } finally {
+      await rm(many, { recursive: true, force: true });
     }
   });
 });

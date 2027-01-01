@@ -2,7 +2,7 @@ import { z } from "zod";
 import { idOf } from "../../ids.ts";
 import { SECRET_TRANSFER_ENTRIES_MAX, secretTransferPlanEntry, secretTransferResult } from "../../rows/local.ts";
 import { SECRET_VALUE_MAX_BYTES, secretKind, secretName } from "../../rows/secrets.ts";
-import { SECRET_CANDIDATES_MAX, secretCandidate, secretLocation } from "../../secret-sources.ts";
+import { foundCandidatesShape, secretLocation } from "../../secret-sources.ts";
 import { ownedBy } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
 
@@ -59,7 +59,7 @@ export type SecretTransferDeliverResponse = z.infer<typeof secretTransferDeliver
 // 候補は nd ランタイムが PC で探したもので、コンテナの書いたものを使わない。案の行は候補の番号で指し、値の欄を形の上で持たない
 export const secretTransferPlanRequest = z.strictObject({
   session_id: idOf("ses"),
-  candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX),
+  ...foundCandidatesShape,
   entries: z.array(secretTransferPlanEntry).max(SECRET_TRANSFER_ENTRIES_MAX),
 });
 export type SecretTransferPlanRequest = z.infer<typeof secretTransferPlanRequest>;

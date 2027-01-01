@@ -19,11 +19,11 @@ export function createArea({ base: { io, log }, link: { exchange, finish, handle
       return handleFailure(failed);
     }
     if (data.scans.length > 0) {
-      const candidates = await scanSecretCandidates(io.home);
+      const found = await scanSecretCandidates(io.home);
       const waiting = new Set(secretScanResults.map((result) => result.scan_id));
-      secretScanResults = [...secretScanResults, ...data.scans.filter((scan) => !waiting.has(scan.scan_id)).map((scan) => ({ scan_id: scan.scan_id, candidates }))];
+      secretScanResults = [...secretScanResults, ...data.scans.filter((scan) => !waiting.has(scan.scan_id)).map((scan) => ({ scan_id: scan.scan_id, ...found }))];
       // 数だけを残す。名前と場所は書かない
-      log("secret_scanned", { scans: data.scans.length, candidates: candidates.length });
+      log("secret_scanned", { scans: data.scans.length, candidates: found.candidates.length });
     }
     return await finish(null);
   };

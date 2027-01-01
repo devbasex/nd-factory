@@ -1104,6 +1104,15 @@
       ]
     },
     {
+      "title": "「ndf設定」で表示しきれない設定を読むマニュアル",
+      "summary": "「ほかに ○ 件あります。」と出たときに、残りの設定も会話で全部読む",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/ndf-settings.md",
+      "covers": [
+        "apps/web/src/screens/ndf-settings.tsx"
+      ]
+    },
+    {
       "title": "自分で作った起動の設定を直すマニュアル",
       "summary": "「起動の設定を自分で管理しています」と出た PC で、設定を直して案内を消す",
       "section": "うまくいかないとき",
