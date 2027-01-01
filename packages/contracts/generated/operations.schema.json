@@ -76814,7 +76814,7 @@
 {
 "type": "string",
 "minLength": 1,
-"maxLength": 32768,
+"maxLength": 1048576,
 "pattern": "^[^\\u0000]*$"
 },
 {
@@ -76916,7 +76916,7 @@
 {
 "type": "string",
 "minLength": 1,
-"maxLength": 32768,
+"maxLength": 1048576,
 "pattern": "^[^\\u0000]*$"
 },
 {
@@ -77025,7 +77025,7 @@
 {
 "type": "string",
 "minLength": 1,
-"maxLength": 32768,
+"maxLength": 1048576,
 "pattern": "^[^\\u0000]*$"
 },
 {
@@ -77823,7 +77823,7 @@
 {
 "type": "string",
 "minLength": 1,
-"maxLength": 32768,
+"maxLength": 1048576,
 "pattern": "^[^\\u0000]*$"
 },
 {
@@ -77951,7 +77951,7 @@
 {
 "type": "string",
 "minLength": 1,
-"maxLength": 32768,
+"maxLength": 1048576,
 "pattern": "^[^\\u0000]*$"
 },
 {
@@ -78056,7 +78056,7 @@
 {
 "type": "string",
 "minLength": 1,
-"maxLength": 32768,
+"maxLength": 1048576,
 "pattern": "^[^\\u0000]*$"
 },
 {

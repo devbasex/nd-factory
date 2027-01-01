@@ -7,7 +7,7 @@ import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { accountGroupRef, heldAccountGroupRef } from "../rows/account-groups.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { SESSION_SECRETS_MAX, sessionContainerState } from "../rows/local.ts";
-import { SECRET_PROJECTS_MAX, SECRET_SHARES_MAX, SECRET_VALUE_MAX_BYTES, secretDelivery, secretDescription, secretHolderId, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
+import { SECRET_PROJECTS_MAX, SECRET_SHARES_MAX, secretDelivery, secretDescription, secretHolderId, secretKind, secretName, secretToolId } from "../rows/secrets.ts";
 import { registeredToolId } from "../secret-tools.ts";
 import { githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
@@ -73,9 +73,11 @@ const secret = (n: number, over: Partial<SecretItem>): SecretItem => ({
 });
 const SECRETS = [secret(1, {}), secret(2, { name: "NPM_CONFIG_USERCONFIG", kind: "file", delivery: "ask", description: "社内のレジストリの設定", tool: "npmrc", value_updated_at: "2026-01-01T00:00:00.000Z" })];
 
-// 値の長さはバイトで数えるため、ここでは文字の数だけを見て、正しい上限は操作が照らす。環境変数に入れられない NUL は受けない
+// 値の上限（SECRET_VALUE_MAX_BYTES）は操作だけが照らし、超えたら value_too_long を今の値・上限・減らし方と一緒に返す。
+// ここの文字の数は、異常に大きい入力を止めるだけの、ゆるい上限にする。環境変数に入れられない NUL は受けない
+const VALUE_INPUT_MAX_CHARS = 1_048_576;
 // eslint-disable-next-line no-control-regex
-const value = z.string().min(1).max(SECRET_VALUE_MAX_BYTES).regex(/^[^\u0000]*$/);
+const value = z.string().min(1).max(VALUE_INPUT_MAX_CHARS).regex(/^[^\u0000]*$/);
 // 名前が AWS_CONFIG_FILE のファイルは、設定ファイルの中身の代わりに、開始 URL とリージョンの組でも受ける。ほかの名前と種類では操作が断る。
 // 変更で片方だけを送れるのは、組で登録したものだけ（ほかは value_required）
 const newValue = z.union([value, awsSso]);
