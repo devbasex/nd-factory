@@ -211,6 +211,30 @@
       ]
     },
     {
+      "title": "設計の見本を見ずに、早く作ってもらう",
+      "summary": "設計の承認の質問が出た後に「先に作らない」へ変え、古い質問が消えたかを確かめる",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/skip-design-review.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/design_first.py",
+        "plugins/ndf/src/ndf/domains/run/design_move.py",
+        "plugins/ndf/src/ndf/domains/queue/design_moves.py"
+      ]
+    },
+    {
+      "title": "以前の設計の質問が残っているとき",
+      "summary": "設計を先に見る設定を使っていないのに残っている質問に、答えるかどうかを決める",
+      "section": "使い方",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/old-design-question.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/design_gate.py",
+        "plugins/ndf/src/ndf/domains/run/design_move.py",
+        "plugins/ndf/src/ndf/domains/queue/design_moves.py"
+      ]
+    },
+    {
       "title": "設計の資料や見本を、先に作って見せてもらうかを決める",
       "summary": "作り始める前に設計や見本を見たいか、待たずに作ってほしいかを、Issue に 1 行で書く",
       "section": "使い方",
@@ -696,6 +720,18 @@
       ]
     },
     {
+      "title": "まだ始まらない仕事が、何を待っているかを見分ける",
+      "summary": "待つだけでよいか、自分がすることがあるかを、進み具合の表から見分ける",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/not-started.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/status.py",
+        "plugins/ndf/src/ndf/domains/queue/issue_rows.py",
+        "plugins/ndf/src/ndf/domains/queue/start_waits.py"
+      ]
+    },
+    {
       "title": "進む順番を変える・ほかの Issue を待たせる",
       "summary": "まとめて任せた Issue の順番を変え、1 件を待たせる",
       "section": "開発の手順",
@@ -777,6 +813,30 @@
       ]
     },
     {
+      "title": "段階と承認の関係を知る",
+      "summary": "段階ごとの違いと、自分のプロジェクトで承認の質問がいつ出るかを確かめる",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/stage-and-approval.md",
+      "covers": [
+        "plugins/ndf/src/ndf/core/approval_route.py",
+        "plugins/ndf/src/ndf/core/production_delivery.py",
+        "plugins/ndf/src/ndf/domains/project/phase_*.py",
+        "plugins/ndf/src/ndf/domains/run/gate.py"
+      ]
+    },
+    {
+      "title": "段階が、自動で「初期開発」になったとき",
+      "summary": "知らせを読んでそのままでよいかを決め、必要なら段階を変えるか取り消す",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/auto-stage.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/project/phase_*.py",
+        "plugins/ndf/src/ndf/domains/hooks/phase_watch.py"
+      ]
+    },
+    {
       "title": "設定の値を選ぶ質問に答える",
       "summary": "段階や承認の取り方など、大事な設定の値を自分で選んで決める",
       "section": "開発の手順",
@@ -788,6 +848,39 @@
         "plugins/ndf/skills/approval-settings/**",
         "plugins/ndf/skills/merge-settings/**",
         "plugins/ndf/skills/release-settings/**"
+      ]
+    },
+    {
+      "title": "設定をまとめて決めるかどうかの答えを残す",
+      "summary": "設定をまとめて決める作業を行うか行わないかを、理由と一緒にプロジェクトの記録に残す",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setup-answer.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/settings/setup_record.py"
+      ]
+    },
+    {
+      "title": "設定を「だれが・なぜ決めたか」を残す・確かめる",
+      "summary": "設定を決めた人と理由を一覧で見て、今の値でよいと決めたことを記録する",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-decisions.md",
+      "covers": [
+        "plugins/ndf/src/ndf/core/setting_decisions.py",
+        "plugins/ndf/src/ndf/domains/settings/decide.py",
+        "plugins/ndf/src/ndf/domains/settings/decisions.py"
+      ]
+    },
+    {
+      "title": "確かめたほうがよい設定を見つけて、直す",
+      "summary": "誤った値や今の様子と合わない値を一覧から見つけ、直すかそのままにするかを決める",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-findings.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/settings/findings.py",
+        "plugins/ndf/src/ndf/domains/settings/survey.py"
       ]
     },
     {
@@ -951,6 +1044,16 @@
       ]
     },
     {
+      "title": "使われなかった書きかけの設計が残ったとき",
+      "summary": "Issue に残された書きかけの設計を確かめ、使いたい所があれば AI に伝える",
+      "section": "うまくいかないとき",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/kept-design-changes.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/design_outside.py"
+      ]
+    },
+    {
       "title": "接続の切れや混み合いで待っているとき",
       "summary": "待てばよいか、続きを頼むかを、進み具合の表に出ている文で見分ける",
       "section": "うまくいかないとき",
@@ -970,6 +1073,17 @@
       "covers": [
         "plugins/ndf/src/ndf/domains/settings/scopes.py",
         "plugins/ndf/src/ndf/domains/settings/write.py"
+      ]
+    },
+    {
+      "title": "設定のファイルを読めないとき",
+      "summary": "「JSON の形でない」「読めない」と出た設定のファイルの、どこを直すかを調べて直す",
+      "section": "うまくいかないとき",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-file-unreadable.md",
+      "covers": [
+        "plugins/ndf/src/ndf/core/settings.py",
+        "plugins/ndf/src/ndf/core/upgrades.py"
       ]
     },
     {
