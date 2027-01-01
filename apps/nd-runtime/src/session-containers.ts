@@ -164,6 +164,8 @@ export type SessionManagerDeps = {
   onStartTrouble?: (sessionId: string, trouble: SessionTrouble) => void;
   /** 止める・削除・続きを流す指示が失敗した。`text` は手順の出力の末尾で、渡した値は伏せてある。値を伏せられないときは空 */
   onInstructionFailed?: (sessionId: string, trouble: SessionTrouble & { readonly instruction: LoggedInstruction }) => void;
+  /** 止める指示を受けたか（`received`）、その指示でコンテナを止めた（`stopped`）。再起動で止めるときも呼ぶ */
+  onStopProgress?: (sessionId: string, phase: "received" | "stopped") => void;
   /** ストレージが停止の段階にあり、新しいセッションと再開を断るか（disk-space.md の「段階と動き」） */
   startsStopped?: () => boolean;
   /** 本物のサイドカーを起こす前に呼ぶ。片付けの一時のサイドカーが同じボリュームを使っていれば止める */
@@ -180,7 +182,7 @@ export type SessionManagerDeps = {
 export type SessionInstructionParts = Pick<
   SessionManagerDeps,
   | "machineStopped" | "containersAllowed" | "startsStopped" | "usesMissionScenarios" | "isScenarioFeatureOn" | "usesSettingsSkill" | "usesPlugins" | "missionApi" | "usesConnectors"
-  | "onSessionStopped" | "onProblem" | "onStartTrouble" | "onInstructionFailed" | "onProjectDockerfile" | "onOutOfMemory" | "onTmpNotCleared"
+  | "onSessionStopped" | "onProblem" | "onStartTrouble" | "onInstructionFailed" | "onStopProgress" | "onProjectDockerfile" | "onOutOfMemory" | "onTmpNotCleared"
   | "forgetCloudTokens" | "holdMissionToken" | "holdConnectorProof" | "takeConnectorProof"
   | "releaseCarry" | "forgetLeft" | "carryIn" | "receiveHandoff" | "deliverSettings" | "beforeSidecar"
 > & {

@@ -449,6 +449,7 @@ API への送信と、起こす合図の接続が続かないときは、次の�
 | 行 | 分かること |
 | --- | --- |
 | `session_instruction_failed` | 止める・削除する・続きを流す指示の失敗。セッションの ID（`session_id`）・指示の種類（`instruction`。`stop` は止める、`delete` は削除する、`run` は続きを流す）・失敗した段階（`step`）・理由の種類（`problem`）・手順の出力の末尾（`text`）・会話を起こし直したか（`relaunched`） |
+| `session_stop_progress` | 止める指示の進み。セッションの ID（`session_id`）と、指示を受けた（`phase` が `received`）か、コンテナを止めた（`stopped`）。`received` だけで `stopped` が無ければ、止めている途中か、止められなかったか、途中で取りやめか強制への切り替えがあった |
 | `session_container_problem` | セッションのコンテナやイメージの用意・手入れの失敗。理由の種類（`reason`）と、分かるときはセッションの ID（`session_id`）・失敗したコマンドの終了コード（`exit_code`）。終了コードの 124 は時間切れである。理由が `session_butler_version_mixed` の行には、動いている会話の NDF（`running_major`）と、今入っている NDF（`current_major`）のメジャーバージョンも入る |
 
 - まず `session_id` と時刻で、失敗した操作の行を探す。次に `step` と `problem` で、どこで何に失敗したかを見て、`text` で詳しい理由を読む

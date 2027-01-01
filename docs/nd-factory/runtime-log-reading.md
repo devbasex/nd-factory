@@ -87,7 +87,7 @@ sequenceDiagram
 | `update` | 版の入れ替えと、前の版へ戻ったこと | `runtime_updated`・`runtime_update_failed`・`runtime_rolled_back`・`node_switch_failed` |
 | `service` | nd ランタイムの起動・停止・動いていなかった間 | `run_started`・`run_stopped`・`clock_jumped` |
 | `storage` | PC 本体の空きの見張りと段階 | `storage_unmeasured`・`storage_measured`・`storage_stage_changed` |
-| `session` | 自分のセッションの開始・停止・受け渡しの失敗と、使ったことの記録 | `session_start_trouble`・`message_not_delivered`・`diagnosis_read` |
+| `session` | 自分のセッションの開始・停止・受け渡しの失敗と、止める指示の進みと、使ったことの記録 | `session_start_trouble`・`session_stop_progress`・`message_not_delivered`・`diagnosis_read` |
 | `front` | nd ランタイムとフロントの食い違いを、見つけた・直した・頼んだ・知らせた数と、理由の種類。行の形だけを決めてあり、まだ書かれない | `front_checked` |
 
 | 出す範囲 | 決まり |
@@ -134,6 +134,7 @@ sequenceDiagram
 - `storage_unmeasured` の段階は `target`・`space`・`samples`・`vdisk`・`breakdown`・`record` のどれかである。起きてから 1 度も測れていなければ、最後に測れた時刻は空（null）で、途切れた長さは測り始めてから数える
 - `run_started` の 2 つの項目は、前の回が残した状態の写し（`runtime-status.json`）から読む。動いていた時刻はおよそ 1 分ごとに残すので、突然切れたときはその分だけ早い時刻になる。写しが無ければ、どちらも空（null）にする
 - `session_instruction_failed` の出力の末尾は、渡した値を伏せてから書く。nd ランタイムを起こし直した後は、渡した値をコンテナの中の置き場から読み直す。読み直せなければ、続きを流す指示の出力は空にする。止める・削除の指示の出力は Docker の答えなので、コンテナが止まっていて値の置き場が無いときは残し、動いているのに読めないときは空にする
+- 止める指示は、うまくいったときも `session_stop_progress` に、指示を受けた（`received`）とコンテナを止めた（`stopped`）を 1 行ずつ残す。失敗の行だけでは、うまくいった停止の時刻が分からず、[サーバーの側の記録と並べられない](server-diagnosis.md#時刻で並べて追う)ためである
 - `session_container_problem` の終了コードは、時間切れなら 124 になる。コマンドを打てなかったときと、コマンドの失敗でないときは入らない。セッションの ID は、イメージの用意や会話を集めるコンテナのように PC 全体で 1 つの失敗では入らない
 - 足す行と項目の名前は、[対応表](#ログの種類とだれに出すか) に先に載せてある
 - 足す行にも、会話の中身・認証の値・パス・応答の本文は書かない。誤りは名前とコードだけにし、文を書くのは今の `session_start_trouble` と同じく、伏せ字を通した自分のセッションの手順の出力だけにする
