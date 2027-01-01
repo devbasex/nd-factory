@@ -1,6 +1,6 @@
 # ほかの端末から開く道: 手元にあるもので、簡単な順に試す
 
-所有PC で動く [ローカル検証環境](local-environment.md) のアプリを、別の PC とスマートフォンから開く設計である。手元の端末にすでにあるもので済む道から順に試すので、多くの人は新しいソフトを入れずに開ける。別の PC では SSH のポートフォワードが最初で、押すだけにしたい人は小さな補助プログラムを足せる。[PR #2873](https://github.com/devbasex/nd-factory/pull/2873) で承認済みである。今あるのは、試す順と SSH のコマンドを出す [`nd-app open`](detail/local-environments.md#ほかの端末への案内) だけで、フロントの案内・Tailscale の `serve`・補助プログラムはまだ作っていない。
+所有PC で動く [ローカル検証環境](local-environment.md) のアプリを、別の PC とスマートフォンから開く設計である。手元の端末にすでにあるもので済む道から順に試すので、多くの人は新しいソフトを入れずに開ける。別の PC では SSH のポートフォワードが最初で、押すだけにしたい人は小さな補助プログラムを足せる。[PR #2873](https://github.com/devbasex/nd-factory/pull/2873) で承認済みである。今あるのは、試す順と SSH のコマンドを出す [`nd-app open`](detail/local-environments.md#ほかの端末への案内) と、手元の番号を替えても通す受付と、[受付に届いた番号](detail/local-environments.md#開けたかの見分け)を返す API で、フロントの案内・Tailscale の `serve`・補助プログラムはまだ作っていない。
 
 nd-factory が回す開発（B）のための機能である。Issue は [#2857](https://github.com/devbasex/nd-factory/issues/2857)、見た目は [モック](mock/local-environment/README.md) にある。検証環境の置き場・寿命・受付と、脅威と守りの表は [ローカル検証環境](local-environment.md) が持つ。
 

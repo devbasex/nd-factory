@@ -30,8 +30,8 @@ type Opened = { readonly machine: MachineRow; readonly row: LocalEnvRow };
 
 const readLocalEnvs = async (db: Db, machineId: string): Promise<LocalEnvRow[]> => (await loadAll<LocalEnvRow>(db, localEnvCodec, `MACHINE#${machineId}`, LOCAL_ENV_PREFIX, "local")).map(({ row }) => row);
 
-/** 応答の行。写しの列だけを取り出し、合言葉を載せない */
-const shownOf = (row: LocalEnvRow) => ({ machine_id: row.machine_id, project_id: row.project_id, ...localEnvStatus.strip().parse(row), requested: row.request?.kind ?? null, reported_at: row.reported_at });
+/** 応答の行。写しの列だけを取り出し、合言葉を載せない。届いた番号は、開ける人（本人のログイン）にだけ見せる */
+const shownOf = (row: LocalEnvRow, isOpener: boolean) => ({ machine_id: row.machine_id, project_id: row.project_id, ...localEnvStatus.strip().parse(row), ...(isOpener && row.opened_number !== undefined ? { opened_number: row.opened_number } : {}), requested: row.request?.kind ?? null, reported_at: row.reported_at });
 
 const listHandler: Handler = async (raw, ctx) => {
   const item = raw as Partial<Target>;
@@ -41,7 +41,7 @@ const listHandler: Handler = async (raw, ctx) => {
   const rows = (await Promise.all(machines.map(({ machine_id }) => readLocalEnvs(ctx.db, machine_id)))).flat();
   // 委任には、範囲に選んでいないプロジェクトの検証環境が在ることも見せない
   const inScope = ({ project_id }: LocalEnvRow): boolean => principal.kind !== "delegation" || principal.scope.projectIds.some((id) => id === project_id);
-  const items = rows.filter((row) => inScope(row) && (item.project_id === undefined || row.project_id === item.project_id)).map(shownOf);
+  const items = rows.filter((row) => inScope(row) && (item.project_id === undefined || row.project_id === item.project_id)).map((row) => shownOf(row, principal.kind === "human"));
   return { result: { ok: true, items, next_cursor: null }, writes: [] };
 };
 
@@ -125,7 +125,7 @@ const isUsable = async (db: Db, machine: EnvMachine, projectId: string): Promise
 function reportWrite(machine: EnvMachine, row: LocalEnvRow | undefined, project_id: LocalEnvRow["project_id"], env: NonNullable<LocalEnvReport["env"]>, now: string): TransactItem {
   const shown = { ...env, gate_key: env.state === "running" ? env.gate_key : null, reported_at: now };
   // 省ける項目は、届かなければ前の値を残さない
-  const omitted = (["last_used_at", "storage_shortage_mb"] as const).filter((path) => row?.[path] !== undefined && env[path] === undefined);
+  const omitted = (["last_used_at", "storage_shortage_mb", "opened_number"] as const).filter((path) => row?.[path] !== undefined && env[path] === undefined);
   if (row === undefined) return putIfAbsent({ table: "local", item: rowToCreate(localEnvCodec, { version: 1, machine_id: machine.machine_id, project_id, ...shown, request: null }), onConflict: "fail" });
   return {
     table: "local",

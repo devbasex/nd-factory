@@ -80319,6 +80319,10 @@
 "minimum": 0,
 "maximum": 9007199254740991
 },
+"opened_number": {
+"type": "string",
+"pattern": "^[0-9]{8,20}$"
+},
 "requested": {
 "anyOf": [
 {
