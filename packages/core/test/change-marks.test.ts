@@ -111,6 +111,15 @@ describe("書き込みと一緒に番号を進める", () => {
     expect(mark()).not.toHaveProperty("asks");
   });
 
+  it("番号の対応の表に無い表の行は、書き手が指定した番号だけを進める（#3814）", async () => {
+    const { db, mark } = setup();
+    const user: TransactItem = { ...put("USER", {}, `USER#${USR}`), table: "users" };
+    await writeOne(db, user);
+    expect(mark()).toBeUndefined();
+    await writeOne(db, { ...user, marks: [{ machine_id: MCH, machine: ["asks"] }] });
+    expect(mark()).toMatchObject({ asks: 1 });
+  });
+
   it("セッションの分からない送った文の更新は、番号を進め忘れずに落ちる。書き手が指定すれば進む", async () => {
     const { db, sessionMark } = setup();
     const change = update("INPUT#i1", { state: "delivered" });
