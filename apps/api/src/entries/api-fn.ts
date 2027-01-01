@@ -629,7 +629,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createConnectorAppHandlers({ flags, sealAppSecret: connectorCipher.sealAppSecret }),
     ...createConnectorLimitHandlers({ flags }),
     ...createUnderstandingHandlers(flags),
-    ...firstGuideHandlers,
+    ...firstGuideHandlers(localDeps),
     ...createMfaHandlers({ flags, stepUp, webOrigin: endpoint.webOrigin ?? "", cipher: createDirectCipher(secretsKeyId), log }),
     ...createSaasHandlers(flags, visibleProjects),
   }, linkClosing), log);

@@ -42,6 +42,7 @@ export * from "./machine/connector-proofs.ts";
 export * from "./machine/consultation-diffs.ts";
 export * from "./machine/context-extensions.ts";
 export * from "./machine/conversations.ts";
+export * from "./machine/default-branches.ts";
 export * from "./machine/feature-usage.ts";
 export * from "./machine/github-requests.ts";
 export * from "./machine/heartbeats.ts";
@@ -119,6 +120,7 @@ export const RUNTIME_FEATURES = [
   "context_extension",
   "continue_run",
   "current_settings",
+  "default_branch_read",
   "direct_github",
   "direct_transfer",
   "editor",

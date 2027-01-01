@@ -76,6 +76,7 @@ export const MARK_RULES: Readonly<Record<string, MarkRule>> = {
   // PC への頼みと、その結果
   queue_view: { machine: ["asks"] },
   talk_view: { machine: ["asks"] },
+  first_guide_view: { machine: ["asks"] },
   own_issues: { machine: ["asks"] },
   acceptance_tests: { machine: ["asks"] },
   acceptance_test: { none: NOT_LISTED },

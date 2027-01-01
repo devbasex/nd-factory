@@ -1,26 +1,34 @@
 import { isSessionRun } from "@nd-factory/contracts/ndf-run";
-import { firstGuideCodec, firstGuideKey, type FirstGuideRow, type FirstGuideTask } from "@nd-factory/contracts/rows/first-guides";
+import { firstGuideCodec, type FirstGuideRow, type FirstGuideTask } from "@nd-factory/contracts/rows/first-guides";
 import type { QueueRun, SessionContainerRow, SessionQueue } from "@nd-factory/contracts/rows/local";
 import { putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { LocalDeps } from "../local/deps.ts";
+import { type GuideViewing, viewedGuide } from "../local/first-guide-views.ts";
 import { readsOwnLocal } from "../local/visibility.ts";
-import { load, personOf } from "../projects/rows.ts";
+import { personOf } from "../projects/rows.ts";
+import { loadGuide } from "./rows.ts";
 
 // 最初の 1 件の案内（issues/3953/design.md の「データ構造」と「入出力のコントラクト」）。利用者ごとの 1 行を、呼んだ本人の分だけ読み書きする
 
 type Update = { readonly closed: boolean } | { readonly seen: true };
 
-const loadGuide = (db: Db, userId: string) => load<FirstGuideRow>(db, firstGuideCodec, firstGuideKey({ user_id: userId }), "users");
-
 const taskView = (task: FirstGuideTask) => ({ ...task, tracker: task.tracker ?? null, pr: task.pr ?? null, finished_at: task.finished_at ?? null });
 
 const view = ({ closed, task, seen_at, created_at }: FirstGuideRow) => ({ closed, task: task === undefined ? null : taskView(task), seen_at: seen_at ?? null, created_at });
 
-const answer = (guide: FirstGuideRow | null, writes: readonly TransactItem[] = []): HandlerOutput => ({ result: { ok: true, item: { guide: guide === null ? null : view(guide) } }, writes });
+const answer = (guide: FirstGuideRow, writes: readonly TransactItem[] = []): HandlerOutput => ({ result: { ok: true, item: { guide: view(guide) } }, writes });
 
 // 任せた Issue は手元のマシンのキューから写すので、手元のマシンを範囲に持たない委任には、行が無いときと同じに返す
-const getHandler: Handler = async (_item, ctx) => answer(readsOwnLocal(ctx.principal) ? ((await loadGuide(ctx.db, personOf(ctx)))?.row ?? null) : null);
+const getHandler =
+  (deps: LocalDeps): Handler =>
+  async (raw, ctx) => {
+    const { viewing } = raw as { readonly viewing?: GuideViewing };
+    const guide = readsOwnLocal(ctx.principal) ? ((await loadGuide(ctx.db, personOf(ctx)))?.row ?? null) : null;
+    const reads_default_branch = viewing === undefined ? null : await viewedGuide(deps, ctx, viewing, guide);
+    return { result: { ok: true, item: { guide: guide === null ? null : view(guide), reads_default_branch } }, writes: [] };
+  };
 
 const updateHandler: Handler = async (raw, ctx) => {
   const item = raw as Update;
@@ -33,10 +41,10 @@ const updateHandler: Handler = async (raw, ctx) => {
   return answer(next, [replaceRead({ table: "users", codec: firstGuideCodec, read, next, onConflict: "rebuild" })]);
 };
 
-export const firstGuideHandlers: Readonly<Record<string, Handler>> = {
-  "first_guides.get": getHandler,
+export const firstGuideHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
+  "first_guides.get": getHandler(deps),
   "first_guides.update": updateHandler,
-};
+});
 
 /** 案内の行を作る書き込み。すでにあれば何も書かない。初めてのプロジェクトのセッションかは、呼ぶ側が確かめる */
 export async function firstGuideWrites(db: Db, userId: string, now: string): Promise<readonly TransactItem[]> {

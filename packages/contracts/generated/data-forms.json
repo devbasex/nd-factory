@@ -1,5 +1,5 @@
 {
-  "digest": "764386f17c50a4ab",
+  "digest": "9d8df89db2edb55e",
   "forms": {
     "db-audit/audit": {"written":"9280b178f226008a","readable":["9280b178f226008a"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -31,6 +31,7 @@
     "db-local/detach_changes": {"written":"806627d5607373df","readable":["806627d5607373df"]},
     "db-local/dev_containers": {"written":"2ddcd25a4825c8e9","readable":["2ddcd25a4825c8e9"]},
     "db-local/development_confirmation": {"written":"11053bec816c8eaf","readable":["11053bec816c8eaf"]},
+    "db-local/first_guide_view": {"written":"fa21f408968f9917","readable":["fa21f408968f9917"]},
     "db-local/github_request": {"written":"587d906ca1d83163","readable":["587d906ca1d83163"]},
     "db-local/local_env": {"written":"abe006f53a7e9c12","readable":["abe006f53a7e9c12"]},
     "db-local/local_input": {"written":"c7d51136cc09943c","readable":["a6f479c5b96ca059","c7d51136cc09943c"]},

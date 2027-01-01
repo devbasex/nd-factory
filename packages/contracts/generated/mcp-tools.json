@@ -7133,7 +7133,26 @@
 "maxItems": 100,
 "items": {
 "type": "object",
-"properties": {},
+"properties": {
+"viewing": {
+"type": "object",
+"properties": {
+"machine_id": {
+"type": "string",
+"pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"session_id": {
+"type": "string",
+"pattern": "^ses_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"machine_id",
+"session_id"
+],
+"additionalProperties": false
+}
+},
 "additionalProperties": false
 }
 }
@@ -7291,10 +7310,17 @@
 "type": "null"
 }
 ]
+},
+"reads_default_branch": {
+"type": [
+"boolean",
+"null"
+]
 }
 },
 "required": [
-"guide"
+"guide",
+"reads_default_branch"
 ],
 "additionalProperties": false
 }

@@ -16,6 +16,7 @@ import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultat
 import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
 import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
+import { firstGuideViewCodec } from "./rows/local/first-guide-views.ts";
 import { localEnvCodec } from "./rows/local/local-envs.ts";
 import { machineStatusLinkCodec } from "./rows/local/machine-status-links.ts";
 import { machineStatusReadCodec } from "./rows/local/machine-status-reads.ts";
@@ -308,6 +309,7 @@ export const TABLES = defineTables([
       { name: "acceptance_tests", skPattern: new RegExp(`^ACCEPTANCES#${ID}#${ID}$`), codec: acceptanceTestsCodec, writes: "overwrite" },
       { name: "acceptance_start", skPattern: new RegExp(`^ACCEPTANCE_START#${ID}#${ID}$`), codec: acceptanceStartCodec, writes: "overwrite" },
       { name: "queue_view", skPattern: /^QUEUE_VIEW$/, codec: queueViewCodec, writes: "overwrite" },
+      { name: "first_guide_view", skPattern: new RegExp(`^GUIDE_VIEW#${ID}$`), codec: firstGuideViewCodec, writes: "overwrite" },
       { name: "talk_view", skPattern: /^TALK_VIEW$/, codec: talkViewCodec, writes: "overwrite" },
       { name: "talk_chunk", skPattern: new RegExp(`^TALK#${ID}#${ID}#\\d{16}$`), codec: talkChunkCodec, writes: "append" },
       { name: "ndf_user_settings", skPattern: /^NDF_SETTINGS$/, codec: ndfUserSettingsCodec, writes: "overwrite" },
