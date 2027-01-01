@@ -133,9 +133,9 @@ export const CONNECTION_OPERATIONS = [
       edge: [],
     },
   }),
-  // 相手の許可のページからの戻りを受け取る。始めた本人のログインだけが、1 回だけ終えられる。iss は、相手が付けたときにそのまま渡す
+  // 相手の許可のページからの戻りを受け取る。始めた本人のログインだけが、1 回だけ終えられる。許可しなかった戻りは、code の代わりに相手の付けた error を渡す。iss は、相手が付けたときにそのまま渡す
   human("connections.complete", ["F2"], "connections.list", { ...IDEMPOTENT, ...SYNC_OUTBOUND, secretInput: true }, {
-    item: z.strictObject({ state: uuidValue, code: z.string().min(1).max(4_096), iss: z.string().min(1).max(2_048).optional(), idempotency_key: uuidValue }),
+    item: z.strictObject({ state: uuidValue, code: z.string().min(1).max(4_096).optional(), error: z.string().min(1).max(200).optional(), iss: z.string().min(1).max(2_048).optional(), idempotency_key: uuidValue }),
     sameTarget: ["state"],
     secretFields: ["code"],
     reasons: [
@@ -144,6 +144,10 @@ export const CONNECTION_OPERATIONS = [
       { code: "connection_flow_invalid", status: 409, when: "always", ground: "corruption" },
       // 相手が認可コードを断ったか、戻りの相手（iss）が違う
       { code: "connection_code_rejected", status: 409, when: "always", ground: "identity" },
+      // 本人が相手のページで許可しなかったか、相手が許可を出さなかった
+      { code: "connection_denied", status: 409, when: "always", ground: "identity" },
+      // 本人が一部の権限を外して許可した。足りない権限を missing_scopes で返す
+      { code: "connection_scope_missing", status: 409, when: "always", ground: "identity" },
       TAKEN,
       UNREACHABLE,
     ],

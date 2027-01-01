@@ -114,6 +114,61 @@ export const NDF_ASK_LIST_ARGS = ["--output-format=json", "ask", "list", "--all"
  * 文の正本は `session.sh` の `restart_guide` で、フロントはこの区分の質問に「再起動」と「再起動しない」を出す
  */
 export const RESTART_ASK_SOURCE = "ndf-ask:session-restart";
+/** 再起動を聞く依頼 1 つの文。`target` の場所（place）は、動いている会話とバージョンを書き出したファイルを、コンテナの中の手順（`ask-restart`）が入れる */
+type RestartAsk = {
+  readonly source: typeof RESTART_ASK_SOURCE;
+  readonly asks_for: "choice";
+  readonly target: { readonly kind: "inline"; readonly title: string };
+  readonly premise: string;
+  readonly problem: string;
+  readonly to_decide: string;
+  readonly happens_next: string;
+  readonly question: string;
+  readonly findings: readonly string[];
+  readonly options: readonly { readonly label: string; readonly changes: string }[];
+  readonly recommendation: { readonly option: string; readonly reason: string };
+  readonly reversible: string;
+};
+/**
+ * NDF のメジャーバージョンの違いでバトラーを立てられないときに、nd ランタイムが再起動するかを聞く依頼（`ndf ask open` に渡す。session-restarts.md の「バージョンの違いで再起動を聞く」）。
+ * `running` は動いている会話の、`current` は今入っている NDF のメジャーバージョン。言語は、コンテナの中の手順がセッションの対話の言語で選び、日本語のほかは英語にする
+ */
+export const versionRestartAsks = (running: number, current: number): { readonly ja: RestartAsk; readonly en: RestartAsk } => ({
+  ja: {
+    source: RESTART_ASK_SOURCE,
+    asks_for: "choice",
+    target: { kind: "inline", title: "動いている会話と、今入っている NDF のバージョン" },
+    premise: "nd-factory のセッション（AI の会話と、その裏で動く作業をまとめたもの）の話です。セッションは、開発の工程を進める道具の NDF を使って動いています。",
+    problem: `NDF が ${running} から ${current} に上がりました。前のバージョンで動いている会話があるため、質問を先に捌くバトラー（人の代わりに質問を整理する AI の会話）を立てられません。放っておくと、人と話している会話も、次に切り替わるときに止まります。`,
+    to_decide: "セッションを今再起動するかを決めます。再起動すると、バトラーが戻り、質問が整理されてから届くようになります。",
+    happens_next: "「再起動」を押すと、引継ぎ文書を直し、裏の処理を区切ってからセッションを止め、同じ会話の続きから始めます。",
+    question: "このセッションを再起動しますか",
+    findings: [`動いている会話の NDF のメジャーバージョンは ${running}、今入っている NDF のメジャーバージョンは ${current} です。`, "バトラーの起動は、この違いを理由に続けて失敗しています。"],
+    options: [
+      { label: "再起動する", changes: "引継ぎ文書を直し、裏の処理を区切ってから止め、同じ会話の続きから始めます。バトラーも戻ります。" },
+      { label: "再起動しない", changes: "質問は、人と話している会話が代わりに捌きます。その会話も、次に切り替わるときに止まります。NDF のメジャーバージョンがもう一度上がるまで、同じことは聞きません。" },
+    ],
+    recommendation: { option: "再起動する", reason: "人と話している会話が止まる前に、区切りのよい所で新しいバージョンへ移れるためです。" },
+    reversible: "「再起動しない」を選んでも、後からセッションの「⋯」の「再起動」で、いつでも再起動できます。",
+  },
+  en: {
+    source: RESTART_ASK_SOURCE,
+    asks_for: "choice",
+    target: { kind: "inline", title: "Running conversations and the installed NDF version" },
+    premise: "This is about a session in nd-factory: an AI conversation together with the work running behind it. Sessions run on NDF, the tool that drives the development process.",
+    problem: `NDF was upgraded from ${running} to ${current}. A conversation is still running on the earlier version, so the butler (an AI conversation that sorts out questions before they reach you) cannot start. If nothing is done, the conversation you talk to will also stop the next time it switches over.`,
+    to_decide: "Decide whether to restart the session now. After a restart the butler is back, and questions are sorted out before they reach you.",
+    happens_next: "When you press Restart, the handoff document is updated, background work is paused at a safe point, the session stops, and the same conversation continues.",
+    question: "Restart this session?",
+    findings: [`The running conversation uses NDF major version ${running}, and the installed NDF is major version ${current}.`, "The butler keeps failing to start because of this difference."],
+    options: [
+      { label: "Restart", changes: "The handoff document is updated, background work is paused at a safe point, and the same conversation continues after the restart. The butler also comes back." },
+      { label: "Do not restart", changes: "The conversation you talk to handles questions instead. It will also stop the next time it switches over. You will not be asked again until the NDF major version goes up once more." },
+    ],
+    recommendation: { option: "Restart", reason: "You can move to the new version at a good stopping point, before the conversation you talk to stops." },
+    reversible: "Even if you choose not to restart, you can restart at any time from the session's \"⋯\" menu.",
+  },
+});
 /**
  * 計画の行（`ndf supervisor --status` の `asking`）の理由が回答の仕方に挙げる `ndf ask` の質問の ID（`ndf ask show <ID>`）。無ければ null。
  * その行は質問と同じ判断を指すので、人に問うただ 1 つの元は質問にし、計画の行をフロントに出さない（decisions.md の「人に問うもののただ 1 つの元」）

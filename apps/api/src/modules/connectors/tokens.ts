@@ -28,7 +28,7 @@ const WAIT_MS = 250;
 type TokenDeps = Pick<ConnectorRelayDeps, "store" | "cipher" | "clock" | "log" | "fetch" | "customFetch" | "wait">;
 
 /** 相手の token の応答（認可コードの交換と更新で同じ形） */
-export const tokenResponse = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive().optional() });
+export const tokenResponse = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive().optional(), scope: z.string().optional() });
 
 /** 暗号文の行に残す、access token の期限の列。相手が期限を返さなければ持たない */
 export const expiryOf = (expiresIn: number | undefined, clock: Clock): Pick<ConnectorValueRow, "token_expires_at"> => (expiresIn === undefined ? {} : { token_expires_at: new Date(clock.epochMs() + expiresIn * 1000).toISOString() });

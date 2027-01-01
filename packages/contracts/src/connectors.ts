@@ -43,14 +43,22 @@ const oauthConnector = z
     client_auth: z.literal("basic").optional(),
     // 相手の URL。mcp は道具の呼び出し、token は token の受け取りと更新、refresh は更新だけの URL が別にある相手の更新、revoke は取り消し、register はアプリの自動の登録。
     // authorize は本人のブラウザーが開く許可のページで、サーバーからは送らない
-    endpoints: z.array(z.strictObject({ use: z.enum(["mcp", "token", "refresh", "revoke", "authorize", "register"]), url: z.url({ protocol: /^https$/ }) })).min(1),
+    // server は、道具ごとに MCP サーバーが違う相手だけが持つ名前で、道具の server と合う mcp へ送る
+    endpoints: z.array(z.strictObject({ use: z.enum(["mcp", "token", "refresh", "revoke", "authorize", "register"]), server: text.optional(), url: z.url({ protocol: /^https$/ }) })).min(1),
+    // 許可のページの URL に足す、相手だけの値
+    authorize_params: z.record(text, text).optional(),
+    // 本人が許可のページで権限を 1 つずつ外せる相手。返った scope が求めた権限に足りなければ、接続を保存しない
+    partial_grants: z.literal(true).optional(),
+    // token 1 つの取り消しが、本人が同じアプリに与えた許可をすべて無効にする相手。切断のときに 1 回だけ送り、保存しない token では送らない
+    revokes_all: z.literal(true).optional(),
     // 読むだけのときと、書くときに相手へ求める権限
     scopes: z.strictObject({ read: z.array(text), write: z.array(text) }),
-    tools: uniqueTools(tool.extend({ rest: restCall.optional() })),
+    tools: uniqueTools(tool.extend({ server: text.optional(), rest: restCall.optional() })),
   })
   .refine(({ endpoints }) => endpoints.some(({ use }) => use === "authorize"), { message: "oauth の型は許可のページの URL を持つ" })
   .refine(({ app, endpoints }) => app !== "auto" || endpoints.some(({ use }) => use === "register"), { message: "自動の登録は、登録の URL を持つ" })
   .refine(({ endpoints, tools }) => tools.every(({ rest }) => (rest === undefined) === endpoints.some(({ use }) => use === "mcp")), { message: "道具は、MCP サーバーか REST API のどちらか一方で呼ぶ" })
+  .refine(({ endpoints, tools }) => tools.every(({ rest, server }) => rest !== undefined || endpoints.filter((one) => one.use === "mcp" && one.server === server).length === 1), { message: "道具を送る MCP サーバーは、ちょうど 1 つにする" })
   .refine(({ tools }) => tools.every(({ access, rest }) => rest === undefined || access === "read"), { message: "REST API の道具は読むだけにする" });
 
 // 本人のログインを預ける型。アプリの登録と token の URL を持たない

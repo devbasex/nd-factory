@@ -11,7 +11,7 @@ import {
   type ApprovalMaterial,
   type ApprovalRow,
   gateOf,
-  isAcceptanceTest,
+  isForPersonOnly,
   openApprovalCodec,
   openApprovalKey,
   type OpenApprovalRow,
@@ -43,7 +43,7 @@ import { approvalMarks, replaceApprovals, settleMachineMark } from "./marks.ts";
 import { cleanMaterial, fitted, readMaterial } from "./material.ts";
 import { syncMergeCheckOf } from "./merge-check.ts";
 import { withApprovedCriteria } from "./requirement.ts";
-import { applyTriages, askTriagers, reportTimedOut, type TriageAsk, type TriageContext, triageOnCreate } from "./triage.ts";
+import { applyTriages, askTriagers, reportTimedOut, retargetTriages, type TriageAsk, type TriageContext, triageOnCreate } from "./triage.ts";
 import { isQuestion, loadApproval, type Open, openApprovals, openRows, soleReaderOf, waitingApprovals } from "./waiting.ts";
 
 // セッションのコンテナの中の実行が待つ承認（docs/nd-factory/detail/decisions.md の「セッションの承認」）。
@@ -247,6 +247,16 @@ async function noticeAwaited(deps: AwaitDeps & { readonly github: Github }, kept
   if (failures.length > 0) log.error("人を待つ承認を知らせられない", { machine_id: machineId, failed_count: failures.length, samples: failures.slice(0, 10) });
 }
 
+/** 捌く者がいなくなった依頼の宛て先を替える。替えられなくても、資料の求めは止めない（期限で人へ出る） */
+async function retargeted(db: Db, kept: readonly Open[], { machineId, now, log }: HeartbeatInput): Promise<readonly Open[]> {
+  try {
+    return await retargetTriages(db, machineId, kept, Date.parse(now), log);
+  } catch (error) {
+    log.error("捌く者のいない依頼の宛て先を替えられない", { machine_id: machineId, error: error instanceof Error ? error.name : "unknown" });
+    return kept;
+  }
+}
+
 /** 捌く者を待つ依頼を、バトラーかオーガナイザーの会話へ捌くよう頼み、バトラー待ちの期限切れをオーガナイザーへ知らせる（#1385・#1445）。
  * 頼めなくても、資料の求めは止めない（期限で人へ出る） */
 async function askForTriage(db: Db, kept: readonly Open[], ask: TriageAsk, { machineId, log }: HeartbeatInput): Promise<void> {
@@ -286,7 +296,8 @@ async function approvalsHeartbeat(given: AwaitDeps & { readonly github: Github }
   const { db } = deps;
   const { machineId, waiting, ask, tellsHeld = false } = input;
   if (waiting === undefined) return {};
-  const kept = await settleOpens(db, waiting, input);
+  const settled = await settleOpens(db, waiting, input);
+  const kept = ask === undefined ? settled : await retargeted(db, settled, input);
   await noticeAwaited(deps, kept, input);
   if (ask !== undefined) await askForTriage(db, kept, ask, input);
   const wanted = waiting.flatMap(({ container_id, digests }) => digests.filter((digest) => !kept.some(({ open }) => open.row.container_id === container_id && open.row.digest === digest)).map((digest) => ({ container_id, digest })));
@@ -379,7 +390,7 @@ function resentWrites(asked: AskedApproval, { request, clock, now }: Draft, prev
 /** 人か捌く者を待つ依頼の書き込み。登録を待たせる依頼（hold）は、だれにも捌かせず、登録を頼む通知を持ち主へ 1 つ、依頼と一緒に作る */
 async function waitingWrites(db: Db, container: SessionContainerRow, asked: AskedApproval, { request, material, clock, now }: Draft, previous: AnswerRow | null, hold: Hold | null): Promise<TransactItem[]> {
   // ワーカーとレフェリーの依頼は、バトラーかオーガナイザーがいれば捌く者を待たせ、人へは知らせない（人へ出たときに知らせる。#1385・#1445）
-  const triage = await triageOnCreate(db, asked.origin.machine_id as Id<"mch">, container, request.issuer, isAcceptanceTest(material) || hold !== null, clock.epochMs());
+  const triage = await triageOnCreate(db, asked.origin.machine_id as Id<"mch">, container, request.issuer, isForPersonOnly(material) || hold !== null, clock.epochMs());
   // 前の答えを送り直した後にまた来た問いは、捌く者へ経緯を添える
   const repeated = previous?.answered_by.kind === "system" ? { repeated: true as const } : {};
   const marks = await approvalMarks(db, [{ before: null, next: { ...asked, ...triage, state: "waiting" } }], clock.epochMs());
