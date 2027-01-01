@@ -2,7 +2,8 @@ import type { DevelopmentProgressCard } from "@nd-factory/contracts/development/
 import { afterEach, describe, expect, it } from "vitest";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import { NO_SUBAGENTS, ToolCallCard } from "../src/screens/local/tool-view.tsx";
-import type { AssistantBlock } from "../src/transcript/types.ts";
+import { developmentProgressOf } from "../src/transcript/development-progress.ts";
+import type { AssistantBlock, ToolResult } from "../src/transcript/types.ts";
 import { render, unmountAll } from "./support/render.tsx";
 
 // 開発への移行の進みのカード（docs/nd-factory/detail/development-start.md の「進みのカード」）
@@ -36,6 +37,21 @@ function open(card: unknown = CARD, on = true) {
 }
 
 afterEach(unmountAll);
+
+describe("進みのカードの読み方", () => {
+  const printed = (text: string, isError = false): ToolResult => ({ isError, parts: [{ type: "text", text }] });
+  const LINE = JSON.stringify(CARD);
+
+  it("後ろに別の出力が続いても読み、2 つあれば後ろのほうを読む", () => {
+    const older = JSON.stringify({ ...CARD, at: "2026-01-01T00:00:00.000Z" });
+    expect(developmentProgressOf(printed(`${older}\n${LINE}\n{"ok":true}\nexit=0\n`))).toEqual(CARD);
+  });
+
+  it("失敗した結果と、形の合わない行だけの結果は読まない", () => {
+    expect(developmentProgressOf(printed(`${LINE}\nexit=1`, true))).toBeNull();
+    expect(developmentProgressOf(printed(`${JSON.stringify({ ...CARD, rows: [] })}\n{"ok":true}\nexit=0`))).toBeNull();
+  });
+});
 
 describe("進みのカード", () => {
   it("7 行を出し、人の操作を待つ行を先に、残りを進む順に並べる", () => {
