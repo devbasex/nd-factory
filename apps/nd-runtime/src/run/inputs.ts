@@ -1,4 +1,4 @@
-import { INPUT_BATCH_MAX, type InputResult, inputResultsResponse, inputsResponse, type MachineInput } from "@nd-factory/contracts/machine-endpoint";
+import { FRONT_UNSETTLED_MAX, type HeartbeatRequest, INPUT_BATCH_MAX, type InputResult, inputResultsResponse, inputsResponse, type MachineInput } from "@nd-factory/contracts/machine-endpoint";
 import { isSessionContainer } from "@nd-factory/contracts/rows/local";
 import type { SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import type { CollectorContext } from "../collect.ts";
@@ -16,8 +16,11 @@ import { type Link, type Step, UNREADABLE } from "./link.ts";
 import type { Notices } from "./notices.ts";
 import type { Readings } from "./readings.ts";
 import type { ReceivedInputs } from "./received-inputs.ts";
+import { createResends } from "./resends.ts";
 
 // フロントからの入力（文・問いの答え・応答の停止・許す命令）を受け取り、種類ごとの扱いへ渡して、結果を返す
+
+export type Inputs = ReturnType<typeof createInputs>;
 
 export type InputsDeps = {
   readonly link: Link;
@@ -74,6 +77,13 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
   const kinds = createInputKinds(base, deps);
   const { received, holds, answers, commands, messages, interrupts } = kinds;
   const inputPlan = (): InputPlan => planInputs(kinds, deps);
+  const resends = createResends<{ readonly result: InputResult; readonly containerId: string }>();
+  /** 結果の送り直しを頼まれていて、渡し始めた入力か。会話に 2 度入らないよう、受け取り直さない。渡す前に戻っていれば、ふつうの入力として扱う */
+  const isResultOnly = ({ input_id, state }: MachineInput): boolean => {
+    if (state === "claimed") return resends.isAsked(input_id);
+    resends.settle(input_id);
+    return false;
+  };
 
   /** フロントからの入力を受け取る。前に受け取った分は、サーバーの今の値で置き換える（取り下げた入力は消える） */
   const doInputs = async (): Promise<Step> => {
@@ -85,7 +95,7 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
       received.due = failed.kind !== "rejected";
       return handleFailure(failed);
     }
-    received.list = data.inputs;
+    received.list = data.inputs.filter((input) => !isResultOnly(input));
     received.ownerName = data.owner_name ?? null;
     onTouched(received.list.map((i) => i.container_id));
     return await finish(null);
@@ -104,12 +114,20 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
 
   /** 入力の結果を返す。claimed を記せた入力は手元へ渡し、終わった入力は片付ける */
   const doResults = async (): Promise<Step> => {
-    const results: InputResult[] = inputPlan().results.slice(0, INPUT_BATCH_MAX);
-    const containers = new Map<string, string>(received.list.map((i) => [i.input_id, i.container_id]));
+    const again = resends.due();
+    const results: InputResult[] = [...again.map(({ result }) => result), ...inputPlan().results].slice(0, INPUT_BATCH_MAX);
+    const containers = new Map<string, string>([...received.list.map((i) => [i.input_id, i.container_id] as const), ...again.map(({ result, containerId }) => [result.input_id, containerId] as const)]);
+    /** 返し終えた結果を控える。渡し始めと、渡す前に戻したことは、結果でない */
+    const keep = (result: InputResult): void => {
+      const containerId = containers.get(result.input_id);
+      if (result.state !== "claimed" && result.state !== "pending" && containerId !== undefined) resends.keep(result.input_id, { result, containerId });
+      resends.settle(result.input_id);
+    };
     const sessions = results.map(({ input_id }) => containers.get(input_id) ?? null);
     const { data, failed } = await exchange("results", "local_input_results/create", { results }, inputResultsResponse, sessions, () => {
       // 同じ結果を送り直さない。まだ終わっていない入力は、次のハートビートの応答で、また知らされる
       received.list = [];
+      results.forEach(keep);
     });
     if (data?.results.length !== results.length) return handleFailure(failed ?? UNREADABLE);
     const ended = new Set<string>();
@@ -121,6 +139,7 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
       } else {
         ended.add(input_id);
         holds.forget(input_id);
+        keep(result);
       }
     }
     const closed = received.list.filter((i) => ended.has(i.input_id));
@@ -138,6 +157,15 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
     ask: (): void => {
       received.due = true;
     },
+    /** 受け取って、まだ結果を返していない文と、問いへの答えの ID */
+    unsettled: (): NonNullable<HeartbeatRequest["front_unsettled"]>["inputs"] => received.list.filter(({ interrupt }) => interrupt !== true).map(({ input_id }) => input_id).slice(0, FRONT_UNSETTLED_MAX),
+    /** 結果だけを送り直す。結果が残っていない入力も、会話へは渡し直さない */
+    resend: (inputId: string): void => {
+      const isHeld = received.list.some(({ input_id }) => input_id === inputId);
+      // まだ持っている入力の結果を求められるのは、サーバーで終わった後だけ。受け取り直して、サーバーの今の値に合わせる
+      if (!resends.ask(inputId) && isHeld) received.due = true;
+      received.list = received.list.filter(({ input_id }) => input_id !== inputId);
+    },
     /** 受け取ってある入力を、会話へ渡す */
     deliver: async (): Promise<void> => {
       await interrupts.run();
@@ -153,7 +181,7 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
     nextAtMs: (): number => (muted || status.paused ? Number.POSITIVE_INFINITY : messages.nextAtMs()),
     area: {
       steps: { inputs: doInputs, results: doResults },
-      due: () => ({ inputsDue: received.due, resultsDue: inputPlan().results.length > 0 }),
+      due: () => ({ inputsDue: received.due, resultsDue: resends.due().length > 0 || inputPlan().results.length > 0 }),
       heard: (response) => {
         if (response.has_inputs === true) received.due = true;
       },
