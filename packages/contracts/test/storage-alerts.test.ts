@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { StorageAlert } from "../src/rows/local.ts";
 import type { StorageNoticeFacts } from "../src/rows/notices.ts";
-import { acknowledgeStorageAlert, nextStorageAlert, storageActionOf, storageAlertLevelOf, storageNoticeText } from "../src/storage-alerts.ts";
+import { acknowledgeStorageAlert, nextStorageAlert, storageActionOf, storageAlertLevelOf, storageNoticeText, storageNoticeTop } from "../src/storage-alerts.ts";
 
 // 所有PC のストレージの通知の決まり（docs/nd-factory/disk-space.md の「知らせ方」）。サーバーと nd ランタイムが同じ関数を使う
 
@@ -85,6 +85,24 @@ describe("storageNoticeText", () => {
     expect(storageNoticeText(facts, "en").body).toBe(
       "Almost no free space is left, so new and resumed sessions are on hold. Running work continues. 3.4 GB free. New work is expected to stop within about 2 hours. Largest: outside nd-factory 210 GB, Docker images 40 GB, session data 1.0 GB. Clean up files or containers outside nd-factory.",
     );
+  });
+
+  it("載せない残りがあれば、残りの数と、内訳の全部を見る場所を書く（#3688）", () => {
+    const ja = storageNoticeText({ ...facts, top_remaining: 6 }, "ja").body;
+    expect(ja).toContain("セッションのデータ 1.0 GB、ほか 6 件。");
+    expect(ja.endsWith("内訳の全部は、PC の ~/.local/state/nd-runtime/storage/（macOS は ~/Library/Application Support/nd-runtime/storage/）にある最新の記録の breakdown の行で見られます。")).toBe(true);
+    const en = storageNoticeText({ ...facts, top_remaining: 6 }, "en").body;
+    expect(en).toContain("session data 1.0 GB, and 6 more. ");
+    expect(en).toContain("For the full breakdown, see");
+    expect(storageNoticeText({ ...facts, top_remaining: 0 }, "ja")).toEqual(storageNoticeText(facts, "ja"));
+  });
+
+  it("通知の残りの数は、報告で切った数と通知で切った数の和で、残りの数の無い報告からは数えない（#3688）", () => {
+    const top = ["a", "b", "c", "d", "e"].map((name) => ({ name, bytes: 1 }));
+    expect(storageNoticeTop({ top, top_remaining: 7 })).toEqual({ top: top.slice(0, 3), top_remaining: 9 });
+    expect(storageNoticeTop({ top, top_remaining: 0 })).toEqual({ top: top.slice(0, 3), top_remaining: 2 });
+    expect(storageNoticeTop({ top })).toEqual({ top: top.slice(0, 3) });
+    expect(storageNoticeTop(null)).toEqual({ top: [] });
   });
 
   it("検証環境は、データと作り直せるものを分けて書き、検証環境の名前は出さない", () => {

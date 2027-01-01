@@ -72,6 +72,20 @@ describe("ストレージの通知の帯", () => {
     for (const text of ["空き 1.2 GB / 全体 500 GB", "Docker のイメージ: 120 GB", "nd-factory の外: 80 GB", "使わない Docker のイメージとコンテナを片付けてください"]) expect(part()).toContain(text);
   });
 
+  it("所有PC の内訳は、残りの数と全部を見る場所を出し、残りの数の無い報告では一覧だけを出す（#3688）", async () => {
+    const shown = async (over: Record<string, unknown>) => {
+      await openWorld("/me/machines", worldOf({ storage: storage("stop", over), storage_alert: alert("stop") }));
+      await settle(() => link("内訳を見る", line("level")));
+      await on(() => link("内訳を見る", line("level"))).click();
+      await settle(() => expect(textOf(one('main [data-part="machine-storage"]'))).toContain("nd-factory の外: 80 GB"));
+      const notes = all('main [data-part="machine-storage"] [data-part="remaining"]').map(textOf);
+      await closeApp();
+      return notes;
+    };
+    expect(await shown({})).toEqual([]);
+    expect(await shown({ top_remaining: 6 })).toEqual([expect.stringMatching(/ほかに 6 件あります。.*~\/\.local\/state\/nd-runtime\/storage\//)]);
+  });
+
   it("連絡が途絶えた PC は、最後の空きと、確かめることを出す", async () => {
     const since = new Date(Date.now() - 20 * 60_000).toISOString();
     await openWorld("/", worldOf({ state: "offline", storage: storage("attention"), storage_alert: alert("attention"), storage_silence: { since, ended_at: null, cause: "unknown", acknowledged_at: null } }));

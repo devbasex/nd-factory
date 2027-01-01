@@ -488,6 +488,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/pc-storage.md",
+      "id": "pc-storage",
+      "audience": "user",
+      "en": {
+        "title": "See what uses the most storage on your PC",
+        "summary": "See the largest items and how many more there are, then find the full list in the records on your PC"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/help.md",
       "id": "help",
       "audience": "user",

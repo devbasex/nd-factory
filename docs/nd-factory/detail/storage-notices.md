@@ -23,12 +23,12 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 
 | 足したもの | 中身 |
 | --- | --- |
-| ハートビートの要求 | `reserve_missing`（予備タンクが無い）・`offline_reason`（`user_stopped`・`sleep`・`shutdown`）・`storage_log`（届いていない推移の記録。1 回に 300 行まで）・`owner_wanted`（知らせの文の言語と PC の名前を求める）。どれも省けて、前の版の API は読み飛ばす |
+| ハートビートの要求 | `reserve_missing`（予備タンクが無い）・`offline_reason`（`user_stopped`・`sleep`・`shutdown`）・`storage_log`（届いていない推移の記録。1 回に 300 行まで）・`owner_wanted`（知らせの文の言語と PC の名前を求める）・`storage_top_remaining`（内訳の上位に入れなかった残りの数。切っていなければ 0。`storage` は知らない項目を断る形なので、中に足すと前の版の API がハートビートごと断る。そのため外に置き、API がマシンの行の `storage` の `top_remaining` に入れる）。どれも省けて、前の版の API は読み飛ばす |
 | ハートビートの応答 | `storage_log_seen`（受けた。PC は送り終えた所を進める）・`storage_acknowledged`（利用者が確認した段階）・`owner`（言語と PC の名前） |
 | マシンの行 | `reserve_missing`・`offline_reason`・`storage_alert`（段階・知らせた時刻・確認した時刻・平常に戻った時刻）・`storage_silence`（途絶えた時刻・知らせた時刻・つながり直した時刻・理由・確認した時刻）・`storage_watched` |
 | 見張りの行 `MACHINE#<マシン>` / `STORAGE_WATCH` | 知らせが注意以上の間だけ置き、索引 `purge-pending` に載せる。定期の処理が全体を走査せずに見張るマシンを引く |
 | 記録の行 `MACHINE#<マシン>` / `STORAGE_LOG#<時刻>#<元>` | 追記だけ。元は `machine`（PC が送った推移と出来事）・`owner`（確認。だれが・人か委任か）・`server`（途絶えの理由が分かった）。90 日で消す（TTL） |
-| 通知の種類 `storage` | 通知の行に、PC の名前・空き・見込み・内訳の上位 3 つを持つ。送る関数は、[通知のトグル](saas-admin.md#通知のトグル) が On の Web Push と Slack へ送り、通知先ごとの結果を行の `deliveries` に書く。プロジェクトを持たないので、「承認待ち・問い合わせ」に並べず、「まとめて受け取る」の時刻を待たない |
+| 通知の種類 `storage` | 通知の行に、PC の名前・空き・見込み・内訳の上位 3 つと、載せない残りの数（報告で切った数と、通知で切った数の和）を持つ。残りの数の無い報告からは、残りの数を持たせず、文にも出さない。残りがあれば、文の終わりに [内訳の全部](storage-measurement.md) を見る場所を書く。送る関数は、[通知のトグル](saas-admin.md#通知のトグル) が On の Web Push と Slack へ送り、通知先ごとの結果を行の `deliveries` に書く。プロジェクトを持たないので、「承認待ち・問い合わせ」に並べず、「まとめて受け取る」の時刻を待たない |
 | 操作 `machine_storage_alerts.acknowledge` | 知らせと途絶えの知らせを確認する。持ち主本人のログインと、手元のマシンを許した `run` の委任から打てる。ほかの人のマシンは 404、確認するものが無ければ 409 `state_mismatch`、確認済みなら前の時刻を返す |
 
 - **知らせの行は、ハートビートの書き込みと同じトランザクションで書く**。ハートビートは 1 分ごとに来るので、繰り返しの時刻はハートビートで判定する
@@ -70,7 +70,7 @@ PC とサービスは、同じ決まり（`packages/contracts/src/storage-alerts
 | 場所 | 出すもの |
 | --- | --- |
 | どのページでも本文の上の帯（`data-part="storage-banner"`） | 知らせのある自分の PC ごとに 1 行。PC の名前・空き・理由・見込み・利用者にできること 1 つ・「確認した」・「内訳を見る」（所有PC の動作環境）。注意と抑制は確認すると外れ、閉じられる。停止と予備タンクが無いは閉じられず、確認しても「確認済み」を付けて出し続ける。閉じた印は端末に残し、段階が上がれば出し直す。通知先が 1 つも無ければ、通知先の追加を勧める |
-| 所有PC の動作環境（`data-part="machine-storage"`） | 段階・空きと全体・見込み・内訳の上位（種類の名前で。セッションの ID と検証環境の名前は出さない。検証環境は「検証環境のデータ」と「検証環境のイメージとキャッシュなど」に分ける。[PC](../mock/issue-3702-storage.webp)・[スマートフォン](../mock/issue-3702-storage-phone.webp)）・測った時刻・予備タンクが無いこと・利用者にできること |
+| 所有PC の動作環境（`data-part="machine-storage"`） | 段階・空きと全体・見込み・内訳の上位（種類の名前で。セッションの ID と検証環境の名前は出さない。検証環境は「検証環境のデータ」と「検証環境のイメージとキャッシュなど」に分ける。[PC](../mock/issue-3702-storage.webp)・[スマートフォン](../mock/issue-3702-storage-phone.webp)）・上位に出していない残りの数と全部を見る場所（[PC](../manual/images/pc-storage-remaining.webp)・[スマートフォン](../manual/images/pc-storage-remaining-phone.webp)）・測った時刻・予備タンクが無いこと・利用者にできること |
 
 - 単体テスト（`apps/web/test/storage-banner.test.tsx`）が、帯の文・確認・閉じられないこと・所有PC の欄を確かめる。e2e（`apps/web/e2e/storage-notices.spec.ts`）が、停止の帯と所有PC の欄が、スマートフォンと PC の幅で横にはみ出さないことと、押せる大きさを確かめる
 

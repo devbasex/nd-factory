@@ -64,6 +64,18 @@ describe("ハートビートでのストレージの通知", () => {
     expect(machineRowNow(e)).toMatchObject({ storage_alert: { level: "attention", acknowledged_at: null, normal_since: null }, storage_watched: true });
   });
 
+  it("外の欄で届いた残りの数を、マシンの行の置き場と通知の文の材料に入れる。届かない報告は断らず、残りの数を持たせない（#3688）", async () => {
+    const e = await newEnv();
+    const beat = pc(e);
+    await beat({ storage: storageOf("attention") });
+    expect(noticesOf(e)[0]?.["storage"]).not.toHaveProperty("top_remaining");
+    expect(machineRowNow(e)?.["storage"]).toEqual(storageOf("attention"));
+    await beat({ storage: storageOf("throttle"), storage_top_remaining: 6 }, NOW + MIN);
+    // 報告で切った 6 件と、通知で切った 1 件
+    expect(noticesOf(e).map((row) => (row["storage"] as { top_remaining?: number }).top_remaining).sort()).toEqual([7, undefined]);
+    expect(machineRowNow(e)?.["storage"]).toEqual({ ...storageOf("throttle"), top_remaining: 6 });
+  });
+
   it("注意は繰り返さず、段階が上がれば知らせ、境目で下がって上がり直しても同じ段階を続けて知らせない", async () => {
     const e = await newEnv();
     const beat = pc(e);
