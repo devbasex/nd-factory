@@ -27,7 +27,7 @@ nd ランタイムは、Docker のデータを置いた PC 本体のファイル
 - 満杯で記録を書けない間は、行をメモリに持ち、書けたときにまとめて書く
 - 起こし直した後も見込み時間を続けられるよう、直近の空きは推移の記録から読み直す。[決まった候補を頼み直さない時間](storage-cleanup.md#決まった候補を頼み直さない時間) のために、片付けの判断の行も同じ記録から読む。読むのは初めと終わりの日のファイルだけなので、遡る長さは 24 時間までにする
 - 記録には量・名前・時刻だけを残し、ファイルの中身と秘密の値は残さない
-- 段階の変わり目は `storage_stage_changed`（平常でない段階へは warn）、測れないときは `storage_unmeasured`、macOS の Docker Desktop で測った場所に `Docker.raw` が無いときは `storage_docker_disk_missing`（違うディスクを測っているかもしれない。見つかるまで 1 回だけ）、書けないときは `storage_history_write_failed` でログに残す
+- 段階の変わり目は `storage_stage_changed`（平常でない段階へは warn）、測れないときは `storage_unmeasured`、macOS の Docker Desktop で測った場所に `Docker.raw` が無いときは `storage_docker_disk_missing`（違うディスクを測っているかもしれない。見つかるまで 1 回だけ）、ローカル検証環境の量に読めない所があるときは `storage_local_env_unreadable`（読めた分だけを内訳に残す。読めるようになるまで 1 回だけ）、書けないときは `storage_history_write_failed` でログに残す
 - 通知・記録の送り直し・フロント: [ストレージの通知](storage-notices.md#pc-の側)
 - **測り始めてから 15 分を過ぎても測って記録し終えられなければ、測れていないとフロントに出す**。黙っていると、空きが減っても知らせと片付けが始まらないことに、持ち主が気づけない。ログには `storage_unmeasured`（`reason` は `timeout`）を、最後に測れた時刻（`last_measured_at`）と止まっている段階（`step`）を添えて 1 回だけ残し、測れたら `storage_measured` に途切れた長さ（`gap_ms`）を残して表示を消す。PC のスリープなどで計測の間が空いただけでは出さない。止まった計測を捨ててやり直すことはしない。止まった作業スレッドが増え、nd ランタイムのほかの読み書きまで止まるためである
 

@@ -244,7 +244,8 @@ describe("本物の Docker に立てたローカル検証環境", () => {
       expect((await envs.status(ENV)).storage_mb).toMatchObject({ data: expect.any(Number) as number, rebuildable: expect.any(Number) as number });
       expect((await envs.status(ENV)).storage_mb!.data).toBeGreaterThan(20);
       expect((await ownCache()).length).toBeGreaterThan(0);
-      const counted = await localEnvBytes(run, await must(["system", "df", "--verbose", "--format", "{{json .}}"]));
+      const { items: counted, unreadable } = await localEnvBytes(run, await must(["system", "df", "--verbose", "--format", "{{json .}}"]));
+      expect(unreadable).toEqual([]);
       const sumOf = (part: string): number => counted.filter(([name]) => name === `local_env:${ENV}:${part}`).reduce((sum, [, bytes]) => sum + bytes, 0);
       expect(sumOf("data")).toBeGreaterThan(20_000_000);
       expect(sumOf("rebuildable")).toBeGreaterThan(0);

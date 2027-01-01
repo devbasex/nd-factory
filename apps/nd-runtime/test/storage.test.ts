@@ -680,6 +680,7 @@ describe("ローカル検証環境の内訳", () => {
   /** `docker` の偽物で 1 回測り、内訳のうち検証環境の行と、打ったコマンドを返す。fails で始まるコマンドは失敗する */
   const measured = async (df: object, fails = "never") => {
     const calls: string[] = [];
+    const warned: unknown[] = [];
     const docker: CommandRunner = async (args) => {
       const text = args.join(" ");
       calls.push(text);
@@ -698,35 +699,40 @@ describe("ローカル検証環境の内訳", () => {
       io: { platform: "linux", home: "/home/u", env: {}, exec: async () => ({ code: 1, output: "" }) },
       docker,
       now: () => T0,
-      logger: { info: () => undefined, warn: () => undefined },
+      logger: { info: () => undefined, warn: (event, fields) => void warned.push([event, fields]) },
       procVersion: async () => "Linux version 6.8.0-generic",
       statfs: async () => ({ bavail: (400 * GB) / 4096, bsize: 4096, blocks: (460 * GB) / 4096 }),
     });
     await monitor.tick();
     const rows = (await readFile(join(root, "storage", "storage-2026-12-21.jsonl"), "utf8")).split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type: string; items?: { name: string; bytes: number }[] });
     const items = rows.find((row) => row.type === "breakdown")?.items ?? [];
-    return { envs: Object.fromEntries(items.filter(({ name }) => name.startsWith("local_env:")).map(({ name, bytes }) => [name, bytes])), top: monitor.report()?.top.map(({ name }) => name), calls };
+    return { envs: Object.fromEntries(items.filter(({ name }) => name.startsWith("local_env:")).map(({ name, bytes }) => [name, bytes])), top: monitor.report()?.top.map(({ name }) => name), calls, warned };
   };
 
   it("検証環境ごとに、データと作り直せるもの（イメージ・ビルドキャッシュ・コードの写し・caches・書き込みの層）を分けて残し、上位に載せる", async () => {
-    const { envs, top } = await measured(withEnvs);
+    const { envs, top, warned } = await measured(withEnvs);
     expect(envs).toEqual({
       "local_env:shop:data": 2 * GB,
       "local_env:shop:rebuildable": 1000e6 + 100e6 + 300e6 + 80e6 + 50e6,
       "local_env:blog:data": 6 * GB,
     });
     expect(top).toContain("local_env:blog:data");
+    expect(warned).toEqual([]);
   });
 
-  it("組み立ての履歴かイメージを読めなくても、読めた分は残す", async () => {
-    expect((await measured(withEnvs, "buildx history")).envs).toMatchObject({ "local_env:shop:data": 2 * GB, "local_env:shop:rebuildable": 1430e6 });
-    await rm(join(root, "storage"), { recursive: true, force: true });
-    expect((await measured(withEnvs, "image")).envs).toMatchObject({ "local_env:shop:data": 2 * GB, "local_env:shop:rebuildable": 430e6 });
+  it.each([
+    ["組み立ての履歴", "buildx history", 1430e6],
+    ["イメージ", "image", 430e6],
+  ])("%sを読めなくても、読めた分は残し、読めないことをログに残す", async (_, fails, rebuildable) => {
+    const { envs, warned } = await measured(withEnvs, fails);
+    expect(envs).toMatchObject({ "local_env:shop:data": 2 * GB, "local_env:shop:rebuildable": rebuildable });
+    expect(warned).toEqual([["storage_local_env_unreadable", { reason: "docker_failed" }]]);
   });
 
   it("検証環境が 1 つも無ければ行を出さず、組み立ての履歴も読まない", async () => {
-    const { envs, calls } = await measured({ ...withEnvs, Containers: [], Volumes: [{ Name: "pgdata", Labels: "", Size: "2GB" }] });
+    const { envs, calls, warned } = await measured({ ...withEnvs, Containers: [], Volumes: [{ Name: "pgdata", Labels: "", Size: "2GB" }] });
     expect(envs).toEqual({});
+    expect(warned).toEqual([]);
     expect(calls.filter((call) => call.startsWith("buildx"))).toEqual([]);
   });
 });
