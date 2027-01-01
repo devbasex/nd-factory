@@ -258,6 +258,9 @@ export function settingPlanRequestsOf(reading: RelayReading): PlacedSettingPlan[
   return relayRequestsOf(reading, PLANS_DIR, requestFile).map((item) => ({ ...item, container_id: reading.container_id }));
 }
 
+/** コンテナの中の、依頼のファイルの場所 */
+export const settingPlanRequestPath = ({ container_id, request_id }: PlacedSettingPlan): string => `${RELAY_ROOT}/${container_id}/${PLANS_DIR}/${request_id}.request`;
+
 /** 結果をコンテナの中へ書き戻す。書けなければ偽 */
 export async function writeSettingPlanResult(jobs: RelayResultJobs, sessionId: string, requestId: string, result: SettingPlanResult): Promise<boolean> {
   return await jobs.write_relay_result({ session_id: sessionId, dir: PLANS_DIR, request_id: requestId, outcome: result });

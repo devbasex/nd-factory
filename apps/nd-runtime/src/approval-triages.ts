@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, open, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { APPROVAL_TRIAGES_MAX, type ApprovalTriage, type ApprovalTriageResult, triageReturn, type TriageReturn } from "@nd-factory/contracts/machine-endpoint";
@@ -254,25 +254,32 @@ export type RelayWait = { waitMs?: number; pollMs?: number; sleep?: (ms: number)
 
 /**
  * コンテナの中のコマンドの側。共有の場所の置き場 dir へ依頼を 1 件書き、nd ランタイムが書き戻す結果を、形 schema で待って返す。
- * 届かなければ null で、届かなかった依頼は残さない（後から届いて、知らないうちに当たらないようにする）
+ * 届かなければ null で、届かなかった依頼は残さない（後から届いて、知らないうちに当たらないようにする）。
+ * 待つ間は依頼のファイルを開いたままにする。nd ランタイムは、開いているプロセスから、依頼を出した会話を見分ける（caller-role.ts）
  */
 export async function relayAndWait<T>(dir: string, item: { readonly request_id: string }, schema: z.ZodType<T>, deps: RelayWait = {}): Promise<T | null> {
   const path = (kind: "request" | "result"): string => join(dir, `${item.request_id}.${kind}`);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await writeFileAtomic(path("request"), JSON.stringify(item), 0o600);
-  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const pollMs = deps.pollMs ?? POLL_MS;
-  for (let waited = 0; waited <= (deps.waitMs ?? TRIAGE_WAIT_MS); waited += pollMs) {
-    const outcome = await readJsonFile(path("result"), schema);
-    if (outcome !== null) {
-      await rm(path("request"), { force: true });
-      await rm(path("result"), { force: true });
-      return outcome;
+  // 開けなくても、依頼は届ける（会話を見分けられないだけにする）
+  const held = await open(path("request")).catch(() => null);
+  try {
+    const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    const pollMs = deps.pollMs ?? POLL_MS;
+    for (let waited = 0; waited <= (deps.waitMs ?? TRIAGE_WAIT_MS); waited += pollMs) {
+      const outcome = await readJsonFile(path("result"), schema);
+      if (outcome !== null) {
+        await rm(path("request"), { force: true });
+        await rm(path("result"), { force: true });
+        return outcome;
+      }
+      await sleep(pollMs);
     }
-    await sleep(pollMs);
+    await rm(path("request"), { force: true });
+    return null;
+  } finally {
+    await held?.close();
   }
-  await rm(path("request"), { force: true });
-  return null;
 }
 
 // ---- nd ランタイムの側 ----
