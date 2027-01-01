@@ -1,3 +1,4 @@
+import { NOTICE_BODY_MAX, NOTICE_NAME_MAX, NOTICE_TITLE_MAX, noticeLine } from "./notice-text.ts";
 import type { MachineStorage, StorageAlert, StorageAlertLevel, StorageNoticeKind, StorageStage } from "./rows/local.ts";
 import { STORAGE_ALERT_LEVELS } from "./rows/local.ts";
 import { STORAGE_NOTICE_TOP_MAX, type StorageNoticeFacts } from "./rows/notices.ts";
@@ -96,15 +97,15 @@ export const storageGigabytes = (bytes: number): string => {
 export const forecastHours = (seconds: number): number => Math.max(1, Math.ceil(seconds / 3600));
 
 type Words = {
-  readonly title: (name: string) => string;
-  readonly head: Readonly<Record<StorageNoticeKind, string>>;
-  /** 途絶えの知らせは、空きを最後に受けた値として書く */
-  readonly silent: (free: string | null) => string;
+  /** 何が起きたか。題は、この後ろに PC の名前を付ける。切れても何が起きたかは残る */
+  readonly event: Readonly<Record<StorageNoticeKind, string>>;
+  /** そのままにすると何が止まるか */
+  readonly stops: Readonly<Record<StorageNoticeKind, string>>;
   readonly free: (free: string) => string;
+  /** 途絶えの知らせは、空きを最後に受けた値として書く */
+  readonly lastFree: (free: string) => string;
   readonly forecast: (hours: number) => string;
   readonly top: (items: readonly string[], remaining: number) => string;
-  /** 内訳の全部を見る方法。残りがあるときだけ、文の終わりに書く */
-  readonly all: string;
   readonly item: Readonly<Record<StorageItemKind, string>>;
   readonly action: Readonly<Record<StorageAction, string>>;
   readonly end: string;
@@ -112,21 +113,28 @@ type Words = {
 
 const WORDS: Readonly<Record<Language, Words>> = {
   ja: {
-    title: (name) => `${name} のストレージ`,
-    head: {
-      attention: "空きが少なくなっています。使わないデータを自動で片付けています",
-      throttle: "空きが少なくなったため、片付けに加えて同時実行の上限を半分にしました",
-      stop: "空きがほとんどないため、新しいセッションと再開を止めました。動いている作業は続けます",
-      reserve_missing: "空き容量を確保できないため、コンテナを起動できません",
+    event: {
+      attention: "PC の空きが減っています",
+      throttle: "空き不足で同時実行を半減",
+      stop: "空き不足で新しい作業を停止",
+      reserve_missing: "空き不足で起動できません",
       silent: "PC と連絡が取れません",
-      was_full: "連絡が取れなかった間、ストレージ不足で止まっていました",
-      docker_stopped: "Docker が止まっています。セッションは動きません",
+      was_full: "空き不足で止まっていました",
+      docker_stopped: "Docker が止まっています",
     },
-    silent: (free) => `${free === null ? "" : `最後の空きは ${free} GB でした。`}通信の切断か、ストレージ不足で止まったおそれがあります`,
+    stops: {
+      attention: "放っておくと、新しい作業を始められなくなります",
+      throttle: "片付くまで、同時に進む作業は半分です",
+      stop: "片付くまで、新しいセッションと再開が止まります。動いている作業は続きます",
+      reserve_missing: "片付くまで、コンテナは起動しません",
+      silent: "つながるまで、作業の様子が分かりません",
+      was_full: "片付けないと、また止まります",
+      docker_stopped: "起動するまで、セッションは動きません",
+    },
     free: (free) => `空き ${free} GB`,
+    lastFree: (free) => `最後の空きは ${free} GB でした`,
     forecast: (hours) => `約 ${hours} 時間以内に新しい作業が止まる見込みです`,
     top: (items, remaining) => `多く使っているもの: ${items.join("、")}${remaining === 0 ? "" : `、ほか ${remaining} 件`}`,
-    all: `内訳の全部は、PC の ${STORAGE_HISTORY_PLACES.linux}（macOS は ${STORAGE_HISTORY_PLACES.mac}）にある最新の記録の breakdown の行で見られます`,
     item: {
       outside: "nd-factory の外",
       docker_images: "Docker のイメージ",
@@ -150,21 +158,28 @@ const WORDS: Readonly<Record<Language, Words>> = {
     end: "。",
   },
   en: {
-    title: (name) => `Storage on ${name}`,
-    head: {
-      attention: "Free space is getting low. Unused data is being cleaned up automatically",
-      throttle: "Free space is low, so the concurrency limit was halved in addition to the cleanup",
-      stop: "Almost no free space is left, so new and resumed sessions are on hold. Running work continues",
-      reserve_missing: "Containers cannot start because enough free space could not be secured",
-      silent: "This PC cannot be reached",
-      was_full: "While the PC could not be reached, it was stopped by a lack of storage",
-      docker_stopped: "Docker is stopped. Sessions cannot run",
+    event: {
+      attention: "Low storage",
+      throttle: "Low storage, concurrency halved",
+      stop: "Storage full, new work paused",
+      reserve_missing: "Storage full, cannot start",
+      silent: "PC unreachable",
+      was_full: "Storage was full",
+      docker_stopped: "Docker is stopped",
     },
-    silent: (free) => `${free === null ? "" : `The last known free space was ${free} GB. `}The connection may have dropped, or the PC may have run out of storage`,
+    stops: {
+      attention: "If space keeps shrinking, new work cannot start",
+      throttle: "Until space is freed, only half as much work runs at once",
+      stop: "Until space is freed, new and resumed sessions are on hold. Running work continues",
+      reserve_missing: "Until space is freed, containers cannot start",
+      silent: "Until it reconnects, you cannot see how work is going",
+      was_full: "Without a cleanup, it will stop again",
+      docker_stopped: "Sessions cannot run until it starts",
+    },
     free: (free) => `${free} GB free`,
+    lastFree: (free) => `The last known free space was ${free} GB`,
     forecast: (hours) => `New work is expected to stop within about ${hours} ${hours === 1 ? "hour" : "hours"}`,
     top: (items, remaining) => `Largest: ${items.join(", ")}${remaining === 0 ? "" : `, and ${remaining} more`}`,
-    all: `For the full breakdown, see the breakdown line in the newest file in ${STORAGE_HISTORY_PLACES.linux} on the PC (${STORAGE_HISTORY_PLACES.mac} on macOS)`,
     item: {
       outside: "outside nd-factory",
       docker_images: "Docker images",
@@ -189,21 +204,25 @@ const WORDS: Readonly<Record<Language, Words>> = {
   },
 };
 
-/** 知らせの題と本文。サービスの通知（Web Push・Slack）と PC の OS の通知で同じ文にする。プロジェクトとブランチの名前は持たない */
+/**
+ * 知らせの題と本文。サービスの通知（Web Push・Slack）と PC の OS の通知で同じ文にする。本文は、すること・止まること・空きの順で、上限を超えた分は後ろから切る。
+ * プロジェクトとブランチの名前は持たない。内訳の全部を見る場所は、上限に収まらないので書かない（所有PC に出す）
+ */
 export function storageNoticeText(facts: StorageNoticeFacts, language: Language): { title: string; body: string } {
   const words = WORDS[language];
   const free = facts.free_bytes === null ? null : storageGigabytes(facts.free_bytes);
   const items = facts.top.map((item) => `${words.item[storageItemKind(item.name)]} ${storageGigabytes(item.bytes)} GB`);
-  const remaining = facts.top_remaining ?? 0;
   const measured = facts.notice !== "docker_stopped" && facts.notice !== "silent";
   const parts = [
-    words.head[facts.notice],
-    ...(facts.notice === "silent" ? [words.silent(free)] : []),
+    words.action[storageActionOf(facts.notice, facts.top)],
+    words.stops[facts.notice],
+    ...(facts.notice === "silent" && free !== null ? [words.lastFree(free)] : []),
     ...(measured && free !== null ? [words.free(free)] : []),
     ...(measured && facts.forecast_seconds !== null && facts.forecast_seconds > 0 ? [words.forecast(forecastHours(facts.forecast_seconds))] : []),
-    ...(measured && items.length > 0 ? [words.top(items, remaining)] : []),
-    words.action[storageActionOf(facts.notice, facts.top)],
-    ...(measured && items.length > 0 && remaining > 0 ? [words.all] : []),
+    ...(measured && items.length > 0 ? [words.top(items, facts.top_remaining ?? 0)] : []),
   ];
-  return { title: words.title(facts.machine_name), body: parts.map((part) => `${part}${words.end}`).join("").trim() };
+  return {
+    title: noticeLine(`${words.event[facts.notice]}: ${noticeLine(facts.machine_name, NOTICE_NAME_MAX)}`, NOTICE_TITLE_MAX),
+    body: noticeLine(parts.map((part) => `${part}${words.end}`).join(""), NOTICE_BODY_MAX),
+  };
 }

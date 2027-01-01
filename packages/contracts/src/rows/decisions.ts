@@ -134,7 +134,7 @@ const designRow = z.discriminatedUnion("state", [
 export const ASK_EXCERPT_LINES = 48;
 export const ASK_EXCERPT_MAX = 4_000;
 export const ASK_LABEL_MAX = 200;
-const ASK_TEXT_MAX = 2_000;
+export const ASK_TEXT_MAX = 2_000;
 /** 判断資料の並び（分かったこと・根拠・リンク・比べる観点）の、それぞれの件数の上限 */
 export const ASK_ITEMS_MAX = 20;
 /** 判断資料の根拠の URL の上限。途中で切ると別の所を指すので、超えたら載せない */
@@ -236,6 +236,8 @@ export const requestBrief = z.strictObject({
   to_decide: askText.optional(),
   background: askText.optional(),
   happens_next: askText.optional(),
+  // 何を決めるかの 1 文の要約。通知の題だけに使い、フロントの依頼の詳細には出さない（#3980）。送らない NDF がある
+  headline: askText.optional(),
   // NDF の質問の短い ID（ID の始めの 8 字）。NDF の ID を持たない依頼には無い
   short_id: z.string().regex(/^[0-9a-f]{8}$/).optional(),
   // 直した経緯。古い順で、fields は直した項目の NDF での名前
@@ -441,7 +443,7 @@ export type RelayOption = z.infer<typeof relayOption>;
 export const relayMaterial = z.strictObject({
   language: conversationLanguage,
   title: z.string().min(1).max(RELAY_TITLE_MAX),
-  ...requestBrief.pick({ premise: true, problem: true, to_decide: true, target: true }).shape,
+  ...requestBrief.pick({ premise: true, problem: true, to_decide: true, target: true, headline: true }).shape,
   decide: z.string().min(1).max(RELAY_DECIDE_MAX).optional(),
   points: z.array(z.string().min(1).max(RELAY_POINT_MAX)).min(1).max(RELAY_POINTS_MAX).optional(),
   summary: z.string().min(1).max(RELAY_SUMMARY_MAX).optional(),
@@ -497,6 +499,8 @@ export const approvalRow = overwriteRow(1, {
   gate: approvalGate,
   // 何を承認するか（NDF の文）
   title: z.string().min(1).max(200),
+  // 何を決めるかの 1 文の要約（前置きの headline か、書き直した資料の headline）。通知の題が、資料を読まずに使う。付かない依頼と前に書いた行には無い（#3980）
+  headline: z.string().min(1).max(200).optional(),
   // 検証依頼のかかる時間と影響（材料の cost を切ったもの）。一覧が資料を読まずに出す。ほかの区分と前に書いた行には無い
   estimate: z.string().min(1).max(200).optional(),
   // 承認資料に、もう一度承認を求めた理由（merge.reask）がある。一覧と通知が、資料を読まずに題の頭へ印を付ける。理由の無い依頼と前に書いた行には無い（#3721）

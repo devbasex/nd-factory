@@ -12,7 +12,9 @@ import { approvalsAnswerHandler } from "../../src/modules/decisions/answer.ts";
 import { withheldReasonNow } from "../../src/modules/decisions/answerable.ts";
 import { materialParts } from "../../src/modules/decisions/material.ts";
 import { loadApproval, waitingApprovals } from "../../src/modules/decisions/waiting.ts";
-import { readinessOf } from "../../src/modules/notices/deliver.ts";
+import type { NoticeRow } from "@nd-factory/contracts/rows/notices";
+import { noticeMessage, readinessOf } from "../../src/modules/notices/deliver.ts";
+import { noticeText } from "../../src/modules/notices/text.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { connectionCodec, localSessionCodec, type LocalInputRow } from "@nd-factory/contracts/rows/local";
 import { RESTART_ASK_SOURCE } from "@nd-factory/contracts/ndf-run";
@@ -1258,6 +1260,19 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
   };
   let ids = 0x7000;
   const triage = <const T extends object>(item: T) => ({ request_id: uuid((ids += 1)), container_id: SES, digest: DIGEST, ...item });
+
+  it("人へ出す書き直しの 1 文の要約は、元の要約と入れ替わり、書かなければ元の要約が残る。どちらも伏せて保存する（#3980）", async () => {
+    const secret = `ghp_${"A1b2".repeat(9)}`;
+    for (const [headline, expected] of [["環境を足すか", "環境を足すか"], [`鍵 ${secret} を使うか`, "[redacted]"], [undefined, "元の要約"]] as const) {
+      const { w, id } = await held(asking({ material: { ...materialOf(), brief: { headline: "元の要約" } } }));
+      expect(await w.triages([triage({ action: "escalate", relay: { ...RELAY, ...(headline === undefined ? {} : { headline }) } })])).toEqual([{ result: "recorded", question_id: null }]);
+      const row = w.table.rows("decisions").find((r) => r["sk"] === `APPROVAL#${String(id)}`);
+      expect(row).toMatchObject({ headline: expected, triage_reason: "escalated" });
+      const notice = { kind: "question", target_id: id, project_id: PRJ, user_id: OWNER, notice_id: `ntc_${uuid(1)}` } as unknown as NoticeRow;
+      const message = await noticeMessage({ db: w.db, github: null, webOrigin: "https://app.example.com" }, notice, false);
+      expect(noticeText(message, "ja", { kind: "web_push", show_details: false }).title).toBe(`質問: ${expected}`);
+    }
+  });
 
   /** 会話の行。terminalWaiting が真なら、端末が閉じられない選択画面の答えを待っている */
   const conversationRow = (w: World, role: "organizer" | "butler", terminalWaiting = false) =>
