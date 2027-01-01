@@ -20,14 +20,14 @@ const FAKE_ACCOUNT = "123456789012";
 type Manifest = { version: string; sha256: string };
 type Core = {
   signRuntimeManifest: ManifestParts["signRuntimeManifest"];
-  verifyRuntimeManifest: (manifest: string, key: string) => Promise<Manifest | null>;
+  verifyRuntimeManifest: ManifestParts["verifyRuntimeManifest"];
   derToRaw: ManifestParts["derToRaw"];
-  fingerprintOf: (jwk: unknown) => Promise<string>;
+  fingerprintOf: ManifestParts["fingerprintOf"];
 };
 // infra は core を import しない決まりなので、部品をパスで読む
 const load = async (file: string): Promise<Partial<Core>> => (await import(new URL(`../../packages/core/src/auth/${file}`, import.meta.url).href)) as Partial<Core>;
 
-const MANIFEST: Manifest = { version: "0.5.0", sha256: "ab".repeat(32) };
+const MANIFEST: Manifest = { version: "2026.1228.524", sha256: "ab".repeat(32) };
 const TEMPLATE = { Parameters: { RuntimeRelease: {} }, Metadata: { NdRuntime: MANIFEST } };
 const PROTECTED = [{ type: "deletion" }, { type: "non_fast_forward" }, { type: "pull_request", parameters: {} }, { type: "required_status_checks", parameters: { required_status_checks: [{ context: "check" }] } }];
 
@@ -85,7 +85,7 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
     const { value, requests } = await run();
     expect(requests).toEqual(["https://api.github.com/repos/example-org/example-app/rules/branches/main?per_page=100"]);
     const [version, manifest] = value.split(",");
-    expect(version).toBe("0.5.0");
+    expect(version).toBe(MANIFEST.version);
     expect(await core.verifyRuntimeManifest(manifest!, await core.fingerprintOf(key.publicKey.export({ format: "jwk" })))).toEqual(MANIFEST);
     expect(value).toMatch(/^[A-Za-z0-9_.,-]+$/);
   });
@@ -104,7 +104,7 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
   });
 
   it("保護を読めなければ間を空けて試し直し、読めないままなら署名しない", async () => {
-    expect(await run({ status: [403, 200] })).toMatchObject({ value: expect.stringMatching(/^0\.5\.0,/), waits: [2_000] });
+    expect(await run({ status: [403, 200] })).toMatchObject({ value: expect.stringMatching(/^2026\.1228\.524,/), waits: [2_000] });
     const never = await run({ status: [404] });
     expect(never.value).toBe("");
     expect(never.requests).toHaveLength(4);
@@ -125,7 +125,7 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
     const answers = [limited];
     const { value, waits } = await run({ refused: () => answers.shift() ?? null });
     expect(waits).toEqual([seconds * 1000]);
-    expect(value).toMatch(/^0\.5\.0,/);
+    expect(value).toMatch(/^2026\.1228\.524,/);
   });
 
   it("上限が戻った後に保護が欠けていれば、署名しない", async () => {
@@ -158,7 +158,7 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
   });
 
   it("同じ中身に署名済みなら、その値を保つ。中身が変われば署名し直す", async () => {
-    const withContainer = { ...MANIFEST, container: { version: "0.5.1", sha256: "ef".repeat(32), protocol: 1 } };
+    const withContainer = { ...MANIFEST, container: { version: "2026.1228.525", sha256: "ef".repeat(32), protocol: 1 } };
     const { value: signed } = await run({ template: { ...TEMPLATE, Metadata: { NdRuntime: withContainer } } });
     expect(await core.verifyRuntimeManifest(signed.split(",")[1]!, await core.fingerprintOf(key.publicKey.export({ format: "jwk" })))).toEqual(withContainer);
     // コンテナの部分だけが変わっても署名し直す
@@ -185,9 +185,18 @@ describe("反映のステージの、nd ランタイムの配布物の署名", (
     ["テンプレートがマニフェストを受けない（前の版へ戻す）", { template: { Parameters: {} } }],
     ["配布キーがまだ無い（鍵を作る最初の反映）", { outputs: false }],
     ["署名できない", { fail: "sign" }],
-    ["今の値を読めない", { fail: "describe-stacks" }],
-  ])("%s ときは、空で反映を続ける", async (_, over) => {
+  ])("%s ときは、まだ何も配っていなければ空で反映を続ける", async (_, over) => {
     expect((await run(over)).value).toBe("");
+  });
+
+  it("署名できなければ、配っている版を保って反映を続ける", async () => {
+    const { value: current } = await run();
+    const newer = { ...TEMPLATE, Metadata: { NdRuntime: { version: "2026.1229.100", sha256: "cd".repeat(32) } } };
+    expect((await run({ current, template: newer, rules: [] })).value).toBe(current);
+  });
+
+  it("今の値を読めなければ、配っている版を消さないよう反映を止める", async () => {
+    await expect(run({ fail: "describe-stacks" })).rejects.toThrow("describe-stacks");
   });
 });
 

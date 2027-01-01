@@ -72,7 +72,7 @@ export const SES = `ses_${uuid(0x51)}` as const;
 /** 配っている nd ランタイム */
 // 検証環境の合言葉（作り物）
 export const GATE_KEY = "EXAMPLE-".repeat(5);
-export const RELEASE = { version: "2026.1210.1200", manifest: null };
+export const RELEASE = { version: "2026.1210.1200", manifest: null, url: null };
 const REPOS = ["acme/Web", "acme/api", "acme/docs"];
 
 export const human = (userId: Id<"usr">): Principal => ({ kind: "human", userId, cognitoSub: `sub-${userId}`, sessionId: "session-1", boundAuthTime: AT, authTime: 1 });

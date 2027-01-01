@@ -6,6 +6,15 @@ import type { StoredFile, WebFileStore } from "./purge.ts";
 const DELETE_LIMIT = 1000;
 
 export function createWebFileStore(client: S3Client, bucket: string): WebFileStore {
+  const readText = async (Key: string): Promise<string | null> => {
+    try {
+      const { Body } = await client.send(new GetObjectCommand({ Bucket: bucket, Key }));
+      return (await Body?.transformToString()) ?? null;
+    } catch (error) {
+      if (error instanceof NoSuchKey) return null;
+      throw error;
+    }
+  };
   return {
     list: async () => {
       const files: StoredFile[] = [];
@@ -14,15 +23,8 @@ export function createWebFileStore(client: S3Client, bucket: string): WebFileSto
       }
       return files;
     },
-    readJson: async (Key) => {
-      try {
-        const { Body } = await client.send(new GetObjectCommand({ Bucket: bucket, Key }));
-        return JSON.parse((await Body?.transformToString()) ?? "null") as unknown;
-      } catch (error) {
-        if (error instanceof NoSuchKey) return null;
-        throw error;
-      }
-    },
+    readText,
+    readJson: async (key) => JSON.parse((await readText(key)) ?? "null") as unknown,
     writeJson: async (Key, value) => void (await client.send(new PutObjectCommand({ Bucket: bucket, Key, Body: JSON.stringify(value), ContentType: "application/json" }))),
     remove: async (keys) => {
       for (let at = 0; at < keys.length; at += DELETE_LIMIT) {

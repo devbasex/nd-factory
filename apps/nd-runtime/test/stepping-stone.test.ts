@@ -11,7 +11,7 @@ import { createClock } from "@nd-factory/core/clock";
 import type { KeySigner } from "@nd-factory/core/response-signature";
 import { signRuntimeManifest } from "@nd-factory/core/runtime-manifest";
 import { afterAll, beforeAll, expect, it, onTestFinished, vi } from "vitest";
-import { bundle } from "../scripts/bundle.ts";
+import { bundle, hostAt } from "../scripts/bundle.ts";
 import { SEND_AT_FILE } from "../src/client.ts";
 import { createDeviceKey, loadSigner } from "../src/keystore.ts";
 import { createRuntimeUpdater, UPDATE_FILE } from "../src/runtime-update.ts";
@@ -22,7 +22,7 @@ import { makeInstallation } from "../../../packages/core/test/fakes/response-key
 
 // 踏み台の版（年月日の番号のまま Release Manifest を読む nd ランタイム）の通し（docs/nd-factory/release-channels.md の
 // 「登録済みの PC を切り替える手順」。#3069）。束ねた配布物を本物のプロセスで起こし、反映の処理が作った今の Release Manifest を渡す。
-// 番号を SemVer に替える前は、今のソースを年月日の番号で束ねたものが踏み台である。替えるときに、最後の年月日の版のコミットから束ねる形に替える
+// 踏み台は、最後の年月日の版のコミットの木から束ねる（依存は今の node_modules のもの）。今の版は、今のソースを dev の番号で束ねる
 
 type Deployment = { deploy: () => Promise<number>; objects: Map<string, string>; state: { signing: { publicKey: KeyObject; privateKey: KeyObject } } };
 type Infra = {
@@ -34,11 +34,10 @@ type Infra = {
 // apps は infra を import しない決まりなので、反映の処理をパスで読む
 const infraTest = async (file: string) => (await import(new URL(`../../../infra/test/${file}`, import.meta.url).href)) as Partial<Infra>;
 
-const STONE = "2026.1228.524";
-const NEXT = "12.21.0";
-const versions = vi.hoisted(() => ({ now: "" }));
-// 版は履歴でなくテストが決める（履歴の木を何度も束ねるのは bundle-version.test.ts だけ）
-vi.mock("@nd-factory/contracts/git-version", async (original) => ({ ...(await original<object>()), commitVersions: () => [{ commit: "none", version: versions.now }] }));
+// 番号を dev の番号に替える前の、最後の main のコミット（#3497）。上がれない変更を入れて踏み台を足すときは、その直前のコミットへ替える
+const STONE_COMMIT = "b95ef0e26e";
+const STONE = "2027.101.854";
+const NEXT = "13.0.1-dev.1";
 
 let root: string;
 let stone: string;
@@ -51,14 +50,10 @@ const placed = new Map<string, string>();
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), "nd-stepping-stone-"));
-  const built = async (version: string): Promise<string> => {
-    versions.now = version;
-    const outfile = join(root, version, "nd-runtime.mjs");
-    await bundle({ outfile, nodeDist: FAKE_NODE_DIST });
-    return await readFile(outfile, "utf8");
-  };
-  stone = await built(STONE);
-  next = await built(NEXT);
+  stone = await hostAt(STONE_COMMIT, STONE, FAKE_NODE_DIST);
+  const outfile = join(root, "nd-runtime.mjs");
+  await bundle({ outfile, nodeDist: FAKE_NODE_DIST, number: NEXT });
+  next = await readFile(outfile, "utf8");
   web = createServer((req, res) => {
     const body = placed.get(req.url ?? "");
     res.writeHead(body === undefined ? 404 : 200).end(body);
@@ -99,7 +94,7 @@ async function machine(name: string, runtime: string, distributionKey: string) {
   return { dir, script, start };
 }
 
-it("踏み台の配布物を起動して今の Release Manifest を渡すと、SemVer の版へ入れ替わり、入れ替わった版が動く", async () => {
+it("踏み台の配布物を起動して今の Release Manifest を渡すと、人の操作なしで dev の番号の版へ入れ替わり、入れ替わった版が動く", async () => {
   const { loadCore, synth, world, PIPELINE_SETTINGS } = { ...(await infraTest("release-support.ts")), ...(await infraTest("support.ts")) } as Infra;
   const draft = synth(PIPELINE_SETTINGS, next).Metadata.ReleaseDraft;
   const w = world(await loadCore(), draft);

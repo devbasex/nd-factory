@@ -1,4 +1,5 @@
 import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY } from "@nd-factory/contracts/api-env";
+import { RELEASES_PREFIX } from "@nd-factory/contracts/release-files";
 import type { Settings } from "@nd-factory/contracts/settings";
 import { CfnCondition, CfnOutput, CfnParameter, Fn, RemovalPolicy, type Stack } from "aws-cdk-lib";
 import { AnyPrincipal, Effect, PolicyStatement } from "aws-cdk-lib/aws-iam";
@@ -88,4 +89,17 @@ export function addResponseKeys(stack: Stack, s: Settings, fns: { machine: reado
   new CfnOutput(stack, DISTRIBUTION_KEY_OUTPUT, { value: distributionKey.keyArn });
   if (previousKey !== undefined) new CfnOutput(stack, PREVIOUS_DISTRIBUTION_KEY_OUTPUT, { value: previousKey.keyArn });
   new CfnOutput(stack, RESPONSE_KEY_OUTPUT, { value: responseKey.keyArn });
+}
+
+/**
+ * フロントの古い版のファイルを消す関数に、いま配っている 2 つのマニフェスト（踏み台の版と、dev のチャンネルの指し先）を渡す。
+ * どちらの配布物も今の版のファイルとは限らないので、関数は指されたものを残す
+ */
+export function passReleasesTo(stack: Stack, fn: NodejsFunction, webBucket: IBucket): void {
+  const given = (id: string) => stack.node.tryFindChild(id) as CfnParameter | undefined;
+  const [release, channel] = [given(RELEASE_PARAMETER), given(CHANNEL_PARAMETER)];
+  if (release === undefined || channel === undefined) return;
+  fn.addEnvironment("ND_RUNTIME_RELEASE", release.valueAsString);
+  fn.addEnvironment(API_ENV_NAMES.releaseChannelDev, channel.valueAsString);
+  fn.addToRolePolicy(new PolicyStatement({ actions: ["s3:GetObject"], resources: [webBucket.arnForObjects(`${RELEASES_PREFIX}*.jws`)] }));
 }

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { commitVersions, serviceVersion } from "../scripts/git-version.ts";
-import { dateVersion, displayVersion } from "../src/version.ts";
+import { dateVersion, displayVersion, isDatedVersion } from "../src/version.ts";
 
 const minute = (iso: string): number => Date.parse(iso) / 60_000;
 
@@ -22,7 +22,11 @@ describe("日付と時刻のバージョンの形", () => {
   });
 
   it("日付でないバージョンは、そのまま見せる", () => {
-    for (const version of ["0.13.3", "0.0.0-dev", "unknown"]) expect(displayVersion(version)).toBe(version);
+    for (const version of ["0.13.3", "0.0.0-dev", "unknown", "13.0.1-dev.4"]) {
+      expect(displayVersion(version)).toBe(version);
+      expect(isDatedVersion(version)).toBe(false);
+    }
+    expect(isDatedVersion("2026.1216.2230")).toBe(true);
   });
 });
 

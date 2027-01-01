@@ -9,6 +9,9 @@ import { dateVersion, displayVersion } from "../src/version.ts";
 
 const COMMIT_DIGITS = 12;
 
+/** 反映の準備の段が取った dev の番号（`12.21.1-dev.5`）を、束ねと合成に渡す環境変数。無いか空なら、年月日の番号にする */
+export const RELEASE_NUMBER_ENV = "ND_RELEASE_NUMBER";
+
 const git = (root: string, args: readonly string[]): string =>
   execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } }).trim();
 
@@ -54,11 +57,11 @@ export function commitVersions(root: string, paths: readonly string[] = [], ref 
     .reverse();
 }
 
-/** サービス（フロントと API）のバージョンとコミットの番号。`2026.12.16-2230+0123456789ab` の形 */
-export function serviceVersion(root: string, ref = "HEAD"): string {
+/** サービス（フロントと API）のバージョンとコミットの番号。number（取った dev の番号）があれば `12.21.1-dev.5+0123456789ab`、無ければ `2026.12.16-2230+0123456789ab` の形 */
+export function serviceVersion(root: string, ref = "HEAD", number?: string): string {
   const [newest] = commitVersions(root, [], ref);
   if (newest === undefined) throw new Error(`コミットが無いので、バージョンを決められない（${ref}）`);
-  return `${displayVersion(newest.version)}+${newest.commit.slice(0, COMMIT_DIGITS)}`;
+  return `${number || displayVersion(newest.version)}+${newest.commit.slice(0, COMMIT_DIGITS)}`;
 }
 
 if (import.meta.main) console.log(serviceVersion(fileURLToPath(new URL("../../../", import.meta.url)), process.argv[2]));

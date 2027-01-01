@@ -11,6 +11,7 @@ import { SERVED_TABLE_PURPOSES, TABLES } from "@nd-factory/contracts/tables";
 import { ACCESS_TOKEN_LIFETIME_MS, REFRESH_TOKEN_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { IDP_PROVIDER_NAMES, type WebConfig } from "@nd-factory/contracts/web-config";
 import { STEPPING_STONE_KEY } from "@nd-factory/contracts/release-files";
+import { isDatedVersion } from "@nd-factory/contracts/version";
 import { type SteppingStone, SUPERSEDED_WEB_FILES_KEY, WEB_FILES_KEY, type WebFiles } from "@nd-factory/contracts/web-files";
 import { ArnFormat, CfnOutput, Duration, RemovalPolicy, SecretValue, Stack, type StackProps } from "aws-cdk-lib";
 import { type CfnStage, CorsHttpMethod, HttpApi, HttpMethod, type HttpRoute, WebSocketApi, WebSocketStage } from "aws-cdk-lib/aws-apigatewayv2";
@@ -73,7 +74,7 @@ import {
   resourceName as resourceNameOf,
 } from "./naming.ts";
 import { nodeFunction } from "./node-function.ts";
-import { addResponseKeys } from "./response-keys.ts";
+import { addResponseKeys, passReleasesTo } from "./response-keys.ts";
 import { contentDigest, releaseDraft, type RuntimeParts } from "./release-draft.ts";
 import { RELEASE_DRAFT_METADATA } from "./release-manifest.ts";
 import { RELEASE_METADATA } from "./runtime-release.ts";
@@ -113,14 +114,12 @@ const FEATURE_USAGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/fe
 const NOTIFY_DIGEST_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-digest-fn.ts", import.meta.url));
 const DEFAULT_ND_RUNTIME_BUNDLE = fileURLToPath(new URL("../../apps/nd-runtime/dist/nd-runtime.mjs", import.meta.url));
 // 束ねた nd ランタイムの 1 行目のバージョン（apps/nd-runtime/scripts/bundle.ts が入れる）。署名する値が中身と食い違わないよう、ファイルそのものから読む
-const ND_RUNTIME_VERSION_LINE = /^\/\/ nd-runtime (\d+\.\d+\.\d+)\n/;
-// 年月日の番号（`2026.1228.524`）
-const DATED_VERSION = /^\d{4}\./;
+const ND_RUNTIME_VERSION_LINE = /^\/\/ nd-runtime (\d+\.\d+\.\d+(?:-dev\.\d+)?)\n/;
 // 束ねた nd ランタイムの隣に、束ねるとき（apps/nd-runtime/scripts/bundle.ts）が書く登録のスクリプト
 const ND_SETUP_FILE = "nd-setup.sh";
 // 同じ隣に書く、nd ランタイムのコンテナの部分（#1765）と、その 1 行目のバージョンと取り決めの版
 const ND_RUNTIME_CONTAINER_FILE = "nd-runtime-container.mjs";
-const ND_RUNTIME_CONTAINER_VERSION_LINE = /^\/\/ nd-runtime-container (\d+\.\d+\.\d+) protocol (\d+)\n/;
+const ND_RUNTIME_CONTAINER_VERSION_LINE = /^\/\/ nd-runtime-container (\d+\.\d+\.\d+(?:-dev\.\d+)?) protocol (\d+)\n/;
 // 定期ジョブを呼ぶ間隔
 const LOCAL_PURGE_INTERVAL = Duration.minutes(10);
 // まとめて受け取る通知先の、待たせた通知を確かめる間隔。急ぎへ変わった通知は、遅くともこの間隔で届く
@@ -729,6 +728,7 @@ export class AppStack extends Stack {
       schedule: ScheduleExpression.cron({ minute: "0", hour: "2" }),
       target: new LambdaInvoke(fn),
     });
+    passReleasesTo(this, fn, bucket);
   }
 
   // 承認の依頼の受け渡し（apps/api/src/modules/decisions の session.ts）と、割り当てを移すプロジェクトのセッションを止める処理の権限。
@@ -935,8 +935,8 @@ export class AppStack extends Stack {
     const containerName = ndRuntimeContainerDownloadName(containerSha256);
     const version = ND_RUNTIME_VERSION_LINE.exec(content.toString("utf8"))?.[1];
     if (version === undefined) throw new Error(`束ねた nd ランタイムにバージョンが無い: ${props.bundlePath}（npm run build:web を打ってからやり直す）`);
-    // 番号を SemVer に替えると書かなくなり、置き場の一覧は最後の年月日の版（踏み台の版）を指し続ける。読むのは古い版のファイルを消す関数だけ
-    const steppingStone: SteppingStone | null = DATED_VERSION.test(version) ? { files: [name, containerName] } : null;
+    // dev の番号の版では書かず、置き場の一覧は最後の年月日の版（踏み台の版）を指し続ける。読むのは古い版のファイルを消す関数だけ
+    const steppingStone: SteppingStone | null = isDatedVersion(version) ? { files: [name, containerName] } : null;
     new BucketDeployment(this, "NdRuntimeDeployment", {
       sources: [...(steppingStone === null ? [] : [Source.jsonData(STEPPING_STONE_KEY, steppingStone)]), Source.data(name, content.toString("utf8")), Source.data(containerName, containerContent.toString("utf8")), Source.data(setupName, setupContent.toString("utf8"))],
       destinationBucket: props.bucket,

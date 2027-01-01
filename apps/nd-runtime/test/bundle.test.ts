@@ -6,14 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { CHANNEL_PROTOCOL, SESSION_JOBS } from "@nd-factory/contracts/runtime-channel";
-import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, it, onTestFinished, vi } from "vitest";
 import { bundle, nodeDistOf } from "../scripts/bundle.ts";
 import { NODE_PLATFORMS } from "../src/bundled-node.ts";
 import { readAreaNames } from "../src/run/area-files.ts";
 import { FAKE_NODE_DIST } from "./support.ts";
 
 // 版を決めるために履歴の木を何度も取り出して束ねるのは、bundle-version.test.ts だけで確かめる。ここでは今のソースだけを束ねる
-vi.mock("@nd-factory/contracts/git-version", () => ({ commitVersions: () => [{ commit: "none", version: "2026.1216.900" }] }));
+vi.mock("@nd-factory/contracts/git-version", () => ({ RELEASE_NUMBER_ENV: "ND_RELEASE_NUMBER", commitVersions: () => [{ commit: "none", version: "2026.1216.900" }] }));
 
 /** Docker Hub の作り物の認証情報。`HUB_BASIC` は要求に付く形 */
 const HUB = { DOCKERHUB_USERNAME: "example-hub-user", DOCKERHUB_TOKEN: "example-hub-token" };
@@ -77,6 +77,16 @@ it("bundle は main.ts を ESM の 1 ファイルに束ね、日付と時刻の�
   // 束ねた後は相対の import を持たない（1 ファイルで動く）
   expect(text).not.toMatch(/from\s+["']\.\.?\//);
 });
+
+it("反映の準備が dev の番号を取れば、本体とコンテナの部分の両方をその番号で束ねる（#3497）", async () => {
+  vi.stubEnv("ND_RELEASE_NUMBER", "13.0.1-dev.4");
+  onTestFinished(() => void vi.unstubAllEnvs());
+  const outfile = join(out, "numbered", "nd-runtime.mjs");
+  expect(await bundle({ outfile, nodeDist: FAKE_NODE_DIST })).toBe("13.0.1-dev.4");
+  // 版の文字列のほかは同じ中身なので、前の版を引き継げる
+  expect((await readFile(outfile, "utf8")).replaceAll("13.0.1-dev.4", version)).toBe(text);
+  expect(await readFile(join(out, "numbered", "nd-runtime-container.mjs"), "utf8")).toMatch(/^\/\/ nd-runtime-container 13\.0\.1-dev\.4 protocol \d+\n/);
+}, 60_000);
 
 it("bundle は、run/areas/ に置いた領域のファイルを、一覧に書かなくてもすべて入れる（#1915）", async () => {
   const names = await readAreaNames(join(import.meta.dirname, "..", "src"));
