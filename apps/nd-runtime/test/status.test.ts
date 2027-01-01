@@ -107,6 +107,35 @@ describe("statusCommand", () => {
     expect(fake.out.join("\n")).toContain("    （ID なし）: 読めない（outside_volume）");
   });
 
+  it("写しがセッションを切っていれば、残りの数と、全部を見るコマンドを出す。--json にも同じ数を出す（#4057）", async () => {
+    await registered();
+    await runAlive();
+    await writeRuntimeStatus(dir, sampleSnapshot({ sessions_remaining: 12 }));
+    const fake = fakeIo({ home: root });
+    expect(await statusCommand(dir, { json: false }, fake.io)).toBe(0);
+    const text = fake.out.join("\n");
+    expect(text).toContain("ほかに 12 件あります");
+    expect(text).toContain("docker run --rm -v nd-relay:/nd-relay:ro node:alpine find /nd-relay -path '*/sessions/*.json' ! -name '*.status.json'");
+    expect(text).toContain("docker exec <コンテナの名前> find /opt/nd-runtime/relay -path '*/sessions/*.json' ! -name '*.status.json'");
+    const json = fakeIo({ home: root });
+    expect(await statusCommand(dir, { json: true }, json.io)).toBe(0);
+    expect(JSON.parse(json.out.join("\n"))).toMatchObject({ sessions_remaining: 12 });
+  });
+
+  it("写しに残りの数の項目が無ければ（切っていないか、前の版の写し）、一覧だけを出し、残りの数を出さない（#4057）", async () => {
+    await registered();
+    await runAlive();
+    await writeRuntimeStatus(dir, sampleSnapshot());
+    const fake = fakeIo({ home: root });
+    expect(await statusCommand(dir, { json: false }, fake.io)).toBe(0);
+    const text = fake.out.join("\n");
+    for (const id of ["w-org", "w-quiet", "w-bad", "w-c1"]) expect(text).toContain(id);
+    expect(text).not.toContain("ほかに");
+    const json = fakeIo({ home: root });
+    expect(await statusCommand(dir, { json: true }, json.io)).toBe(0);
+    expect(JSON.parse(json.out.join("\n"))).not.toHaveProperty("sessions_remaining");
+  });
+
   it("--json は同じ中身を JSON で出す", async () => {
     await registered();
     await runAlive();

@@ -285,7 +285,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
   mfa_method: { schema: mfaMethodRow, keyOf: mfaMethodKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, method_id: id("mfa", 1), name: "Mac の Chrome", created_at: AT, last_used_at: null, credential: { kind: "passkey", credential_id: "EXAMPLE", public_key: "EXAMPLE", sign_count: 0, host: "app.example.com" } } },
   mfa_challenge: { schema: mfaChallengeRow, keyOf: mfaChallengeKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, user_id: USR, challenge_id: id("mfc", 1), cognito_sub: UUID, session_id: "session-1", use: { purpose: "register_totp", secret_ciphertext: "EXAMPLE" }, expires_at: AT, expire_at: 1797595445 } },
   mfa_confirmation: { schema: mfaConfirmationRow, keyOf: mfaConfirmationKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", user_id: USR, method_id: id("mfa", 1), last_critical_at: AT, expire_at: 1797595445 } },
-  mfa_recovery: { schema: mfaRecoveryRow, keyOf: mfaRecoveryKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", user_id: USR, started_at: AT, expire_at: 1797595445 } },
+  mfa_recovery: { schema: mfaRecoveryRow, keyOf: mfaRecoveryKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", user_id: USR, started_at: AT, recovery_code_hashes: [SHA], expire_at: 1797595445 } },
   account_groups: { schema: accountGroupsRow, keyOf: accountGroupsKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, default_name: "default", groups: [{ group_id: id("acg", 1), name: "acme" }] } },
   plugin: {
     schema: pluginRow,
@@ -422,6 +422,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       purge_pending: "1",
       candidates: [{ target: "request", ref: SHA, session_id: id("ses", 9), reason: "ci_pending", head: "0123456789abcdef", first_seen_at: AT, counted_at: AT, reason_ms: 300_000, total_ms: 600_000, resumes: { reason: "ci_none", reason_ms: 0 }, over_rounds: 2, fixes: 1, asked: { at: AT, to: "organizer" }, noticed_at: AT }],
       offline_noticed: { since: AT, at: AT },
+      outdated: { since: AT, noticed_at: AT },
       candidates_remaining: 1,
       records: [{ record_id: INC, session_id: id("ses", 9), target: "request", reason: "ci_pending", found: 1, fixed: 0, asked: 0, noticed: 0, lasted_ms: 600_000 }],
     },

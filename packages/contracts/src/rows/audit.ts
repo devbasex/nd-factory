@@ -67,10 +67,10 @@ export type AuditPlacedPlugins = z.infer<typeof auditPlacedPlugins>;
 // 足したか更新したプラグイン（docs/nd-factory/plugins.md の「API と記録」）。前の SHA は、足したときは null
 export const auditPlugin = z.strictObject({ name: pluginName, repository: githubRepo, path: pluginPath, before_commit_sha: commitSha.nullable(), after_commit_sha: commitSha });
 export type AuditPlugin = z.infer<typeof auditPlugin>;
-// 多要素認証のできごと（docs/nd-factory/mfa.md の「知らせと記録」）。手段の種類と ID だけを持ち、コード・キー・パスキーの応答は書かない。codes_locked は、続けての失敗でコードを止めたこと
+// 多要素認証のできごと（docs/nd-factory/mfa.md の「知らせと記録」）。手段の種類と ID だけを持ち、コード・キー・パスキーの応答は書かない。codes_locked は、続けての失敗でコードを止めたこと、recovery_code_used と recovery_codes_created は、控えのコードを使ったことと作り直したこと
 export const auditMfa = z.discriminatedUnion("event", [
   z.strictObject({ event: z.enum(["method_added", "method_deleted", "confirmed"]), kind: mfaMethodKind, method_id: idOf("mfa") }),
-  z.strictObject({ event: z.literal("codes_locked") }),
+  z.strictObject({ event: z.enum(["codes_locked", "recovery_code_used", "recovery_codes_created"]) }),
 ]);
 export type AuditMfa = z.infer<typeof auditMfa>;
 // SaaS 管理の変更（docs/nd-factory/detail/saas-admin.md の「操作の記録」）。SaaS オーナーを足したか外したか、フラグのどの段を前のどの値から後のどの値へ変えたか、だれのどのプロジェクトの開発者モードを入れたか切ったか。

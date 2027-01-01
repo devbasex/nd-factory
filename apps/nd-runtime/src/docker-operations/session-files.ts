@@ -9,6 +9,7 @@ import type { BundledFile, PlacedFile } from "@nd-factory/contracts/runtime-chan
 import type { CommandResult } from "../command.ts";
 import { onboardingDefinitions } from "../onboarding-command.ts";
 import { IMAGE_RUNTIME, LONG_MS, SCRIPT, SHORT_MS } from "../session-containers.ts";
+import { SESSION_FEATURES_FILE } from "../session-features.ts";
 import { SESSION_LANGUAGE_FILE } from "../session-language.ts";
 import { approvalFileCommand, fileCommand, scriptCommand, TMUX_CONF } from "../session-manager/container-files.ts";
 import { CLI_UPDATE_MS, CLIS_SCRIPT } from "../session-manager/container-tools.ts";
@@ -45,6 +46,7 @@ const PLACED_FILES: Readonly<Record<PlacedFile, string>> = {
   language: SESSION_LANGUAGE_FILE,
   project_image: PROJECT_IMAGE_FILE,
   docker_problem: DOCKER_PROBLEM_FILE,
+  features: SESSION_FEATURES_FILE,
 };
 
 type Placement = { readonly command: readonly string[]; readonly input: string };

@@ -8,9 +8,13 @@ import { readTextOrNull, writeFileAtomic } from "./state.ts";
 
 const HOOK_TIMEOUT_SECONDS = 10;
 export const QUESTION_TOOL = "AskUserQuestion";
+export const SHELL_TOOL = "Bash";
+/** ファイルを書く・直すツール */
+const WRITE_TOOLS = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 /** フロントからの答えと文を待つ hook の時間切れ（秒） */
 const WAIT_TIMEOUT_SECONDS = 86_400;
-type HookEntry = { matcher?: string; timeout: number; wait?: true };
+/** `condition` は、ツールの引数で絞る Claude Code の `if`。hook の起動に 1 秒前後かかるので、関わらないコマンドでは動かさない */
+type HookEntry = { matcher?: string; condition?: string; timeout: number; wait?: true };
 const SHORT: HookEntry = { timeout: HOOK_TIMEOUT_SECONDS };
 /**
  * 会話を止めずに裏で待ち、終了コード 2 で文を渡す（asyncRewake）。Interrupt の hook が 2 で終わっても Claude Code は会話を起こさず、文を捨てる（#841）。
@@ -22,7 +26,11 @@ const HOOKS: Readonly<Record<string, readonly HookEntry[]>> = {
   SessionStart: [SHORT, WAIT],
   SessionEnd: [SHORT],
   PermissionRequest: [{ matcher: QUESTION_TOOL, timeout: WAIT_TIMEOUT_SECONDS }],
+  // 秘密の値を、ファイルかコミットに書く前に止める（settings-hooks.ts）。複合のコマンドの中の git にも当たる
+  PreToolUse: [{ matcher: WRITE_TOOLS.join("|"), timeout: HOOK_TIMEOUT_SECONDS }, { matcher: SHELL_TOOL, condition: `${SHELL_TOOL}(git *)`, timeout: HOOK_TIMEOUT_SECONDS }],
   PostToolUse: [{ matcher: QUESTION_TOOL, timeout: HOOK_TIMEOUT_SECONDS }],
+  // ログインや環境変数の不足で失敗したコマンドに、使う口を知らせる（settings-hooks.ts）
+  PostToolUseFailure: [{ matcher: SHELL_TOOL, timeout: HOOK_TIMEOUT_SECONDS }],
   // 応答の途中の文を渡す。ツールごとに並んで呼ばれる PostToolUse と違い、ひとまとまりに 1 回だけ呼ばれる
   PostToolBatch: [SHORT],
   UserPromptSubmit: [SHORT, WAIT],
@@ -98,9 +106,9 @@ function withHook(settings: Json, command: string): Json {
   const base = withoutHook(settings, anyRuntimeHook);
   const hooks: Json = { ...(base["hooks"] as Json | undefined) };
   for (const event of HOOK_EVENTS) {
-    const own = (HOOKS[event] ?? []).map(({ timeout, wait, ...group }) => ({
+    const own = (HOOKS[event] ?? []).map(({ timeout, wait, condition, ...group }) => ({
       ...group,
-      hooks: [wait === true ? { type: "command", command: `${command} wait`, timeout, asyncRewake: true } : { type: "command", command, timeout }],
+      hooks: [wait === true ? { type: "command", command: `${command} wait`, timeout, asyncRewake: true } : { type: "command", ...(condition === undefined ? {} : { if: condition }), command, timeout }],
     }));
     hooks[event] = [...((hooks[event] as unknown[] | undefined) ?? []), ...own];
   }

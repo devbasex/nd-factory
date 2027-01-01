@@ -12,6 +12,9 @@ export const ACCESS_TOKEN_LIFETIME_MS = 900_000; // 15 分
 // 追加認証を求めない長さ（ミリ秒）。最後の重要な操作から数える（docs/nd-factory/mfa.md の「保つ長さと単位」）
 export const STEP_UP_LIFETIME_MS = 7_200_000; // 2 時間
 
+// 控えのコードを使ってから、新しい手段を登録し直せる長さ（ミリ秒。docs/nd-factory/mfa.md の「手段をすべて失ったとき」）
+export const MFA_RECOVERY_LIFETIME_MS = 900_000; // 15 分
+
 // ミッションの証明の寿命（ミリ秒）
 export const MISSION_TOKEN_LIFETIME_MS = 3_600_000; // 1 時間
 export const CONNECTOR_PROOF_LIFETIME_MS = 3_600_000; // 1 時間

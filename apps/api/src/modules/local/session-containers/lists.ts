@@ -158,9 +158,10 @@ function listHandler(deps: LocalDeps): Handler {
     const isPauseOn = isSelf(principal) && rows.some((of) => of.some(canPause)) && (await deps.flags?.isOn("session_pause", principal.userId)) === true;
     // 連れて止めた検証環境の名前は、トグルが On の間だけ返す
     const isLocalEnvOn = rows.some((of) => of.some((row) => row.stopped_local_env !== undefined)) && (await deps.flags?.isOn("local_environment", principal.userId)) === true;
-    // フロントとの食い違いと PC の途絶えを知らせたことは、持ち主のログインにだけ返す。トグルが Off の間は読まない
+    // フロントとの食い違いと PC の途絶えを知らせたことは、持ち主のログインにだけ返す。トグルが Off の間は読まない。
+    // 読み直し続ける表示の値なので、結果整合で読む（cost.md の「読み取りの多い操作」）
     const isFrontShown = principal.kind === "human" && (await deps.flags?.isOn("front_check", principal.userId)) === true;
-    const watches = isFrontShown ? await Promise.all(machines.map(async (machine) => (await load(ctx.db, frontWatchCodec, frontWatchKey(machine), "local"))?.row ?? null)) : [];
+    const watches = isFrontShown ? await Promise.all(machines.map(async (machine) => (await load(ctx.db, frontWatchCodec, frontWatchKey(machine), "local", false))?.row ?? null)) : [];
     const items = rows.flatMap((of, index) =>
       of.map((row) =>
         listedRow(row, {
