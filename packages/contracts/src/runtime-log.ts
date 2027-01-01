@@ -3,8 +3,8 @@
 // 表に無い名前と項目は型の検査が落とす。セッションの中へログを出す側は、この表が許した行と項目だけを出す
 
 // 種類。connection はサーバーへの要求、wake は起こす合図、update は版の入れ替え、service は nd ランタイムの起動・停止、
-// storage は PC 本体の空き、session はセッションの開始・停止・受け渡し
-export const RUNTIME_LOG_KINDS = ["connection", "wake", "update", "service", "storage", "session"] as const;
+// storage は PC 本体の空き、session はセッションの開始・停止・受け渡し、front はフロントとの食い違いの照らし
+export const RUNTIME_LOG_KINDS = ["connection", "wake", "update", "service", "storage", "session", "front"] as const;
 type RuntimeLogKind = (typeof RUNTIME_LOG_KINDS)[number];
 
 export type RuntimeLogLine = {
@@ -238,6 +238,11 @@ export const RUNTIME_LOG_LINES = {
   // 束で送った要求のうち、API が形の誤りで断った 1 件。特定のセッションの分でなければ、session_id は無い
   item_refused: { kind: "session", scope: "session", shown: ["session_id", "operation", "reason"], sessionOptional: true },
   refusal_undelivered: { kind: "session", scope: "session", shown: ["session_id"] },
+
+  // ---- フロントとの食い違いの照らし ----
+  // 1 行が API の返した記録 1 つ。target は対象の種類、reason は理由の種類、found・fixed・asked・noticed は見つけた・直した・頼んだ・知らせた数、lasted_ms は続いた長さ。
+  // 題・名前・文・依頼を指す値は書かない
+  front_checked: { kind: "front", scope: "session", shown: ["session_id", "target", "reason", "found", "fixed", "asked", "noticed", "lasted_ms"] },
 } as const satisfies Record<string, RuntimeLogLine>;
 
 type Lines = typeof RUNTIME_LOG_LINES;

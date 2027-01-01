@@ -3,6 +3,7 @@ covers:
   - "packages/core/package.json"
   - "packages/core/tsconfig.json"
   - "packages/core/src/change-marks.ts"
+  - "packages/core/src/front-watch.ts"
   - "packages/core/src/clock.ts"
   - "packages/core/src/conditional-write.ts"
   - "packages/core/src/db.ts"
@@ -34,6 +35,7 @@ covers:
 | 状態の変化のログ | `state-changes.ts` | セッションの状態の変化を、書き込みが確定した後に 1 行で出す（[足すログ](../server-diagnosis.md#足すログ)） |
 | テーブルの読み書き | `db.ts`・`conditional-write.ts` | DynamoDB の読み出しと、条件つきの書き込み（1 行の書き込みと、2 行以上のトランザクション。[使い分け](cost.md#書き込みの量)） |
 | 変化の印 | `change-marks.ts` | 行の種類と番号の対応の表と、書く行から[印の行](../change-marks.md#印を進める場所)を作って同じトランザクションに足す処理。`db.ts` の 2 つの口が使う。PC の印に持つ、動いているセッションのチームと最も早い捌く期限を[今の値に合わせる書き込み](../change-marks.md#時刻で変わるもの)と、[ハートビートの短い道の控え](../change-marks.md#控え)を置く・消す書き込みも作る。読んだ後に印が進んでいたら書かず、新しい期限を古い値で上書きしない |
+| 見張りの行 | `front-watch.ts` | 承認・質問・検証依頼を作る書き込みに、PC ごとの見張りの行を置く書き込みを足す。行があれば中身を残して版だけを進める。フィーチャートグル `front_check` は見ない |
 | 冪等 | `idempotency.ts` | 同じ要求の 2 回目に、前の結果を返す |
 | 操作の記録 | `audit.ts`・`audit-folds.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。値を載せる例外は、操作ごとに決める（[操作の記録](audit-records.md#操作の記録)）。[書くかの判定](audit-records.md) と、[同じ要求の続きを件数にまとめる所](audit-records.md#件数にまとめた行) も持つ |
 | 外への通信 | `outbound.ts`・`retry.ts` | 時間の制限とやり直しの決まり。`https:` のほかへは送らず、転送に従わない |

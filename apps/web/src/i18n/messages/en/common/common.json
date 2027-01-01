@@ -141,6 +141,7 @@
     "development_start": "Start development from a mission conversation",
     "status_panel": "See each PC's load and its running containers and AIs in the Status panel (in progress)",
     "secret_shares": "Let another project use a secret without showing its value (in progress)",
+    "front_check": "Find and fix mismatches between the PC and this site automatically (in progress)",
     "session_settings": "Let the AI in a development session read its own project's settings and which secrets are registered"
   }
 }
