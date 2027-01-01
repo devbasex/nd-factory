@@ -274,6 +274,22 @@ describe("記録", { timeout: 30_000 }, () => {
     expect(await sentIn([recordOf(1)])).toEqual(quiet);
   });
 
+  it("残した記録の ID のファイルが壊れていれば、読めないことをログに残して続ける。ファイルが無いだけなら残さない", async () => {
+    h = await createHarness();
+    const { dir } = h;
+    const warned: string[] = [];
+    const logger = { info: () => undefined, warn: (msg: string) => warned.push(msg), failed: () => false };
+    const quiet = { unsettled: () => [] } as never;
+    const start = async () => await createArea({ base: { dir, logger } as never, approvals: quiet, inputs: quiet });
+    await start();
+    expect(warned).toEqual([]);
+    await writeFile(join(dir, "front-records.json"), "{");
+    const area = await start();
+    expect(warned).toEqual(["front_records_unreadable"]);
+    area.heard?.({ request_interval_seconds: 60, front_records: [recordOf(1)] } as HeartbeatResponse, []);
+    expect(area.heartbeat?.().front_records_taken).toEqual([recordOf(1).record_id]);
+  });
+
   it("nd-diagnose が読む行には、自分のセッションの数と理由だけが載る。ログに書けなければ、受け取ったと返さない", async () => {
     h = await createHarness();
     const { dir } = h;

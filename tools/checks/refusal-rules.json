@@ -110,6 +110,18 @@
   "allowed": [
     {
       "rule": "cut",
+      "path": "apps/nd-runtime/src/run/approvals.ts",
+      "count": 1,
+      "reason": "ハートビートに載せる、結果を返していない回答の ID の上限。上限の数まで載っていれば載せきれなかったものがありうると、API との形（FRONT_UNSETTLED_MAX）で決めている（#3989）"
+    },
+    {
+      "rule": "cut",
+      "path": "apps/nd-runtime/src/run/inputs.ts",
+      "count": 1,
+      "reason": "ハートビートに載せる、結果を返していない文と問いへの答えの ID の上限。上限の数まで載っていれば載せきれなかったものがありうると、API との形（FRONT_UNSETTLED_MAX）で決めている（#3989）"
+    },
+    {
+      "rule": "cut",
       "path": "apps/nd-runtime/src/session-queues.ts",
       "count": 2,
       "reason": "1 回に読む数の上限で、送る一覧は切らない。読まなかったチケットは次の回に読み、読まなかった実行の工程は、読んでいない印（steps_missing）を付け、詳細を開くと読む（#3687）"
