@@ -13,21 +13,24 @@ const listingLine = z.object({ attachment: z.object({ type: z.literal("skill_lis
 /** 並びの 1 行。`- <名前>: <説明>` か、説明の無い `- <名前>` */
 const ENTRY = /^- (\S+?)(?::\s+(.*))?$/;
 
-/** `skill_listing` の本文から、名前と説明の並びを作る。形に合わない行と、同じ名前の 2 つ目からは読まない。説明は上限の長さで切る */
-export function skillsOfListing(content: string): SessionSkill[] {
+/** 読んだ Skill の並びと、上限で切って入れなかった残りの数（切っていなければ 0） */
+export type SkillListing = { readonly skills: readonly SessionSkill[]; readonly remaining: number };
+
+/** `skill_listing` の本文から、名前と説明の並びを作る。形に合わない行と、同じ名前の 2 つ目からは読まず、残りの数にも入れない。説明は上限の長さで切る */
+export function skillsOfListing(content: string): SkillListing {
   const skills = new Map<string, SessionSkill>();
   for (const line of content.split("\n")) {
     const match = ENTRY.exec(line.trim());
     const name = match?.[1];
     if (name === undefined || skills.has(name) || !skillName.safeParse(name).success) continue;
     skills.set(name, { name, description: [...(match?.[2] ?? "").trim()].slice(0, SKILL_DESCRIPTION_MAX).join("") });
-    if (skills.size === SESSION_SKILLS_MAX) break;
   }
-  return [...skills.values()];
+  const listed = [...skills.values()].slice(0, SESSION_SKILLS_MAX);
+  return { skills: listed, remaining: skills.size - listed.length };
 }
 
 /** 会話ログの行の並びのうち、最後の `skill_listing` の行の Skill。その行が無ければ null */
-export function skillsOfLog(text: string): SessionSkill[] | null {
+export function skillsOfLog(text: string): SkillListing | null {
   if (!text.includes(MARK)) return null;
   const lines = text.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -52,11 +55,11 @@ type LogOwner = { readonly path: string; readonly containerId: string; readonly 
  * 読めた会話ログの増えた分（本文は base64）から、会話ごとの最後の Skill を読む。後に読んだものほど後ろに並ぶ。
  * 会話ログのパスで、その会話ログを持つ本体の会話に結ぶので、別の会話・別のコンテナの Skill は混ざらない。サブエージェントの会話ログと、持ち主の分からない会話ログは読まない
  */
-export function skillsOfReads(reads: readonly ReadLog[], convs: readonly LogOwner[]): { containerId: string; sessionId: string; skills: SessionSkill[] }[] {
+export function skillsOfReads(reads: readonly ReadLog[], convs: readonly LogOwner[]): { containerId: string; sessionId: string; listing: SkillListing }[] {
   return reads.flatMap((read) => {
     const conv = convs.find((one) => one.path === read.path && one.sub === undefined);
-    const skills = conv === undefined ? null : skillsOfLog(Buffer.from(read.body, "base64").toString("utf8"));
-    return conv === undefined || skills === null ? [] : [{ containerId: conv.containerId, sessionId: conv.sessionId, skills }];
+    const listing = conv === undefined ? null : skillsOfLog(Buffer.from(read.body, "base64").toString("utf8"));
+    return conv === undefined || listing === null ? [] : [{ containerId: conv.containerId, sessionId: conv.sessionId, listing }];
   });
 }
 

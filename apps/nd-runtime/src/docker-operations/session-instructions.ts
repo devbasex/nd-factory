@@ -40,6 +40,8 @@ async function writeLog(deps: DockerOperationDeps, entry: SessionLogEntry): Prom
       const { kind: _, session_id, text, ...trouble } = entry;
       return parts.onInstructionFailed?.(session_id, { ...trouble, text: await shown(deps, session_id, text) });
     }
+    case "stop_progress":
+      return parts.onStopProgress?.(entry.session_id, entry.phase);
     case "project_dockerfile": {
       const { kind: _, ...facts } = entry;
       return parts.onProjectDockerfile?.(facts);

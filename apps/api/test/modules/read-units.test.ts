@@ -1,4 +1,4 @@
-import type { HeartbeatSession } from "@nd-factory/contracts/machine-endpoint";
+import type { HeartbeatRequest, HeartbeatSession } from "@nd-factory/contracts/machine-endpoint";
 import { localSessionCodec, type LocalSessionRow, sessionCommandsKey, statusCodec } from "@nd-factory/contracts/rows/local";
 import { DIAGNOSIS_LOG_FIELDS as F } from "@nd-factory/contracts/server-diagnosis";
 import { writeRow } from "@nd-factory/contracts/row-codec";
@@ -44,8 +44,8 @@ function seeded(skills = NDF_SKILLS): World {
 }
 
 const beatOf = (n: number, over: Partial<HeartbeatSession> = {}): HeartbeatSession => ({ ...conversationOf(n), name: "acme", role: "organizer", started_at: AT, ...over });
-const beat = async (w: World, sessions: readonly HeartbeatSession[]): Promise<readonly TransactItem[]> => {
-  const writes = await buildSessionWrites(w.db, MCH, sessions, w.now.ms, () => 30 * 86_400);
+const beat = async (w: World, sessions: HeartbeatSession[], session_skills_remaining?: HeartbeatRequest["session_skills_remaining"]): Promise<readonly TransactItem[]> => {
+  const writes = await buildSessionWrites(w.db, MCH, { sessions, ...(session_skills_remaining === undefined ? {} : { session_skills_remaining }) }, w.now.ms, () => 30 * 86_400);
   await w.db.transactWrite(writes);
   return writes;
 };
@@ -329,6 +329,16 @@ describe("使える命令の行", () => {
     await beat(w, [beatOf(0, { commands: next })]);
     await beat(w, [beatOf(0)]);
     expect(await pointed(w)).toEqual(next);
+  });
+
+  it("Skill の残りの数を命令と一緒に残して返し、数の無い命令が届けば消す（#4025）", async () => {
+    const w = seeded(2);
+    const remaining = async () => (await w.read(human(OWNER), "local_sessions.list", { machine_id: MCH, ...conversationOf(0) })).items[0]?.["skills_remaining"];
+    await beat(w, [beatOf(0, { commands: COMMANDS })], [{ ...conversationOf(0), count: 7 }]);
+    await beat(w, [beatOf(0)]);
+    expect([await pointed(w), await remaining()]).toEqual([COMMANDS, 7]);
+    await beat(w, [beatOf(0, { commands: COMMANDS })]);
+    expect([await pointed(w), await remaining()]).toEqual([COMMANDS, undefined]);
   });
 
   it("会話を消すと、使える命令の行も消える", async () => {

@@ -93,6 +93,7 @@ nd ランタイムは 60 秒ごとに、コンテナの中を見る前に、`doc
   - 一覧の中でなくハートビートの直下の項目にしたのは、この項目を知らない前の版の API が、読み飛ばして一覧を受けられるようにするためである。切っていない報告と、前の版の nd ランタイムの報告には項目が無く、フロントは一覧だけを出す
   - 数えるのは、一覧を切る本体である。仕事 `list_dev_containers` の答えには載せない。答えに知らない項目があると、前の版のコンテナの部分が断るためである
   - フロントは「ndfコンテナ」（[PC](../manual/images/container-list-ndf.webp)・[スマートフォン](../mock/issue-3931-ndf-phone.webp)）と「その他のコンテナ」（[PC](../manual/images/container-list-others.webp)・[スマートフォン](../manual/images/container-list-others-phone.webp)）の両方の一覧の下に、同じ数を出す。切った分がどちらの項目のものかは分からないので、合わせた数であることを文に書く
+  - 「ndfコンテナ」には、この文の上に、[セッションのコンテナの一覧に載せきれなかった数](machine-setup.md#マシンが知らせること) も出す（[PC](../mock/issue-3932-ndf.webp)・[スマートフォン](../mock/issue-3932-ndf-phone.webp)・[両方の文が出たとき](../manual/images/container-list-ndf-both.webp)）。2 つの数は別の一覧を切ったもので、全部を見るコマンドも違うので、足さずに文を分ける。「その他のコンテナ」にはセッションのコンテナが並ばないので、出さない
   - 全部を見る方法は、PC で打つ `docker ps --all` を案内する。切った分の名前はサービスに無く、フロントからは見せられない。`nd-runtime dev-containers` も、同じ上限で切り、残りの数とこの方法を出す
 
 ## 開発コンテナを作り直さずに表示する

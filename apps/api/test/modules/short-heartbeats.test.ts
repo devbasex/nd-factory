@@ -11,7 +11,7 @@ import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import { describe, expect, it, vi } from "vitest";
 import { makeInstallation } from "../../../../packages/core/test/fakes/response-keys.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
-import { API_URL, HEARTBEAT_PATH, MCH as HARNESS_MCH, nextJti, NOW, OWNER as HARNESS_OWNER } from "./machine-harness.ts";
+import { API_URL, HEARTBEAT_PATH, machineKeyOf, MCH as HARNESS_MCH, nextJti, NOW, OWNER as HARNESS_OWNER } from "./machine-harness.ts";
 import { DAY, isoOf, RUNNING, seedInputs, seedSessions, sesOf as realSes } from "./read-units-harness.ts";
 import { BEAT_MS, defineSettings, pcOf } from "./short-heartbeat-harness.ts";
 import { human, id, INC, MCH, MCH2, MEMBER, OWNER, PRJ, SES, TEAM, uuid, world } from "./world.ts";
@@ -436,6 +436,19 @@ describe("要求の守りと応答の形", () => {
     }
     expect(shorts).toBeGreaterThan(90);
   }, 30_000);
+
+  it("セッションのコンテナの残りの数だけが変わった回も、その回に書かれ、同じ数の間は短い道に戻る（#3932）", async () => {
+    const w = world();
+    session(w);
+    const pc = await pcOf(w, { on: true, report: running(SES) });
+    await pc.quiet();
+    const remaining = () => w.table.row("local", machineKeyOf())?.["session_containers_remaining"];
+    expect(remaining()).toBeUndefined();
+    const over = { session_containers_remaining: 3 };
+    await pc.beat(over);
+    expect([pc.isShort(), remaining()]).toEqual([false, 3]);
+    await pc.quiet(over);
+  });
 
   it("変わった報告は、報告を書く道でその回に書かれる", async () => {
     const { w, pc } = await setup();

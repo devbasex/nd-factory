@@ -691,7 +691,7 @@ describe("サブエージェントのカード", () => {
     const open = vi.fn(() => ({ subscribe }));
     const find = vi.fn(() => row);
     const block = toolUse("Agent", { description: "調査する" }, textResult("**最後の** 報告"), "a1");
-    const { host } = view(assistant(block), { subagents: { find, open, images: () => NO_IMAGES } });
+    const { host } = view(assistant(block), { subagents: { find, remaining: () => 0, open, images: () => NO_IMAGES } });
     expect(host.textContent).toContain("サブエージェント: 調査する");
     expect(host.textContent).not.toContain("最後の");
     click(buttonNamed(host, "サブエージェント: 調査する"));
@@ -710,12 +710,22 @@ describe("サブエージェントのカード", () => {
 
   it("会話の行が見つからなければ読まず、見つからないと出す", () => {
     const open = vi.fn();
-    const subagents: SubagentSource = { find: () => null, open, images: () => NO_IMAGES };
+    const subagents: SubagentSource = { find: () => null, remaining: () => 0, open, images: () => NO_IMAGES };
     const { host } = view(assistant(toolUse("Task", { description: "x" }, textResult("報告"))), { subagents });
     click(buttonNamed(host, "サブエージェント: x"));
     click(buttonNamed(host, "サブエージェントの会話"));
     expect(open).not.toHaveBeenCalled();
     expect(host.textContent).toContain("PC に見つかりません");
+    expect(host.querySelector('[data-part="remaining"]')).toBeNull();
+  });
+
+  it("一覧を上限で切っていれば、見つからないと言い切らず、残りの数と全部を見る方法を出す（#4025）", () => {
+    const subagents: SubagentSource = { find: () => null, remaining: () => 1234, open: vi.fn(), images: () => NO_IMAGES };
+    const { host } = view(assistant(toolUse("Task", { description: "x" }, textResult("報告"))), { subagents });
+    click(buttonNamed(host, "サブエージェント: x"));
+    click(buttonNamed(host, "サブエージェントの会話"));
+    expect(host.textContent).not.toContain("PC に見つかりません");
+    expect(host.querySelector('[data-part="remaining"]')?.textContent).toMatch(/^ほかに 1,234 件あります。 全部は、この会話で/);
   });
 });
 

@@ -60,6 +60,7 @@ async function connected(machine: Partial<MachineRow> = {}, features = "machine_
     return (result.kind === "items" ? result.items[0] : result) as Record<string, unknown>;
   };
   const key = () => ({ idempotency_key: `0193a1b2-0000-7000-8000-${String((keys += 1)).padStart(12, "0")}` });
+  const listed = async (principal?: Principal) => ((await call("machines.list", {}, principal))["items"] as Record<string, unknown>[])[0];
   return {
     e,
     heartbeat,
@@ -67,7 +68,8 @@ async function connected(machine: Partial<MachineRow> = {}, features = "machine_
     stop: (force = false, principal?: Principal) => call("machine_stops.create", { machine_id: MCH, force, ...key() }, principal),
     quit: (force = false, principal?: Principal) => call("machine_stops.create", { machine_id: MCH, kind: "quit", force, ...key() }, principal),
     start: (generation: number, principal?: Principal) => call("machine_starts.create", { machine_id: MCH, generation, ...key() }, principal),
-    view: async (principal?: Principal) => ((await call("machines.list", {}, principal))["items"] as Record<string, unknown>[])[0]?.["stop"],
+    listed,
+    view: async (principal?: Principal) => (await listed(principal))?.["stop"],
   };
 }
 
@@ -331,5 +333,45 @@ describe("machines.list の stop", () => {
     at.e.clock.ms += 60_000;
     await at.view();
     expect(posted()).toHaveLength(1);
+  });
+});
+
+describe("一覧の残りの数（#3932）", () => {
+  const ready = { state: "ready", sessions: [{ session_id: SES, state: "running" }] };
+  const REMAINING = "session_containers_remaining";
+
+  it("セッションのコンテナの残りの数を、持ち主とミッションには返し、見えないプロジェクトの分を含みうる委任とほかの人には出さない", async () => {
+    const at = await connected();
+    await at.heartbeat({ containers: ready, [REMAINING]: 3 });
+    expect(await at.listed()).toMatchObject({ machine_id: MCH, [REMAINING]: 3 });
+    expect(await at.listed(mission(OWNER))).toMatchObject({ machine_id: MCH, [REMAINING]: 3 });
+    const delegated = await at.listed(delegation());
+    expect(delegated).toMatchObject({ machine_id: MCH });
+    expect(delegated).not.toHaveProperty(REMAINING);
+    expect(await at.listed(human(OTHER))).toBeUndefined();
+  });
+
+  it("載せない報告も断らずに受け、前の数を消す。一覧を読めなかった回は、前の数を残す", async () => {
+    const at = await connected();
+    await at.heartbeat({ containers: ready });
+    expect(await at.listed()).not.toHaveProperty(REMAINING);
+    await at.heartbeat({ containers: ready, [REMAINING]: 3 });
+    await at.heartbeat({ containers: { state: "docker_unavailable" } });
+    expect(await at.listed()).toMatchObject({ [REMAINING]: 3 });
+    await at.heartbeat({ containers: ready });
+    expect(await at.listed()).not.toHaveProperty(REMAINING);
+  });
+
+  it("質問・壊れたリポジトリ・起こすセッションの残りの数は、断らずに受け、まだ行にも応答にも出さない", async () => {
+    const at = await connected();
+    const broken = [{ session_id: SES, repositories: ["web"] }];
+    await at.heartbeat({
+      stop: mark({ broken }),
+      stop_sessions_remaining: 2,
+      broken_repositories_remaining: [{ session_id: SES, remaining: 4 }],
+      open_questions_remaining: [{ container_id: SES, session_id: "organizer-1", remaining: 5 }],
+    });
+    expect(at.row()).toMatchObject({ stop: { mark: mark({ broken }) } });
+    expect(JSON.stringify([at.row(), await at.listed()])).not.toMatch(/_remaining/);
   });
 });

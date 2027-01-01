@@ -1098,6 +1098,64 @@ aws lambda invoke --function-name "$check_read" --cli-binary-format raw-in-base6
 
 集計の結果そのものは、`cat "$work/out.json"` で読める。
 
+**止めた流れを、時刻で 1 本に並べる**
+
+「停止」を押したのに止まらない・遅いときに、どこまで進んだかを調べる。サーバーの側の記録（`changes` と `failures`）と、PC の側の記録（`nd-diagnose`）を、時刻の順に 1 本に並べる。
+
+`nd-diagnose` が出すのは、打ったセッションの分だけである。だから、**止めたセッションを「再開」で起こし、その中で打つ。** PC の記録は 7 日で消えるので、それまでに行う。起こせないときは、別の開発のセッションでサーバーの側だけを読む（PC の側の行は出ない）。
+
+1. セッションを止めた、およその時刻を控える。止まったら「再開」を押す
+2. 起きたセッションで、次を全部写して打つ。`from` と `to` は、止めた時刻の前後に替える（UTC。日本の時刻から 9 時間を引く）。間を 3 時間までにすると、サーバーの側が 1 分ごとにまとまり、読みやすい。1 日 30 回のうちの 2 回に数える
+
+```bash
+from="2027-01-05T01:00:00Z"
+to="2027-01-05T01:30:00Z"
+check_read="${CHECK_INSTALLATION%-*}_${CHECK_INSTALLATION##*-}_check-read"
+work="$(mktemp -d)"
+for kind in changes failures; do
+  aws lambda invoke --function-name "$check_read" --cli-binary-format raw-in-base64-out \
+    --payload "{\"kind\":\"$kind\",\"from\":\"$from\",\"to\":\"$to\"}" "$work/$kind.json" > "$work/$kind.status"
+  jq -r 'if .refused then "断られた: \(.refused)" elif .truncated then "途中で切れている。期間を狭める" else empty end' "$work/$kind.json"
+done
+nd-diagnose logs --kind session --since "$from" --until "$to" --json > "$work/pc.json"
+{
+  jq -r '.rows[]? | select(.state_from or (.operation // "" | test("^(session_containers|machine[.]session_(instructions|reports))[.]")))
+    | [.first, .last, "サーバー", (.operation // .job), (if .state_from then "\(.state_from) → \(.state_to)" else (.error // .status // .outcome) end), "\(.count) 件"] | @tsv' "$work/changes.json" "$work/failures.json"
+  jq -r '.lines[] | select(.name | test("^session_(stop_progress|instruction_failed|container_problem)$"))
+    | [(.at | sub("[.][0-9]+Z$"; "Z")), "-", "PC", .name, (.fields.phase // .fields.problem // .fields.reason), "1 件"] | @tsv' "$work/pc.json"
+} | sort
+```
+
+左から、最初の時刻・最後の時刻・どちらの記録か・名前・中身・件数である。セッションを止める流れに関わらない操作の行は、除いてある。正しく止まったときは、次の順に並ぶ。
+
+| 順 | 出る行 | 起きたこと |
+| --- | --- | --- |
+| 1 | サーバー `session_containers.stop` の `ok` と `running → stopping` | サーバーが停止の指示を受け、状態を「停止の途中」に変えた |
+| 2 | PC `session_stop_progress` の `received` | PC が指示を受けた |
+| 3 | PC `session_stop_progress` の `stopped` | PC がコンテナを止めた |
+| 4 | サーバー `machine.session_reports.create` の `ok` と `stopping → stopped` | 止まった知らせがサーバーに届き、状態が「停止」に変わった |
+
+「再起動」で止めたときは、1 が `session_containers.restart`、4 が `stopping → resuming` になる。
+
+途中で止まっていたら、最後に出た行で、次に見る所が決まる。
+
+| 最後に出た行 | 次に見る所 |
+| --- | --- |
+| 1 が無い | 指示がサーバーに届いていないか、断られた。同じ時刻の `サーバー` の失敗の行を見る |
+| 1 まで | PC が指示を受けていない。`nd-diagnose logs --kind connection --kind wake --since "$from" --until "$to"` で、PC とサーバーのつながりを見る |
+| 2 まで | PC がコンテナを止めている途中か、止められなかったか、途中で停止を取りやめた。`session_instruction_failed` の行があれば、その理由を見る |
+| 3 まで | 止まったが、知らせがサーバーに届いていない。同じ `connection` の行と、`machine.session_reports.create` の失敗の行を見る |
+
+読むときは、次のことに気を付ける。
+
+- サーバーの側の行には、どのセッションの分かが出ない。同じころにほかのセッションも止めていれば、時刻から見当を付ける。1 つだけ止めて試すと、取り違えない
+- サーバーの側は 1 分か 10 分ごとにまとまる。件数が 2 以上の行は、最初と最後の時刻の間のどこかで起きたことである。並びは最初の時刻の順なので、件数の多い行は、実際より前に出ることがある
+- `machine.session_instructions.list` は、PC がサーバーへ指示を取りに来た行である。どの PC の分かは出ない
+- `machine.session_reports.create` の `ok` は、途中の段階の知らせでも出る。止まったかどうかは、状態の変化の行で見る
+- PC の時計がずれていると、2 と 3 の場所が前後にずれる
+
+PC の側の `session_stop_progress` は、この行を足した版の nd ランタイムに替わってから出る。それより前に止めた分には無い。
+
 ## 会話を引き継ぐとき
 
 会話が長くなると、AI が前の話を覚えきれなくなる。そこで、NDF が会話を新しいものに替える。前の会話で決めたことを新しい会話に渡すために、AI（オーガナイザー）が引継ぎ文書を書く。人が書く必要は無い。

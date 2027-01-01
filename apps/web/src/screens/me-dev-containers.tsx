@@ -245,6 +245,7 @@ export function NdfContainersPanel({ value, rows, conversations, ...panel }: Ndf
           })}
         </ul>
       )}
+      <RemainingNote remaining={panel.machine.session_containers_remaining} all={t("settings.machines.sessionContainersRemaining")} />
       <DevContainersRemaining value={value} />
       {rows.some(({ container }) => container !== null) ? (
         <section data-part="dev-container-input">

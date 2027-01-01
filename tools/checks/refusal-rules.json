@@ -63,7 +63,7 @@
       "apps/api/src/modules/local/mission-tokens.ts": 1,
       "apps/api/src/modules/local/ndf-setting-changes.ts": 3,
       "apps/api/src/modules/local/ndf-setting-pulls.ts": 1,
-      "apps/api/src/modules/local/rows.ts": 2,
+      "apps/api/src/modules/local/rows.ts": 1,
       "apps/api/src/modules/local/secret-checks.ts": 1,
       "apps/api/src/modules/local/secret-scans.ts": 1,
       "apps/api/src/modules/local/secret-transfers.ts": 1,
@@ -94,7 +94,6 @@
       "apps/nd-runtime/src/session-asks.ts": 1,
       "apps/nd-runtime/src/session-handoffs.ts": 1,
       "apps/nd-runtime/src/session-manager/placed-plugins.ts": 3,
-      "apps/nd-runtime/src/session-manager/running.ts": 1,
       "apps/nd-runtime/src/session-manager/start.ts": 1,
       "apps/nd-runtime/src/session-terminals.ts": 1,
       "apps/nd-runtime/src/storage-asks.ts": 1,
@@ -105,6 +104,18 @@
     "premise": {}
   },
   "allowed": [
+    {
+      "rule": "cut",
+      "path": "apps/nd-runtime/src/run/approvals.ts",
+      "count": 1,
+      "reason": "ハートビートに載せる、結果を返していない回答の ID の上限。上限の数まで載っていれば載せきれなかったものがありうると、API との形（FRONT_UNSETTLED_MAX）で決めている（#3989）"
+    },
+    {
+      "rule": "cut",
+      "path": "apps/nd-runtime/src/run/inputs.ts",
+      "count": 1,
+      "reason": "ハートビートに載せる、結果を返していない文と問いへの答えの ID の上限。上限の数まで載っていれば載せきれなかったものがありうると、API との形（FRONT_UNSETTLED_MAX）で決めている（#3989）"
+    },
     {
       "rule": "cut",
       "path": "apps/nd-runtime/src/session-queues.ts",

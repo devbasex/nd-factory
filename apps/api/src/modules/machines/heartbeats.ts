@@ -10,6 +10,7 @@ import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
 import type { LocalMachineRoutes } from "../local/index.ts";
 import type { AskAudit } from "../local/queue-asks.ts";
+import type { ReportedSession } from "../local/rows.ts";
 import { languageOf } from "../notices/deliver.ts";
 import { guideModeOfUser } from "../users/profile.ts";
 import type { ApprovalMachineRoutes, ApprovalsHeartbeat } from "../decisions/session.ts";
@@ -161,6 +162,16 @@ async function listSessions({ auth, request, deps, local, settle }: Beat): Promi
   });
 }
 
+// 会話に、外の欄で届いた、開いている質問の残りの数を合わせる。届いていない会話はそのまま
+function withQuestionsRemaining({ sessions, open_questions_remaining: listed = [] }: HeartbeatRequest): readonly ReportedSession[] {
+  const keyOf = ({ container_id, session_id }: Pick<ReportedSession, "container_id" | "session_id">): string => `${container_id}\u0000${session_id}`;
+  const remaining = new Map(listed.map((one) => [keyOf(one), one.remaining]));
+  return sessions.map((session) => {
+    const questions = remaining.get(keyOf(session));
+    return questions === undefined ? session : { ...session, open_questions_remaining: questions };
+  });
+}
+
 // 一時停止でない回の、置き場・収集コンテナの列と、手元の会話の行とセッションの状態の行の書き込み。set に列を重ね、書き込みを返す
 async function activeWrites({ auth, request, deps, local, nowMs }: Beat, set: Record<string, unknown>): Promise<TransactItem[]> {
   const { row } = auth;
@@ -171,8 +182,13 @@ async function activeWrites({ auth, request, deps, local, nowMs }: Beat, set: Re
   }
   if (request.containers !== undefined) set["containers"] = request.containers.state;
   if (request.containers?.free_memory_bytes !== undefined) set["free_memory_bytes"] = request.containers.free_memory_bytes;
+  // 一覧を読めなかった回は、前の数を残す。載せない報告は、切っていないこと
+  if (request.containers?.sessions !== undefined) {
+    const remaining = request.session_containers_remaining ?? 0;
+    if (remaining !== (row.session_containers_remaining ?? 0)) set["session_containers_remaining"] = remaining;
+  }
   const retention = await local.retentionOf(deps.db, auth.machineId);
-  const sessions = await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs, retention);
+  const sessions = await local.buildSessionWrites(deps.db, auth.machineId, { ...request, sessions: withQuestionsRemaining(request) }, nowMs, retention);
   const statuses = await local.machineStatusWrites(deps.db, auth.machineId, request.statuses ?? [], nowMs, retention);
   return [...sessions, ...statuses];
 }

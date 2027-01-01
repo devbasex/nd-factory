@@ -4,7 +4,7 @@ import { localSessionStatus } from "../../local-session-status.ts";
 import { rowCodec } from "../../row-codec.ts";
 import { sessionCommands } from "../../session-commands.ts";
 import { utcDateTime } from "../../values.ts";
-import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "../common.ts";
+import { expireAt, overwriteRow, restCount, type RowKey, sha256Hex, versionlessRow } from "../common.ts";
 import { agentId, fileId, OPEN_QUESTIONS_MAX, questionId, wrapperId } from "./conversation-ids.ts";
 import { authUrl, authUserCode } from "./ndf-auths.ts";
 import { storedContainerId } from "./shared.ts";
@@ -211,6 +211,8 @@ export const sessionCommandsRow = overwriteRow(1, {
   container_id: storedContainerId,
   session_id: wrapperId,
   commands: sessionCommands,
+  // commands の Skill を上限で切って載せなかった残りの数。commands の中に足すと、前の版の読み手（知らない項目を断る）が行を読めなくなる
+  skills_remaining: restCount,
   expire_at: expireAt,
 });
 export type SessionCommandsRow = z.infer<typeof sessionCommandsRow>;

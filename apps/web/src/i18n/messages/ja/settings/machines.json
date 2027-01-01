@@ -132,6 +132,7 @@
       "containersLead": "nd-factory で会話を読めて、フロントから送信と回答もできるコンテナです。新しいセッションごとに自動で作成されるものと、自分で作成して送信と回答を許したものがあります。",
       "ownContainer": "自分で作成",
       "containersNone": "セッションを開始すると、自動で作成されます",
+      "sessionContainersRemaining": "nd-factory がセッションのために作成したコンテナのうち、PC から送りきれなかった数です（停止中のものも含みます）。全部は、PC のターミナルで `docker ps --all --filter label=dev.nd-factory.role=session` を実行すると確認できます。",
       "containersSummary": "{{total}} 件 ・ うち自分で作成 {{own}} 件",
       "devContainers": {
         "title": "その他のコンテナ",

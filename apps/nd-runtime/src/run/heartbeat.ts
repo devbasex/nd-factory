@@ -7,6 +7,7 @@ import { isMachineStopped, readStopMark } from "../pc-stops.ts";
 import type { RuntimeContainer } from "../runtime-container.ts";
 import type { RuntimeUpdater } from "../runtime-update.ts";
 import { malformedAsks, unreadRepositories, waitingPlaces } from "../session-approvals.ts";
+import type { SessionContainersState } from "../session-containers.ts";
 import type { SessionNotice } from "../sessions.ts";
 import { readState, updateState } from "../state.ts";
 import type { Approvals } from "./approvals.ts";
@@ -32,6 +33,11 @@ const placesToSend = (places: readonly HeartbeatPlace[]): Pick<HeartbeatRequest,
   const sorted = [...places].sort((a, b) => Number(b.state === "running") - Number(a.state === "running") || Date.parse(b.last_seen_at) - Date.parse(a.last_seen_at));
   return { places: sorted.slice(0, PLACES_MAX), ...(sorted.slice(PLACES_MAX).some(({ state }) => state !== "removed") ? { places_partial: true } : {}) };
 };
+/** セッションのコンテナの欄。残りの数は `containers` の外に載せる（前の版の API は、`containers` の中の知らない項目を断る） */
+const containersToSend = ({ sessions_remaining: remaining, ...containers }: SessionContainersState): Pick<HeartbeatRequest, "containers" | "session_containers_remaining"> => ({
+  containers,
+  ...(remaining === undefined ? {} : { session_containers_remaining: remaining }),
+});
 /** 止める合図の後の、最後のハートビートを待つ長さ */
 const GOODBYE_WAIT_MS = 5_000;
 /** 裏で読んだ手元の様子を、読み終えてから使える長さ。送れない間に古くなったら読み直す */
@@ -143,6 +149,7 @@ function createBody({ initial, muted, now, status }: RunBase, deps: Pick<Heartbe
     const unreadNames = unreadRepositories(waiting ?? []);
     const nodeProblem = updater.nodeSwitchProblem();
     const ownService = updater.ownService();
+    const skillsRemaining = deps.notices.skillsRemainingOf(sessions);
     return heartbeatRequest.parse({
       sessions,
       ...places,
@@ -160,6 +167,7 @@ function createBody({ initial, muted, now, status }: RunBase, deps: Pick<Heartbe
       ...(nodeProblem === null ? {} : { node_switch_problem: nodeProblem }),
       ...(ownService === null ? {} : { own_service: ownService }),
       ...storage.report(),
+      ...(skillsRemaining.length > 0 ? { session_skills_remaining: skillsRemaining } : {}),
     });
   };
 }
@@ -181,7 +189,7 @@ function createContainers({ dir, muted, status }: RunBase, { link, runtimeContai
   /** 収集コンテナを整えたときに、起こしてよかったか（予備タンクを確かめてあり、PC を休ませていない）。Docker が使えない間は null */
   let collectorKeptFor: boolean | null = null;
   /** ハートビートで送るセッションのコンテナ。一時停止の間は読まない。読んだら、コンテナの中の hook・バトラー・待ちを整える */
-  const heartbeatContainers = async (): Promise<HeartbeatContainers | undefined> => {
+  const heartbeatContainers = async (): Promise<SessionContainersState | undefined> => {
     const read = status.paused ? undefined : await sessionContainers.state();
     // 収集コンテナの再起動の設定を外し、止まっていれば起こす（起こすのは予備タンクを確かめた後で、PC を休ませていない間だけ）。
     // Docker が使えるようになった回と、判定が変わった回だけ打つ
@@ -216,7 +224,7 @@ function createContainers({ dir, muted, status }: RunBase, { link, runtimeContai
 }
 
 /** ハートビートの前に Docker から読んだ手元の様子。`paused` は、読み始めたときに一時停止の間だったか */
-type Facts = { readonly paused: boolean; readonly places: HeartbeatPlace[] | undefined; readonly containers: HeartbeatContainers | undefined };
+type Facts = { readonly paused: boolean; readonly places: HeartbeatPlace[] | undefined; readonly containers: SessionContainersState | undefined };
 
 /**
  * ハートビートの前の Docker の読み取りを、要求の列の外で進める。動いているセッションの数だけ長くなるので、列の中で待つと、その間は会話を送れない（#3520）。
@@ -289,7 +297,7 @@ export function createHeartbeat(base: RunBase, deps: HeartbeatDeps) {
     const body: HeartbeatRequest = {
       ...base,
       ...stops.facts(stopMark),
-      ...(containers === undefined ? {} : { containers }),
+      ...(containers === undefined ? {} : containersToSend(containers)),
       ...(resuming.length === 0 ? {} : { resume_sessions: [...resuming] }),
       ...Object.assign({}, ...areas().map((area) => area.heartbeat?.())) as Partial<HeartbeatRequest>,
       ...storage.fields(stopMark, logBatch?.lines ?? []),
@@ -307,7 +315,7 @@ export function createHeartbeat(base: RunBase, deps: HeartbeatDeps) {
     }
     link.lastHeartbeatAtMs = sentAt;
     if (body.reports !== undefined) await updateState(dir, ({ response_unverified: _reported, ...state }) => state);
-    rememberReported(body.sessions, containers);
+    rememberReported(body, containers);
     queues.observeStandby(containers);
     const response = heartbeatResponse.safeParse(result.body).data;
     await stops.replied(body, response);

@@ -115,7 +115,9 @@
         "label": "Commands",
         "compact": "Summarize the conversation to free up context",
         "compactHint": "[instructions for the summary]",
-        "clear": "Start a new conversation without the current context"
+        "clear": "Start a new conversation without the current context",
+        "rest": "These skills are not in the suggestions. If you know the name, type /name to use it. To see them all, ask in this conversation: \"Show me the name and description of every available skill without omitting any\"",
+        "unlisted": "This may be a skill that is not in the suggestions. It is sent to Claude as a message"
       }
     }
   }

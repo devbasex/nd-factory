@@ -40035,6 +40035,12 @@
 ]
 },
 
+"session_containers_remaining": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+},
+
 "storage": {
 "anyOf": [
 {
@@ -45820,6 +45826,18 @@
 "type": "null"
 }
 ]
+},
+
+"skills_remaining": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+},
+
+"subagents_remaining": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
 }
 },
 
