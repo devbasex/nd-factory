@@ -4,7 +4,7 @@
 
 ## 見方と直した後の確かめ
 
-[手元のサーバー](../README.md#手元で見る)で http://127.0.0.1:8000/first-guide/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/first-guide/index.html npm run mock:up` で開く。設計は [#3953 の設計書](../../../../issues/3953/design.md) にある。リポジトリ・Issue・PC・チームは作り物で、ボタンを押しても次へは進まない。
+[手元のサーバー](../README.md#手元で見る)で http://127.0.0.1:8000/first-guide/index.html を開く。プロジェクト Skill `mock-viewer` では `MOCK_START=/first-guide/index.html npm run mock:up` で開く。決まりは [初めて使う人の案内](../../first-guide.md) にある。リポジトリ・Issue・PC・チームは作り物で、ボタンを押しても次へは進まない。
 
 上端の帯で次を選ぶ。実際のフロントには、この帯を出さない。幅は、ブラウザーの幅を変えて見る。
 
@@ -17,4 +17,4 @@
 
 モックを直したら、`node docs/nd-factory/mock/first-guide/check.mjs http://127.0.0.1:8000/first-guide/index.html` を打つ。360・390・768・1280 px と明暗と場面の組ではみ出さず、押せる部品が 44 px 以上あること、招待された人にだけ 3 つ目の道が出ること、案内がいつも 4 つの段で、次にすることが 1 つだけであることを確認する。最後の行が `OK 0 errors []` なら通っている。末尾にディレクトリを足すと、写しをそこへ書く。
 
-始まりの場面の画像（`issue-3953-setup*`・`issue-3953-ready*`・`issue-3953-home-*`・`issue-3953-new-talk-*`）は、このモックの写しでなく、作ったフロントを作り物のデータで動かして撮ったものである。参加した後（`setup-joined`）と、GitHub の作成ページで作る欄（`ready-github`）は画像だけがある。案内の場面はまだ作っていないので、モックの写しを置いている。マニュアルと同じ中身の 5 枚（`setup-new-pc`・`setup-joined-pc`・`ready-pc`・`ready-github-pc`・`home-phone`）はここに置かず、[マニュアルの画像](../../manual/images/)の `start-choice-*` を使う。写しを書き直すときは、始まりの場面の画像を上書きせず、この 5 枚も足さない。
+始まりの場面の画像（`issue-3953-setup*`・`issue-3953-ready*`・`issue-3953-home-*`・`issue-3953-new-talk-*`）は、このモックの写しでなく、作ったフロントを作り物のデータで動かして撮ったものである。参加した後（`setup-joined`）と、GitHub の作成ページで作る欄（`ready-github`）は画像だけがある。案内の場面は 2 種類ある。`issue-3953-guide-*` はモックの写しで、`issue-4003-*-phone` は、作ったフロントを作り物のデータで動かして撮ったものである。PC の幅の見え方は、[最初の 1 件を進めるマニュアル](../../manual/first-guide.md) の画像で見られる。マニュアルと同じ中身の 5 枚（`setup-new-pc`・`setup-joined-pc`・`ready-pc`・`ready-github-pc`・`home-phone`）はここに置かず、[マニュアルの画像](../../manual/images/)の `start-choice-*` を使う。写しを書き直すときは、始まりの場面の画像を上書きせず、この 5 枚も足さない。

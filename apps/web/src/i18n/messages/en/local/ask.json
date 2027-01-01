@@ -18,6 +18,7 @@
       "ask": "Ask about it",
       "askDraft": "A question about \"{{question}}\": ",
       "onTerminal": "Answer in the terminal on your machine",
+      "rest": "You can see every question waiting for an answer in the terminal on your machine. As you answer the questions shown with an answer form, the rest become answerable here",
       "delegate": "Leave it to AI",
       "delegated": "Leave it to AI (decide this yourself, and mark it as decided by AI)",
       "step": "{{index}} / {{total}}",

@@ -302,7 +302,7 @@ const markValuesWrite = (mark: MachineMarkRow, values: Partial<MachineMarkRow>):
 });
 
 /** ハートビートの終わりに、短い道の控えと、最後に照らした時刻を書く。無いものは前の値のまま残す。mark は、受け取るものを読む前に読んだ印 */
-export const beatEndWrite = (mark: MachineMarkRow, values: Partial<Pick<MachineMarkRow, "settled_beat" | "front_checked_at">>): TransactItem => markValuesWrite(mark, values);
+export const beatEndWrite = (mark: MachineMarkRow, values: Partial<Pick<MachineMarkRow, "settled_beat" | "front_checked_at" | "front_states_checked_at">>): TransactItem => markValuesWrite(mark, values);
 
 /**
  * PC の印に持つ事実（動いているセッションのチームと、最も早い捌く期限）を、今の値に合わせる書き込み。同じなら null。番号は進めない。

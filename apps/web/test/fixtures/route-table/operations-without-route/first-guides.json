@@ -1,4 +1,0 @@
-{
-  "reason": "最初の 1 件の案内の行と操作だけを先に作った（#4002）。会話のページの案内（#3953）が呼ぶまでの間だけ、ここに挙げる",
-  "operations": ["first_guides.get", "first_guides.update"]
-}

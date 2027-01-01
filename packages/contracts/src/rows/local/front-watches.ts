@@ -57,7 +57,7 @@ export const frontRecord = z.object({
 });
 export const FRONT_RECORDS_MAX = 100;
 
-/** 持ち主へ知らせるものの種類。offline は PC がつながっていない、other は、知らせる側の版が名前を知らない対象。ほかは食い違いの対象の名前と同じ */
+/** 持ち主へ知らせるものの種類。offline は PC がつながっていない、other は、セッションと会話の状態・計画と実行（front-states.ts）と、知らせる側の版が名前を知らない対象。ほかは食い違いの対象の名前と同じ */
 export const frontNoticeKind = z.enum(["offline", "request", "talk", "settled_request", "other"]);
 export type FrontNoticeKind = z.infer<typeof frontNoticeKind>;
 /** セッションの欄に出す、持ち主への知らせ 1 つ */

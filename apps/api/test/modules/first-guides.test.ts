@@ -11,7 +11,7 @@ import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { queuesHeartbeat } from "../../src/modules/local/containers.ts";
 import { delegation, human, id, INC, MCH, MCH2, MEMBER, mission, OWNER, PRJ, refusal, TEAM, world } from "./world.ts";
 
-// 最初の 1 件の案内の行と、first_guides.get・first_guides.update（issues/3953/design.md の「データ構造」と「入出力のコントラクト」）。
+// 最初の 1 件の案内の行と、first_guides.get・first_guides.update（docs/nd-factory/first-guide.md と docs/nd-factory/detail/users-and-teams.md の「最初の 1 件の案内の行」）。
 // 振り分けと本物のハンドラーを、偽の表の上で動かす
 
 const ME = human(OWNER);

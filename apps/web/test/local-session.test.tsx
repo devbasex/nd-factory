@@ -1225,6 +1225,16 @@ describe("手元の問いにフロントから答える（#400）", () => {
   const openWith = (world: World) => open(world, true, { ...deviceOf().device, records } as unknown as ScreenDevice);
   const sent = (world: World) => world.calls.filter((c) => c.name === "local_inputs.create").map((c) => c.item);
 
+  it("上限で切った質問の残りの数と、全部を見る方法を出す。数の無い会話では、質問だけを今までどおり出す（#4046）", async () => {
+    const note = (host: HTMLElement) => host.querySelector('[data-part="remaining"]')?.textContent;
+    const cut = await openWith(asking({ open_questions_remaining: 3 }));
+    expect(option(cut.host, "案 A")).toBeDefined();
+    expect(note(cut.host)).toContain("ほかに 3 件あります。 回答を待つ質問は、PC のターミナルで全部見られます");
+    const whole = await openWith(asking());
+    expect(option(whole.host, "案 A")).toBeDefined();
+    expect(note(whole.host)).toBeUndefined();
+  });
+
   it("PC で許していない開発コンテナの会話では、答える欄も入力欄も出さず、質問の文と、答える場所と、PC で打つコマンドを出す。見出しも帯も回答待ちと出さない。許すと欄が出る（#794・#952）", async () => {
     const at = new Date(Date.now()).toISOString();
     const world = asking({ state: { kind: "asking", at } });
