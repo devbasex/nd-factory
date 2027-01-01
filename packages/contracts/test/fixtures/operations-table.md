@@ -233,6 +233,8 @@
 | `setting_plans.list` | `/v1/setting_plans/list` | F43 | ツール | — | 読む（read） |
 | `setting_plans.apply` | `/v1/setting_plans/apply` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
 | `setting_plans.import` | `/v1/setting_plans/import` | F43 | 依頼と材料の読み出しだけ（`setting_plans.list`） | `human_only` | 書く |
+| `setting_changes.list` | `/v1/setting_changes/list` | F43 | ツール | — | 読む（read） |
+| `setting_changes.revert` | `/v1/setting_changes/revert` | F43 | 依頼と材料の読み出しだけ（`setting_changes.list`） | `human_only` | 書く |
 | `development_confirmations.list` | `/v1/development_confirmations/list` | F43 | ツール | — | 読む（read） |
 | `development_confirmations.create` | `/v1/development_confirmations/create` | F43 | 依頼と材料の読み出しだけ（`development_confirmations.list`） | `human_only` | 書く |
 | `usage.get` | `/v1/usage/get` | F19 | ツール | — | 読む（read） |
@@ -323,6 +325,7 @@
 | `session_messages.dismiss` | 閉じる | `/` |
 | `setting_plans.apply` | 閉じる | `/` |
 | `setting_plans.import` | 閉じる | `/me?item=work` |
+| `setting_changes.revert` | 閉じる | `/` |
 | `development_confirmations.create` | 閉じる | `/` |
 
 ## 自分向けのルート
@@ -450,6 +453,7 @@
 | F44 の PC の認証情報の候補を探す（`secret_scans.*`）と転送の確定（`secret_transfers.*`）と、探す依頼を受け渡し候補を受ける 2 つのルート（`/v1/machine/secret_scans/list`・`/v1/machine/secret_scans/update`）と、確定を渡し値を受ける 2 つのルート（`/v1/machine/secret_transfers/list`・`/v1/machine/secret_transfers/deliver`）と、相談しながら送る転送の案を受けるルート（`/v1/machine/secret_transfer_plans/create`） | #1505 |
 | F44 のシークレットの接続の確認（`secret_checks.*`）と、依頼を渡し結果を受ける 2 つのルート（`/v1/machine/secret_checks/list`・`/v1/machine/secret_checks/update`） | #2186 |
 | F43 の設定の案（`setting_plans.*`）と、案を受けるルート `/v1/machine/setting_plans/create` | #1598 |
+| F43 の確認なしで変えた設定の変更の記録と「元に戻す」（`setting_changes.*`） | #4119 |
 | F43 の渡してよい印（`development_confirmations.*`） | #3763 |
 | F44 のクラウドの連携（`cloud_federations.*`）と、1 時間の証明を渡すルート `/v1/machine/cloud_tokens/list` | #1019 |
 | F30 の [ミッションの証明](../../../../docs/nd-factory/mission-freedom.md#証明の発行) を発行するルート `/v1/machine/mission_tokens/create` | #2498 |

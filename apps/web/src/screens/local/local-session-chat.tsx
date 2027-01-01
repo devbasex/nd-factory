@@ -28,6 +28,7 @@ import { SentState } from "./sent-state.tsx";
 import { SessionRepoContext } from "./session-links.ts";
 import { SessionMessages } from "./session-messages.tsx";
 import { SessionStartPanel } from "./session-start.tsx";
+import { SettingChanges } from "./setting-changes.tsx";
 import { SettingPlans } from "./setting-plans.tsx";
 import type { SubagentSource } from "./tool-view.tsx";
 import { TranscriptDetailContext } from "./transcript-detail.ts";
@@ -150,7 +151,7 @@ const showsExpired = ({ place, writing, read }: Talk): boolean =>
 /** 末尾の単位が増えるか、送った文かカードが変わったときに変わる値（末尾へ送る契機） */
 function followKeyWith({ flow, cards, writing }: Talk): string | null {
   const units = followKeyOf(writing.shown);
-  const tail = [flow.placed.tail.map((row) => row.key).join(" "), cards.planKey, cards.browserKey];
+  const tail = [flow.placed.tail.map((row) => row.key).join(" "), cards.planKey, cards.changesKey, cards.browserKey];
   return tail.every((key) => key === "") ? units : [units ?? "", ...tail].join(" ");
 }
 
@@ -190,6 +191,8 @@ function TailCards({ talk, onDeleted }: { talk: Talk; onDeleted: (() => void) | 
   const isPlanning = isMission || container.consultation == null;
   return (
     <>
+      {/* 確認なしで変えた設定。開発のセッションだけにある */}
+      {isPlanning && !isMission ? <SettingChanges {...source} returnTo={returnTo} onShown={cards.setChangesKey} /> : null}
       {isPlanning ? <SettingPlans {...source} frame={frame} ready={frame.deviceOpening !== true} kept={writing.kept} onShown={cards.setPlanKey} onDeleted={onDeleted} /> : null}
       {/* 書き込み先の許可と公開へ出す文のカード。ミッションのセッションだけにある（#1597） */}
       {isMission ? <GithubRequests {...source} returnTo={returnTo} /> : null}

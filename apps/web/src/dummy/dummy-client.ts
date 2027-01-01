@@ -92,6 +92,8 @@ import secretChecksCreate from "@nd-factory/contracts/generated/dummy/secret_che
 import secretChecksList from "@nd-factory/contracts/generated/dummy/secret_checks.list.json";
 import secretTransfersCreate from "@nd-factory/contracts/generated/dummy/secret_transfers.create.json";
 import secretTransfersList from "@nd-factory/contracts/generated/dummy/secret_transfers.list.json";
+import settingChangesList from "@nd-factory/contracts/generated/dummy/setting_changes.list.json";
+import settingChangesRevert from "@nd-factory/contracts/generated/dummy/setting_changes.revert.json";
 import settingPlansImport from "@nd-factory/contracts/generated/dummy/setting_plans.import.json";
 import settingPlansApply from "@nd-factory/contracts/generated/dummy/setting_plans.apply.json";
 import settingPlansList from "@nd-factory/contracts/generated/dummy/setting_plans.list.json";
@@ -481,6 +483,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "setting_plans.list": settingPlansList as DummyDoc,
   "setting_plans.apply": settingPlansApply as DummyDoc,
   "setting_plans.import": settingPlansImport as DummyDoc,
+  "setting_changes.list": settingChangesList as DummyDoc,
+  "setting_changes.revert": settingChangesRevert as DummyDoc,
   "secret_checks.create": secretChecksCreate as DummyDoc,
   "secret_transfers.create": secretTransfersCreate as DummyDoc,
   "ndf_auths.get": ndfAuthsGet as DummyDoc,

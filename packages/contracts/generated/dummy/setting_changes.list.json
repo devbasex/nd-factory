@@ -1,0 +1,147 @@
+{
+"operation": "setting_changes.list",
+"normal": [
+{
+"ok": true,
+"items": [
+{
+"change_id": "scg_01935b4e-7c2a-7d10-8f3e-00000000f701",
+"session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e801",
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"changed_by": "organizer",
+"setting": {
+"kind": "project_rename",
+"target_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"before": {
+"name": "acme-site"
+},
+"after": {
+"name": "acme-shop"
+}
+},
+"current": {
+"name": "acme-shop"
+},
+"changed_at": "2026-01-03T00:00:00.000Z"
+}
+],
+"next_cursor": null
+}
+],
+"empty": {
+"ok": true,
+"items": [],
+"next_cursor": null
+},
+"edge": [
+{
+"ok": true,
+"items": [
+{
+"change_id": "scg_01935b4e-7c2a-7d10-8f3e-00000000f703",
+"session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e801",
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"changed_by": "person",
+"setting": {
+"kind": "project_rename",
+"target_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"before": {
+"name": "acme-shop"
+},
+"after": {
+"name": "acme-site"
+}
+},
+"current": {
+"name": "acme-site"
+},
+"changed_at": "2026-01-03T00:00:00.000Z",
+"reverts": "scg_01935b4e-7c2a-7d10-8f3e-00000000f701"
+},
+{
+"change_id": "scg_01935b4e-7c2a-7d10-8f3e-00000000f701",
+"session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e801",
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"changed_by": "organizer",
+"setting": {
+"kind": "project_rename",
+"target_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"before": {
+"name": "acme-site"
+},
+"after": {
+"name": "acme-shop"
+}
+},
+"current": {
+"name": "acme-site"
+},
+"changed_at": "2026-01-03T00:00:00.000Z"
+}
+],
+"next_cursor": null
+},
+{
+"ok": true,
+"items": [
+{
+"change_id": "scg_01935b4e-7c2a-7d10-8f3e-00000000f702",
+"session_id": "ses_01935b4e-7c2a-7d10-8f3e-00000000e801",
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"changed_by": "organizer",
+"setting": {
+"kind": "repository_documents",
+"target_id": "repo_01935b4e-7c2a-7d10-8f3e-00000000b001",
+"github_repo": "acme/web",
+"before": {
+"doc_branch": null,
+"doc_paths": [
+"docs"
+]
+},
+"after": {
+"doc_branch": null,
+"doc_paths": [
+"docs/guide"
+]
+}
+},
+"current": null,
+"changed_at": "2026-01-03T00:00:00.000Z"
+}
+],
+"next_cursor": null
+},
+{
+"ok": true,
+"items": [],
+"next_cursor": null
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

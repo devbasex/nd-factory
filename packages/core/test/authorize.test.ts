@@ -328,8 +328,10 @@ describe("authorize: ミッションの証明", () => {
   const CLOSED = new Map([...table.matchAll(/^\| `([a-z_.]+)` \| (閉じる|要素ごと) \|/gm)].map((m) => [m[1]!, m[2]!]));
   const HUMAN_ONLY = OPERATIONS.filter((op) => op.humanOnly !== "never");
 
-  it("期待の表は、設計のいつも閉じる 21 個と後から足した 31 個と、要素ごとに決める 6 個を持つ", () => {
-    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(52);
+  it("期待の表は、設計のいつも閉じる 21 個と後から足した 32 個と、要素ごとに決める 6 個を持つ", () => {
+    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(53);
+    // 後から足した閉じる操作。開発のセッションで変わった設定を本人が戻すもので、ミッションのセッションでできることを増やさないため（docs/nd-factory/mission-setting-plans.md の「会話の行と本人の「元に戻す」」）
+    expect(CLOSED.get("setting_changes.revert")).toBe("閉じる");
     // 後から足した閉じる操作。本人のログインを預けるもので、本人だけがつなぐため（docs/nd-factory/mission-freedom.md と docs/nd-factory/connectors.md の「ログインの型」）
     expect(CLOSED.get("connections.login")).toBe("閉じる");
     // 後から足した閉じる操作。渡してよいかは、本人が中身と読める人を見て決めるものだから（docs/nd-factory/detail/development-start.md の「渡してよい印」）

@@ -132,6 +132,7 @@ export const STALE_READS = {
   "setting_plans.apply": ["setting_plans.list", "invitations.list", "project_transfers.list", "seats.list", "ndf_auths.get", "dev_containers.list", "settings_backups.get", "notification_targets.list", "ndf_setting_changes.get", "ndf_settings.list", "teams.list", "teams.get", "projects.list", "projects.get", "repositories.list", "machines.list", "users.get", "secret_scans.list", "secret_transfers.list", "secrets.list", "session_containers.list", "local_sessions.list"],
   // 控えが進んでいて断られたときも、差分とコミットを読み直す
   "development_confirmations.create": ["development_confirmations.list"],
+  "setting_changes.revert": ["setting_changes.list", "projects.list", "projects.get", "repositories.list"],
   "setting_plans.import": ["setting_plans.list", "settings_backups.get"],
   "secret_shares.delete": ["secrets.list"],
   "secrets.create": ["secrets.list", "given_secrets.list"],

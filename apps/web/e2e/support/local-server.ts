@@ -175,7 +175,7 @@ function pageOf(source: readonly Chunk[], item: Row): { ok: true; items: Chunk[]
 
 // setting_plans.list も受け持ち、既定を「案なし」にする。契約の見本へ渡すと、会話の末尾に案のカードが出て、末尾へ送る途中で
 // チェックボックスが上に固定したリンクに一部隠れ、その間に当たったアクセシビリティの検査だけが落ちる。案を見るテストは world.replies で渡す
-const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "session_containers.list", "session_secrets.list", "session_clouds.list", "session_handoffs.list", "setting_plans.list"];
+const LOCAL_OPERATIONS: readonly string[] = ["machines.list", "local_sessions.list", "local_messages.list", "local_inputs.list", "session_containers.list", "session_secrets.list", "session_clouds.list", "session_handoffs.list", "setting_plans.list", "setting_changes.list"];
 
 export const listOf = (items: readonly unknown[]) => ({ ok: true, items, next_cursor: null });
 
