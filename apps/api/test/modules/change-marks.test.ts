@@ -17,7 +17,7 @@ import { ANY } from "../../src/modules/machines/machine-form.ts";
 import { bodyOf, type Env, heartbeatBody, machineRowNow, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
 import { human, INC, MCH as WORLD_MCH, OWNER as WORLD_OWNER, world } from "./world.ts";
 
-// PC の要求が進める変化の印（docs/nd-factory/change-marks.md の「保存する行」「印を進める場所」）。
+// PC の要求が進める変化の印（docs/nd-factory/detail/database.md の「変化の印の行」「印を進める場所」）。
 // フィーチャートグル change_marks によらず進むので、どのテストも切り替えない
 
 const isoOf = (ms: number) => new Date(ms).toISOString();

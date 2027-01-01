@@ -6,7 +6,7 @@ import { type Reading, readingOf } from "@nd-factory/core/reading";
 import { load, loadAll } from "../projects/rows.ts";
 import { ANY } from "./rows.ts";
 
-// リポジトリのブランチの一覧の 2 つの形（docs/nd-factory/change-marks.md の「行を小さくする」）。前の形はセッションのコンテナの行に、新しい形は別の行に置く。
+// リポジトリのブランチの一覧の 2 つの形（docs/nd-factory/detail/database.md の「手元の会話のテーブル」）。前の形はセッションのコンテナの行に、新しい形は別の行に置く。
 // 書いてよければ新しい形で書き、前の形の行は、マシンの知らせを受けたときに移す。もう分けた行は、前の形へ戻さない
 
 type Facts = SessionContainerRow["repository_facts"];

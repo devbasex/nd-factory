@@ -9,7 +9,7 @@ import type { z } from "zod";
 import { loginOf, meterOf } from "./read-units-harness.ts";
 import { delegation, human, id, INC, MCH, MCH2, MEMBER, MEMBER_MCH, mission, OTHER_PRJ, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
-// 変化の印を読む操作 change_marks.get（docs/nd-factory/change-marks.md の「読む操作」「だれに見えるか」）
+// 変化の印を読む操作 change_marks.get（docs/nd-factory/detail/machines.md の「変化の印の読み出し」）
 
 type World = ReturnType<typeof world>;
 const BEAT = new Date(T0 - 1_000).toISOString();
@@ -196,7 +196,7 @@ describe("最終閲覧時刻", () => {
   });
 });
 
-// 認証 1、PC の印 2 台、セッションの印、最終閲覧時刻（change-marks.md の「読む操作」）
+// 認証 1、PC の印 2 台、セッションの印、最終閲覧時刻（docs/nd-factory/detail/cost.md の「変わったときの読み直し」）
 it.each([
   ["会話を開いているページ", [{ machine_id: MCH, container_ids: [SES] }, { machine_id: MCH2, container_ids: [] }]],
   ["会話を開いていないページ", [{ machine_id: MCH }, { machine_id: MCH2 }]],

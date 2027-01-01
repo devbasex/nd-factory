@@ -4,7 +4,7 @@ import { rowCodec } from "../../row-codec.ts";
 import { guideMode, utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex } from "../common.ts";
 
-// 変化の印の行（docs/nd-factory/change-marks.md の「保存する行」）。中身が変わるたびに番号が進む小さい行で、名前や中身は持たない。
+// 変化の印の行（docs/nd-factory/detail/database.md の「変化の印の行」）。中身が変わるたびに番号が進む小さい行で、名前や中身は持たない。
 // 書くのは packages/core の change-marks.ts だけで、変化の行と同じトランザクションで進める
 
 const changeNumber = z.int().min(1);

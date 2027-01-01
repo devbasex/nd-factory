@@ -16,7 +16,7 @@ import { DAY, isoOf, RUNNING, seedInputs, seedSessions, sesOf as realSes } from 
 import { BEAT_MS, defineSettings, pcOf } from "./short-heartbeat-harness.ts";
 import { human, id, INC, MCH, MCH2, MEMBER, OWNER, PRJ, SES, TEAM, uuid, world } from "./world.ts";
 
-// ハートビートの短い道・報告を書く道・全部を読む道（docs/nd-factory/change-marks.md の「PC の側」、#3578）
+// ハートビートの短い道・報告を書く道・全部を読む道（docs/nd-factory/detail/machines.md の「短い道」、#3578）
 
 const ME = human(OWNER);
 const TEAM_B = id("team", 7);

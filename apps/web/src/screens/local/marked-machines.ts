@@ -5,7 +5,7 @@ import type { ChangeMarks } from "../shared/change-marks.ts";
 type MachineRow = ListRow<"machines.list">;
 
 /**
- * PC の行の最後に受けた時刻と、つながっているかを、変化の印に載る時刻で新しくする（docs/nd-factory/change-marks.md の「時刻で変わるもの」）。
+ * PC の行の最後に受けた時刻と、つながっているかを、変化の印に載る時刻で新しくする（docs/nd-factory/detail/web-data.md の「時刻で変わるもの」）。
  * 印が進む間は一覧を読み直さないので、行の時刻のままでは、動いている PC を止まったと見せる
  */
 export function withMarkedBeats(machines: readonly MachineRow[], marks: ChangeMarks): readonly MachineRow[] {

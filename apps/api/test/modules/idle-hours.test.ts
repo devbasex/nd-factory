@@ -8,7 +8,7 @@ import { DAY, isoOf, loginOf, meterOf, pullRequest, realWorld, RUNNING, seedAppr
 import { BEAT_MS, pcOf } from "./short-heartbeat-harness.ts";
 import { INC, MCH, MCH2, OWNER, T0, world } from "./world.ts";
 
-// 変化が無い 1 時間の読み取り単位の上限（docs/nd-factory/change-marks.md の「変化が無いときの 1 時間」、#3579）。
+// 変化が無い 1 時間の読み取り単位の上限（docs/nd-factory/detail/cost.md の「変化が無いときの 1 時間」、#3579）。
 // ページが送る操作は apps/web/test/idle-hour.test.tsx がフロントを 1 時間動かして数え、fixtures/idle-hours.json と照らす。ここでは、その一覧を API の処理に流す
 
 type Sent = { readonly operation: string; readonly items: readonly object[]; readonly count: number };

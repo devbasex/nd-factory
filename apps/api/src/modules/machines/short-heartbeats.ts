@@ -10,7 +10,7 @@ import type { MachineAuthChecked, MachineEndpointDeps } from "./machine-auth.ts"
 import { seenWrite, type SplitCheck, withoutSeenAt } from "./machine-form.ts";
 import { commitCheckedRequest, sha256Hex } from "./rows.ts";
 
-// ハートビートの道を選び、報告も PC への頼みも変わっていない回を短い道で終える（docs/nd-factory/change-marks.md の「PC の側」）
+// ハートビートの道を選び、報告も PC への頼みも変わっていない回を短い道で終える（docs/nd-factory/detail/machines.md の「短い道」）
 
 /** 全部の読みから次の全部の読みまでの、最も長い間 */
 const FULL_READ_MS = 60_000;
