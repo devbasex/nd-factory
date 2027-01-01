@@ -127,11 +127,14 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
     expect(guide).not.toMatch(/Web を使わない|nd-doc/);
   });
 
-  describe("mission-scenarios: ミッションシナリオのプラグインを置く（#2199）", () => {
+  describe.each([
+    ["ミッションシナリオ（#2199）", "mission-scenarios", "ND_MISSION_SCENARIOS"],
+    ["開発のセッションの Skill（#3986）", "session-skills", "ND_SESSION_SKILLS"],
+  ])("手順書のプラグインを置く: %s", (_name, step, variable) => {
     const place = (files: Record<string, string>): { status: number | null; dir: string } => {
-      const dir = join(root, "mission-scenarios");
+      const dir = join(root, step);
       const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
-      return { status: spawnSync("bash", [script, "mission-scenarios"], { input: JSON.stringify(files), env: { PATH: env["PATH"] ?? "", ND_MISSION_SCENARIOS: dir } }).status, dir };
+      return { status: spawnSync("bash", [script, step], { input: JSON.stringify(files), env: { PATH: env["PATH"] ?? "", [variable]: dir } }).status, dir };
     };
 
     it("書く許可をどれにも残さない。置き直すと前のものを残さず、空なら消す", async () => {

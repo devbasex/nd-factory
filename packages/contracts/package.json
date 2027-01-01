@@ -73,6 +73,7 @@
     "./generated/connector-logins.json": "./generated/connector-logins.json",
     "./generated/mission-scenarios.json": "./generated/mission-scenarios.json",
     "./generated/mission-scenario-files.json": "./generated/mission-scenario-files.json",
+    "./generated/session-skill-files.json": "./generated/session-skill-files.json",
     "./generated/routes.json": "./generated/routes.json",
     "./generated/dummy/*": "./generated/dummy/*",
     "./api-timing": "./src/api-timing.ts",

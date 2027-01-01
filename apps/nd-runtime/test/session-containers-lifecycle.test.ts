@@ -50,7 +50,7 @@ describe("始める・停止・再開・削除", () => {
     expect(await process(m, instruction({ branch: "feature/login" }))).toEqual([{ ...DONE, kind: "running" }]);
     expect(steps).toEqual(["image", "access", "project_image", "container", "repository", "claude"]);
     const scripts = docker.calls.flatMap((c) => (c.includes("/opt/nd-session/session.sh") ? [c.slice(c.indexOf("/opt/nd-session/session.sh") + 1)] : []));
-    expect(scripts).toEqual([["init", SES], ["access", "acme/web"], ["project-dockerfile", "acme/web"], ["clone", "acme/web", "feature/login"], [expect.stringMatching(/^\d+$/)], ["update-ndf"], ["plugins-keep"], ["start", SES, "acme/web"]]);
+    expect(scripts).toEqual([["init", SES], ["access", "acme/web"], ["project-dockerfile", "acme/web"], ["clone", "acme/web", "feature/login"], [expect.stringMatching(/^\d+$/)], ["update-ndf"], ["session-skills"], ["plugins-keep"], ["start", SES, "acme/web"]]);
     expect(docker.containers.get("nd-relay-collector")?.running).toBe(true);
     // 収集コンテナは Docker と一緒に自動で起きない。nd ランタイムが予備タンクを確かめてから起こす（disk-space.md の「予備タンクが無い間」）
     expect(docker.containers.get("nd-relay-collector")?.args.join(" ")).toContain("--restart no");
