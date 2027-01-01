@@ -85,26 +85,31 @@ export function OwnIssuesCards(props: CardsProps) {
   );
 }
 
+/** 読んだ結果のうち、カードに出す分。初めて読み終えるまでと、読めなかったときは null */
+const shownOf = (value: OwnIssues | null): OwnIssues | null => (value === null || value.problem !== null || (value.reading && value.read_at === null) ? null : value);
+
+/** カードに出す Issue。計画に入ったものと、着手前に「計画に入れています」と出しているものは出さない */
+function issuesHere(found: OwnIssues | null, adds: ReadonlyMap<string, OwnAdd>, queue: SessionQueue | null): OwnIssue[] {
+  const isPlacing = (add: OwnAdd | undefined): boolean => add?.state === "waiting" && add.how.kind === "plan";
+  return (found?.issues ?? []).filter((issue) => !isPlanned(queue, issue) && !isPlacing(adds.get(ownKey(issue))));
+}
+
+/** 見出しに出す件数。読んでいない分があると分かっていれば + を付ける */
+function countText(found: OwnIssues, listed: number): string {
+  const rests = found.repositories.flatMap(({ rest }) => rest ?? []);
+  const total = rests.reduce((sum, { count }) => sum + count, listed);
+  return `${total}${found.repositories_rest !== undefined || rests.some((rest) => rest.at_least) ? "+" : ""}`;
+}
+
 /** カード 1 枚。閉じて始め、開いたときに初めて読む。読む前は件数を出さない */
 function OwnIssuesCard({ kind, own, queue }: CardsProps & { kind: OwnKind }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const { value, failed, reading, refresh } = useOwnRead(own, kind, open);
+  const read = useOwnRead(own, kind, open);
   const summary = useRef<HTMLElement>(null);
   const adds = new Map(own.adds.map((add) => [add.key, add]));
-  // 計画に入ったものと、着手前に「計画に入れています」と出しているものは、このカードに出さない
-  const isHere = (issue: OwnIssue): boolean => {
-    const add = adds.get(ownKey(issue));
-    return !isPlanned(queue, issue) && !(add?.state === "waiting" && add.how.kind === "plan");
-  };
-  const found = value === null || value.problem !== null || (value.reading && value.read_at === null) ? null : value;
-  const issues = (found?.issues ?? []).filter(isHere);
-  // 読めなかった理由の、次の一手。済んだら「更新」で読み直す
-  const reason = failed?.reason ?? (value?.problem == null ? null : (READ_REASONS[value.problem] ?? null));
-  const unread = reason === null ? null : refusalNextOf(reason, { machineId: own.machineId });
-  const rests = (found?.repositories ?? []).flatMap(({ rest }) => rest ?? []);
-  const total = rests.reduce((sum, { count }) => sum + count, issues.length);
-  const unlisted = found?.repositories_rest;
+  const found = shownOf(read.value);
+  const issues = issuesHere(found, adds, queue);
   const label = t(`local.queue.own.card.${kind}`);
   return (
     <section className="nd-queue-card" data-card={kind} data-later="" aria-label={label}>
@@ -115,7 +120,7 @@ function OwnIssuesCard({ kind, own, queue }: CardsProps & { kind: OwnKind }) {
             {found === null ? null : (
               <>
                 {" "}
-                <span className="nd-note" data-part="own-count">{`${total}${unlisted !== undefined || rests.some((rest) => rest.at_least) ? "+" : ""}`}</span>
+                <span className="nd-note" data-part="own-count">{countText(found, issues.length)}</span>
               </>
             )}
           </span>
@@ -124,37 +129,17 @@ function OwnIssuesCard({ kind, own, queue }: CardsProps & { kind: OwnKind }) {
           <>
             {/* 見出しの行に重ねて置く。summary の中に置くと、押したときにカードも閉じる */}
             <div className="nd-own-refresh">
-              <Button busy={reading} onClick={refresh} data-control="own-refresh">
+              <Button busy={read.reading} onClick={read.refresh} data-control="own-refresh">
                 {t("local.queue.own.refresh")}
               </Button>
             </div>
             <p className="nd-note" data-part="group-note">
               {t(`local.queue.own.note.${kind}`)}
             </p>
-            {reading ? (
-              // 一覧が出ている間の読み直しは、行を動かさないよう読み上げだけで知らせる。目には「更新」の薄い表示で分かる
-              <p className={found === null ? "nd-note" : "nd-visually-hidden"} role="status" data-part="own-reading">
-                {t("local.queue.own.reading")}
-              </p>
-            ) : null}
-            {failed === null ? null : (
-              <p className="nd-note" role="alert" data-part="own-failed">
-                {t(failed.reason === null ? "local.queue.own.failed" : reasonKey(failed.reason))}
-              </p>
-            )}
-            {value?.problem == null ? null : (
-              <p className="nd-note" role="alert" data-part="own-problem">
-                {t(`local.queue.own.problem.${value.problem}`)}
-              </p>
-            )}
-            {unread === null ? null : (
-              <p data-part="own-next">
-                <OpenStep next={unread} />
-              </p>
-            )}
+            <OwnReadState read={read} isListed={found !== null} machineId={own.machineId} />
             {found === null ? null : <Repositories kind={kind} found={found} issues={issues} own={own} adds={adds} onPlaced={() => summary.current?.focus()} />}
             <RemainingNote
-              remaining={unlisted}
+              remaining={found?.repositories_rest}
               all={
                 <>
                   {t("local.queue.own.repositoriesRest")}{" "}
@@ -168,6 +153,39 @@ function OwnIssuesCard({ kind, own, queue }: CardsProps & { kind: OwnKind }) {
         ) : null}
       </details>
     </section>
+  );
+}
+
+/** 読んでいることと、読めなかった理由とその次の一手。済んだら「更新」で読み直す */
+function OwnReadState({ read: { value, failed, reading }, isListed, machineId }: { read: Pick<ReturnType<typeof useOwnRead>, "value" | "failed" | "reading">; isListed: boolean; machineId: QueueAdds["machineId"] }) {
+  const { t } = useI18n();
+  const problem = value?.problem ?? null;
+  const reason = failed?.reason ?? (problem === null ? null : (READ_REASONS[problem] ?? null));
+  const unread = reason === null ? null : refusalNextOf(reason, { machineId });
+  return (
+    <>
+      {reading ? (
+        // 一覧が出ている間の読み直しは、行を動かさないよう読み上げだけで知らせる。目には「更新」の薄い表示で分かる
+        <p className={isListed ? "nd-visually-hidden" : "nd-note"} role="status" data-part="own-reading">
+          {t("local.queue.own.reading")}
+        </p>
+      ) : null}
+      {failed === null ? null : (
+        <p className="nd-note" role="alert" data-part="own-failed">
+          {t(failed.reason === null ? "local.queue.own.failed" : reasonKey(failed.reason))}
+        </p>
+      )}
+      {problem === null ? null : (
+        <p className="nd-note" role="alert" data-part="own-problem">
+          {t(`local.queue.own.problem.${problem}`)}
+        </p>
+      )}
+      {unread === null ? null : (
+        <p data-part="own-next">
+          <OpenStep next={unread} />
+        </p>
+      )}
+    </>
   );
 }
 

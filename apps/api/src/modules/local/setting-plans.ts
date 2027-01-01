@@ -34,7 +34,7 @@ import { readStates } from "./ndf-auths.ts";
 import { readUserSettings } from "./ndf-setting-changes.ts";
 import { askConversationWrites, conversationOf } from "./queue-asks.ts";
 import { isExpired, readSessions } from "./rows.ts";
-import { developmentChange, missionChange } from "./setting-plans-development.ts";
+import { developmentChange, missionChange, type WritableChange } from "./setting-plans-development.ts";
 import { wakeMachines } from "./wake.ts";
 
 // 設定の案の受け取り・読み出し・確定（#1598。docs/nd-factory/detail/api.md の「設定の案」）。
@@ -562,6 +562,35 @@ async function moveToPlan(deps: LocalDeps, db: Db, userId: Id<"usr">, accountGro
   return secret === undefined ? { reason: "not_found" } : { before: secretValuesOf(secret) };
 }
 
+/** 受けた案の全体のうち、変更 1 件を確かめるのに要るもの */
+type PlanScope = { readonly changes: SettingPlanRequest["changes"]; readonly accountGroup: SessionContainerRow["account_group"] };
+type PlannedChange = Omit<SettingPlanChange, "state"> | { readonly reason: string };
+
+/** 入力のカードの案。カード 1 枚に出すので、1 つの案の値は、ツール・登録先・渡すときが同じものに限る */
+async function plannedEntry(deps: LocalDeps, ctx: HandlerContext, userId: Id<"usr">, { changes }: PlanScope, change: SecretEntryChange): Promise<PlannedChange> {
+  const first = changes.find((one) => one.kind === "secret_entry") ?? change;
+  const sameCard = isDeepStrictEqual([change.tool, change.place, change.delivery], [first.tool, first.place, first.delivery]);
+  const reason = sameCard ? await entryRefusal(deps, ctx, userId, change) : "item_invalid";
+  return reason === null ? { change, before: {}, names: NO_NAMES } : { reason };
+}
+
+/** 変更 1 件を本人の権限で確かめ、案に残す今の値と名前を添える。受けられなければ理由を返す */
+async function plannedChange(deps: LocalDeps, ctx: HandlerContext, userId: Id<"usr">, scope: PlanScope, change: WritableChange): Promise<PlannedChange> {
+  if (change.kind === "secret_entry") return await plannedEntry(deps, ctx, userId, scope, change);
+  if (change.kind === "secret_move") {
+    const move = await moveToPlan(deps, ctx.db, userId, scope.accountGroup, change.secret_id);
+    return "reason" in move ? move : { change, before: move.before, names: NO_NAMES };
+  }
+  if (change.kind === "project_create") {
+    // 見える人を AI に決めさせない。書いてあるチームは捨て、チームの役割は本人が選んだ確定で確かめる（P2）
+    const { team_id: _, ...rest } = change;
+    const reason = await newProjectRefusal(ctx.db, userId, rest);
+    return reason === null ? { change: rest, before: {}, names: NO_NAMES } : { reason };
+  }
+  const prepared = await prepare(operateOf(deps), ctx, userId, change);
+  return prepared.ok ? { change, before: prepared.call.before, names: prepared.call.names } : { reason: String(prepared.output.result["reason"]) };
+}
+
 /**
  * ミッションのセッションか開発のセッションが出した設定の案を受ける。書ける種類は、セッションの種類で違う（setting-plans-development.ts）。変更ごとに本人の権限で確かめ、1 つでも断られたら案の全体を受けない（I46）。
  * detailed は、今の設定に足した値を読める nd ランタイムか（前の版は知らない項目で応答の全体を読めない）
@@ -584,33 +613,9 @@ export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, 
   for (const [index, proposed] of request.changes.entries()) {
     const placed = isMission ? missionChange(proposed) : await developmentChange(db, container, earlier, proposed);
     if ("reason" in placed) return refused(placed.reason, index);
-    const { change } = placed;
-    if (change.kind === "secret_entry") {
-      // カード 1 枚に出すので、1 つの案の値は、ツール・登録先・渡すときが同じものに限る
-      const first = request.changes.find((one) => one.kind === "secret_entry") ?? change;
-      const sameCard = isDeepStrictEqual([change.tool, change.place, change.delivery], [first.tool, first.place, first.delivery]);
-      const reason = sameCard ? await entryRefusal(deps, ctx, userId, change) : "item_invalid";
-      if (reason !== null) return refused(reason, index);
-      changes.push({ change, before: {}, names: NO_NAMES, state: "open" });
-      continue;
-    }
-    if (change.kind === "secret_move") {
-      const move = await moveToPlan(deps, db, userId, container.account_group, change.secret_id);
-      if ("reason" in move) return refused(move.reason, index);
-      changes.push({ change, before: move.before, names: NO_NAMES, state: "open" });
-      continue;
-    }
-    if (change.kind === "project_create") {
-      // 見える人を AI に決めさせない。書いてあるチームは捨て、チームの役割は本人が選んだ確定で確かめる（P2）
-      const { team_id: _, ...rest } = change;
-      const reason = await newProjectRefusal(db, userId, rest);
-      if (reason !== null) return refused(reason, index);
-      changes.push({ change: rest, before: {}, names: NO_NAMES, state: "open" });
-      continue;
-    }
-    const prepared = await prepare(operateOf(deps), ctx, userId, change);
-    if (!prepared.ok) return refused(String(prepared.output.result["reason"]), index);
-    changes.push({ change, before: prepared.call.before, names: prepared.call.names, state: "open" });
+    const planned = await plannedChange(deps, ctx, userId, { changes: request.changes, accountGroup: container.account_group }, placed.change);
+    if ("reason" in planned) return refused(planned.reason, index);
+    changes.push({ ...planned, state: "open" });
   }
   const { planId, writes } = await planWrites(db, clock, { user_id: userId, machine_id: machine.machine_id, session_id, changes });
   // 外れるのは、確かめた後にほかで設定か前の案が変わったときだけ。何も書かれていないので、案を出し直してもらう

@@ -332,6 +332,11 @@ function linkRows(reader: ChainReader, pos: Position, known: readonly SessionRow
   pos.linked = true;
 }
 
+/** 枠の一覧より先に読んだ会話も、続きの会話なら区切りから出す */
+function linkUnlisted(reader: ChainReader, listed: readonly SessionRow[] | null, row: SessionRow): void {
+  if ((listed ?? []).length === 0) reader.update([row]);
+}
+
 /** 今の会話の行と、まだ読んでいない会話のサブエージェントの行を読む。body は今の会話の行で、無ければ undefined */
 async function readSessionRows(client: LocalClient, reader: ChainReader, knownAgents: ReadonlyMap<string, readonly SessionRow[]>) {
   const [current, ...others] = reader.readPlaces();
@@ -352,6 +357,11 @@ async function readMachineOf(client: LocalClient, { machine_id }: SessionRow): P
   return machines.kind === "ok" ? (machines.items.find((m) => m.machine_id === machine_id) ?? null) : null;
 }
 
+/** 添え書きに出すマシンの状態（つながっていない）。枠の一覧の行 listed があればそれを使い、無ければ、会話の行を読んだ回だけ読む */
+async function machineToShow(client: LocalClient, listed: MachineRow | null, rowRead: SessionRow | null): Promise<MachineRow | null> {
+  return listed ?? (rowRead === null ? null : await readMachineOf(client, rowRead));
+}
+
 type ReadParts = {
   base: TalkBase;
   talkRows: TalkRows;
@@ -366,6 +376,23 @@ type ReadParts = {
 /** 1 回に読むもの。変化の印の番号の名前（talk は本文、inputs は送った文、row は会話の行）で指す */
 type Names = ReadonlySet<string>;
 const ROW = "row";
+
+const hasBranch = ({ status }: SessionRow): boolean => Boolean(status?.workspace?.branch);
+
+/** 送った文を読む回か。今の間隔で読む会話では、文を渡している途中か、開いている問いがあるときに読む */
+const readsInputs = (isInterval: boolean, isDelivering: boolean, { open_questions }: SessionRow, isNamed: boolean): boolean => (isInterval ? isDelivering || (open_questions ?? []).length > 0 : isNamed);
+
+/** 会話を末尾まで読む。serial の中で呼ぶ。rowRead はこの回に読んだ会話の行で、あれば本文が増えたかを見張りに渡す */
+async function readTalk({ position, latest, watch, syncEpoch }: Pick<TalkBase, "position" | "latest" | "watch" | "syncEpoch">, { loadLatest, readNewer }: ReadParts["pages"], rowRead: SessionRow | null, signal?: AbortSignal): Promise<void> {
+  const pos = position.current;
+  syncEpoch();
+  try {
+    if (!pos.loaded) await loadLatest(signal);
+    else await readNewer(signal);
+  } finally {
+    if (rowRead !== null) watch.check({ lastReceived: rowRead.last_chunk_at, newest: pos.newest, trimmed: latest.current.trimmedAfter !== null });
+  }
+}
 
 /** 1 回の読み直し。会話の行・送った文・マシンの状態を読んでから、会話を末尾まで読む。readFor は、最後に読めたときの端末のキャッシュで、まだ読めていなければ undefined */
 function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null, { base, talkRows, sent, restore, pages, marks, feedMachine }: ReadParts) {
@@ -401,31 +428,21 @@ function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null,
       return left;
     }
     lastRow.current = body;
-    // 枠の一覧より先に読んだ会話も、続きの会話なら区切りから出す
-    if ((known ?? []).length === 0) reader.update([body]);
+    linkUnlisted(reader, known, body);
     setSession(body);
     const isInterval = marks.isInterval(body.machine_id, body.container_id);
-    if (isInterval ? delivering.current || (body.open_questions ?? []).length > 0 : has("inputs")) {
-      if (!(await readInputs(signal))) left.push("inputs");
-    }
-    // マシンの状態（つながっていない）は添え書きのために読む。読めなくても会話は読む
-    const found = (isInterval ? null : listedMachine.current) ?? (isRowRead ? await readMachineOf(client, body) : null);
+    if (readsInputs(isInterval, delivering.current, body, has("inputs")) && !(await readInputs(signal))) left.push("inputs");
+    const rowRead = isRowRead ? body : null;
+    // マシンの状態は読めなくても、会話は読む
+    const found = await machineToShow(client, isInterval ? null : listedMachine.current, rowRead);
     signal?.throwIfAborted();
     if (found !== null || isRowRead) setMachine(found);
     if (agents !== null) addAgents(agents);
-    if (has("talk")) await serial(async () => {
-      syncEpoch();
-      try {
-        if (!pos.loaded) await loadLatest(signal);
-        else await readNewer(signal);
-      } finally {
-        if (isRowRead) watch.check({ lastReceived: body.last_chunk_at, newest: pos.newest, trimmed: latest.current.trimmedAfter !== null });
-      }
-    }, signal);
+    if (has("talk")) await serial(() => readTalk({ position, latest, watch, syncEpoch }, { loadLatest, readNewer }, rowRead, signal), signal);
     signal?.throwIfAborted();
     if (pos.gone) return left;
     setStatus("ready");
-    if (!body.status?.workspace?.branch) setBranch((prev) => lastBranchOf(cache.tail().items.slice(-BRANCH_CHUNKS)) ?? prev);
+    if (!hasBranch(body)) setBranch((prev) => lastBranchOf(cache.tail().items.slice(-BRANCH_CHUNKS)) ?? prev);
     cache.commit({ machine: found, session: body, agents: [...knownAgents.current.values()].flat() } satisfies SessionRows);
     setReadFor(kept);
     return left;
