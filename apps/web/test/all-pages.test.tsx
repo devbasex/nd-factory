@@ -26,6 +26,8 @@ const VIEWS = {
   setting: { empty: "unset", error: "error", notFound: "notFound" },
   // セッションの名前だけを読む。名前には空の場面が無い
   name: { empty: "rows", error: "error", notFound: "notFound" },
+  // チームを指さずに開くので、読めても「見つからない」になる。中身は connect-google.test.tsx が見る
+  team: { empty: "notFound", error: "error", notFound: "notFound" },
 } as const;
 
 // title は読めたときの見出し。snapshots は、オフラインで出すのに要る写しの種類（src/offline/snapshot-kinds.ts）
@@ -54,6 +56,7 @@ const PAGES: Record<RouteId, Page> = {
   R28: { reads: "target", title: "設定" },
   R29: { reads: "name", title: "PC の Chrome の接続" },
   R30: { reads: "static", title: "ヘルプ", snapshots: [] },
+  R31: { reads: "team", title: "Google への接続" },
 };
 
 const loading = (host: HTMLElement) => host.querySelector('[data-state="loading"]');
@@ -124,10 +127,11 @@ vi.setConfig({ testTimeout: 20_000 });
 describe.each(ROUTES.map((route) => [`${route.id} ${route.path}`, route] as const))("%s", (_, route) => {
   const { reads, title, snapshots } = PAGES[route.id];
   const framed = route.id !== "R1" && route.id !== "R29";
+  const normal = reads === "signin" ? "signin" : reads === "team" ? "notFound" : "rows";
 
   it("読めれば題と中身を出し、帯を出さない", async () => {
     const host = await openApp(urlOf(route, "scenario=normal"));
-    await shown(host, route, reads === "signin" ? "signin" : "rows");
+    await shown(host, route, normal);
     expect(host.querySelector("h1")?.textContent).toBe(title);
     expect(banner(host)).toBe("");
   });
@@ -144,10 +148,10 @@ describe.each(ROUTES.map((route) => [`${route.id} ${route.path}`, route] as cons
     const host = await openApp(urlOf(route, "scenario=slow"));
     await settle(() => expect(loading(host)).not.toBeNull());
     release();
-    await shown(host, route, "rows");
+    await shown(host, route, normal);
   });
 
-  it.runIf(reads !== "signin")("connection=offline は、写しのあるページはその中身を、ほかは「オンラインになると表示できます」を出す", async () => {
+  it.runIf(reads !== "signin" && reads !== "team")("connection=offline は、写しのあるページはその中身を、ほかは「オンラインになると表示できます」を出す", async () => {
     // 写しを作る。保存しないページは、写しの無いまま開く
     if (route.offline) {
       await shown(await openApp(urlOf(route, "scenario=normal")), route, "rows");

@@ -1,0 +1,59 @@
+{
+  "screens": {
+    "connectGoogle": {
+      "leaving": {
+        "title": "Going to Google",
+        "body": "The permission page will open. Choose your work Google account."
+      },
+      "checking": {
+        "title": "Checking the connection",
+        "body": "Google sent back your permission. Please wait."
+      },
+      "choose": {
+        "title": "Which account group should this connect to?",
+        "body": "After you choose, the Google permission page opens."
+      },
+      "done": {
+        "title": "Connected to Google",
+        "body": "The AI in your conversation continues on its own. You can close this page.",
+        "note": "You can disconnect any time in Settings, under Plugins."
+      },
+      "denied": {
+        "title": "Not connected",
+        "body": "Permission was not given on the Google page, so nothing was saved. To use it, connect again."
+      },
+      "missing": {
+        "title": "Some permissions are missing",
+        "body": "These permissions were unchecked, so nothing was connected. Connect again and check all of them."
+      },
+      "expired": {
+        "title": "Cannot continue from here",
+        "body": "More than 10 minutes passed, the permission was already used, or you are signed in with a different account than when you started. Nothing was saved. Connect again."
+      },
+      "unregistered": {
+        "title": "Your team has not registered an app yet",
+        "member": "The team \"{{team}}\" has not registered an app for connecting to Google. Only a team owner can register it. Ask a team owner to register it in Settings, under Team, Connectors. This is needed only once.",
+        "owner": "Once only, create an app in your company's Google Cloud and register it with the team \"{{team}}\". After that, members connect just by giving permission.",
+        "register": "Register the app"
+      },
+      "offline": {
+        "title": "You are offline",
+        "body": "Once you are online, press the button again."
+      },
+      "failed": {
+        "title": "Could not connect",
+        "unknown": "We could not confirm whether the connection was made. Connect again. If it was made, this page will say so."
+      },
+      "again": "Connect again",
+      "back": "Back to the conversation",
+      "scopes": {
+        "driveRead": "Read files in Drive",
+        "driveMetadata": "Read names and locations of files in Drive",
+        "documents": "Read documents",
+        "spreadsheets": "Read spreadsheets",
+        "presentations": "Read presentations",
+        "driveFile": "Write files created with this connection"
+      }
+    }
+  }
+}

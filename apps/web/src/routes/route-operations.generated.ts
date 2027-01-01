@@ -20,4 +20,5 @@ export const ROUTE_OPERATIONS = {
   R28: ["projects.get", "projects.update", "projects.list", "repositories.list", "repositories.add", "repositories.update", "repositories.remove", "github_installations.list", "shared_document_places.update", "cloud_federations.update", "project_transfers.create", "project_transfers.delete", "projects.archive", "secrets.list", "secrets.create", "secrets.update", "secrets.delete", "secret_shares.delete", "session_containers.list", "ndf_setting_changes.get", "ndf_setting_pulls.create", "sub_patrols.get", "sub_patrols.update", "local_envs.list", "local_envs.open", "local_envs.start", "local_envs.stop", "local_envs.remove", "plugins.list", "plugins.update", "connections.list", "connections.update"],
   R29: ["browser_connections.get_session", "browser_connections.list", "browser_connections.open", "browser_connections.extend", "browser_connections.close", "local_browsers.list", "local_browsers.create", "local_browsers.report"],
   R30: [],
+  R31: ["feature_flags.get", "teams.list", "account_groups.list", "connections.list", "connections.create", "connections.complete"],
 } as const;

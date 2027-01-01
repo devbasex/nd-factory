@@ -1,0 +1,6 @@
+{
+  "term": "Google につなぐページ",
+  "context": "project",
+  "meaning": "チームのアプリで Google Workspace に接続するための、枠の外の 1 枚のページ（R31、`/connect/google-workspace?team=<チーム>`）。会話に出た URL から開くと、ボタンを挟まずに Google の許可のページへ移り、戻ると結果を出す。フィーチャートグル `connectors` と `connectors.google_workspace` が両方 On の人だけが使える。フロントでの名前は「Google への接続」",
+  "source": "docs/nd-factory/google-connection.md"
+}

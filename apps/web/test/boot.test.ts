@@ -368,6 +368,31 @@ describe("コネクタの相手の許可のページからの戻り（#3320）",
   });
 });
 
+describe("Google につなぐページ（#3955）", () => {
+  const PAGE = "/connect/google-workspace?team=team_acme";
+
+  it("サインインしていない人が開くと、サインインを済ませた後に、同じチームのページへ戻る", async () => {
+    const before = setup({ href: `https://app.example.com${PAGE}` });
+    await as(await boot(before.deps), "signin").signin("google");
+    const [sent] = before.auth.signinRedirect.mock.calls[0] as [{ state: { returnTo: string } }];
+    const after = setup({ href: "https://app.example.com/?code=c&state=s", returnTo: sent.state.returnTo });
+    as(await boot(after.deps), "ready");
+    expect(after.deps.history.replaceState).toHaveBeenLastCalledWith(null, "", PAGE);
+  });
+
+  it.each([
+    ["ログインのあるまま戻った", true, "ready"],
+    ["ログインが無くなって戻った", false, "signin"],
+  ] as const)("このページから始めて%sときは、認可コードを保存してから、このページへ履歴を置き換える", async (_name, hasLogin, kind) => {
+    if (hasLogin) await cachedSignin();
+    const s = setup({ href: "https://app.example.com/connectors/return?code=a&state=b" });
+    s.session.set("nd.connector", JSON.stringify({ connector: "google_workspace", state: "b", team: "team_acme" }));
+    as(await boot(s.deps), kind);
+    expect(vi.mocked(s.deps.history.replaceState).mock.calls).toEqual([[null, "", PAGE]]);
+    expect(JSON.parse(s.session.get("nd.connector")!)).toMatchObject({ returned: { state: "b", code: "a" } });
+  });
+});
+
 describe("別のウィンドウで開いた GitHub の戻り（#2568）", () => {
   it.each([
     ["始めた元のタブへ認可コードを渡して閉じる", "b", 1],

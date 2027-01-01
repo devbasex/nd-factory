@@ -29,6 +29,7 @@ const TITLES: Record<string, string> = {
   R28: "設定",
   R29: "PC の Chrome の接続",
   R30: "ヘルプ",
+  R31: "Google への接続",
 };
 /** 開いた後のルート。640 px 以上では、R6 は R16 の ?item= の URL にそろい、承認待ちの詳細のタブで開く（docs/nd-factory/panel-layout-waiting.md の「詳細の URL と戻る」） */
 const shownAs = (id: string, page: Page): string => (id === "R6" && page.viewportSize()!.width >= 640 ? "R16" : id);

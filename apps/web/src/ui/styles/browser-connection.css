@@ -67,7 +67,7 @@
   min-inline-size: 0;
   margin: 0;
 }
-/* 接続専用のページ（R29）。枠の外に、カードを 1 枚だけ置く */
+/* 接続専用のページ（R29）と Google につなぐページ（R31）。枠の外に、カードを 1 枚だけ置く */
 .nd-browser-page {
   display: flex;
   justify-content: center;
@@ -88,6 +88,12 @@
 }
 .nd-browser-page-card > :is(h1, p) {
   margin: 0;
+}
+.nd-browser-page-card > h1[data-tone="done"] {
+  color: var(--color-tone-done-text);
+}
+.nd-browser-page-card > h1[data-tone="failed"] {
+  color: var(--color-tone-failed-text);
 }
 .nd-browser-page-actions {
   display: flex;

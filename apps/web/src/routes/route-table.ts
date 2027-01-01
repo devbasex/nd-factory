@@ -39,6 +39,7 @@ const ROWS: Row[] = [
   ["R28", "/p/:projectId/settings", "project", "projectSettings", false],
   ["R29", "/m/:machineId/c/:containerId/browser", "main", "browserPage", false],
   ["R30", "/help/:documentId?", "main", "help", true],
+  ["R31", "/connect/google-workspace", "me", "connectGoogle", false],
 ];
 
 export const ROUTES: readonly RouteDef[] = ROWS.map(([id, path, group, name, offline]) => ({
@@ -110,6 +111,12 @@ export const browserPagePath = (machineId: string, containerId: string): string 
 
 /** ヘルプ（R30）を開く path。文書の id を渡さなければ目次を開く */
 export const helpPath = (documentId?: string, hash = ""): string => `/help${documentId === undefined ? "" : `/${encodeURIComponent(documentId)}`}${hash === "" ? "" : `#${encodeURIComponent(hash)}`}`;
+
+/** チームのアプリで Google につなぐページ（R31）を開く path。開くと、そのまま Google の許可のページへ移る */
+export const connectGooglePath = (teamId: string): string => `${routePath("R31")}?${new URLSearchParams({ team: teamId }).toString()}`;
+
+/** 設定の「チーム」の「コネクタ」を開く path */
+export const teamConnectorsPath = (teamId: string): string => teamSettingsPath(teamId, "connectors", "");
 
 /** 設定の「プラグイン」を開く path */
 export const pluginsPath = `${routePath("R14")}?item=plugins`;

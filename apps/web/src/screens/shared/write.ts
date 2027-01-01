@@ -16,7 +16,7 @@ import type { ReadTicket } from "../../offline/sync.ts";
 import type { RouteId } from "../../routes/route-table.ts";
 import { type Found, type ListWords, pressCheckOf } from "./press-check.ts";
 import type { MemoryHold } from "./read.ts";
-import { capacityOf } from "./reply-verdict.ts";
+import { capacityOf, missingScopesOf } from "./reply-verdict.ts";
 import { type Caller, callerOf, classifyDirect, type DirectVerdict, type ItemResult, send, type SendPort, sendTimed } from "./write-send.ts";
 
 // フロントの書き込み（#28 の詳細設計の「書き込み」）。入力の検査を通った値から共通の組み立てでアイテムを組み、
@@ -418,7 +418,7 @@ const REPEATABLE: ReadonlySet<string> = new Set([WITHDRAW, "users.update", "secr
 export type WriteOutcome =
   // item は createOperationClient が検証した成功のアイテム。tokenLost は 1 度だけ返す値を受け取れなかった
   | { kind: "confirmed"; item: Record<string, unknown>; tokenLost?: true }
-  | { kind: "rejected"; status: number; reason: string; retryAfter: string | null; capacity?: Capacity }
+  | { kind: "rejected"; status: number; reason: string; retryAfter: string | null; capacity?: Capacity; missing_scopes?: readonly string[] }
   | { kind: "unconfirmed"; row: RereadRow; state: unknown; pending: UnconfirmedWrite; checkAt?: RouteId }
   // answerTag は送る列に置いた件の答えの ID。会話の先映しした行の取り下げ（ScreenDevice.withdraw）に使う
   | { kind: "queued"; answerTag: string }
@@ -677,7 +677,7 @@ async function direct(tools: WriteTools, owner: SessionOwner, def: OperationDef,
   if (verdict.kind === "rejected") {
     await store.settle(claim);
     await passDenied(tools, sending, verdict);
-    return { kind: "rejected", status: verdict.status, reason: verdict.reason, retryAfter: verdict.retryAfter, ...capacityOf(verdict) } as const;
+    return { kind: "rejected", status: verdict.status, reason: verdict.reason, retryAfter: verdict.retryAfter, ...capacityOf(verdict), ...missingScopesOf(verdict) } as const;
   }
   if (REPEATABLE.has(def.name)) {
     await store.settle(claim);
