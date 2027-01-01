@@ -1,3 +1,4 @@
+import { DOCKER_MIN_MAJOR } from "@nd-factory/contracts/pc-requirements";
 import { type SessionProblemCode, sessionProblemCode } from "@nd-factory/contracts/rows/local";
 import { missionBranch } from "@nd-factory/contracts/rows/local/consultations";
 import type { DockerOperation } from "@nd-factory/contracts/runtime-channel";
@@ -13,8 +14,6 @@ import { ASK_SCREEN_ENV, CONSULT_BRANCH_LABEL, CONSULT_REPO_LABEL, EXIT_CODES, e
 
 // セッションのコンテナとボリュームに触れる `docker` の呼び出し。失敗を種類に直し、自分のラベルの付いたものだけに触れ、コンテナを作る引数の守りを必ず通す
 
-/** ボリュームの一部だけをマウントできる最初の Docker */
-const DOCKER_MIN_MAJOR = 26;
 /** 決めた操作の、コマンドの結果の形と、終わらなかったときの形 */
 const [, operationFailure] = sessionOutcome.options;
 export const [commandResult] = sessionOutcome.options;

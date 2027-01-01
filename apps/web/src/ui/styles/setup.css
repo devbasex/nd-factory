@@ -77,6 +77,11 @@ li[data-step-state="done"] .nd-setup-no {
   text-align: start;
   text-decoration: underline;
 }
+/* 管理者への依頼文。写せなくても選んで写せるよう、改行のまま出す */
+.nd-setup-request {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* GitHub のページで選ぶ所の図 */
 .nd-setup-figure {
   margin: 0;

@@ -20,11 +20,40 @@
       },
       "prepare": {
         "title": "What you need",
-        "computer": "A computer (macOS, Windows, or Linux)",
-        "email": "An email address",
-        "github": "A GitHub account (age 13 or older, free). You can create one along the way",
-        "claude": "A Claude account (age 18 or older, paid)",
-        "under18": "Because of Claude's terms, people under 18 cannot finish the setup for now. We will post it here when there is a way.",
+        "others": {
+          "title": "Needs someone else's approval or a contract",
+          "note": "These can take days, so ask for them first. You can continue the setup while you wait"
+        },
+        "organization": {
+          "name": "Approval from your GitHub organization's administrator",
+          "when": "Only if you use repositories of an organization, such as your company. Not needed for repositories in your own account",
+          "body": "Approval to install the nd-factory GitHub App in the organization.",
+          "request": "I would like to use the development service nd-factory. Please approve installing the nd-factory GitHub App in our GitHub organization.\n- Service URL: {{url}}\n- Repositories to use: (write the repository names)\n- How to approve: when I request the installation, GitHub notifies the organization's administrators. Please review and approve it\n- Please let me know when it is approved"
+        },
+        "pcAdmin": {
+          "name": "Permission from your computer's administrator",
+          "when": "Only if you use a computer managed by a company or school",
+          "body": "Permission to install Docker and, on Windows, WSL2. If a tool monitors network traffic (such as Netskope), you also need permission to turn it off from registering the computer until the first session starts.",
+          "request": "I would like to use the development service nd-factory. Please allow the following on my computer.\n- Service URL: {{url}}\n- Installing Docker {{docker}} or later (depending on the size of the company, Docker Desktop needs a paid contract)\n- On Windows, installing WSL2\n- If a tool such as Netskope monitors network traffic, turning it off from registering the computer until the first session starts\nPlease tell me which of these you can and cannot allow"
+        },
+        "claude": {
+          "name": "A paid Claude plan",
+          "when": "Everyone (age 18 or older)",
+          "body": "Individuals can subscribe to Pro or Max themselves. If you use your company's Team or Enterprise plan, ask the person who manages it. Because of Claude's terms, people under 18 cannot finish the setup for now.",
+          "request": "I would like to use Claude Code with the development service nd-factory. Please help me with our company's Claude plan (Team or Enterprise).\n- Service URL: {{url}}\n- Please tell me whether the plan includes Claude Code\n- If it does, please add my account to the plan"
+        },
+        "request": {
+          "show": "Show the request",
+          "copy": "Copy the request",
+          "copyOf": "Copy the request ({{item}})"
+        },
+        "own": {
+          "title": "What you can prepare yourself",
+          "computer": "A computer (macOS, Linux, or Windows. Windows needs WSL2)",
+          "docker": "Docker {{docker}} or later, installed and running",
+          "space": "{{free}} GB or more of free space on the computer (disks smaller than {{small}} GB need less. We check it when you register the computer)",
+          "github": "A GitHub account (age 13 or older, free) and an email address that can receive its confirmation emails"
+        },
         "start": "Continue to setup",
         "change": "Change the guidance in the settings"
       },

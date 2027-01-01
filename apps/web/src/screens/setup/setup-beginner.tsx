@@ -1,9 +1,11 @@
+import { DOCKER_MIN_MAJOR, SMALL_DISK_GB, START_FREE_GB } from "@nd-factory/contracts/pc-requirements";
 import { type ReactNode, useMemo, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import type { MessageKey } from "../../i18n/translate.ts";
 import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
+import { CopyButton } from "../../ui/copy-button.tsx";
 import { openExternal } from "../../ui/external-link-dialog.tsx";
 import { GuideText } from "../../ui/guide-text.tsx";
 import { Loading } from "../../ui/loading.tsx";
@@ -11,17 +13,17 @@ import { GuideModeChoice, isGuideUnchosen } from "../me-guide-mode.tsx";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { PrivateRepositoryCreate } from "../work/ndf-home-create.tsx";
 
-// セットアップ（R18）の、進め方を選ぶ所・用意するものと、ビギナーモードだけのステップ（docs/nd-factory/beginner-mode.md の「セットアップ」）
+// セットアップ（R18）の、進め方を選ぶ所と、ビギナーモードに限らず出す「用意するもの」と、ビギナーモードだけのステップ（docs/nd-factory/beginner-mode.md の「セットアップ」）
 
 /** 最初のリポジトリに埋めておく名前 */
 const FIRST_REPOSITORY_NAME = "my-first-app";
 const GITHUB_SIGNUP_URL = "https://github.com/signup";
 
 type SelfRow = ListRow<"users.get">;
-type GuideStartProps = { client: RouteClient<"R14">; io: ScreenIo; children: ReactNode };
+type GuideStartProps = { client: RouteClient<"R14">; io: ScreenIo; invited: boolean; children: ReactNode };
 
 /** 進め方をまだ選んでいない人に、選ぶ欄と用意するものを出す。選んだことがあるか、読めなければ、すぐ children（ステップ）を出す */
-export function GuideStart({ client, io, children }: GuideStartProps) {
+export function GuideStart({ client, io, invited, children }: GuideStartProps) {
   const { t } = useI18n();
   const returnTo = routePath("R18");
   // 端末の写しは古いことがあり、選んだ人にもう一度聞いてしまうので使わない
@@ -49,7 +51,7 @@ export function GuideStart({ client, io, children }: GuideStartProps) {
         after={(saving) => (
           <section data-part="setup-preparations">
             <h2>{t("screens.setup.prepare.title")}</h2>
-            <Preparations />
+            <Preparations invited={invited} />
             <p>
               <Button variant="primary" disabled={saving} onClick={() => setChoosing(false)}>
                 {t("screens.setup.prepare.start")}
@@ -62,19 +64,44 @@ export function GuideStart({ client, io, children }: GuideStartProps) {
   );
 }
 
-const PREPARATIONS: readonly MessageKey[] = ["screens.setup.prepare.computer", "screens.setup.prepare.email", "screens.setup.prepare.github", "screens.setup.prepare.claude"];
+type OthersPreparation = "organization" | "pcAdmin" | "claude";
+const OWN_PREPARATIONS = ["computer", "docker", "space", "github"] as const;
 
-/** 用意するもの。費用と年齢の条件を、始める前に 1 度に見せる */
-export function Preparations() {
+/** 用意するもの。自分だけでは用意できず日数のかかるものを先に並べ、依頼文を写せるようにする。招待された人の組織の承認は、オーナーが済ませている */
+export function Preparations({ invited }: { invited: boolean }) {
   const { t } = useI18n();
+  const others: readonly OthersPreparation[] = invited ? ["pcAdmin", "claude"] : ["organization", "pcAdmin", "claude"];
+  const params = { url: window.location.origin, docker: DOCKER_MIN_MAJOR, free: START_FREE_GB, small: SMALL_DISK_GB };
   return (
     <>
+      <h3>{t("screens.setup.prepare.others.title")}</h3>
+      <p className="nd-note">{t("screens.setup.prepare.others.note")}</p>
       <ul>
-        {PREPARATIONS.map((key) => (
-          <li key={key}>{t(key)}</li>
+        {others.map((id) => {
+          const item = t(`screens.setup.prepare.${id}.name`);
+          const request = t(`screens.setup.prepare.${id}.request`, params);
+          return (
+            <li key={id} data-preparation={id}>
+              <b>{item}</b>
+              <p className="nd-note">{t(`screens.setup.prepare.${id}.when`)}</p>
+              <p>{t(`screens.setup.prepare.${id}.body`)}</p>
+              <details>
+                <summary>{t("screens.setup.prepare.request.show")}</summary>
+                <p className="nd-setup-request">{request}</p>
+              </details>
+              <CopyButton announce text={request} labelKey="screens.setup.prepare.request.copyOf" values={{ item }} shown={t("screens.setup.prepare.request.copy")} />
+            </li>
+          );
+        })}
+      </ul>
+      <h3>{t("screens.setup.prepare.own.title")}</h3>
+      <ul>
+        {OWN_PREPARATIONS.map((id) => (
+          <li key={id} data-preparation={id}>
+            {t(`screens.setup.prepare.own.${id}`, params)}
+          </li>
         ))}
       </ul>
-      <p className="nd-note">{t("screens.setup.prepare.under18")}</p>
     </>
   );
 }
