@@ -275,15 +275,17 @@ function usePendingTargets(device: ScreenIo["device"], rows: string): ReadonlySe
   return targets;
 }
 
-// 既読にする。同じ行を押し直しても送り直さないよう、既読にした通知を覚える
-function useMarkRead(writer: ReturnType<typeof useWriter>, unread: ReadonlyMap<string, readonly string[]>): (targetId: string) => void {
+// 既読にする。同じ行を押し直しても送り直さないよう、既読にした通知を覚える。
+// 失敗した通知は忘れ、次に選んだときに送り直す。送る列に置いた後に断られた件は、端末のデータの拒否の知らせで分かる
+function useMarkRead(writer: ReturnType<typeof useWriter>, device: ScreenIo["device"], unread: ReadonlyMap<string, readonly string[]>): (targetId: string) => void {
   const marked = useRef(new Set<string>());
   return (targetId) => {
-    for (const noticeId of unread.get(targetId) ?? []) {
-      if (marked.current.has(noticeId)) continue;
-      marked.current.add(noticeId);
-      void writer.submit("notices.mark_read", undefined, { ids: { notice_id: noticeId } });
-    }
+    const sending = (unread.get(targetId) ?? []).filter((id) => !marked.current.has(id) || (device !== null && device.takeRejection(id) !== null));
+    if (sending.length === 0) return;
+    for (const id of sending) marked.current.add(id);
+    void writer.submitAll("notices.mark_read", sending.map((id) => ({ ids: { notice_id: id } }))).then((outcomes) => {
+      for (const [at, { kind }] of outcomes.entries()) if (kind !== "confirmed" && kind !== "queued") marked.current.delete(sending[at]!);
+    });
   };
 }
 
@@ -463,7 +465,7 @@ export function useWaitingList({ client, io, projects, keep }: WaitingListInput)
   const writer = useWriter(client, io, { returnTo: "/approvals" });
 
   const unread = unreadOf(valueOf(noticeRead) ?? []);
-  const markRead = useMarkRead(writer, unread);
+  const markRead = useMarkRead(writer, io.device, unread);
 
   const feed = useContext(SessionFeedContext);
   // 枠が 5 秒ごとに読む値で、承認待ちが変わったと分かったら、間隔を待たずに読み直す

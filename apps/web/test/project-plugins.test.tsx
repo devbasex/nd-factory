@@ -55,7 +55,8 @@ describe("プロジェクトの「プラグイン」", () => {
     expect(page.area().querySelector('[data-part="use-connectors"]')!.textContent).toContain("公開のリポジトリを含むプロジェクトでは、初めは使いません");
     click(page.box("Notion"));
     await until(() => expect(page.value()).toBe("3 件中 2 件を使う"));
-    expect(page.sent("connections.update")).toEqual([{ connection_id: NOTION["connection_id"], version: 1, add_project_ids: [PROJECT_ID] }]);
+    // 値は送信を待たずに変わるので、送られるまで待つ
+    await until(() => expect(page.sent("connections.update")).toEqual([{ connection_id: NOTION["connection_id"], version: 1, add_project_ids: [PROJECT_ID] }]));
   });
 
   it("無効のものと、このプロジェクトのチームが止めているコネクタに、印を付ける", async () => {
