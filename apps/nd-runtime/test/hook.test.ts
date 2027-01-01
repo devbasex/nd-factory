@@ -1112,6 +1112,7 @@ describe("hook-install・hook-uninstall", () => {
       expect(JSON.parse(once)).toEqual({
         ...original,
         hooks: { ...original.hooks, SessionStart: [...(original.hooks?.SessionStart ?? []), own, wait], SessionEnd: [own], PermissionRequest: [{ ...question, hooks: [{ ...own.hooks[0], timeout: 86_400 }] }], PostToolUse: [question],
+          PreToolUse: [...(original.hooks?.PreToolUse ?? []), { matcher: "Write|Edit|MultiEdit|NotebookEdit", ...own }, { matcher: "Bash", hooks: [{ ...own.hooks[0], if: "Bash(git *)" }] }], PostToolUseFailure: [{ matcher: "Bash", ...own }],
           PostToolBatch: [own], UserPromptSubmit: [own, wait], Stop: [wait], Interrupt: [own], StopFailure: [own] },
         statusLine: { type: "command", command: `/usr/bin/node ${join(state, "nd-runtime.mjs")} statusline` },
       });
@@ -1165,7 +1166,9 @@ describe("hook-install・hook-uninstall", () => {
         SessionStart: [...own, ...wait],
         SessionEnd: own,
         PermissionRequest: [{ matcher, hooks: [{ ...hook, timeout: 86_400 }] }],
+        PreToolUse: [{ matcher: "Write|Edit|MultiEdit|NotebookEdit", hooks: [hook] }, { matcher: "Bash", hooks: [{ ...hook, if: "Bash(git *)" }] }],
         PostToolUse: [{ matcher, hooks: [hook] }],
+        PostToolUseFailure: [{ matcher: "Bash", hooks: [hook] }],
         PostToolBatch: own,
         UserPromptSubmit: [...own, ...wait],
         Stop: wait,

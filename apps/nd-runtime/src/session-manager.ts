@@ -95,6 +95,7 @@ export function createSessionManager(given: SessionManagerDeps): SessionManager 
     wake: standbys.wake,
     placeDocuments: placedLists.placeDocuments,
     placeSessionNumbers: placedLists.placeSessionNumbers,
+    placeSessionFeatures: placedLists.placeSessionFeatures,
     membersAsk: placedMembers.membersAsk,
     placeSessionMembers: placedMembers.placeSessionMembers,
     placeSessionProjects: placedProjects.placeSessionProjects,
