@@ -746,6 +746,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-reask.md",
+      "id": "ndf-setting-reask",
+      "audience": "user",
+      "en": {
+        "title": "Have a settings question asked again",
+        "summary": "Ask for a clearer version of a settings question when you cannot tell what a choice will change"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/setting-answered.md",
       "id": "ndf-setting-answered",
       "audience": "user",
@@ -812,6 +822,16 @@
       "en": {
         "title": "Choose automatic checks for a sub repository",
         "summary": "Pick which checks run in a supporting repository, and how often"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sub-repository-docs.md",
+      "id": "ndf-sub-repository-docs",
+      "audience": "user",
+      "en": {
+        "title": "Turn on document checks for a sub-repository",
+        "summary": "Prepare a supporting repository so that outdated documents are found automatically"
       }
     },
     {
