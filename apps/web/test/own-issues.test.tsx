@@ -182,6 +182,38 @@ describe("カードの読み取り", () => {
   });
 });
 
+// 現状固定（#3961）: カードを分ける前の、読み直しと件数の出方を記録する
+describe("カードの読み直しと件数（現状固定）", () => {
+  const counted = (over: Partial<OwnIssues>) => foundOf({ issues: [issue(5), issue(11)], ...over });
+
+  it.each([
+    ["初めて読んでいる", counted({ reading: true, read_at: null }), "nd-note", null],
+    ["一覧を出したまま読み直している", counted({ reading: true }), "nd-visually-hidden", "1"],
+  ] as const)("%s間は、読んでいることを知らせる", async (_name, found, className, count) => {
+    const { host } = setup({ found });
+    await open(host);
+    const reading = part(card(host)!, "own-reading");
+    expect([reading?.className, reading?.getAttribute("role")]).toEqual([className, "status"]);
+    expect(part(card(host)!, "own-count")?.textContent ?? null).toBe(count);
+  });
+
+  it("読み終えたら、読んでいることも失敗も出さず、計画にあるものを件数に入れない", async () => {
+    const { host } = setup({ found: counted({}) });
+    await open(host);
+    expect(["own-reading", "own-failed", "own-problem", "own-next"].map((name) => part(card(host)!, name))).toEqual([null, null, null, null]);
+    expect(part(card(host)!, "own-count")?.textContent).toBe("1");
+  });
+
+  it.each([
+    ["残りが下限の数", { repositories: [{ github: "acme/web", rest: { count: 3, url: "https://github.com/acme/web/issues", at_least: true } }] }, "4+"],
+    ["読んでいないリポジトリがある", { repositories_rest: 2 }, "1+"],
+  ] as const)("%sなら、件数に + を付ける", async (_name, over, count) => {
+    const { host } = setup({ found: counted(over as unknown as Partial<OwnIssues>) });
+    await open(host);
+    expect(part(card(host)!, "own-count")?.textContent).toBe(count);
+  });
+});
+
 describe("自分が起票したもののカード（#3063）", () => {
   const openAuthored = async (authored: OwnIssues | null, over: Options = {}) => {
     const at = setup({ authored, ...over });
