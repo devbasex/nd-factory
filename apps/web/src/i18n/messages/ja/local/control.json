@@ -1,6 +1,7 @@
 {
   "local": {
     "control": {
+      "brokenRemaining": "全部は、「再開」を押した後、セッションのターミナルで `{{command}}` を実行すると確認できます。場所の下にエラーか index.lock が出たものが、壊れた可能性のあるリポジトリです。",
       "projectImage": {
         "title": "プロジェクトのイメージを組み立てられず、共通のイメージで始めました。Dockerfile で追加したツールは入っていません",
         "reason": {

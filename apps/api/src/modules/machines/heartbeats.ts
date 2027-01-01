@@ -275,7 +275,7 @@ async function settleSessions({ auth, request, deps, local, context, nowMs, sett
   // 休ませた PC を戻したら、止めた印のセッションだけを再開する（pc-stop.md の「戻す」）。コンテナを起こせる（予備タンクを確かめてある）回に限り、止まったことを行に当ててから照らす。
   // 書けなければ受けたと返さず、nd ランタイムは印を残して次の回に送り直す
   const stop = request.stop;
-  const resumed = stop?.phase === "starting" && request.containers?.state === "ready" && request.containers.sessions !== undefined ? await settle("休ませた PC のセッションを再開できない", null, () => local.restedResumes(deps.db, row, stop, nowMs)) : null;
+  const resumed = stop?.phase === "starting" && request.containers?.state === "ready" && request.containers.sessions !== undefined ? await settle("休ませた PC のセッションを再開できない", null, () => local.restedResumes(deps.db, row, { ...stop, broken_remaining: request.broken_repositories_remaining }, nowMs)) : null;
   return {
     hasSessionInstructions: hasContainerInstructions || hasBrowsers || hasStatusLinks || resumes.started || resumed === true,
     resumesSettled: resumes.settled,

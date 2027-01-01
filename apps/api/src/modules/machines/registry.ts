@@ -14,7 +14,7 @@ import type { MachineDeps } from "./index.ts";
 import { machineView } from "./limits.ts";
 import type { Machine } from "./machine-form.ts";
 import { buildRegister, buildRetire, ownerNameColumn, readMachine, readMachineCount, readOwnerMachines, sha256Hex, type RemovalKind } from "./rows.ts";
-import { wakeStops, withoutHidden } from "./machine-stops.ts";
+import { wakeStops, withoutHidden, withoutRemaining } from "./machine-stops.ts";
 import { wakeRequested } from "./runtime-updates.ts";
 import { closeMachineLinks } from "../local/relay-links.ts";
 import { failedAtLimit } from "../teams/rules.ts";
@@ -99,7 +99,7 @@ export function machinesListHandler(deps: MachineDeps): Handler {
     const remainingOf = ({ session_containers_remaining: remaining = 0 }: (typeof page)[number]) => (isSelf(principal) && remaining > 0 ? { session_containers_remaining: remaining } : {});
     const items = page.map((row) => {
       const view = machineView(row, deps.limits, nowMs, deps);
-      return { ...view, ...remainingOf(row), stop: withoutHidden(view.stop, hidden), detach: detachView(row, detaching.get(row.machine_id)?.changes ?? null, hidden) };
+      return { ...view, ...remainingOf(row), stop: withoutHidden(isSelf(principal) ? view.stop : withoutRemaining(view.stop), hidden), detach: detachView(row, detaching.get(row.machine_id)?.changes ?? null, hidden) };
     });
     return {
       result: { ok: true, items, next_cursor: rest.length > page.length && last !== undefined ? last.machine_id : null },

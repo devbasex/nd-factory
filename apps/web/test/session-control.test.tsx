@@ -78,6 +78,16 @@ describe("停止・再開・削除のボタン", () => {
     expect(refused.querySelector('[data-part="control-problem"]')!.textContent).toMatch(/再開できませんでした.*チームがオフです/u);
   });
 
+  it("壊れたリポジトリの名前を理由の下に出し、載せきれなかったら、残りの数と全部を見る方法を出す（#4047）", () => {
+    const notice = (over: object) => show(container({ state: "stopped", problem: { code: "repository_broken", text: "web\nweb/tools", ...over } })).querySelector('[data-part="control-problem"]')!;
+    const cut = notice({ repositories_remaining: 1200 });
+    expect(cut.querySelector('[data-part="control-broken-repositories"]')!.textContent).toBe("web\nweb/tools");
+    expect(cut.querySelector('[data-part="remaining"]')!.textContent).toMatch(/ほかに 1,200 件.*「再開」.*find \/work .*git --git-dir=\{\} fsck/);
+    const whole = notice({});
+    expect(whole.querySelector('[data-part="control-broken-repositories"]')!.textContent).toBe("web\nweb/tools");
+    expect(whole.querySelector('[data-part="remaining"]')).toBeNull();
+  });
+
   it("コンテナは動いていても Claude Code だけが終わったセッションには、「再開」を出す（#3634）", () => {
     const { host } = render(<Probe held={container()} at={machine()} online claudeEnded />);
     expect(buttons(host)).toEqual([["resume", false], ["stop", false], ["delete", false]]);

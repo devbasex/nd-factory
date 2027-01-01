@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { env } from "node:process";
 import type { HeartbeatContainers } from "@nd-factory/contracts/machine-endpoint";
+import { BROKEN_REPOSITORIES_MAX, machineStopMark, SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { CHECK_SCRIPT, createInterruptions } from "../src/interruptions.ts";
@@ -171,6 +172,29 @@ describe("突然の停止と、次の起動の確かめ", () => {
     const copy = await w.copyAfterChecks(ready({ [A]: "stopped", [B]: "stopped" }));
     expect(copy?.sessions).toEqual([B]);
     expect(copy?.broken).toEqual([{ session_id: A, repositories: ["web", "web/.worktrees/run/7"] }]);
+    expect(w.interruptions.remaining()).toEqual({});
+  });
+
+  it("壊れたリポジトリと起こすセッションを上限で切ったら、残りの数を写しの外に分け、写しは前の版の API が知る項目だけにする（#4047）", async () => {
+    const ids = Array.from({ length: SESSION_CONTAINERS_MAX + 2 }, (_, i) => `ses_00000000-0000-7000-8000-${String(i).padStart(12, "0")}`);
+    const first = ids[0]!;
+    await writeRunning(dir, ids);
+    const names = Array.from({ length: BROKEN_REPOSITORIES_MAX + 3 }, (_, i) => `web/${i}`);
+    const w = world({ checks: { [first]: [...names.map((name) => `broken: ${name}`), "checked: 0", ""].join("\n") } });
+
+    const copy = await w.copyAfterChecks(ready(Object.fromEntries(ids.map((id) => [id, "stopped" as const]))));
+    // 前の版の API の形は、写しの中の知らない項目と、上限を超えた一覧を断る
+    expect(machineStopMark.parse(copy)).toEqual(copy);
+    expect(Object.keys(copy ?? {}).sort()).toEqual(["broken", "from", "generation", "kind", "left", "phase", "sessions", "stopped_at"]);
+    expect(copy?.broken).toEqual([{ session_id: first, repositories: names.slice(0, BROKEN_REPOSITORIES_MAX) }]);
+    expect(copy?.sessions).toHaveLength(SESSION_CONTAINERS_MAX - 1);
+    const remaining = { stop_sessions_remaining: 2, broken_repositories_remaining: [{ session_id: first, remaining: 3 }] };
+    expect(w.interruptions.remaining()).toEqual(remaining);
+
+    // 受けてもらった後は、切った分だけを頼む
+    await w.interruptions.settled(1);
+    expect((await w.copyAfterChecks(ready(Object.fromEntries(ids.map((id) => [id, "stopped" as const])))))?.sessions).toEqual(ids.slice(SESSION_CONTAINERS_MAX));
+    expect(w.interruptions.remaining()).toEqual({});
   });
 
   it("確かめの手順を打てなければ、記録に残して壊れていないとみなす（再開を止め続けない）", async () => {

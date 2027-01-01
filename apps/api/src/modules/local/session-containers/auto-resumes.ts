@@ -1,3 +1,4 @@
+import type { HeartbeatRequest } from "@nd-factory/contracts/machine-endpoint";
 import { type MachineRow, SESSION_PROBLEM_TEXT_MAX, type SessionContainerRow, type MachineStopMark } from "@nd-factory/contracts/rows/local";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -42,21 +43,39 @@ export async function sessionsResume(deps: LocalDeps, ctx: CheckContext, { machi
   return { settled, started };
 }
 
+/** 壊れたリポジトリを理由に残す形。文の長さの上限に収まる所までの名前を 1 行ずつ載せ、載せなかった分は、nd ランタイムが切った数（unsent）と合わせて残りの数にする */
+function brokenProblem(repositories: readonly string[], unsent: number): NonNullable<SessionContainerRow["problem"]> {
+  let text = "";
+  let shown = 0;
+  for (const name of repositories) {
+    const next = shown === 0 ? name : `${text}\n${name}`;
+    if (next.length > SESSION_PROBLEM_TEXT_MAX) break;
+    text = next;
+    shown += 1;
+  }
+  const remaining = repositories.length - shown + unsent;
+  return { code: "repository_broken", text, ...(remaining > 0 ? { repositories_remaining: remaining } : {}) };
+}
+
+/** 写しのうち再開に使うものと、写しの外で届いた、セッションごとの壊れたリポジトリの残りの数 */
+type RestedMark = Pick<MachineStopMark, "sessions" | "broken"> & { readonly broken_remaining?: HeartbeatRequest["broken_repositories_remaining"] };
+
 /**
  * 休ませた PC を戻したとき（ハートビートの止めた印の写しが starting）、印の止めたセッションだけを再開する（pc-stop.md の「戻す」）。
  * 起こすのは、止まっていて指示の無い行だけで、休ませる前から止まっていたもの（印に無い）・休ませる間に人が削除したか再開したものは起こさない。
  * 照らしと書く差分は再起動の止めた後と同じで、断られたら停止中のまま理由（resume_refused）を残す。壊れたリポジトリのあるもの（broken）は起こさず、
  * 停止中のまま理由（repository_broken）を残す。指示を書いたら真
  */
-export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, mark: Pick<MachineStopMark, "sessions" | "broken">, nowMs: number, carries?: CarryAccess): Promise<boolean> {
+export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id" | "enabled_team_ids">, mark: RestedMark, nowMs: number, carries?: CarryAccess): Promise<boolean> {
   const now = new Date(nowMs).toISOString();
   const waiting = async (sessionId: string): Promise<SessionContainerRow | null> => {
     const row = await readContainer(db, machine.machine_id, sessionId);
     return row?.state === "stopped" && row.instruction === null && row.restart_at === undefined && row.moving_to === undefined ? row : null;
   };
+  const unsent = new Map((mark.broken_remaining ?? []).map((one) => [one.session_id, one.remaining]));
   for (const { session_id, repositories } of mark.broken ?? []) {
     const row = await waiting(session_id);
-    if (row !== null) await write(db, patched(row, { problem: { code: "repository_broken", text: repositories.join("\n").slice(0, SESSION_PROBLEM_TEXT_MAX) } }, now));
+    if (row !== null) await write(db, patched(row, { problem: brokenProblem(repositories, unsent.get(session_id) ?? 0) }, now));
   }
   let instructed = false;
   for (const sessionId of mark.sessions) {

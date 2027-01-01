@@ -1,6 +1,7 @@
 {
   "local": {
     "control": {
+      "brokenRemaining": "To see all of them, press \"Resume\", then run `{{command}}` in the session's terminal. A repository may be damaged if an error or index.lock appears under its path.",
       "projectImage": {
         "title": "The project image could not be built, so the session started from the common image. Tools added in the Dockerfile are not installed",
         "reason": {

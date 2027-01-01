@@ -1261,6 +1261,49 @@ describe("ハートビート", () => {
       expect(rows[sound]).toMatchObject({ state: "resuming" });
     });
 
+    it.each([
+      ["どちらの上限にも当たらなければ、残りの数を残さない", ["web", "web/tools"], undefined, 2, undefined],
+      ["nd ランタイムが件数の上限で切った数を、そのまま残す", ["web", "web/tools"], 3, 2, 3],
+      // 200 文字の名前は、改行を入れて 1,000 文字に 4 件まで入る
+      ["文の長さの上限で出せなかったリポジトリも、残りの数に足す", Array.from({ length: 16 }, (_, i) => String(i).padStart(200, "a")), 3, 4, 15],
+    ])("壊れたリポジトリの理由に、名前を途中で切らずに載せる。%s（#4047）", async (_name, repositories, unsent, shown, remaining) => {
+      const at = setup();
+      const broken = await rested(at);
+      await restedResumes(at.db, at.machineRow(), { sessions: [], broken: [{ session_id: broken, repositories }], broken_remaining: unsent === undefined ? undefined : [{ session_id: broken, remaining: unsent }] }, at.now.ms);
+
+      const problem = { code: "repository_broken", text: repositories.slice(0, shown).join("\n"), ...(remaining === undefined ? {} : { repositories_remaining: remaining }) };
+      expect((await at.list())[0]?.["problem"]).toEqual(problem);
+    });
+
+    it("壊れたリポジトリの残りの数を、セッションの見える委任には返し、見えない委任とほかの人には、セッションごと返さない（#4047）", async () => {
+      const at = setup();
+      const shown = await rested(at);
+      // 仕事のリポジトリのセッションは、そのプロジェクトを選んでいない委任に見せない
+      const hidden = `ses_${uuid(0x91)}` as Id<"ses">;
+      at.session({ session_id: hidden, project_id: OTHER_PRJ, consultation: { theme_id: `thm_${uuid(0x92)}`, web: true } as never, state: "stopped" });
+      const both = [shown, hidden];
+      await restedResumes(at.db, at.machineRow(), { sessions: [], broken: both.map((session_id) => ({ session_id, repositories: ["web"] })), broken_remaining: both.map((session_id) => ({ session_id, remaining: 3 })) }, at.now.ms);
+
+      const seen = async (principal: ReturnType<typeof human>) => Object.fromEntries((await at.list(principal)).map((row) => [row["session_id"], (row["problem"] as { repositories_remaining?: number }).repositories_remaining]));
+      const agent = { ...delegation(OWNER), scope: { projectIds: [PRJ], operations: "manage", localMachines: true } } as never;
+      expect(await seen(human(OWNER))).toEqual({ [shown]: 3, [hidden]: 3 });
+      expect(await seen(agent)).toEqual({ [shown]: 3 });
+      expect(await seen(human(MEMBER))).toEqual({});
+    });
+
+    it("HTTP の経路で、写しの外で届いた壊れたリポジトリの残りの数を、セッションに残す理由へ渡す（#4047）", async () => {
+      const e = await newEnv();
+      const routes = createLocalMachineRoutes(e.localDeps);
+      const marks: unknown[] = [];
+      const handler = createMachineHandler(e.deps, { ...routes, restedResumes: async (_db, _machine, mark) => (marks.push(mark), false) }, createApprovalMachineRoutes({ github: null }));
+      const session_id = `ses_${uuid(1)}`;
+      const stop = { kind: "rest", generation: 4, stopped_at: new Date(T0).toISOString(), from: "os", sessions: [], phase: "starting", left: [], broken: [{ session_id, repositories: ["web"] }] };
+      const broken_repositories_remaining = [{ session_id, remaining: 4 }];
+      const response = await send({ ...e, handler }, { body: heartbeatBody({ stop, broken_repositories_remaining, containers: { state: "ready", sessions: [] } }, e.key) });
+      expect(response.statusCode).toBe(200);
+      expect(marks).toEqual([{ ...stop, broken_remaining: broken_repositories_remaining }]);
+    });
+
     it("HTTP の経路で、戻している途中の印を Docker の状態とともに受けたら世代を返し、Docker を読めない回と休ませている間は返さない", async () => {
       const e = await newEnv();
       const stop = (phase: "stopped" | "starting") => ({ kind: "rest", generation: 4, stopped_at: new Date(T0).toISOString(), from: "pc", sessions: [], phase, left: [] });
