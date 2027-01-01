@@ -355,6 +355,14 @@ describe("nd ランタイムが返しを受け渡す", () => {
     expect(await outcomeOf(escalate, refused, async () => null, null, null, "merge")).toEqual(refused);
   });
 
+  it("書き直しの 1 文の要約は、長くても断らずに切り、伏せ字を通して送る。空の文は書かれていないものにする（#3980）", async () => {
+    const headline = async (text: string) => ((await relayOf({ ...RELAY, headline: text }, RESOLVER)) as { relay: { headline?: string } }).relay.headline;
+    expect(await headline("検証環境を足すか")).toBe("検証環境を足すか");
+    expect(await headline(`鍵 ${SECRET}`)).toBe("[redacted]");
+    expect(await headline("長".repeat(3_000))).toBe("長".repeat(2_000));
+    expect(await headline(" ")).toBeUndefined();
+  });
+
   it("項目の抜けた書き直しが断られたら、抜けた項目の名前を 1 回ですべて添える（#3880）", async () => {
     const evidence = [
       { kind: "file", ref: "src/env.ts:10-12", url: null },

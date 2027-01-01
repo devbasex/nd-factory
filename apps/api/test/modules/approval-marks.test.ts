@@ -3,6 +3,7 @@ import { writeRow } from "@nd-factory/contracts/row-codec";
 import { type ApprovalMaterial, approvalCodec, type ApprovalRow, openApprovalCodec } from "@nd-factory/contracts/rows/decisions";
 import { localSessionCodec, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { machineMarkCodec } from "@nd-factory/contracts/rows/local/change-marks";
+import { frontWatchCodec } from "@nd-factory/contracts/rows/local/front-watches";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
 import { describe, expect, it } from "vitest";
 import { closeMachineApprovals } from "../../src/modules/decisions/index.ts";
@@ -259,5 +260,40 @@ describe("PC が状態を送った後の印", () => {
   it("印の形は、行の型に合う", async () => {
     const { mark } = await sending(seedApprovals, waiting);
     expect(machineMarkCodec.latest.schema.safeParse(mark()).success).toBe(true);
+  });
+});
+
+// フィーチャートグル front_check も、既定の Off のままである（issues/3676/design.md の「見張りの行」）
+describe("依頼と一緒に置く見張りの行", () => {
+  const watchOf = ({ w }: ReturnType<typeof pc>) => w.table.row("local", { pk: PK, sk: "FRONTCHECK" });
+
+  it("トグルが Off でも、依頼を作る書き込みと同じトランザクションで置く", async () => {
+    const at = pc();
+    const { transactWrite } = at.w.db;
+    const written: string[][] = [];
+    at.w.db.transactWrite = (items) => {
+      written.push(items.map(({ key }) => String(key.sk).split("#")[0]!));
+      return transactWrite(items);
+    };
+    await at.ask();
+    expect(written.filter((kinds) => kinds.includes("FRONTCHECK"))).toEqual([expect.arrayContaining(["OPEN", "APPROVAL", "FRONTCHECK"])]);
+    expect(watchOf(at)).toMatchObject({ machine_id: MCH, user_id: OWNER, purge_pending: "1", version: 1 });
+    expect(frontWatchCodec.latest.schema.safeParse(watchOf(at)).success).toBe(true);
+  });
+
+  it("次の依頼は、行にある食い違いを残して版を進める", async () => {
+    const at = pc();
+    await at.ask();
+    at.w.table.seed("local", { ...watchOf(at)!, candidates_remaining: 3 });
+    const { incarnation } = watchOf(at)!;
+    await at.ask(D2);
+    expect(watchOf(at)).toMatchObject({ incarnation, version: 2, candidates_remaining: 3 });
+  });
+
+  it("依頼を書けなければ、見張りの行も残らない", async () => {
+    const at = pc();
+    at.w.table.failNext(...Array.from({ length: 12 }, () => "conflict" as const));
+    await expect(at.ask()).rejects.toThrow();
+    expect([at.row(), watchOf(at)]).toEqual([undefined, undefined]);
   });
 });

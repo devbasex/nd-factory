@@ -3,6 +3,7 @@ covers:
   - "packages/core/package.json"
   - "packages/core/tsconfig.json"
   - "packages/core/src/change-marks.ts"
+  - "packages/core/src/front-watch.ts"
   - "packages/core/src/clock.ts"
   - "packages/core/src/conditional-write.ts"
   - "packages/core/src/db.ts"
@@ -15,6 +16,7 @@ covers:
   - "packages/core/src/requirements-body.ts"
   - "packages/core/src/requirements-file.ts"
   - "packages/core/src/onboarding-answers.ts"
+  - "packages/core/src/first-guide.ts"
   - "packages/core/src/reading.ts"
   - "packages/core/src/retry.ts"
   - "packages/core/src/state-changes.ts"
@@ -34,6 +36,7 @@ covers:
 | 状態の変化のログ | `state-changes.ts` | セッションの状態の変化を、書き込みが確定した後に 1 行で出す（[足すログ](../server-diagnosis.md#足すログ)） |
 | テーブルの読み書き | `db.ts`・`conditional-write.ts` | DynamoDB の読み出しと、条件つきの書き込み（1 行の書き込みと、2 行以上のトランザクション。[使い分け](cost.md#書き込みの量)） |
 | 変化の印 | `change-marks.ts` | 行の種類と番号の対応の表と、書く行から[印の行](../change-marks.md#印を進める場所)を作って同じトランザクションに足す処理。`db.ts` の 2 つの口が使う。PC の印に持つ、動いているセッションのチームと最も早い捌く期限を[今の値に合わせる書き込み](../change-marks.md#時刻で変わるもの)と、[ハートビートの短い道の控え](../change-marks.md#控え)を置く・消す書き込みも作る。読んだ後に印が進んでいたら書かず、新しい期限を古い値で上書きしない |
+| 見張りの行 | `front-watch.ts` | 承認・質問・検証依頼を作る書き込みに、PC ごとの見張りの行を置く書き込みを足す。行があれば中身を残して版だけを進める。フィーチャートグル `front_check` は見ない |
 | 冪等 | `idempotency.ts` | 同じ要求の 2 回目に、前の結果を返す |
 | 操作の記録 | `audit.ts`・`audit-folds.ts` | 記録の行を作る。本文や設定の値を載せず、ID を載せる。値を載せる例外は、操作ごとに決める（[操作の記録](audit-records.md#操作の記録)）。[書くかの判定](audit-records.md) と、[同じ要求の続きを件数にまとめる所](audit-records.md#件数にまとめた行) も持つ |
 | 外への通信 | `outbound.ts`・`retry.ts` | 時間の制限とやり直しの決まり。`https:` のほかへは送らず、転送に従わない |
@@ -43,6 +46,7 @@ covers:
 | 要件のファイル | `requirements-file.ts` | オンボーディングの途中の状態 [`requirements.md`](../onboarding.md#途中の状態を残す) の読み書き |
 | 要件の 4 つの見出し | `requirements-body.ts` | `requirements.md` の本文と、[要件の案のカード](../onboarding.md#要件の案を見せて決める) が会話へ送る文の、同じ形の読み書き。フロントも使うので、YAML の部品を入れない |
 | オンボーディングの答え | `onboarding-answers.ts` | 聞き取りと掘り下げの答えを `requirements.md` の中身へ足す規則（[NDF との分担](../onboarding.md#ndf-との分担)） |
+| 最初の 1 件の案内の段 | `first-guide.ts` | 4 つの段が済んだかと、次の段を決める [規則](#最初の-1-件の案内の段) |
 | 開発を始める順 | `development/next-step.ts` | ミッションの会話から開発を始めるとき、次にすることと、だれが動くかを決める [規則](development-start.md#次にすることの規則) |
 | 渡す文書 | `development/document-check.ts`・`development/decisions.ts` | 新しいリポジトリに入れる文書の [検査](development-start.md#渡す文書の検査) と、決定の文書の組み立て |
 | 開発に要るもの | `development/needs.ts` | 要求の文書から、要るシークレットとほかのリポジトリの名前と用途を読む（[足りないもの](development-start.md#足りないもの)） |
@@ -67,6 +71,23 @@ covers:
 | やり直し | 自前のループ |
 | 書き込みと操作の記録 | 条件の式を直に組む書き込み・記録のテーブルへの直の書き込み |
 | 認可と使える量 | 入口ごとの独自の判定・上限の値との直の比べ |
+
+### 最初の 1 件の案内の段
+
+リポジトリの今の値と、残した時刻だけから、段ごとに「済み」「済んでいない」「分からない」を決める。
+
+| 段 | 済み | 済んでいない | 分からない |
+| --- | --- | --- | --- |
+| 設定を入れる | `.ndf/` のファイルがある | ファイルが無い | リポジトリの値が届いていない |
+| 承認の範囲を決める | `phase` があるか、承認の要り方を別に設定してある | 既定のブランチを読み、どちらも無いと確かめた | 値が届いていないか、読めなかった |
+| 小さい 1 件を任せる | 任せた 1 件の終わった時刻がある | まだ任せていないか、終わっていない | ならない |
+| 結果を見る | 結果を見た時刻がある | 時刻が無い | ならない |
+
+- 次の段は、「済んでいない」と決まった最初の段である。「分からない」段は飛ばすので、次の段が無くても、4 つとも済んだとは限らない。済んだかは段ごとの結果で見る
+- 承認の範囲は既定のブランチの値で決める。マージ前の Pull Request の値は、まだ決まったものではない
+- 既定のブランチを読まない前の nd ランタイムの知らせでは、設定を入れる段を、セッションを始めたときの `.ndf/` の有無で決める。値の読み方は [リポジトリの値](contracts.md#リポジトリの値) にある
+- 任せた 1 件は、実行の記録でなく、残した時刻で決める。終わった実行の記録は一覧から消えるので、記録を見ると、済んだ段が後で「済んでいない」に戻る
+- 時刻を残す行の型には依らず、判定に要る値だけを受け取る。行の形が変わっても、判定を直さずに済む
 
 ## 流れ
 
@@ -136,3 +157,4 @@ covers:
 ## これから作るもの
 
 - 使った量を集める側。判定を呼ぶ側と、使った額を書く側がまだ無い
+- 最初の 1 件の案内の段を使う側。任せた 1 件と結果を見た時刻を残す行も、段を見せるフロントもまだ無い

@@ -12,7 +12,7 @@ export const projectImage = (digest: string): string => `${PROJECT_IMAGE_NAME}:$
 export const PROJECT_DOCKERFILE_LABEL = "dev.nd-factory.project-dockerfile";
 export const PROJECT_DOCKERFILE_NONE = "none";
 /** 仕上げの段が文脈から写すファイル */
-const FINISHING_FILES = ["project.Dockerfile", "clis.sh", "kiro.sh", "session.sh", "tmux.conf", "nd-relay-container-setup.sh"] as const;
+const FINISHING_FILES = ["project.Dockerfile", "clis.sh", "kiro.sh", "gwscli.sh", "session.sh", "tmux.conf", "nd-relay-container-setup.sh"] as const;
 
 /** プロジェクトの Dockerfile の要約値。コンテナのラベルに付け、再開のときに今の Dockerfile と照らす */
 export const projectDockerfileDigest = (dockerfile: string): string => digest([dockerfile]);

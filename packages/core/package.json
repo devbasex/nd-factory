@@ -20,6 +20,7 @@
     "./reading": "./src/reading.ts",
     "./state-changes": "./src/state-changes.ts",
     "./change-marks": "./src/change-marks.ts",
+    "./front-watch": "./src/front-watch.ts",
     "./conditional-write": "./src/conditional-write.ts",
     "./auth": "./src/auth/authenticate.ts",
     "./auth/verify-login-link": "./src/auth/verify-login-link.ts",
@@ -47,6 +48,7 @@
     "./requirements-body": "./src/requirements-body.ts",
     "./requirements-file": "./src/requirements-file.ts",
     "./onboarding-answers": "./src/onboarding-answers.ts",
+    "./first-guide": "./src/first-guide.ts",
     "./development/*": "./src/development/*.ts"
   },
   "scripts": {

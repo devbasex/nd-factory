@@ -106,6 +106,21 @@ export async function pullTitlesOf(github: Github, db: Db, projectId: string, na
   }
 }
 
+/** 依頼の Issue の今の題。GitHub のほかの管理先の Issue・登録していないリポジトリ・閉じた Issue・読めないときは undefined */
+export async function issueTitleOf(github: Github, db: Db, { project_id, issue, tracker }: Pick<ApprovalRow, "project_id" | "issue" | "tracker">): Promise<string | undefined> {
+  const [name = "", number] = issue?.split("#") ?? [];
+  if (github === null || number === undefined || tracker !== undefined) return undefined;
+  const repository = await registeredOf(db, project_id, name);
+  if (repository === null) return undefined;
+  try {
+    const found = await github.openIssue(repository.row.installation_id, repository.row.github_repo, Number(number));
+    return found === null || found === "unreadable" ? undefined : found.title;
+  } catch {
+    // 題が読めなくても、番号で示せるので、通知を止めない
+    return undefined;
+  }
+}
+
 /** 依頼の行のほかから読む、判定の材料。elsewhere は handledElsewhereOf の結果、pull は PR を持つ依頼の資料の先頭（無ければ null）と PR の今の値（読めなければ null） */
 type RequestFacts = {
   readonly hold: Hold | null;

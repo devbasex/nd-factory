@@ -17,6 +17,7 @@ const SESSION_FILES = {
   "project.Dockerfile": "session/project.Dockerfile",
   "clis.sh": "session/clis.sh",
   "kiro.sh": "session/kiro.sh",
+  "gwscli.sh": "session/gwscli.sh",
   "session.sh": "session/session.sh",
   "tmux.conf": "session/tmux.conf",
   "google-files.md": "session/google-files.md",
@@ -81,7 +82,7 @@ export const SESSION_IMAGE_NAMES = { base: "nd-session-base", session: "nd-sessi
 /** 土台と層のタグ。nd ランタイムの配布物と道具の版は入れないので、反映のパイプラインと PC が同じファイルから同じタグを数える */
 export function sessionImageTags(files: SessionFiles): { base: string; session: string } {
   const base = `${SESSION_IMAGE_NAMES.base}:${digest([files["base.Dockerfile"]])}`;
-  return { base, session: `${SESSION_IMAGE_NAMES.session}:${digest([base, files.Dockerfile, files["clis.sh"], files["kiro.sh"], files["session.sh"], files["tmux.conf"], files["google-files.md"], files["nd-relay-container-setup.sh"]])}` };
+  return { base, session: `${SESSION_IMAGE_NAMES.session}:${digest([base, files.Dockerfile, files["clis.sh"], files["kiro.sh"], files["gwscli.sh"], files["session.sh"], files["tmux.conf"], files["google-files.md"], files["nd-relay-container-setup.sh"]])}` };
 }
 
 /** 組み立てを、手元に残った前の版から始めない引数。`--no-cache` で前の層を使い回さず、`pull` なら FROM のイメージも最新を取り直す（置き場にある公開のイメージだけに付ける） */

@@ -26,6 +26,7 @@ import { type MachineRow, sessionContainerCodec, sessionContainerKey, type Sessi
 import type { Clock } from "@nd-factory/core/clock";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
+import { frontWatchWrite } from "@nd-factory/core/front-watch";
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { noticeWrites, numberOf } from "../notices/create.ts";
@@ -457,7 +458,7 @@ async function createApproval(deps: AwaitDeps & { readonly github: Github }, mac
   // 前の答えの使い回しで、人に限る承認（要求・リリース・取り返しのつかない操作など）と、登録を待たせている承認を代えない
   const resend = hold === null && previous !== null && previous.answered_by.kind !== "system" && organizerMayAnswer(gate, draft.material);
   const writes = resend ? resentWrites(asked, draft, previous, resent) : await waitingWrites(db, container, asked, draft, previous, hold);
-  const written = await writeAtomically(db, [openItem, ...writes], log);
+  const written = await writeAtomically(db, [openItem, ...writes, frontWatchWrite(machine)], log);
   if (written.ok) {
     if (hold === null) await syncCheck(approval_id);
     // 出し直した依頼の前の依頼と、待つ実行の無い依頼を閉じる

@@ -216,6 +216,15 @@ describe("承認資料", () => {
     expect((await approvalsOf({})).approval!.material).not.toHaveProperty("brief");
   });
 
+  it("承認の依頼の 1 文の要約を届け、要約だけが違っても、無くても、同じ要約値にする（#3980）", async () => {
+    const of = async (over: object) => (await approvalsOf({ approval: { ...DESIGN, brief: BRIEF, ...over } })).approval!;
+    const [first, second, none] = [await of({ headline: "絞り込みを出すか" }), await of({ headline: "絞り込みを入れるか" }), await of({})];
+    expect(first.material).toMatchObject({ brief: { ...READ_BRIEF, headline: "絞り込みを出すか" }, unknown_fields: [] });
+    expect((await of({ brief: undefined, headline: "絞り込みを出すか" })).material.brief).toEqual({ headline: "絞り込みを出すか" });
+    expect([second.digest, none.digest]).toEqual([first.digest, first.digest]);
+    expect((await of({ brief: BRIEF.slice(1) })).digest).not.toBe(first.digest);
+  });
+
   it("key の無い前の形の前置きは、見出しで読む（#3485）", async () => {
     const brief = [
       { name: "頼んでいること", text: "選択" },
@@ -244,8 +253,8 @@ describe("承認資料", () => {
     const issue = { kind: "issue", name: "#7", repo, result: "asking", reason: "本番へのマージを承認するか", approval: MERGE };
     expect((await read({ ...issue, approval: { ...MERGE, brief: BRIEF } }))?.material.brief).toEqual(READ_BRIEF);
     const release = { kind: "release", name: "minor", repo, result: "asking", reason: "2.4.0 を出しますか", pulls: [] };
-    const briefed = await read({ ...release, brief: BRIEF });
-    expect(briefed?.material.brief).toEqual(READ_BRIEF);
+    const briefed = await read({ ...release, brief: BRIEF, headline: "2.4.0 を公開するか" });
+    expect(briefed?.material.brief).toEqual({ ...READ_BRIEF, headline: "2.4.0 を公開するか" });
     expect(briefed?.digest).toBe((await read(release))?.digest);
   });
 

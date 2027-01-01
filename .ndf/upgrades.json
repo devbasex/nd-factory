@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "items": {
     "boundary-paths": {
       "state": "done",
@@ -53,5 +53,16 @@
       "state": "done",
       "ndf_version": "12.4.49"
     }
+  },
+  "decisions": {},
+  "setup": {
+    "choice": "yes",
+    "by": {
+      "kind": "human",
+      "name": "大浜"
+    },
+    "undecided": 190,
+    "at": "2027-01-01T10:54:35+00:00",
+    "ndf_version": "13.0.4"
   }
 }

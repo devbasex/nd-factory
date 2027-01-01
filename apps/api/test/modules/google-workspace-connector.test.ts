@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Client } from "@modelcontextprotocol/client";
+import type { SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { createMcpHandler, Server } from "@modelcontextprotocol/server";
-import { CONNECTORS, type OauthConnector } from "@nd-factory/contracts/connectors";
+import { CONNECTORS, GWSCLI_TOKEN_PATH, type OauthConnector } from "@nd-factory/contracts/connectors";
 import { describe, expect, it } from "vitest";
 import definition from "../../../../packages/contracts/data/feature-flags/connectors.google_workspace.json" with { type: "json" };
-import { CONNECTED, FLOW_INVALID, HIM, ME, OFF, OPEN_PRJ, PRJ_B, setup, TAKEN } from "./connection-harness.ts";
+import { AI, CONNECTED, FLOW_INVALID, HIM, ME, OFF, OPEN_PRJ, PRJ_B, setup, TAKEN } from "./connection-harness.ts";
 import { textsOf } from "./connector-harness.ts";
 import { refusal, type Result, TEAM } from "./world.ts";
 
@@ -38,6 +39,12 @@ function fakeGoogle() {
     revoked: [] as string[],
     // 止まっている MCP サーバー
     down: new Set<string>(),
+    // 更新で求められた権限。求めなければ null
+    asked: [] as (string | null)[],
+    // 更新への、いつもと違う答え
+    onRefresh: undefined as ((asked: string | null) => Response | { readonly scope: string | undefined }) | undefined,
+    // access token ごとの権限
+    scopes: new Map<string, string>(),
     onExchange: async (): Promise<void> => {},
   };
   const peers = Object.fromEntries(
@@ -54,11 +61,12 @@ function fakeGoogle() {
       }),
     ]),
   );
-  const issue = () => {
+  const issue = (scope = google.granted?.join(" ")) => {
     const n = (google.issued += 1);
     const tokens = { access_token: `google-access-${n}`, refresh_token: `google-refresh-${n}` };
     for (const token of Object.values(tokens)) google.live.add(token);
-    return Response.json({ ...tokens, token_type: "Bearer", expires_in: 3_599, ...(google.granted === undefined ? {} : { scope: google.granted.join(" ") }) });
+    google.scopes.set(tokens.access_token, scope ?? "");
+    return Response.json({ ...tokens, token_type: "Bearer", expires_in: 3_599, ...(scope === undefined ? {} : { scope }) });
   };
   const invalid = (error: string) => Response.json({ error }, { status: 400 });
   async function fetch(input: string | URL, init: RequestInit = {}): Promise<Response> {
@@ -76,6 +84,15 @@ function fakeGoogle() {
       return new Response(null, { status: 200 });
     }
     if (request.url !== TOKEN || form.get("client_id") !== APP.client_id || form.get("client_secret") !== APP.client_secret) return invalid("invalid_client");
+    if (form.get("grant_type") === "refresh_token") {
+      const asked = form.get("scope");
+      google.asked.push(asked);
+      if (!google.live.has(form.get("refresh_token")!)) return invalid("invalid_grant");
+      const special = google.onRefresh?.(asked);
+      if (special instanceof Response) return special;
+      const answer = issue(asked ?? undefined);
+      return special === undefined ? answer : Response.json({ ...((await answer.json()) as object), scope: special.scope });
+    }
     await google.onExchange();
     const challenge = google.codes.get(form.get("code")!);
     google.codes.delete(form.get("code")!);
@@ -104,7 +121,17 @@ async function world() {
     const result = await client.callTool({ name: "connectors_call", arguments: { connector: ID, tool, arguments: {} } });
     return { isError: result.isError === true, text: textsOf(result) };
   };
-  return { ...w, google, start, approve, connected, use };
+  // セッションの gwscli の入口が、打たれるたびに token を求める
+  const gwscli = (over: Partial<SessionContainerRow> = {}) => {
+    const { proof, invoke } = w.relayFor(over);
+    return async (authorization = `Bearer ${proof}`) => {
+      const response = await invoke(`https://relay.example.com${GWSCLI_TOKEN_PATH}`, { method: "POST", headers: { authorization } });
+      const text = await response.text();
+      return { status: response.status, text, ...(text === "" ? {} : (JSON.parse(text) as { access_token?: string; message?: string })) };
+    };
+  };
+  const limit = (value: "read_only" | "stopped") => w.read(ME, "connector_limits.update", { team_id: TEAM, connector: ID, limit: value, version: null });
+  return { ...w, google, start, approve, connected, use, gwscli, limit };
 }
 
 describe("許可から読み取りまで", () => {
@@ -134,13 +161,14 @@ describe("許可から読み取りまで", () => {
     expect(w.google.calls).toEqual(reads.map(([server, name]) => ({ server, name })));
   });
 
-  it("始めるときに「書く」を選べば、その範囲で保存する。選ばなければ「読むだけ」にする", async () => {
+  it.each([
+    ["「書く」を選べば「書く」", { access: "write" }, "write"],
+    ["「読むだけ」を選べば「読むだけ」", { access: "read" }, "read"],
+    ["選ばなければ「書く」", {}, "write"],
+  ])("本人が始めるときに、%sで保存する", async (_name, chosen, access) => {
     const w = await world();
-    await w.connected();
-    expect(w.rows("CONNECTION#")).toMatchObject([{ access: "read" }]);
-    const chosen = await world();
-    expect(await chosen.finish(chosen.approve(await chosen.start({ team_id: TEAM, access: "write" })))).toEqual(CONNECTED);
-    expect(chosen.rows("CONNECTION#")).toMatchObject([{ access: "write" }]);
+    expect(await w.finish(w.approve(await w.start({ team_id: TEAM, ...chosen })))).toEqual(CONNECTED);
+    expect(w.rows("CONNECTION#")).toMatchObject([{ access }]);
   });
 
   it("つなぎ直すときに範囲を指すと断る", async () => {
@@ -227,6 +255,169 @@ describe("使わせないプロジェクト", () => {
     expect(w.google.calls).toEqual([]);
     expect(await w.update(connection_id, { add_project_ids: [project_id] })).toEqual(CONNECTED);
     expect(await w.use(client, "search_files")).toEqual({ isError: false, text: expect.stringContaining("drive body") });
+  });
+});
+
+describe("gwscli に渡す token", () => {
+  const CONNECT_URL = `https://app.example.com/connect/google-workspace?team=${TEAM}`;
+  const [READS, WRITE] = [SCOPES.slice(0, 5), `${PREFIX}drive.file`];
+  const GMAIL = `${PREFIX}gmail.messages.readonly`;
+
+  it("つないだ本人のセッションに、ファイルの組の権限の access token だけを渡す。最初の許可だけで、新しいファイルも作れる", async () => {
+    const w = await world();
+    await w.connected();
+    const given = await w.gwscli()();
+    expect(given).toEqual({ status: 200, text: JSON.stringify({ access_token: "google-access-1" }), access_token: "google-access-1" });
+    expect(w.google.scopes.get("google-access-1")?.split(" ")).toEqual([...READS, WRITE]);
+    expect(w.google.issued).toBe(1);
+    expect(w.rows("CONNECTION#")).toMatchObject([{ access: "write" }]);
+  });
+
+  it("期限が近ければ更新して新しい token を渡し、更新用の token は応答にもログにも操作の記録にも出さない", async () => {
+    const w = await world();
+    await w.connected();
+    const ask = w.gwscli();
+    w.now.ms += 58 * 60_000;
+    const given = await ask();
+    expect(given).toMatchObject({ status: 200, access_token: "google-access-2" });
+    expect(given.text).not.toContain("refresh");
+    expect(w.google.asked).toEqual([null]);
+    expect(JSON.stringify([w.lines, w.table.rows("audit")])).not.toMatch(/google-(?:access|refresh|secret)/);
+  });
+
+  it("ミッションのセッションの AI がつなぎ始めた接続は、「読むだけ」から始まる", async () => {
+    const w = await world();
+    const started = await w.call(AI, "connections.create", { connector: ID, team_id: TEAM });
+    expect(await w.finish(w.approve(started), AI)).toEqual(CONNECTED);
+    expect(w.rows("CONNECTION#")).toMatchObject([{ access: "read" }]);
+  });
+
+  it("渡したことを、だれの・どのセッションかと一緒に操作の記録に残す", async () => {
+    const w = await world();
+    await w.connected();
+    await w.gwscli()();
+    expect(w.table.rows("audit").filter((row) => row["operation"] === "connectors.call")).toMatchObject([{ connector: { connector: ID, tool: "gwscli", outcome: "done" }, feature: "connectors.google_workspace" }]);
+  });
+
+  it.each<[string, string | undefined]>([
+    ["範囲の外の権限（Gmail）を含む", [...SCOPES, GMAIL].join(" ")],
+    ["権限の範囲が分からない", undefined],
+  ])("「書く」でも、更新で返った token が%sなら渡さない", async (_name, scope) => {
+    const w = await world();
+    await w.connected();
+    const ask = w.gwscli();
+    w.now.ms += 58 * 60_000;
+    w.google.onRefresh = () => ({ scope });
+    const given = await ask();
+    expect(given).toMatchObject({ status: 403, message: expect.stringContaining("confirmed") });
+    expect(given.text).not.toContain("google-access");
+  });
+
+  type World = Awaited<ReturnType<typeof world>>;
+  // 始めた時刻は替えず、状態だけを止める
+  const stopSession = (w: World) => w.table.seed("local", { ...w.table.rows("local").find((row) => String(row["sk"]).startsWith("CONTAINER#"))!, state: "stopped" });
+  const READ_ONLY: [string, (w: World, connection_id: string) => Promise<unknown>][] = [
+    ["チームの上限", (w) => w.limit("read_only")],
+    ["本人の選択", (w, connection_id) => w.update(connection_id, { access: "read" })],
+  ];
+
+  it.each(READ_ONLY)("%sが「読むだけ」なら、書き込みの権限を除いて更新した token を渡し、次からは使い回す", async (_name, restrict) => {
+    const w = await world();
+    await restrict(w, await w.connected());
+    const ask = w.gwscli();
+    expect(await ask()).toMatchObject({ status: 200, access_token: "google-access-2" });
+    expect(w.google.asked).toEqual([READS.join(" ")]);
+    expect(w.google.scopes.get("google-access-2")).toBe(READS.join(" "));
+    expect(await ask()).toMatchObject({ status: 200, access_token: "google-access-2" });
+  });
+
+  it.each(
+    READ_ONLY.flatMap(([limit, restrict]) =>
+      [
+        ["書き込みの権限を含む token を返した", () => ({ scope: SCOPES.join(" ") })],
+        ["権限の範囲を返さない", () => ({ scope: undefined })],
+        ["絞り込みを断った", () => Response.json({ error: "invalid_scope" }, { status: 400 })],
+      ].map(([name, onRefresh]) => [limit, name, restrict, onRefresh] as [string, string, typeof restrict, NonNullable<World["google"]["onRefresh"]>]),
+    ),
+  )("%sが「読むだけ」で、Google が%sときは、理由だけを返し、コネクタの道具は使い続けられる", async (_limit, _name, restrict, onRefresh) => {
+    const w = await world();
+    await restrict(w, await w.connected());
+    w.google.onRefresh = onRefresh;
+    const given = await w.gwscli()();
+    expect(given).toMatchObject({ status: 403, message: expect.stringContaining("read only") });
+    expect(given.text).not.toMatch(/google-access|\/connect\//);
+    expect((await w.use(await w.session(), "search_files")).isError).toBe(false);
+  });
+
+  it("「読むだけ」から「書く」に戻すと、書ける token に替えて渡す", async () => {
+    const w = await world();
+    const connection_id = await w.connected();
+    await w.update(connection_id, { access: "read" });
+    const ask = w.gwscli();
+    await ask();
+    await w.update(connection_id, { access: "write" });
+    expect(w.google.scopes.get((await ask()).access_token!)).toContain(WRITE);
+  });
+
+  it("つないでいなければ、理由とつなぐ URL を返す", async () => {
+    const w = await world();
+    expect(await w.gwscli()()).toMatchObject({ status: 403, message: expect.stringMatching(new RegExp(`not connected.*${CONNECT_URL.replace("?", "\\?")}$`)) });
+  });
+
+  it("Google が更新を断ったら、つなぎ直す URL を返す", async () => {
+    const w = await world();
+    await w.connected();
+    const ask = w.gwscli();
+    w.now.ms += 58 * 60_000;
+    w.google.live.clear();
+    for (const _turn of ["断られた回", "次の回"]) expect(await ask()).toMatchObject({ status: 403, message: expect.stringContaining(CONNECT_URL) });
+  });
+
+  it.each(["つないだ", "つないでいない"])("公開のリポジトリを含むか、非公開と確かめられないプロジェクトでは、%sときも、つなぐ URL を出さずに理由だけを返す", async (state) => {
+    const w = await world();
+    if (state === "つないだ") await w.connected();
+    w.publish("acme/other");
+    for (const project_id of [OPEN_PRJ, PRJ_B]) {
+      const given = await w.gwscli({ project_id })();
+      expect(given).toMatchObject({ status: 403, message: expect.stringContaining("public repository") });
+      expect(given.text).not.toMatch(/https?:|google-access/);
+    }
+  });
+
+  it("公開のリポジトリを含むプロジェクトでも、本人が使うと選べば渡す", async () => {
+    const w = await world();
+    const connection_id = await w.connected();
+    expect(await w.update(connection_id, { add_project_ids: [OPEN_PRJ] })).toEqual(CONNECTED);
+    expect(await w.gwscli({ project_id: OPEN_PRJ })()).toMatchObject({ status: 200 });
+  });
+
+  it.each<[string, number, (w: World, connection_id: string) => unknown]>([
+    ["切断した", 403, (w, connection_id) => w.remove(connection_id)],
+    ["チームが止めた", 403, (w) => w.limit("stopped")],
+    ["セッションを止めた", 401, (w) => stopSession(w)],
+  ])("%s後は、次の要求から渡さない", async (_name, status, end) => {
+    const w = await world();
+    const connection_id = await w.connected();
+    const ask = w.gwscli();
+    expect((await ask()).status).toBe(200);
+    await end(w, connection_id);
+    const given = await ask();
+    expect(given.status).toBe(status);
+    expect(given.text).not.toContain("google-access");
+  });
+
+  it.each([
+    ["種類", 404, ["connectors", "connectors.notion"]],
+    ["コネクタの全体", 401, ["connectors.google_workspace"]],
+  ])("%sのトグルが Off なら、入口が本物をそのまま動かす答え（%i）を返す", async (_name, status, on) => {
+    const { proof, invoke } = setup({ on }).relayFor();
+    expect((await invoke(`https://relay.example.com${GWSCLI_TOKEN_PATH}`, { method: "POST", headers: { authorization: `Bearer ${proof}` } })).status).toBe(status);
+  });
+
+  it("証明が違えば、401 だけを返す", async () => {
+    const w = await world();
+    await w.connected();
+    expect(await w.gwscli()("Bearer wrong")).toEqual({ status: 401, text: "" });
   });
 });
 

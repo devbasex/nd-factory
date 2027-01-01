@@ -5,10 +5,12 @@ import { APPROVAL_TRIAGES_MAX, type ApprovalTriage, type ApprovalTriageResult, t
 import { ndfAskRetractArgs } from "@nd-factory/contracts/ndf-run";
 import { mockProblem, RELAY_HEAD_NAMES, relayMissing, relayProblems } from "@nd-factory/contracts/relay-rules";
 import type { SessionJobs } from "@nd-factory/contracts/runtime-channel";
-import { type ApprovalGate, type ApprovalMaterial, askEvidence, RELAY_APPROVAL_WORDS, RELAY_DOCUMENT_KINDS, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial, relayOption, relayUnmatched } from "@nd-factory/contracts/rows/decisions";
+import { type ApprovalGate, type ApprovalMaterial, ASK_TEXT_MAX, askEvidence, RELAY_APPROVAL_WORDS, RELAY_DOCUMENT_KINDS, RELAY_DOCUMENT_NOTE_MAX, RELAY_DOCUMENT_TITLE_MAX, RELAY_VERIFY_WORDS, relayMaterial, type RelayMaterial, relayOption, relayUnmatched } from "@nd-factory/contracts/rows/decisions";
+import { REDACTED, secretShapeIn } from "@nd-factory/contracts/secret-shapes";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
+import { cut } from "./approvals.ts";
 import { heldTriageText, UNREGISTERED } from "./approvals-status.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { receiveFile } from "./command.ts";
@@ -61,6 +63,7 @@ const USAGE = `使い方:
   nd-approvals escalate <digest> --file <取り次ぎの資料の JSON>
       人へ出す。資料は language・title・premise（前提。何の話か）・problem（課題。今、何に困っているか）・to_decide（決めたいこと）・
       target（承認の対象。title と、あれば version・url）・decide（決めること。1 文）・recommendation（option と reason。理由は 2 文まで）・
+      headline（何を決めるかの 1 文の要約。日本語は 15 文字、英語は 26 文字まで。通知の題になる。省くと元の要約か依頼の題が出る）・
       points（要点。1〜5 個で 1 つ 1 文）・options（2〜4 個の label と description。description は選ぶと利用者に何が起きるか。
       承認は word に ${RELAY_APPROVAL_WORDS.join("・")}、検証依頼は ${RELAY_VERIFY_WORDS.join("・")} のどれか。ndf ask の質問は word を書かず、
       option に当たる元の質問の選択肢の名前を書く。名前が元の選択肢と同じなら省ける）・free_text（既定は true）・
@@ -96,6 +99,8 @@ const relayInput = z.strictObject({
   problem: relayMaterial.shape.problem,
   to_decide: relayMaterial.shape.to_decide,
   target: relayMaterial.shape.target,
+  // 通知の題に使う 1 文の要約。長くても断らずに切る。切ってから伏せると、秘密の形が崩れて伏せ字に当たらない
+  headline: z.string().transform((value) => (secretShapeIn(value) === null ? cut(value, ASK_TEXT_MAX) : REDACTED)).optional(),
   decide: z.string().min(1),
   recommendation: relayMaterial.shape.recommendation,
   points: z.array(z.string().min(1)),
@@ -105,10 +110,10 @@ const relayInput = z.strictObject({
   no_mock: relayMaterial.shape.no_mock,
 });
 
-/** 前提・課題・決めたいことの空の文を、書かれていないものとして外す。空の文だけを先に断ると、ほかの抜けた項目と 1 回で返せない */
+/** 前提・課題・決めたいことと、1 文の要約の空の文を、書かれていないものとして外す。空の文だけを先に断ると、ほかの抜けた項目と 1 回で返せない */
 function withoutBlankHead(raw: unknown): unknown {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
-  return Object.fromEntries(Object.entries(raw).filter(([key, value]) => !(key in RELAY_HEAD_NAMES && typeof value === "string" && value.trim() === "")));
+  return Object.fromEntries(Object.entries(raw).filter(([key, value]) => !((key in RELAY_HEAD_NAMES || key === "headline") && typeof value === "string" && value.trim() === "")));
 }
 
 /** 違反の場所（例: `evidence[0].kind`）。根は「資料」 */
