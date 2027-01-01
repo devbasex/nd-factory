@@ -18,6 +18,8 @@
       "subagentThread": "サブエージェントの会話",
       "subagentCount": "発言 {{messages}} 件・ツール {{tools}} 回",
       "subagentMissing": "サブエージェントの会話は PC に見つかりません",
+      "subagentUnlisted": "このサブエージェントの会話は、読み込んだ一覧にありません。一覧は上限で切っています",
+      "subagentRest": "全部は、この会話で「この会話のサブエージェントの会話ログを、省かずに一覧にして、中身を見せて」と頼むと読めます",
       "fromScreen": "フロントから送信したメッセージ",
       "fromAgent": {
         "plain": "nd-factory からの依頼（人が書いた文ではありません）",

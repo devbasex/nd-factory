@@ -1,5 +1,5 @@
 {
-  "digest": "ef25222acddcc62d",
+  "digest": "1a775d60cb1ff05a",
   "forms": {
     "db-audit/audit": {"written":"9280b178f226008a","readable":["9280b178f226008a"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -68,7 +68,7 @@
     "db-local/secret_transfer": {"written":"13361e57f92b3414","readable":["13361e57f92b3414"]},
     "db-local/session_branches": {"written":"bbefbf0b4308c8ee","readable":["bbefbf0b4308c8ee"]},
     "db-local/session_carry": {"written":"41d960a4bd1af5ee","readable":["41d960a4bd1af5ee"]},
-    "db-local/session_commands": {"written":"c88a190272eac8a9","readable":["c88a190272eac8a9"]},
+    "db-local/session_commands": {"written":"4c2f1bfccf6dd52b","readable":["4c2f1bfccf6dd52b"]},
     "db-local/session_container": {"written":"b9ea0cf277e8a929","readable":["68bc8ee67fa069fb","b9ea0cf277e8a929"]},
     "db-local/session_editor": {"written":"29413e84da4fdfd5","readable":["29413e84da4fdfd5"]},
     "db-local/session_handoff": {"written":"ebf943b92e3b437e","readable":["ebf943b92e3b437e"]},

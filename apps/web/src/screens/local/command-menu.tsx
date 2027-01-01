@@ -2,6 +2,7 @@ import type { SessionCommands } from "@nd-factory/contracts/session-commands";
 import { type KeyboardEvent, type ReactNode, useId, useMemo, useState } from "react";
 import { useI18n } from "../../i18n/context.ts";
 import { ComboboxOption } from "../../ui/combobox-option.tsx";
+import { RemainingNote } from "../shared/truncated-note.tsx";
 import { type CommandCandidate, candidatesOf, commandQueryOf, commandTextOf, matchCommands } from "./command-candidates.ts";
 
 // 会話の入力欄の命令の候補の一覧（docs/nd-factory/detail/local-conversation.md の「命令の候補」）。
@@ -20,8 +21,8 @@ export type CommandMenu = {
   readonly list: ReactNode;
 };
 
-/** `commands` が null（一覧を受け取れない版の nd ランタイムの会話など）なら、何も出さない。`choose` は選んだ命令を欄に入れる */
-export function useCommandMenu(text: string, commands: SessionCommands | null, choose: (text: string) => void): CommandMenu {
+/** `commands` が null（一覧を受け取れない版の nd ランタイムの会話など）なら、何も出さない。`skillsRemaining` は、一覧に入らなかった Skill の残りの数。`choose` は選んだ命令を欄に入れる */
+export function useCommandMenu(text: string, commands: SessionCommands | null, skillsRemaining: number | undefined, choose: (text: string) => void): CommandMenu {
   const { t } = useI18n();
   const id = useId();
   // Esc で閉じたときの文。同じ文の間は開き直さない
@@ -56,16 +57,19 @@ export function useCommandMenu(text: string, commands: SessionCommands | null, c
   const name = commandQueryOf(`${text.split(/\s/, 1)[0] ?? ""}`);
   const unknown = commands !== null && !open && name !== null && name !== "" && !candidates.some((candidate) => candidate.name === name);
   const list = open ? (
-    <div id={`${id}-list`} className="nd-command-menu" role="listbox" aria-label={t("local.message.commands.label")} data-part="command-menu">
-      {items.map((item, index) => (
-        <ComboboxOption key={item.name} id={optionId(index)} selected={item === current} onPick={() => pick(item)} onHover={() => setPicked(item.name)} data-command={item.name}>
-          <span className="nd-command-name">
-            /{item.name}
-            {item.kind === "builtin" && item.name === "compact" ? <span className="nd-note"> {t("local.message.commands.compactHint")}</span> : null}
-          </span>
-          <span className="nd-note">{item.kind === "builtin" ? t(`local.message.commands.${item.name}`) : item.description}</span>
-        </ComboboxOption>
-      ))}
+    <div className="nd-command-menu" data-part="command-menu">
+      <div id={`${id}-list`} role="listbox" aria-label={t("local.message.commands.label")}>
+        {items.map((item, index) => (
+          <ComboboxOption key={item.name} id={optionId(index)} selected={item === current} onPick={() => pick(item)} onHover={() => setPicked(item.name)} data-command={item.name}>
+            <span className="nd-command-name">
+              /{item.name}
+              {item.kind === "builtin" && item.name === "compact" ? <span className="nd-note"> {t("local.message.commands.compactHint")}</span> : null}
+            </span>
+            <span className="nd-note">{item.kind === "builtin" ? t(`local.message.commands.${item.name}`) : item.description}</span>
+          </ComboboxOption>
+        ))}
+      </div>
+      <RemainingNote remaining={skillsRemaining} all={t("local.message.commands.rest")} />
     </div>
   ) : null;
   const fieldProps = { "aria-autocomplete": "list" as const, ...(open ? { "aria-controls": `${id}-list` } : {}), ...(current === undefined ? {} : { "aria-activedescendant": optionId(at) }) };

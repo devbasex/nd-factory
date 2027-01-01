@@ -104,7 +104,7 @@ function placeStateOf(machine: MachineRow, containerId: string): "running" | "st
 }
 
 // 応答にする会話の行。使える命令は長いので、1 つの会話を指して読んだ本体の行にだけ付ける
-type ViewedSessionRow = ListedSessionRow & Pick<Conversation, "commands">;
+type ViewedSessionRow = ListedSessionRow & Pick<Conversation, "commands"> & { readonly skills_remaining?: number | undefined; readonly subagents_remaining?: number | undefined };
 
 // 行に無い任意の項目は null で返す。keys の順に並べる
 function nullsOf<K extends keyof ViewedSessionRow>(row: ViewedSessionRow, keys: readonly K[]): Record<K, ViewedSessionRow[K] | null> {
@@ -130,6 +130,8 @@ function sessionView(machine: MachineRow, row: ViewedSessionRow, statuses: Reado
     open_questions: row.open_questions ?? [],
     ...nullsOf(row, ["state", "continues", "ndf_version"]),
     commands: row.commands ?? null,
+    ...(row.skills_remaining === undefined ? {} : { skills_remaining: row.skills_remaining }),
+    ...(row.subagents_remaining === undefined ? {} : { subagents_remaining: row.subagents_remaining }),
   };
 }
 
@@ -181,12 +183,19 @@ export function localSessionsListHandler(deps: LocalDeps): Handler {
   };
 }
 
-// 1 つの会話の本体と、その下のサブエージェントの会話
+// 1 つの会話の本体と、その下のサブエージェントの会話。本体の行は、期限を過ぎていれば除く。サブエージェントの会話を切った残りの数は、先頭の行に付ける
 async function pointedRowsOf(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, isShown: (containerId: string) => boolean, nowMs: number): Promise<readonly ViewedSessionRow[]> {
   if (!isShown(containerId)) return [];
   const [main, subagents] = await Promise.all([readSession(db, machineId, containerId, sessionId, null), readSubagentSessions(db, machineId, containerId, sessionId, nowMs)]);
-  if (main === null) return subagents;
-  return [{ ...main, commands: (await readCommands(db, main, nowMs)) ?? undefined }, ...subagents];
+  const body = main === null || isExpired(main.expire_at, nowMs) ? [] : [{ ...main, ...(await commandsFor(db, main, nowMs)) }];
+  const [first, ...others]: readonly ViewedSessionRow[] = [...body, ...subagents.rows];
+  if (first === undefined) return [];
+  return [subagents.remaining === 0 ? first : { ...first, subagents_remaining: subagents.remaining }, ...others];
+}
+
+async function commandsFor(db: Db, session: Conversation, nowMs: number): Promise<Pick<ViewedSessionRow, "commands" | "skills_remaining">> {
+  const read = await readCommands(db, session, nowMs);
+  return { commands: read?.commands, skills_remaining: read?.skills_remaining };
 }
 
 const CURSOR_PATTERN = /^\d{1,16}$/;

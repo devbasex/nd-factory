@@ -143,6 +143,7 @@ function createBody({ initial, muted, now, status }: RunBase, deps: Pick<Heartbe
     const unreadNames = unreadRepositories(waiting ?? []);
     const nodeProblem = updater.nodeSwitchProblem();
     const ownService = updater.ownService();
+    const skillsRemaining = deps.notices.skillsRemainingOf(sessions);
     return heartbeatRequest.parse({
       sessions,
       ...places,
@@ -160,6 +161,7 @@ function createBody({ initial, muted, now, status }: RunBase, deps: Pick<Heartbe
       ...(nodeProblem === null ? {} : { node_switch_problem: nodeProblem }),
       ...(ownService === null ? {} : { own_service: ownService }),
       ...storage.report(),
+      ...(skillsRemaining.length > 0 ? { session_skills_remaining: skillsRemaining } : {}),
     });
   };
 }
@@ -307,7 +309,7 @@ export function createHeartbeat(base: RunBase, deps: HeartbeatDeps) {
     }
     link.lastHeartbeatAtMs = sentAt;
     if (body.reports !== undefined) await updateState(dir, ({ response_unverified: _reported, ...state }) => state);
-    rememberReported(body.sessions, containers);
+    rememberReported(body, containers);
     queues.observeStandby(containers);
     const response = heartbeatResponse.safeParse(result.body).data;
     await stops.replied(body, response);

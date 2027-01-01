@@ -127,9 +127,11 @@ function openSubagent(
 }
 
 /** サブエージェントの会話の行を引く表と、開く入口。フロントの再描画で作り直さない（開いた会話の購読を切らさない） */
-function useSubagents(client: LocalClient, containerId: string, { agents, transcript }: TalkRead): SubagentSource {
+function useSubagents(client: LocalClient, containerId: string, { agents, agentsRemaining, transcript }: TalkRead): SubagentSource {
   const agentsRef = useRef(agents);
   agentsRef.current = agents;
+  const remainingRef = useRef(agentsRemaining);
+  remainingRef.current = agentsRemaining;
   const transcriptRef = useRef(transcript);
   transcriptRef.current = transcript;
   const marks = useContext(ChangeMarksContext);
@@ -141,6 +143,7 @@ function useSubagents(client: LocalClient, containerId: string, { agents, transc
         const sessionIds = [...new Set(agentsRef.current.map((row) => row.session_id))];
         return sessionIds.map((id) => findSubagent({ id: call.id, resultAgentId: call.resultAgentId, containerId, sessionId: id }, agentsRef.current)).find((row) => row !== null) ?? null;
       },
+      remaining: () => remainingRef.current,
       open: (row) => openSubagent({ client, marks, clock }, row, () => transcriptRef.current, opened),
       images: (row) => transcriptRef.current.imagesOf(row.agent_id ?? ""),
     };

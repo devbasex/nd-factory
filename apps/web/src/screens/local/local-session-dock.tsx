@@ -115,6 +115,7 @@ function TalkComposer({ talk, state, statusLine, alert, activityLine }: DockProp
       kept={writing.kept}
       attached={writing.attached}
       commands={session.commands ?? null}
+      skillsRemaining={session.skills_remaining}
     />
   );
 }

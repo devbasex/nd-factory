@@ -8,12 +8,18 @@
   inset-block-end: calc(100% + var(--space-1));
   z-index: 2;
   max-block-size: min(20rem, calc(var(--nd-visible-height, 100dvh) / 2));
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
   padding: var(--space-1);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-base);
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+}
+/* 送るのは候補の並びだけにし、下の残りの数は送らなくても見えるようにする */
+.nd-command-menu > [role="listbox"] {
+  min-block-size: 0;
+  overflow-y: auto;
 }
 .nd-command-name {
   font-family: var(--font-family-mono);

@@ -172,7 +172,7 @@ async function activeWrites({ auth, request, deps, local, nowMs }: Beat, set: Re
   if (request.containers !== undefined) set["containers"] = request.containers.state;
   if (request.containers?.free_memory_bytes !== undefined) set["free_memory_bytes"] = request.containers.free_memory_bytes;
   const retention = await local.retentionOf(deps.db, auth.machineId);
-  const sessions = await local.buildSessionWrites(deps.db, auth.machineId, request.sessions, nowMs, retention);
+  const sessions = await local.buildSessionWrites(deps.db, auth.machineId, request, nowMs, retention);
   const statuses = await local.machineStatusWrites(deps.db, auth.machineId, request.statuses ?? [], nowMs, retention);
   return [...sessions, ...statuses];
 }
