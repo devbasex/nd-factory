@@ -18,7 +18,7 @@ export function SetupContinue(props: ContinueProps) {
   return (
     <section aria-label={t("screens.setup.continue.action")} data-part="setup-continue">
       {/* ndf-home の作成は「あとで」にできるので、終わりのページでもまだ無いことがある */}
-      {typeof workProjectId === "string" ? <StartMission {...props} projectId={workProjectId} lead="screens.setup.continue.lead" action="screens.setup.continue.action" name="screens.mission.setupTitle" /> : <MissionNote workProjectId={workProjectId} onClose={() => {}} />}
+      {typeof workProjectId === "string" ? <StartMission {...props} projectId={workProjectId} lead="screens.setup.continue.lead" action="screens.setup.continue.action" name="screens.mission.setupTitle" /> : <MissionNote workProjectId={workProjectId} />}
     </section>
   );
 }

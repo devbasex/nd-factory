@@ -1,7 +1,8 @@
 import { NDF_HOME_NAME } from "@nd-factory/contracts/ndf-home";
 import { SESSION_NAME_MAX } from "@nd-factory/contracts/rows/local";
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { generatePath, Link, useNavigate } from "react-router";
+import { FrameSourceContext } from "../../app/frame-data.ts";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { myWorkPath, projectSettingsPath, projectsPath, routePath } from "../../routes/route-table.ts";
@@ -34,7 +35,19 @@ import { type AskedSecrets, useSecretChoice } from "./session-secrets.tsx";
 const SESSION_KINDS = ["project", "mission"] as const;
 type SessionKind = (typeof SESSION_KINDS)[number];
 
-/** ndf-home のプロジェクト（読んでいる間は undefined、まだ無ければ null）と、読めなかったか */
+/** 別のタブで用を済ませて戻ったとき（ページが見えるようになったとき）に run を呼ぶ */
+function useOnReturn(run: () => void): void {
+  const onVisible = useEffectEvent(() => {
+    if (document.visibilityState === "visible") run();
+  });
+  useEffect(() => {
+    const listener = () => onVisible();
+    document.addEventListener("visibilitychange", listener);
+    return () => document.removeEventListener("visibilitychange", listener);
+  }, []);
+}
+
+/** ndf-home のプロジェクト（読んでいる間は undefined、まだ無ければ null）と、読めなかったか。まだ無ければ、別のタブで接続して戻ったときに読み直す */
 export function useWorkProjectRead(client: RouteClient<"R2">, io: ScreenIo): { projectId: string | null | undefined; failed: boolean } {
   const spec = useMemo(
     (): ReadSpec<"R2", { work_project_id?: string } | null> => ({
@@ -48,7 +61,15 @@ export function useWorkProjectRead(client: RouteClient<"R2">, io: ScreenIo): { p
   );
   const read = useScreenRead(spec, client, io);
   const self = valueOf(read);
-  return { projectId: self === null ? undefined : (self.work_project_id ?? null), failed: self === null && read.kind !== "loading" };
+  const projectId = self === null ? undefined : (self.work_project_id ?? null);
+  // 使えるマシンと渡るシークレットは ndf-home のプロジェクトのチームとリポジトリで決まるので、プロジェクトの一覧も読み直す
+  const { reload: reloadProjects } = useContext(FrameSourceContext);
+  useOnReturn(() => {
+    if (projectId !== null || !io.online()) return;
+    read.reload();
+    reloadProjects?.();
+  });
+  return { projectId, failed: self === null && read.kind !== "loading" };
 }
 
 /** ndf-home のプロジェクト。読んでいる間と読めなかったときは undefined、まだ無ければ null */
@@ -82,13 +103,7 @@ export function useMachineAuths(client: RouteClient<"R2"> | null, machineIds: re
   // 一覧は 5 秒ごとに新しい配列で届くので、ID が変わったときだけ読み直す
   const key = machineIds.join(",");
   const [returns, setReturns] = useState(0);
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === "visible") setReturns((count) => count + 1);
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, []);
+  useOnReturn(() => setReturns((count) => count + 1));
   useEffect(() => {
     if (client === null || !online || key === "") return;
     return untilCleanup(
@@ -182,8 +197,8 @@ function KindSwitch({ kind, onChange }: { kind: SessionKind; onChange: (kind: Se
   );
 }
 
-/** ミッションモードの説明。ndf-home がまだ無ければ、作る案内を出す */
-export function MissionNote({ workProjectId, onClose }: { workProjectId: string | null | undefined; onClose: () => void }) {
+/** ミッションモードの説明。ndf-home がまだ無ければ、作る案内を出す。接続のページは新しいタブで開き、書いた内容を残す */
+export function MissionNote({ workProjectId }: { workProjectId: string | null | undefined }) {
   const { t } = useI18n();
   if (workProjectId === undefined) return <p className="nd-note">{t("local.start.missionReading")}</p>;
   if (workProjectId === null) {
@@ -192,7 +207,7 @@ export function MissionNote({ workProjectId, onClose }: { workProjectId: string 
         <p className="nd-note">{t("local.start.missionNoHome")}</p>
         <NdfHomeCreate name={NDF_HOME_NAME} />
         <p>
-          <Link className="nd-link-block" to={myWorkPath} onClick={onClose}>
+          <Link className="nd-link-block" to={myWorkPath} {...NEW_TAB}>
             {t("local.start.missionConnect")}
           </Link>
         </p>
@@ -519,7 +534,7 @@ function OpenNewSession(props: OpenProps) {
     <FormDialog open title={t("local.start.title")} body={t("local.start.lead")} confirmLabel={t("local.start.start")} confirmDisabled={machines.machine === undefined || notReady || !group.ready} onConfirm={start} onClose={onClose}>
       <div data-part="new-session" data-mission={mission}>
         <KindSwitch kind={place.kind} onChange={place.setKind} />
-        {mission ? <MissionNote workProjectId={workProjectId} onClose={onClose} /> : null}
+        {mission ? <MissionNote workProjectId={workProjectId} /> : null}
         {mission ? null : <ProjectFields choice={choice} read={feed.projectsRead} isPublic={publicRepository === true} hasNdf={hasNdf} handoffs={handoff.part} onSettings={leaveForSettings} />}
         {mission || project !== undefined ? group.part : null}
         {existing === null ? null : <ExistingNote existing={existing} feed={feed} onClose={onClose} />}
