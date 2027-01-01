@@ -18,6 +18,7 @@ import { heldApproval, unreadRepositories, WAITING_APPROVALS_MAX, waitingPlace, 
 import { contextExtensionAnswered, contextExtensionOutcome, contextExtensionReport } from "./context-extensions.ts";
 import { checkStatuses, statusList } from "./conversations.ts";
 import { localEnvAsk, localEnvReport, LOCAL_ENVS_MAX } from "./local-envs.ts";
+import { defaultBranchRead, defaultBranchWanted } from "./default-branches.ts";
 import { detachWanted } from "./machine-detaches.ts";
 import { projectDocumentPlace, readableSessionsOf, sessionDocumentPlace, sessionMembersAsk, sessionMembersOf, sessionNumbersOf, sessionPluginsOf, sessionProjectOf } from "./session-projects.ts";
 import { ownIssuesResult, ownIssuesWanted, queueAddResult, queueAddWanted, queueOrderResult, queueOrderWanted } from "./session-queues.ts";
@@ -152,6 +153,8 @@ export const heartbeatRequest = z
     // 計画に無い自分の Issue / チケットを読んだ結果と、計画に入れる頼みを打った結果（#2275）。2xx を受けるまで載せる。一時停止の間も載せる。この項目を知らない前の版は載せない
     own_issues_results: z.array(ownIssuesResult).max(SESSION_CONTAINERS_MAX * OWN_ISSUES_READS).optional(),
     queue_add_results: z.array(queueAddResult).max(SESSION_CONTAINERS_MAX * QUEUE_ADDS_MAX).optional(),
+    // 応答の default_branches_wanted で頼まれた読み取りの結果（#4014）。まだ送っていないものだけ。この項目を知らない前の版は載せない
+    default_branch_reads: z.array(defaultBranchRead).max(SESSION_CONTAINERS_MAX).optional(),
     // 応答の machine_status_wanted で頼まれた測定の結果（#3839）。並んだ頼みには、同じ測定の結果を返す。2xx を受けるまで載せる。この項目を知らない前の版は載せない
     machine_status_result: z.strictObject({ read_ids: z.array(uuid).min(1).max(MACHINE_STATUS_READS_MAX), status: machineStatus }).optional(),
     // 会話の量の上限の延長の待ち（#2333）。始まったときと終わったとき（wait が null）に載せ、待つ間は毎回載せる。載せないセッションは、サーバーが前の値を保つ。
@@ -257,6 +260,9 @@ export const heartbeatResponse = z.object({
   // nd ランタイムは、read_id と add_id を覚え、同じ頼みを 2 回行わない。前の版の nd ランタイムは、知らない項目として読み飛ばす
   own_issues_wanted: z.array(ownIssuesWanted).max(SESSION_CONTAINERS_MAX * OWN_ISSUES_READS).optional(),
   queue_adds_wanted: z.array(queueAddWanted).max(SESSION_CONTAINERS_MAX * QUEUE_ADDS_MAX).optional(),
+  // 最初の 1 件の案内を開いていて、既定のブランチの承認の範囲を読んでほしいセッション（#4014）。使える機能 default_branch_read を知らせた nd ランタイムにだけ、
+  // 開いている間は毎回載せる。nd ランタイムは載っている間だけ 1 分に 1 回読み、載らなければやめる
+  default_branches_wanted: z.array(defaultBranchWanted).max(SESSION_CONTAINERS_MAX).optional(),
   // API と MCP から所有PC を測るよう頼まれた受付の ID（#3839）。使える機能 machine_status_read を知らせた nd ランタイムにだけ、結果を受けるまで毎回載せる
   machine_status_wanted: z.array(uuid).max(MACHINE_STATUS_READS_MAX).optional(),
   // 要求の acceptance_tests のうち、一覧を送ってほしいもの（要約値か数が違うか、残す期限が近い。#2520）。nd ランタイムは machine.acceptance_tests.create で送る

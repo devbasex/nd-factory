@@ -51,6 +51,7 @@ export const STATE_FORMS: Readonly<Record<string, z.ZodType>> = {
 export const UNCHECKED_STATE_FILES: Readonly<Record<string, string>> = {
   "approvals-status.json": "コンテナの中継の置き場にあり、状態ディレクトリに残さない",
   "container.json": "コンテナの中継の置き場にある",
+  "front-records.json": "診断のログに残した照らしの記録の ID だけで、読めなければ、受け取ったと返す前の記録がもう 1 行残りうるだけである",
   "handoffs.json": "会話の引き継ぎの置き場にあり、状態ディレクトリに残さない",
   "last-candidates.json": "セッションの間だけの中継の置き場にある",
   "ndf-flag-names.json": "最後に読んだフラグの名前の写しで、読めなければ読み直す",

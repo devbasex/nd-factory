@@ -1,4 +1,4 @@
-import { APPROVAL_ANSWERS_MAX, approvalAnswerResultsResponse, approvalAnswersResponse, approvalResponse, type ApprovalTriageResult, approvalTriagesResponse, type HeartbeatResponse, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
+import { type ApprovalAnswer, type ApprovalAnswerResult, APPROVAL_ANSWERS_MAX, approvalAnswerResultsResponse, approvalAnswersResponse, approvalResponse, type ApprovalTriageResult, approvalTriagesResponse, FRONT_UNSETTLED_MAX, type HeartbeatRequest, type HeartbeatResponse, type WantedApproval } from "@nd-factory/contracts/machine-endpoint";
 import type { PlaceApprovals } from "@nd-factory/contracts/runtime-channel/sessions";
 import { gateOf } from "@nd-factory/contracts/rows/decisions";
 import { createAnswerRunner } from "../approval-answers.ts";
@@ -11,6 +11,7 @@ import { createApprovalIntakes } from "./approval-intakes.ts";
 import type { RunArea } from "./area.ts";
 import type { RunBase } from "./base.ts";
 import { isSettled, isUnanswered, type Link, type Step } from "./link.ts";
+import { createResends } from "./resends.ts";
 import type { Sessions } from "./sessions.ts";
 
 // セッションのコンテナの実行が待っている承認と、その答え・オーガナイザーの返し
@@ -47,6 +48,10 @@ function createAnswers({ dir, log, now, signal }: RunBase, { link: { exchange, f
     onProblem: (reason) => log("approval_answer_not_done", { reason }),
   });
   let answersDue = false;
+  /** 受け取って、まだ結果を返していない回答（メモリ） */
+  const held = new Map<string, ApprovalAnswer>();
+  const resends = createResends<ApprovalAnswerResult>();
+  const isUnsent = (answerId: string): boolean => answerRunner.working().includes(answerId) || answerRunner.results().some(({ answer_id }) => answer_id === answerId);
 
   /** 承認への答えを受け取り、裏で渡し始める */
   const doAnswers = async (): Promise<Step> => {
@@ -58,26 +63,52 @@ function createAnswers({ dir, log, now, signal }: RunBase, { link: { exchange, f
       answersDue = isUnanswered(failed);
       return handleFailure(failed);
     }
-    answerRunner.accept(data.answers);
+    // 結果の送り直しを頼まれた回答は、渡し直さない
+    const taken = data.answers.filter(({ answer_id }) => !resends.isAsked(answer_id));
+    for (const answer of taken) held.set(answer.answer_id, answer);
+    answerRunner.accept(taken);
     onTouched(data.answers.map((a) => a.container_id));
     return await finish(null);
   };
 
   /** 渡せなかった答えの結果を送る。閉じたと返った結果（もう答えを待っていない依頼）も、片付ける */
   const doAnswerResults = async (): Promise<Step> => {
-    const results = answerRunner.results().slice(0, APPROVAL_ANSWERS_MAX);
+    const results = [...resends.due(), ...answerRunner.results()].slice(0, APPROVAL_ANSWERS_MAX);
     // 断られても、ここでは何もしない: 受けられたときと同じく、下で結果を片付けて送り直さない。会話への知らせは要求の列が出す
     const { failed } = await exchange("answer_results", "approval_answer_results/create", { results }, approvalAnswerResultsResponse, results.map((r) => r.container_id), () => undefined);
-    if (isSettled(failed)) answerRunner.sent(results);
+    if (isSettled(failed)) {
+      answerRunner.sent(results);
+      for (const result of results) {
+        resends.keep(result.answer_id, result);
+        resends.settle(result.answer_id);
+        held.delete(result.answer_id);
+      }
+    }
     return await finish(failed);
   };
 
   return {
     steps: { answers: doAnswers, answer_results: doAnswerResults },
-    due: () => ({ answersDue, answerResultsDue: answerRunner.results().length > 0 }),
+    due: () => ({ answersDue, answerResultsDue: resends.due().length > 0 || answerRunner.results().length > 0 }),
     /** サーバーに答えがある */
     heard: () => {
       answersDue = true;
+    },
+    unsettled: (): string[] => [...held.keys()].slice(0, FRONT_UNSETTLED_MAX),
+    /** サーバーが待っている一覧を受けた。渡せた回答には送る結果が無く、依頼が一覧から消えたことが結果になる。消えたセッションの分も忘れる */
+    reported: ({ approvals_waiting: places, containers }: HeartbeatRequest): void => {
+      if (places === undefined) return;
+      for (const { answer_id, container_id, digest } of held.values()) {
+        const place = places.find((one) => one.container_id === container_id);
+        const isGone = place === undefined ? containers?.sessions?.some(({ session_id }) => session_id === container_id) === false : place.complete !== false && !place.digests.includes(digest);
+        if (isGone && !isUnsent(answer_id)) held.delete(answer_id);
+      }
+    },
+    /** 渡せなかった結果が残っていれば、それだけを送り直す。残っていなければ偽 */
+    resend: (answerId: string): boolean => {
+      if (isUnsent(answerId) || resends.ask(answerId)) return true;
+      resends.settle(answerId);
+      return false;
     },
   };
 }
@@ -151,6 +182,9 @@ export function createApprovals(base: RunBase, { link, sessions, askersOf, readS
   let placeApprovals: PlaceApprovals[] | null = null;
   let wantedApprovals: readonly WantedApproval[] = [];
   let sentWaiting: string | null = null;
+  /** 照らしに送り直しを頼まれた資料と、待っている一覧を読み直して送るよう頼まれたか（メモリ） */
+  let resentApprovals: readonly WantedApproval[] = [];
+  let isListAsked = false;
   const intakes = createApprovalIntakes({ log, signal }, { sessions, tellRefusal });
   /** ハートビートの応答。送った一覧と照らす（reported）まで持つ */
   let heardResponse: HeartbeatResponse | null = null;
@@ -159,6 +193,8 @@ export function createApprovals(base: RunBase, { link, sessions, askersOf, readS
   const waitingNow = (): string | null => (placeApprovals === null ? null : JSON.stringify([waitingPlaces(placeApprovals), malformedAsks(placeApprovals), unreadRepositories(placeApprovals)]));
   /** 待っている承認を読み直す。変わっていれば真 */
   const read = async (at: number): Promise<boolean> => {
+      // 読んでいる間に頼まれた分は、次の読み取りで送る
+      const isAsked = isListAsked;
       const found = await jobs.read_approvals({ session_ids: await runningIds(), now: at });
       // 一時停止中のセッションの分は、読む間に凍ったものも、最後に読めた値を残す
       const paused = await sessions.pausedIds();
@@ -168,11 +204,17 @@ export function createApprovals(base: RunBase, { link, sessions, askersOf, readS
       placeApprovals = waiting;
       keepWaiting(rejectedApprovals, waiting);
       intakes.waiting(waiting);
-    return changed;
+      resentApprovals = resentApprovals.filter((one) => waiting.some(({ container_id, approvals }) => container_id === one.container_id && approvals.some(({ digest }) => digest === one.digest)));
+      if (isAsked) {
+        isListAsked = false;
+        // 変わっていなくても送る
+        sentWaiting = null;
+      }
+    return changed || isAsked;
   };
   const answers = createAnswers(base, { link, sessions, runningIds, readSoon, onTouched });
   const triages = createTriages(base, { link, sessions, runningIds, waitingOf: (containerId) => placeApprovals?.find((p) => p.container_id === containerId), intakeOf: intakes.of, readSoon });
-  const nextApproval = () => sessionApprovalDue(wantedApprovals, placeApprovals ?? [], rejectedApprovals, askersOf);
+  const nextApproval = () => sessionApprovalDue([...wantedApprovals, ...resentApprovals], placeApprovals ?? [], rejectedApprovals, askersOf);
 
   /** 求められた承認資料を 1 件送る。受けたら次のハートビートの応答が求めるまで、拒まれたら資料が変わるまで送らない */
   const doApproval = async (): Promise<Step> => {
@@ -184,12 +226,34 @@ export function createApprovals(base: RunBase, { link, sessions, askersOf, readS
       log("approval_rejected", { step: request.step, status: rejected.status, reason: rejected.reason });
     });
     if (data !== null) intakes.answered(request, data);
-    if (isSettled(failed)) wantedApprovals = wantedApprovals.filter((w) => w.container_id !== request.container_id || w.digest !== request.digest);
+    if (isSettled(failed)) {
+      const isOther = (w: WantedApproval): boolean => w.container_id !== request.container_id || w.digest !== request.digest;
+      wantedApprovals = wantedApprovals.filter(isOther);
+      resentApprovals = resentApprovals.filter(isOther);
+    }
     return await finish(failed);
+  };
+
+  /** 待っている一覧を全部読み直し、変わっていなくても送る */
+  const resendWaiting = (): void => {
+    isListAsked = true;
+    readSoon();
   };
 
   return {
     read,
+    /** 受け取って、まだ結果を返していない回答の ID */
+    unsettled: answers.unsettled,
+    resendWaiting,
+    /** まだ待っている依頼の資料を、そのまま送り直す。前に拒まれたものも、頼まれたら 1 回送る */
+    resendMaterial: (wanted: WantedApproval): void => {
+      rejectedApprovals.delete(approvalKey(wanted));
+      resentApprovals = [...resentApprovals, wanted];
+    },
+    /** 回答の結果だけを送り直す。渡せた回答は、依頼が消えた待っている一覧が結果になる */
+    resendResult: (answerId: string): void => {
+      if (!answers.resend(answerId)) resendWaiting();
+    },
     /** 最後に読んだ、待っている承認（読み終えるまでは null） */
     waiting: (): readonly PlaceApprovals[] | null => placeApprovals,
     area: {
@@ -204,6 +268,7 @@ export function createApprovals(base: RunBase, { link, sessions, askersOf, readS
       reported: (body) => {
         if (body.approvals_waiting !== undefined) sentWaiting = JSON.stringify([body.approvals_waiting, body.malformed_asks ?? [], body.approvals_unread_repositories ?? []]);
         intakes.heartbeat(body.approvals_waiting, heardResponse);
+        answers.reported(body);
         heardResponse = null;
       },
       heard: (response) => {
