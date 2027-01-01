@@ -79,6 +79,8 @@ const machineRow = z.strictObject({
   containers: containerHostState.nullable(),
   // 最後のハートビートで測った、空いているメモリ（バイト）。まだ知らせていなければ null。新しいセッションのマシンを勧める順に使う
   free_memory_bytes: z.int().min(0).nullable(),
+  // nd ランタイムがセッションのコンテナの一覧を上限で切って、送らなかった残りの数。切っていないときと、委任の AI には載せない（どのプロジェクトのものか分からないため）
+  session_containers_remaining: z.int().min(1).optional(),
   // PC 本体のストレージ（docs/nd-factory/disk-space.md）。最後のハートビートの値。まだ知らせていなければ null
   storage: machineStorage.nullable(),
   // 予備タンクを作れておらず、コンテナを起こせない

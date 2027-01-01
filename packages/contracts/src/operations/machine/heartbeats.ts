@@ -98,11 +98,14 @@ const FRONT_FIXES_MAX = 100;
 /** front_unsettled の文と回答の、それぞれの上限。この数まで載っていれば、載せきれなかったものがありうる */
 export const FRONT_UNSETTLED_MAX = 200;
 
+/** ハートビートに載せる会話の上限 */
+const HEARTBEAT_SESSIONS_MAX = 50;
+
 // 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
 // 全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
 export const heartbeatRequest = z
   .object({
-    sessions: z.array(heartbeatSession).max(50),
+    sessions: z.array(heartbeatSession).max(HEARTBEAT_SESSIONS_MAX),
     places: z.array(heartbeatPlace).max(PLACES_MAX).optional(),
     // places は全部ではない（上限で切り、消えていない置き場を載せきれなかった）。サーバーは、places に無い置き場を消えたとみなさない（#3561）。
     // 印を知らない前の版は載せず、その places は全部とみなす。前の版の API は読み飛ばす
@@ -121,6 +124,12 @@ export const heartbeatRequest = z
     approvals_unread_repositories: z.array(unreadRepositories).max(SESSION_CONTAINERS_MAX).optional(),
     // セッションのコンテナの今の状態。この項目を知らない前の版と、一時停止の間は載せない
     containers: heartbeatContainers.optional(),
+    // containers の sessions を上限で切って載せなかった残りの数（#3932）。切ったときだけ、containers と一緒に載せる。containers の中に足すと、
+    // 前の版の API が要求ごと断る（heartbeatContainers は知らない項目を断る）ので、外に置く。前の版の API は読み飛ばす
+    session_containers_remaining: z.int().min(0).optional(),
+    // 会話の open_questions を上限で切って載せなかった残りの数（#4046・#4047 で使う）。切った会話だけを載せる。heartbeatSession も知らない項目を断るので、外に置く。
+    // まだどの版の nd ランタイムも載せない
+    open_questions_remaining: z.array(z.strictObject({ container_id: containerId, session_id: wrapperId, remaining: z.int().min(0) })).max(HEARTBEAT_SESSIONS_MAX).optional(),
     // PC 本体のストレージ（disk-space.md）。まだ測っていなければ載せない。一時停止の間も載せる。この項目を知らない前の版は載せず、
     // この項目を知らない前の版の API は読み飛ばす（形が z.object なので、知らない項目で断らない）
     storage: machineStorage.optional(),
@@ -186,6 +195,10 @@ export const heartbeatRequest = z
     dev_container_input: z.boolean().optional(),
     // 利用者が PC を休ませた印の写し。印がある間は毎回載せる。この項目を知らない前の版は載せない
     stop: machineStopMark.optional(),
+    // stop の sessions（起こすセッション）と、broken のセッションごとの repositories（壊れたリポジトリ）を、上限で切って載せなかった残りの数（#4046・#4047 で使う）。
+    // stop と一緒に、切ったときだけ載せる。stop_progress と同じ理由で外に置く。まだどの版の nd ランタイムも載せない
+    stop_sessions_remaining: z.int().min(0).optional(),
+    broken_repositories_remaining: z.array(z.strictObject({ session_id: idOf("ses"), remaining: z.int().min(0) })).max(SESSION_CONTAINERS_MAX).optional(),
     // フロントから受けた休ませる・戻す操作の、止める途中の進みと失敗。印（stop）は strictObject で前の版の API が知らない項目を断るので、分けて載せる
     stop_progress: machineStopProgress.optional(),
     // 応答の stop_wanted を受けた ID。サーバーは、同じ ID の指示を消す

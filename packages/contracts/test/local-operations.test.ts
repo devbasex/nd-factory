@@ -362,6 +362,23 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     expect(read.data).not.toHaveProperty("dev_containers_remaining");
   });
 
+  it("セッションのコンテナなどの残りの数を載せたハートビートを、その項目を知らない前の版の API も断らず、ほかの項目はそのまま受ける（#3932）", () => {
+    const session_id = `ses_${"01890a5d-ac96-774b-bcce-0000000000a1"}`;
+    const containers = { state: "ready", sessions: [{ session_id, state: "running" }] };
+    const rest = {
+      session_containers_remaining: 3,
+      open_questions_remaining: [{ container_id: "dev-1", session_id: "organizer-1", remaining: 1 }],
+      stop_sessions_remaining: 2,
+      broken_repositories_remaining: [{ session_id, remaining: 4 }],
+    };
+    expect(heartbeatRequest.parse(heartbeat({ containers, ...rest }))).toMatchObject({ containers, ...rest });
+    const names = Object.keys(rest);
+    const olderApi = z.object(Object.fromEntries(Object.entries(heartbeatRequest.shape).filter(([name]) => !names.includes(name))));
+    const read = olderApi.parse(heartbeat({ containers, ...rest }));
+    expect(read).toMatchObject({ containers });
+    expect(Object.keys(read).filter((name) => names.includes(name))).toEqual([]);
+  });
+
   it("socketMessage は wake と input だけ", () => {
     expect(ok(socketMessage, { type: "wake" })).toBe(true);
     expect(ok(socketMessage, { type: "input" })).toBe(true);

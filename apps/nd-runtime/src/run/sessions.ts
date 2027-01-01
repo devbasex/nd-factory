@@ -245,6 +245,7 @@ export function createSessions(base: RunBase, deps: SessionsDeps) {
     // text は、フロントの準備のページに出すものと同じ。Claude Code の端末の表示の中身は入らない（session.sh の `unstarted`）
     onStartTrouble: (session_id, trouble) => logger.warn("session_start_trouble", { session_id, ...trouble }),
     onInstructionFailed: (session_id, trouble) => logger.warn("session_instruction_failed", { session_id, ...trouble }),
+    onStopProgress: (session_id, phase) => logger.info("session_stop_progress", { session_id, phase }),
     startsStopped,
     beforeSidecar,
     onSessionStopped,

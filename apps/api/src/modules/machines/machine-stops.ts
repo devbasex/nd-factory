@@ -22,8 +22,11 @@ export const isResting = ({ stop, stop_wanted, detach }: Stops & Pick<MachineRow
 /** 受けられない版に戻った PC への、終了する指示か。渡すと応答ごと読めなくなるので、渡さずに取り消す */
 const isUndeliverable = (order: MachineStopOrder, canQuit: boolean): boolean => order.kind === "quit" && !canQuit;
 
+/** ハートビートのうち、印の写しと受けた指示。残りの数（起こすセッションと壊れたリポジトリ）はまだ行に書かない（#4046・#4047） */
+type StopReport = Pick<HeartbeatRequest, "stop" | "stop_progress" | "stop_taken" | "stop_sessions_remaining" | "broken_repositories_remaining">;
+
 /** ハートビートが届けた写しと受けた指示を、マシンの行に当てる列。印の無いハートビートは、休ませていないこと */
-export function stopColumns(row: Stops, request: Pick<HeartbeatRequest, "stop" | "stop_progress" | "stop_taken">, nowIso: string, canQuit: boolean): { readonly set: Record<string, unknown>; readonly remove: readonly string[] } {
+export function stopColumns(row: Stops, request: StopReport, nowIso: string, canQuit: boolean): { readonly set: Record<string, unknown>; readonly remove: readonly string[] } {
   const taken = row.stop_wanted !== undefined && (row.stop_wanted.order.order_id === request.stop_taken || isUndeliverable(row.stop_wanted.order, canQuit));
   return {
     set: request.stop === undefined ? {} : { stop: { mark: request.stop, progress: request.stop_progress ?? null, received_at: nowIso } },
