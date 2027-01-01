@@ -65,15 +65,15 @@ const tag = (text, kind) => `<span class="tag ${kind}">${text}</span>`;
 /* 始まりの選択。セットアップの初め・準備の後・トップで同じ部品を使う */
 const NAMES = {
   existing: ["今あるリポジトリを任せる", "GitHub にあるリポジトリで、小さい Issue を 1 件進めます。"],
-  new: ["新しく作る", "まだリポジトリが無い人向けです。作りたいものから始めます。"],
-  join: ["招待されたチームに参加する", "「Acme 開発」のリポジトリで始めます。チームは作りません。"],
+  new: ["新しく作成", "まだリポジトリが無い人向けです。最初のリポジトリの作成から始めます。"],
+  join: ["招待されたチームに参加する", "開いた招待のページに戻ります。チームの作成は不要です。"],
 };
 const starts = (ids, chosen) => `<div class="starts" data-starts>${ids.map((id) => `<button class="start" data-start="${id}" aria-pressed="${id === chosen}"><b>${NAMES[id][0]}</b><small>${NAMES[id][1]}</small></button>`).join("")}</div>`;
 
 const step = (no, name, state, body = "", kind = "") => `<li class="step ${kind}"><div class="top"><span class="no">${state === "済み" ? "✓" : no}</span><b>${name}</b>${tag(state, state === "済み" ? "ok" : state === "待ち" ? "" : "next")}</div>${body}</li>`;
 const setup = (ids, chosen) => {
-  const made = chosen === "new" ? [["最初のリポジトリを作成", `<p>開発に使うリポジトリを 1 つ、GitHub の作成ページで作ります。名前と非公開の設定は埋めてあります。</p><input aria-label="リポジトリの名前" value="my-first-app"><div class="acts">${button("GitHub で作成", "pri")}${button("作成した")}</div>`, "added"]] : [];
-  const names = [["チームを作成", `<p>1 人で使う場合も作成します。</p><input aria-label="チームの名前" value="マイチーム"><div class="acts">${button("作成", "pri")}</div>`, "now"], ["ndf-home を作成", "<small>あとで作成できます。</small>"], ...made, ["GitHub と接続", ""], ["マシンを登録", ""], ["NDF の認証を設定", ""], ["プロジェクトを作成してセッションを開始", ""]];
+  const made = chosen === "new" ? [["最初のリポジトリを作成", `<p>開発に使うリポジトリを 1 つ、GitHub の作成ページで作ります。名前と非公開の設定は埋めてあります。</p><input aria-label="リポジトリの名前" value="my-first-app"><div class="acts">${button("GitHub で作成", "pri")}${button("リポジトリを作成した")}</div>`, "added"]] : [];
+  const names = [["チームを作成", `<p>1 人で使う場合も作成します。</p><input aria-label="チームの名前" value="マイチーム"><div class="acts">${button("作成", "pri")}</div>`, "now"], ["ndf-home を作成", "<small>あとで作成できます。</small>"], ...made, ["GitHub App 連携", ""], ["PC を登録", ""], ["NDF の認証を設定", ""], ["最初のセッションを開始", ""]];
   return `<h1>セットアップ</h1><section class="stack"><h2>どちらから始めますか</h2>${starts(ids, chosen)}<small>${chosen === "" ? "選ばなくても、このまま下の手順を進められます。その場合は、今あるリポジトリを使います。" : "途中で選び直せます。"}</small></section>
   <section class="stack"><h2>あと ${names.length} ステップ</h2><ol class="stack">${names.map(([name, body, kind], i) => step(i + 1, name, i < 2 || kind === "added" ? "進められます" : "待ち", body, kind)).join("")}</ol></section>`;
 };
@@ -103,11 +103,11 @@ const merged = ["", "初期開発", "", ""];
 
 const SCENES = {
   "setup": ["セットアップの初め", () => setup(["existing", "new"], "")],
-  "setup-new": ["「新しく作る」を選んだ後", () => setup(["existing", "new"], "new")],
+  "setup-new": ["「新しく作成」を選んだ後", () => setup(["existing", "new"], "new")],
   "setup-invited": ["招待リンクを開いた人", () => setup(["join", "existing", "new"], "")],
-  "ready": ["準備が済み、セッションが無い", () => `<h1>セットアップ</h1><section class="stack"><h2>準備ができました。どちらから始めますか</h2><div class="starts" data-starts><div class="step now"><b>今あるリポジトリを任せる</b><small>プロジェクト「web」を作り、acme/web で始めます。使う PC は「MacBook」です。</small><div>${button("プロジェクトを作成してセッションを開始", "pri")}</div></div><div class="step"><b>新しく作る</b><small>作りたいものを会話で聞き、AI がリポジトリを作ります。</small><div>${button("新しく作る")}</div></div></div></section>`],
-  "home": ["トップ（セッションが無い）", () => `<h1>最初のページ</h1><section class="stack"><h2>どちらから始めますか</h2>${starts(["existing", "new"], "")}</section>`],
-  "new-talk": ["「新しく作る」の会話", () => `<h1>新しく作る</h1><div class="two"><div class="stack talk"><p class="mute">右の「シナリオ」から、作りたいものに近いものを選んでください。</p><div class="box mute">メッセージを入力</div></div><section class="sub"><h2>シナリオ</h2><h3>新しく作成</h3><button class="pick" aria-pressed="true"><b>ブラウザのゲーム</b><small>リンクを開けば遊べるゲーム</small></button><input aria-label="作りたいもの" placeholder="作りたいもの（書かなくてもよい）"><div>${button("始める", "pri")}</div><button class="pick"><b>スマホのゲーム</b><small>スマートフォンで遊ぶゲーム</small></button><button class="pick"><b>自由</b><small>ゲームのほかの、作りたいもの</small></button></section></div>`],
+  "ready": ["準備が済み、セッションが無い", () => `<h1>セットアップ</h1><section class="stack"><h2>準備ができました。どちらから始めますか</h2><div class="starts" data-starts><div class="step now"><b>今あるリポジトリを任せる</b><small>プロジェクト「web」を作り、acme/web で始めます。使う PC は「MacBook」です。</small><div>${button("プロジェクトを作成してセッションを開始", "pri")}</div></div><div class="step"><b>新しく作成</b><small>作りたいものを会話で聞き、AI がリポジトリを作成します。</small><div>${button("新しく作成", "pri")}</div></div></div></section>`],
+  "home": ["トップ（セッションが無い）", () => `<h1>セッション</h1><section class="stack"><h2>どちらから始めますか</h2><div class="starts" data-starts><div class="step" data-start="existing"><b>${NAMES.existing[0]}</b><small>${NAMES.existing[1]}</small><div>${button("リポジトリを選んで始める", "pri")}</div></div><div class="step" data-start="new"><b>${NAMES.new[0]}</b><small>作りたいものを会話で聞き、AI がリポジトリを作成します。</small><div>${button("新しく作成", "pri")}</div></div></div></section>`],
+  "new-talk": ["「新しく作成」の会話", () => `<h1>新しく作成</h1><div class="two"><div class="stack talk"><p class="mute">右の「シナリオ」から、作りたいものに近いものを選んでください。</p><div class="box mute">メッセージを入力</div></div><section class="sub"><h2>シナリオ</h2><h3>新しく作成</h3><button class="pick" aria-pressed="true"><b>ブラウザのゲーム</b><small>リンクを開けば遊べるゲーム</small></button><input aria-label="作りたいもの" placeholder="作りたいもの（書かなくてもよい）"><div>${button("始める", "pri")}</div><button class="pick"><b>スマホのゲーム</b><small>スマートフォンで遊ぶゲーム</small></button><button class="pick"><b>自由</b><small>ゲームのほかの、作りたいもの</small></button></section></div>`],
   "guide-settings": ["段 1 設定を入れる", () => talk(guide(["now", "later", "later", "later"], [], [`<p>AI がこのリポジトリを調べて、NDF の設定を足す Pull Request を作りました。中身を見て、マージすると済みます。</p><div class="acts">${button("Pull Request #1 を開く", "pri")}</div><small>マージは 1 分ほどで反映されます。</small>`]))],
   "guide-phase": ["段 2 承認の範囲を決める", () => talk(guide(["done", "now", "later", "later"], [], ["", phaseBody]), said)],
   "guide-task": ["段 3 小さい 1 件を任せる（発言の後）", () => talk(guide(["done", "done", "now", "later"], merged, ["", "", taskBody]), said)],
@@ -127,7 +127,7 @@ $("color").value = query.get("color") === "dark" ? "dark" : "light";
 document.documentElement.dataset.color = $("color").value;
 if (query.has("bare")) document.documentElement.dataset.bare = "";
 const talking = scene.startsWith("guide");
-$("list").innerHTML = `${talking || scene === "home" || scene === "new-talk" ? "" : '<div class="row"><b>セットアップ</b></div>'}<button class="pri">新しいセッション</button>${talking ? '<div class="row">acme/web<br><small>MacBook</small></div>' : scene === "new-talk" ? '<div class="row">新しく作る<br><small>MacBook</small></div>' : "<small>セッションがありません</small>"}`;
+$("list").innerHTML = `${talking || scene === "home" || scene === "new-talk" ? "" : '<div class="row"><b>セットアップ</b></div>'}<button class="pri">新しいセッション</button>${talking ? '<div class="row">acme/web<br><small>MacBook</small></div>' : scene === "new-talk" ? '<div class="row">新しく作成<br><small>MacBook</small></div>' : "<small>セッションがありません</small>"}`;
 $("main").innerHTML = SCENES[scene][1]();
 for (const id of ["scene", "color"]) $(id).addEventListener("change", () => {
   query.set(id, $(id).value);

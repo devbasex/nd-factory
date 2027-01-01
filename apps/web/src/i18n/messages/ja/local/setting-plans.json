@@ -3,6 +3,7 @@
     "settingPlans": {
       "title": "設定の案",
       "lead": "AI が書いた案です。確定するまで何も変わりません。",
+      "notYet": "次の変更は、まだここで確定できません。設定のページで変更してください。",
       "changes": {
         "team_create": "チーム「{{name}}」を作成",
         "team_rename": "チーム「{{team}}」の名前を「{{name}}」にする",
@@ -28,7 +29,15 @@
         "session_create_branch": "プロジェクト「{{project}}」のセッション「{{name}}」を PC「{{machine}}」で開始（{{repository}}、ブランチ {{branch}}）",
         "session_delete": "PC「{{machine}}」のセッション「{{session}}」を削除",
         "secret_move": "シークレット「{{name}}」のアカウントグループを変更",
-        "secret_share": "シークレット「{{name}}」を、プロジェクト「{{project}}」から「{{to}}」へ渡す"
+        "secret_share": "シークレット「{{name}}」を、プロジェクト「{{project}}」から「{{to}}」へ渡す",
+        "secret_entry_held": "シークレット「{{name}}」を、預けた値で登録",
+        "secret_update": "シークレット「{{name}}」の用途・渡し方・渡すときを変更",
+        "secret_delete": "シークレット「{{name}}」を削除",
+        "repository_remove": "プロジェクト「{{project}}」からリポジトリ {{repository}} を削除",
+        "repository_documents": "プロジェクト「{{project}}」のリポジトリ {{repository}} の、文書の場所を変更",
+        "seat_update": "チーム「{{team}}」の「{{name}}」の役割を{{role}}にする",
+        "seat_delete": "チーム「{{team}}」から「{{name}}」を削除",
+        "cloud_federation": "プロジェクト「{{project}}」のクラウドの連携を変更"
       },
       "lost": {
         "project_archive": "どのチームからもプロジェクトが見えなくなります。元に戻せません。",

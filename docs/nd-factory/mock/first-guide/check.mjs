@@ -47,7 +47,7 @@ const count = async (scene, selector) => {
 check("始まりは 2 つ", (await count("setup", "[data-start]")) === 2 && (await count("home", "[data-start]")) === 2);
 check("招待された人には参加の道も出る", (await count("setup-invited", '[data-start="join"]')) === 1 && (await count("setup", '[data-start="join"]')) === 0);
 check("初めは選ばれていない", (await count("setup", '[data-start][aria-pressed="true"]')) === 0);
-check("新しく作るを選ぶと、リポジトリを作る段が増える", (await count("setup-new", ".step.added")) === 1 && (await count("setup", ".step.added")) === 0);
+check("新しく作成を選ぶと、リポジトリを作る段が増える", (await count("setup-new", ".step.added")) === 1 && (await count("setup", ".step.added")) === 0);
 // 3. 案内はいつも 4 つの段で、次にすることは 1 つだけ
 for (const scene of ["guide-settings", "guide-phase", "guide-task", "guide-result"]) check(`${scene} は 4 段で、次は 1 つ`, (await count(scene, "[data-guide-step]")) === 4 && (await count(scene, '[data-guide-step="now"]')) === 1);
 check("承認の範囲は 3 つ", (await count("guide-phase", "[data-phases] button")) === 3);

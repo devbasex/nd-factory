@@ -1,5 +1,5 @@
 import { type RequirementsDraft, requirementsDraft } from "@nd-factory/contracts/onboarding";
-import { jsonsFromLast } from "./result-json.ts";
+import { lastMatchOf } from "./result-json.ts";
 import type { AssistantBlock, DisplayUnit, ToolResult } from "./types.ts";
 
 // オンボーディングの要件の案（docs/nd-factory/onboarding.md の「要件の案を見せて決める」）の読み方。
@@ -7,11 +7,7 @@ import type { AssistantBlock, DisplayUnit, ToolResult } from "./types.ts";
 
 /** ツールの結果にある最後の要件の案を返す。無いか、形が違えば null */
 export function requirementsDraftOf(result: ToolResult | null): RequirementsDraft | null {
-  for (const json of jsonsFromLast(result)) {
-    const parsed = requirementsDraft.safeParse(json);
-    if (parsed.success) return parsed.data;
-  }
-  return null;
+  return lastMatchOf(result, requirementsDraft);
 }
 
 /** 要件の案をカードで出す呼び出しか */

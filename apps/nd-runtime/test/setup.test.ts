@@ -7,11 +7,14 @@ import { registrationClaimRequest } from "@nd-factory/contracts/machine-endpoint
 import { verifyBoundProof } from "@nd-factory/core/dpop";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hasBundledNode } from "../src/bundled-node.ts";
+import type { CommandResult, CommandRunner } from "../src/command.ts";
 import type { Io } from "../src/io.ts";
 import type { NodeEnv } from "../src/node-switch.ts";
 import { initCommand } from "../src/keys.ts";
 import { setupCommand } from "../src/setup.ts";
+import { blockedByPc, type SetupCheckDeps } from "../src/setup-checks.ts";
 import { readState, writeState } from "../src/state.ts";
+import { reserveShortBytes } from "../src/storage-reserve.ts";
 import { fakeIo, MACHINE_ID, reply, startServer, TOKEN, type FakeServer, type Recorded } from "./support.ts";
 
 // `setup`（コマンド 1 つの登録）。偽のエンドポイント machine は、登録コードに結んだ proof を本物の照合（verifyBoundProof）に通して答える。
@@ -22,6 +25,22 @@ const CODE_SECRET = "k".repeat(43);
 const CODE = `ndfr_${OWNER}.mch_0190a0b0-0000-7000-8000-00000000000c.${CODE_SECRET}`;
 const CONFIRM = "123456";
 const PROBE = { arch: "x64", isWsl: async () => false, tpmDeviceUsable: async () => false, tpmProviderLoads: async () => false, helperAvailable: async () => false };
+
+const GB = 1_000_000_000;
+/** `docker version` に決めた結果で答える Docker。`docker info` には、動いているときだけ答える */
+const dockerOf =
+  (answer: Partial<CommandResult> | Error, operatingSystem = "Ubuntu"): CommandRunner =>
+  async (args) => {
+    if (answer instanceof Error) throw answer;
+    const result = { code: 0, stdout: "", stderr: "", ...answer };
+    return args[0] === "info" && result.code === 0 ? { ...result, stdout: JSON.stringify({ OperatingSystem: operatingSystem, DockerRootDir: "/var/lib/docker" }) } : result;
+  };
+const failed = (code: string) => Object.assign(new Error(code), { code });
+const diskOf = (freeGb: number, totalGb = 460) => async () => ({ bavail: freeGb * 1_000_000, bsize: 1000, blocks: totalGb * 1_000_000 });
+/** 条件がどれもそろっている PC */
+const READY: SetupCheckDeps = { docker: dockerOf({ stdout: "29.1.0\n" }), ps: async () => ({ code: 1, stdout: "", stderr: "" }), statfs: diskOf(120), reserved: async () => false };
+const STOPPED = dockerOf({ code: 1, stderr: "failed to connect to the docker API at unix:///var/run/docker.sock" });
+const [WSL1, WSL2] = ["Linux version 4.4.0-19041-Microsoft (Microsoft@Microsoft.com) (gcc version 5.4.0)", "Linux version 5.15.153.1-microsoft-standard-WSL2 (root@build)"];
 
 let root: string;
 let dir: string;
@@ -89,10 +108,18 @@ async function run(opts: {
   env?: NodeJS.ProcessEnv;
   node?: NodeEnv;
   exec?: Io["exec"];
+  checks?: SetupCheckDeps;
+  /** /proc/version の中身 */
+  procVersion?: string;
+  onOut?: (line: string) => void;
 }) {
+  const procVersion = join(root, "proc-version");
+  if (opts.procVersion !== undefined) await writeFile(procVersion, opts.procVersion);
   const fake = fakeIo({ home: root, answers: opts.answers, interactive: opts.interactive ?? true, ...(opts.env === undefined ? {} : { env: opts.env }) });
   fake.io.scriptPath = script;
   if (opts.exec !== undefined) fake.io.exec = opts.exec;
+  const { out } = fake.io;
+  fake.io.out = (line) => (opts.onOut?.(line), out(line));
   const installs: number[] = [];
   const code = await setupCommand(dir, { api: server?.origin ?? "https://api.example.test", code: CODE, name: "acme-linux", ...opts.setup }, fake.io, {
     version: "0.1.0",
@@ -100,7 +127,8 @@ async function run(opts: {
     probe: opts.probe ?? PROBE,
     helperSource: "// swift",
     nodeVersion: opts.nodeVersion ?? "24.1.0",
-    procVersion: join(root, "no-proc-version"),
+    procVersion,
+    checks: { ...READY, ...opts.checks },
     ...(opts.node === undefined ? {} : { node: opts.node }),
     install: async (target) => {
       installs.push(1);
@@ -369,5 +397,108 @@ describe("setupCommand", () => {
     expect(result.shown).toContain("このPCの端末キーは secure_enclave にあります");
     expect(result.shown).toContain("uninstall --purge");
     expect(server!.requests).toEqual([]);
+  });
+});
+
+describe("登録の前の、PC の条件の確認（#3954）", () => {
+  const rows = (result: { out: string[] }) => result.out.filter((line) => line.startsWith("["));
+  /** Windows のドライブを C: と答える */
+  const windowsExec: Io["exec"] = async (command) => ({ code: 0, output: command === "cmd.exe" ? "C:\\Users\\acme\\AppData\\Local" : "Ubuntu\tC:\\Users\\acme\\wsl" });
+  const onWsl = { env: { WSL_DISTRO_NAME: "Ubuntu" }, exec: windowsExec };
+
+  it("条件がそろっていれば、申し込む前に条件ごとの結果を出し、聞くのは確認コードの 1 回だけで、送る項目も増やさない", async () => {
+    const order: string[] = [];
+    const seen = await registrationServer({ claim: () => void order.push("申し込み") });
+    const result = await run({ answers: [CONFIRM], procVersion: WSL2, ...onWsl, onOut: (line) => void (line.startsWith("[") && order.push("結果")) });
+    expect(result.code).toBe(0);
+    expect(rows(result)).toEqual(["[OK]   WSL2: 使っています", "[OK]   Docker の起動: 動いています", "[OK]   Docker のバージョン: 29（26 以上が必要です）", "[OK]   空き容量: 120 GB（30 GB 以上が必要です）"]);
+    expect(order).toEqual(["結果", "結果", "結果", "結果", "申し込み"]);
+    expect(result.asked).toHaveLength(1);
+    expect(Object.keys(seen.claims[0] as object).sort()).toEqual(["key_storage", "name", "os", "registration_jwk"]);
+  });
+
+  it("Docker と空き容量が足りなければ、1 回で全部と直し方を出し、続けるかを聞かずに登録を終える。WSL2 の行は Windows だけに出す", async () => {
+    await registrationServer();
+    const result = await run({ answers: [CONFIRM], checks: { docker: STOPPED, statfs: diskOf(18) } });
+    expect(result.code).toBe(0);
+    expect(rows(result)).toEqual(["[不足] Docker の起動: 動いていません", "[不明] Docker のバージョン: 調べられませんでした（Docker が動いていないため）", "[不足] 空き容量: 18 GB（30 GB 以上が必要です）"]);
+    expect(result.shown).toContain("直し方: sudo systemctl start docker を実行します");
+    expect(result.shown).toContain("あと 12 GB 空けます");
+    expect(result.shown).toContain("足りないものが 2 つあります。登録はこのまま続けられます");
+    expect(result.asked).toHaveLength(1);
+    expect(result.installs).toHaveLength(1);
+  });
+
+  it("WSL1 なら、全部の結果を出した後、端末キーを作らず申し込まずに終わる", async () => {
+    const seen = await registrationServer();
+    const result = await run({ answers: [CONFIRM], procVersion: WSL1, ...onWsl, checks: { docker: dockerOf(failed("ENOENT")) } });
+    expect(result.code).toBe(1);
+    expect(rows(result)).toEqual([
+      "[不足] WSL2: WSL1 で動いています。WSL1 では登録できません",
+      "[不足] Docker の起動: docker コマンドが見つかりません",
+      "[不明] Docker のバージョン: 調べられませんでした（docker コマンドが無いため）",
+      "[OK]   空き容量: 120 GB（30 GB 以上が必要です）",
+    ]);
+    expect(result.shown).toContain("wsl --set-version");
+    expect(result.shown).toContain("WSL integration");
+    expect(result.err[0]).toBe("足りないものが 2 つあります。WSL2 に切り替えるまで登録できません");
+    expect([seen.claims, result.asked, await exists(dir)]).toEqual([[], [], false]);
+  });
+
+  it.each<[string, SetupCheckDeps, string[]]>([
+    ["Docker が時間内に応えない", { docker: dockerOf(failed("ETIMEDOUT")) }, ["Docker の起動", "Docker のバージョン"]],
+    ["知らない失敗", { docker: dockerOf({ code: 1, stderr: "acme: /home/acme/secret" }) }, ["Docker の起動", "Docker のバージョン"]],
+    ["版の形が読めない", { docker: dockerOf({ stdout: "dev\n" }) }, ["Docker のバージョン"]],
+    ["ディスクを読めない", { statfs: async () => Promise.reject(failed("EACCES")) }, ["空き容量"]],
+    ["ディスクの答えが返らない", { statfs: async () => new Promise<never>(() => {}), timeoutMs: 5 }, ["空き容量"]],
+  ])("%s ときは「不足」とせず「不明」と確かめ方を出し、登録を続ける", async (_name, checks, unknown) => {
+    await registrationServer();
+    const result = await run({ answers: [CONFIRM], checks });
+    expect(result.code).toBe(0);
+    expect(rows(result).filter((line) => line.startsWith("[不明]")).map((line) => line.slice("[不明] ".length).split(":")[0])).toEqual(unknown);
+    expect(result.shown).not.toContain("[不足]");
+    expect(result.shown).not.toContain("足りないもの");
+    expect(result.shown.match(/確かめ方: /g)).toHaveLength(unknown.length);
+    expect(result.shown).not.toContain("/home/acme/secret");
+  });
+
+  it("WSL のバージョンも Windows のドライブも読めなければ、どちらも「不明」にして登録を続ける", async () => {
+    await registrationServer();
+    const result = await run({ answers: [CONFIRM], procVersion: "Linux version 6.1.0-microsoft-acme", env: { WSL_DISTRO_NAME: "Ubuntu" }, exec: async () => ({ code: 1, output: "" }) });
+    expect(result.code).toBe(0);
+    expect(rows(result).filter((line) => line.startsWith("[不明]"))).toEqual(["[不明] WSL2: 調べられませんでした（WSL のバージョンを読み取れないため）", "[不明] 空き容量: 調べられませんでした（Windows のドライブの空きを読めないため）"]);
+    expect(result.shown).not.toContain("[不足]");
+  });
+
+  it.each([
+    ["linux", dockerOf({ stdout: "25.0.3\n" }), "[不足] Docker のバージョン: 25（26 以上が必要です）", "Docker Engine を更新します"],
+    ["macos", dockerOf({ stdout: "25.0.3\n" }, "Docker Desktop"), "[不足] Docker のバージョン: 25（26 以上が必要です）", "Software updates"],
+    ["linux", dockerOf({ stdout: "26.0.0\n" }), "[OK]   Docker のバージョン: 26（26 以上が必要です）", ""],
+    ["linux", dockerOf({ code: 1, stderr: "permission denied while trying to connect to the docker API" }), "[不足] Docker の起動: 今のユーザーで使う権限がありません", "docker グループ"],
+    ["wsl", dockerOf({ code: 1, stdout: "The command 'docker' could not be found in this WSL 2 distro." }), "[不足] Docker の起動: docker コマンドが見つかりません", "WSL integration"],
+    ["macos", dockerOf({ code: 1, stderr: "Cannot connect to the Docker daemon at unix:///x. Is the docker daemon running?" }), "[不足] Docker の起動: 動いていません", "Engine running"],
+  ] as const)("Docker の状態を読み分け、OS に合う直し方を出す（%s・%#）", async (os, docker, row, fix) => {
+    const fake = fakeIo({ home: root });
+    expect(await blockedByPc(dir, fake.io, os, "", { ...READY, docker })).toBe(false);
+    expect(fake.out).toContain(row);
+    expect(fake.out.join("\n")).toContain(fix);
+    // 調べるだけで、PC に何も書かない
+    expect(await exists(dir)).toBe(false);
+  });
+
+  it.each([
+    [460, 30, false, "[OK]   空き容量: 30 GB（30 GB 以上が必要です）"],
+    [460, 29.99, false, "[不足] 空き容量: 29 GB（30 GB 以上が必要です）"],
+    [256, 29.99, false, "[不足] 空き容量: 29 GB（30 GB 以上が必要です）"],
+    [128, 20.24, false, "[OK]   空き容量: 21 GB（21 GB 以上が必要です）"],
+    [128, 20.23, false, "[不足] 空き容量: 20 GB（21 GB 以上が必要です）"],
+    [460, 25, true, "[OK]   空き容量: 25 GB（25 GB 以上が必要です）"],
+    [460, 24.99, true, "[不足] 空き容量: 24 GB（25 GB 以上が必要です）"],
+  ])("%d GB のディスクで空きが %d GB（予備タンクがある: %s）のとき、起動できる量と比べる", async (total, free, reserved, row) => {
+    const fake = fakeIo({ home: root });
+    await blockedByPc(dir, fake.io, "linux", "", { ...READY, statfs: diskOf(free, total), reserved: async () => reserved });
+    expect(fake.out).toContain(row);
+    // 予備タンクを作れる量と食い違わない
+    if (!reserved) expect(reserveShortBytes(free * GB, total * GB) === 0).toBe(row.startsWith("[OK]"));
   });
 });

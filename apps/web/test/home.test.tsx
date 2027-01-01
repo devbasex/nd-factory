@@ -2,16 +2,19 @@ import { act } from "react";
 import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScreenDevice } from "../src/app/device-view.ts";
+import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { FrameState, RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { rememberServiceVersion } from "../src/app/service-version.ts";
 import { AccountMenu } from "../src/screens/frame/account-menu.tsx";
 import { HomeScreen } from "../src/screens/frame/home.tsx";
 import { StatusLine } from "../src/screens/frame/status-line.tsx";
+import { NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import type { Attention } from "../src/screens/settings/attention.ts";
 import { listSessions } from "../src/screens/local/session-list.ts";
+import { NO_SETUP, SetupContext } from "../src/screens/setup/setup-feed.ts";
 import { createI18n } from "../src/i18n/context.ts";
-import { buttonNamed, click, NOW, render, unmountAll } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, unmountAll, until } from "./support/render.tsx";
 
 // 最初のページ（R2）と、枠のアカウントのメニュー・下端の帯
 
@@ -289,5 +292,83 @@ describe("下端の帯", () => {
       rememberServiceVersion(undefined);
       expect(texts(render(<StatusLine online facts={facts} />).host)).toEqual(["● 接続中", "acme-pc 起動中 2"]);
     });
+  });
+});
+
+// 始まりの選択（#3953）。セッションが無いトップで、今の案内の代わりに出す
+describe("セッションが無いトップの始まりの選択", () => {
+  const [PC, WORK, NEW] = ["mch_01935b4e-7c2a-7d10-8f3e-00000000e201", "prj_01935b4e-7c2a-7d10-8f3e-00000000a102", "ses_01935b4e-7c2a-7d10-8f3e-00000000e410"];
+  const NO_SESSION: SessionFeed = { ...FEED, machines: [{ ...MACHINE, machine_id: PC, containers: "ready" }] as never, rows: [], projectsRead: "read", projects: [] };
+  const answer = (name: string) => {
+    if (name === "users.get") return { ok: true, item: { user_id: SESSION.userId, work_project_id: WORK } };
+    if (name === "consultations.create") return { ok: true, item: { session_id: NEW, state: "preparing" } };
+    return { ok: true, items: [], next_cursor: null };
+  };
+  function open({ feed = NO_SESSION, isOn = true, onboarding = true, teams = [{ team_id: "team_a", name: "acme", my_role: "owner" }] as FrameState["teams"] } = {}) {
+    const call = vi.fn(async (name: string, _items: readonly Record<string, unknown>[]) => ({ kind: "response", status: 200, result: { ok: true, results: [answer(name)] }, retryAfter: null, date: null, owner: SESSION }));
+    const auth = { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} };
+    const io = { online: () => true, readTime: async () => null, device: null, auth, clock: { epochMs: () => NOW } } as unknown as ScreenIo;
+    const chooseStart = vi.fn();
+    const frame: FrameState = { projectNames: new Map(), projectTeams: null, teams, role: () => "unknown" };
+    const { host } = render(
+      <FeatureFlagsContext value={new Map([["first_guide", isOn], ["onboarding", onboarding]])}>
+        <SessionFeedContext value={feed}>
+          <NewSessionWriterContext value={{ client: { call } as never, io }}>
+            <SetupContext value={{ ...NO_SETUP, chooseStart }}>
+              <HomeScreen teamClient={{ call } as never} io={io} frame={frame} online />
+              <Where />
+            </SetupContext>
+          </NewSessionWriterContext>
+        </SessionFeedContext>
+      </FeatureFlagsContext>,
+      createI18n("ja", "UTC", () => NOW),
+      "/",
+    );
+    const sent = (name: string) => call.mock.calls.filter(([called]) => called === name).map(([, items]) => items[0]);
+    return { host, sent, chooseStart, path: () => host.querySelector("[data-at]")!.textContent, starts: () => [...host.querySelectorAll("[data-start]")].map((e) => e.getAttribute("data-start")), guide: () => host.querySelector("[data-guide]")?.getAttribute("data-guide") };
+  }
+
+  afterEach(() => localStorage.clear());
+
+  it("2 つの始まりが出て、「今ある」は「新しいセッション」を、リポジトリの作業を選んだ形で開く", async () => {
+    const { host, starts, guide } = open();
+    await settle();
+    expect([starts(), guide()]).toEqual([["existing", "new"], undefined]);
+    await click(buttonNamed(host, "リポジトリを選んで始める"));
+    expect(document.querySelector('[data-part="new-session"]')?.getAttribute("data-mission")).toBe("false");
+  });
+
+  it("「新しく作る」は、会話で作れればミッションのセッションを始め、作れなければ作る欄のあるセットアップへ移る", async () => {
+    const talk = open();
+    await settle();
+    await click(buttonNamed(talk.host, "新しく作成"));
+    await until(() => expect(talk.path()).toBe(`/m/${PC}/c/${NEW}/sessions/${NEW}`));
+    expect(talk.sent("consultations.create")).toEqual([expect.objectContaining({ project_id: WORK, machine_id: PC, name: "新しく作成" })]);
+
+    const github = open({ onboarding: false });
+    await settle();
+    await click(buttonNamed(github.host, "新しく作成"));
+    await settle();
+    expect(github.path()).toBe("/setup");
+    expect(github.chooseStart).toHaveBeenCalledWith("new");
+    expect(github.sent("consultations.create")).toEqual([]);
+  });
+
+  it("参加したチームだけがある人には「参加済み」が並ぶ", async () => {
+    const { host, starts } = open({ teams: [{ team_id: "team_b", name: "globex", my_role: "member" }] });
+    await settle();
+    expect(starts()).toEqual(["join", "existing", "new"]);
+    expect(host.querySelector('[data-start="join"]')?.textContent).toContain("参加済み");
+  });
+
+  it.each([
+    ["セッションがある", { feed: FEED }, "choose"],
+    ["準備中のセッションがある", { feed: { ...NO_SESSION, containers: [{ session_id: "ses_1" }] as never } }, "start"],
+    ["PC が無い", { feed: { ...NO_SESSION, machines: [] } }, "register"],
+    ["トグルが Off", { isOn: false }, "start"],
+  ])("%s人のトップは、今の案内のまま変えない", async (_name, given, expected) => {
+    const { starts, guide } = open(given);
+    await settle();
+    expect([starts(), guide()]).toEqual([[], expected]);
   });
 });

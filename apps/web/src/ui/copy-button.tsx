@@ -25,15 +25,23 @@ export function useCopy(text: string): { result: "done" | "failed" | null; copy:
 
 /**
  * 文をクリップボードへ写すボタン。labelKey は、何を写すかを言う読み上げの名前（見える文字の「コピー」を含める）で、values はその差し込みの値。
- * named なら、その名前をボタンの文字にも出す。shown なら、写す前のボタンの文字をそれにする（短いセッション ID のように、写す値そのものを出すとき）
+ * named なら、その名前をボタンの文字にも出す。shown なら、写す前のボタンの文字をそれにする（短いセッション ID のように、写す値そのものを出すとき）。
+ * announce なら、写した結果を読み上げにも伝える
  */
-export function CopyButton({ text, labelKey, values, named = false, shown, className }: { text: string; labelKey: MessageKey; values?: Readonly<Record<string, string>>; named?: boolean; shown?: string; className?: string }) {
+export function CopyButton({ text, labelKey, values, named = false, shown, announce = false, className }: { text: string; labelKey: MessageKey; values?: Readonly<Record<string, string>>; named?: boolean; shown?: string; announce?: boolean; className?: string }) {
   const { t } = useI18n();
   const { result, copy } = useCopy(text);
   return (
-    <button type="button" className={className === undefined ? "nd-copy" : `nd-copy ${className}`} aria-label={result === null ? t(labelKey, values) : undefined} onClick={copy}>
-      {result === null && shown !== undefined ? shown : t(result === null ? (named ? labelKey : "copy.action") : `copy.${result}`, values)}
-    </button>
+    <>
+      <button type="button" className={className === undefined ? "nd-copy" : `nd-copy ${className}`} aria-label={result === null ? t(labelKey, values) : undefined} onClick={copy}>
+        {result === null && shown !== undefined ? shown : t(result === null ? (named ? labelKey : "copy.action") : `copy.${result}`, values)}
+      </button>
+      {announce ? (
+        <span className="nd-visually-hidden" role="status">
+          {result === null ? null : t(`copy.${result}`)}
+        </span>
+      ) : null}
+    </>
   );
 }
 

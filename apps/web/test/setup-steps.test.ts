@@ -24,7 +24,7 @@ const READY_AUTHS: NdfAuths = {
   logins: [],
 };
 
-const facts = (over: Partial<SetupFacts> = {}): SetupFacts => ({ teams: [], installations: [], machines: [], auths: new Map(), sessions: 0, homePassed: false, beginner: null, ...over });
+const facts = (over: Partial<SetupFacts> = {}): SetupFacts => ({ teams: [], installations: [], machines: [], auths: new Map(), sessions: 0, homePassed: false, repositoryPassed: false, beginner: null, start: null, ...over });
 const states = (f: SetupFacts) => setupProgress(f)?.steps.map((s) => [s.id, s.state, s.blockedBy ?? null]);
 
 describe("ステップの状態", () => {
@@ -107,7 +107,7 @@ describe("ステップの状態", () => {
 
 // ビギナーモード（#1708、beginner-mode.md の「セットアップ」）
 describe("ビギナーモードのステップ", () => {
-  const NONE = { account: false, repository: false };
+  const NONE = { account: false };
   const CONNECTED = [{ team_id: "team_a", state: "active" as const }];
 
   it("最初の 1 人は、ndf-home の代わりに GitHub のアカウントと最初のリポジトリを、App のインストールより先に進める", () => {
@@ -124,8 +124,8 @@ describe("ビギナーモードのステップ", () => {
 
   it("アカウントとリポジトリは本人の印で済み、接続が済めば印が無くても済んだと決まる", () => {
     const stateOf = (over: Partial<SetupFacts>) => states(facts({ teams: [OWNER], ...over }))?.slice(1, 4).map((s) => s?.[1]);
-    expect(stateOf({ beginner: { account: true, repository: false } })).toEqual(["done", "open", "blocked"]);
-    expect(stateOf({ beginner: { account: true, repository: true } })).toEqual(["done", "done", "open"]);
+    expect(stateOf({ beginner: { account: true } })).toEqual(["done", "open", "blocked"]);
+    expect(stateOf({ beginner: { account: true }, repositoryPassed: true })).toEqual(["done", "done", "open"]);
     expect(stateOf({ beginner: NONE, installations: CONNECTED })).toEqual(["done", "done", "done"]);
   });
 
@@ -138,7 +138,7 @@ describe("ビギナーモードのステップ", () => {
   });
 
   it("開くのは 1 つだけで、GitHub の承認を待つ間は、進められる後のステップを選べる。待ちのステップは選べない", () => {
-    const steps = setupProgress(facts({ teams: [OWNER], beginner: { account: true, repository: true } }))!.steps;
+    const steps = setupProgress(facts({ teams: [OWNER], beginner: { account: true }, repositoryPassed: true }))!.steps;
     expect(currentStep(steps, null)).toBe("github");
     expect(currentStep(steps, "machine")).toBe("machine");
     expect(currentStep(steps, "session")).toBe("github");
@@ -164,11 +164,39 @@ describe("セットアップの途中か", () => {
   });
 });
 
+// 始まりの選択で、並びとステップの状態がどう変わるか（#3953）
+describe("始まりを選んだときのステップ", () => {
+  const ids = (over: Partial<SetupFacts>) => setupProgress(facts(over))?.steps.map((s) => s.id);
+
+  it("「新しく作る」は最初のリポジトリのステップを GitHub との接続の前に足し、済むまで接続を待たせる。「今ある」は今の手順のまま", () => {
+    expect(ids({ start: "new" })).toEqual(["team", "home", "repository", "github", "machine", "auth", "session"]);
+    expect(ids({ start: "existing" })).toEqual(ids({}));
+    const github = (over: Partial<SetupFacts>) => states(facts({ teams: [OWNER], start: "new", ...over }))?.find(([id]) => id === "github");
+    expect(github({})).toEqual(["github", "blocked", "repository"]);
+    expect(github({ repositoryPassed: true })).toEqual(["github", "open", null]);
+  });
+
+  it("参加したチームだけがある人は、選ぶまではそのチームで始め、選ぶと自分のチームを作る所から始める。参加したチームの名前は残る", () => {
+    expect(ids({ teams: [MEMBER] })).toEqual(["join", "machine", "auth", "session"]);
+    const own = setupProgress(facts({ teams: [MEMBER], start: "existing" }))!;
+    expect(own.steps[0]).toEqual({ id: "team", state: "open" });
+    expect(own.joined).toEqual(["globex"]);
+  });
+});
+
 // 最初のセッションを 1 手で始める（#1542。fewer-actions.md の「セットアップ」の 14）
 describe("最初のセッションの始め方", () => {
   const first = (over: Partial<FirstSessionFacts> = {}) =>
-    firstSession({ projects: [], repositories: [], owned: ["team_a"], available: ["acme/web"], chosen: null, created: null, ...over });
+    firstSession({ projects: [], repositories: [], owned: ["team_a"], available: ["acme/web"], chosen: null, created: null, made: null, ...over });
   const PROJECT = { project_id: "prj_a", team_id: "team_b", name: "globex-web" };
+
+  it("新しく作ったリポジトリは、前からあるプロジェクトで始めずに、そのプロジェクトを作って始める", () => {
+    const repositories = [{ project_id: "prj_a", github_repo: "acme/web", primary: true }];
+    const given = { projects: [PROJECT], repositories, available: ["acme/web", "acme/my-first-app"] };
+    expect(first({ ...given, made: "acme/my-first-app" })).toMatchObject({ kind: "create", projectName: "my-first-app", repository: "acme/my-first-app" });
+    // まだ使えるようになっていなければ、前からあるものを出す
+    expect(first({ ...given, made: "acme/not-yet" })).toMatchObject({ kind: "start", projectId: "prj_a" });
+  });
 
   it("プロジェクトが無ければ、結んだリポジトリの名前でプロジェクトを作って始める", () => {
     expect(first()).toEqual({ kind: "create", teamId: "team_a", projectName: "web", repository: "acme/web", candidates: ["acme/web"] });

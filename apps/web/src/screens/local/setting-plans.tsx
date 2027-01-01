@@ -22,7 +22,7 @@ import { type SettingsAction, useSettingsAction } from "../shared/settings-actio
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import type { KeptDrafts } from "./kept-draft.ts";
 import { type LinkedRepositories, PlanGithub, type TeamNeed } from "./plan-github.tsx";
-import { hasSecretEntry, SecretEntryCard } from "./secret-entry.tsx";
+import { hasOpenSecretEntry, hasSecretEntry, SecretEntryCard } from "./secret-entry.tsx";
 import { type MoveField, SecretMoveField } from "./secret-move-field.tsx";
 import { SecretShareNote, type ShareTarget } from "./secret-share-note.tsx";
 import { UnsavedCounts } from "./unsaved-counts.tsx";
@@ -34,21 +34,31 @@ import { UnsavedCounts } from "./unsaved-counts.tsx";
 type Plan = ListRow<"setting_plans.list">;
 type PlanChange = Plan["changes"][number];
 type Change = Extract<PlanChange["change"], { kind: Exclude<SessionSettingChange, SecretEntryChange>["kind"] | "session_create" }>;
+/** 後の版が書く種類。題だけを出し、確定の操作は出さない。secret_entry は、預けた値（held）を使うものだけが当たる */
+type LaterKind = "secret_update" | "secret_delete" | "repository_remove" | "repository_documents" | "seat_update" | "seat_delete" | "cloud_federation" | "secret_entry";
+type LaterChange = Extract<PlanChange["change"], { kind: LaterKind }>;
 /** 案の変更 1 件と、案の中の番号。moveTo は、シークレットを移す先に本人が選んだアカウントグループ */
 type Entry = PlanChange & { readonly index: number; readonly change: Change; readonly moveTo?: HeldAccountGroupRef | undefined };
 /** シークレットを渡す変更の、確かめるものの欄。すべて読めたかを onRead で受ける */
 type ShareField = { readonly target: ShareTarget; readonly onRead: (isRead: boolean) => void };
 type Values = PlanChange["before"];
 /** 見出しと値の文を持つ変更。会話のカードの種類と、設定の控えの取り込みの案（ndf-home-import.tsx）が使う種類 */
-type Described = Pick<PlanChange, "names" | "before"> & { readonly change: Extract<PlanChange["change"], { kind: Change["kind"] | "team_create" | "team_rename" | "project_rename" | "account" }> };
+type Described = Pick<PlanChange, "names" | "before"> & { readonly change: Extract<PlanChange["change"], { kind: Change["kind"] | "team_create" | "team_rename" | "project_rename" | "account" | LaterKind }> };
 
 /** 案を読み直す間隔（ミリ秒） */
 const POLL_MS = 5_000;
 
-/** カードで確定しない種類。PC から転送は件数だけを、シークレットの入力は別のカード（secret-entry.tsx）を出す。ほかは、設定の控えの取り込みの案か、前に書いた案だけにある種類で、このカードには出さない */
-const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], Change["kind"]>, "count" | "entry" | "hidden">> = {
+/** カードで確定しない種類。PC から転送は件数だけを、シークレットの入力は別のカード（secret-entry.tsx）を出す。title は後の版が書く種類で、題だけを出す。ほかは、設定の控えの取り込みの案か、前に書いた案だけにある種類で、このカードには出さない */
+const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], Change["kind"]>, "count" | "entry" | "title" | "hidden">> = {
   secret_transfer: "count",
   secret_entry: "entry",
+  secret_update: "title",
+  secret_delete: "title",
+  repository_remove: "title",
+  repository_documents: "title",
+  seat_update: "title",
+  seat_delete: "title",
+  cloud_federation: "title",
   team_create: "hidden",
   team_rename: "hidden",
   project_rename: "hidden",
@@ -63,7 +73,8 @@ const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], 
 const isConfirmedHere = (change: PlanChange["change"]): change is Change => !(change.kind in NOT_CONFIRMED_HERE) && !("team_change" in change) && !("project_change" in change);
 
 const entriesOf = (plan: Plan): Entry[] => plan.changes.flatMap((entry, index) => (isConfirmedHere(entry.change) ? [{ ...entry, change: entry.change, index }] : []));
-const isOpen = (plan: Plan): boolean => !plan.direct && plan.changes.some(({ change, state }) => state === "open" && (isConfirmedHere(change) || NOT_CONFIRMED_HERE[change.kind] === "count"));
+const isTitleOnly = (change: PlanChange["change"]): change is LaterChange => (change.kind === "secret_entry" ? change.held !== undefined : change.kind in NOT_CONFIRMED_HERE && NOT_CONFIRMED_HERE[change.kind as keyof typeof NOT_CONFIRMED_HERE] === "title");
+const isOpen = (plan: Plan): boolean => !plan.direct && plan.changes.some(({ change, state }) => state === "open" && (isConfirmedHere(change) || isTitleOnly(change) || NOT_CONFIRMED_HERE[change.kind] === "count"));
 
 /** アカウントの設定の変更が、今どの値にしたか。確定を待つ間は null */
 function accountValuesOf({ change, before, state }: PlanChange): Values | null {
@@ -140,7 +151,7 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
   const shown = (plans ?? []).filter(isOpen);
   // シークレットの入力のカード。入れ終えた後も、次の案が出るまでは「登録済み」を出す
   const entriesOn = useContext(FeatureFlagsContext).get("mission_scenarios") === true;
-  const secretPlans = entriesOn ? (plans ?? []).filter((plan, at) => hasSecretEntry(plan) && (at === 0 || plan.changes.some(({ change, state }) => change.kind === "secret_entry" && state === "open"))) : [];
+  const secretPlans = entriesOn ? (plans ?? []).filter((plan, at) => hasSecretEntry(plan) && (at === 0 || hasOpenSecretEntry(plan))) : [];
   // チームごとの、導入で許したリポジトリ。読めるまでは無い
   const [linked, setLinked] = useState<LinkedRepositories>(new Map());
   const onLinked = useCallback((teamId: string, repositories: ReadonlySet<string> | null) => {
@@ -342,7 +353,7 @@ function OpenPlan({ plan, online, busy, linked, kept, teams, projectTeams, conne
   const [readShares, onShareRead] = useReadShares();
   const owned = ownedOf(teams);
   const entries = editedEntries(plan, edits, owned);
-  if (entries.length === 0) return <TransferPlan plan={plan} />;
+  if (entries.length === 0) return plan.changes.some(({ change }) => isTitleOnly(change)) ? <TitleOnlyChanges plan={plan} /> : <TransferPlan plan={plan} />;
   const selected = entries.filter(({ index, state }) => state === "open" && !edits.skipped.includes(index));
   const chosen = selected.filter((entry) => isReady(entry, linked, projectTeams, readShares)).map((entry) => ({ index: entry.index, change: sentChange(entry) }));
   const toggle = (index: number, on: boolean) => setEdits({ ...edits, skipped: on ? edits.skipped.filter((other) => other !== index) : [...edits.skipped, index] });
@@ -367,10 +378,30 @@ function OpenPlan({ plan, online, busy, linked, kept, teams, projectTeams, conne
           </PlanChangeRow>
         );
       })}
+      <TitleOnlyChanges plan={plan} />
       {needsOf(selected, teams, projectTeams).map(connection)}
       <Button variant="primary" needsConnection={!online} disabled={busy || chosen.length === 0 || chosen.some(({ change }) => hasBlank(change))} onClick={() => onConfirm(chosen)}>
         {t("local.settingPlans.confirm", { count: chosen.length })}
       </Button>
+    </div>
+  );
+}
+
+/** まだ確定できない変更の題と、確定できないこと。無ければ何も出さない */
+function TitleOnlyChanges({ plan }: { plan: Plan }) {
+  const { t } = useI18n();
+  const entries = plan.changes.flatMap(({ change, ...entry }, index) => (isTitleOnly(change) ? [{ ...entry, change, index }] : []));
+  if (entries.length === 0) return null;
+  return (
+    <div data-part="title-only">
+      <p className="nd-note">{t("local.settingPlans.notYet")}</p>
+      {entries.map((entry) => (
+        <div key={entry.index} className="nd-setting-change" data-change={entry.change.kind} data-state={entry.state}>
+          <p>
+            {titleOf(t, entry)} {entry.state === "applied" ? <StatusBadge tone="done" labelKey="local.settingPlans.applied" /> : null}
+          </p>
+        </div>
+      ))}
     </div>
   );
 }
@@ -441,6 +472,14 @@ const TITLES: { readonly [K in DescribedChange["kind"]]: (t: I18n["t"], change: 
   session_create: (t, { name, repository, branch }, { project, machine }) =>
     branch === undefined ? t("local.settingPlans.changes.session_create", { project, name, machine, repository }) : t("local.settingPlans.changes.session_create_branch", { project, name, machine, repository, branch }),
   session_delete: (t, _, { session, machine }) => t("local.settingPlans.changes.session_delete", { session, machine }),
+  secret_entry: (t, { name }) => t("local.settingPlans.changes.secret_entry_held", { name }),
+  secret_update: (t, { name }) => t("local.settingPlans.changes.secret_update", { name }),
+  secret_delete: (t, { name }) => t("local.settingPlans.changes.secret_delete", { name }),
+  repository_remove: (t, { github_repo: repository }, { project }) => t("local.settingPlans.changes.repository_remove", { project, repository }),
+  repository_documents: (t, { github_repo: repository }, { project }) => t("local.settingPlans.changes.repository_documents", { project, repository }),
+  seat_update: (t, { role }, { team, before, unknown }) => t("local.settingPlans.changes.seat_update", { team, name: String(before.display_name ?? unknown), role: t(`settings.team.roles.${role}`) }),
+  seat_delete: (t, _, { team, before, unknown }) => t("local.settingPlans.changes.seat_delete", { team, name: String(before.display_name ?? unknown) }),
+  cloud_federation: (t, _, { project }) => t("local.settingPlans.changes.cloud_federation", { project }),
 };
 
 export function titleOf(t: I18n["t"], { change, names, before }: Described): string {

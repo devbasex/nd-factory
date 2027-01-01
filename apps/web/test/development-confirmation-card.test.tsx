@@ -5,7 +5,8 @@ import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { RouteClient } from "../src/app/operations.ts";
 import { DevelopmentConfirmationContext } from "../src/screens/local/development-confirmation-card.tsx";
 import { NO_SUBAGENTS, ToolCallCard } from "../src/screens/local/tool-view.tsx";
-import type { AssistantBlock } from "../src/transcript/types.ts";
+import { developmentConfirmationOf } from "../src/transcript/development-confirmation.ts";
+import type { AssistantBlock, ToolResult } from "../src/transcript/types.ts";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 import { installLocks } from "./support/signout-env.ts";
@@ -70,6 +71,21 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 afterEach(unmountAll);
+
+describe("確認のカードの読み方", () => {
+  const printed = (text: string, isError = false): ToolResult => ({ isError, parts: [{ type: "text", text }] });
+  const LINE = JSON.stringify(CARD);
+
+  it("後ろに別の出力が続いても読み、2 つあれば後ろのほうを読む", () => {
+    const older = JSON.stringify({ ...CARD, source: { ...CARD.source, commit: "d".repeat(40) } });
+    expect(developmentConfirmationOf(printed(`${older}\n${LINE}\n{"ok":true}\nexit=0\n`))).toEqual(CARD);
+  });
+
+  it("失敗した結果と、形の合わない行だけの結果は読まない", () => {
+    expect(developmentConfirmationOf(printed(`${LINE}\nexit=1`, true))).toBeNull();
+    expect(developmentConfirmationOf(printed(`${JSON.stringify({ ...CARD, files: [] })}\n{"ok":true}\nexit=0`))).toBeNull();
+  });
+});
 
 describe("確認のカード", () => {
   it("送り先・読める人・プロジェクト・チームと、文書・Issue・依頼の全文と、見つけた所と、渡さないものの一覧を出す", async () => {

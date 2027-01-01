@@ -1,0 +1,10 @@
+{
+  "order": 350,
+  "description": "初めて使う人の案内（issues/3953/design.md）。セットアップとトップに出す始まりの選択と、最初の 1 件の案内",
+  "descriptionKey": "feature_flag.first_guide",
+  "defaultValue": false,
+  "offReason": "始まりの選択はできた。最初の 1 件の案内（会話のページの一覧）がまだ無い",
+  "kind": "release",
+  "removeBy": "2027-04-01",
+  "issue": "#3953"
+}

@@ -51,6 +51,8 @@ async function open(page: Page, path: string, { subs = [] }: { subs?: typeof SUB
       "approvals.list": listOf([]),
       "local_inputs.list": listOf([]),
       "session_queues.list": listOf([]),
+      // 見本の設定の案のカードを会話に出さない。読み終える順でスクロールの位置が変わり、上に張り付く「キュー」のリンクが重なると、押せる範囲の検査が揺れる
+      "setting_plans.list": listOf([]),
       "session_editors.open": (item: Row) => ({ ok: true, item: { editor_id: EDITOR_ID, session_id: item["session_id"], relay_url: relayOf(item["session_id"]), ticket: TICKET, ticket_expires_at: ago(-60) } }),
       "session_editors.close": { ok: true, item: { editor_id: EDITOR_ID } },
       "session_editors.extend": { ok: true, item: { editor_id: EDITOR_ID, link_expires_at: ago(-900) } },

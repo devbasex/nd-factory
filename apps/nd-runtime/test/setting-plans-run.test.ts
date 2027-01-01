@@ -2,9 +2,13 @@ import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CurrentSettings } from "@nd-factory/contracts/machine-endpoint";
+import { createCollectorContext } from "../src/collect.ts";
 import { type CommandRunner, createCommandRunner } from "../src/command.ts";
 import { ndSettingsCommand } from "../src/setting-plans.ts";
+import { addContainerSession, fakeDocker, makeContainer } from "./fixtures/collector.ts";
+import { addFakeProcess } from "./fixtures/fake-proc.ts";
 import { createHarness, type Harness } from "./fixtures/run-harness.ts";
+import { jsonlLine } from "./fixtures/sessions.ts";
 import { fakeIo } from "./support.ts";
 
 // コンテナの中の `nd-settings` が共有の場所へ書いた依頼を、nd ランタイムがサーバーへ送り、結果をコマンドが出すまで（docs/nd-factory/detail/api.md の「設定の案」）。
@@ -138,5 +142,58 @@ describe("runCommand: 設定の案", () => {
     await h.runFor(10_000);
     expect(JSON.stringify([io.err, io.out])).toContain("settings_planned");
     expect(JSON.stringify([planned, io.err, io.out, server.heartbeats])).not.toContain(SECRET);
+  });
+
+  /** オーガナイザーとバトラーの会話があり、claude の番号 pid の下で `nd-settings` を打つ。開いているファイルは、コマンドを動かすこのプロセスのものを読む */
+  async function startUnder(pid: number, isOn: boolean | null, readsRole = true) {
+    const { dir } = await makeContainer(relayRoot, SES, { dockerId: "d9" });
+    const place = { id: SES, dir, projects: join(dir, "projects") };
+    await addContainerSession(place, "w-org", { content: jsonlLine(1), process: { pid: 4100, started: "1" } });
+    await addContainerSession(place, "w-butler", { role: "butler", content: jsonlLine(1), process: { pid: 4200, started: "2" } });
+    const proc = join(h.root, "proc");
+    for (const [one, started] of [[4100, "1"], [4200, "2"], [4300, "3"]] as const) await addFakeProcess(proc, { pid: one, parent: 1, args: ["claude"], started });
+    await addFakeProcess(proc, { pid: 4900, parent: pid, args: ["node", "nd-runtime.mjs"] }, { dir: `/proc/${process.pid}/fd` });
+    h.server.featureFlags = isOn === null ? [] : [{ name: "session_settings", on: isOn }];
+    const sessionDocker: CommandRunner = async (args, opts) => {
+      if (!args.includes("/proc")) return await docker(args, opts);
+      return readsRole ? await docker(args.map((arg) => (arg === "/proc" ? proc : arg)), opts) : { code: 1, stdout: "", stderr: "" };
+    };
+    h.start({ collector: createCollectorContext(fakeDocker(relayRoot, { ps: ["d9 running"] }).run, {}, join(h.dir, "nd-runtime.mjs")), sessionDocker });
+    await h.runUntil(() => h.server.heartbeats.some((beat) => JSON.stringify(beat).includes("w-butler")), 2_000);
+  }
+
+  it.each([
+    ["オーガナイザー", 4100, "organizer"],
+    ["バトラー", 4200, "butler"],
+    ["一覧に無い会話", 4300, "other"],
+  ])("トグルが On なら、%s から出した依頼の役を要求に載せ、どの役でも show で読める", async (_name, pid, role) => {
+    h.server.settingPlanResult = () => ({ result: "settings", settings: now });
+    await startUnder(pid, true);
+    const shown = await command("show");
+    expect([shown.code, JSON.parse(shown.out)]).toEqual([0, now]);
+    expect(h.server.settingPlans).toEqual([{ session_id: SES, changes: [], role }]);
+  });
+
+  it.each([["Off", false], ["前の版の API で、知らされていない", null]])("トグルが %s なら、役を載せない", async (_name, isOn) => {
+    h.server.settingPlanResult = () => ({ result: "settings", settings: now });
+    await startUnder(4100, isOn);
+    expect((await command("show")).code).toBe(0);
+    expect(h.server.settingPlans).toEqual([{ session_id: SES, changes: [] }]);
+  });
+
+  it("役を読めなくても、other として依頼を届ける", async () => {
+    h.server.settingPlanResult = () => ({ result: "settings", settings: now });
+    await startUnder(4100, true, false);
+    expect((await command("show")).code).toBe(0);
+    expect(h.server.settingPlans).toEqual([{ session_id: SES, changes: [], role: "other" }]);
+  });
+
+  it("依頼のファイルに役を書いても、要求に載らない", async () => {
+    await startUnder(4300, true);
+    const id = "01890a5d-ac96-474b-8bce-0000000000b1";
+    await mkdir(join(relayRoot, SES, "setting-plans"), { recursive: true });
+    await writeFile(join(relayRoot, SES, "setting-plans", `${id}.request`), JSON.stringify({ request_id: id, changes: [], role: "organizer" }));
+    await h.runFor(20_000, 2_000);
+    expect(h.server.settingPlans.filter(({ role }) => role === "organizer")).toEqual([]);
   });
 });
