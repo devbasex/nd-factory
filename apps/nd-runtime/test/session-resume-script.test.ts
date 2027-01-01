@@ -98,6 +98,17 @@ const spawned = async (): Promise<string[]> => {
 const leftOf = (out: string) => stopLeft.parse(JSON.parse(/^left: (.*)$/m.exec(out)?.[1] ?? "null"));
 
 describe("再開した会話に続きを始めさせる", { timeout: RUN_TIMEOUT_MS }, () => {
+  it("計画へ加えられないサブリポジトリがあっても始め、理由を残す（#3684）", async () => {
+    await writeFile(at("project.json"), JSON.stringify({ consultation: false, repositories: [{ github_repo: "acme/web", primary: true }, { github_repo: "acme/tools", primary: false }] }));
+    await mkdir(at("work/tools/.ndf"));
+    await writeFile(at("work/tools/.ndf/release.json"), JSON.stringify({ queue: { authors: "all" } }));
+    await writeFile(at("bin/gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    await stop();
+    await plan("running", ["web"]);
+    await start();
+    expect(await recordsOf("sub-problem-tools")).toMatchObject([{ repository: "acme/tools", code: "issue_authors_open" }]);
+  });
+
   it("再起動が終わったことと、この会話の引継ぎ文書を伝える文を、会話を起こすときに 1 回だけ渡す", async () => {
     await stop();
     await start();

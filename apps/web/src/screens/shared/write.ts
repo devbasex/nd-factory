@@ -16,7 +16,8 @@ import type { ReadTicket } from "../../offline/sync.ts";
 import type { RouteId } from "../../routes/route-table.ts";
 import { type Found, type ListWords, pressCheckOf } from "./press-check.ts";
 import type { MemoryHold } from "./read.ts";
-import { type Caller, callerOf, capacityOf, classifyDirect, type DirectVerdict, type ItemResult, send, type SendPort, sendTimed } from "./write-send.ts";
+import { capacityOf } from "./reply-verdict.ts";
+import { type Caller, callerOf, classifyDirect, type DirectVerdict, type ItemResult, send, type SendPort, sendTimed } from "./write-send.ts";
 
 // フロントの書き込み（#28 の詳細設計の「書き込み」）。入力の検査を通った値から共通の組み立てでアイテムを組み、
 // 操作の 3 つの区分に従って送る列・確定待ち・直の送信へ分ける。直の送信の結果は、確定した・確定していない・

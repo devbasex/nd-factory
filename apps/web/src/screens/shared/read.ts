@@ -1,3 +1,4 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import type { ScreenDevice } from "../../app/device-view.ts";
@@ -8,7 +9,7 @@ import { retryUntilFrom } from "../../offline/send-wait.ts";
 import { kindDefOf, projectIdsOf, type SnapshotKind } from "../../offline/snapshot-kinds.ts";
 import type { ReadTicket, ScreenRead } from "../../offline/sync.ts";
 import type { RouteId } from "../../routes/route-table.ts";
-import { classifyRead, handleAuthReply, type ItemResult, mergePage, pageOf, type ReadVerdict } from "./reply-verdict.ts";
+import { capacityOf, classifyRead, handleAuthReply, type ItemResult, mergePage, pageOf, type ReadVerdict } from "./reply-verdict.ts";
 import { onStaleReads } from "./stale-reads.ts";
 
 // ページの読み出し（#28 の詳細設計の「読み出し」）。写しがあれば先に出し、裏で読み直した結果を状態に分け、
@@ -373,7 +374,7 @@ export type ReadState<T> =
       generation: number;
     }
   | { kind: "empty"; value: T; generation: number }
-  | { kind: "error"; reason?: string }
+  | { kind: "error"; reason?: string; capacity?: Capacity }
   | { kind: "notFound" }
   | { kind: "offline"; value: T | null }
   | { kind: "held" };
@@ -649,7 +650,7 @@ async function reread<R extends RouteId, T>(r: ReadRun<R, T>, shown: Inner | nul
   });
 
   if (verdict.kind === "aborted") return;
-  if (verdict.kind === "error") return showFailed(io, shown ?? memory, verdict.reason, set);
+  if (verdict.kind === "error") return showFailed(io, shown ?? memory, verdict, set);
   if (verdict.kind === "notFound") return applyNotFound(spec, io, ticket, read, shown, hold, sent, order, set, again);
 
   const { projects, cursors, next } = mergedInner(r, fetched, parts, previous === null ? carriedParts(memory, ticket.generation) : partsOf(ops, previous));
@@ -675,8 +676,8 @@ async function fetchReads<R extends RouteId, T>({ spec, client, io, depth, alive
 }
 
 // 読み直せなかった。前の値（kept）を残し、上に「読み直せませんでした」を出す
-function showFailed(io: ScreenIo, kept: Inner | null, reason: string | undefined, set: Setter): void {
-  if (kept === null) set({ ...LOADING, state: { kind: "error", ...(reason === undefined ? {} : { reason }) } });
+function showFailed(io: ScreenIo, kept: Inner | null, verdict: Extract<ReadVerdict, { kind: "error" }>, set: Setter): void {
+  if (kept === null) set({ ...LOADING, state: { kind: "error", ...(verdict.reason === undefined ? {} : { reason: verdict.reason }), ...capacityOf(verdict) } });
   else if (kept.state.kind === "rows") set({ ...kept, state: { ...kept.state, failedAt: io.clock.epochMs() } });
 }
 

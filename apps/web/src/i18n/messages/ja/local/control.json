@@ -20,6 +20,25 @@
         "title": "プロジェクトに登録していないリポジトリの引継ぎ文書 {{count}} 件は、コピーを残していないため、ほかのセッションへ引き継げません",
         "next": "リポジトリを登録した後、このセッションに引継ぎ文書を書き直させると、コピーが残ります"
       },
+      "subProblems": {
+        "title": "使えないサブリポジトリがあります。ほかのリポジトリの作業は続いています",
+        "reason": {
+          "clone_failed": "{{repository}}: 取得できませんでした",
+          "patrols_unread": "{{repository}}: メインのリポジトリの巡回の設定を読めないため、計画に加えていません",
+          "patrol_unset": "{{repository}}: 巡回の値がまだ無いため、計画に加えていません",
+          "leave_failed": "{{repository}}: 巡回の値がまだ無いのに、計画に残っています",
+          "issue_authors_open": "{{repository}}: だれの Issue でも実行する設定の公開リポジトリのため、計画に加えていません",
+          "join_failed": "{{repository}}: 計画に加えられませんでした"
+        },
+        "next": {
+          "clone_failed": "次にすること: 連携した GitHub のアカウントがこのリポジトリを読めることを確認してから、セッションを再起動してください",
+          "patrols_unread": "次にすること: メインのリポジトリの .ndf/settings.json を直すよう、会話で頼んでください",
+          "patrol_unset": "次にすること: 巡回の値を書く Pull Request をマージしてください。無ければ、プロジェクトの設定のリポジトリの「巡回」で値を選ぶと作成されます",
+          "leave_failed": "次にすること: 巡回の値を書く Pull Request をマージしてください。無ければ、プロジェクトの設定のリポジトリの「巡回」で値を選ぶと作成されます",
+          "issue_authors_open": "次にすること: このリポジトリの .ndf/release.json の queue.authors を、all でない値に直してください",
+          "join_failed": "次にすること: /work/.nd/join.log を読んで原因を直すよう、会話で頼んでください"
+        }
+      },
       "refusals": {
         "title": "このセッションが送ったものを、サーバーが断りました。何が断られたかは、会話の知らせで読めます",
         "at": "{{time}}: {{reason}}",

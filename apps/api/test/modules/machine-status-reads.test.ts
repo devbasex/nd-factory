@@ -57,7 +57,7 @@ const setup = ({ on = true, features = ["machine_status_read"], machine = {} }: 
   w.project(HOME, HOME_TEAM);
   w.session();
   w.session({ session_id: HOME_SES, project_id: HOME, team_id: HOME_TEAM });
-  if (on) w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "status_panel", on, updated_at: "2026-12-01T00:00:00.000Z" }));
+  w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "status_panel", on, updated_at: "2026-12-01T00:00:00.000Z" }));
   const machineDb = grantedDb(w.db);
   const read = (principal: Principal, read_id?: string, machine_id: string = MCH) => w.read(principal, "machine_status.read", { machine_id, ...(read_id === undefined ? {} : { read_id }) });
   const ask = async (principal: Principal): Promise<string> => {
@@ -126,7 +126,7 @@ describe("頼みと読み直し", () => {
     expect(at.rows()).toEqual([]);
   });
 
-  it("トグル status_panel が既定（Off）の間は、頼みも読み直しも feature_disabled で断り、頼みを残さない", async () => {
+  it("トグル status_panel が Off の間は、頼みも読み直しも feature_disabled で断り、頼みを残さない", async () => {
     const at = setup({ on: false });
     for (const caller of [human(OWNER), delegated()]) {
       expect(await at.read(caller)).toEqual(refusal(404, "feature_disabled"));
@@ -227,7 +227,7 @@ describe("nd ランタイムとの受け渡し", () => {
   const beat = async ({ features = "machine_status_read", on = true, over = {} }: { features?: string; on?: boolean; over?: Record<string, unknown> } = {}) => {
     const e = await newEnv();
     e.table.seed("local", seeded as never);
-    if (on) e.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "status_panel", on, updated_at: AT }));
+    e.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "status_panel", on, updated_at: AT }));
     const response = await send(e, { version: "2026.1226.100", features, body: heartbeatBody(over, e.key) });
     return { body: bodyOf(response), row: e.table.rows("local").find((row) => row["sk"] === seeded.sk) };
   };

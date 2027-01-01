@@ -1,6 +1,7 @@
 import { isFeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { CommandRunner } from "../command.ts";
 import type { CollectorContext } from "../collect.ts";
+import { createDockerEngine } from "../docker-engine.ts";
 import type { FeatureFlagHolder } from "../feature-flags.ts";
 import { createGuideModeHolder } from "../guide-mode.ts";
 import { RUNTIME_CONTAINER, type RuntimeContainer } from "../runtime-container.ts";
@@ -26,6 +27,7 @@ import { createHandoffReceiver, createRelayFileReader } from "../session-handoff
 import { createSecretReceiver } from "../session-secrets.ts";
 import { maskedRunner } from "../session-shell.ts";
 import { createStatusReads, type SharedRead } from "../session-status.ts";
+import { createWorkspaceSizes } from "../workspace-sizes.ts";
 import type { RunBase } from "./base.ts";
 
 // セッションのコンテナと、始める途中のセッションへ渡すもの（シークレット・クラウドの証明・ミッションの証明・引継ぎ文書・PC の設定）の受け取り手
@@ -202,6 +204,8 @@ export function createSessions(base: RunBase, deps: SessionsDeps) {
   const guideMode = createGuideModeHolder();
   const containerOf = (sessionId: string): string => sessionNames(sessionId, machineId).container;
   const { carryAsks, carryOmitted, carries, arrivals } = createCarryEnds(base, deps, { containerOf, generationOf: generations.of, work: () => carryWork });
+  const engine = createDockerEngine(docker);
+  const workspaceSizes = createWorkspaceSizes({ dir, engine, now, log, signal });
   const sessionContainers = createSessionManager({
     dir,
     machineId,
@@ -244,7 +248,7 @@ export function createSessions(base: RunBase, deps: SessionsDeps) {
     beforeSidecar,
     onSessionStopped,
     releaseCarry: carries.release,
-    forgetLeft: carryOmitted.left.remove,
+    forgetLeft: async (sessionId) => void (await Promise.all([carryOmitted.left.remove(sessionId), workspaceSizes.forget(sessionId)])),
     carryIn: arrivals,
   });
   const { followMissions, followConnectors } = createFollowers(log, featureFlags, keepers, sessionContainers);
@@ -257,6 +261,8 @@ export function createSessions(base: RunBase, deps: SessionsDeps) {
   return {
     /** セッションのコンテナを扱う `docker` */
     docker: deps.docker,
+    engine,
+    workspaceSizes,
     manager: sessionContainers,
     places: sessionPlaces,
     pausedIds,

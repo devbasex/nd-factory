@@ -199,12 +199,15 @@ describe("registerCommand", () => {
     await expect(stat(join(dir, STOP_FILE))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("401 は理由を出して終了コード 1", async () => {
+  it.each([
+    [401, "machine_deleted"],
+    [400, "body_invalid"],
+  ])("%i は理由を出して終了コード 1", async (status, reason) => {
     await initKey();
-    server = await startServer((_req, res) => reply(res, 401, { reason: "machine_deleted" }));
+    server = await startServer((_req, res) => reply(res, status, { reason }));
     const result = await register({ api: server.origin, yes: true });
     expect(result.code).toBe(1);
-    expect(result.err.join("\n")).toContain("machine_deleted");
+    expect(result.err.join("\n")).toContain(reason);
     expect(result.err.join("\n")).toContain("登録し直して");
   });
 

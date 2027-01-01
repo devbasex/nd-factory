@@ -53,6 +53,14 @@ describe("キューの項目を絞る（#2625）", () => {
   });
 });
 
+it("サブリポジトリの理由（sub_problems）を送らない前の版の nd ランタイムのキューも、今のとおり受ける（#3684）", () => {
+  const before = { status_version: "1", state: "running", concurrency: 2, running: 0, items: [], runs: [] };
+  expect(sessionQueue.parse(before)).toEqual(before);
+  const sent = { ...before, sub_problems: [{ repository: "acme/docs", code: "clone_failed", at: "2026-12-14T09:30:00.000Z" }] };
+  expect(sessionQueue.parse(sent)).toEqual(sent);
+  expect(readTolerant(sessionQueue.omit({ sub_problems: true }), sent).data).toEqual(before);
+});
+
 it("前の版のフロントは、新しい nd ランタイムの足した項目（start_position・omitted）だけを落として、残りを今のとおり読む", () => {
   const before = sessionQueue.omit({ omitted: true }).extend({ items: queueItem.omit({ start_position: true }).array() });
   const queue = { status_version: "1", state: "running", concurrency: 2, running: 0, items: [item("web", "#1", "queued", { position: 1 })], runs: [] };

@@ -41,6 +41,16 @@ export type SubPatrolReading = z.infer<typeof subPatrolReading>;
 export const subPatrolChange = z.strictObject({ repository: githubRepo, value: subPatrolValue, expected: subPatrolReading });
 export type SubPatrolChange = z.infer<typeof subPatrolChange>;
 
+// サブリポジトリを取得か計画へ加えられない理由（docs/nd-factory/detail/session-claude.md の「プロジェクトの設定の写し」）。サブリポジトリごとに今の理由を 1 つだけ持つ。
+// clone_failed は取得できない、patrols_unread はメインのリポジトリの巡回の設定を読めない、patrol_unset は巡回の値がまだ無い、leave_failed は値が無いのに計画から外せない、
+// issue_authors_open は公開リポジトリでだれの Issue でも流す設定になっている、join_failed は NDF が計画へ加えなかった。at は、その理由が初めて起きた時刻
+export const subProblemCode = z.enum(["clone_failed", "patrols_unread", "patrol_unset", "leave_failed", "issue_authors_open", "join_failed"]);
+export type SubProblemCode = z.infer<typeof subProblemCode>;
+export const subProblem = z.strictObject({ repository: githubRepo, code: subProblemCode, at: utcDateTime });
+export type SubProblem = z.infer<typeof subProblem>;
+// プロジェクトの設定の写しのリポジトリの数の上限（SESSION_PROJECT_REPOSITORIES_MAX）と同じにし、理由を切り落とさない
+export const SUB_PROBLEMS_MAX = 100;
+
 // 次の巡回の時期（`ndf supervisor --status` の `sub_patrols`）。契機のどれか 1 つに当たれば始まる。
 // every は頻度の値、at は時間で決まる次の日時、left は量で決まる次の巡回までの残り。at と left は片方だけが値を持つ
 export const subPatrolTimes = z.array(z.strictObject({ kind: word, triggers: z.array(z.strictObject({ trigger: z.string().min(1).max(64), every: z.number(), at: utcDateTime.nullable(), left: z.int().min(0).nullable() })).max(SUB_PATROL_TRIGGERS_MAX) })).max(SUB_PATROL_KINDS_MAX);

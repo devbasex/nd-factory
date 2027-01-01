@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TriageOutcome } from "../src/approval-triages.ts";
 import { INTAKE_REASONS } from "../src/approvals-status.ts";
 import { approvalLines } from "../src/approvals-preview.ts";
+import type { OnRejected, Rejected } from "../src/client.ts";
 import { createRefusalNotices, type RefusalNotice } from "../src/refusal-notices.ts";
 import { type ApprovalsDeps, createApprovals } from "../src/run/approvals.ts";
 import type { RunBase } from "../src/run/base.ts";
@@ -52,10 +53,12 @@ function setup() {
     sent: 0,
   };
   const make = () => {
-    const exchange = async (kind: string) => {
+    const exchange = async (kind: string, _route: string, _body: unknown, _shape: unknown, _sessions?: unknown, onRejected?: OnRejected) => {
       if (kind === "approval") state.sent += 1;
       const answer = kind === "approval" ? state.answer : "kind" in state.triage ? state.triage : { results: [state.triage] };
-      return "kind" in answer ? { data: null, failed: answer } : { data: answer, failed: null };
+      if (!("kind" in answer)) return { data: answer, failed: null };
+      onRejected?.(answer as Rejected);
+      return { data: null, failed: answer };
     };
     const jobs = {
       read_approvals: async () => [{ container_id: SES, repository: "acme/web", approvals: state.waiting, unread: [] }],

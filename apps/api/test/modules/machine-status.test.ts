@@ -33,7 +33,7 @@ const setup = ({ on = true, features = ["machine_status"], editors = true, machi
   const access: EditorAccess = { store, relay, relayUrl: RELAY_URL };
   const w = world(editors ? { editors: access } : {});
   w.machine(MCH, OWNER, { containers: "ready", runtime_features: features, ...machine });
-  if (on) w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "status_panel", on, updated_at: "2026-12-01T00:00:00.000Z" }));
+  w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "status_panel", on, updated_at: "2026-12-01T00:00:00.000Z" }));
   const open = (principal = human(OWNER), machine_id: string = MCH) => w.call(principal, "machine_status.open", { machine_id }, false);
   const close = (editor_id: string, principal = human(OWNER), machine_id: string = MCH) => w.call(principal, "machine_status.close", { machine_id, editor_id }, false);
   const opened = async (principal = human(OWNER)): Promise<Opened> => {
@@ -100,7 +100,7 @@ describe("中継を開く", () => {
     expect(at.rows()).toHaveLength(1);
   });
 
-  it("トグル status_panel が既定（Off）の間は、どちらの操作も feature_disabled で断り、行もチケットも作らない", async () => {
+  it("トグル status_panel が Off の間は、どちらの操作も feature_disabled で断り、行もチケットも作らない", async () => {
     const at = setup({ on: false });
     expect(await at.open()).toEqual(refusal(404, "feature_disabled"));
     expect(await at.close(`edt_${uuid(0x61)}`)).toEqual(refusal(404, "feature_disabled"));

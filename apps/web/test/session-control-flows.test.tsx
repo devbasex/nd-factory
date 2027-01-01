@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import { subProblemCode } from "@nd-factory/contracts/rows/local/sub-patrols";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ListRow, RouteClient } from "../src/app/operations.ts";
 import { isProgressDocked, useSessionControl } from "../src/screens/local/session-control.tsx";
 import { LocalSessionHead } from "../src/screens/local/session-head.tsx";
 import { MenuToggle } from "../src/ui/menu.tsx";
+import { capacityTextOf, capacityWords, refusedAtLimit } from "./support/capacity.ts";
 import { click, NOW, render, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 
@@ -28,12 +30,12 @@ const SESSION = { machine_id: IDS.machine_id, container_id: IDS.session_id, sess
 type HeadProps = Parameters<typeof LocalSessionHead>[0];
 const DETAIL = <MenuToggle icon="detail" checked={false} onChange={() => {}}>{"内部の行と思考を表示"}</MenuToggle>;
 
-function Head({ client, container, machine }: { client: RouteClient<"R17">; container: ContainerRow; machine: MachineRow }) {
+function Head({ client, container, machine, queue = null }: { client: RouteClient<"R17">; container: ContainerRow; machine: MachineRow; queue?: HeadProps["queue"] }) {
   const control = useSessionControl({ client, io, container, machine, teamId: "team_a", returnTo: "/", reload: () => {} });
   const rest = { session: SESSION, branch: null, state: "idle", ended: false, reload: () => {}, panelToggle: null, detailToggle: DETAIL, onScenarios: null } as unknown as HeadProps;
   return (
     <div data-docked={control !== null && isProgressDocked(control)}>
-      <LocalSessionHead {...rest} client={client} io={io} machine={machine} container={container} control={control} noticesDocked={false} />
+      <LocalSessionHead {...rest} client={client} io={io} machine={machine} container={container} control={control} noticesDocked={false} queue={queue} />
     </div>
   );
 }
@@ -48,7 +50,7 @@ function show(over: Row = {}, { machine = {}, secrets = OFFERED, give = { ok: tr
     "session_secrets.list": () => ({ ok: true, items: secrets, next_cursor: null }),
     "session_secrets.give": () => give,
   });
-  const head = (row: Row) => <Head client={client as unknown as RouteClient<"R17">} container={containerOf(row)} machine={machineOf(machine)} />;
+  const head = (row: Row, queue: Row | null = null) => <Head client={client as unknown as RouteClient<"R17">} container={containerOf(row)} machine={machineOf(machine)} queue={queue as HeadProps["queue"]} />;
   const { host, rerender } = render(head(over));
   const part = (name: string) => host.querySelector<HTMLElement>(`[data-part="${name}"]`);
   const textOf = (name: string) => part(name)?.textContent ?? null;
@@ -66,7 +68,7 @@ function show(over: Row = {}, { machine = {}, secrets = OFFERED, give = { ok: tr
     names,
     openMenu,
     forceMode,
-    become: (row: Row) => rerender(head(row)),
+    become: (row: Row, queue: Row | null = null) => rerender(head(row, queue)),
     docked: () => host.querySelector("[data-docked]")!.getAttribute("data-docked") === "true",
     dialog: () => host.querySelector<HTMLElement>("dialog"),
     pressIn,
@@ -291,6 +293,36 @@ describe("API が断り、会話へ知らせたこと（#3830）", () => {
   });
 });
 
+describe("サブリポジトリを取得か計画へ加えられない理由（#3684）", () => {
+  const problem = (repository: string, code: string) => ({ repository, code, at: new Date(NOW).toISOString() });
+  const rowsOf = (head: Shown) => [...head.host.querySelectorAll('[data-part="control-sub-problems"] li')];
+
+  it.each(subProblemCode.options)("%s は、どのサブリポジトリのことかと、次にすることを 1 つ添えて出す", (code) => {
+    const head = show();
+    head.become({}, { sub_problems: [problem("acme/docs", code)] });
+    const [row] = rowsOf(head);
+    expect(row!.textContent).toContain("acme/docs");
+    expect(row!.textContent!.split("次にすること: ")).toHaveLength(2);
+  });
+
+  it("直ったサブリポジトリの理由だけを消し、項目の無い前の版の nd ランタイムのキューでは、ほかの表示を変えない", () => {
+    const head = show();
+    const plain = head.host.innerHTML;
+    head.become({}, { sub_problems: [problem("acme/docs", "clone_failed"), problem("acme/api", "join_failed")] });
+    expect(rowsOf(head).map((row) => row.getAttribute("data-repository"))).toEqual(["acme/docs", "acme/api"]);
+    head.become({}, { sub_problems: [problem("acme/api", "join_failed")] });
+    expect(rowsOf(head).map((row) => row.getAttribute("data-repository"))).toEqual(["acme/api"]);
+    head.become({}, {});
+    expect(head.host.innerHTML).toBe(plain);
+  });
+
+  it("止まったセッションでは、止まる前の理由を出さない", () => {
+    const head = show();
+    head.become({ state: "stopped" }, { sub_problems: [problem("acme/docs", "clone_failed")] });
+    expect(rowsOf(head)).toEqual([]);
+  });
+});
+
 describe("動いているセッションへシークレットを渡す（#1440）", () => {
   const openGive = async (head: Shown) => {
     await head.choose("シークレットを渡す");
@@ -338,6 +370,16 @@ describe("動いているセッションへシークレットを渡す（#1440�
     const head = show({ secret_ids: [GIVEN] }, { give: { ok: false, status, reason } });
     await head.pressIn(await openGive(head), "渡す");
     expect(head.host.querySelector('[role="alert"]')?.textContent).toContain(text);
+    // API が値を返さなければ、理由の文だけを出す
+    expect(capacityTextOf(head.host)).toBeUndefined();
+  });
+
+  it("上限で断られ、API が値を返したら、理由の文と一緒に今の値・上限・減らし方を出す", async () => {
+    const reply = refusedAtLimit("too_many_secrets", 65, 64);
+    const head = show({ secret_ids: [GIVEN] }, { give: reply });
+    await head.pressIn(await openGive(head), "渡す");
+    expect(head.host.querySelector('[role="alert"]')?.textContent).toContain("64 件までです");
+    expect(capacityTextOf(head.host)).toBe(capacityWords(reply.capacity));
   });
 });
 

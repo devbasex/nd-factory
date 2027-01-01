@@ -20,6 +20,25 @@
         "title": "Handoff documents not saved for other sessions because their repositories are not registered in the project: {{count}}",
         "next": "After the repository is registered, have this session rewrite the handoff document to save a copy"
       },
+      "subProblems": {
+        "title": "Some subrepositories cannot be used. Work on the other repositories continues",
+        "reason": {
+          "clone_failed": "{{repository}}: could not be cloned",
+          "patrols_unread": "{{repository}}: not added to the plan because the patrol settings of the primary repository cannot be read",
+          "patrol_unset": "{{repository}}: not added to the plan because its patrols are not set yet",
+          "leave_failed": "{{repository}}: could not be removed from the plan although its patrols are not set yet",
+          "issue_authors_open": "{{repository}}: not added to the plan because it is a public repository set to run issues from anyone",
+          "join_failed": "{{repository}}: could not be added to the plan"
+        },
+        "next": {
+          "clone_failed": "Next: check that the linked GitHub account can read this repository, then restart the session",
+          "patrols_unread": "Next: ask in the conversation to fix .ndf/settings.json in the primary repository",
+          "patrol_unset": "Next: merge the pull request that sets its patrols. If there is none, choose a value under Patrols for the repository in the project settings to create one",
+          "leave_failed": "Next: merge the pull request that sets its patrols. If there is none, choose a value under Patrols for the repository in the project settings to create one",
+          "issue_authors_open": "Next: change queue.authors in .ndf/release.json of this repository to a value other than all",
+          "join_failed": "Next: ask in the conversation to read /work/.nd/join.log and fix the cause"
+        }
+      },
       "refusals": {
         "title": "The server refused something this session sent. The notice in the conversation says what was refused",
         "at": "{{time}}: {{reason}}",

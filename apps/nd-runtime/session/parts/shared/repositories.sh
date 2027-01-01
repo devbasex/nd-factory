@@ -25,11 +25,17 @@ fetch_repo() {
 open_to_all() {
   [ "$(gh api "repos/$1" --jq .private 2> /dev/null)" != true ] && jq -e '.queue.authors == "all"' "$(clone_dir "$1")/.ndf/release.json" > /dev/null 2>&1
 }
-# 写しにあるサブリポジトリを取得する。取得できなければ、理由を標準エラーに出して次へ進む
+# 写しにあるサブリポジトリを取得する。取得できなければ、理由を残して次へ進む
 clone_subs() {
   local repo
+  forget_subs
   while IFS= read -r repo; do
     [ -n "$repo" ] || continue
-    fetch_repo "$repo" '' > /dev/null || echo "サブリポジトリ $repo を取得できませんでした" >&2
+    if fetch_repo "$repo" '' > /dev/null; then
+      clear_sub "$repo" clone_failed
+    else
+      echo "サブリポジトリ $repo を取得できませんでした" >&2
+      note_sub "$repo" clone_failed
+    fi
   done < <(project_repos sub)
 }

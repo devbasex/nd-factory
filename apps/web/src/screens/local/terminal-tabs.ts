@@ -1,6 +1,8 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import { TERMINALS_PER_SESSION } from "@nd-factory/contracts/rows/local/session-terminals";
 import { decodeTerminalReply, TERMINAL_LIMITS, type TerminalEvent, type TerminalExitReason, type TerminalRequest, type TerminalSize } from "@nd-factory/core/terminal-relay";
 import type { ListRow, RouteClient } from "../../app/operations.ts";
+import { capacityOf } from "../shared/reply-verdict.ts";
 import { classifyDirect } from "../shared/write-send.ts";
 import type { Opened } from "./editor-files-link.ts";
 import { type EditorBlock, editorBlockOf } from "./editor-state.ts";
@@ -35,16 +37,20 @@ export const TERMINAL_UNKNOWN_WAIT_MS = 1_000;
 /** 送り直す回数の上限。指示は、長くて次のハートビート（60 秒）で届く @internal */
 export const TERMINAL_UNKNOWN_TRIES = 65;
 
+/** 開く操作が断られた理由。capacity は、待っても通らない上限で断られ、API が今の値・上限・減らし方を返したときだけ持つ */
+export type TerminalRefusal = { readonly refused: TerminalBlock | "ended"; readonly capacity?: Capacity };
+
 type OpenedTerminal = { readonly terminal_id: string; readonly link: Opened | null };
 
 /** 開く操作を呼び、ターミナルの ID と、新しい中継を開いたならそのチケットを返す。断られたら理由を返す */
-export async function openTerminal(client: LocalClient, place: TerminalPlace, { terminal_id, editor_id }: { readonly terminal_id: string | null; readonly editor_id: string | null }): Promise<OpenedTerminal | TerminalBlock | "ended"> {
+export async function openTerminal(client: LocalClient, place: TerminalPlace, { terminal_id, editor_id }: { readonly terminal_id: string | null; readonly editor_id: string | null }): Promise<OpenedTerminal | TerminalRefusal> {
   const item = { ...place, ...(terminal_id === null ? {} : { terminal_id: terminal_id as never }), ...(editor_id === null ? {} : { editor_id: editor_id as never }) };
   const reply = await client.call("session_terminals.open", [item]).catch(() => null);
-  if (reply === null || reply.kind === "aborted") return "failed";
+  if (reply === null || reply.kind === "aborted") return { refused: "failed" };
   const verdict = classifyDirect(reply, false);
   if (verdict.kind === "confirmed") return verdict.item["item"] as OpenedTerminal;
-  return (verdict.kind === "rejected" ? REFUSED[verdict.reason] : undefined) ?? "failed";
+  if (verdict.kind !== "rejected") return { refused: "failed" };
+  return { refused: REFUSED[verdict.reason] ?? "failed", ...capacityOf(verdict) };
 }
 
 /** 端末の表示。screen は今の表示と過去の行で、前の表示を消してから書く */
@@ -57,7 +63,7 @@ export type TerminalView = { reset(screen: string): void; write(output: Uint8Arr
 export type TerminalStatus =
   | { readonly kind: "waiting" | "opening" | "open" | "reconnecting" }
   | { readonly kind: "ended"; readonly reason: TerminalExitReason | null; readonly code: number | null }
-  | { readonly kind: "blocked"; readonly block: TerminalBlock };
+  | { readonly kind: "blocked"; readonly block: TerminalBlock; readonly capacity?: Capacity };
 
 /** number は題（「ターミナル 1」）の番号で、空いている一番小さい数。タブの間で重ならない。terminalId は、API が渡した ID で、まだなら null */
 type TerminalTab = { readonly number: number; readonly status: TerminalStatus; readonly terminalId: string | null };
@@ -73,7 +79,7 @@ export type TerminalRelay = {
   /** つながっている中継の ID。つながっていなければ null */
   linkedId(): string | null;
   /** 開く操作を呼び、要れば新しい中継へつなぐ。editor_id は、載せる中継 */
-  open(by: LocalClient, terminalId: string | null): Promise<{ readonly terminal_id: string; readonly editor_id: string | null } | TerminalBlock | "ended">;
+  open(by: LocalClient, terminalId: string | null): Promise<{ readonly terminal_id: string; readonly editor_id: string | null } | TerminalRefusal>;
   send(channel: number, request: TerminalRequest): void;
   /** 中継を使い始める。返す関数で使い終える */
   hold(by: LocalClient): () => void;
@@ -217,15 +223,17 @@ function createShellLinks(place: TerminalPlace, relay: TerminalRelay, list: TabL
     shell.asking = true;
     const isNew = shell.terminalId === null;
     setStatus(tab, pending(tab));
-    const granted = await relay.open(by, shell.terminalId).catch(() => "failed" as const);
+    const granted = await relay.open(by, shell.terminalId).catch((): TerminalRefusal => ({ refused: "failed" }));
     shell.asking = false;
     if (!list.isCurrent(tab, shell)) {
       // 待つ間に閉じた。閉じるときにはまだ ID が無かったので、ここで終える
-      if (typeof granted === "object" && isNew) endOnServer(by, granted.terminal_id);
+      if (!("refused" in granted) && isNew) endOnServer(by, granted.terminal_id);
       return;
     }
-    if (granted === "ended") return setStatus(tab, { kind: "ended", reason: null, code: null });
-    if (typeof granted === "string") return setStatus(tab, { kind: "blocked", block: granted });
+    if ("refused" in granted) {
+      if (granted.refused === "ended") return setStatus(tab, { kind: "ended", reason: null, code: null });
+      return setStatus(tab, { kind: "blocked", block: granted.refused, ...capacityOf(granted) });
+    }
     shell.terminalId = granted.terminal_id;
     shell.grantedOn = granted.editor_id;
     list.publish();

@@ -5,9 +5,9 @@ import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import type { RouteId } from "../../routes/route-table.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
 import { type RefusalNext, refusalNextOf, refusalTargetOf } from "./refusal-next.ts";
+import { capacityOf } from "./reply-verdict.ts";
 import { useWriter } from "./use-writer.ts";
 import type { PressAsk, SubmitContext, UnconfirmedWrite, WriteOutcome } from "./write.ts";
-import { capacityOf } from "./write-send.ts";
 
 // 設定のページ（R8〜R10）の書き込みの確定と結果の文言。確定の後と拒まれた後は、書いた後の読み直しの表（stale-reads.ts）が開いている読み出しを読み直す。
 // reload は、表で決まらないフロントの値（読み出しの外で持つ値）を読み直すときだけ渡す。

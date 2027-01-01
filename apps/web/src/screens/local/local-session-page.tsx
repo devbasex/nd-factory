@@ -64,6 +64,7 @@ function TalkHead({ talk, state }: PageProps) {
       container={container}
       control={control}
       noticesDocked={talk.dockedControl !== null}
+      queue={talk.queue.queue}
       reload={feed.reload}
       panelToggle={dock === null ? <PanelToggle open={panels.openPanel} /> : <ProgressOpen open={panels.openProgress} />}
       detailToggle={<TranscriptDetailToggle detail={writing.detail} onChange={writing.setDetail} />}

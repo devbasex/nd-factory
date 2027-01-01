@@ -19,7 +19,8 @@ export function createArea({ base: { waker, status, signal }, link, sessions: { 
     link.mark("session_carry");
     let failed: SendFailure | null = null;
     await carryAsks.exchange(async (sessionId, route, body, shape) => {
-      const answer = await link.request(route, body, shape, [sessionId]);
+      // 断られても、ここでは何もしない: 会話への知らせは要求の列が出し、もう送らないことは、下で settled にして頼んだ側へ返す
+      const answer = await link.request(route, body, shape, [sessionId], () => undefined);
       failed = answer.failed;
       return { data: answer.data, settled: isSettled(answer.failed) };
     });
