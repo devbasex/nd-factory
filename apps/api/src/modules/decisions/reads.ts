@@ -9,10 +9,10 @@ import { DEFAULT_PAGE_LIMIT, failed, pageOf } from "../teams/rules.ts";
 import { displayNameOf } from "../teams/seats.ts";
 import { WAKE_WINDOW_MS } from "../local/inputs.ts";
 import { wakeMachines } from "../local/wake.ts";
-import { actionableHoldOf, answerableNow, type AwaitReads, type Hold, isHandledElsewhere, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestAnswerable, sharedAwaitReads } from "./answerable.ts";
+import { actionableHoldOf, answerableNow, type AwaitReads, handledElsewhereOf, type Hold, notWaitedOf, pullRequestOf, pullTitlesOf, repositoryOf, requestWithheldReason, sharedAwaitReads } from "./answerable.ts";
 import type { DecisionModuleDeps } from "./index.ts";
 import { readMaterial, readRelay } from "./material.ts";
-import { canRead, isOpenToAnswer, isOwnerLogin, loadApproval, soleReaderOf, stateOf, waitingApprovals } from "./waiting.ts";
+import { canRead, isOwnerLogin, loadApproval, soleReaderOf, stateOf, waitingApprovals } from "./waiting.ts";
 
 // waiting_counts.get・approvals.list・approvals.get
 
@@ -149,7 +149,7 @@ async function readDetail(deps: DecisionModuleDeps, ctx: HandlerContext, row: Ap
     answerOf(ctx.db, row, personOf(ctx)),
     repository === undefined || row.pr === undefined ? null : pullRequestOf(deps.github, ctx.db, row.project_id, repository, row.pr),
     waiting ? waitingApprovals(ctx.db, row.project_id).then((rows) => Promise.all([notWaitedOf(ctx.db, row, rows, reads.sessionWaits), actionableHoldOf({ db: ctx.db, reads }, row, rows)] as const)) : ([null, null] as const),
-    waiting && isHandledElsewhere({ ...deps, db: ctx.db, reads }, row, nowMs),
+    waiting ? handledElsewhereOf({ ...deps, db: ctx.db, reads }, row, nowMs) : null,
     reads.disconnectionsOfRow(ctx.db, row, nowMs),
   ]);
   const pullTitles = repository === undefined ? [] : await pullTitlesOf(deps.github, ctx.db, row.project_id, repository, row.pr, material);
@@ -168,7 +168,14 @@ function cannotAnswerOf(row: ApprovalRow, { waiting, notWaited }: ApprovalDetail
 
 /** 待っている依頼を、今答えられるか。一覧と同じ判定を、ここで読んだ資料と PR の今の値で行う */
 const isDetailAnswerable = (row: ApprovalRow, { notWaited, hold, material, pullRequest, elsewhere }: ApprovalDetail): boolean =>
-  isOpenToAnswer(row) && hold === null && requestAnswerable(notWaited === null, row.pr, material.merge?.head ?? null, pullRequest?.github ?? null, elsewhere);
+  requestWithheldReason(row, { hold, waited: notWaited === null, elsewhere, pull: row.pr === undefined ? null : { asked_head: material.merge?.head ?? null, now: pullRequest?.github ?? null } }) === null;
+
+/** 返す Pull Request の値。CI が待っている相手（waiting_on）は判定の中だけで使い、返さない */
+function pullRequestView(pullRequest: ApprovalDetail["pullRequest"]) {
+  if (pullRequest === null || pullRequest.github === null) return pullRequest;
+  const { head_sha, changed_files, changed_lines, ci } = pullRequest.github;
+  return { url: pullRequest.url, github: { head_sha, changed_files, changed_lines, ci } };
+}
 
 /**
  * 答えたばかりでまだ PC へ渡していなければ、その PC を起こし、次のハートビートを待たずに答えを取りに来させる（#1343）。
@@ -208,7 +215,7 @@ export const approvalsGetHandler =
           can_answer: detail.waiting && cannotAnswer === null && detail.hold === null,
           cannot_answer_reason: cannotAnswer,
           material: detail.material,
-          pull_request: detail.pullRequest,
+          pull_request: pullRequestView(detail.pullRequest),
           pull_titles: detail.pullTitles,
           issue_request: null,
           answer: detail.answer,

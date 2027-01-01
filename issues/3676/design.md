@@ -2,7 +2,7 @@
 
 リリースの承認が 1 日半フロントに出ず、気づいたのは人だった。この設計では、PC で待っているものと、サーバーがフロントへ返す値を、今あるハートビートの中で照らす。食い違いは送り直しと読み直しで直し、直らなければ会話へ 1 回だけ頼み、それでも片付かなければ PC の持ち主に知らせる。採らなかった案は[決定の記録](#決定の記録)にある。
 
-nd-factory が回す開発のための、製品の変更である。NDF の側の変更は要らない。コードはまだ作っていない。要求と受け入れ条件は [#3676](https://github.com/devbasex/nd-factory/issues/3676) にある。
+nd-factory が回す開発のための、製品の変更である。NDF の側の変更は要らない。コードは、[どこを変えるか](#どこを変えるか)の順 1 だけを作った。照らす処理はまだ無い。要求と受け入れ条件は [#3676](https://github.com/devbasex/nd-factory/issues/3676) にある。
 
 ## 今の姿
 
@@ -106,7 +106,7 @@ flowchart TD
 
 ## 判定を 2 つ作らない
 
-`isAnswerable` は「はい・いいえ」しか返さず、API の側にも、待っていない理由などを引く所が分かれている。これを、**出さない理由を返す 1 つの関数** にまとめる。
+これまで `isAnswerable` は「はい・いいえ」しか返さず、API の側にも、待っていない理由などを引く所が分かれていた。これを、**出さない理由を返す 1 つの関数** にまとめる。
 
 - `answerable.ts` に `withheldReasonOf` を作り、`isAnswerable` は「理由が無い」と同じにする。一覧・件数・通知・照らす側が、どれもこの関数を通る
 - 照らす側が持つのは、理由から上限を引く表だけである。「出るべきか」を自分では決めない
@@ -334,7 +334,7 @@ Pull Request は次の順に分ける。どれも前のものの上に載る。
 
 | 順 | 扱い | 触る所 |
 | --- | --- | --- |
-| 1. 出さない理由を 1 つの関数にする（振る舞いは変えない） | 実装する | `packages/contracts/src/answerable.ts`、`packages/contracts/src/pull-ci.ts`、`apps/api/src/modules/decisions/answerable.ts`、`apps/api/src/modules/projects/github-app.ts` とそのテスト |
+| 1. 出さない理由を 1 つの関数にする（振る舞いは変えない） | 実装する | `packages/contracts/src/answerable.ts`、`packages/contracts/src/pull-ci.ts`、`apps/api/src/modules/decisions/answerable.ts`、`apps/api/src/modules/decisions/reads.ts`、`apps/api/src/modules/projects/github-app.ts` とそのテスト |
 | 2. 承認・質問・文を照らし、直し、記録する | 実装する | `packages/contracts/src/front-check.ts`（新規。対象・理由の上限・段の決まり）、見張りの行の形（`packages/contracts/src/rows/local/` に新規）、`apps/api/src/modules/machines/front-check.ts`（新規）、`apps/api/src/modules/machines/heartbeats.ts`、`apps/api/src/modules/machines/short-heartbeats.ts`、`apps/api/src/modules/decisions/session.ts`、`packages/contracts/src/operations/machine/heartbeats.ts`、`apps/nd-runtime/src/run/heartbeat.ts`、`packages/contracts/src/runtime-log.ts`、フィーチャートグルの定義、`apps/api/test/modules/idle-hours.test.ts` |
 | 3. セッション・会話の状態と計画を照らす | 実装する | 2 のファイル、`apps/nd-runtime/src/run/readings.ts`、`apps/nd-runtime/src/run/queues.ts` |
 | 4. 会話へ頼み、持ち主に知らせる。連絡の無い PC を見る。トグルを On にする | 実装する | `apps/api/src/modules/local/queue-asks.ts`、`apps/api/src/entries/scheduled-fn.ts`、`apps/api/src/modules/notices/text.ts`、`packages/contracts/src/rows/notices.ts`、フロントのセッションの欄と文言のファイル |

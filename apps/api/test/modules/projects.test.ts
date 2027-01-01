@@ -595,6 +595,17 @@ describe("課題の読み取り（GraphQL）", () => {
     expect(await app(() => Response.json({ data: { repository: { pullRequest: null } }, errors: [{ type: "FORBIDDEN", path: ["repository", "pullRequest"] }] })).github.pullRequest(1001, "acme/Web", 5)).toBe("unreadable");
   });
 
+  it.each([
+    ["承認のチェックだけ", { SUCCESS: 3 }, { ci: "success", waiting_on: "own" }],
+    ["ほかのチェック", { SUCCESS: 3, IN_PROGRESS: 1 }, { ci: "pending", waiting_on: "others" }],
+  ])("Pull Request の CI が待っているのが%sなら、CI の状態とは別の値で返す", async (_name, runs, expected) => {
+    const checkRunCountsByState = Object.entries(runs).map(([state, count]) => ({ state, count }));
+    const contexts = { totalCount: checkRunCountsByState.reduce((sum, { count }) => sum + count, 1), checkRunCountsByState, statusContextCountsByState: [{ state: "PENDING", count: 1 }] };
+    const commit = { status: { context: { state: "PENDING" } }, statusCheckRollup: { state: "PENDING", contexts } };
+    const { github } = app(() => Response.json({ data: { repository: { pullRequest: { headRefOid: "0".repeat(40), changedFiles: 1, additions: 1, deletions: 0, commits: { nodes: [{ commit }] } } } } }));
+    expect(await github.pullRequest(1001, "acme/Web", 5)).toMatchObject(expected);
+  });
+
   it("Pull Request のタイトルを 1 回の問い合わせで読み、無い番号は入れない", async () => {
     const queries: string[] = [];
     const answer = ({ query }: { query: string }) => {

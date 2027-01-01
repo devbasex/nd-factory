@@ -2,7 +2,8 @@ import { sign } from "node:crypto";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- GitHub App の秘密は Secrets Manager の SDK で直に読む（横断の部品に Secrets Manager の呼び出しは無い）
 import { GetSecretValueCommand, type SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { MERGE_CHECK_CONTEXT, PULL_CI_FIELDS, pullCiOf } from "@nd-factory/contracts/pull-ci";
+import type { PullNow } from "@nd-factory/contracts/answerable";
+import { ciWaitingOn, MERGE_CHECK_CONTEXT, PULL_CI_FIELDS, pullCiOf } from "@nd-factory/contracts/pull-ci";
 import { githubRepo } from "@nd-factory/contracts/values";
 import type { Clock } from "@nd-factory/core/clock";
 import { callHttp, type HttpPolicyName, type OutboundDeps, type OutboundResult } from "@nd-factory/core/outbound";
@@ -28,8 +29,8 @@ type UserInstallation = { readonly installation_id: number; readonly account: st
 export type Installation = { readonly account: string; readonly state: "active" | "suspended"; readonly repositories: readonly InstalledRepository[] };
 
 export type GithubIssue = { readonly number: number; readonly title: string; readonly url: string; readonly author: string | null; readonly milestone: string | null; readonly updated_at: string };
-// 先頭のコミットの検査をまとめた値。検査が 1 つも無ければ none
-type GithubPullRequest = { readonly head_sha: string; readonly changed_files: number; readonly changed_lines: number; readonly ci: "success" | "failure" | "pending" | "none" };
+// 今の値（先頭と、その検査をまとめた値）と変更の量
+type GithubPullRequest = PullNow & { readonly changed_files: number; readonly changed_lines: number };
 // App がリポジトリの課題か Pull Request を読めない（権限が無い・導入の範囲に無い・導入が無いか止められた）
 type Unreadable = "unreadable";
 
@@ -171,9 +172,11 @@ function issueOf(value: unknown): GithubIssue {
 function pullRequestOf(value: unknown): GithubPullRequest {
   const { headRefOid: head, changedFiles, additions, deletions, commits } = fieldsOf(value);
   const nodes = fieldsOf(commits)["nodes"];
-  const ci = pullCiOf(fieldsOf(Array.isArray(nodes) ? nodes[0] : null)["commit"]);
+  const commit = fieldsOf(Array.isArray(nodes) ? nodes[0] : null)["commit"];
+  const ci = pullCiOf(commit);
+  const waitingOn = ciWaitingOn(commit);
   if (typeof head !== "string" || typeof changedFiles !== "number" || typeof additions !== "number" || typeof deletions !== "number" || ci === null) throw new Error("GitHub の Pull Request の形が違う");
-  return { head_sha: head, changed_files: changedFiles, changed_lines: additions + deletions, ci };
+  return { head_sha: head, changed_files: changedFiles, changed_lines: additions + deletions, ci, ...(waitingOn === null ? {} : { waiting_on: waitingOn }) };
 }
 
 type SecretOf = (secretId: string) => Promise<string>;
