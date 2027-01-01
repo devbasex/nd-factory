@@ -2,11 +2,13 @@
 
 開発のセッションの AI は、何が登録済みかを自分で確かめられず、人に聞き、設定のページの操作を頼んでいる。この設計では、今の `nd-settings` と会話のカードを開発のセッションへ広げ、できることを「変更の危険の大きさ」と「頼んだ会話の役」で分ける。採らなかった案は[決定の記録](#決定の記録)にある。
 
-nd-factory が回す開発（B）のための製品の機能で、変えるのは nd-factory のコード（A）である。**この文書に書いたことは、どれもまだ作っていない。** 要求と受け入れ条件は [#3877](https://github.com/devbasex/nd-factory/issues/3877) にある。
+nd-factory が回す開発（B）のための製品の機能で、変えるのは nd-factory のコード（A）である。**作ったのは、読む口と断る文の表と、要求の項目 `role` を API が受ける所と、Skill の「読む」「できないこと」の章だけで、残りはまだ作っていない。** nd ランタイムは役をまだ見分けず、`role` も送らない。今の動きは [開発のセッションから読む設定](../../docs/nd-factory/mission-setting-plans.md#開発のセッションから読む設定) にある。要求と受け入れ条件は [#3877](https://github.com/devbasex/nd-factory/issues/3877) にある。
 
 この文書では、セッションを始めたときに選んだプロジェクトを「自分のプロジェクト」、セッションを始めた人を「本人」と呼ぶ。
 
 ## 今の姿
+
+読む口を作る前の姿である。
 
 ```mermaid
 flowchart LR
@@ -119,7 +121,7 @@ flowchart TD
 | 頼まれたこと | 断る理由のコード | 返す別の道 |
 | --- | --- | --- |
 | 承認への回答 | `approval_human_only` | 承認の依頼を会話かフロントで本人に開いてもらう。ワーカーの依頼への回答は `nd-approvals` を使う |
-| シークレットの値を読む | `secret_value_unreadable` | 名前と有無は `nd-settings show`。このセッションに渡っていれば、環境変数かファイルを使うコマンドをそのまま打つ。渡っていなければ登録か渡し先の案を出す |
+| シークレットの値を読む | `secret_value_unreadable` | 名前と有無は `nd-settings show`。このセッションに渡っていれば、環境変数かファイルを使うコマンドをそのまま打つ。渡っていなければ登録か渡し先の案を出す（案を出せるようになるまでは、設定の「シークレット」で登録するか渡すよう本人に頼む） |
 | ほかのプロジェクトの設定 | `not_found` | そのプロジェクトのセッションか、設定のページで行う |
 | アカウント・PC・プラグイン・チームの名前など、プロジェクトの外の設定 | `outside_project` | 設定のページの場所を案内する |
 | ndf設定・サブリポジトリの巡回・セッションのイメージ | `repository_file` | リポジトリのファイルなので、ふだんの Pull Request で変える |
@@ -192,7 +194,7 @@ sequenceDiagram
 
 | 操作 | 変えること |
 | --- | --- |
-| `machine.setting_plans.create` | 要求に `request_id`・`mode`（`read`・`change`・`plan`・`revert`）・`role`（`organizer`・`butler`・`other`）を足す。応答に `changed`（変えた設定ごとの ID・前の値・新しい値と、残りの案の ID）を足す |
+| `machine.setting_plans.create` | 要求に `request_id`・`mode`（`read`・`change`・`plan`・`revert`）・`role`（`organizer`・`butler`・`other`）を足す。応答に `project_settings`（[自分のプロジェクトの設定](#読めるもの)）と `changed`（変えた設定ごとの ID・前の値・新しい値と、残りの案の ID）を足す。作ったのは `role` と `project_settings` だけで、`mode` ができるまでは、`changes` が空の要求を読む頼みとして扱う |
 | `setting_changes.list`（足す） | 本人が、セッションの変更の記録を新しい順に読む |
 | `setting_changes.revert`（足す） | 本人が、カードの「元に戻す」で呼ぶ。人に限る |
 | `setting_plans.list`・`setting_plans.apply` | 形は変えない。開発のセッションの案も扱う |

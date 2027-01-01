@@ -250,6 +250,8 @@ onboarding=${ND_ONBOARDING:-/opt/nd-session/onboarding.json}
 # ミッションシナリオ（設定の手順書）のプラグイン（docs/nd-factory/mission-scenarios.md の「配り方」）。下の mission-scenarios の手順がミッションのセッションにだけ
 # root で置き、`claude` の手順が --plugin-dir で渡す。中の利用者は読むだけ
 scenarios=${ND_MISSION_SCENARIOS:-/opt/nd-session/mission-scenarios}
+# 設定の口の Skill のプラグイン（docs/nd-factory/mission-setting-plans.md の「設定の口の Skill」）。session-skills の手順が開発のセッションにだけ root で置く
+session_skills=${ND_SESSION_SKILLS:-/opt/nd-session/session-skills}
 # 開発へ移る手順の入口。手順書は、フィーチャートグル development_start が On のときだけ置いてある（docs/nd-factory/detail/development-start.md の「会話からの始め方」）
 development_guide() {
   [ -d "$scenarios/skills/start-development" ] || return 0
@@ -1247,6 +1249,8 @@ claude)
   if [ -n "$talk" ] && settings=$(jq -ce '{language: .claude}' "$language" 2> /dev/null); then args=(--settings "$settings" "${args[@]}"); fi
   # ミッションのセッションの会話にだけ、設定の手順書を渡す。起動の引数（start）に書くと、中継が古い引数を使い回すので、ここで付ける
   if [ -n "$talk" ] && [ -s "$mission" ] && [ -d "$scenarios" ]; then args=(--plugin-dir "$scenarios" "${args[@]}"); fi
+  # 開発のセッションの、人が会話する Claude Code にだけ、設定の口の Skill を渡す。バトラーと、会話の案内を持たない ndf run のワーカーには渡さない
+  if [ -n "$talk" ] && [ -z "$with_butler" ] && [ ! -s "$mission" ] && [ -d "$session_skills" ]; then args=(--plugin-dir "$session_skills" "${args[@]}"); fi
   # 本人が入れたプラグインは、人が会話する Claude Code にだけ渡す。バトラーと、会話の案内を持たない ndf run のワーカーには渡さない（plugins.md の「承認で決めること」の 3）
   if [ -n "$talk" ] && [ -z "$with_butler" ] && [ -d "$plugins" ]; then args=(--plugin-dir "$plugins" "${args[@]}"); fi
   # 人と話す会話にだけ、コネクタの中継を登録する（connectors.md の「コネクタの中継」）。アカウントの置き場にも .claude.json にも書かない。
@@ -1658,12 +1662,14 @@ logout)
   ! has_auth "${@:2}" || fail 1 "認証を外せませんでした"
   ;;
 
-# root で打つ。標準入力の {パス: 中身} をミッションシナリオのプラグインとして置き直す。空の {} なら消すだけ。先に前のものを消すので、置けなければ
-# ミッションシナリオの無いまま始まる。root も権限の制限（--cap-drop ALL）を受けるので、消す前に、書けなくしたフォルダを書けるように戻す。
+# root で打つ。標準入力の {パス: 中身} を、ミッションシナリオか、開発のセッションの Skill のプラグインとして置き直す。空の {} なら消すだけ。先に前のものを消すので、
+# 置けなければ無いまま始まる。root も権限の制限（--cap-drop ALL）を受けるので、消す前に、書けなくしたフォルダを書けるように戻す。
 # docker exec の umask は 0 のことがあるので、書いている途中のフォルダにも中の利用者を書かせないよう、先に絞る
-mission-scenarios)
+mission-scenarios | session-skills)
   umask 022
-  for old in "$scenarios" "$scenarios.new"; do
+  placed=$scenarios
+  [ "$1" = mission-scenarios ] || placed=$session_skills
+  for old in "$placed" "$placed.new"; do
     [ ! -e "$old" ] || { chmod -R u+w "$old" && rm -rf "$old"; }
   done
   python3 -c '
@@ -1673,9 +1679,9 @@ for path, text in files.items():
     target = os.path.join(root, path)
     os.makedirs(os.path.dirname(target), exist_ok=True)
     with open(target, "w", newline="") as out:
-        out.write(text)' "$scenarios.new" || fail 1 "ミッションシナリオを置けません"
-  [ -e "$scenarios.new" ] || exit 0
-  chmod -R a+rX,a-w "$scenarios.new" && mv "$scenarios.new" "$scenarios"
+        out.write(text)' "$placed.new" || fail 1 "手順書を置けません"
+  [ -e "$placed.new" ] || exit 0
+  chmod -R a+rX,a-w "$placed.new" && mv "$placed.new" "$placed"
   ;;
 
 # ミッションの証明（docs/nd-factory/detail/mission-tokens.md）を、メモリの上の置き場の mission/ に置く。$2 が write なら、標準入力の

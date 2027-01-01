@@ -6,5 +6,8 @@ import { z } from "zod";
 export const noticeRequest = z.discriminatedUnion("type", [z.object({ type: z.literal("notice-listed"), tag: z.string() }), z.object({ type: z.literal("notice-open"), url: z.string() })]);
 export type NoticeRequest = z.infer<typeof noticeRequest>;
 
+/** ページから Service Worker へ。開いたページが、タブの印を知らせる */
+export type NoticeTab = { type: "notice-tab"; tab: string };
+
 /** ページから Service Worker へ。listed は一覧に行が出た、closed は依頼がもう答えを待っていない */
 export type NoticeReply = "listed" | "closed";

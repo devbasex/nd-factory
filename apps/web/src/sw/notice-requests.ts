@@ -1,9 +1,20 @@
+import { createClock } from "@nd-factory/core/clock";
+import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { useEffect, useRef } from "react";
 import { closeNotices } from "./close-notices.ts";
-import { type NoticeReply, noticeRequest } from "./notice-messages.ts";
+import { type NoticeReply, noticeRequest, type NoticeTab } from "./notice-messages.ts";
 
 // Service Worker の頼みに、開いているページが応える（docs/nd-factory/detail/web-data.md の「通知と一覧」）。
 // 通知が届いたら一覧を読み直し、行が出たら返事をする。通知が押されたら、フロントの中の移動で開く
+
+const TAB_KEY = "nd.notice-tab";
+
+/** このタブの印。読み込み直してページの ID が替わっても、同じ値を返す */
+function tabMark(): string {
+  const mark = window.sessionStorage.getItem(TAB_KEY) ?? newIdempotencyKey(createClock());
+  window.sessionStorage.setItem(TAB_KEY, mark);
+  return mark;
+}
 
 type NoticePage = {
   /** 一覧に出ている依頼の ID。読めていなければ空 */
@@ -13,7 +24,7 @@ type NoticePage = {
   /** 依頼がもう答えを待っていないか。読めなければ偽 */
   isClosed: (approvalId: string) => Promise<boolean>;
   /** 押した通知の指すページを開く */
-  open: (to: string) => void;
+  open: (to: string) => void | Promise<void>;
 };
 
 /** 頼みを受けるのは、開いている間ずっとである。返事は、行を描き終えた後に返す */
@@ -39,7 +50,7 @@ export function useNoticeRequests(page: NoticePage): void {
       if (!request.success) return;
       if (request.data.type === "notice-open") {
         const url = new URL(request.data.url, window.location.origin);
-        if (url.origin === window.location.origin) now.current.open(`${url.pathname}${url.search}`);
+        if (url.origin === window.location.origin) void now.current.open(`${url.pathname}${url.search}`);
         return;
       }
       const { tag } = request.data;
@@ -60,6 +71,7 @@ export function useNoticeRequests(page: NoticePage): void {
       );
     };
     container.addEventListener("message", onMessage);
+    void container.ready.then(({ active }) => active?.postMessage({ type: "notice-tab", tab: tabMark() } satisfies NoticeTab));
     return () => container.removeEventListener("message", onMessage);
   }, []);
 }

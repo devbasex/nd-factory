@@ -151,6 +151,46 @@ describe("サインイン直後のセットアップ（#630・#1542）", () => {
   });
 });
 
+describe("用意するもの（#3954）", () => {
+  const list = () => one('[data-part="setup-preparations"]') as HTMLDetailsElement;
+  const items = () => all("[data-preparation]", list()).map((e) => e.dataset["preparation"]);
+  const opened = (expected: boolean) => settle(() => expect(list().open).toBe(expected));
+
+  it("ビギナーモードのトグルがオフでも、開いた一覧に、自分では用意できないものを先に並べ、1 つ済むと畳む", async () => {
+    await open("/setup", await firstSetupState());
+    await opened(true);
+    expect(items()).toEqual(["organization", "pcAdmin", "claude", "computer", "docker", "space", "github"]);
+    await shows(list, "Docker 26 以上", "空き容量 30 GB 以上", "256 GB より小さいディスクでは、少なくて済みます");
+    expect(textOf(list())).not.toContain("進め方を設定で変更する");
+    await on(() => button("作成", step("team")())).click();
+    await stateIs("team", "done");
+    await opened(false);
+  });
+
+  it("宛先ごとの依頼文を、開いているページの URL を入れて写し、写したことを伝える", async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    // jsdom に無い
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await open("/setup", await firstSetupState());
+    await opened(true);
+    const organization = () => one('[data-preparation="organization"]');
+    await on(() => button("依頼文をコピー（GitHub の組織の管理者の承認）", organization())).click();
+    await settle(() => expect(textOf(one('[role="status"]', organization()))).toBe("コピーしました"));
+    const [request] = writeText.mock.calls[0]!;
+    expect(request).toContain("GitHub App をインストールする承認をお願いします");
+    expect(request).toContain(`サービスの URL: ${window.location.origin}\n`);
+    // 写せなくても選んで写せるよう、同じ文をページにも出す
+    expect(one(".nd-setup-request", organization()).textContent).toBe(request);
+  });
+
+  it("招待された人には、チームへの参加が済んでいても開いて出し、組織の承認を出さない", async () => {
+    await open("/setup", freshWorld([MEMBER]));
+    await stateIs("join", "done");
+    await opened(true);
+    expect(items()).toEqual(["pcAdmin", "claude", "computer", "docker", "space", "github"]);
+  });
+});
+
 describe("「残りの設定を続ける」（#2189）", () => {
   const [SOLO, WORK, MISSION] = ["team_01935b4e-7c2a-7d10-8f3e-00000000a002", "prj_01935b4e-7c2a-7d10-8f3e-00000000a102", "ses_01935b4e-7c2a-7d10-8f3e-00000000e431"];
   const continuing = () => one('[data-part="setup-continue"]');
@@ -239,9 +279,12 @@ describe("ビギナーモードのセットアップ（#1708）", () => {
     expect([steps(), preparing()]).toEqual([[], []]);
     // 選ぶと、費用と年齢の条件を、始める前に出す
     await on(radio("ビギナーモード")).click();
-    await shows(() => one('[data-part="setup-preparations"]'), "Claude のアカウント（18 歳以上・有料）", "18 歳未満の方は、今は最後まで進めません");
+    await shows(() => one('[data-part="setup-preparations"]'), "Claude の有料の契約", "全員（18 歳以上）", "18 歳未満の方は、今は最後まで進めません");
     await on(() => button("セットアップへ進む")).click();
     await stepsAre("team", "account", "repository", "github", "machine", "auth", "session");
+    // 進んだ後は畳んで置き、進め方を変える道を残す
+    expect(preparing().map((e) => (e as HTMLDetailsElement).open)).toEqual([false]);
+    expect(textOf(preparing()[0])).toContain("進め方を設定で変更する");
     expect(sent(world, "users.update").map((item) => item["guide_mode"])).toEqual(["beginner"]);
     await shows(current, "次にすること: チームを作成", "1 人でも使えます");
     await shows(() => one(".nd-setup-later"), "ndf-home を作成");
@@ -312,6 +355,5 @@ describe("ビギナーモードのセットアップ（#1708）", () => {
     await openBeginner({ on: false });
     await settle(() => expect(steps()).toHaveLength(6));
     expect(textOf(one("main"))).not.toContain("進め方を選んでください");
-    expect(preparing()).toEqual([]);
   });
 });

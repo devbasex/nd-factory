@@ -2,7 +2,7 @@
 
 初めて使う人は、管理者の承認や PC に足りないものを、その段まで進んで初めて知り、準備の途中で止まる。この設計では、セットアップに今ある「用意するもの」を全員に出して、自分では用意できないものを先に並べ、PC の登録のコマンドが、足りない条件と直し方を 1 度に全部出すようにする。採らなかった案は[決定の記録](#決定の記録)にある。
 
-nd-factory が回す開発（B）のための製品の機能で、変えるのは nd-factory のコード（A）である。**この文書に書いたことは、どれもまだ作っていない。** 要求と受け入れ条件は [#3954](https://github.com/devbasex/nd-factory/issues/3954) にある。
+nd-factory が回す開発（B）のための製品の機能で、変えるのは nd-factory のコード（A）である。**この文書に書いたことは作った。**「今の姿」は作る前の姿である。要求と受け入れ条件は [#3954](https://github.com/devbasex/nd-factory/issues/3954) にある。
 
 ## 今の姿
 
@@ -173,6 +173,7 @@ HTML は [mock/](mock/) にある。利用者・URL は作り物である。ス�
 | `apps/nd-runtime/src/session-manager/host.ts` | Docker の最小のバージョン（26）を共有の定数にする |
 | `packages/contracts/src/` | 空き容量の下限と Docker の最小のバージョン |
 | `apps/web/src/screens/setup/setup.tsx`・`setup-beginner.tsx` | 一覧を 2 つのまとまりに分け、依頼文のコピー（今ある `CopyButton`）を足し、トグルから外す |
+| `apps/web/src/ui/copy-button.tsx`・`apps/web/src/ui/styles/setup.css` | 写した結果を読み上げにも伝える指定を足し、依頼文を改行のまま出す |
 | `apps/web/src/i18n/messages/{ja,en}/screens/setup.json` | 一覧と依頼文の文言 |
 | `docs/operations/setup-manual.md`・`docs/operations/nd-runtime-setup.md`・ビギナーモードのマニュアルとテスト手順書 | 空き容量の「約 3 GB」を直し、条件の結果の読み方を足す |
 
@@ -222,8 +223,8 @@ HTML は [mock/](mock/) にある。利用者・URL は作り物である。ス�
 
 | 確かめていないこと | 起きうること | 確かめる時 |
 | --- | --- | --- |
-| WSL1・WSL2 の実機での `/proc/version` の文字 | 見分けられなければ「不明」と出て、登録は続く。WSL2 を WSL1 と取り違えると登録を止めるので、WSL1 と決めるのは 2 つの文字がそろったときだけにした | 作るとき |
-| Docker Desktop の連携を切った WSL2 で、`docker` が返す文と終了コード | 「見つかりません」でなく「不明」と出る | 作るとき |
+| WSL1・WSL2 の実機での `/proc/version` の文字 | 見分けられなければ「不明」と出て、登録は続く。WSL2 を WSL1 と取り違えると登録を止めるので、WSL1 と決めるのは 2 つの文字がそろったときだけにした | 検証用の PC で登録するとき |
+| Docker Desktop の連携を切った WSL2 で、`docker` が返す文と終了コード | 「見つかりません」でなく「不明」と出る | 検証用の PC で登録するとき |
 | x86_64 の PC と、macOS・Windows の Docker Desktop で使う量 | 合計が 5 GB を超えると、始めた後に停止の下限を下回る | 検証用の PC で登録するとき |
 
 WSL2 で systemd を切っている PC は、今も登録の後の常駐サービスで失敗する。この Issue の条件に入っていないので、ここでは調べない。

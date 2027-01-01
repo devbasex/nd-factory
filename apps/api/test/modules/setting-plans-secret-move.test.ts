@@ -29,7 +29,7 @@ async function setup() {
   const flags = featureFlagsOf(db, w.clock, createLogger({ request_id: "req-1", fn: "test", endpoint: "machine" }, () => {}));
   const audit = (more: object) => machineAuditItem({ clock: w.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.setting_plans.create", status: 200, reasons: [], outcome: "ok", targetIds: {}, ...more });
   const plan = (secret_id: `sec_${string}`) =>
-    settingPlansCreate({ operate: () => Promise.reject(new Error("フロントの操作を呼んだ")), flags }, db, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes: [{ kind: "secret_move", secret_id } as SessionSettingChange] }, audit, false);
+    settingPlansCreate({ operate: () => Promise.reject(new Error("フロントの操作を呼んだ")), flags }, db, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes: [{ kind: "secret_move", secret_id } as SessionSettingChange] }, audit, { detailed: false, project: false });
   const planned = async (secret_id: `sec_${string}`): Promise<string> => {
     const result = await plan(secret_id);
     if (result.result !== "planned") throw new Error(JSON.stringify(result));

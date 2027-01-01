@@ -16,6 +16,7 @@ const MERGE = (sampleOf("approvals.get") as { normal: { item: Row }[] }).normal[
 const ID = String(MERGE["approval_id"]);
 const LISTED = (sampleOf("approvals.list") as { normal: { items: Row[] }[] }).normal[0]!.items.filter((row) => row["approval_id"] === ID);
 const { machine_id: MACHINE, container_id: CONTAINER } = MERGE["place"] as { machine_id: string; container_id: string };
+const TALK = `/m/${MACHINE}/c/${CONTAINER}/sessions/organizer-1`;
 const ASKED = `/approvals?item=${encodeURIComponent(`approval:${ID}`)}`;
 
 function worldOf(waiting: { rows: Row[] }): LocalWorld {
@@ -94,14 +95,14 @@ test("開いているページの一覧に行が出てから、通知が出る",
 
 test("通知を押すと、今のページのまま依頼の詳細が開き、会話へ戻ると書きかけの文が残っている", async ({ context, page }) => {
   test.skip(page.viewportSize()!.width >= 640, "会話と詳細が入れ替わる幅だけで見る");
-  const worker = await open(context, page, worldOf({ rows: LISTED }), `/m/${MACHINE}/c/${CONTAINER}/sessions/organizer-1`);
+  const worker = await open(context, page, worldOf({ rows: LISTED }), TALK);
   const composer = page.locator("main textarea").first();
   await composer.fill("書きかけの指示");
   await page.evaluate(() => void Object.assign(window, { ndMark: true }));
   const calls = await press(page, worker);
   expect(calls).toEqual(["close", "focus"]);
-  await expect(page.locator('main [data-part="detail"]')).toContainText("請求の API の本番へのマージ");
-  expect(new URL(page.url()).pathname).toBe("/approvals");
+  await expect(page.locator("main .nd-panel")).toContainText("請求の API の本番へのマージ");
+  await expect(page).toHaveURL(`${TALK}?panel=approval&id=${ID}`);
   // 読み込み直していない
   expect(await page.evaluate(() => "ndMark" in window)).toBe(true);
   expect(context.pages()).toHaveLength(1);

@@ -157,7 +157,7 @@ nd ランタイムの `session-connector-proofs.ts` が受け取り、コンテ�
 | `app`（`oauth` だけ） | `auto`（自動の登録）・`team`（チームのオーナーが登録） |
 | `partial_grants`（`oauth` だけ） | 本人が許可のページで権限を 1 つずつ外せる相手（Google Workspace）の印。返った `scope` が求めた権限に足りなければ、接続を保存しない |
 | `revokes_all`（`oauth` だけ） | token 1 つの取り消しが、本人が同じアプリに与えた許可をすべて無効にする相手（Google Workspace）の印。切断のときに 1 回だけ送り、保存しない token では送らない |
-| `starts_writable`（`oauth` だけ） | 最初の許可が書く権限も含む相手（Google Workspace）の印。本人がつないだ接続を、初めから「書く」として保存する |
+| `starts_writable`（`oauth` だけ） | 最初の許可が書く権限も含む相手（Google Workspace）の印。本人がつなぐときに範囲を選ばなければ、初めから「書く」として保存する |
 | `authorize_params`（`oauth` だけ） | 許可のページの URL に足す、相手だけの値。Google Workspace では `access_type` と `prompt` |
 | `client_auth`（`oauth` だけ） | アプリの ID と秘密の送り方。`basic` か、無ければフォーム |
 | `endpoints`（`oauth` だけ） | 相手の URL の一覧。用途（`mcp`・`token`・`refresh`・`revoke`・`register`・`authorize`）と URL の組で持ち、URL が丸ごと同じときだけ送る。問い合わせの文字列が付いたものも断る。`refresh` は、更新の URL が別の相手だけが持つ。`register` は自動の登録の URL である。`authorize`（許可のページ）は本人のブラウザーが開くもので、サーバーからは送らない。道具ごとに MCP サーバーが違う種類では、`mcp` に名前（`server`）を付け、道具の `server` と合う所へ送る。このときは、token を使う相手（`resource`）を許可と token の要求に付けない |

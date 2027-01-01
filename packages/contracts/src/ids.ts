@@ -20,7 +20,8 @@ import { z } from "zod";
 // acg は、2 つ目から後のアカウントグループの ID（docs/nd-factory/work-teams.md の「保存する形と操作」）
 // mfa は多要素認証の手段 1 つ、mfc はその登録か確認の問い 1 つの ID（docs/nd-factory/mfa.md の「保存する行」）
 // dcf は、開発への移行の、渡してよい印 1 つの ID（issues/3476/design.md の「渡してよい印」）
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn", "sck", "cnn", "cap", "cnf", "trm", "plg", "acg", "mfa", "mfc", "dcf"] as const;
+// hld は、預けた値 1 つの ID。行を持たず、値は PC の中のメモリだけにある（issues/3877/design.md の「値を出さずに登録の案へ渡す」）
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn", "sck", "cnn", "cap", "cnf", "trm", "plg", "acg", "mfa", "mfc", "dcf", "hld"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 

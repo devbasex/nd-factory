@@ -145,7 +145,7 @@ async function enter(ctx: HandlerContext, userId: string, connector: string, wan
   return { ok: true, column: group.column, guards: [serial, ...group.guards] };
 }
 
-type Create = { readonly connector?: string; readonly url?: string; readonly account_group?: HeldAccountGroupRef; readonly connection_id?: string; readonly team_id?: Id<"team">; readonly project_ids?: readonly Id<"prj">[] };
+type Create = { readonly connector?: string; readonly url?: string; readonly account_group?: HeldAccountGroupRef; readonly connection_id?: string; readonly team_id?: Id<"team">; readonly project_ids?: readonly Id<"prj">[]; readonly access?: ConnectorConnectionRow["access"] };
 
 type Client = { readonly ok: true; readonly app: ConnectorFlowRow["app"]; readonly clientId: string } | { readonly ok: false; readonly refusal: HandlerOutput };
 
@@ -171,8 +171,10 @@ async function connectorToAsk(deps: ConnectionModuleDeps, on: Offer, id: string,
 }
 
 /** 要求の項目の組が、つなぎ方に合わないときの答え。合えば null */
-function refusalToCreate({ connector: given, url, connection_id, team_id, project_ids }: Create, id: string, on: Offer): HandlerOutput | null {
+function refusalToCreate({ connector: given, url, connection_id, team_id, project_ids, access }: Create, id: string, on: Offer): HandlerOutput | null {
   if ((given === undefined) === (url === undefined)) return ITEM_INVALID;
+  // つなぎ直しは、使う範囲を変えない
+  if (access !== undefined && connection_id !== undefined) return ITEM_INVALID;
   if (!isOffered(on, id)) return OFF;
   const type = on.types.find((one) => one.id === id);
   // 自分で足したコネクタは、足すなら URL を、つなぎ直すなら接続を指す
@@ -212,20 +214,20 @@ function destinationToReconnect({ account_group, connection_id, team_id }: Creat
   return { ok: true, target: { connection_id: row.connection_id, reconnects: true, access: row.access }, teamId, customUrl: row.custom?.url };
 }
 
-/** 新しい接続で使える範囲。書く範囲を選べるのは、変えるときと同じく本人のログインだけ */
+/** 本人が範囲を選ばなかった新しい接続で使える範囲。書く範囲を選べるのは、変えるときと同じく本人のログインだけ */
 function startingAccess(id: string, { principal }: HandlerContext): ConnectorConnectionRow["access"] {
   const declared = CONNECTORS.find((one) => one.id === id);
   return principal.kind === "human" && declared?.type === "oauth" && declared.starts_writable === true ? "write" : "read";
 }
 
 /** 新しく足す接続 */
-async function destinationToAdd(deps: ConnectionModuleDeps, ctx: HandlerContext, { account_group, team_id, project_ids }: Create, id: string, customUrl: string | undefined, caller: Caller): Promise<Destination> {
+async function destinationToAdd(deps: ConnectionModuleDeps, ctx: HandlerContext, { account_group, team_id, project_ids, access }: Create, id: string, customUrl: string | undefined, caller: Caller): Promise<Destination> {
   if (caller.isDelegated && caller.shown.size === 0) return { ok: false, refusal: SCOPE_INSUFFICIENT };
   const entering = await enter(ctx, caller.userId, id, account_group);
   if (!entering.ok) return entering;
   const usage = await usageOfNew(deps, ctx.db, caller, project_ids);
   if (usage === null) return { ok: false, refusal: SCOPE_INSUFFICIENT };
-  const target = { connection_id: newId("cnn", ctx.clock), reconnects: false, access: startingAccess(id, ctx), ...usage, ...groupColumn(entering.column) };
+  const target = { connection_id: newId("cnn", ctx.clock), reconnects: false, access: access ?? startingAccess(id, ctx), ...usage, ...groupColumn(entering.column) };
   return { ok: true, target, teamId: team_id, customUrl };
 }
 
@@ -250,13 +252,13 @@ function startFlow({ webOrigin }: ConnectionModuleDeps, ctx: HandlerContext, { c
 
 const create = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on) => {
   const item = raw as Create;
-  const { connection_id, project_ids } = item;
+  const { connection_id, project_ids, access } = item;
   const givenUrl = item.url === undefined ? undefined : customUrlOf(item.url);
   const id = givenUrl === undefined ? (item.connector ?? "") : customIdOf(givenUrl);
   const refusal = refusalToCreate(item, id, on);
   if (refusal !== null) return refusal;
-  // 審査していない相手を使うプロジェクトは、本人のログインだけが選ぶ
-  if (project_ids !== undefined && ctx.principal.kind !== "human") return SCOPE_INSUFFICIENT;
+  // 審査していない相手を使うプロジェクトと、書く範囲は、本人のログインだけが選ぶ
+  if ((project_ids !== undefined || access !== undefined) && ctx.principal.kind !== "human") return SCOPE_INSUFFICIENT;
   const { caller, shown } = await readVisible(ctx);
   if (pointsAtUnseen(item, caller)) return NOT_FOUND;
 

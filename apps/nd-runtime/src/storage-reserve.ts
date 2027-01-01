@@ -1,6 +1,7 @@
 import { createCipheriv, createHash } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { RESERVE_GB, RESERVE_MARGIN_GB } from "@nd-factory/contracts/pc-requirements";
 import { floorsOf } from "./storage.ts";
 
 // 予備タンク（#1715。設計は docs/nd-factory/disk-space.md の「予備タンク」）。
@@ -10,9 +11,9 @@ import { floorsOf } from "./storage.ts";
 
 const GB = 1_000_000_000;
 /** 予備タンクの大きさ */
-const RESERVE_BYTES = 5 * GB;
+const RESERVE_BYTES = RESERVE_GB * GB;
 /** 作った後の空きが、停止の下限よりこれだけ多く残るときだけ作る */
-const RESERVE_MARGIN_BYTES = 5 * GB;
+const RESERVE_MARGIN_BYTES = RESERVE_MARGIN_GB * GB;
 /** 書くかたまりの大きさ */
 const CHUNK_BYTES = 16 * 1024 * 1024;
 const RESERVE_FILE = "nd-reserve.bin";
@@ -20,9 +21,16 @@ const RESERVE_FILE = "nd-reserve.bin";
 const PLACE_FILE = "reserve.json";
 const STORAGE_DIR = "storage";
 
+/** 最初のコンテナを起動するのに要る空き（バイト）。停止の下限・余裕・これから作る予備タンクの和。予備タンクがもうあれば、その分は要らない */
+export function startFreeBytes(totalBytes: number, reserved: boolean): number {
+  return freeToReserve(totalBytes, reserved ? 0 : RESERVE_BYTES);
+}
+
+const freeToReserve = (totalBytes: number, sizeBytes: number): number => floorsOf(totalBytes).stop + RESERVE_MARGIN_BYTES + sizeBytes;
+
 /** 予備タンクを作るのに、今の空きに足りない量（バイト）。0 なら作ってよい（作った後の空きが、停止の下限より 5 GB 以上多く残る） */
 export function reserveShortBytes(freeBytes: number, totalBytes: number, sizeBytes: number = RESERVE_BYTES): number {
-  return Math.max(0, floorsOf(totalBytes).stop + RESERVE_MARGIN_BYTES + sizeBytes - freeBytes);
+  return Math.max(0, freeToReserve(totalBytes, sizeBytes) - freeBytes);
 }
 
 /** ファイルの操作。テストは差し替える */

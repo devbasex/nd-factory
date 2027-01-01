@@ -1,5 +1,6 @@
 import { appendFile, mkdir, readdir, readFile, rm, stat, statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { SMALL_DISK_GB, STOP_FLOOR_GB } from "@nd-factory/contracts/pc-requirements";
 import { machineStorage, type MachineStorage, STORAGE_STAGES, STORAGE_TOP_MAX, type StorageLogLine, type storageReason, type StorageStage } from "@nd-factory/contracts/rows/local";
 import type { z } from "zod";
 import { writeRelayFile } from "./approval-triages.ts";
@@ -44,10 +45,10 @@ const HISTORY_NAME = /^storage-(\d{4}-\d{2}-\d{2})\.jsonl$/;
 
 /** 段階の下限。大きいディスクは決まった量、256 GB 未満のディスクはディスクの大きさの比で下げる */
 const FLOORS = {
-  large: { attention: 60 * GB, throttle: 40 * GB, stop: 20 * GB },
+  large: { attention: 60 * GB, throttle: 40 * GB, stop: STOP_FLOOR_GB * GB },
   small: { attention: 0.24, throttle: 0.16, stop: 0.08 },
 } as const;
-const SMALL_DISK_BYTES = 256 * GB;
+const SMALL_DISK_BYTES = SMALL_DISK_GB * GB;
 
 /** NDF へ渡す PC 本体の空きを、測った時刻からこれだけの間だけ渡す。古くなったら消し、NDF はコンテナから見える空きだけで確かめる */
 const HOST_DISK_FRESH_MS = 15 * MINUTE_MS;
@@ -257,7 +258,7 @@ async function pruneHistory(dir: string, nowMs: number): Promise<void> {
   }
 }
 
-type StatFs = (path: string) => Promise<{ bavail: number; bsize: number; blocks: number }>;
+export type StatFs = (path: string) => Promise<{ bavail: number; bsize: number; blocks: number }>;
 
 export type StorageMonitorDeps = TargetResolverDeps & {
   /** nd ランタイムの状態のディレクトリ。推移の記録は `storage/` に置く */
@@ -316,7 +317,7 @@ const measurePath = async (fsStat: StatFs, path: string): Promise<Space | null> 
 };
 
 /** 測るパスのうち、空きの少ない方。どれも読めなければ null */
-const smallestSpace = async (fsStat: StatFs, paths: readonly string[]): Promise<Space | null> => {
+export const smallestSpace = async (fsStat: StatFs, paths: readonly string[]): Promise<Space | null> => {
   const values = (await Promise.all(paths.map((path) => measurePath(fsStat, path)))).filter((v) => v !== null);
   return values.reduce<Space | null>((min, v) => (min === null || v.free < min.free ? v : min), null);
 };

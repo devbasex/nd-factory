@@ -16,8 +16,8 @@ const DETAILS = (sampleOf("approvals.get") as { normal: { item: Row }[] }).norma
 const ROWS = (sampleOf("approvals.list") as { normal: { items: Row[] }[] }).normal[0]!.items;
 const detailOf = (gate: string, relayed = false): Row => DETAILS.find((d) => d["gate"] === gate && (d["relay"] !== null) === relayed)!;
 const RELAYED = detailOf("ask", true);
-// 依頼のプロジェクトを、見られるプロジェクトの一覧に必ず入れる。入っていないと、一覧を読み終える前に送った依頼の読み出しが退けられて「見つからない」になり、送る順で結果が揺れる
-const PROJECTS = listOf((sampleOf("projects.list") as { normal: { items: Row[] }[] }).normal[0]!.items.filter((project) => project["project_id"] === RELAYED["project_id"]));
+// 資料のプロジェクトを含める。含めないと、見られるプロジェクトの一覧より先に送った資料の読み出しが退けられ、「見つからない」になる
+const PROJECTS = listOf((sampleOf("projects.list") as { normal: { items: Row[] }[] }).normal[0]!.items.filter((row) => row["project_id"] === RELAYED["project_id"]));
 
 const url = (name: string) => `https://files.example.com/${name}/${"very-long-name".repeat(12)}.zip`;
 const linked = (name: string) => `（${url(name)}）を保存する。`;

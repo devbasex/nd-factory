@@ -161,6 +161,22 @@ describe("許可から読み取りまで", () => {
     expect(w.google.calls).toEqual(reads.map(([server, name]) => ({ server, name })));
   });
 
+  it.each([
+    ["「書く」を選べば「書く」", { access: "write" }, "write"],
+    ["「読むだけ」を選べば「読むだけ」", { access: "read" }, "read"],
+    ["選ばなければ「書く」", {}, "write"],
+  ])("本人が始めるときに、%sで保存する", async (_name, chosen, access) => {
+    const w = await world();
+    expect(await w.finish(w.approve(await w.start({ team_id: TEAM, ...chosen })))).toEqual(CONNECTED);
+    expect(w.rows("CONNECTION#")).toMatchObject([{ access }]);
+  });
+
+  it("つなぎ直すときに範囲を指すと断る", async () => {
+    const w = await world();
+    const connection_id = await w.connected();
+    expect(await w.start({ connection_id, access: "write" })).toEqual(refusal(400, "item_invalid"));
+  });
+
   it("書く道具は出さず、呼んでも Google に届かない", async () => {
     const w = await world();
     await w.connected();

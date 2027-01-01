@@ -35,7 +35,7 @@ function setup(over: { talking?: boolean } = {}) {
   // 案を受けるときに暗号化したら落とす
   const encrypt = () => Promise.reject(new Error("案を受けるときに暗号化した"));
   const checkSecretEntry = createSecretEntryCheck({ visibleProjects: (principal) => visibleProjectIds(principal, scope), encrypt, isPrivateRepository: async () => true });
-  const plan = (...changes: SessionSettingChange[]) => settingPlansCreate({ operate: () => Promise.reject(new Error("フロントの操作を呼んだ")), checkSecretEntry, flags: featureFlagsOf(db, w.clock, log) }, db, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes }, audit, false);
+  const plan = (...changes: SessionSettingChange[]) => settingPlansCreate({ operate: () => Promise.reject(new Error("フロントの操作を呼んだ")), checkSecretEntry, flags: featureFlagsOf(db, w.clock, log) }, db, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes }, audit, { detailed: false, project: false });
   const planned = async (...changes: SessionSettingChange[]): Promise<string> => {
     const result = await plan(...changes);
     if (result.result !== "planned") throw new Error(JSON.stringify(result));
