@@ -63,6 +63,7 @@
 | `guide.beginner_mode` | `recorded`: 進め方でビギナーモードを選んだ（`users.update`）。通常モードへ戻した分は数えない。トグルは既定で Off なので、On にするまで `recent` になる |
 | `pc_diagnosis_guide` | `unmeasured`: 案内は端末で出すだけで、渡すのはほかの会話の文と同じ `local_inputs.create` である。専用の操作が無い |
 | `self_diagnosis` | `unmeasured`: `nd-diagnose` は PC の中だけで答え、API に何も送らない |
+| `front_check` | `unmeasured`: 定期にひとりでに照らすだけで、人の操作が無い |
 | `stopped_session_reading` | `unmeasured`: 同じく、`nd-diagnose session` は PC の中だけで答える |
 | `change_marks` | `unmeasured`: 一覧の読み直し方が変わるだけで、人の操作が無い |
 | `account_groups` | `account_groups.create` |
