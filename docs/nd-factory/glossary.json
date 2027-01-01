@@ -709,15 +709,6 @@
       "source": "docs/nd-factory/detail/machine-security.md"
     },
     {
-      "term": "年月日の番号",
-      "context": "platform",
-      "meaning": "コミットの時刻（日本時間）から自動で決まるバージョン。リリースのタグと、dev の番号を取れない反映・反映のパイプラインの無い設置のフロントと API・nd ランタイムに使う。`2026.12.16-2230` の形で見せ、nd ランタイムの中では、比べるために `2026.1216.2230` の形で持つ",
-      "deprecated": [
-        "日付と時刻のバージョン"
-      ],
-      "source": "docs/nd-factory/detail/repository.md"
-    },
-    {
       "term": "使える機能",
       "context": "local",
       "meaning": "nd ランタイムが要求のたびにサービスへ送る、扱える機能の名前。サービスは、バージョンの大小でなくこの有無で、できることを決める",
