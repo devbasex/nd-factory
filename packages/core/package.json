@@ -47,6 +47,7 @@
     "./requirements-body": "./src/requirements-body.ts",
     "./requirements-file": "./src/requirements-file.ts",
     "./onboarding-answers": "./src/onboarding-answers.ts",
+    "./first-guide": "./src/first-guide.ts",
     "./development/*": "./src/development/*.ts"
   },
   "scripts": {

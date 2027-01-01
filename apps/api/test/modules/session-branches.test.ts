@@ -1,5 +1,5 @@
 import { DATA_FORMS } from "@nd-factory/contracts/data-form";
-import type { SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { type SessionReport, sessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { SESSION_BRANCHES_FORM, sessionCarryCodec, sessionCarryExpireAt, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
@@ -101,6 +101,23 @@ describe("新しいセッションの動いた知らせ", () => {
     expect(bodyOf(reported)["results"]).toEqual(["recorded"]);
     expect(e.table.row("local", { pk: `MACHINE#${ENDPOINT_MCH}`, sk: `CONTAINER#${SES}` })?.["repository_facts"]).toEqual(REST);
     expect(e.table.row("local", { pk: `MACHINE#${ENDPOINT_MCH}`, sk: `BRANCHES#${SES}` })?.["branches"]).toEqual(FACTS.branches);
+  });
+});
+
+// 最初の 1 件の案内が、承認の範囲の段を決めるのに使う値（#4013）
+describe("承認の範囲の値を持つ知らせ", () => {
+  it.each<[string, Reader, object]>([
+    ["3 つとも持ち、一覧を分けた形で書く", NEW_FORM, { phase: "early", approval_elsewhere: false, phase_recommended: "initial" }],
+    ["3 つとも持ち、前の形で書く", OLD_FORM, { phase: "production", approval_elsewhere: true, phase_recommended: "production" }],
+    ["一部だけを持つ", NEW_FORM, { approval_elsewhere: false }],
+    ["前の nd ランタイムで、どれも持たない", NEW_FORM, {}],
+  ])("%s なら、届いた値だけを残し、一覧に同じ値で返す", async (_name, reader, approval) => {
+    const at = setup(reader, STARTING);
+    const repository = { ...FACTS, ...approval };
+    expect(sessionReport.safeParse({ session_id: SES, generation: 1, kind: "running", repository }).success).toBe(true);
+    expect(await at.report({ kind: "running", repository })).toEqual(["recorded"]);
+    expect(at.containerOf()?.["repository_facts"]).toMatchObject(approval);
+    expect(await at.listed()).toStrictEqual(repository);
   });
 });
 
