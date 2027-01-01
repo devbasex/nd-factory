@@ -33,6 +33,8 @@ const frontCandidate = z.object({
   over_rounds: z.int().min(0),
   // 自動で直した回数
   fixes: z.int().min(0),
+  // 頼む会話が終わっていたので、始め直した時刻。1 つの食い違いに 1 回だけにする
+  restarted_at: utcDateTime.optional(),
   // 会話へ頼んだ時刻と相手
   asked: z.object({ at: utcDateTime, to: z.enum(["butler", "organizer"]) }).optional(),
   // 持ち主へ知らせた時刻

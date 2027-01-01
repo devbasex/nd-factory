@@ -215,7 +215,7 @@ describe("定期ジョブの読み取り", () => {
   const INDEX_UNITS = 0.5;
   const ROUNDS = 6;
 
-  // 超えたら上限を上げず、読む行を減らす（issues/3676/design.md の「読み取りと要求の上限」）
+  // 超えたら上限を上げず、読む行を減らす
   it.each([
     ["つながっている", { beats: true }],
     ["知らせる回を含む", { before: 50, notices: 1 }],
@@ -237,7 +237,8 @@ describe("定期ジョブの読み取り", () => {
       await at.sweep();
       units += meter.units - held;
     }
-    expect(at.notices()).toHaveLength(notices);
+    // 依頼の行の無い食い違いは、ハートビートの段が別に知らせる
+    expect(at.notices().filter(({ front }) => front?.kinds.includes("offline"))).toHaveLength(notices);
     expect(units).toBeGreaterThan(ROUNDS * INDEX_UNITS);
     expect(units).toBeLessThanOrEqual(LIMIT);
   });

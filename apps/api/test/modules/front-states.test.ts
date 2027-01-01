@@ -1,7 +1,7 @@
 import { queueDigest, statusDigest } from "@nd-factory/contracts/front-states";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import type { LocalSessionStatus } from "@nd-factory/contracts/local-session-status";
-import { type SessionQueue, sessionQueueCodec } from "@nd-factory/contracts/rows/local";
+import { localSessionCodec, type SessionQueue, sessionQueueCodec } from "@nd-factory/contracts/rows/local";
 import { describe, expect, it, vi } from "vitest";
 import { FULL_QUEUE, FULL_STATUS } from "../../../../packages/contracts/test/fixtures/front-states.ts";
 import { pcOf } from "./short-heartbeat-harness.ts";
@@ -19,7 +19,7 @@ const STATUS_KEY = { pk: PK, sk: `STATUS#${SES}#${TALK}` };
 // 続けて 2 回の照らし（30 分）に、ハートビートの間隔の分を足した長さ
 const FOUND_WITHIN = 31;
 
-type Rec = { readonly record_id: string; readonly target: string; readonly found: number; readonly fixed: number };
+type Rec = { readonly record_id: string; readonly target: string; readonly found: number; readonly fixed: number; readonly asked: number };
 type Fix = { readonly kind: string };
 type Body = { readonly front_fixes_wanted?: readonly Fix[]; readonly front_records?: readonly Rec[] };
 
@@ -61,6 +61,10 @@ const recordsOf = (bodies: readonly Body[]) => bodies.flatMap(({ front_records =
 const fixesOf = (bodies: readonly Body[]) => bodies.flatMap(({ front_fixes_wanted = [] }) => front_fixes_wanted);
 const sumOf = (bodies: readonly Body[], kind: "found" | "fixed") => recordsOf(bodies).reduce((sum, record) => sum + record[kind], 0);
 
+/** オーガナイザーの会話を置く */
+const organizer = (w: ReturnType<typeof world>, over: object = {}) =>
+  w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "organizer", role: "organizer", started_at: new Date(w.now.ms).toISOString(), files: {}, next_seq: 0, expire_at: Math.floor(w.now.ms / 1000) + 90 * 86_400, ...over } as never));
+
 const DRIFTS = [
   { name: "会話の状態", key: "state", target: "session" },
   { name: "計画と実行", key: "queue", target: "queue" },
@@ -86,7 +90,8 @@ describe("食い違いを見つけ、直す", () => {
     const at = await pc();
     await at.w.db.transactWrite([{ table: "local", op: "delete", key: key === "state" ? STATUS_KEY : QUEUE_KEY, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
     const bodies = await at.minutes(90);
-    expect(recordsOf(bodies)).toMatchObject([{ target, found: 1, fixed: 0 }]);
+    // 直らなければ、頼む会話が無いので持ち主に知らせる
+    expect(recordsOf(bodies)).toMatchObject([{ target, found: 1, fixed: 0, noticed: 0 }, { target, found: 0, fixed: 0, noticed: 1 }]);
     expect(fixesOf(bodies)).toEqual([{ kind: key, session_id: SES }, { kind: key, session_id: SES }]);
   });
 
@@ -102,9 +107,26 @@ describe("食い違いを見つけ、直す", () => {
     const bodies = await at.minutes(FOUND_WITHIN, stopped);
     expect(at.container(SES)["state"]).toBe("running");
     expect(recordsOf(bodies)).toMatchObject([{ target: "session", reason: "differs", found: 1 }]);
+    // 実際のコンテナは止まっているので、直らなくても会話を始め直さず、持ち主に知らせる
+    organizer(at.w, { state: { kind: "ended", at: new Date(at.w.now.ms).toISOString() } });
+    await at.minutes(31, stopped);
+    expect(at.container(SES)["generation"]).toBe(1);
+    expect(at.w.table.rows("notices").filter(({ kind }) => kind === "front")).toHaveLength(1);
     failing.mockRestore();
     expect(sumOf(await at.minutes(16, stopped), "fixed")).toBe(1);
     expect(at.container(SES)["state"]).toBe("stopped");
+  });
+
+  it("直らなければ、両側の値を書いた文で会話へ頼む", async () => {
+    const at = await pc();
+    organizer(at.w);
+    at.drift.queue();
+    const bodies = await at.minutes(62);
+    const asks = at.w.table.rows("local").filter(({ origin }) => origin === "ask_conversation") as unknown as { answers: string[] }[];
+    expect(asks).toHaveLength(1);
+    const digests = asks[0]!.answers[0]!.match(/要約値 [0-9a-f]+/g) ?? [];
+    expect([digests.length, new Set(digests).size]).toEqual([2, 2]);
+    expect(recordsOf(bodies).map(({ asked }) => asked)).toEqual([0, 1]);
   });
 
   it("一時停止中のセッションの計画も照らす", async () => {
@@ -157,7 +179,7 @@ describe("食い違いと数えないもの", () => {
       at.w.table.seed("local", { schema_version: 2, version: 1, incarnation: INC, pk: PK, sk: `INPUT#${INPUT_ID}`, machine_id: MCH, input_id: INPUT_ID, container_id: SES, session_id: TALK, question_id: null, answers: ["続けて"], state: "delivered", created_at: new Date(at.w.now.ms).toISOString(), expire_at: Math.floor(at.w.now.ms / 1000) + 86_400 });
       at.drift.queue();
       const bodies = await at.minutes(60, { front_unsettled: { inputs: [INPUT_ID], answers: [] }, ...over });
-      return recordsOf(bodies).map(({ target, found }) => [target, found]);
+      return recordsOf(bodies).filter(({ found }) => found > 0).map(({ target, found }) => [target, found]);
     };
     expect(await seen({ front_digests: undefined })).toEqual([["talk", 1]]);
     expect(await seen({})).toEqual([["talk", 1], ["queue", 1]]);

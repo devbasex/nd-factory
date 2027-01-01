@@ -3,7 +3,7 @@
   "description": "フロントとの食い違いを定期に照らし、直し・頼み・知らせを出すこと。会話への文と通知は出すと取り消せないので、運用のトグルとして残し、片付けない",
   "descriptionKey": "feature_flag.front_check",
   "defaultValue": false,
-  "offReason": "照らす処理・会話への頼み・持ち主への知らせを作り終えるまで出さない",
+  "offReason": "古い nd ランタイムの更新の知らせを作り終えるまで出さない",
   "kind": "ops",
   "removeBy": null,
   "issue": "#3989"

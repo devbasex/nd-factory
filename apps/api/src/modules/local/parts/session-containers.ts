@@ -4,7 +4,7 @@ import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { containersHeartbeat, firstMessagesHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, readableSessions, restedResumes, type SecretsGivenNotice, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionPlugins, sessionProjects, sessionReportsCreate, sessionSecretsWanted, sessionsResume } from "../containers.ts";
 import type { LocalDeps } from "../deps.ts";
-import { wantedResumes } from "../session-containers/message-resumes.ts";
+import { restartEndedTalk, wantedResumes } from "../session-containers/message-resumes.ts";
 import { frontStates } from "../front-states.ts";
 import { sessionMembers } from "../session-members.ts";
 import type { AskAudit } from "../queue-asks.ts";
@@ -19,6 +19,8 @@ type MachineRoutes = {
   readonly restedResumes: typeof restedResumes;
   // 人の文か回答が再開を求めたセッションの再開（#3599・#3834）。止まった知らせ・Claude Code が終わった知らせを行に書いた後に呼び（ハートビートでは containersHeartbeat が、印のあるときだけ呼ぶ）、行ごとに自分で書く
   readonly wantedResumes: (ctx: Parameters<typeof wantedResumes>[1], ident: Parameters<typeof wantedResumes>[2], isActual: boolean, audit?: AskAudit) => ReturnType<typeof wantedResumes>;
+  // 照らし（#3992）が頼む会話が終わっているときの、会話の始め直し。自分で書く
+  readonly restartEndedTalk: (ctx: Parameters<typeof restartEndedTalk>[1], ident: Parameters<typeof restartEndedTalk>[2], sessionId: string) => ReturnType<typeof restartEndedTalk>;
   readonly queuesHeartbeat: typeof queuesHeartbeat;
   // 始めるときに添えた最初の文を、始めた会話へ送る。containersHeartbeat の後に呼び、行ごとに自分で書く
   readonly firstMessagesHeartbeat: typeof firstMessagesHeartbeat;
@@ -47,6 +49,7 @@ export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
   sessionsResume: (ctx, ident, sessionIds) => sessionsResume(deps, ctx, ident, sessionIds),
   restedResumes: (db, machine, mark, nowMs) => restedResumes(db, machine, mark, nowMs, deps.carries),
   wantedResumes: (ctx, ident, isActual, audit) => wantedResumes(deps, ctx, ident, isActual, audit),
+  restartEndedTalk: (ctx, ident, sessionId) => restartEndedTalk(deps, ctx, ident, sessionId),
   queuesHeartbeat,
   firstMessagesHeartbeat,
   sessionDocumentPlaces,
