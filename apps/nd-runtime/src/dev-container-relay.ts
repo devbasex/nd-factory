@@ -21,7 +21,7 @@ import { sha256Hex } from "./tail.ts";
 // 置く・消す・読む・渡す順を進めるのは開発コンテナの範囲の仕事（session-jobs/dev-containers.ts）で、ここは持ち主の選びを持ち、頼まれたコマンドを打ってよいかを決めて打つ。
 // 置く前と読む前に、今も自分のコンテナかを確かめ直す。フロントからの答えと文を渡してよいかは、呼ぶ側（run.ts）が決める
 
-const DEV_DIR = "/opt/nd-runtime";
+export const DEV_DIR = "/opt/nd-runtime";
 const SETTINGS_DIR = "/etc/claude-code/managed-settings.d";
 const SETTINGS_FILE = `${SETTINGS_DIR}/50-nd-runtime.json`;
 /** 配布物を、動かせる Node.js で打つスクリプト */

@@ -4,11 +4,15 @@ import { displayVersion } from "@nd-factory/contracts/version";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import { readOutdated, readSendTimes } from "./client.ts";
+import { DEV_RELAY_DIR, RELAY_ROOT } from "./collect.ts";
 import { DELETED_HINT } from "./deleted-machine.ts";
+import { DEV_DIR } from "./dev-container-relay.ts";
 import type { Io } from "./io.ts";
 import type { KeyStoreKind } from "./keystore.ts";
 import type { NetworkFailure } from "./network-failure.ts";
 import { readStopMark } from "./pc-stops.ts";
+import { RELAY_VOLUME } from "./session-containers.ts";
+import { COLLECTOR_IMAGE } from "./session-image.ts";
 import { acquireLock, readTextOrNull, lockOwnerAlive, readState, type RuntimeState, sleep, writeFileAtomic } from "./state.ts";
 
 // 手元の状態の確認（`status`）と、マシンの全体で送るのを止める操作（`pause`・`resume`）。
@@ -233,6 +237,8 @@ export type RuntimeSnapshot = {
   /** 要求の最後の失敗。`reason` はログの `send_failed` と同じ値、`network` はつながらなかったときの別。要求が通ったら null。`nd-runtime diagnose` だけが読む */
   last_failure?: { at: string; reason: string; network?: NetworkFailure } | null;
   sessions: SnapshotSession[];
+  /** 上限で切って `sessions` に載せなかった数。切ったときだけ書く。この項目ができる前の版が書いた写しには無い */
+  sessions_remaining?: number;
   /** 収集コンテナの状態（`running`・`not_running`・`docker_unavailable`・`not_used`・`opening`） */
   collector: string;
   containers: SnapshotContainer[];
@@ -367,6 +373,8 @@ export async function statusReport(dir: string, state: RuntimeState & { machine_
     last_ok_at: fromLive.last_ok_at,
     signing_failed: fromLive.signing_failed,
     sessions: fromLive.sessions,
+    // 切っていなければ undefined で、--json にも出ない
+    sessions_remaining: fromLive.sessions_remaining,
     collector: { state: fromLive.collector, containers: fromLive.containers },
     log_dir: join(dir, LOG_DIR),
     log_error: fromLive.log_error,
@@ -405,6 +413,7 @@ function liveFields(live: RuntimeSnapshot | null, nowMs: number) {
     last_ok_at: l.last_ok_at ?? null,
     signing_failed: l.signing_failed ?? null,
     sessions: l.sessions ?? [],
+    sessions_remaining: l.sessions_remaining,
     collector: l.collector ?? null,
     containers: l.containers ?? [],
     log_error: l.log_error ?? false,
@@ -440,6 +449,21 @@ function printRuntime(report: StatusReport, io: Io): void {
   if (runtime.stopped !== null) io.out(`  止まった理由: ${runtime.stopped.reason}（終了コード ${runtime.stopped.exit_code}）`);
 }
 
+/** セッションファイルだけを探す `find` の条件（`listSessions` が読むものと同じ） */
+const FIND_SESSION_FILES = "-path '*/sessions/*.json' ! -name '*.status.json'";
+
+/**
+ * 写しに載せなかったセッションの数と、全部を見る方法。載せなかった分は手元の写しに無いので、セッションファイルの置き場を直に見るコマンドを出す。
+ * 収集コンテナは nd ランタイムのコンテナに置き換わると消えるので、どちらの名前にも頼らず、ボリュームを読むだけのコンテナを 1 回起こす
+ */
+function remainingLines(remaining: number): string[] {
+  return [
+    `  ほかに ${remaining} 件あります。全部は、PC で次のコマンドを実行すると、セッションファイル（<コンテナの ID>/sessions/<会話の ID>.json）の一覧で確認できます`,
+    `    セッションのコンテナ: docker run --rm -v ${RELAY_VOLUME}:${RELAY_ROOT}:ro ${COLLECTOR_IMAGE} find ${RELAY_ROOT} ${FIND_SESSION_FILES}`,
+    `    会話を表示している自分で作成したコンテナ（コンテナごとに実行）: docker exec <コンテナの名前> find ${DEV_DIR}/${DEV_RELAY_DIR} ${FIND_SESSION_FILES}`,
+  ];
+}
+
 /** 置き場ごとのセッションと、収集コンテナが見ているコンテナを出す。run が動いている間だけ出す */
 function printSessions(report: StatusReport, io: Io): void {
   io.out("セッション:");
@@ -456,6 +480,7 @@ function printSessions(report: StatusReport, io: Io): void {
       io.out(`    ${s.session_id || "（ID なし）"}${who === "" ? "" : `（${who}）`}: ${label}${s.has_status === true ? "・status あり" : ""}`);
     }
   }
+  if (report.sessions_remaining !== undefined) for (const line of remainingLines(report.sessions_remaining)) io.out(line);
   io.out(`収集コンテナ: ${report.collector.state ?? "（不明）"}`);
   for (const c of report.collector.containers) {
     io.out(`  ${c.container_id}${c.container_name === undefined ? "" : `（${c.container_name}）`}: ${CONTAINER_STATE_LABEL[c.state]}（最後に変わった時刻 ${c.changed_at}）`);
