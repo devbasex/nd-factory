@@ -1,0 +1,26 @@
+* { box-sizing: border-box }
+body { margin: 0; background: var(--color-ground); color: var(--color-text); font: var(--font-size-body)/1.6 var(--font-family-base) }
+header { display: flex; align-items: center; min-height: var(--size-header); padding: 0 var(--space-4); background: var(--color-header-bg); color: var(--color-header-text); font-weight: 700 }
+main { max-width: var(--size-content-max); margin: 0 auto; padding: var(--space-4) }
+h1 { font-size: var(--font-size-title) }
+h2 { font-size: var(--font-size-section) }
+h3 { margin: var(--space-4) 0 var(--space-1); font-size: var(--font-size-body) }
+.note { margin: 0 0 var(--space-2); color: var(--color-muted); font-size: var(--font-size-note) }
+details.list { padding: 0 var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-base); background: var(--color-surface) }
+summary { display: flex; align-items: center; min-height: var(--size-target-min); cursor: pointer }
+summary::before { content: "▶"; margin-inline-end: var(--space-2); font-size: var(--font-size-note) }
+details[open] > summary::before { content: "▼" }
+details.list > summary { font-weight: 700 }
+ul { margin: 0; padding: 0; list-style: none }
+li { padding: var(--space-3) 0; border-top: 1px solid var(--color-border) }
+li p { margin: 0 }
+.when { color: var(--color-muted) }
+button { min-height: var(--size-target-min); padding: 0 var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-base); background: var(--color-surface); color: inherit; font: inherit }
+.primary { background: var(--color-primary-bg); color: var(--color-primary-text) }
+li .message { margin: 0 0 var(--space-2); padding: var(--space-3); border-radius: var(--radius-base); background: var(--color-side); white-space: pre-wrap; overflow-wrap: anywhere }
+.step { margin-top: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-base) }
+.step.open { border-color: var(--color-focus) }
+.step p { margin: 0 0 var(--space-2) }
+.badge { padding: var(--space-1) var(--space-2); border-radius: var(--radius-base); font-size: var(--font-size-note); background: var(--color-tone-waiting-bg); color: var(--color-tone-waiting-text) }
+.badge.done { background: var(--color-tone-done-bg); color: var(--color-tone-done-text) }
+.terminal { margin: 0; padding: var(--space-4); border-radius: var(--radius-base); background: var(--color-header-bg); color: var(--color-header-text); font: var(--font-size-body)/1.7 var(--font-family-mono); white-space: pre-wrap; overflow-wrap: anywhere }
