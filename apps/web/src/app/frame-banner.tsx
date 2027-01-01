@@ -11,6 +11,7 @@ import { recheckHeld } from "../screens/shared/held-recheck.ts";
 import { Button } from "../ui/button.tsx";
 import { OfflineBanner } from "../ui/offline-banner.tsx";
 import { StorageBanner } from "../screens/local/storage-banner.tsx";
+import { MfaBanner } from "../screens/mfa-banner.tsx";
 import { UpdateNotice } from "../ui/update-notice.tsx";
 import type { AppUpdate } from "../sw/update.ts";
 import type { AllowedDomainsState } from "./allowed-domains.ts";
@@ -104,7 +105,7 @@ function Banner({ online, io, send, places }: { online: boolean; io: ScreenIo; s
   );
 }
 
-/** ページの本文の列の上に出す帯。storage は所有PC の操作、targets は通知先の有無を読む操作のクライアント */
+/** ページの本文の列の上に出す帯。storage は所有PC の操作、targets は通知先の有無と多要素認証の変更を読む操作のクライアント */
 export function FrameBanners({ feed, storage, targets, ...banner }: ComponentProps<typeof Banner> & { feed: SessionFeed; storage: RouteClient<"R19">; targets: RouteClient<"R14"> }) {
   const stale = useContext(StaleContext);
   return (
@@ -112,6 +113,7 @@ export function FrameBanners({ feed, storage, targets, ...banner }: ComponentPro
       {/* どちらも本文の列の上に留まるので、1 つずつ出す */}
       {stale === null ? <SessionKeptNotice /> : <UpdateNotice update={stale} />}
       <Banner {...banner} />
+      <MfaBanner client={targets} online={banner.online} />
       <StorageBanner machines={feed.kind === "ready" ? feed.machines : []} client={storage} targets={targets} io={banner.io} reload={feed.reload} />
     </>
   );

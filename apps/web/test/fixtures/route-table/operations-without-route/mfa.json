@@ -1,7 +1,6 @@
 {
   "reason": "多要素認証の操作。トグル mfa が Off の間はどれも断る。設定の「多要素認証」と確認のダイアログ（#3717）を作るときにページへ割り当て、ここから外す",
   "operations": [
-    "mfa_methods.list",
     "mfa_challenges.create",
     "mfa_methods.create",
     "mfa_methods.update",

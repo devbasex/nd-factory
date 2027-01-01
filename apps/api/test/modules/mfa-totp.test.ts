@@ -235,17 +235,17 @@ describe("続けての失敗", () => {
     expect((await w.list({ ...ME, sessionId: "session-3" })).confirmed_until).toBeNull();
   });
 
-  it("止めたことは、断った要求でも操作の記録に残り、24 時間止めたときだけ最後の変更に書く", async () => {
+  it("止めたことは、断った要求でも操作の記録に残り、24 時間止めたときだけ直近の変更に書く", async () => {
     const w = setup();
     const { app } = await w.registered();
     const locks = () => w.table.rows("audit").filter((row) => (row["mfa"] as { event?: string } | undefined)?.event === "codes_locked");
     await w.fail(app, 5);
     expect(locks()).toEqual([expect.objectContaining({ operation: "mfa_confirmations.create", result: { outcome: "rejected", status: 403, reasons: ["code_locked"] } })]);
-    expect(w.summary()).toMatchObject({ last_change: { kind: "method_added" } });
+    expect(w.summary()).toMatchObject({ recent_changes: [{ change: { kind: "method_added" } }] });
     w.now.ms += 15 * MINUTE;
     await w.fail(app, 5);
     expect(locks()).toHaveLength(2);
-    expect(w.summary()).toMatchObject({ last_change: { kind: "codes_locked", at: iso(w.now.ms) } });
+    expect(w.summary()).toMatchObject({ recent_changes: [{ at: iso(w.now.ms), change: { kind: "codes_locked" } }, { change: { kind: "method_added" } }] });
   });
 });
 

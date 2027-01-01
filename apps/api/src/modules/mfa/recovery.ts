@@ -1,7 +1,7 @@
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { Operation } from "@nd-factory/contracts/operations";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
-import { MFA_RECOVERY_CODES, mfaRecoveryCodec, mfaRecoveryKey, type MfaSummaryRow } from "@nd-factory/contracts/rows/mfa";
+import { MFA_RECOVERY_CODES, mfaRecoveryCodec, mfaRecoveryKey, type MfaChange, type MfaSummaryRow } from "@nd-factory/contracts/rows/mfa";
 import { MFA_RECOVERY_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
@@ -9,7 +9,7 @@ import type { StepUpPorts } from "@nd-factory/core/step-up";
 import { Secret } from "otpauth";
 import { ANY, sha256Hex } from "../machines/machine-form.ts";
 import { load, type Loaded } from "../projects/rows.ts";
-import { answerRefused, lastChange, recorded } from "./events.ts";
+import { answerRefused, reported, withChange } from "./events.ts";
 import { summaryOf, summaryWrite } from "./method-rows.ts";
 import { refused } from "./refusal.ts";
 import { signInOf, signInRef } from "./sign-in-rows.ts";
@@ -18,6 +18,9 @@ import { signInOf, signInRef } from "./sign-in-rows.ts";
 // コードで開くのは登録し直しの途中だけで、確認済みにはしない。新しい手段の登録は methods.ts が持つ
 
 type RecoverItem = ItemOf<Extract<Operation, { name: "mfa_recoveries.create" }>>;
+
+const USED: MfaChange = { kind: "recovery_code_used" };
+const RECREATED: MfaChange = { kind: "recovery_codes_created" };
 
 const CODE_BYTES = 10; // 80 ビット。base32 で 16 文字になる
 
@@ -56,13 +59,15 @@ export function createRecoveryHandlers({ stepUp }: { readonly stepUp: Pick<StepU
     if (!hashes.includes(used)) return answerRefused();
     const left = hashes.filter((hash) => hash !== used);
     const expiresAtMs = ctx.clock.epochMs() + MFA_RECOVERY_LIFETIME_MS;
-    return recorded(
+    return reported(
+      ctx,
       { event: "recovery_code_used" },
+      USED,
       {
         result: { ok: true, item: { expires_at: new Date(expiresAtMs).toISOString() } },
         writes: [
           // 同じコードが先に通っていれば、読み直して断る
-          summaryWrite(me.userId, summary, { recovery_code_hashes: left, failed_codes: 0, codes_locked_until: null, last_change: lastChange("recovery_code_used", ctx.clock.iso()) }, "rebuild"),
+          summaryWrite(me.userId, summary, { recovery_code_hashes: left, failed_codes: 0, codes_locked_until: null, ...withChange(ctx, summary, USED) }, "rebuild"),
           recoveryWrite(ctx, left, expiresAtMs),
         ],
       },
@@ -76,11 +81,13 @@ export function createRecoveryHandlers({ stepUp }: { readonly stepUp: Pick<StepU
     // 判定の後に、ほかのブラウザーが登録し直していれば、確認済みは効かない。まとめの行の後に見るので、この後に変われば書き込みが外れて見直す
     if ((await stepUp.confirmationOf(me)) === null) return refused("step_up_required");
     const { codes, hashes } = newRecoveryCodes();
-    return recorded(
+    return reported(
+      ctx,
       { event: "recovery_codes_created" },
+      RECREATED,
       {
         result: { ok: true, item: { recovery_codes: codes } },
-        writes: [summaryWrite(me.userId, summary, { recovery_code_hashes: hashes, last_change: lastChange("recovery_codes_created", ctx.clock.iso()) }, "rebuild")],
+        writes: [summaryWrite(me.userId, summary, { recovery_code_hashes: hashes, ...withChange(ctx, summary, RECREATED) }, "rebuild")],
       },
     );
   };

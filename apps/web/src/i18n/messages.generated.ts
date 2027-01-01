@@ -8,6 +8,7 @@ import enCommonGuide from "./messages/en/common/guide.json";
 import enCommonInstantSave from "./messages/en/common/instant-save.json";
 import enCommonMachineStatus from "./messages/en/common/machine-status.json";
 import enCommonMachines from "./messages/en/common/machines.json";
+import enCommonMfa from "./messages/en/common/mfa.json";
 import enCommonOrganizers from "./messages/en/common/organizers.json";
 import enCommonPcDiagnosis from "./messages/en/common/pc-diagnosis.json";
 import enCommonPlugins from "./messages/en/common/plugins.json";
@@ -96,6 +97,7 @@ import jaCommonGuide from "./messages/ja/common/guide.json";
 import jaCommonInstantSave from "./messages/ja/common/instant-save.json";
 import jaCommonMachineStatus from "./messages/ja/common/machine-status.json";
 import jaCommonMachines from "./messages/ja/common/machines.json";
+import jaCommonMfa from "./messages/ja/common/mfa.json";
 import jaCommonOrganizers from "./messages/ja/common/organizers.json";
 import jaCommonPcDiagnosis from "./messages/ja/common/pc-diagnosis.json";
 import jaCommonPlugins from "./messages/ja/common/plugins.json";
@@ -186,6 +188,7 @@ export const en = {
   ...enCommonInstantSave,
   ...enCommonMachineStatus,
   ...enCommonMachines,
+  ...enCommonMfa,
   ...enCommonOrganizers,
   ...enCommonPcDiagnosis,
   ...enCommonPlugins,
@@ -403,6 +406,7 @@ export const ja = {
   ...jaCommonInstantSave,
   ...jaCommonMachineStatus,
   ...jaCommonMachines,
+  ...jaCommonMfa,
   ...jaCommonOrganizers,
   ...jaCommonPcDiagnosis,
   ...jaCommonPlugins,
