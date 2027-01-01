@@ -1,11 +1,13 @@
 import { appendFile, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { SESSION_SKILLS_MAX } from "@nd-factory/contracts/session-commands";
 import { createCollectorContext } from "../src/collect.ts";
 import type { CommandRunner } from "../src/command.ts";
 import { makeContainer } from "./fixtures/collector.ts";
 import { CONTAINER_ID, createHarness, START_MS, type Harness } from "./fixtures/run-harness.ts";
 import { jsonlLine, writeSessionFile } from "./fixtures/sessions.ts";
+import { SES } from "./fixtures/fake-docker.ts";
 import { type FakeSocketServer, startSocketServer } from "./fixtures/websocket.ts";
 
 // ハートビートに載せる手元の様子の現状固定（#3377）。会話・承認・停止から始めるテスト（run.test.ts など）に無い分かれ道
@@ -104,6 +106,33 @@ describe("現状固定: ハートビートの sessions", () => {
     const ended = harness.server.heartbeats.flatMap((beat) => beat.sessions).find((s) => s.state?.kind === "ended");
     expect(ended).not.toHaveProperty("open_questions");
     await rm(open);
+  });
+
+  it("使える命令の Skill を上限で切ったら、残りの数を会話の外に並べて載せる。残りの数だけが変わっても送り直し、切らなくなれば載せない（#4025）", async () => {
+    h = await createHarness({ server: { interval: 60 } });
+    const harness = h;
+    const container = await makeContainer(join(harness.root, "nd-relay"), SES, { dockerId: "d2" });
+    harness.docker.ps = ["d1 running", "d2 running"];
+    const path = join(container.projects, "-work-app", "w-org.jsonl");
+    const listing = (count: number) => `${JSON.stringify({ type: "attachment", attachment: { type: "skill_listing", content: Array.from({ length: count }, (_, i) => `- skill-${i}: S.`).join("\n") } })}\n`;
+    await writeFile(path, listing(SESSION_SKILLS_MAX + 2));
+    const file = await writeSessionFile(container.dir, { id: "w-org", containerId: SES, role: "organizer", transcriptPath: path });
+    const sent = () => harness.server.heartbeats.flatMap((beat) => beat.sessions.flatMap(({ commands }) => (commands === undefined ? [] : [[commands.skills.length, beat.session_skills_remaining]])));
+    harness.start();
+    await harness.runUntil(() => sent().length === 1);
+    await appendFile(path, listing(SESSION_SKILLS_MAX + 1));
+    await harness.runUntil(() => sent().length === 2);
+    await appendFile(path, listing(SESSION_SKILLS_MAX));
+    await harness.runUntil(() => sent().length === 3);
+    await beats(harness, 2);
+    const remaining = (count: number) => [{ container_id: SES, session_id: "w-org", count }];
+    expect(sent()).toEqual([[SESSION_SKILLS_MAX, remaining(2)], [SESSION_SKILLS_MAX, remaining(1)], [SESSION_SKILLS_MAX, undefined]]);
+    // 送り終えた一覧を、終わった知らせに載せ直さない（残りの数の無い一覧で上書きしない）
+    await appendFile(path, listing(SESSION_SKILLS_MAX + 1));
+    await harness.runUntil(() => sent().length === 4);
+    await rm(file);
+    await harness.runUntil(() => last(harness)?.sessions.some((s) => s.state?.kind === "ended") === true);
+    expect([sent().length, last(harness)?.session_skills_remaining]).toEqual([4, undefined]);
   });
 });
 

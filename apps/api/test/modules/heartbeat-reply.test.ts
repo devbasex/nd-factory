@@ -113,7 +113,7 @@ it("開いている質問の残りの数を、コンテナと会話の両方が�
   const sessions = [talk("dev-1", "organizer-1"), talk("dev-1", "organizer-2"), talk("dev-2", "organizer-1")];
   const open_questions_remaining = [{ container_id: "dev-1", session_id: "organizer-1", remaining: 5 }];
   expect((await send({ ...e, handler }, { body: heartbeatBody({ sessions, open_questions_remaining }, e.key) })).statusCode).toBe(200);
-  expect(buildSessionWrites.mock.calls[0]?.[2]).toEqual([{ ...sessions[0], open_questions_remaining: 5 }, sessions[1], sessions[2]]);
+  expect(buildSessionWrites.mock.calls[0]?.[2].sessions).toEqual([{ ...sessions[0], open_questions_remaining: 5 }, sessions[1], sessions[2]]);
 });
 
 // NOTE: 現状固定（#3061 のリファクタリングの前に、ハートビートが手元のマシンの経路の失敗をどこまで飲むかを固定する）。根拠は仕様でなく今の出力

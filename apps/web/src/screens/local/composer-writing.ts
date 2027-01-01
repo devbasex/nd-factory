@@ -18,6 +18,8 @@ type WritingOptions = Omit<DraftOptions, "box"> & {
   attached?: ElementStore;
   recognizer?: RecognizerMaker;
   commands?: SessionCommands | null;
+  /** 命令の候補に入らなかった Skill の残りの数。切っていないか、数が届いていなければ undefined */
+  skillsRemaining?: number | undefined;
   send(text: string, images: readonly File[], onFailed: () => void, feature?: MessageFeature): void;
 };
 
@@ -30,6 +32,8 @@ export type Writing = {
   menu: CommandMenu;
   /** 命令の候補を出せる会話か */
   hasCommands: boolean;
+  /** 命令の候補に入らなかった Skill の残りの数 */
+  skillsRemaining: number | undefined;
   /** 送れない文の案内。無ければ null */
   error: ComposerProblem | null;
   /** 送るボタンを押せるか。つながりは見ない */
@@ -40,7 +44,7 @@ export type Writing = {
   submit(event: FormEvent): void;
 };
 
-export function useWriting({ online, takesImages, attached = NO_ELEMENTS, recognizer = browserRecognizer(), commands = null, send, ...options }: WritingOptions): Writing {
+export function useWriting({ online, takesImages, attached = NO_ELEMENTS, recognizer = browserRecognizer(), commands = null, skillsRemaining, send, ...options }: WritingOptions): Writing {
   const { busy } = options;
   const box = useRef<HTMLTextAreaElement>(null);
   const attachments = useAttachments();
@@ -57,7 +61,7 @@ export function useWriting({ online, takesImages, attached = NO_ELEMENTS, recogn
   const { error, check } = useComposerProblem(text, images, elements);
   const focusField = () => box.current?.focus({ preventScroll: true });
   // 選んだ命令を欄に入れ、続けて引数を書けるよう、カーソルを後ろに置く
-  const menu = useCommandMenu(text, commands, (next) => {
+  const menu = useCommandMenu(text, commands, skillsRemaining, (next) => {
     flushSync(() => draft.replace(next));
     box.current?.setSelectionRange(next.length, next.length);
     focusField();
@@ -84,5 +88,5 @@ export function useWriting({ online, takesImages, attached = NO_ELEMENTS, recogn
     }, elements.length > 0 ? "element_pick" : undefined);
   };
   const empty = text.trim() === "" && (images.length === 0 || elements.length > 0);
-  return { box, draft, attachments, attached, voice, menu, hasCommands: commands !== null, error, sendable: !busy && !attachments.checking && !isImageHeld && !empty, focusField, putBack, submit };
+  return { box, draft, attachments, attached, voice, menu, hasCommands: commands !== null, skillsRemaining, error, sendable: !busy && !attachments.checking && !isImageHeld && !empty, focusField, putBack, submit };
 }

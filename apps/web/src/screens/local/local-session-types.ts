@@ -23,6 +23,8 @@ export type TalkRead = {
   inputs: readonly LocalInput[];
   readInputs: () => Promise<void>;
   agents: readonly SessionRow[];
+  // サブエージェントの会話を上限で切って届かなかった残りの数。読んだ会話（切り替わる前の会話を含む）の合計で、切っていなければ 0
+  agentsRemaining: number;
   status: "loading" | "ready" | "notFound";
   olderMore: boolean;
   olderFailed: boolean;

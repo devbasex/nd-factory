@@ -265,7 +265,7 @@ async function inputImagesOf(deps: LocalDeps, ctx: HandlerContext, machine: Mach
 const isAllowedCommand = async (ctx: HandlerContext, session: Conversation, answers: readonly string[]): Promise<boolean> => {
   const parsed = answers.length === 1 ? parseBuiltinCommand(answers[0] ?? "") : null;
   if (parsed === null || !isSessionContainer(session.container_id)) return false;
-  return (await readCommands(ctx.db, session, ctx.clock.epochMs()))?.builtins.includes(parsed.command) === true;
+  return (await readCommands(ctx.db, session, ctx.clock.epochMs()))?.commands.builtins.includes(parsed.command) === true;
 };
 
 // 受けた入力の欄。画像は会話の文にだけ添えられる。答えが空でよいのは、画像だけの文。形が違えば null

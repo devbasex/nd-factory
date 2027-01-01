@@ -259,16 +259,24 @@ export function createNotices({ initial, keep, now, log }: RunBase, deps: Notice
   const { signatureOf, isUnreported, sessionStateOf } = createSessionStates(questions, processes, waits, reported);
   const { vanished, lastOrganizerOf, blockedSessions, isBlocked, endedSessions } = createLostSessions(deps, processes, waits, reported);
 
-  /** 最後に送れた使える命令（JSON。メモリ）。起こし直した後は、サーバーが前の値を残す */
+  /** 最後に送れた使える命令と、その Skill の残りの数（JSON。メモリ）。起こし直した後は、サーバーが前の値を残す */
   const sentCommands = new Map<string, string>();
+  const commandsSignature = (commands: SessionCommands, remaining: number): string => JSON.stringify([commands, remaining]);
   /** 会話の使える命令のうち、まだ送れていないもの。送るものが無ければ undefined */
   const unsentCommandsOf = (notice: SessionNotice): SessionCommands | undefined => {
-    const commands = commandsOf(notice, sessionSkills.get(noticeKey(notice)));
-    return commands === null || sentCommands.get(noticeKey(notice)) === JSON.stringify(commands) ? undefined : commands;
+    const listing = sessionSkills.get(noticeKey(notice));
+    const commands = commandsOf(notice, listing?.skills);
+    return commands === null || sentCommands.get(noticeKey(notice)) === commandsSignature(commands, listing?.remaining ?? 0) ? undefined : commands;
   };
+  /** 使える命令を載せる会話のうち、Skill を上限で切ったものの残りの数 */
+  const skillsRemainingOf = (sessions: HeartbeatRequest["sessions"]): NonNullable<HeartbeatRequest["session_skills_remaining"]> =>
+    sessions.flatMap(({ container_id, session_id, commands }) => {
+      const count = commands === undefined ? 0 : (sessionSkills.get(keyOf(container_id, session_id))?.remaining ?? 0);
+      return count === 0 ? [] : [{ container_id, session_id, count }];
+    });
 
   /** 知らせた会話を覚え直す。終わったと知らせた後に消えたファイルの分は、もう覚えておかない。セッションのコンテナがある間は、再開の途中で止まったことを知らせる先として、最後の会話だけを残す */
-  const rememberReported = (sessions: HeartbeatRequest["sessions"], containers: HeartbeatContainers | undefined): void => {
+  const rememberReported = ({ sessions, session_skills_remaining = [] }: Pick<HeartbeatRequest, "sessions" | "session_skills_remaining">, containers: HeartbeatContainers | undefined): void => {
     const kept = ({ session }: ReportedSession): boolean =>
       isSessionContainer(session.container_id) && (containers === undefined || containers.sessions?.some((s) => s.session_id === session.container_id) === true) && lastOrganizerOf(session.container_id)?.session.session_id === session.session_id;
     for (const one of vanished()) {
@@ -279,13 +287,15 @@ export function createNotices({ initial, keep, now, log }: RunBase, deps: Notice
       sentCommands.delete(key);
     }
     const notices = new Map(reportedAll().map((notice) => [noticeKey(notice), notice]));
-    for (const session of sessions) {
+    const remaining = new Map(session_skills_remaining.map((one) => [keyOf(one.container_id, one.session_id), one.count]));
+    // 使える命令は送り終えたので、覚えない。終わったと知らせるときに載せ直すと、残りの数の無い一覧でサーバーの値を上書きする
+    for (const { commands, ...session } of sessions) {
       const key = keyOf(session.container_id, session.session_id);
       const notice = notices.get(key);
       const blocked = isBlocked(session.container_id, session.session_id);
       // 知らせ終えた手元の様子が無い会話は、止まりが解けたときに知らせ直す
       const next = { session, signature: notice === undefined || blocked ? "" : signatureOf(notice) };
-      if (session.commands !== undefined) sentCommands.set(key, JSON.stringify(session.commands));
+      if (commands !== undefined) sentCommands.set(key, commandsSignature(commands, remaining.get(key) ?? 0));
       reported.set(key, next);
       if (notice === undefined && !blocked && !kept(next)) reported.delete(key);
     }
@@ -301,6 +311,7 @@ export function createNotices({ initial, keep, now, log }: RunBase, deps: Notice
     isBlocked,
     openQuestions: questions.openQuestions,
     unsentCommandsOf,
+    skillsRemainingOf,
     sessionStateOf,
     blockedSessions,
     endedSessions,

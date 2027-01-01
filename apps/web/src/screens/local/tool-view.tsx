@@ -19,6 +19,7 @@ import { LearnCard } from "./learn-card.tsx";
 import { LearnContext } from "./learn-talk.ts";
 import { SafetyCard, useSafetyCards } from "./safety-card.tsx";
 import { DiffText } from "../shared/diff-text.tsx";
+import { RemainingNote } from "../shared/truncated-note.tsx";
 import { foldText, looksLikeDiff } from "./text-fold.ts";
 import { TranscriptDetailContext } from "./transcript-detail.ts";
 import { UnitView } from "./unit-view.tsx";
@@ -34,6 +35,8 @@ type ToolUse = Extract<AssistantBlock, { type: "tool_use" }>;
 type SubagentStream = { subscribe(onUnits: (units: readonly DisplayUnit[]) => void, onClose: () => void): () => void };
 export type SubagentSource = {
   find(call: Pick<AgentCall, "id" | "resultAgentId">): LocalSessionRow | null;
+  // 上限で切って一覧に載らず、find で引けない会話の数。切っていなければ 0
+  remaining(): number;
   open(row: LocalSessionRow): SubagentStream;
   // その会話の中の画像の読み口。会話を開いている間だけ読める
   images(row: LocalSessionRow): ImageLoader;
@@ -42,6 +45,7 @@ export type SubagentSource = {
 /** サブエージェントの会話を持たない流れ。会話の行が見つからないものとして描く */
 export const NO_SUBAGENTS: SubagentSource = {
   find: () => null,
+  remaining: () => 0,
   open: () => ({ subscribe: () => () => {} }),
   images: () => ({ load: () => Promise.reject(new Error("サブエージェントの会話が無い")) }),
 };
@@ -242,6 +246,18 @@ function countUnits(units: readonly DisplayUnit[]): { messages: number; tools: n
   return { messages, tools };
 }
 
+/** 会話の行が引けないとき。一覧を上限で切っていれば、PC に無いとは言い切れないので、残りの数と全部を見る方法を出す */
+function MissingSubagent({ remaining }: { remaining: number }) {
+  const { t } = useI18n();
+  if (remaining === 0) return <p className="nd-note">{t("local.render.subagentMissing")}</p>;
+  return (
+    <>
+      <p className="nd-note">{t("local.render.subagentUnlisted")}</p>
+      <RemainingNote remaining={remaining} all={t("local.render.subagentRest")} />
+    </>
+  );
+}
+
 function SubagentConversation({ block, subagents }: { block: ToolUse; subagents: SubagentSource }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -269,7 +285,7 @@ function SubagentConversation({ block, subagents }: { block: ToolUse; subagents:
       control={{ open, onToggle: setOpen }}
     >
       {row === null ? (
-        <p className="nd-note">{t("local.render.subagentMissing")}</p>
+        <MissingSubagent remaining={subagents.remaining()} />
       ) : (
         (units === null ? [] : shownUnits(units, detail, safetyCards)).map((unit) => <UnitView key={unit.key} unit={unit} images={subagents.images(row)} subagents={subagents} />)
       )}
