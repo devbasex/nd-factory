@@ -48,7 +48,7 @@ const unitOf = (...blocks: AssistantBlock[]): AssistantUnit => ({ kind: "assista
 
 describe("学ぶ問いの読み方", () => {
   it("ndf ask open の結果から、観点を理解の記録の名前にして読む", () => {
-    expect(learnQuestionOf(resultOf(openedOf({ aspect: "missing_features" })))).toMatchObject({ aspect: "completeness", issue: 12, question: QUESTION.question });
+    expect(learnQuestionOf(resultOf(openedOf({ aspect: "missing_features" })))).toMatchObject({ aspect: "completeness", about: { issue: 12 }, question: QUESTION.question });
   });
 
   it.each<[string, ToolResult | null]>([
@@ -65,7 +65,13 @@ describe("学ぶ問いの読み方", () => {
 
   it("後ろに別の出力が続いても読み、2 つあれば後ろのほうを読む", () => {
     const text = [openedOf({ issue: 11 }), openedOf(), { ok: true }].map((json) => JSON.stringify(json)).join("\n");
-    expect(learnQuestionOf({ isError: false, parts: [{ type: "text", text: `${text}\nexit=0\n` }] })?.issue).toBe(12);
+    expect(learnQuestionOf({ isError: false, parts: [{ type: "text", text: `${text}\nexit=0\n` }] })?.about?.issue).toBe(12);
+  });
+
+  it("要件の案の所でオンボーディングが出す問いは、機能の抜け漏れの問いとして読み、出し直したら最後の 1 つだけにする（#1712）", () => {
+    const learn = { card: "onboarding_learn", question: "音を最初の版に入れると、どうなる？", options: [STOPS, KEEPS] };
+    expect(learnQuestionOf(resultOf(learn))).toEqual({ aspect: "completeness", question: learn.question, options: learn.options, about: null });
+    expect(learnCallsOf([unitOf(bash("t1", resultOf(learn)), bash("t2", resultOf(learn)), bash("t3", resultOf(openedOf())))])).toEqual(["t2", "t3"]);
   });
 
   it("同じ Issue の同じ段に出し直した問いは最後の 1 つだけにし、ほかの段と Issue の問いは残す", () => {
@@ -96,25 +102,25 @@ const UNITS = [unitOf(bash("toolu_learn", resultOf(openedOf())))];
 const ONLINE = ioOf({ device: null });
 const OFFLINE = ioOf({ device: null, online: false });
 
-function Talk({ client, online }: { client: RouteClient<"R17">; online: boolean }) {
+function Talk({ client, online, units }: { client: RouteClient<"R17">; online: boolean; units: AssistantUnit[] }) {
   const io = online ? ONLINE : OFFLINE;
-  const { learn, setExplained } = useLearnTalk({ client, io, returnTo: "/", online, units: UNITS, self: "usr_example-a", opened: OPENED });
+  const { learn, setExplained } = useLearnTalk({ client, io, returnTo: "/", online, units, self: "usr_example-a", opened: OPENED });
   return (
     <LearnContext value={learn}>
       {learn !== null && learn.cards.size > 0 ? <LearnStages learn={learn} onRead={setExplained} /> : null}
-      {shownUnits(UNITS, false, false, learn?.cards).map((unit) =>
+      {shownUnits(units, false, false, learn?.cards).map((unit) =>
         unit.kind === "assistant" ? unit.blocks.map((block) => (block.type === "tool_use" ? <ToolCallCard key={block.id} block={block} images={IMAGES} subagents={NO_SUBAGENTS} /> : null)) : <p key={unit.key} data-unit={unit.kind} />,
       )}
     </LearnContext>
   );
 }
 
-const draw = (server: Server, { on = true, mode = "beginner", online = true }: { on?: boolean; mode?: GuideMode; online?: boolean } = {}) =>
+const draw = (server: Server, { on = true, mode = "beginner", online = true, units = UNITS }: { on?: boolean; mode?: GuideMode; online?: boolean; units?: AssistantUnit[] } = {}) =>
   render(
     <GuideModeContext value={{ mode, show: () => {} }}>
       <GuideWording on={on}>
         <RefRepoContext value={{ repo: "acme/web", redmine: null }}>
-          <Talk client={server.client} online={online} />
+          <Talk client={server.client} online={online} units={units} />
         </RefRepoContext>
       </GuideWording>
     </GuideModeContext>,
@@ -155,6 +161,13 @@ describe("学ぶ問いのカード", () => {
     await until(() => expect(server.advanced()[1]).toEqual({ viewpoint: "exceptions", stage: "explained", issue: "acme/web#12" }));
     await until(() => expect(card(host)!.textContent).toContain("「自分で説明できた」と記録しました"));
     expect(card(host)!.querySelector('[data-part="outcomes"]')!.textContent).toContain(STOPS.reason);
+  });
+
+  it("要件の案の問いは、まだ Issue が無いので、きっかけの Issue を付けずに機能の抜け漏れの段を記録する（#1712）", async () => {
+    const server = serverOf();
+    const host = draw(server, { units: [unitOf(bash("toolu_learn", resultOf({ card: "onboarding_learn", question: "音を後にすると？", options: [STOPS, KEEPS] })))] });
+    click(buttonNamed(host, STOPS.label));
+    await until(() => expect(server.advanced()).toEqual([{ viewpoint: "completeness", stage: "discussed" }]));
   });
 
   it("予想が外れても「不正解」と出さず、起きることと理由を見せ、段は「一緒に考えた」のままにする", async () => {

@@ -309,6 +309,7 @@ export const en = {
   },
   "beginner": {
     ...enCommonGuide["beginner"],
+    ...enLocalRequirements["beginner"],
     ...enScreensProjectSettings["beginner"],
     ...enScreensSetup["beginner"],
     "screens": {
@@ -523,6 +524,7 @@ export const ja = {
   },
   "beginner": {
     ...jaCommonGuide["beginner"],
+    ...jaLocalRequirements["beginner"],
     ...jaScreensProjectSettings["beginner"],
     ...jaScreensSetup["beginner"],
     "screens": {

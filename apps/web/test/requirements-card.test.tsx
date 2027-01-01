@@ -3,7 +3,9 @@ import { contentDigest } from "@nd-factory/core/development/content-digest";
 import { onboardingFiles, onboardingIssueText, repositoryBoundDigest } from "@nd-factory/core/development/onboarding-content";
 import { readRequirementsBody } from "@nd-factory/core/requirements-body";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { GuideWording } from "../src/app/guide-wording.tsx";
 import type { RouteClient } from "../src/app/operations.ts";
+import { GuideModeContext } from "../src/app/settings-context.ts";
 import { DevelopmentConfirmationContext } from "../src/screens/local/development-confirmation-card.tsx";
 import { type RequirementsAnswers, RequirementsAnswersContext } from "../src/screens/local/requirements-card.tsx";
 import { NO_SUBAGENTS, ToolCallCard } from "../src/screens/local/tool-view.tsx";
@@ -56,6 +58,38 @@ const draw = (one: Block, answers: RequirementsAnswers | null, { client } = mark
     </DevelopmentConfirmationContext>,
   ).host;
 const begin = (host: ParentNode) => [...host.querySelectorAll("button")].find((b) => b.textContent === "作り始める");
+
+describe("要件の案のカードの進め方（#1712）", () => {
+  const guided = (mode: "beginner" | "standard", on = true) =>
+    render(
+      <GuideModeContext value={{ mode, show: () => {} }}>
+        <GuideWording on={on}>
+          <RequirementsAnswersContext value={answersOf()}>
+            <ToolCallCard block={block()} images={{ load: () => Promise.reject(new Error("読まない")) }} subagents={NO_SUBAGENTS} />
+          </RequirementsAnswersContext>
+        </GuideWording>
+      </GuideModeContext>,
+    ).host;
+  const decided = (host: ParentNode) => host.querySelector<HTMLDetailsElement>('[data-part="ai-decided"]')!;
+
+  it("ビギナーモードでは、やさしい言葉で出し、AI が決めたことは畳んで件数を出す", () => {
+    const host = guided("beginner");
+    expect(host.querySelector("h3")?.textContent).toContain("こんなものを作ります");
+    expect(host.querySelector('[data-term="repository"]')?.textContent).toBe("作品の保管場所（リポジトリ）");
+    expect(decided(host).open).toBe(false);
+    expect(decided(host).querySelector("summary")?.textContent).toContain("1");
+  });
+
+  it.each([
+    ["通常モード", "standard", true],
+    ["トグルが Off の人", "beginner", false],
+  ] as const)("%sでは、今の言葉で出し、AI が決めたことを開いて出す", (_, mode, on) => {
+    const host = guided(mode, on);
+    expect(host.querySelector("h3")?.textContent).toBe("要件の案");
+    expect(host.querySelector("[data-term]")).toBeNull();
+    expect(decided(host).open).toBe(true);
+  });
+});
 
 describe("要件の案のカード", () => {
   it("6 件以上なら減らすことを勧めるが、止めない", () => {

@@ -48,17 +48,21 @@ export function startRequirements(scenario: ScenarioDefinition): RequirementsFil
   return { meta: { scenario: scenario.id, version: scenario.version, state: "asking", answers: {}, probes: [] }, body: { what: "", usage: "", first: [], later: [] } };
 }
 
-/** 次に問うもの。定義の問いは、答えの無い最初の問いから続けて、まとめて渡せる数まで */
+/** 次に問うもの。定義の問いは、答えの無い最初の問いから続けて、まとめて渡せる数まで。undecided は、そのモードでは聞かず、掘り下げを終えるときに AI が決める定義の問い */
 export type NextStep =
   | { step: "ask"; number: number; total: number; questions: readonly ScenarioQuestion[] }
-  | { step: "probe"; asked: number; limit: number }
-  | { step: "review" }
+  | { step: "probe"; asked: number; limit: number; undecided?: readonly ScenarioQuestion[] }
+  | { step: "review"; undecided?: readonly ScenarioQuestion[] }
   | { step: "decided" };
 
 export function nextStep(scenario: ScenarioDefinition, meta: RequirementsMeta, mode: OnboardingMode): NextStep {
   const step = onboardingStepOf(scenario, meta, mode);
-  if (step.step !== "ask") return step.step === "probe" ? { step: "probe", asked: step.asked, limit: step.limit } : { step: step.step };
-  const unanswered = questionsFor(scenario, mode).filter((q) => meta.answers[q.id] === undefined);
+  const unansweredIn = (questions: readonly ScenarioQuestion[]) => questions.filter((q) => meta.answers[q.id] === undefined);
+  if (step.step !== "ask") {
+    const undecided = meta.state === "asking" ? unansweredIn(scenario.questions) : [];
+    return { ...step, ...(undecided.length === 0 ? {} : { undecided }) };
+  }
+  const unanswered = unansweredIn(questionsFor(scenario, mode));
   return { step: "ask", number: step.number, total: step.total, questions: unanswered.slice(0, QUESTIONS_AT_ONCE) };
 }
 
@@ -97,20 +101,21 @@ export function recordAnswers(file: RequirementsFile, scenario: ScenarioDefiniti
 
 /**
  * 掘り下げを終え、要件の案を見る状態（reviewing）にする。聞くことが無い（none）は定義の問いが済んでいるときだけ、上限（limit）は上限に達したときだけ受ける。
- * 上限か「ここまででまとめる」（user）で答えの無いまま残った問いと点は、AI が推す案で決めたもの（ai: true）として残す。そのモードの問いに答えの無いものが残れば投げる
+ * 上限か「ここまででまとめる」（user）で答えの無いまま残った問いと点と、そのモードでは聞かない問いは、AI が推す案で決めたもの（ai: true）として残す。前からある答えは置き換えない。答えの無い問いが残れば投げる
  */
 export function finishProbing(file: RequirementsFile, scenario: ScenarioDefinition, mode: OnboardingMode, end: ProbingEnd, input: FinishInput): RequirementsFile {
   sameScenario(file, scenario);
   const { decided } = finishInput.parse(input);
   const step = onboardingStepOf(scenario, file.meta, mode);
   const decidedAnswers = Object.entries(decided.answers);
-  if (end === "none" && (step.step === "ask" || decidedAnswers.length > 0 || decided.probes.length > 0)) {
+  const asked = new Set(questionsFor(scenario, mode).map((q) => q.id));
+  if (end === "none" && (step.step === "ask" || decidedAnswers.some(([id]) => asked.has(id)) || decided.probes.length > 0)) {
     throw new OnboardingAnswerError("聞くことが無い（none）で終えるのは、定義の問いが済み、AI が決める点が残っていないときだけ。残った点があれば user か limit で終える");
   }
   if (end === "limit" && step.step !== "review") throw new OnboardingAnswerError(`掘り下げは上限（${ONBOARDING_LIMITS.probes[mode]} 問）に達していない`);
   for (const [id, answer] of decidedAnswers) checkOption(knownQuestion(scenario, id), answer.option);
-  const answers = { ...file.meta.answers, ...Object.fromEntries(decidedAnswers.map(([id, answer]) => [id, { ...answer, ai: true }])) };
-  const missing = questionsFor(scenario, mode).filter((q) => answers[q.id] === undefined);
+  const answers = { ...Object.fromEntries(decidedAnswers.map(([id, answer]) => [id, { ...answer, ai: true }])), ...file.meta.answers };
+  const missing = scenario.questions.filter((q) => answers[q.id] === undefined);
   if (missing.length > 0) throw new OnboardingAnswerError(`答えの無い問い（${missing.map((q) => q.id).join("・")}）は、AI が推す案で決めて decided.answers に入れる`);
   const probes = [...file.meta.probes, ...decided.probes.map((p) => ({ ...p, ai: true }))];
   return { ...file, meta: { ...file.meta, state: "reviewing", answers, probes } };
