@@ -183,8 +183,8 @@ const listHandler =
         .map(async (row) => {
           // 切れたことを行に書くのは次のハートビートなので、読むときにも確かめる
           const ended = await endOf(deps.editors, row, nowMs);
-          const { machine_id, session_id, connection_id, purpose, origins, challenge, created_at, updated_at, link } = row;
-          return { machine_id, session_id, connection_id, purpose, origins, state: ended === null ? row.state : "closed", challenge, end_reason: ended ?? row.end_reason, created_at, updated_at, local_browser_id: link?.local_browser_id ?? null, opened_at: link?.opened_at ?? null, developer_mode: row.state === "requested" ? willBeDeveloper : isDeveloper(row) };
+          const { machine_id, session_id, connection_id, purpose, origins, dropped_origins: dropped = [], challenge, created_at, updated_at, link } = row;
+          return { machine_id, session_id, connection_id, purpose, origins, ...(dropped.length === 0 ? {} : { origins_remaining: dropped.length }), state: ended === null ? row.state : "closed", challenge, end_reason: ended ?? row.end_reason, created_at, updated_at, local_browser_id: link?.local_browser_id ?? null, opened_at: link?.opened_at ?? null, developer_mode: row.state === "requested" ? willBeDeveloper : isDeveloper(row) };
         }),
     );
     return { result: { ok: true, items, next_cursor: null }, writes: [] };
@@ -454,8 +454,10 @@ export async function browserConnectionsCreate(deps: LocalDeps, db: Db, machine:
   for (const read of await readConnections(db, machine.machine_id, nowMs)) {
     if (read.row.session_id !== request.session_id || read.row.state === "closed" || (await endOf(deps.editors, read.row, nowMs)) !== null) continue;
     // オリジンは見せるだけで、操作できる範囲を決めない。上限を超えたら、頼みを断らずに古いものから外す
-    const origins = [...new Set([...read.row.origins, ...request.origins])].slice(-LOCAL_BROWSER_ORIGINS_MAX);
-    return { ok: true, connectionId: read.row.connection_id, writes: [change(read, { purpose, origins }, nowMs, "fail")] };
+    const all = [...new Set([...read.row.origins, ...request.origins])];
+    const origins = all.slice(-LOCAL_BROWSER_ORIGINS_MAX);
+    const dropped = [...new Set([...(read.row.dropped_origins ?? []), ...all.slice(0, -LOCAL_BROWSER_ORIGINS_MAX)])].filter((origin) => !origins.includes(origin));
+    return { ok: true, connectionId: read.row.connection_id, writes: [change(read, { purpose, origins, dropped_origins: dropped.length === 0 ? undefined : dropped }, nowMs, "fail")] };
   }
   const now = clock.iso();
   const row: Omit<BrowserConnectionRow, "incarnation" | "schema_version"> = {

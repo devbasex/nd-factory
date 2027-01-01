@@ -4,7 +4,7 @@ import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
 import { utcDateTime } from "../../values.ts";
 import { expireAt, overwriteRow, type RowKey } from "../common.ts";
-import { localBrowserOrigins } from "../users.ts";
+import { askedBrowserOrigins, localBrowserOrigins } from "../users.ts";
 
 // 手元の Chrome への接続の行（docs/nd-factory/detail/browser-connections.md）
 
@@ -35,6 +35,8 @@ export const browserConnectionRow = overwriteRow(1, {
   purpose: browserPurpose,
   // AI が開くと言ったオリジン。本人に見せるだけで、挙げなければ空
   origins: localBrowserOrigins,
+  // origins を上限で切って外したオリジン。残りの数を数えるためだけに持ち、もう一度頼まれて origins に戻ったものは除く。外したものが無い行と、前の版が書いた行には無い
+  dropped_origins: askedBrowserOrigins.optional(),
   state: browserConnectionState,
   // 拡張機能が署名する 1 回だけの値。つなぐたびに替える
   challenge: browserChallenge,

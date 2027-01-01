@@ -133,24 +133,33 @@ function partsOf(id: string): readonly HelpPart[] {
   return parts;
 }
 
-/** 検索で見る本文を、ヘルプを開いている間に 1 本ずつ読んで作っておく。最初の 1 文字で全部を作ると、入力が止まって見える */
-function usePreparedParts(entries: readonly HelpEntry[]): void {
+/**
+ * 検索で見る本文を、ヘルプを開いている間に 1 本ずつ読んで作っておく。全部を一度に作ると、入力が止まって見える。
+ * 返すのは、全部を作り終えたか。enabled が偽の間は作らない
+ */
+function usePreparedParts(entries: readonly HelpEntry[], enabled = true): boolean {
+  const [, setPrepared] = useState<readonly HelpEntry[]>();
+  const ready = entries.every(({ id }) => searchedParts.has(id));
   useEffect(() => {
+    if (ready || !enabled) return;
     let live = true;
     const prepare = async () => {
-      for (const { id } of entries.filter((entry) => !searchedParts.has(entry.id))) {
+      for (const { id } of entries) {
+        if (searchedParts.has(id)) continue;
         await loadBody(id);
         await new Promise((resolve) => setTimeout(resolve));
         if (!live) return;
         partsOf(id);
       }
+      setPrepared(entries);
     };
     // 読めなければ、先に作るのをやめる。検索と文書は、要るときに読み直し、読めないことを出す
     prepare().catch(() => undefined);
     return () => {
       live = false;
     };
-  }, [entries]);
+  }, [entries, enabled, ready]);
+  return ready;
 }
 
 /** text は欄の文字、query は絞っている語。変換の途中の文字は text にだけ入る */
@@ -180,15 +189,16 @@ function Marked({ text, words }: { text: string; words: readonly string[] }) {
 
 type ResultsProps = { entries: readonly HelpEntry[]; query: string; onClear: () => void };
 
-/** 絞った結果。まだ読んでいない本文を当たりから落とさないよう、全部の本文がそろってから探す */
+/** 絞った結果。まだ読んでいない本文を当たりから落とさないよう、全部の本文がそろい、検索で見る形にし終えてから探す */
 function HelpResults(props: ResultsProps) {
   const { t } = useI18n();
   const { entries } = props;
   const all = useBodies(useMemo(() => entries.map(({ id }) => id), [entries]));
+  const prepared = usePreparedParts(entries, all.ready);
   return (
     <>
       <TopBar title={t("routes.help.title")} />
-      {all.ready ? <HelpHits {...props} /> : <BodiesWaiting {...all} />}
+      {prepared ? <HelpHits {...props} /> : <BodiesWaiting {...all} />}
     </>
   );
 }
