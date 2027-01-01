@@ -163,7 +163,7 @@ ${initial === 'moved' ? '<p class="note warn">nd-factory の URL が変わった
 ${methods.every((m) => m.kind === 'パスキー') ? '<small>認証アプリも足しておくと、nd-factory の URL が変わっても使えます。</small>' : ''}
 <div class="method"><div><b>控えのコード</b><br><small>残り 10 個。手段をすべて失ったときに使います</small></div><div class="acts">${btn('renew', '作り直す', '', '', initial === 'offline')}</div></div>`;
 };
-const settings = () => `<div class="page">${alertOpen ? `<div class="note warn" role="status">◆ 別のブラウザーで、認証アプリ「個人のスマートフォン」が登録されました（今日 9:12）。覚えが無ければ、一覧から削除してください。 ${btn('dismiss', '閉じる')}</div>` : ''}
+const settings = () => `<div class="page">${alertOpen ? `<div class="note warn" role="status">2026/12/29 09:12 JST: 認証アプリ「個人のスマートフォン」が登録されました。心当たりがなければ、サインインに使う Google や GitHub のパスワードを変更し、登録したシークレットを元のサービスで再作成してください。 ${btn('dismiss', '閉じる')}</div>` : ''}
 <h1>設定</h1><div class="cols"><ul class="tabs"><li aria-current="page">アカウント</li><li>所有PC</li><li>プロジェクト</li><li>チーム</li><li>ndf設定</li></ul><div>
 <div class="item"><span>✓</span><div><b>サインイン方法</b><br><small>Google（ops@example.com）</small></div><small>設定済み</small></div>
 <section class="open" aria-labelledby="h-mfa"><div class="item"><span>${methods.length ? '✓' : '○'}</span><div><h2 id="h-mfa">多要素認証</h2><small>${['loading', 'error'].includes(initial) ? '' : methods.length ? methods.map((m) => m.kind).join(' ・ ') : 'パスキーか認証アプリで本人を確かめる'}</small></div><small>${['loading', 'error'].includes(initial) ? '' : methods.length ? '設定済み' : '未設定'}</small></div>
