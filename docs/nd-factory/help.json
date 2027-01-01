@@ -897,6 +897,17 @@
       ]
     },
     {
+      "title": "設定の質問を出し直してもらう",
+      "summary": "選ぶと何が変わるかを確かめられない設定の質問に、説明を足して出し直してもらう",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-reask.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/ask/setting_choice.py",
+        "plugins/ndf/src/ndf/domains/ask/conversation.py"
+      ]
+    },
+    {
       "title": "設定の質問に答えた後にすること",
       "summary": "答えが設定に入ったかを確かめ、できた PR の内容を見て取り込む",
       "section": "開発の手順",
@@ -973,6 +984,17 @@
       "covers": [
         "plugins/ndf/src/ndf/domains/queue/sub_patrols.py",
         "plugins/ndf/src/ndf/domains/queue/patrol_rules.py"
+      ]
+    },
+    {
+      "title": "サブリポジトリで、文書の巡回を使えるようにする",
+      "summary": "中心のプロジェクトを支える別のリポジトリで、説明が古くなっていないかの点検を使う用意をする",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sub-repository-docs.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/sub_patrols.py",
+        "plugins/ndf/src/ndf/domains/queue/doc_catalog.py"
       ]
     },
     {
