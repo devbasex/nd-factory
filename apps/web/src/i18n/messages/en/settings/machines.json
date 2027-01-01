@@ -132,6 +132,7 @@
       "containersLead": "Containers whose conversations you can read in nd-factory, and also send messages and answer questions from the screen: one created automatically for each new session, and the ones you created and allowed sending for.",
       "ownContainer": "created by you",
       "containersNone": "Created automatically when you start a session",
+      "sessionContainersRemaining": "This counts containers created for sessions, including stopped ones, that the machine could not report. To see all of them, run `docker ps --all --filter label=dev.nd-factory.role=session` in a terminal on the machine.",
       "containersSummary": "{{total}} in total ・ {{own}} created by you",
       "devContainers": {
         "title": "Other containers",

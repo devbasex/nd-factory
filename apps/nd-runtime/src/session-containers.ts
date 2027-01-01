@@ -190,9 +190,12 @@ export type SessionInstructionParts = Pick<
   imageProgress(progress: ImageProgress | null): void;
 };
 
+/** ハートビートに載せるコンテナと、`sessions` を上限で切って載せなかった残りの数。切っていなければ無い */
+export type SessionContainersState = HeartbeatContainers & { readonly sessions_remaining?: number };
+
 export type SessionManager = {
   /** Docker を使えるかと、このマシンにある自分の作ったコンテナ */
-  state(): Promise<HeartbeatContainers>;
+  state(): Promise<SessionContainersState>;
   /** セッションが今、一時停止で凍っているか（session-pause.md の「一時停止の間に止めるもの」）。見回りの `docker exec` が失敗したときに、不具合と見分ける。読めなければ偽。投げない */
   isPaused(sessionId: string): Promise<boolean>;
   /** 動いているミッションのセッションの ID。コンテナが変えられないラベルから読む。Docker を使えなければ空 */

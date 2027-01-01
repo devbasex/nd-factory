@@ -1,6 +1,6 @@
 import { newId, newTokenSecret, parseId, type Id } from "@nd-factory/core/ids";
 import { distributionKeyOf } from "@nd-factory/core/response-signature";
-import { type Principal, selfIdOf } from "@nd-factory/core/auth";
+import { isSelf, type Principal, selfIdOf } from "@nd-factory/core/auth";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { readRow } from "@nd-factory/contracts/row-codec";
@@ -95,9 +95,11 @@ export function machinesListHandler(deps: MachineDeps): Handler {
     await wakeStops(deps, ctx, page);
     const detaching = await readDetachChanges(ctx.db, page);
     const hidden = page.some((row) => row.stop !== undefined || row.detach !== undefined) ? await hiddenContainers(ctx) : new Set<string>();
+    // 切った分はどのプロジェクトのものか分からないので、見えないプロジェクトの分を含みうる委任には、残りの数を出さない
+    const remainingOf = ({ session_containers_remaining: remaining = 0 }: (typeof page)[number]) => (isSelf(principal) && remaining > 0 ? { session_containers_remaining: remaining } : {});
     const items = page.map((row) => {
       const view = machineView(row, deps.limits, nowMs, deps);
-      return { ...view, stop: withoutHidden(view.stop, hidden), detach: detachView(row, detaching.get(row.machine_id)?.changes ?? null, hidden) };
+      return { ...view, ...remainingOf(row), stop: withoutHidden(view.stop, hidden), detach: detachView(row, detaching.get(row.machine_id)?.changes ?? null, hidden) };
     });
     return {
       result: { ok: true, items, next_cursor: rest.length > page.length && last !== undefined ? last.machine_id : null },

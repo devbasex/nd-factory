@@ -13,6 +13,9 @@ import type { Retention } from "./consultations.ts";
 import { settledInput } from "./held-inputs.ts";
 import { assembleConversation, type Conversation, hasNews, type HeldPosition, IS_MOVED, isWorthSaving, moveConversation, positionWrite } from "./conversation-form.ts";
 
+/** ハートビートの会話と、開いている質問を上限で切って載せなかった残りの数。残りの数はまだ行に書かない（#4046・#4047） */
+export type ReportedSession = HeartbeatSession & { readonly open_questions_remaining?: number };
+
 // 手元の会話の行の読み取り。会話の本文（チャンクの行）は読まない。会話ごとの行はマシンのパーティション（MACHINE#<マシン>）に置く
 
 // 読んだ版を条件に列を書き換える。並んだ 2 つの書き換えの片方だけが通る
@@ -272,7 +275,7 @@ async function moveCommands(db: Db, machineId: Id<"mch">, sessions: readonly Hea
 // ハートビートのセッションファイル（コンテナの ID とラッパーの ID の組）ごとに、手元の会話の行をまとめて強整合で読み、行ごとの書き込みを返す。自分で書くのは、使える命令の行（moveCommands）と、前の形の会話を新しい形へ移す書き込み（moveConversation）だけ。
 // 行があり TTL を過ぎていなければ、値が変わったとき（確かめた時刻だけなら 60 秒ごと）だけ、読んだ版を条件に名前・役割・起動の時刻・開いている問い・会話の状態・NDF のバージョン・コンテナの名前だけを書き（会話の状態と NDF のバージョンは、載せなければ消す）、会話ログの ID ごとの位置（files）・連番・TTL は変えない。
 // 行が無ければ作り、TTL を過ぎていれば TTL を今から残す長さ（retention）にする（送り済みの位置の行は、その行の期限で空とみなす）。連番は、TTL を過ぎてまだ消えていない行では次の値を残し、行が無いときは今のミリ秒から始める
-export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions: readonly HeartbeatSession[], nowMs: number, retention: Retention): Promise<readonly TransactItem[]> {
+export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions: readonly ReportedSession[], nowMs: number, retention: Retention): Promise<readonly TransactItem[]> {
   // 同じ組が 2 つ並ぶと 1 つのトランザクションで同じ行を 2 回書くので、後の値を取る
   const unique = [...new Map(sessions.map((session) => [`${session.container_id}\u0000${session.session_id}`, session])).values()];
   const existing = await Promise.all(unique.map((session) => readSession(db, machineId, session.container_id, session.session_id, null)));

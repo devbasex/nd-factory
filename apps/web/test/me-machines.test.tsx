@@ -1716,6 +1716,16 @@ describe("R19 の ndfコンテナとその他のコンテナ（#792・#793・#93
     expect(await open({})).toBeUndefined();
   });
 
+  it("PC がセッションのコンテナの一覧を上限で切ったら、「ndfコンテナ」にだけ、残りの数と全部を見る方法を出す。数が届かなければ、一覧だけを出す（#3932）", async () => {
+    const open = async (machine: Row) => {
+      const { host } = opened([container("batch-dev-1", "not_installed"), container("web-dev-1", "shown")], { at: "containers", machine: { dev_container_input: true, ...machine } });
+      await until(() => expect(names(ndf(host))).toEqual(["web-dev-1"]));
+      return [ndf(host), others(host)].map((item) => item.querySelector('[data-part="remaining"]')?.textContent);
+    };
+    expect(await open({ session_containers_remaining: 2 })).toEqual([expect.stringMatching(/ほかに 2 件.*docker ps --all --filter label=dev\.nd-factory\.role=session/), undefined]);
+    expect(await open({})).toEqual([undefined, undefined]);
+  });
+
   it("まだ届いていない PC と、届いて 0 件の PC を、別の文で出す", async () => {
     const before = opened(null);
     await until(() => expect(others(before.host).textContent).toContain("PC から一覧がまだ届いていません"));
