@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { type Build, isMadeOnlyBy } from "../build-cache.ts";
 import type { CommandRunner } from "../command.ts";
+import { parseDockerSize } from "../docker-size.ts";
 import { START_MS } from "../session-containers.ts";
-import { parseDockerSize } from "../storage.ts";
 import { checked, KIND_LABEL, LOCAL_ENV_LABEL, LocalEnvFailure } from "./containers.ts";
 
 // 検証環境が使っているストレージの読み取り（docs/nd-factory/local-environment.md の「ストレージ」）
@@ -40,6 +41,11 @@ export type DockerUsage = {
 /** PC の Docker の内訳を読む。読めなければ投げる */
 export async function readUsage(docker: CommandRunner): Promise<DockerUsage> {
   const { stdout } = checked(await docker(["system", "df", "--verbose", "--format", "{{json .}}"], { timeoutMs: START_MS }), "docker_failed");
+  return usageOf(stdout);
+}
+
+/** `docker system df --verbose` の JSON から、内訳を取り出す。形が違えば投げる */
+export function usageOf(stdout: string): DockerUsage {
   const { Images, Containers, Volumes, BuildCache } = parseUsage(stdout);
   const partsOf = (rows: readonly { Labels: ReadonlyMap<string, string>; Size: number }[], kindOf: (labels: ReadonlyMap<string, string>) => string) =>
     rows.flatMap(({ Labels, Size }) => {
@@ -61,6 +67,12 @@ function parseUsage(stdout: string): z.infer<typeof verboseDf> {
   } catch {
     throw new LocalEnvFailure("docker_failed", ["docker system df: unreadable"]);
   }
+}
+
+/** 作られた時刻から、そのビルドキャッシュを作った検証環境を答える。ほかの組み立てと重なった時刻なら undefined */
+export function cacheOwnerOf(builds: readonly Build[]): (at: number) => string | undefined {
+  const envs = new Set(builds.flatMap(({ labels }) => labels.get(LOCAL_ENV_LABEL) ?? []));
+  return (at) => [...envs].find((env) => isMadeOnlyBy(builds, ({ labels }) => labels.get(LOCAL_ENV_LABEL) === env, at));
 }
 
 /** イメージの合計。`docker` は、どのイメージどうしが層を共有するかを出さないので、共有する分は最も大きい 1 つだけを数える（多く見積もって断らない） */

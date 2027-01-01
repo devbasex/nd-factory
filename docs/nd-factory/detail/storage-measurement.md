@@ -2,6 +2,7 @@
 covers:
   - "apps/nd-runtime/src/storage.ts"
   - "apps/nd-runtime/src/storage-target.ts"
+  - "apps/nd-runtime/src/docker-size.ts"
 ---
 
 # PC 本体のストレージを測る
@@ -16,6 +17,7 @@ nd ランタイムは、Docker のデータを置いた PC 本体のファイル
   | `nd:images`・`nd:containers`・`nd:volumes` | そのうち nd-factory のラベルがあるもの。イメージはほかと共有しない層の分だけ。ビルドキャッシュはラベルを持たないので分けない（セッションのイメージの組み立ての分は [組み立てのたびに消し](session-images.md#組み立てのビルドキャッシュを残さない)、ローカル検証環境の分は [上限と期限で消す](local-environments.md#ストレージの部品)） | `docker system df --verbose` と、ラベルで絞った `docker image ls` |
   | `session:<ID>:work`・`session:<ID>:docker`・`session:<ID>:layer` | セッションごとの作業場所（`/work` のボリューム）・Docker のサイドカーのデータのボリューム・コンテナの書き込みの層（`/tmp` とホームの書き込みを含む）。止まっているセッションも起こさずに数える | `docker system df --verbose` |
   | `session:<ID>:tmp`・`session:<ID>:build_cache` | 動いているセッションの `/tmp` と、サイドカーのビルドキャッシュ。止まっているセッションは読まない | コンテナの中の `du -skx /tmp`（読めないファイルがあっても読めた分を残す）と、サイドカーの `docker system df` |
+  | `local_env:<名前>:data`・`local_env:<名前>:rebuildable` | [ローカル検証環境](local-environments.md#ストレージの部品) ごとの、データのボリュームと、作り直せるもの（組み立てたイメージのほかと共有しない層・その組み立てのビルドキャッシュ・コードの写し・`caches`・コンテナの書き込みの層）。検証環境が無ければ出ない。取ってきたイメージはラベルを持たないので、`docker:Images` にだけ入る | `docker system df --verbose` の検証環境のラベルと、ラベルで絞った `docker image ls`、組み立ての履歴（`docker buildx history`）のラベル |
   | `outside` | nd-factory の外。PC 本体の使用量から、仮想ディスクのファイルの使用量を引いた残り。仮想ディスクの無い環境と読めないときは PC の Docker の合計を引く | 上の値から出す |
   `docker system df --verbose` を読めない（古い Docker で JSON に出せないなど）ときは、`docker:<種類>` と `outside` だけを残す
 - セッション 1 つを削除すると空く大きさは、最後の内訳の `work`・`docker`・`layer` の和にする。`tmp` は `layer` に、`build_cache` は `docker` に入っているので足さない。[移動済みのセッションの接続](session-editor.md#移動済みのセッションの接続) の答えに使う

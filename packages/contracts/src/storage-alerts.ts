@@ -48,8 +48,8 @@ export function acknowledgeStorageAlert(prev: StorageAlert, level: StorageAlertL
 
 type Language = "ja" | "en";
 
-/** 内訳の名前の種類（nd ランタイムの storage.ts が付ける名前）。セッションの ID は文に出さない */
-export type StorageItemKind = "outside" | "docker_images" | "docker_containers" | "docker_volumes" | "docker_build_cache" | "nd_images" | "nd_volumes" | "nd_containers" | "session";
+/** 内訳の名前の種類（nd ランタイムの storage.ts が付ける名前）。セッションの ID と検証環境の名前は文に出さない */
+export type StorageItemKind = "outside" | "docker_images" | "docker_containers" | "docker_volumes" | "docker_build_cache" | "nd_images" | "nd_volumes" | "nd_containers" | "local_env_data" | "local_env_rebuildable" | "session";
 const ITEM_KINDS: Readonly<Record<string, StorageItemKind>> = {
   outside: "outside",
   "docker:Images": "docker_images",
@@ -60,7 +60,10 @@ const ITEM_KINDS: Readonly<Record<string, StorageItemKind>> = {
   "nd:volumes": "nd_volumes",
   "nd:containers": "nd_containers",
 };
-export const storageItemKind = (name: string): StorageItemKind => ITEM_KINDS[name] ?? "session";
+export function storageItemKind(name: string): StorageItemKind {
+  if (name.startsWith("local_env:")) return name.endsWith(":data") ? "local_env_data" : "local_env_rebuildable";
+  return ITEM_KINDS[name] ?? "session";
+}
 
 /** 利用者にできること 1 つ */
 export type StorageAction = "start_docker" | "clean_outside" | "delete_sessions" | "clean_docker" | "check_pc";
@@ -120,6 +123,8 @@ const WORDS: Readonly<Record<Language, Words>> = {
       nd_images: "nd-factory のイメージ",
       nd_volumes: "nd-factory のボリューム",
       nd_containers: "nd-factory のコンテナ",
+      local_env_data: "検証環境のデータ",
+      local_env_rebuildable: "検証環境のイメージとキャッシュなど",
       session: "セッションのデータ",
     },
     action: {
@@ -155,6 +160,8 @@ const WORDS: Readonly<Record<Language, Words>> = {
       nd_images: "nd-factory images",
       nd_volumes: "nd-factory volumes",
       nd_containers: "nd-factory containers",
+      local_env_data: "local environment data",
+      local_env_rebuildable: "local environment images and caches",
       session: "session data",
     },
     action: {

@@ -2,7 +2,7 @@ import type { CommandResult, CommandRunner } from "./command.ts";
 import { PROJECT_IMAGE_NAME } from "./project-image.ts";
 import { FORMER_COLLECTOR_IMAGE, LABEL, RELAY_VOLUME } from "./session-containers.ts";
 import { COLLECTOR_IMAGE, parsePublishedImage, PUBLISHED_SESSION_IMAGE, SESSION_IMAGE_LABEL, SESSION_IMAGE_NAMES } from "./session-image.ts";
-import { parseDockerSize } from "./storage.ts";
+import { parseDockerSize } from "./docker-size.ts";
 import { judgeNames } from "./storage-asks.ts";
 
 // PC を切り離すときに消す、nd-factory の Docker の資源（docs/nd-factory/pc-stop.md の「消すもの・消さないもの」）。

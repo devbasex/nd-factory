@@ -7,6 +7,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseLocalEnvDefinition } from "@nd-factory/contracts/local-env-definition";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createCommandRunner, createPipeRunner } from "../src/command.ts";
+import { localEnvBytes } from "../src/local-env/breakdown.ts";
 import type { CodeSource } from "../src/local-env/code.ts";
 import { copyCode } from "../src/local-env/code.ts";
 import { gateContainer, LOCAL_ENV_LABEL, removeContainers, serviceContainer } from "../src/local-env/containers.ts";
@@ -243,6 +244,10 @@ describe("本物の Docker に立てたローカル検証環境", () => {
       expect((await envs.status(ENV)).storage_mb).toMatchObject({ data: expect.any(Number) as number, rebuildable: expect.any(Number) as number });
       expect((await envs.status(ENV)).storage_mb!.data).toBeGreaterThan(20);
       expect((await ownCache()).length).toBeGreaterThan(0);
+      const counted = await localEnvBytes(run, await must(["system", "df", "--verbose", "--format", "{{json .}}"]));
+      const sumOf = (part: string): number => counted.filter(([name]) => name === `local_env:${ENV}:${part}`).reduce((sum, [, bytes]) => sum + bytes, 0);
+      expect(sumOf("data")).toBeGreaterThan(20_000_000);
+      expect(sumOf("rebuildable")).toBeGreaterThan(0);
       await envs.stop(ENV, "storage");
       expect((await envs.clean(true)).failed).toBe(0);
       expect(await ownCache()).toEqual([]);

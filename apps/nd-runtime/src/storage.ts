@@ -4,6 +4,8 @@ import { machineStorage, type MachineStorage, STORAGE_STAGES, STORAGE_TOP_MAX, t
 import type { z } from "zod";
 import { writeRelayFile } from "./approval-triages.ts";
 import type { CommandRunner } from "./command.ts";
+import { parseDockerSize } from "./docker-size.ts";
+import { localEnvBytes } from "./local-env/breakdown.ts";
 import type { LogWriter } from "./logs.ts";
 import type { SessionPlace } from "./session-approvals.ts";
 import { hostDiskFile, SESSION_LABEL, sessionNames } from "./session-containers.ts";
@@ -124,14 +126,6 @@ export function nextStage(prev: StageMemory, input: StageInput, nowMs: number): 
   if (rank(relaxed.stage) >= rank(prev.stage)) return { ...prev, betterSinceMs: null };
   const since = prev.betterSinceMs ?? nowMs;
   return nowMs - since >= RECOVER_HOLD_MS ? { ...relaxed, betterSinceMs: null } : { ...prev, betterSinceMs: since };
-}
-
-/** `docker system df` の大きさ（`15.46GB`・`0B`・`1.2kB`。Docker は 1000 の桁で書く） */
-export function parseDockerSize(text: string): number | null {
-  const m = /^([\d.]+)\s*([kMGTP]?)B$/.exec(text.trim());
-  if (m === null) return null;
-  const power = { "": 0, k: 1, M: 2, G: 3, T: 4, P: 5 }[m[2] as "" | "k" | "M" | "G" | "T" | "P"];
-  return Math.round(Number(m[1]) * 1000 ** power);
 }
 
 type BreakdownItem = { readonly name: string; readonly bytes: number };
@@ -370,7 +364,7 @@ const runningItems = async (docker: CommandRunner, sessionId: string): Promise<B
 };
 
 /**
- * 内訳。PC の Docker の種類ごとの大きさ・nd-factory のラベルがあるもの・セッションごとの作業場所・`/tmp`・ビルドキャッシュ・nd-factory の外。
+ * 内訳。PC の Docker の種類ごとの大きさ・nd-factory のラベルがあるもの・セッションごとの作業場所・`/tmp`・ビルドキャッシュ・ローカル検証環境ごとのデータと作り直せるもの・nd-factory の外。
  * nd-factory の外は、PC 本体の使用量から、仮想ディスクのファイルの使用量（無ければ PC の Docker の合計）を引いた残り。
  * 細かい内訳（`docker system df -v`）を読めなくても、種類ごとの大きさと nd-factory の外は残す
  */
@@ -381,8 +375,8 @@ const readBreakdown = async (docker: CommandRunner, usedBytes: number, vdisk: nu
   const ndImages = new Set((await dockerText(docker, ["image", "ls", "--all", "--filter", `label=${SESSION_IMAGE_LABEL}`, "--format", "{{.ID}}"], 60_000))?.split("\n").filter((id) => id !== "") ?? []);
   const verboseText = await dockerText(docker, ["system", "df", "--verbose", "--format", "{{json .}}"], 120_000);
   const verbose = verboseText === null ? null : parseVerboseDf(verboseText, ndImages);
-  if (verbose !== null) {
-    items.push(...verbose.items);
+  if (verboseText !== null && verbose !== null) {
+    items.push(...verbose.items, ...sumItems(await localEnvBytes(docker, verboseText)));
     for (const session of verbose.running) items.push(...(await runningItems(docker, session)));
   }
   const dockerBytes = items.filter((item) => item.name.startsWith("docker:")).reduce((sum, item) => sum + item.bytes, 0);

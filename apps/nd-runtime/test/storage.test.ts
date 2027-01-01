@@ -7,7 +7,8 @@ import { createLogger } from "@nd-factory/core/log";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
 import type { SessionPlace } from "../src/session-approvals.ts";
-import { createStorageMonitor, deliverHostDisk, floorsOf, forecastMs, nextStage, parseDockerSize, type StageMemory, type StorageMonitorDeps } from "../src/storage.ts";
+import { parseDockerSize } from "../src/docker-size.ts";
+import { createStorageMonitor, deliverHostDisk, floorsOf, forecastMs, nextStage, type StageMemory, type StorageMonitorDeps } from "../src/storage.ts";
 import { targetOf } from "../src/storage-target.ts";
 
 /** nd ランタイムが打ったコマンドと、開いたファイル。どのコマンドも起こさずに失敗させる */
@@ -651,5 +652,81 @@ describe("内訳・ハートビート・NDF への受け渡し", () => {
     expect(JSON.parse(files.get(path) ?? "null")).toMatchObject({ free_bytes: 55 * GB });
     expect(await deliverHostDisk([placeOf(SES_A)], null)).toBe(0);
     expect(files.has(path)).toBe(false);
+  });
+});
+
+describe("ローカル検証環境の内訳", () => {
+  const ENV = "dev.nd-factory.local-env";
+  const at = (time: string): string => `2026-12-20 ${time} +0000 UTC`;
+  const volume = (env: string, kind: string, Size: string) => ({ Name: `${env}-${kind}`, Labels: `${ENV}.kind=${kind},${ENV}=${env}`, Size });
+  const cache = (ID: string, time: string, over: object = {}) => ({ ID, Size: "100MB", Shared: "false", CreatedAt: at(time), LastUsedAt: at(time), ...over });
+  // shop は組み立てたイメージを使って動いていて、blog は止まってボリュームだけが残っている
+  const withEnvs = {
+    Images: [
+      { ID: "sha256:built", UniqueSize: "1GB", SharedSize: "350MB" },
+      { ID: "sha256:postgres", UniqueSize: "700MB", SharedSize: "0B" },
+    ],
+    Containers: [{ Names: "nd-env_shop_web", Labels: `${ENV}=shop`, State: "running", Size: "50MB (virtual 1GB)" }],
+    Volumes: [volume("shop", "data", "2GB"), volume("shop", "cache", "300MB"), volume("shop", "code", "80MB"), volume("blog", "data", "6GB"), { Name: "pgdata", Labels: "", Size: "2GB" }],
+    // 後ろの 2 つは、イメージと中身を共有する記録と、利用者の組み立てと重なった記録
+    BuildCache: [cache("own", "01:00:05"), cache("shared", "01:00:06", { Shared: "true" }), cache("overlapped", "02:00:05")],
+  };
+  const builds = [
+    { StartedAt: "2026-12-20T01:00:00Z", CompletedAt: "2026-12-20T01:00:10Z", Labels: [{ Name: ENV, Value: "shop" }] },
+    { StartedAt: "2026-12-20T02:00:00Z", CompletedAt: "2026-12-20T02:00:10Z", Labels: [{ Name: ENV, Value: "shop" }] },
+    { StartedAt: "2026-12-20T02:00:00Z", CompletedAt: "2026-12-20T02:00:10Z", Labels: null },
+  ];
+  const out = (stdout: string) => ({ code: 0, stdout, stderr: "" });
+  /** `docker` の偽物で 1 回測り、内訳のうち検証環境の行と、打ったコマンドを返す。fails で始まるコマンドは失敗する */
+  const measured = async (df: object, fails = "never") => {
+    const calls: string[] = [];
+    const docker: CommandRunner = async (args) => {
+      const text = args.join(" ");
+      calls.push(text);
+      if (text.startsWith(fails)) return { code: 1, stdout: "", stderr: "no" };
+      if (args[0] === "info") return out(JSON.stringify({ OperatingSystem: "Docker Desktop", DockerRootDir: "/var/lib/docker" }));
+      if (text.startsWith("system df --verbose")) return out(JSON.stringify(df));
+      if (text.startsWith("system df")) return out(JSON.stringify({ Type: "Images", Size: "9GB" }));
+      if (text.startsWith("image ls") && text.includes(`label=${ENV}`)) return out(df === withEnvs ? "sha256:built\n" : "");
+      if (text.startsWith("image inspect")) return out("sha256:built shop\n");
+      if (text.startsWith("buildx history ls")) return out("0\n1\n2\n");
+      if (text.startsWith("buildx history inspect")) return out(JSON.stringify(builds[Number(args.at(-1))]));
+      return out("");
+    };
+    const monitor = createStorageMonitor({
+      dir: root,
+      io: { platform: "linux", home: "/home/u", env: {}, exec: async () => ({ code: 1, output: "" }) },
+      docker,
+      now: () => T0,
+      logger: { info: () => undefined, warn: () => undefined },
+      procVersion: async () => "Linux version 6.8.0-generic",
+      statfs: async () => ({ bavail: (400 * GB) / 4096, bsize: 4096, blocks: (460 * GB) / 4096 }),
+    });
+    await monitor.tick();
+    const rows = (await readFile(join(root, "storage", "storage-2026-12-21.jsonl"), "utf8")).split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type: string; items?: { name: string; bytes: number }[] });
+    const items = rows.find((row) => row.type === "breakdown")?.items ?? [];
+    return { envs: Object.fromEntries(items.filter(({ name }) => name.startsWith("local_env:")).map(({ name, bytes }) => [name, bytes])), top: monitor.report()?.top.map(({ name }) => name), calls };
+  };
+
+  it("検証環境ごとに、データと作り直せるもの（イメージ・ビルドキャッシュ・コードの写し・caches・書き込みの層）を分けて残し、上位に載せる", async () => {
+    const { envs, top } = await measured(withEnvs);
+    expect(envs).toEqual({
+      "local_env:shop:data": 2 * GB,
+      "local_env:shop:rebuildable": 1000e6 + 100e6 + 300e6 + 80e6 + 50e6,
+      "local_env:blog:data": 6 * GB,
+    });
+    expect(top).toContain("local_env:blog:data");
+  });
+
+  it("組み立ての履歴かイメージを読めなくても、読めた分は残す", async () => {
+    expect((await measured(withEnvs, "buildx history")).envs).toMatchObject({ "local_env:shop:data": 2 * GB, "local_env:shop:rebuildable": 1430e6 });
+    await rm(join(root, "storage"), { recursive: true, force: true });
+    expect((await measured(withEnvs, "image")).envs).toMatchObject({ "local_env:shop:data": 2 * GB, "local_env:shop:rebuildable": 430e6 });
+  });
+
+  it("検証環境が 1 つも無ければ行を出さず、組み立ての履歴も読まない", async () => {
+    const { envs, calls } = await measured({ ...withEnvs, Containers: [], Volumes: [{ Name: "pgdata", Labels: "", Size: "2GB" }] });
+    expect(envs).toEqual({});
+    expect(calls.filter((call) => call.startsWith("buildx"))).toEqual([]);
   });
 });

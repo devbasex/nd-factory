@@ -17,7 +17,7 @@ import type { LogWriter } from "./logs.ts";
 import { containerImage, sessionNames } from "./session-containers.ts";
 import { readFlowingIssues } from "./session-queues.ts";
 import { type SessionState, sessionActivity } from "./storage-cleanup.ts";
-import { parseDockerSize } from "./storage.ts";
+import { parseDockerSize } from "./docker-size.ts";
 
 // 判断の要る片付け（#1764。設計は docs/nd-factory/disk-space.md の「判断する AI」「片付けの判断のコンテナ」）。
 // 注意以上の段階で、スクリプトの決まりでは消せない候補（作業場所・目印の無いコンテナ・閉じていない Issue のテスト用コンテナ・ビルドキャッシュ）を集め、
