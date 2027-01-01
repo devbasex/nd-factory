@@ -188,7 +188,7 @@ async function activeWrites({ auth, request, deps, local, nowMs }: Beat, set: Re
     if (remaining !== (row.session_containers_remaining ?? 0)) set["session_containers_remaining"] = remaining;
   }
   const retention = await local.retentionOf(deps.db, auth.machineId);
-  const sessions = await local.buildSessionWrites(deps.db, auth.machineId, withQuestionsRemaining(request), nowMs, retention);
+  const sessions = await local.buildSessionWrites(deps.db, auth.machineId, { ...request, sessions: withQuestionsRemaining(request) }, nowMs, retention);
   const statuses = await local.machineStatusWrites(deps.db, auth.machineId, request.statuses ?? [], nowMs, retention);
   return [...sessions, ...statuses];
 }

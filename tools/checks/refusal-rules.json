@@ -63,7 +63,7 @@
       "apps/api/src/modules/local/mission-tokens.ts": 1,
       "apps/api/src/modules/local/ndf-setting-changes.ts": 3,
       "apps/api/src/modules/local/ndf-setting-pulls.ts": 1,
-      "apps/api/src/modules/local/rows.ts": 2,
+      "apps/api/src/modules/local/rows.ts": 1,
       "apps/api/src/modules/local/secret-checks.ts": 1,
       "apps/api/src/modules/local/secret-scans.ts": 1,
       "apps/api/src/modules/local/secret-transfers.ts": 1,

@@ -41,8 +41,11 @@ export const requestOf = ({ machine_id, container_id, session_id }: TalkPlace) =
 /** 1 つ以上と分かっている要求の並び */
 const itemsOf = <T,>(items: readonly T[]): readonly [T, ...T[]] => items as readonly [T, ...T[]];
 
-const bySession = (agents: readonly SessionRow[]): ReadonlyMap<string, readonly SessionRow[]> =>
-  new Map(agents.map((agent) => [conversationKey(agent), agents.filter((row) => conversationKey(row) === conversationKey(agent))]));
+/** 1 つの会話の、サブエージェントの会話の行と、上限で切って届かなかった残りの数 */
+type KnownAgents = { readonly rows: readonly SessionRow[]; readonly remaining: number };
+
+const bySession = ({ agents, session }: Pick<SessionRows, "agents" | "session">): ReadonlyMap<string, KnownAgents> =>
+  new Map(agents.map((agent) => [conversationKey(agent), { rows: agents.filter((row) => conversationKey(row) === conversationKey(agent)), remaining: conversationKey(session) === conversationKey(agent) ? (session.subagents_remaining ?? 0) : 0 }]));
 
 /** 読んだ位置。epoch が変わったら（Worker を作り直したら）最新のページから読み直す */
 type Position = {
@@ -137,11 +140,12 @@ function useTalkRows() {
   const [machine, setMachine] = useState<MachineRow | null>(null);
   const [session, setSession] = useState<SessionRow | null>(null);
   // 会話ごとの、サブエージェントの会話の行。切り替わる前の会話の分は、その会話を読んだときに 1 度だけ読む
-  const [agentsOf, setAgentsOf] = useState<ReadonlyMap<string, readonly SessionRow[]>>(new Map());
+  const [agentsOf, setAgentsOf] = useState<ReadonlyMap<string, KnownAgents>>(new Map());
   const knownAgents = useRef(agentsOf);
-  const addAgents = useCallback((found: ReadonlyMap<string, readonly SessionRow[]>) => setAgentsOf((knownAgents.current = new Map([...knownAgents.current, ...found]))), []);
-  const agents = useMemo(() => [...agentsOf.values()].flat(), [agentsOf]);
-  return { machine, setMachine, session, setSession, agents, knownAgents, addAgents };
+  const addAgents = useCallback((found: ReadonlyMap<string, KnownAgents>) => setAgentsOf((knownAgents.current = new Map([...knownAgents.current, ...found]))), []);
+  const agents = useMemo(() => [...agentsOf.values()].flatMap(({ rows }) => rows), [agentsOf]);
+  const agentsRemaining = [...agentsOf.values()].reduce((sum, { remaining }) => sum + remaining, 0);
+  return { machine, setMachine, session, setSession, agents, agentsRemaining, knownAgents, addAgents };
 }
 type TalkRows = ReturnType<typeof useTalkRows>;
 
@@ -168,7 +172,7 @@ function useTalkRestore({ cache, latest, device, position, serial, setStatus, sy
           // 先に読めたサーバーの行があれば、それを残す
           setSession((prev) => prev ?? found.rows.session);
           setMachine((prev) => prev ?? found.rows.machine);
-          if (knownAgents.current.size === 0) addAgents(bySession(found.rows.agents));
+          if (knownAgents.current.size === 0) addAgents(bySession(found.rows));
         }
         const { items, older } = cache.tail();
         pos.restorable = false;
@@ -338,7 +342,7 @@ function linkUnlisted(reader: ChainReader, listed: readonly SessionRow[] | null,
 }
 
 /** 今の会話の行と、まだ読んでいない会話のサブエージェントの行を読む。body は今の会話の行で、無ければ undefined */
-async function readSessionRows(client: LocalClient, reader: ChainReader, knownAgents: ReadonlyMap<string, readonly SessionRow[]>) {
+async function readSessionRows(client: LocalClient, reader: ChainReader, knownAgents: ReadonlyMap<string, KnownAgents>) {
   const [current, ...others] = reader.readPlaces();
   const places = [current!, ...others.filter((place) => !knownAgents.has(conversationKey(place)))].slice(0, MAX_ITEMS);
   const reply = await client.call("local_sessions.list", itemsOf(places.map(requestOf)));
@@ -347,7 +351,7 @@ async function readSessionRows(client: LocalClient, reader: ChainReader, knownAg
   const itemsAt = (i: number): readonly SessionRow[] => (pages[i]?.kind === "ok" ? pages[i].items : []);
   return {
     body: itemsAt(0).find((row) => row.agent_id === null),
-    agents: new Map(places.map((place, i) => [conversationKey(place), itemsAt(i).filter((row) => row.agent_id !== null)])),
+    agents: new Map(places.map((place, i) => [conversationKey(place), { rows: itemsAt(i).filter((row) => row.agent_id !== null), remaining: itemsAt(i)[0]?.subagents_remaining ?? 0 }])),
   };
 }
 
@@ -443,7 +447,7 @@ function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null,
     if (pos.gone) return left;
     setStatus("ready");
     if (!hasBranch(body)) setBranch((prev) => lastBranchOf(cache.tail().items.slice(-BRANCH_CHUNKS)) ?? prev);
-    cache.commit({ machine: found, session: body, agents: [...knownAgents.current.values()].flat() } satisfies SessionRows);
+    cache.commit({ machine: found, session: body, agents: [...knownAgents.current.values()].flatMap(({ rows }) => rows) } satisfies SessionRows);
     setReadFor(kept);
     return left;
   }, [addAgents, cache, client, delivering, device, knownAgents, latest, loadLatest, markGone, marks, position, readInputs, readNewer, reader, restore, serial, setMachine, setSession, setStatus, syncEpoch, watch]);
@@ -550,12 +554,12 @@ export function useLocalSession(client: LocalClient, io: ScreenIo, place: TalkPl
   const retry = useCallback(async () => void (await read(new Set([WHOLE]))), [read]);
   useKeptCache(base.cache, io.device, exists, restore);
 
-  const { session, agents } = talkRows;
+  const { session, agents, agentsRemaining } = talkRows;
   const machine = (marks.isInterval(place.machine_id) ? null : feedMachine) ?? talkRows.machine;
   const { inputs } = sent;
   const readInputs = useCallback(async () => void (await sent.readInputs()), [sent.readInputs]);
   // 読んだ分より前に、切り替わる前の会話がある
   const olderConversation = reader.hasBefore(transcript.oldestSeq);
   // 端末の写しを先に出した間は、つながりを受けるまで古い分があると言わない。頼んでも空が返り、流れは同じ並びでもう一度は頼まない
-  return { transcript, machine, session, branch, inputs, readInputs, agents, status, olderMore: reader.isLinked(transcript.oldestSeq) && (olderMore || olderConversation), cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, atEnd: base.atEnd, ...more, retry };
+  return { transcript, machine, session, branch, inputs, readInputs, agents, agentsRemaining, status, olderMore: reader.isLinked(transcript.oldestSeq) && (olderMore || olderConversation), cacheChecked, readAt: polling.lastReadAt ?? cachedAt, polling, atEnd: base.atEnd, ...more, retry };
 }

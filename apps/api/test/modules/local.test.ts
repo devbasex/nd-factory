@@ -670,12 +670,12 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
     seedChunks(e, [base + 1], { session_id: "a", agent_id: "x1" });
     seedSession(e, { session_id: "a-b", agent_id: "y1" });
     expect((await readSessions(e.deps.db, MCH)).map((r) => r.session_id)).toEqual(["a", "a-b", "a.b", "a_c"]);
-    expect((await readSubagentSessions(e.deps.db, MCH, "dev-0", "a", NOW)).map((r) => r.agent_id)).toEqual(["x1"]);
-    expect((await readSubagentSessions(e.deps.db, MCH, "dev-0", "a-b", NOW)).map((r) => r.agent_id)).toEqual(["y1"]);
-    expect(await readSubagentSessions(e.deps.db, MCH, "dev-0", "a.b", NOW)).toEqual([]);
+    expect((await readSubagentSessions(e.deps.db, MCH, "dev-0", "a", NOW)).rows.map((r) => r.agent_id)).toEqual(["x1"]);
+    expect((await readSubagentSessions(e.deps.db, MCH, "dev-0", "a-b", NOW)).rows.map((r) => r.agent_id)).toEqual(["y1"]);
+    expect(await readSubagentSessions(e.deps.db, MCH, "dev-0", "a.b", NOW)).toEqual({ rows: [], remaining: 0 });
   });
 
-  it("readSubagentSessions は、その本体のサブエージェントの会話だけを最後のチャンクの新しい順に返し、200 本で切る", async () => {
+  it("readSubagentSessions は、その本体のサブエージェントの会話だけを最後のチャンクの新しい順に返し、200 本で切って残りの数を添える", async () => {
     const e = env();
     seedSession(e);
     seedSession(e, { session_id: "other" });
@@ -684,8 +684,9 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
       const agent = `agent${String(i).padStart(3, "0")}`;
       seedSession(e, { agent_id: agent, last_chunk_at: new Date(NOW - i * 1000).toISOString() });
     }
-    const rows = await readSubagentSessions(e.deps.db, MCH, "dev-0", "organizer-1", NOW);
+    const { rows, remaining } = await readSubagentSessions(e.deps.db, MCH, "dev-0", "organizer-1", NOW);
     expect(rows).toHaveLength(200);
+    expect(remaining).toBe(1);
     expect(rows.every((r) => r.session_id === "organizer-1")).toBe(true);
     expect(rows[0]?.agent_id).toBe("agent000");
     const times = rows.map((r) => r.last_chunk_at ?? "");
@@ -697,8 +698,9 @@ describe("readSessions・readSubagentSessions・readStatuses", () => {
     seedSession(e);
     for (let i = 0; i < 200; i += 1) seedSession(e, { agent_id: `agent${String(i).padStart(3, "0")}`, expire_at: SEC(NOW) });
     seedSession(e, { agent_id: "zz-alive" });
-    const rows = await readSubagentSessions(e.deps.db, MCH, "dev-0", "organizer-1", NOW);
+    const { rows, remaining } = await readSubagentSessions(e.deps.db, MCH, "dev-0", "organizer-1", NOW);
     expect(rows.map((r) => r.agent_id)).toEqual(["zz-alive"]);
+    expect(remaining).toBe(0);
   });
 
   it("readSession は本体とサブエージェントの会話の行を読み、無ければ null", async () => {
@@ -771,6 +773,28 @@ describe("localSessionsListHandler", () => {
     expect(pointed.map((i) => [i.agent_id, i["commands"]])).toEqual([[null, commands], ["agent1", null]]);
     // 一覧を送らない版の nd ランタイムの会話は、指して読んでも null
     expect((await listSessions(e, { machine_id: MCH, container_id: "dev-0", session_id: "organizer-2" })).items.map((i) => i["commands"])).toEqual([null]);
+  });
+
+  it("サブエージェントの会話を切った残りの数は、指して読んだ先頭の行だけに付く。上限以下なら付けず、委任に見せないセッションの分は数にも出ない（#4025）", async () => {
+    const e = env();
+    const SESSION = "ses_01890a5d-ac96-774b-bcce-0000000000e1";
+    e.table.seed("local", writeRow(machineCodec, machineOf(OWNER, MCH)));
+    e.table.seed("local", writeRow(sessionContainerCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, machine_id: MCH, session_id: SESSION, project_id: PRJ, team_id: id("team", 1), repository: "acme/web", branch: null, state: "running", step: null, problem: null, unsaved: null, generation: 1, instruction: null, confirmed: null, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-000000000031", web: true }, created_at: "2026-12-11T03:00:00.000Z", updated_at: "2026-12-11T03:00:00.000Z" } as never));
+    const place = { container_id: SESSION, session_id: "organizer-1" };
+    const agents = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => seedSession(e, { ...place, agent_id: `agent${String(from + i).padStart(3, "0")}` }));
+    const read = async (principal?: Principal) => (await listSessions(e, { machine_id: MCH, ...place }, principal)).items;
+    seedSession(e, place);
+    agents(0, 200);
+    expect((await read()).filter((i) => "subagents_remaining" in i)).toEqual([]);
+    agents(200, 203);
+    const items = await read();
+    expect([items.length, items[0]?.agent_id, items[0]?.["subagents_remaining"]]).toEqual([201, null, 3]);
+    expect(items.slice(1).filter((i) => "subagents_remaining" in i)).toEqual([]);
+    expect(await read(delegation(OWNER, { projectIds: [], localMachines: true }))).toEqual([]);
+    // 本体の行が期限を過ぎていても、残りの数は失わない
+    seedSession(e, { ...place, expire_at: SEC(NOW) });
+    const rest = await read();
+    expect([rest.length, rest[0]?.["subagents_remaining"]]).toEqual([200, 3]);
   });
 
   it("会話の NDF のバージョンを行の値のまま返す（#1570）", async () => {

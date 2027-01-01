@@ -21,13 +21,13 @@ const COMMANDS: Props["commands"] = {
   builtins: ["compact", "clear"],
 };
 
-function open(commands: Props["commands"] = COMMANDS) {
+function open(commands: Props["commands"] = COMMANDS, skillsRemaining?: number) {
   const send = vi.fn();
   const stop = vi.fn();
   render(
     <MessageComposer
       inputs={[]} landed={new Set()} history={() => ["前に送った文"]} online busy={false} takesImages={false} working stopped={false} resumable now={0}
-      delayReason="local.message.delay.unknown" send={send} withdraw={vi.fn()} approvalPath={null} stop={stop} stopState={null} commands={commands}
+      delayReason="local.message.delay.unknown" send={send} withdraw={vi.fn()} approvalPath={null} stop={stop} stopState={null} commands={commands} skillsRemaining={skillsRemaining}
     />,
   );
   const box = one("textarea") as HTMLTextAreaElement;
@@ -105,6 +105,23 @@ describe("命令の候補", () => {
     expect(note()).toBe(1);
     press("Enter");
     expect(sent()).toEqual(["/deploy now"]);
+  });
+
+  it("候補を上限で切っていれば、一覧の下に残りの数と全部を見る方法を出し、候補に無い / の文を命令でないと言い切らない（#4025）", () => {
+    const { type } = open(COMMANDS, 12);
+    type("/");
+    expect(names()).toHaveLength(4);
+    expect(one('[data-part="command-menu"] [data-part="remaining"]').textContent).toMatch(/^ほかに 12 件あります。.*全部は、この会話で/);
+    // 読み上げの一覧には、選べる行だけを入れる
+    expect(all('[role="listbox"] [data-part="remaining"]')).toEqual([]);
+    type("/deploy now");
+    expect(note()).toBe(0);
+    expect(one('[data-part="unlisted-command"]').textContent).toContain("ほかに 12 件あります。");
+  });
+
+  it("残りの数が届いていなければ、候補だけを出す（#4025）", () => {
+    open().type("/");
+    expect([names().length, all('[data-part="remaining"]').length]).toEqual([4, 0]);
   });
 
   it("命令の一覧を受け取れない版の nd ランタイムの会話では、候補も知らせも出さずに送る", () => {
