@@ -42,4 +42,14 @@ describe("addLocalPurgeSchedule", () => {
     expect(actions).toContain("dynamodb:UpdateItem");
     expect(actions).toContain("dynamodb:DeleteItem");
   });
+
+  it("運用のトグルを読めるよう、表 saas の名前と、引く許可を持つ", () => {
+    const fn = purgeFunction(template);
+    const table = (fn.props["Environment"] as { Variables: Record<string, { Ref?: string }> }).Variables["SAAS_TABLE"]?.Ref;
+    const role = (fn.props["Role"] as { "Fn::GetAtt": [string, string] })["Fn::GetAtt"][0];
+    const policies = Object.values(resources(template)).filter((r) => r.Type === "AWS::IAM::Policy" && ((r.Properties?.["Roles"] ?? []) as { Ref?: string }[]).some((x) => x.Ref === role));
+    const statements = policies.flatMap((r) => (r.Properties?.["PolicyDocument"] as { Statement: { Action: string | string[]; Resource: unknown }[] }).Statement);
+    expect(table).toBeDefined();
+    expect(statements.filter(({ Action }) => [Action].flat().includes("dynamodb:Query")).map(({ Resource }) => JSON.stringify(Resource)).join()).toContain(JSON.stringify({ "Fn::GetAtt": [table, "Arn"] }));
+  });
 });

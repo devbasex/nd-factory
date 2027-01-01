@@ -81,6 +81,7 @@ async function purgedWith(name: string, columns: Columns): Promise<unknown> {
     purgeLeftConsultations: nothing,
     purgeExpiredCarries: nothing,
     noticeSilentMachines: nothing,
+    noticeSilentFronts: nothing,
     settleTransfers: nothing,
     purgeMovedSecrets: nothing,
     closeConnection: nothing,

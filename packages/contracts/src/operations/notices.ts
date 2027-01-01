@@ -3,7 +3,7 @@ import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
-import { destinationKind, destinationState, digestHours, noticeKind } from "../rows/notices.ts";
+import { destinationKind, destinationState, digestHours, MACHINE_NOTICE_KINDS, noticeKind } from "../rows/notices.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -17,7 +17,7 @@ const noticeListRow = z.strictObject({
   notice_id: idOf("ntc"),
   project_id: idOf("prj"),
   // 所有PC のストレージの通知（storage）は、この一覧でなくフロントの帯と所有PC に出す
-  kind: noticeKind.exclude(["storage"]),
+  kind: noticeKind.exclude(MACHINE_NOTICE_KINDS),
   // 承認の依頼の ID。spr は、届いてある廃止したスプリントの通知だけが持つ（rows/notices.ts）
   target_id: z.union([idOf("apr"), idOf("spr")]),
   occurred_at: at,
