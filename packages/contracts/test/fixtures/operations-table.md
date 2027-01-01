@@ -52,6 +52,8 @@
 | `understandings.list` | `/v1/understandings/list` | F2 | ツール | — | 読む（read） |
 | `understandings.advance` | `/v1/understandings/advance` | F2 | ツール | — | 書く（manage） |
 | `understandings.revert` | `/v1/understandings/revert` | F2 | ツール | — | 書く（manage） |
+| `first_guides.get` | `/v1/first_guides/get` | F37 | ツール | — | 読む（read） |
+| `first_guides.update` | `/v1/first_guides/update` | F37 | ツール | — | 書く（manage） |
 | `teams.list` | `/v1/teams/list` | F3 | ツール | — | 読む（read） |
 | `teams.get` | `/v1/teams/get` | F3 | ツール | — | 読む（read） |
 | `teams.create` | `/v1/teams/create` | F3 | 依頼と材料の読み出しだけ（`teams.list`） | `human_only` | 書く |
@@ -396,6 +398,7 @@
 | F2 のコネクタの道具を認める操作（`connection_tools.*`） | #3777 |
 | F2 のコネクタの書き込みの確認（`connector_confirmations.*`） | #2419 |
 | F2 の理解の記録（`understandings.*`） | #1710 |
+| F37 の最初の 1 件の案内（`first_guides.*`） | #4002 |
 | F3 のチームが登録するコネクタのアプリ（`connector_apps.*`） | #3404 |
 | F3 のコネクタのチームの上限（`connector_limits.*`） | #2421 |
 | F4〜F6・F8（`projects.*`・`shared_document_places.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |

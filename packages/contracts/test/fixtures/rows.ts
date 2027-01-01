@@ -1,4 +1,5 @@
 import { accountGroupsKey, accountGroupsRow } from "../../src/rows/account-groups.ts";
+import { firstGuideKey, firstGuideRow } from "../../src/rows/first-guides.ts";
 import { mfaChallengeKey, mfaChallengeRow, mfaConfirmationKey, mfaConfirmationRow, mfaMethodKey, mfaMethodRow, mfaRecoveryKey, mfaRecoveryRow, mfaSummaryKey, mfaSummaryRow } from "../../src/rows/mfa.ts";
 import { subPatrolPointerKey, subPatrolPointerRow } from "../../src/rows/local/sub-patrols.ts";
 import { acceptanceStartKey, acceptanceStartRow, acceptanceTestKey, acceptanceTestRow, acceptanceTestsKey, acceptanceTestsRow } from "../../src/rows/local/acceptance-tests.ts";
@@ -299,6 +300,15 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: understandingKey,
     overwrite: false,
     sample: { schema_version: 1, incarnation: INC, user_id: USR, viewpoint: "security", stage: "discussed", at: AT, issue: "acme/web#12" },
+  },
+  first_guide: {
+    schema: firstGuideRow,
+    keyOf: firstGuideKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1, version: 1, incarnation: INC, user_id: USR, closed: false, seen_at: AT, created_at: AT,
+      task: { project_id: id("prj", 1), repository: "acme/web", number: 12, pr: 15, started_at: AT, finished_at: AT },
+    },
   },
   global_flag: {
     schema: globalFlagRow,

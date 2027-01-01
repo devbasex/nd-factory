@@ -620,7 +620,8 @@ export class AppStack extends Stack {
     // 始める指示に、持ち主の対話の言語を載せる。利用者の行を 1 つ読むだけ（apps/api/src/modules/local の sessionInstructions。#1265）。
     // ハートビートの応答に、持ち主が入れたプラグインの選択を載せる。利用者の区切りの選択の行を引くだけ（同じ所の sessionPlugins。#2961）
     apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [props.users.table.tableArn] }));
-    // PC の行を分けた形へ移す前に、利用者の行を読み、データの形の番号を上げる（packages/core の ownRowCodec。#3663）。行の置き換えなので PutItem
+    // PC の行を分けた形へ移す前に、利用者の行を読み、データの形の番号を上げる（packages/core の ownRowCodec。#3663）。行の置き換えなので PutItem。
+    // 最初の 1 件の案内の行に任せた Issue を残すときも、同じ置き換えで書く（apps/api/src/modules/first-guides の recordFirstTask。#4002）
     apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [props.users.table.tableArn] }));
     // 割り当てを移す途中のプロジェクトを索引で引き、取り下げた移しの印を消す（apps/api/src/modules/projects の settleTransfers）
     const projects = props.shared.projects.table;

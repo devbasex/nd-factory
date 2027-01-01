@@ -309,6 +309,20 @@
 
 {
 "method": "POST",
+"path": "/v1/first_guides/get",
+"operation": "first_guides.get",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/first_guides/update",
+"operation": "first_guides.update",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/teams/list",
 "operation": "teams.list",
 "endpoint": "user"

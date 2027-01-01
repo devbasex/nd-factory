@@ -69,6 +69,7 @@ import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaas
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { releaseSeatsOf } from "../modules/teams/delete.ts";
 import { createTeamHandlers } from "../modules/teams/index.ts";
+import { firstGuideHandlers } from "../modules/first-guides/index.ts";
 import { createUnderstandingHandlers } from "../modules/understandings/index.ts";
 import { createCognitoAdmin, createCognitoClient } from "../modules/users/cognito-admin.ts";
 import { createArgumentsOpener, createCodeExchanger, createDisconnector, createTokenRevoker, createToolsReader } from "./connector-disconnect.ts";
@@ -628,6 +629,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createConnectorAppHandlers({ flags, sealAppSecret: connectorCipher.sealAppSecret }),
     ...createConnectorLimitHandlers({ flags }),
     ...createUnderstandingHandlers(flags),
+    ...firstGuideHandlers,
     ...createMfaHandlers({ flags, stepUp, webOrigin: endpoint.webOrigin ?? "", cipher: createDirectCipher(secretsKeyId), log }),
     ...createSaasHandlers(flags, visibleProjects),
   }, linkClosing), log);

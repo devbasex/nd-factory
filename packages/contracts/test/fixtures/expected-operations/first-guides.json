@@ -1,0 +1,9 @@
+{
+  "features": {
+    "F37": "最初の 1 件の案内の操作（#4002）"
+  },
+  "operations": {
+    "first_guides.get": {},
+    "first_guides.update": { "sameTarget": "item" }
+  }
+}
