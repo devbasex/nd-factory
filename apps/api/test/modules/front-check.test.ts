@@ -1,7 +1,7 @@
 import type { ApprovalRequest } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import type { ApprovalMaterial } from "@nd-factory/contracts/rows/decisions";
-import { connectionCodec, localInputCodec, type LocalInputRow } from "@nd-factory/contracts/rows/local";
+import { answeredDigestCodec, type ApprovalMaterial } from "@nd-factory/contracts/rows/decisions";
+import { connectionCodec, localInputCodec, type LocalInputRow, localSessionCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { frontWatchWrite } from "@nd-factory/core/front-watch";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FRONT_CHECK_LIMIT_MS } from "../../src/modules/machines/front-check.ts";
@@ -125,8 +125,8 @@ describe("正しい理由で出していない間", () => {
     const found = foundAt(await at.minutes(200));
     expect(found).toBeGreaterThan(180);
     expect(found).toBeLessThanOrEqual(190);
-    // 1 時間に 12 回まで
-    expect(at.pull.reads).toBeLessThanOrEqual(40);
+    // 1 時間に 12 回までと、知らせた次の 1 分の 1 回。知らせると PC の印が進み、照らした時刻を残せない
+    expect(at.pull.reads).toBeLessThanOrEqual(41);
   }, 60_000);
 
   it("一時停止中のセッションの文と回答は、食い違いと数えない", async () => {
@@ -193,7 +193,7 @@ describe("自動の直し", () => {
     const at = await pc();
     const bodies = await at.minutes(40);
     expect(fixesOf(bodies)).toHaveLength(2);
-    expect(recordsOf(bodies).map(({ fixed }) => fixed)).toEqual([0]);
+    expect(recordsOf(bodies).every(({ fixed }) => fixed === 0)).toBe(true);
   });
 
   it("依頼の中身・状態・答えを変えない", async () => {
@@ -247,19 +247,6 @@ describe("記録", () => {
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0]!)).toMatchObject({ front_checked: [{ target: "request", reason: "ci_pending_own", found: 1, fixed: 0, asked: 0, noticed: 0 }] });
     for (const text of [MCH, SES, OWNER, PRJ, DIGEST, TITLE, "acme"]) expect(lines[0]).not.toContain(text);
-  });
-
-  it("直らない食い違いが続いても、会話への頼みと持ち主への知らせを出さない", async () => {
-    const at = await pc();
-    await at.ask();
-    at.pull.now = OWN_CHECK_ONLY;
-    await at.minutes(1);
-    const notices = at.w.table.rows("notices").length;
-    const records = recordsOf(await at.minutes(90));
-    expect(records.length).toBeGreaterThan(0);
-    expect(records.every(({ asked, noticed }) => asked === 0 && noticed === 0)).toBe(true);
-    expect(at.inputs()).toEqual([]);
-    expect(at.w.table.rows("notices")).toHaveLength(notices);
   });
 });
 
@@ -365,5 +352,249 @@ describe("見張りの行の片付け", () => {
     };
     await at.minutes(5, at.waits());
     expect([raced, at.watch()?.["purge_pending"]]).toEqual([1, "1"]);
+  });
+});
+
+describe("直らない食い違いを、会話へ頼み、持ち主に知らせる", () => {
+  type State = { readonly kind: "waiting" | "ended"; readonly at: string };
+  /** 直しの無い食い違い（依頼は取り消し済みで、nd ランタイムは待っている）を持つ PC。会話は role ごとに 1 つ置く */
+  async function stuck(given: Parameters<typeof pc>[0] = {}) {
+    const at = await pc(given);
+    await at.ask();
+    const pending = at.w.table.rows("decisions").find(({ sk }) => String(sk).startsWith("APPROVAL#"))!;
+    const approval = (over: object) => at.w.table.seed("decisions", { ...pending, ...over } as never);
+    const settle = () => approval({ state: "canceled", waiting_since: undefined });
+    settle();
+    const talk = (role: "organizer" | "butler", state?: State) =>
+      at.w.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: `${role}-1`, name: role, role, started_at: isoOf(NOW - MINUTE), files: {}, next_seq: 0, expire_at: Math.floor(NOW / 1000) + 90 * 86_400, ...(state === undefined ? {} : { state }) } as never));
+    const session = (over: Partial<SessionContainerRow>) => at.w.table.seed("local", { ...at.container(SES), ...over } as never);
+    const asks = () => at.inputs().filter(({ origin }) => origin === "ask_conversation") as unknown as LocalInputRow[];
+    const notices = () => at.w.table.rows("notices").filter(({ kind }) => kind === "front");
+    return { ...at, approval, settle, reopen: () => approval({}), talk, session, asks, notices };
+  }
+  const ENDED: State = { kind: "ended", at: isoOf(NOW - 30_000) };
+  const sumOf = (bodies: readonly Body[], kind: "asked" | "noticed") => recordsOf(bodies).reduce((sum, record) => sum + Number(record[kind]), 0);
+
+  it("オーガナイザーへ 1 回だけ頼み、20 分たっても続いていれば、持ち主に 1 回だけ知らせる", async () => {
+    const at = await stuck();
+    at.talk("organizer");
+    at.talk("butler");
+    const first = await at.minutes(10);
+    expect(at.asks()).toMatchObject([{ session_id: "organizer-1", state: "pending" }]);
+    const [text] = at.asks()[0]!.answers;
+    for (const part of [DIGEST, "待っている", "フロントに出していない", "settled", "承認・回答・取り下げを代わりに行わないで"]) expect(text).toContain(part);
+    for (const secret of [TITLE, "acme"]) expect(text).not.toContain(secret);
+    expect([sumOf(first, "asked"), at.notices().length]).toEqual([1, 0]);
+    // 頼んだ文があることを、次のハートビートの応答で伝える
+    expect((await at.minutes(1))[0]).toMatchObject({ has_inputs: true });
+    await at.minutes(13);
+    expect(at.notices()).toEqual([]);
+    const later = await at.minutes(120);
+    expect(at.notices()).toMatchObject([{ user_id: OWNER, target_id: MCH, front: { kinds: ["request"] } }]);
+    expect([at.asks().length, sumOf(later, "asked"), sumOf(later, "noticed")]).toEqual([1, 0, 1]);
+  });
+
+  it.each([["無い", undefined], ["終わっている", ENDED]] as const)("オーガナイザーの会話が%sときは、動いているバトラーへだけ頼み、10 分で持ち主に知らせる", async (_name, organizer) => {
+    const at = await stuck();
+    if (organizer !== undefined) at.talk("organizer", organizer);
+    at.talk("butler");
+    await at.minutes(7);
+    expect(at.asks()).toMatchObject([{ session_id: "butler-1" }]);
+    expect(at.container(SES)["state"]).toBe("running");
+    await at.minutes(8);
+    expect(at.notices()).toEqual([]);
+    await at.minutes(7);
+    expect([at.notices().length, at.asks().length]).toEqual([1, 1]);
+  });
+
+  it("頼む会話が 1 つも無ければ、すぐ持ち主に知らせる", async () => {
+    const at = await stuck();
+    const bodies = await at.minutes(10);
+    expect([at.asks().length, at.notices().length, sumOf(bodies, "asked"), sumOf(bodies, "noticed")]).toEqual([0, 1, 0, 1]);
+  });
+
+  it("直って再び起きると、また頼む", async () => {
+    const at = await stuck();
+    at.talk("organizer");
+    await at.minutes(10);
+    at.reopen();
+    expect(recordsOf(await at.minutes(10)).some(({ fixed }) => fixed === 1)).toBe(true);
+    expect(at.watch()?.["candidates"]).toBeUndefined();
+    at.settle();
+    await at.minutes(15);
+    expect([at.asks().length, at.notices().length]).toEqual([2, 0]);
+  });
+
+  it("渡らないままの頼みの文を、新しい食い違いとして数えない", async () => {
+    const at = await stuck();
+    at.talk("organizer");
+    const bodies = await at.minutes(90);
+    expect(recordsOf(bodies).every(({ target }) => target === "request")).toBe(true);
+    expect(at.asks()).toHaveLength(1);
+  });
+
+  it("同じ回に見つかった同じセッションの分は、1 つの文と 1 通にまとめる", async () => {
+    const at = await stuck();
+    at.talk("organizer");
+    const other = "b".repeat(64);
+    await at.ask({ digest: other, issue: 13, pr: 101 });
+    for (const row of at.w.table.rows("decisions").filter(({ sk, state }) => String(sk).startsWith("APPROVAL#") && state === "waiting")) at.w.table.seed("decisions", { ...row, state: "canceled", waiting_since: undefined } as never);
+    const bodies = await at.minutes(40, at.waits(DIGEST, other));
+    expect(at.asks()).toHaveLength(1);
+    for (const digest of [DIGEST, other]) expect(at.asks()[0]!.answers[0]).toContain(digest);
+    expect([at.notices().length, sumOf(bodies, "asked"), sumOf(bodies, "noticed")]).toEqual([1, 2, 2]);
+  });
+
+  it("頼んで知らせるまで通しても、依頼の中身・状態・答えを変えない", async () => {
+    const at = await stuck();
+    at.talk("organizer");
+    const before = at.decisions();
+    await at.minutes(60);
+    expect(at.notices()).toHaveLength(1);
+    expect(at.decisions()).toEqual(before);
+  });
+
+  it("トグルが Off の間は頼まず、知らせず、始め直さない。On に戻すと頼む", async () => {
+    const at = await stuck({ isOn: false });
+    at.talk("organizer", ENDED);
+    await at.minutes(60);
+    expect([at.asks(), at.notices(), at.container(SES)["state"]]).toEqual([[], [], "running"]);
+    at.talk("organizer");
+    at.flag("front_check", true);
+    await at.minutes(10);
+    expect(at.asks()).toHaveLength(1);
+  });
+
+  it("直しの頼みを読めない版の nd ランタイムでは、直しを飛ばして会話へ頼む", async () => {
+    const at = await stuck({ features: [] });
+    at.talk("organizer");
+    await at.drop("decisions", "APPROVAL#");
+    await at.drop("decisions", "OPEN#");
+    await at.minutes(20);
+    expect(at.asks()).toHaveLength(1);
+    expect(at.asks()[0]!.answers[0]).toContain("request_missing");
+  });
+
+  describe("会話だけが終わっている", () => {
+    it("1 回だけ始め直し、会話が動けば頼む", async () => {
+      const at = await stuck();
+      at.talk("organizer", ENDED);
+      await at.minutes(6);
+      expect(at.container(SES)).toMatchObject({ state: "resuming", instruction: "start", generation: 2 });
+      expect([at.asks(), at.notices()]).toEqual([[], []]);
+      at.session({ state: "running", instruction: null, step: null });
+      at.talk("organizer");
+      await at.minutes(6);
+      expect(at.asks()).toMatchObject([{ session_id: "organizer-1" }]);
+      expect([at.notices(), at.container(SES)["generation"]]).toEqual([[], 2]);
+    });
+
+    it.each([
+      ["再開の途中のまま", {}],
+      ["始め直しに失敗した", { state: "failed", instruction: null, step: "claude", problem: { code: "claude_failed", text: "" } }],
+      ["会話がまた終わっている", { state: "running", instruction: null, step: null }],
+    ] as const)("始め直して 10 分たっても動かなければ（%s）、もう始め直さず、持ち主に 1 回知らせる", async (_name, over) => {
+      const at = await stuck();
+      at.talk("organizer", ENDED);
+      await at.minutes(6);
+      at.session(over as Partial<SessionContainerRow>);
+      // コンテナの様子を載せず、行の状態を保つ
+      const beat = { ...at.waits(DIGEST), containers: undefined };
+      await at.minutes(8, beat);
+      expect(at.notices()).toEqual([]);
+      await at.minutes(60, beat);
+      expect([at.notices().length, at.asks().length, at.container(SES)["generation"]]).toEqual([1, 0, 2]);
+    });
+
+    it("終わったばかりの会話は、次の回まで見分けない", async () => {
+      const at = await stuck();
+      at.talk("organizer", { kind: "ended", at: isoOf(NOW + 5 * MINUTE) });
+      await at.minutes(6);
+      expect([at.container(SES)["state"], at.asks(), at.notices()]).toEqual(["running", [], []]);
+      await at.minutes(5);
+      expect(at.container(SES)["state"]).toBe("resuming");
+    });
+
+    it("待機モードのセッションは始め直さず、持ち主に知らせる", async () => {
+      const at = await stuck();
+      at.talk("organizer", ENDED);
+      at.session({ standby_at: isoOf(NOW) });
+      await at.minutes(10);
+      expect([at.container(SES)["state"], at.container(SES)["generation"], at.notices().length]).toEqual(["running", 1, 1]);
+    });
+
+    it.each([["停止", "stopped"], ["一時停止", "paused"]] as const)("人が「%s」を押したセッションは、始め直さず、頼まず、すぐには知らせない", async (_name, state) => {
+      const at = await stuck();
+      at.talk("organizer", ENDED);
+      at.session({ state });
+      const beat = { ...at.waits(DIGEST), containers: { state: "ready", sessions: [{ session_id: SES, state }] } };
+      await at.minutes(60, beat);
+      expect([at.container(SES)["state"], at.container(SES)["generation"], at.asks(), at.notices()]).toEqual([state, 1, [], []]);
+    });
+  });
+
+  it("止まっていたセッションを再開すると照らし直し、まだ食い違っていれば頼む", async () => {
+    const at = await stuck();
+    at.talk("organizer");
+    at.session({ state: "stopped" });
+    await at.minutes(30, { ...at.waits(DIGEST), containers: { state: "ready", sessions: [{ session_id: SES, state: "stopped" }] } });
+    expect(at.asks()).toEqual([]);
+    at.session({ state: "running", resumed_at: isoOf(at.w.now.ms) });
+    await at.minutes(11);
+    expect(at.asks()).toHaveLength(1);
+  });
+
+  it("止まったままの食い違いは、24 時間で持ち主に知らせ、始め直さない", async () => {
+    const at = await stuck();
+    at.talk("organizer");
+    at.session({ state: "stopped" });
+    const beat = { ...at.waits(DIGEST), containers: { state: "ready", sessions: [{ session_id: SES, state: "stopped" }] } };
+    await at.minutes(2, beat);
+    const [candidate] = at.watch()?.["candidates"] as object[];
+    at.w.table.seed("local", { ...at.watch(), candidates: [{ ...candidate, reason_ms: 24 * 60 * MINUTE }] } as never);
+    await at.minutes(12, beat);
+    expect([at.notices().length, at.asks().length, at.container(SES)["state"]]).toEqual([1, 0, "stopped"]);
+  });
+});
+
+describe("渡し終えた扱いなのに、nd ランタイムが持ち続けている回答", () => {
+  const ANSWER = uuid(5);
+  /** サーバーが渡し終えて待ちの行を消した後。セッションは、前に答えた問いの索引だけが知っている */
+  async function delivered() {
+    const at = await pc();
+    await at.ask();
+    const approval = at.w.table.rows("decisions").find(({ sk }) => String(sk).startsWith("APPROVAL#"))!;
+    at.w.table.seed("decisions", { ...approval, state: "answered", answer_id: ANSWER, delivery: "delivered", waiting_since: undefined } as never);
+    await at.drop("decisions", "OPEN#");
+    const index = writeRow(answeredDigestCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, digest: DIGEST, approval_id: approval["approval_id"], project_id: PRJ, expire_at: NOW / 1_000 + 86_400 } as never);
+    at.w.table.seed("local", index);
+    const keeps = (...answers: string[]) => ({ ...at.waits(), front_unsettled: { inputs: [], answers } });
+    return { ...at, keeps };
+  }
+
+  it("待ってよい長さを超えると見つけ、会話へ渡し直さず、結果の送り直しだけを頼む", async () => {
+    const at = await delivered();
+    const before = at.decisions();
+    expect(foundAt(await at.minutes(5, at.keeps(ANSWER)))).toBe(-1);
+    const bodies = await at.minutes(11, at.keeps(ANSWER));
+    expect(recordsOf(bodies)[0]).toMatchObject({ session_id: SES, target: "talk", reason: "result_missing", found: 1 });
+    expect(fixesOf(bodies)[0]).toEqual({ kind: "result", session_id: SES, of: "answer", id: ANSWER });
+    expect(at.decisions()).toEqual(before);
+    expect(bodies.some((body) => "has_approval_answers" in body)).toBe(false);
+  });
+
+  it("索引が期限で消えても、知らせ続けている間は直ったと数えず、知らせなくなると直ったと残す", async () => {
+    const at = await delivered();
+    await at.minutes(12, at.keeps(ANSWER));
+    await at.drop("local", "ANSWERED#");
+    expect(recordsOf(await at.minutes(5, at.keeps(ANSWER))).every(({ fixed }) => fixed === 0)).toBe(true);
+    expect(at.watch()?.["candidates"]).toMatchObject([{ ref: ANSWER }]);
+    expect(recordsOf(await at.minutes(6, at.keeps())).map(({ fixed }) => fixed)).toContain(1);
+  });
+
+  it("すぐに持たなくなった回答は、数えない", async () => {
+    const at = await delivered();
+    await at.minutes(3, at.keeps(ANSWER));
+    expect(recordsOf(await at.minutes(20, at.keeps()))).toEqual([]);
   });
 });
