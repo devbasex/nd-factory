@@ -325,7 +325,7 @@ function containerItems({ machine, client, io }: ItemContext, sessions: readonly
       title: "settings.machines.containers",
       state: ndf.length === 0 ? "unset" : "done",
       value: <NdfContainersSummary rows={ndf} />,
-      body: <NdfContainersPanel machine={machine} client={client} io={io} reload={devContainers.reload} rows={ndf} conversations={conversations} />,
+      body: <NdfContainersPanel machine={machine} client={client} io={io} reload={devContainers.reload} value={devContainers.value} rows={ndf} conversations={conversations} />,
     },
     {
       id: "dev-containers",

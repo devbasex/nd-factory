@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { DEV_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import type { CommandRunner } from "../src/command.ts";
 import { type DevContainerHints, devContainersCommand, devContainersInputCommand, type ProbeCache, readDevContainerChoices, scanDevContainers } from "../src/dev-containers.ts";
 import { writeState } from "../src/state.ts";
@@ -47,6 +48,8 @@ const OWNERS: Record<string, number> = { "/var/run/docker.sock": 0, "/run/user/1
 const ownerOf = async (path: string): Promise<number | null> => OWNERS[path] ?? null;
 const compose = (folder: string, project = "web"): Record<string, string> => ({ "com.docker.compose.project": project, "com.docker.compose.project.working_dir": folder });
 const MINE = compose("/home/me/web");
+/** 一覧に出せるコンテナを、上限より `over` 件多く持つ PC */
+const crowded = (over: number): Box[] => Array.from({ length: DEV_CONTAINERS_MAX + over }, (_, i) => ({ name: `dev-${String(i).padStart(3, "0")}`, labels: MINE }));
 const NONE: DevContainerHints = { added: new Set(), known: new Set(), collected: new Set() };
 
 async function scan(docker: ReturnType<typeof fakeDocker>, hints: Partial<DevContainerHints> = {}, cache: ProbeCache = new Map()) {
@@ -55,6 +58,7 @@ async function scan(docker: ReturnType<typeof fakeDocker>, hints: Partial<DevCon
     listed: Object.fromEntries((result?.listed ?? []).map((c) => [c.name, c.state])),
     excluded: Object.fromEntries((result?.excluded ?? []).map((c) => [c.name, c.reason])),
     items: result?.listed ?? [],
+    remaining: result?.remaining,
   };
 }
 
@@ -121,6 +125,14 @@ describe("一覧の状態", () => {
     expect(docker.execs.filter((name) => name === "a")).toHaveLength(2);
   });
 
+  it.each([
+    ["上限ちょうど", 0],
+    ["上限より 3 件多い", 3],
+  ])("一覧を上限で切り、残りの数を返す。外したコンテナは数えない: %s（#3931）", async (_name, over) => {
+    const { items, remaining } = await scan(fakeDocker([...crowded(over), { name: "others-db" }]));
+    expect([items.length, remaining]).toEqual([DEV_CONTAINERS_MAX, over]);
+  });
+
   it("docker を使えなければ null", async () => {
     const docker: CommandRunner = async () => Promise.reject(Object.assign(new Error("spawn docker ENOENT"), { code: "ENOENT" }));
     expect(await scanDevContainers({ docker, uid: ME, collectorName: "c", ownerOf }, NONE, new Map())).toBeNull();
@@ -155,6 +167,12 @@ describe("nd-runtime dev-containers", () => {
     expect(lineOf(excluded, "nd-session")).toContain("nd ランタイムが作成した");
     expect(await readDevContainerChoices(dir)).toEqual({ added: [], rechecked_at: 7, input: false });
     expect(out.at(-1)).toContain("許可していません");
+  });
+
+  it("一覧を上限で切ったときだけ、残りの数と全部を見る方法を出す（#3931）", async () => {
+    const rest = async (over: number) => (await command(null, fakeDocker(crowded(over)))).out.filter((line) => line.includes("docker ps --all"));
+    expect(await rest(0)).toEqual([]);
+    expect(await rest(3)).toEqual([expect.stringContaining("ほかに 3 件")]);
   });
 
   it("input on と off で送信と回答の許しを替え、add で選んだものを保つ。登録していなければ断る（#794）", async () => {

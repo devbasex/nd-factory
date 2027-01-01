@@ -222,7 +222,7 @@ async function plannedWrites(beat: Beat, approvals: ApprovalMachineRoutes, first
   const isUndone = row.detach !== undefined && isDetachOver(row, request.stop, supportsFeature(context.runtime, "machine_detach"));
   const conversations = request.paused ? [] : await activeWrites(beat, set);
   const also: TransactItem[] = [];
-  if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, request.dev_containers, nowMs));
+  if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, { items: request.dev_containers, remaining: request.dev_containers_remaining }, nowMs));
   if (isUndone) also.push(dropDetachChanges(auth.machineId));
   const storage = storageHeartbeat(row, request, nowMs);
   Object.assign(set, storage.set);

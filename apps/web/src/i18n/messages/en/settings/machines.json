@@ -154,6 +154,7 @@
           "stopped": "Stopped ・ start it to show conversations",
           "install_failed": "Running ・ could not prepare to show conversations. Retrying every minute"
         },
+        "remainingAll": "This count covers ndf containers and other containers together. To see every container on the machine, run `docker ps --all` in a terminal on the machine.",
         "missing": "If a container is not listed",
         "missingHelp": "Containers without Claude Code, and containers that cannot be confirmed as yours, are not shown. Run `nd-runtime dev-containers` on the machine to see why.",
         "stoppedChosen": "Stopped ・ conversations continue once you start it",

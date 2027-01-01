@@ -63,6 +63,8 @@ export type ProbeCache = Map<string, Probe>;
 type ExcludedReason = "managed" | "not_mine" | "not_seen_running" | "no_claude" | "unreadable";
 export type DevContainerScan = {
   readonly listed: readonly DevContainer[];
+  /** 上限で切って `listed` に入れなかった残りの数。切っていなければ 0 */
+  readonly remaining: number;
   /** 一覧に出したコンテナの ID ごとの、設置に使う値。サービスへは送らない */
   readonly facts: ReadonlyMap<string, DevContainerFacts>;
   readonly excluded: readonly { readonly id: string; readonly name: string; readonly reason: ExcludedReason }[];
@@ -195,7 +197,7 @@ export async function scanDevContainers(deps: DevContainerDeps, hints: DevContai
   const ps = await run(["ps", "--all", "--no-trunc", "--quiet"]);
   if (ps === null || ps.code !== 0) return null;
   const ids = ps.stdout.split("\n").flatMap((line) => (line.trim() === "" ? [] : [line.trim()]));
-  if (ids.length === 0) return { listed: [], facts: new Map(), excluded: [] };
+  if (ids.length === 0) return { listed: [], remaining: 0, facts: new Map(), excluded: [] };
   const owned = await judgeOwners(deps, run, hints.added, ids);
   if (owned === null || owned.length === 0) return null;
   const facts = new Map<string, DevContainerFacts>();
@@ -218,8 +220,11 @@ export async function scanDevContainers(deps: DevContainerDeps, hints: DevContai
   };
   const judged = await Promise.all(owned.map(async (one) => ({ container: one.container, verdict: await judge(one) })));
   judged.sort((a, b) => a.container.name.localeCompare(b.container.name));
+  const showable = judged.flatMap(({ verdict }) => (typeof verdict === "string" ? [] : [verdict]));
+  const listed = showable.slice(0, DEV_CONTAINERS_MAX);
   return {
-    listed: judged.flatMap(({ verdict }) => (typeof verdict === "string" ? [] : [verdict])).slice(0, DEV_CONTAINERS_MAX),
+    listed,
+    remaining: showable.length - listed.length,
     facts,
     excluded: judged.flatMap(({ container, verdict }) => (typeof verdict === "string" ? [{ id: container.id, name: container.name, reason: verdict }] : [])),
   };
@@ -324,6 +329,7 @@ export async function devContainersCommand(dir: string, add: string | null, io: 
   io.out("フロントに出すコンテナ（設定の「所有PC」の「ndfコンテナ」か「その他のコンテナ」）:");
   if (found.listed.length === 0) io.out("  （なし）");
   for (const { name, state } of found.listed) io.out(`  ${name}: ${STATE_LABELS[state]}`);
+  if (found.remaining > 0) io.out(`  ほかに ${found.remaining} 件あります。PC のコンテナの全部は、docker ps --all で確認できます`);
   io.out("フロントに出さないコンテナ（この一覧は PC の中だけに出し、サービスへは送りません）:");
   if (found.excluded.length === 0) io.out("  （なし）");
   for (const { name, reason } of found.excluded) io.out(`  ${name}: ${REASON_LABELS[reason]}`);
