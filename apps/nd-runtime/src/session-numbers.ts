@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { type SessionNumberEntry, type SessionNumbers, sessionNumbers } from "@nd-factory/contracts/machine-endpoint";
 import { shortSessionId } from "@nd-factory/contracts/rows/local";
+import { remainingLines } from "./session-project.ts";
 
 // セッションのコンテナの中の AI に、自分の短いセッション ID と、利用者が書く S<番号> がどのセッションかを伝える（docs/nd-factory/detail/session-claude.md の「短いセッション ID」）。
 // 一覧は API がハートビートの応答で渡し、nd ランタイムが root でコンテナへ置く（session-manager/placed-lists.ts）。hook はそれを読み、会話の文脈（additionalContext）として渡す
@@ -22,10 +23,10 @@ const lineOf = ({ short_id, name, repository, branch, state }: SessionNumberEntr
   `- ${shortSessionId(short_id)}: ${name === null ? "" : `「${name}」 `}${repository}${branch === null ? "" : ` (${branch})`} [${state}]`;
 
 /** 会話の始まりに渡す文脈。自分の短いセッション ID と、利用者が指せるほかのセッションの一覧 */
-export function startContext({ short_id, sessions }: SessionNumbers): string {
+export function startContext({ short_id, sessions, sessions_remaining }: SessionNumbers): string {
   const self = `nd-factory: このセッションの短いセッション ID は ${shortSessionId(short_id)} です。利用者が S<番号>（例: ${shortSessionId(short_id)}）と書いたら、nd-factory のセッションを指します。Issue と Pull Request の #<番号> とは別のものです。`;
   if (sessions.length === 0) return self;
-  return [self, "ほかのセッション（新しい順。名前は人が付けたもの、[] は状態）:", ...sessions.map(lineOf)].join("\n");
+  return [self, "ほかのセッション（新しい順。名前は人が付けたもの、[] は状態）:", ...sessions.map(lineOf), ...remainingLines(sessions_remaining, "全部は、nd-factory のフロントのセッションの一覧で見られる")].join("\n");
 }
 
 /** 書かれた S<番号>。`#S1` や `ABS12` のような語の一部は取らない */

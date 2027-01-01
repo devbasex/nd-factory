@@ -30,6 +30,9 @@ const expectReading = async (page: Page, top: number) => {
   await expect(help(page).locator('[data-diagram="drawn"] img')).toBeVisible();
   await expect.poll(async () => Math.abs((await headingTop(page)) - top)).toBeLessThanOrEqual(1);
 };
+// 絞った結果は、全部の文書を検索で見る形にし終えてから出る。かかる時間は文書の量と CI の機械の速さで決まるので、1 つの操作の待ち（5 秒）では見ない
+const SEARCH_READY_MS = 20_000;
+const expectHits = (page: Page) => expect(help(page).getByRole("status")).toHaveText(/^\d+ 件の文書$/, { timeout: SEARCH_READY_MS });
 
 /** 会話を開き、送らずに文を書く。返すのは会話のパス */
 async function writeDraft(page: Page): Promise<string> {
@@ -127,7 +130,7 @@ for (const [name, size] of Object.entries({ "PC の幅": PC, "390 px": PHONE }))
     const field = help(page).getByRole("searchbox", { name: "ヘルプを検索" });
     const rows = help(page).locator("[data-help]");
     await field.fill("シークレット");
-    await expect(help(page).getByRole("status")).toHaveText(/^\d+ 件の文書$/);
+    await expectHits(page);
     // 目次では、本文だけに当たる文書（自分の Issue のマニュアル）が、題に当たる文書より先に並んでいる
     const inTitle = (await rows.locator("b").allTextContents()).map((name) => name.includes("シークレット"));
     expect(inTitle).toEqual([...inTitle].sort((a, b) => Number(b) - Number(a)));
@@ -157,7 +160,7 @@ test("検索は nd-factory と ai-plugins の両方の文書に当たり、ど�
   await field.fill("Issue");
   for (const ids of [idsOf(false), idsOf(true)]) {
     // 目次へ戻る移動は後から描かれる。行をまとめて読む前に、絞った結果が出るのを待つ
-    await expect(help(page).getByRole("status")).toHaveText(/^\d+ 件の文書$/);
+    await expectHits(page);
     const shown = await help(page).locator("[data-help]").evaluateAll((rows) => rows.map((element) => (element as HTMLElement).dataset["help"]!));
     const id = shown.find((each) => ids.includes(each))!;
     const name = (await row(page, id).locator("b").textContent())!;
@@ -180,6 +183,7 @@ test("NDF の使い方の 4 本が目次にあり、ヘルプのパネルの中�
     const heading = (await help(page).locator("article h2").first().innerText()).trim();
     await help(page).getByRole("link", { name: "← 目次" }).click();
     await field.fill(heading);
+    await expectHits(page);
     await expect(row(page, id).locator("mark").first(), `${id}: ${heading}`).toBeVisible();
     await field.fill("");
   }
@@ -278,6 +282,7 @@ test.describe("つながらないとき", () => {
       const words = (await article.locator(":scope p").first().innerText()).replace(/\s+/g, " ").trim().slice(0, 40);
       await help(page).getByRole("link", { name: "← 目次" }).click();
       await field.fill(words);
+      await expectHits(page);
       await expect(row(page, id).locator("mark").first(), `${id}: ${words}`).toBeVisible();
       await field.fill("");
     }
