@@ -440,6 +440,20 @@ API への送信と、起こす合図の接続が続かないときは、次の�
 
 特定のセッションの分を運ぶ送信の `send_failed` と `send_recovered`、`chunks_held` には、そのセッションの ID（`session_id`）も入る。
 
+#### セッションの指示の失敗を nd ランタイムのログで調べる
+
+フロントからセッションを止める・削除する・続きを流す指示が失敗したときと、セッションのコンテナの手入れに失敗したときは、次の行を見る。
+
+| 行 | 分かること |
+| --- | --- |
+| `session_instruction_failed` | 止める・削除する・続きを流す指示の失敗。セッションの ID（`session_id`）・指示の種類（`instruction`。`stop` は止める、`delete` は削除する、`run` は続きを流す）・失敗した段階（`step`）・理由の種類（`problem`）・手順の出力の末尾（`text`）・会話を起こし直したか（`relaunched`） |
+| `session_container_problem` | セッションのコンテナやイメージの用意・手入れの失敗。理由の種類（`reason`）と、分かるときはセッションの ID（`session_id`）・失敗したコマンドの終了コード（`exit_code`）。終了コードの 124 は時間切れである |
+
+- まず `session_id` と時刻で、失敗した操作の行を探す。次に `step` と `problem` で、どこで何に失敗したかを見て、`text` で詳しい理由を読む
+- `text` は、セッションに渡したシークレットの値を伏せ字にしてある。伏せられるかを確かめられないときは空になる
+- `session_container_problem` に `session_id` が無い行は、イメージの用意など、PC 全体で 1 つの失敗である。`exit_code` が無い行は、コマンドを打てなかったか、コマンドの失敗ではない
+- セッションを始める・再開する指示の失敗は、`session_start_trouble` の行に、`instruction` を除く同じ項目で残る
+
 ### 1 つの会話だけ送らない（`ND_RUNTIME_NO_RELAY`）
 
 秘密を扱う作業などで、ある会話をフロントへ送りたくないときは、開発コンテナの中で、環境変数 `ND_RUNTIME_NO_RELAY` を付けて Claude Code を起動する。
