@@ -221,6 +221,11 @@ describe("動かない所", () => {
     expect(await both()).toEqual([null, null]);
   });
 
+  it("トグルのファイルが読めないときも、何も止めずに通す", async () => {
+    await writeFile(features, "{");
+    expect(await both()).toEqual([null, null]);
+  });
+
   it("hook の中で失敗したら、案内も出さず、書き込みもコミットも通す", async () => {
     await writeFile(join(secrets, "secrets.json"), "{");
     await writeFile(join(root, "relay", SES, "settings-guides"), "フォルダを作れない");
