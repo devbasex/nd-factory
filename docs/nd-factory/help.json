@@ -618,6 +618,16 @@
       ]
     },
     {
+      "title": "PC のコンテナの一覧と、残りの件数を見るマニュアル",
+      "summary": "所有PC のコンテナの一覧と、並べきれない残りの件数をページで見て、全部を PC で見る",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/container-list.md",
+      "covers": [
+        "apps/web/src/screens/me-dev-containers.tsx",
+        "apps/nd-runtime/src/dev-containers.ts"
+      ]
+    },
+    {
       "title": "ヘルプの使い方",
       "summary": "使い方の文書をヘルプで開いて読み、元の会話へ戻る",
       "section": "使い方",
@@ -887,6 +897,17 @@
       ]
     },
     {
+      "title": "設定の質問を出し直してもらう",
+      "summary": "選ぶと何が変わるかを確かめられない設定の質問に、説明を足して出し直してもらう",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-reask.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/ask/setting_choice.py",
+        "plugins/ndf/src/ndf/domains/ask/conversation.py"
+      ]
+    },
+    {
       "title": "設定の質問に答えた後にすること",
       "summary": "答えが設定に入ったかを確かめ、できた PR の内容を見て取り込む",
       "section": "開発の手順",
@@ -963,6 +984,17 @@
       "covers": [
         "plugins/ndf/src/ndf/domains/queue/sub_patrols.py",
         "plugins/ndf/src/ndf/domains/queue/patrol_rules.py"
+      ]
+    },
+    {
+      "title": "サブリポジトリで、文書の巡回を使えるようにする",
+      "summary": "中心のプロジェクトを支える別のリポジトリで、説明が古くなっていないかの点検を使う用意をする",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sub-repository-docs.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/sub_patrols.py",
+        "plugins/ndf/src/ndf/domains/queue/doc_catalog.py"
       ]
     },
     {
@@ -1091,6 +1123,15 @@
         "apps/web/src/screens/me-dev-containers.tsx",
         "apps/web/src/screens/me-machine-removal.ts",
         "apps/web/src/screens/me-machines.tsx"
+      ]
+    },
+    {
+      "title": "「ndf設定」で表示しきれない設定を読むマニュアル",
+      "summary": "「ほかに ○ 件あります。」と出たときに、残りの設定も会話で全部読む",
+      "section": "うまくいかないとき",
+      "path": "docs/nd-factory/manual/ndf-settings.md",
+      "covers": [
+        "apps/web/src/screens/ndf-settings.tsx"
       ]
     },
     {

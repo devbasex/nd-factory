@@ -1,6 +1,7 @@
 import type { AreaJobs } from "@nd-factory/contracts/runtime-channel";
 import { acceptanceListsOf, readAskedTests } from "../acceptance-tests.ts";
 import { allotSlots, applyLimit } from "../concurrency.ts";
+import { readDefaultBranch, recommendPhase } from "../default-branches.ts";
 import { orderSupervisor } from "../ndf-runs.ts";
 import { createOwnIssuesReads } from "../own-issues.ts";
 import { checkQueueAdd, giveQueueAdd, settleQueueAdd } from "../queue-adds.ts";
@@ -26,6 +27,8 @@ export function createJobs({ runnerOf, maskedRunnerOf, sharedRunnerOf, signal }:
     find_clone: async ({ session_id, repository }) => (await cloneFor(placeOf(session_id), repository, signal))?.path ?? null,
     order_queue: async ({ session_id, path, names }) => await orderSupervisor(runnerOf(session_id, "ndf"), path, names, signal),
     read_own_issues: createOwnIssuesReads(placeOf, signal),
+    read_default_branch: async ({ session_id, repository }) => await readDefaultBranch(runnerOf(session_id, "gh"), repository, signal),
+    recommend_phase: async ({ session_id }) => await recommendPhase(runnerOf(session_id, "sh"), signal),
     check_queue_add: async (params) => await checkQueueAdd(params, placeOf(params.add.session_id), signal),
     give_queue_add: async (params) => await giveQueueAdd(params, placeOf(params.add.session_id), signal),
     settle_queue_add: async (params) => await settleQueueAdd(params, placeOf(params.add.session_id), signal),

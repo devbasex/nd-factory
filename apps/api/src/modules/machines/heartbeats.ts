@@ -224,7 +224,7 @@ async function plannedWrites(beat: Beat, approvals: ApprovalMachineRoutes, first
   const isUndone = row.detach !== undefined && isDetachOver(row, request.stop, supportsFeature(context.runtime, "machine_detach"));
   const conversations = request.paused ? [] : await activeWrites(beat, set);
   const also: TransactItem[] = [];
-  if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, request.dev_containers, nowMs));
+  if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, { items: request.dev_containers, remaining: request.dev_containers_remaining }, nowMs));
   if (isUndone) also.push(dropDetachChanges(auth.machineId));
   const storage = storageHeartbeat(row, request, nowMs);
   Object.assign(set, storage.set);
@@ -282,6 +282,7 @@ async function settleQueues({ auth, request, deps, local, context, nowMs, settle
   await settle("順番待ちの並び順の結果を書けない", undefined, () => local.queueOrderResults(deps.db, auth.machineId, request.queue_order_results ?? [], nowMs));
   const measured = request.machine_status_result;
   if (measured !== undefined) await settle("所有PC を測った結果を書けない", undefined, () => local.machineStatusResult(deps.db, auth.machineId, measured, nowMs));
+  await settle("既定のブランチの承認の範囲を書けない", undefined, () => local.defaultBranchReadsCreate(deps.db, auth.machineId, request.default_branch_reads ?? [], nowMs));
   await settle("計画に無い自分の Issue の結果を書けない", undefined, () => local.ownIssuesResults(deps.db, auth.machineId, request.own_issues_results ?? [], nowMs));
   await settle("計画に入れる頼みの結果を書けない", undefined, () => local.queueAddResults(deps.db, auth.machineId, request.queue_add_results ?? [], nowMs));
 }
@@ -313,6 +314,8 @@ async function askReads({ auth, request, deps, local, context, nowMs, settle }: 
   const ordersWanted = request.paused ? [] : await settle("順番待ちの並び順の指示を読めない", [], () => local.queueOrdersWanted(deps.db, auth.machineId));
   // 計画に無い自分の Issue / チケット（#2275）。扱えない前の版には渡さない
   const ownAsks = request.paused || !supportsFeature(context.runtime, "own_issues") ? { reads: [], adds: [] } : await settle("計画に無い自分の Issue の頼みを読めない", { reads: [], adds: [] }, () => local.ownIssuesAsks(deps.db, auth.machineId, nowMs));
+  // 最初の 1 件の案内を開いた会話がある間だけ、既定のブランチの承認の範囲を読ませる（#4014）。扱えない前の版には渡さない
+  const defaultBranches = request.paused || !supportsFeature(context.runtime, "default_branch_read") ? [] : await settle("既定のブランチを読む頼みを読めない", [], () => local.defaultBranchesWanted(deps.db, row, nowMs));
   // API と MCP から頼まれた測定（#3839）。頼んだ後にフィーチャートグルが Off になったら渡さない
   const statusReads = request.paused || !supportsFeature(context.runtime, "machine_status_read") ? [] : await settle("所有PC を測る頼みを読めない", [], () => local.machineStatusWanted(deps.db, auth.machineId, nowMs));
   const statusWanted = statusReads.length > 0 && (await deps.featureFlags?.isOn("status_panel", auth.userId)) === true ? statusReads : [];
@@ -329,7 +332,7 @@ async function askReads({ auth, request, deps, local, context, nowMs, settle }: 
     local.hasSecretTransfers(deps.db, auth.machineId, nowMs),
     local.hasGithubRequests(deps.db, row, nowMs),
   ]);
-  return { extensionAnswers, localEnvsWanted, hasSettingsBackup, hasSecretChecks, ordersWanted, ownAsks, statusWanted, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests };
+  return { extensionAnswers, localEnvsWanted, hasSettingsBackup, hasSecretChecks, ordersWanted, ownAsks, defaultBranches, statusWanted, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests };
 }
 
 // 渡す頼みが無い回の askReads の値
@@ -340,6 +343,7 @@ const NO_ASKS: Awaited<ReturnType<typeof askReads>> = {
   hasSecretChecks: false,
   ordersWanted: [],
   ownAsks: { reads: [], adds: [] },
+  defaultBranches: [],
   statusWanted: [],
   hasInputs: false,
   hasAuthLogins: false,
@@ -469,6 +473,7 @@ async function replyOf(beat: Beat, { planned, first, token, approvalsReply, sess
     ...listed("queue_orders_wanted", asked.ordersWanted),
     ...listed("own_issues_wanted", asked.ownAsks.reads),
     ...listed("queue_adds_wanted", asked.ownAsks.adds),
+    ...listed("default_branches_wanted", asked.defaultBranches),
     ...listed("machine_status_wanted", asked.statusWanted),
     ...listed("acceptance_tests_wanted", wanted.testsWanted),
     ...listed("context_extension_answers", asked.extensionAnswers),

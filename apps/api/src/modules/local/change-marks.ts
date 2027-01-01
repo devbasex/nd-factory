@@ -10,7 +10,7 @@ import type { LocalDeps } from "./deps.ts";
 import { readerOf, touchReadMark } from "./reads.ts";
 import { isExpired } from "./rows.ts";
 
-// 変化の印の読み出し（change_marks.get。docs/nd-factory/change-marks.md の「読む操作」「だれに見えるか」）。番号を進めるのは packages/core の change-marks.ts
+// 変化の印の読み出し（change_marks.get。docs/nd-factory/detail/machines.md の「変化の印の読み出し」）。番号を進めるのは packages/core の change-marks.ts
 
 type Item = { readonly machine_id: Id<"mch">; readonly container_ids?: readonly string[] };
 

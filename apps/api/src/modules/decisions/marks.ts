@@ -10,7 +10,7 @@ import { readContainers } from "../local/consultations.ts";
 import { load, type Loaded } from "../projects/rows.ts";
 import { disconnectionsOfRow, openApprovals, stateOf } from "./waiting.ts";
 
-// 承認の依頼の書き込みが進める、依頼の元の PC の変化の印（docs/nd-factory/change-marks.md の「印を進める場所」「時刻で変わるもの」）。
+// 承認の依頼の書き込みが進める、依頼の元の PC の変化の印（docs/nd-factory/detail/database.md の「印を進める場所」）。
 // 依頼の行はプロジェクトの区切りにあり、行の鍵から PC が決まらないので、書き手がここを通して指定する。フィーチャートグル change_marks は見ない
 
 type MarkedApproval = Pick<ApprovalRow, "approval_id" | "origin" | "state" | "triage" | "triage_until">;

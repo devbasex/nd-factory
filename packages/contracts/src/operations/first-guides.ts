@@ -37,9 +37,11 @@ const SEEN = { ...FRESH, task: TASK, seen_at: "2026-01-01T03:00:00.000Z" };
 export const FIRST_GUIDE_OPERATIONS = [
   // 案内の行が無い人と、手元のマシンを範囲に持たない委任には、guide を null で返す
   read("first_guides.get", ["F37"], {
-    item: z.strictObject({}),
-    result: okItem(z.strictObject({ guide: firstGuide.nullable() })),
-    examples: { normal: [one({ guide: SEEN }), one({ guide: FRESH })], edge: [one({ guide: null })] },
+    // viewing は、案内を開いている本人のセッション。添えて読み直している間だけ、nd ランタイムが既定のブランチの承認の範囲を読む（#4014）
+    item: z.strictObject({ viewing: z.strictObject({ machine_id: idOf("mch"), session_id: idOf("ses") }).optional() }),
+    // reads_default_branch は、viewing のマシンの nd ランタイムが既定のブランチを読めるか。段の判定に渡す。viewing が無いか、自分のセッションでなければ null
+    result: okItem(z.strictObject({ guide: firstGuide.nullable(), reads_default_branch: z.boolean().nullable() })),
+    examples: { normal: [one({ guide: SEEN, reads_default_branch: true }), one({ guide: FRESH, reads_default_branch: null })], edge: [one({ guide: null, reads_default_branch: null })] },
   }),
   // 閉じる・開き直す（closed）か、結果を見たことを残す（seen）。今と同じなら何も書かない。案内の行が無ければ 404
   write("first_guides.update", ["F37"], "manage", {}, {

@@ -6,6 +6,7 @@ import { bodyOf, heartbeatBody, newEnv, send, type Env } from "./machine-harness
 
 const ACCOUNT = { session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e410" as const, github_user_ids: ["1001"] };
 const READ = { ...ACCOUNT, read_id: "01935b4e-7c2a-7d10-8f3e-000000000d03", repositories: ["acme/app"] };
+const DEFAULT_BRANCH = { session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e410", repository: "acme/app" };
 const ADD = { ...ACCOUNT, add_id: "01935b4e-7c2a-7d10-8f3e-000000000d02", github: "acme/app", tracker: "github" as const, number: 7, how: { kind: "run_once" as const } };
 
 // NOTE: 現状固定（#1486 のリファクタリングの前に、ハートビートの応答が任意の欄をどの条件で・どの順で載せるかを固定する）。根拠は仕様でなく今の出力
@@ -27,6 +28,7 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
         containersHeartbeat: async () => on,
         queueOrdersWanted: async () => (on ? [{ session_id: "ses_01935b4e-7c2a-7d10-8f3e-00000000e410", order_id: "01935b4e-7c2a-7d10-8f3e-000000000d01", repo: "app", github: "acme/app", names: ["#2", "#1"] }] : []),
         ownIssuesAsks: async () => (on ? { reads: [READ], adds: [ADD] } : { reads: [], adds: [] }),
+        defaultBranchesWanted: async () => (on ? [DEFAULT_BRANCH] : []),
       },
       createApprovalMachineRoutes({ github: null }),
     ),
@@ -91,6 +93,15 @@ describe("ハートビートの応答の任意の欄（現状固定）", () => {
       expect(without).not.toHaveProperty("queue_adds_wanted");
     }
   });
+
+  it("既定のブランチを読む頼みは、扱えると知らせた nd ランタイムにだけ載せ、一時停止の間は載せない（#4014）", async () => {
+    const reply = async (features: string, over: object = {}) => {
+      const e = await newEnv();
+      return bodyOf(await send(withFlags(e, true), { version: "2026.1231.100", features, body: heartbeatBody({ ...over }, e.key) }));
+    };
+    expect(await reply("default_branch_read")).toMatchObject({ default_branches_wanted: [DEFAULT_BRANCH] });
+    for (const without of [await reply("editor"), await reply("default_branch_read", { paused: true })]) expect(without).not.toHaveProperty("default_branches_wanted");
+  });
 });
 
 // NOTE: 現状固定（#3061 のリファクタリングの前に、ハートビートが手元のマシンの経路の失敗をどこまで飲むかを固定する）。根拠は仕様でなく今の出力
@@ -126,7 +137,7 @@ describe("ハートビートの読み書きが失敗したときの応答（現�
     const { status, keys, errors } = await failingBeat();
     expect(status).toBe(200);
     expect(keys).toEqual(["request_interval_seconds", "token", "socket_url", "owner", "feature_flags", "guide_mode", "concurrency"]);
-    expect(errors).toEqual(["承認の依頼を書けない", "セッションのコンテナの状態を書けない", "手元の Chrome への接続を片付けられない", "セッションの再開を指示できない", "休ませた PC のセッションを再開できない", "セッションのキューを書けない", "会話へ知らせた断りを書けない", "セッションの最初の文を送れない", "渡す期限を過ぎた文を知らせられない", "順番待ちの並び順の結果を書けない", "計画に無い自分の Issue の結果を書けない", "計画に入れる頼みの結果を書けない", "延長の待ちを書けない", "ローカル検証環境の状態を書けない", "会話の行を一覧の索引に載せられない", "延長の答えを読めない", "ローカル検証環境への頼みを読めない", "設定の控えの状態を読めない", "接続の確認の依頼を読めない", "順番待ちの並び順の指示を読めない", "計画に無い自分の Issue の頼みを読めない", "共有文書の置き場を読めない", "短いセッション ID の一覧を読めない", "プロジェクトの設定の写しを読めない", "セッションに渡すプラグインの一覧を読めない", "後から渡すシークレットを読めない", "NDF のフラグを読めない", "受け入れテストの見出しを読めない"]);
+    expect(errors).toEqual(["承認の依頼を書けない", "セッションのコンテナの状態を書けない", "手元の Chrome への接続を片付けられない", "セッションの再開を指示できない", "休ませた PC のセッションを再開できない", "セッションのキューを書けない", "会話へ知らせた断りを書けない", "セッションの最初の文を送れない", "渡す期限を過ぎた文を知らせられない", "順番待ちの並び順の結果を書けない", "既定のブランチの承認の範囲を書けない", "計画に無い自分の Issue の結果を書けない", "計画に入れる頼みの結果を書けない", "延長の待ちを書けない", "ローカル検証環境の状態を書けない", "会話の行を一覧の索引に載せられない", "延長の答えを読めない", "ローカル検証環境への頼みを読めない", "設定の控えの状態を読めない", "接続の確認の依頼を読めない", "順番待ちの並び順の指示を読めない", "計画に無い自分の Issue の頼みを読めない", "共有文書の置き場を読めない", "短いセッション ID の一覧を読めない", "プロジェクトの設定の写しを読めない", "セッションに渡すプラグインの一覧を読めない", "後から渡すシークレットを読めない", "NDF のフラグを読めない", "受け入れテストの見出しを読めない"]);
   });
 });
 

@@ -451,7 +451,7 @@ function useTalkReading(client: LocalClient, rows: readonly SessionRow[] | null,
 }
 
 /**
- * 変化の印で、読むものがある回だけ読む（docs/nd-factory/change-marks.md の「フロントの読み直し」）。印を使えない PC と、印の上限からこぼれた会話では、今の間隔ですべてを読む。
+ * 変化の印で、読むものがある回だけ読む（docs/nd-factory/detail/local-conversation.md の「会話の読み直し」）。印を使えない PC と、印の上限からこぼれた会話では、今の間隔ですべてを読む。
  * 本文が届いたら本文だけを読むので、新しい文が出るまでの往復は、印と本文の 2 回になる
  */
 function useMarkedTalk({ latest, position, atEnd }: TalkBase, io: ScreenIo, marks: ChangeMarks, place: TalkPlace, rows: readonly SessionRow[] | null, read: (names: Names, signal?: AbortSignal) => Promise<readonly string[]>, readFor: ScreenIo["device"] | undefined) {

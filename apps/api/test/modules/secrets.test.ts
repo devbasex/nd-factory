@@ -245,6 +245,34 @@ describe("シークレットの登録", () => {
     expect(await w.call(ME, "secrets.create", { ...teamSecret, value: "a".repeat(32_768) })).toMatchObject({ ok: true });
   });
 
+  it("英数字だけで上限を超える値は、登録も変更も今の値・上限・減らし方を付けて断り、上限ちょうどは通す。断った値は応答にも記録にも出ない", async () => {
+    const w = secretWorld();
+    const tooLong = "acme".repeat(8_192) + "x";
+    const tooLongRefusal = { ...refusal(400, "value_too_long"), capacity: { now: 32_769, limit: 32_768, unit: "bytes", reduce: "shrink" } };
+    const refusedCreate = await w.call(ME, "secrets.create", { ...teamSecret, value: tooLong });
+    expect(refusedCreate).toEqual(tooLongRefusal);
+    const { item } = await w.call(ME, "secrets.create", teamSecret);
+    const target = { ...inTeam, secret_id: item["secret_id"], version: 1 };
+    const refusedUpdate = await w.read(ME, "secrets.update", { ...target, value: tooLong });
+    expect(refusedUpdate).toEqual(tooLongRefusal);
+    expect(w.encrypted.map(({ value }) => value)).toEqual([VALUE]);
+    expect(w.lines.length).toBeGreaterThan(0);
+    const seen = JSON.stringify([refusedCreate, refusedUpdate, w.table.rows("audit"), w.table.rows("idempotency"), w.lines]);
+    expect(seen).not.toContain("acmeacme");
+    expect(await w.read(ME, "secrets.update", { ...target, value: "a".repeat(32_768) })).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ["空の値", ""],
+    ["NUL を含む値", "acme\u0000value"],
+    ["異常に大きい値", "a".repeat(1_048_577)],
+  ])("%s は、登録も変更も入力の形の誤りで断る", async (_label, value) => {
+    const w = secretWorld();
+    expect(await w.call(ME, "secrets.create", { ...teamSecret, value })).toMatchObject(refusal(400, "item_invalid"));
+    const { item } = await w.call(ME, "secrets.create", teamSecret);
+    expect(await w.read(ME, "secrets.update", { ...inTeam, secret_id: item["secret_id"], version: 1, value })).toMatchObject(refusal(400, "item_invalid"));
+  });
+
   it("4 KB を超える値の暗号文だけを版 2 の行に包んだ印つきで置き、4 KB 以下へ変えると版 1 の行に戻す", async () => {
     const w = secretWorld();
     const valueRow = () => w.table.rows("secrets").find((r) => String(r["sk"]).startsWith("VALUE#"))!;

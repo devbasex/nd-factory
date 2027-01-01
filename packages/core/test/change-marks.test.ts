@@ -9,7 +9,7 @@ import { cond, deleteIfVersion, putIfAbsent, TRANSACT_MAX_ITEMS, type TransactIt
 import { createDb, type Row, TABLE_PURPOSES, type TableNames } from "../src/db.ts";
 import { fakeTable } from "./fakes/table.ts";
 
-// 変化の印（docs/nd-factory/change-marks.md の「印を進める場所」）。書いた行の種類に当たる番号が、同じトランザクションで進むこと
+// 変化の印（docs/nd-factory/detail/database.md の「印を進める場所」）。書いた行の種類に当たる番号が、同じトランザクションで進むこと
 
 const uuidOf = (n: number): string => `01890a5d-ac96-774b-bcce-${String(n).padStart(12, "0")}`;
 const MCH = `mch_${uuidOf(1)}`;
@@ -46,7 +46,7 @@ describe("行の種類と番号の対応の表", () => {
   // 種類を足したら、PC が受け取るかを決めてどちらかの一覧に足す
   const RECEIVED = [
     "machine", "detach_changes", "session_container", "session_editor", "session_terminal", "machine_status_link", "machine_status_read", "session_carry", "local_input", "github_request", "browser_connection",
-    "queue_view", "talk_view", "own_issues", "acceptance_tests", "local_env", "ndf_view", "ndf_change", "ndf_pull", "auth_login", "secret_scan", "secret_transfer", "open_approval", "answered_digest",
+    "queue_view", "talk_view", "first_guide_view", "own_issues", "acceptance_tests", "local_env", "ndf_view", "ndf_change", "ndf_pull", "auth_login", "secret_scan", "secret_transfer", "open_approval", "answered_digest",
   ];
   // 利用者とプロジェクトの区切りにあり、行から PC が決まらない種類。書き手が、渡る PC の asks を進める
   const RECEIVED_BY_OWNER = ["ndf_user_settings", "secret_check", "settings_backup", "acceptance_start", "approval", "answer"];

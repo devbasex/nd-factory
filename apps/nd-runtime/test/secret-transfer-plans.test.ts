@@ -61,7 +61,7 @@ async function command(args: string[], sleep?: () => Promise<void>) {
 
 describe("コンテナの中の nd-secret-transfer", () => {
   it("scan は PC が探した候補を番号つきで出して控え、plan は控えの候補を指す案を出す。確定と値の下位のコマンドは無い", async () => {
-    const candidates = await scanSecretCandidates(home);
+    const { candidates } = await scanSecretCandidates(home);
     const runtime = fakeRuntime((request) => (request["action"] === "scan" ? { result: "scanned", candidates } : { result: "planned" }));
     const scanned = await command(["scan"], runtime.sleep);
     expect(scanned.code).toBe(0);
@@ -90,7 +90,7 @@ describe("コンテナの中の nd-secret-transfer", () => {
   });
 
   it("ミッションのセッションでは、転送を始めたことを出す。断られたら、どの行がなぜ断られたかを出して 1 で終わる", async () => {
-    const candidates = await scanSecretCandidates(home);
+    const { candidates } = await scanSecretCandidates(home);
     await command(["scan"], fakeRuntime(() => ({ result: "scanned", candidates })).sleep);
     await writeFile(join(home, "plan.json"), JSON.stringify({ entries: [{ candidate: candidates.findIndex((c) => c.name === "OPENAI_API_KEY"), note: "要約の作業に使う" }] }));
     const plan = (outcome: object) => command(["plan", "--file", join(home, "plan.json")], fakeRuntime(() => outcome).sleep);
@@ -104,12 +104,27 @@ describe("コンテナの中の nd-secret-transfer", () => {
     for (const [refusal, text] of refusals) expect(await plan({ result: "refused", ...refusal })).toMatchObject({ code: 1, out: [], err: [expect.stringMatching(text)] });
   });
 
+  it("切った候補の残りの数と全部を見る方法を、scan と candidates の両方に出す。数の無い前の版の結果と控えでは出さない", async () => {
+    const { candidates } = await scanSecretCandidates(home);
+    const scan = (found: object) => command(["scan"], fakeRuntime(() => ({ result: "scanned", ...found })).sleep);
+    const shown = async () => (await command(["candidates"])).out;
+    expect((await scan({ candidates, candidates_rest: 12 })).out.join("\n")).toMatch(/候補はほかに 12 件.*全部は.*~\/\.zshrc.*~\/\.ssh/);
+    expect((await shown()).at(-1)).toContain("候補はほかに 12 件");
+
+    expect((await scan({ candidates })).out.join("\n")).not.toContain("候補はほかに");
+    const rows = await shown();
+    expect(rows).toHaveLength(candidates.length);
+    // 前の版の控えは、候補の一覧だけ
+    await writeFile(join(plansDir(), "last-candidates.json"), JSON.stringify(candidates));
+    expect(await shown()).toEqual(rows);
+  });
+
   it("探す前の plan と、「写す」でない候補を指す案は、依頼を書かずに断る", async () => {
     await writeFile(join(home, "plan.json"), JSON.stringify({ entries: [{ candidate: 0, note: "x" }] }));
     const before = await command(["plan", "--file", join(home, "plan.json")]);
     expect([before.code, before.err.join("\n")]).toEqual([1, expect.stringContaining("nd-secret-transfer scan")]);
 
-    const candidates = await scanSecretCandidates(home);
+    const { candidates } = await scanSecretCandidates(home);
     await command(["scan"], fakeRuntime(() => ({ result: "scanned", candidates })).sleep);
     const gh = candidates.findIndex((c) => c.name === "GH_TOKEN");
     await writeFile(join(home, "plan.json"), JSON.stringify({ entries: [{ candidate: gh, note: "x" }] }));
@@ -188,22 +203,32 @@ describe("nd ランタイムが依頼を受け渡す", () => {
 
     const first = await queue.prepare(scan);
     if (!("send" in first)) throw new Error("探す依頼を送れない");
-    expect(first.send).toEqual({ session_id: SESSION, candidates: first.candidates, entries: [] });
-    expect(queue.outcomeOf(scan, first.candidates, { result: "refused", reason: "not_solo" })).toEqual({ result: "refused", reason: "not_solo" });
+    expect(first.send).toEqual({ session_id: SESSION, ...first.found, entries: [] });
+    expect(queue.outcomeOf(scan, first.found, { result: "refused", reason: "not_solo" })).toEqual({ result: "refused", reason: "not_solo" });
     expect(await queue.prepare(plan)).toEqual({ outcome: { result: "refused", reason: "scan_first" } });
 
-    expect(queue.outcomeOf(scan, first.candidates, { result: "recorded", scan_id: "scn_01890a5d-ac96-774b-bcce-000000000001" })).toEqual({ result: "scanned", candidates: first.candidates });
+    expect(queue.outcomeOf(scan, first.found, { result: "recorded", scan_id: "scn_01890a5d-ac96-774b-bcce-000000000001" })).toEqual({ result: "scanned", ...first.found });
     const second = await queue.prepare(plan);
-    expect(second).toEqual({ send: { session_id: SESSION, candidates: first.candidates, entries: plan.action === "plan" ? plan.entries : [] }, candidates: first.candidates });
-    expect(queue.outcomeOf(plan, first.candidates, { result: "recorded", scan_id: "scn_01890a5d-ac96-774b-bcce-000000000002" })).toEqual({ result: "planned" });
-    expect(queue.outcomeOf(plan, first.candidates, { result: "transferred", scan_id: "scn_01890a5d-ac96-774b-bcce-000000000002", transfer_id: "stf_01890a5d-ac96-774b-bcce-000000000004" })).toEqual({ result: "transferred" });
-    expect(queue.outcomeOf(plan, first.candidates, { result: "refused", reason: "name_taken", index: 0 })).toEqual({ result: "refused", reason: "name_taken", index: 0 });
+    expect(second).toEqual({ send: { session_id: SESSION, ...first.found, entries: plan.action === "plan" ? plan.entries : [] }, found: first.found });
+    expect(queue.outcomeOf(plan, first.found, { result: "recorded", scan_id: "scn_01890a5d-ac96-774b-bcce-000000000002" })).toEqual({ result: "planned" });
+    expect(queue.outcomeOf(plan, first.found, { result: "transferred", scan_id: "scn_01890a5d-ac96-774b-bcce-000000000002", transfer_id: "stf_01890a5d-ac96-774b-bcce-000000000004" })).toEqual({ result: "transferred" });
+    expect(queue.outcomeOf(plan, first.found, { result: "refused", reason: "name_taken", index: 0 })).toEqual({ result: "refused", reason: "name_taken", index: 0 });
     const sent = JSON.stringify([first, second]);
     for (const value of VALUES) expect(sent).not.toContain(value);
   });
 
+  it("切った候補の残りの数を、API への探す依頼・案と、コンテナへの結果に付ける", async () => {
+    const queue = createSecretPlanQueue(async () => ({ candidates: [], candidates_rest: 4 }));
+    const scan: PlacedSecretPlan = { request_id: REQUEST_ID, action: "scan", container_id: SESSION };
+    const first = await queue.prepare(scan);
+    if (!("send" in first)) throw new Error("探す依頼を送れない");
+    expect(first.send.candidates_rest).toBe(4);
+    expect(queue.outcomeOf(scan, first.found, { result: "recorded", scan_id: "scn_01890a5d-ac96-774b-bcce-000000000001" })).toEqual({ result: "scanned", candidates: [], candidates_rest: 4 });
+    expect(await queue.prepare({ ...scan, action: "plan", entries: [] })).toMatchObject({ send: { candidates_rest: 4 } });
+  });
+
   it("同じ依頼を 2 回送らず、結果を書いた依頼は読み直しても足さない", () => {
-    const queue = createSecretPlanQueue(async () => []);
+    const queue = createSecretPlanQueue(async () => ({ candidates: [] }));
     const item: PlacedSecretPlan = { request_id: REQUEST_ID, action: "scan", container_id: SESSION };
     expect(queue.add([item])).toBe(true);
     expect(queue.add([item])).toBe(false);

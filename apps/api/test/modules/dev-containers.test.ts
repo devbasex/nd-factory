@@ -22,12 +22,22 @@ describe("dev_containers.list", () => {
     const w = world();
     const read = async (principal = human(OWNER)) => (await w.read(principal, "dev_containers.list", { machine_id: WORLD_MCH })).items;
     expect(await read()).toEqual([]);
-    for (const items of [[container("old")], [container("dev-1"), container("dev-2", "stopped")]]) expect((await writeAtomically(w.db, [buildDevContainersWrite(WORLD_MCH, items, w.now.ms)])).ok).toBe(true);
+    for (const items of [[container("old")], [container("dev-1"), container("dev-2", "stopped")]]) expect((await writeAtomically(w.db, [buildDevContainersWrite(WORLD_MCH, { items }, w.now.ms)])).ok).toBe(true);
     const row = { machine_id: WORLD_MCH, items: [{ ...container("dev-1"), requested: null }, { ...container("dev-2", "stopped"), requested: null }], reported_at: new Date(w.now.ms).toISOString() };
     expect(await read()).toEqual([row]);
     expect(await read(human(MEMBER))).toEqual([]);
     expect(await read(withMachines)).toEqual([row]);
     expect(await read(delegation(OWNER))).toEqual([]);
+  });
+
+  it("上限で切った残りの数を、届いたときだけ返す（#3931）", async () => {
+    const w = world();
+    const listed = async (report: { remaining?: number }) => {
+      await writeAtomically(w.db, [buildDevContainersWrite(WORLD_MCH, { items: [container("dev-1")], ...report }, w.now.ms)]);
+      return (await w.read(human(OWNER), "dev_containers.list", { machine_id: WORLD_MCH })).items[0];
+    };
+    expect(await listed({ remaining: 3 })).toMatchObject({ items: [{ name: "dev-1" }], remaining: 3 });
+    expect(await listed({})).not.toHaveProperty("remaining");
   });
 });
 
@@ -37,7 +47,7 @@ describe("dev_containers.update", () => {
     const connections = fakeConnections();
     const w = world({ connections });
     w.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: WORLD_MCH, connection_id: "conn-1", connected_at: new Date(w.now.ms).toISOString(), expire_at: Math.floor(w.now.ms / 1000) + 3600 }));
-    const report = async (next: readonly DevContainer[]) => expect((await writeAtomically(w.db, [buildDevContainersWrite(WORLD_MCH, next, w.now.ms)])).ok).toBe(true);
+    const report = async (next: readonly DevContainer[]) => expect((await writeAtomically(w.db, [buildDevContainersWrite(WORLD_MCH, { items: next }, w.now.ms)])).ok).toBe(true);
     await report(items);
     const update = (show: boolean, over: object = {}, principal = human(OWNER)) => w.call(principal, "dev_containers.update", { machine_id: WORLD_MCH, docker_container_id: ID, show, ...over }, false);
     const requested = async () => ((await w.read(human(OWNER), "dev_containers.list", { machine_id: WORLD_MCH })).items[0]?.["items"] as { requested: string | null }[]).map((c) => c.requested);
@@ -89,7 +99,7 @@ describe("開発コンテナに渡す共有文書の置き場（#863）", () => 
   const setup = async (items: readonly DevContainer[] = [SHOWN]) => {
     const w = world();
     w.project(OTHER_PRJ, OTHER_TEAM, { shared_documents: { github_repo: "acme/secret", installation_id: 1001 } });
-    await writeAtomically(w.db, [buildDevContainersWrite(WORLD_MCH, items, w.now.ms)]);
+    await writeAtomically(w.db, [buildDevContainersWrite(WORLD_MCH, { items }, w.now.ms)]);
     // マシンの API の関数に許した表だけに触れる
     const places = (enabled_team_ids?: string[]) => devContainerDocumentPlaces(grantedDb(w.db), { machine_id: WORLD_MCH, user_id: OWNER, ...(enabled_team_ids === undefined ? {} : { enabled_team_ids }) } as never, WEB);
     const ids = async (enabled?: string[]) => (await places(enabled))?.map((p) => p.project_id);
@@ -149,6 +159,16 @@ describe("ハートビートの dev_containers", () => {
     expect(paused.statusCode).toBe(400);
     expect(rowOf(e)).toMatchObject({ items: [container("dev-1")] });
     expect(machineRowNow(e)).toMatchObject({ paused: false });
+  });
+
+  it("残りの数を一覧と一緒に残す。載せない報告も断らずに受け、前の数を残さない（#3931）", async () => {
+    const e = await newEnv();
+    const first = await register(e, { dev_containers: [container("dev-1")], dev_containers_remaining: 3 });
+    expect(rowOf(e)).toMatchObject({ items: [container("dev-1")], remaining: 3 });
+    const second = await send(e, { token: first.token, nonce: first.nonce, body: heartbeatBody({ dev_containers: [container("dev-2")] }) });
+    expect(second.statusCode).toBe(200);
+    expect(rowOf(e)).toMatchObject({ items: [container("dev-2")] });
+    expect(rowOf(e)).not.toHaveProperty("remaining");
   });
 
   it("送信と回答の許しをマシンの行に残す。載せない前の版に戻ったら、許していないものに戻す（#794）", async () => {

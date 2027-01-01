@@ -370,7 +370,7 @@ function ExistingNote({ existing, feed, onClose }: { existing: NonNullable<Retur
 type ContainerRow = SessionFeed["containers"][number];
 
 // ブランチの一覧を付けて読んだ、自分のセッションのコンテナ。読み直しの続くセッションの一覧では頼まず、ブランチの欄を出したときに 1 回だけ読む
-// （docs/nd-factory/change-marks.md の「行を小さくする」）。undefined は読んでいる途中、null は読めなかった
+// （docs/nd-factory/detail/database.md の「手元の会話のテーブル」）。undefined は読んでいる途中、null は読めなかった
 function useBranchContainers(client: RouteClient<"R2">, online: boolean): readonly ContainerRow[] | null | undefined {
   const [read, setRead] = useState<readonly ContainerRow[] | null>();
   useEffect(() => {

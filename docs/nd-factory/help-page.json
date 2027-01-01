@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "68c146c304b9521c58e3f525cbd2194536c845af",
-    "tag": "ndf--v13.0.4"
+    "commit": "9fe084a07011642f21398458362cf8a2ee71c098",
+    "tag": "ndf--v13.0.5"
   },
   "sections": [
     {
@@ -517,6 +517,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/container-list.md",
+      "id": "container-list",
+      "audience": "user",
+      "en": {
+        "title": "See the containers on your PC and how many more there are",
+        "summary": "See the container lists and how many are not shown, then see all of them on your PC"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/help.md",
       "id": "help",
       "audience": "user",
@@ -746,6 +755,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-reask.md",
+      "id": "ndf-setting-reask",
+      "audience": "user",
+      "en": {
+        "title": "Have a settings question asked again",
+        "summary": "Ask for a clearer version of a settings question when you cannot tell what a choice will change"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/setting-answered.md",
       "id": "ndf-setting-answered",
       "audience": "user",
@@ -812,6 +831,16 @@
       "en": {
         "title": "Choose automatic checks for a sub repository",
         "summary": "Pick which checks run in a supporting repository, and how often"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sub-repository-docs.md",
+      "id": "ndf-sub-repository-docs",
+      "audience": "user",
+      "en": {
+        "title": "Turn on document checks for a sub-repository",
+        "summary": "Prepare a supporting repository so that outdated documents are found automatically"
       }
     },
     {
@@ -920,6 +949,15 @@
       "en": {
         "title": "Dev containers and the nd runtime",
         "summary": "Show your own containers, and inspect the runtime"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/ndf-settings.md",
+      "id": "ndf-settings-rest",
+      "audience": "user",
+      "en": {
+        "title": "Read the NDF settings that do not fit on the page",
+        "summary": "Ask in a session to see every setting, including the ones not shown"
       }
     },
     {

@@ -28,7 +28,7 @@ const MARKED_SESSIONS_MAX = 8;
 // 変化の印の番号。中身に意味は無く、前と違うかだけを見る。まだ 1 度も進んでいなければ 0
 const changeNumber = z.int().min(0);
 
-// 変化の印（docs/nd-factory/change-marks.md の「読む操作」「だれに見えるか」）。PC が受け取るものの番号 asks と、動いているセッションのチームの ID は返さない
+// 変化の印（docs/nd-factory/detail/machines.md の「変化の印の読み出し」）。PC が受け取るものの番号 asks と、動いているセッションのチームの ID は返さない
 const changeMarks = z.strictObject({
   machine_id: idOf("mch"),
   // 印がまだ無い PC は unmarked。番号は無く、フロントは今の間隔で読み直す

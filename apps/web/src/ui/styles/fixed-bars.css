@@ -23,6 +23,10 @@
   :root:has(.nd-answer-bar) {
     --nd-bar-space: calc(var(--size-target-min) * 2 + var(--space-8));
   }
+  /* ボタンの上に、どのプロジェクトの依頼かの 1 段が入る */
+  :root:has(.nd-answer-bar > .nd-answer-project) {
+    --nd-bar-space: calc(var(--size-target-min) * 3 + var(--space-8));
+  }
   :root:has(.nd-composer) {
     --nd-bar-space: calc(var(--size-target-min) * 5 + var(--space-8));
   }
