@@ -33,12 +33,16 @@ docs/nd-factory/mock/editor/shots/
 /docs/nd-factory/detail/browser-card.md
 /docs/nd-factory/detail/ci.md
 /docs/nd-factory/detail/contracts.md
+/docs/nd-factory/detail/database.md
 /docs/nd-factory/detail/decisions.md
 /docs/nd-factory/detail/local-conversation.md
+/docs/nd-factory/detail/machine-conversations.md
+/docs/nd-factory/detail/machine-inputs.md
 /docs/nd-factory/detail/machine-security.md
 /docs/nd-factory/detail/machine-setup.md
 /docs/nd-factory/detail/machines.md
 /docs/nd-factory/detail/panel-layout.md
+/docs/nd-factory/detail/repository.md
 /docs/nd-factory/detail/runtime-update.md
 /docs/nd-factory/detail/saas-admin.md
 /docs/nd-factory/detail/secrets.md
@@ -47,6 +51,7 @@ docs/nd-factory/mock/editor/shots/
 /docs/nd-factory/detail/session-queues.md
 /docs/nd-factory/detail/storage-reserve.md
 /docs/nd-factory/detail/system-messages.md
+/docs/nd-factory/detail/users-and-teams.md
 /docs/nd-factory/detail/web-data.md
 /docs/nd-factory/detail/web-foundation.md
 /docs/nd-factory/detail/web-navigation.md
