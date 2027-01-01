@@ -157,7 +157,7 @@ nd ランタイムがハートビートの要求 `session_members` で求め、A
 
 ミッションのセッションと開発のセッションに、フロントの「問題を伝える」から届いた文の扱い（`tell_problem_report`）も足す。中身と、起票の前に検査するコマンド `nd-report-issue` は [問題を伝える](../problem-report.md#伝わった後) にある。見分ける 1 行目と状態の行の頭は `packages/contracts/src/problem-report.ts` が持ち、案内の文と同じことをテストで見る。
 
-nd ランタイムのログと状態を読む `nd-diagnose` の案内（`tell_diagnose`）も、同じ 2 つのセッションに足す。打ち方と、nd ランタイムが原因かもしれない問題では頼まれなくても使うことを伝える。中身は [nd ランタイムのログと状態](../runtime-log-reading.md#コマンド) にある。
+nd ランタイムのログと状態を読む `nd-diagnose` の案内（`tell_diagnose`）も、同じ 2 つのセッションに足す。打ち方と、nd ランタイムが原因かもしれない問題では頼まれなくても使うことを伝える。会話の開かないほかのセッションを調べるときは `nd-diagnose session` を使うことと、読んだ表示の文を公開の場に写さないことも伝える。中身は [nd ランタイムのログと状態](../runtime-log-reading.md#コマンド) と [会話が始まる前に止まったセッション](../stopped-session-reading.md#コマンド) にある。
 
 相談では [相談の進め方](work-repository.md#渡すものと渡さないもの)（`consult_guide`）を、ミッションのセッションでは [ミッションのセッションの案内](work-repository.md#ミッションのセッション)（同じ `consult_guide` の別の文）と [オンボーディングの進め方](../onboarding.md#ndf-との分担)（`onboarding_guide`）を足す。
 

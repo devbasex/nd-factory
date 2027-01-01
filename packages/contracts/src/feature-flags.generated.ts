@@ -25,7 +25,7 @@ export const FLAG_DEFINITIONS = {
   "self_diagnosis": { descriptionKey: "feature_flag.self_diagnosis", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#2875" },
   "pc_diagnosis_guide": { descriptionKey: "feature_flag.pc_diagnosis_guide", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#3028" },
   "account_groups": { descriptionKey: "feature_flag.account_groups", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#3253" },
-  "stopped_session_reading": { descriptionKey: "feature_flag.stopped_session_reading", defaultValue: false, kind: "release", removeBy: "2027-03-28", issue: "#2820" },
+  "stopped_session_reading": { descriptionKey: "feature_flag.stopped_session_reading", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#2820" },
   "mfa": { descriptionKey: "feature_flag.mfa", defaultValue: false, kind: "release", removeBy: "2027-03-30", issue: "#3499" },
   "change_marks": { descriptionKey: "feature_flag.change_marks", defaultValue: true, kind: "release", removeBy: "2027-03-30", issue: "#3521" },
   "connectors.figma": { descriptionKey: "feature_flag.connectors_figma", defaultValue: true, kind: "ops", removeBy: null, issue: "#2430" },
