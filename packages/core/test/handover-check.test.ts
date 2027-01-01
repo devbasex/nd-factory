@@ -49,6 +49,24 @@ describe("handoverFindings", () => {
     );
   });
 
+  it.each(["フロントの仕様を直す", "前と同様に動く", "多様な端末で見る", "氏名の欄を足す"])("「%s」は、名前として並べない", (body) => {
+    expect(handoverFindings(one(body), WORK).review).toEqual([]);
+  });
+
+  it.each(["山田様", "佐藤さん", "鈴木部長"])("「%s」は、名前でない語と同じ文にあっても並べる", (name) => {
+    expect(handoverFindings(one(`仕様と氏名は、${name}に聞く`), WORK).review).toEqual([{ kind: "honorific", at: 0, text: name }]);
+  });
+
+  it("名前でない語が隣にあっても、ほかの種類の結果は変わらない", () => {
+    const found = handoverFindings(one("仕様15%、同様に¥1,200、氏名ops@example.com、多様なnotes"), WORK);
+    expect(found.review.map((f) => [f.kind, f.text])).toEqual([
+      ["repository_name", "notes"],
+      ["amount", "¥1,200"],
+      ["ratio", "15%"],
+      ["email", "ops@example.com"],
+    ]);
+  });
+
   it("どの文で見つけたかを返し、方針の見直しの Issue は -1", () => {
     const found = handoverFindings({ issues: [{ title: "a", body: "b" }, { title: "c", body: "acme/notes" }], mvv: { title: "見直し", body: "acme/notes" } }, WORK);
     expect(found.blocked.map((f) => f.at)).toEqual([-1, 1]);

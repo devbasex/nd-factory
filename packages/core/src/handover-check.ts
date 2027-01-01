@@ -29,6 +29,12 @@ export const REVIEW: readonly { readonly kind: HandoverFinding["kind"]; readonly
   { kind: "honorific", pattern: /(?:[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}A-Za-z]{1,12}(?:さん|様|さま|氏|くん|君|ちゃん|先生|殿|部長|課長|社長|係長|主任)|\b(?:Mr|Mrs|Ms|Dr)\.?\s+[A-Z][a-z]+)/gu },
 ];
 
+/** 敬称と同じ字を含む、名前でない語 */
+const NOT_HONORIFIC = /仕様|同様|多様|模様|一様|様々|様子|様式|様相|様態|氏名|お客様|お客さん|皆様|皆さん|たくさん|ちゃんと/gu;
+
+/** 敬称の付いた名前を探す文。名前でない語を空白に替える。渡す文書の検査も使う */
+export const honorificTextOf = (text: string): string => text.replace(NOT_HONORIFIC, " ");
+
 const matches = (text: string, pattern: RegExp): string[] => [...text.matchAll(pattern)].map((m) => m[0]);
 
 const textsOf = ({ issues, mvv }: HandoverTexts): { readonly at: number; readonly text: string }[] => [
@@ -57,7 +63,7 @@ export function handoverFindings(texts: HandoverTexts, { workRepository, paths }
     if (secretShapeIn(text) !== null) blocked.push({ kind: "secret", at, text: "" });
     // リポジトリの名前だけ（owner の無い形）は、ふつうの語と重なりうるので人が決める
     if (name !== "") review.push(...matches(withoutUrls.replace(full, ""), bare).map((m) => ({ kind: "repository_name" as const, at, text: m })));
-    for (const { kind, pattern } of REVIEW) review.push(...matches(text, pattern).map((m) => ({ kind, at, text: m })));
+    for (const { kind, pattern } of REVIEW) review.push(...matches(kind === "honorific" ? honorificTextOf(text) : text, pattern).map((m) => ({ kind, at, text: m })));
   }
   return { blocked, review };
 }
