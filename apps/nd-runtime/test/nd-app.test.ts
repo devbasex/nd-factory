@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sshForwardCommand, wslForwardCommand } from "@nd-factory/contracts/local-env-routes";
 import type { Io } from "../src/io.ts";
 import type { LocalEnvStatus } from "../src/local-env/records.ts";
 import { ndAppCommand, type NdAppOutcome } from "../src/local-env/nd-app.ts";
@@ -78,6 +79,34 @@ describe("nd-app", () => {
     expect(out).toEqual(["http://shop.localhost:18081"]);
     expect(await run(["open"], () => status({ state: "stopped" }))).toBe(1);
     expect(out).toHaveLength(1);
+  });
+
+  it("open は、ほかの端末で試す道をフロントと同じ元の順に出し、宛先を埋めずに本人へ渡す", async () => {
+    expect(await run(["open"], () => status())).toBe(0);
+    const lines = err.join("\n").split("\n");
+    const phone = lines.findIndex((line) => line.startsWith("スマートフォンから"));
+    const routes = (part: readonly string[]): string[] => part.filter((line) => /^ {2}\d\. /.test(line));
+    const order = (found: readonly string[], words: readonly RegExp[]): void => {
+      expect(found).toHaveLength(words.length);
+      words.forEach((word, index) => expect(found[index]).toMatch(word));
+    };
+    order(routes(lines.slice(0, phone)), [/1\. SSH のポートフォワード/, /2\. すでに入っている Tailscale/, /3\. 所有PC の SSH を有効に/, /4\. Tailscale を両方の端末に入れ/]);
+    order(routes(lines.slice(phone)), [/1\. すでに入っている Tailscale/, /2\. .*SSH のアプリ/, /3\. Tailscale を両方の端末に入れ/]);
+    expect(lines.map((line) => line.trim())).toEqual(expect.arrayContaining([sshForwardCommand({ port: 18081 }), wslForwardCommand({ port: 18081 })]));
+  });
+
+  it("open は、Tailscale の URL があればそれを出す", async () => {
+    const tailnet = "https://acme-pc.tail1234.ts.net:18081";
+    expect(await run(["open"], () => status({ urls: { local: "http://shop.localhost:18081", tailnet } }))).toBe(0);
+    expect(err.join("\n")).toContain(tailnet);
+    expect(out).toEqual(["http://shop.localhost:18081"]);
+  });
+
+  it("open は、機能を使えないときと止まっているときに、URL も道も出さない", async () => {
+    expect(await run(["open"], () => ({ result: "refused", code: "feature_off", details: [] }))).toBe(1);
+    expect(await run(["open"], () => status({ state: "stopped" }))).toBe(1);
+    expect(out).toEqual([]);
+    expect(err.join("\n")).not.toMatch(/SSH|Tailscale/);
   });
 
   it("断られたら理由の詳しいことを出して 1 で終わり、機能を使えないときは長い頼みを書かない", async () => {
