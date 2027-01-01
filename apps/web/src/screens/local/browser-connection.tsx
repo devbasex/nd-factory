@@ -20,6 +20,7 @@ import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts
 import { ReasonStep } from "../shared/refusal-next-step.tsx";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { RemainingNote } from "../shared/truncated-note.tsx";
 import { BrowserChoices } from "./browser-choices.tsx";
 import {
   automaticOf,
@@ -512,6 +513,7 @@ function Card({ title, row, isDeveloper, actions, children }: CardParts) {
         <details>
           <summary>{t("local.browser.details")}</summary>
           {row.origins.length === 0 ? null : <p>{t("local.browser.sites", { origins: joined(row.origins) })}</p>}
+          <RemainingNote remaining={row.origins_remaining} all={t("local.browser.sitesAll")} />
           <p className="nd-note">{t("local.browser.power")}</p>
         </details>
       </div>
@@ -534,6 +536,7 @@ export function BrowserBar({ elsewhere, ...place }: BarProps) {
         <strong>{t("local.browser.on")}</strong>
         <DeveloperTag on={link.isDeveloper} /> <span className="nd-note">{origins.length === 0 ? t("local.browser.tabs", { tabs }) : t("local.browser.scope", { origins: joined(origins), tabs })}</span>
       </p>
+      <RemainingNote remaining={link.originsRemaining} all={t("local.browser.sitesAll")} />
       <Button variant="primary" onClick={() => disconnectBrowser("page")}>
         {t("local.browser.disconnect")}
       </Button>

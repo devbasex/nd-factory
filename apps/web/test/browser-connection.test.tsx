@@ -473,6 +473,27 @@ describe("接続している間", () => {
     expect(bars()[0]!.querySelector(".nd-note")!.textContent).toBe("タブ 2");
   });
 
+  it("上限で切られたサイトの残りの数と全部を見る方法を、カードと帯に出す。帯では、外れた後も出しているサイトを数えない（#4026）", async () => {
+    const rest = (host: Element | null | undefined) => host?.querySelector('[data-part="remaining"]')?.textContent;
+    const { row, card, bars, reread, connect } = open({ origins_remaining: 3 });
+    await until(() => expect(rest(card())).toBe("ほかに 3 件あります。 全部は、会話の nd-browser connect のコマンドの --origin で見られます。"));
+    await connect();
+    await until(() => expect(rest(bars()[0])).toContain("ほかに 3 件あります。"));
+    // SITE が外れて 1 つ増えた。拡張機能は SITE も出し続けるので、帯に出ていないのは 3 のまま
+    Object.assign(row, { origins: ["https://docs.example.com"], origins_remaining: 4 });
+    await reread();
+    await until(() => expect(got("connect")).toHaveLength(2));
+    expect(rest(bars()[0])).toContain("ほかに 3 件あります。");
+  });
+
+  it("残りの数の無い前の版の API の応答では、カードにも帯にも残りの数を出さない（#4026）", async () => {
+    const { host, card, connect } = open();
+    await until(() => expect(card()?.textContent).toContain(SITE));
+    expect(host.querySelector('[data-part="remaining"]')).toBeNull();
+    await connect();
+    expect(host.querySelector('[data-part="remaining"]')).toBeNull();
+  });
+
   it("命令・チケット・署名・中継の URL を、ログにもページの URL にも端末にも残さない", async () => {
     const logs = (["log", "info", "warn", "error", "debug"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
     const { host, connect } = open();

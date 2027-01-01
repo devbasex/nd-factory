@@ -3,6 +3,7 @@ import { browserChallenge, browserDisconnectReason, browserSignature } from "../
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
+import { restCount } from "../rows/common.ts";
 import { sessionName } from "../rows/local.ts";
 import { browserConnectionRow } from "../rows/local/browser-connections.ts";
 import { at } from "./fields.ts";
@@ -24,6 +25,8 @@ const CLOSED = { code: "browser_connection_closed", status: 409, when: "always",
 
 const connection = z.strictObject({
   ...browserConnectionRow.pick({ machine_id: true, session_id: true, connection_id: true, purpose: true, origins: true, state: true, challenge: true, end_reason: true, created_at: true, updated_at: true }).shape,
+  // origins を上限で切って載せなかった残りの数。切っていないときと、前の版の API の応答には無い
+  origins_remaining: restCount,
   // 最後につないだ Chrome と、初めにつないだ時刻（途切れただけのつなぎ直しでは変えない）。まだつないでいなければ null
   local_browser_id: idOf("lbr").nullable(),
   opened_at: at.nullable(),

@@ -14,6 +14,7 @@
       "waiting": "Chrome に接続しています。拡張機能のウィンドウが開いたら許可してください",
       "purpose": "目的: {{purpose}}",
       "sites": "サイト: {{origins}}",
+      "sitesAll": "全部は、会話の nd-browser connect のコマンドの --origin で見られます。",
       "power": "許可したサイトでは、ログイン中のあなたができることを、AI がすべて操作できます",
       "details": "詳細",
       "connect": "接続",

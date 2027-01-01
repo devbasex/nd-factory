@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { HeartbeatQueue, SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { settledDisconnections } from "@nd-factory/contracts/triage-window";
 import { writeRow } from "@nd-factory/contracts/row-codec";
+import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
 import { connectionCodec, localSessionCodec, type MachineRow, type MachineStopMark, sessionContainerCodec } from "@nd-factory/contracts/rows/local";
 import type { Id } from "@nd-factory/core/ids";
 import { createLogger, type Logger } from "@nd-factory/core/log";
@@ -1121,6 +1122,23 @@ describe("ハートビート", () => {
     expect(JSON.stringify(projects)).not.toContain("acme-secret-value");
   });
 
+  it("リポジトリを写しの上限で切ったときだけ、載せなかった残りの数を付ける（#4026）", async () => {
+    const at = setup();
+    at.session();
+    const add = (from: number, to: number) => {
+      for (let n = from; n <= to; n += 1)
+        at.table.seed("projects", writeRow(repositoryCodec, { schema_version: 1, version: 1, incarnation: INC, repo_id: `repo_${uuid(0x9000 + n)}`, project_id: PRJ, github_repo: `acme/sub-${n}`, installation_id: 1001, primary: false, added_at: new Date(T0 + n).toISOString() }));
+    };
+    const project = async () => (await sessionProjects(at.db, OWNED))[0]!.project;
+    // 始めから 3 つあるので、97 を足すと上限ちょうどになる
+    add(1, 97);
+    expect((await project()).repositories).toHaveLength(100);
+    expect(await project()).not.toHaveProperty("repositories_remaining");
+    add(98, 100);
+    expect((await project()).repositories).toHaveLength(100);
+    expect(await project()).toMatchObject({ repositories_remaining: 3 });
+  });
+
   it("相談のセッションにも写しを返し、相談であることを載せる（#1143）", async () => {
     const at = setup();
     at.session({ consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false } as never });
@@ -1175,6 +1193,24 @@ describe("ハートビート", () => {
     const own = await at.running();
     seed(at);
     expect(await sessionNumberLists(at.db, OWNED)).toEqual([{ session_id: own, numbers: { short_id: 1, sessions: [] } }]);
+  });
+
+  it("セッションの一覧を上限で切ったときだけ、残りの数を付ける。見せないセッションは残りの数に入れない（#4026）", async () => {
+    const at = setup();
+    const mission = { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: false, mission: true } as never;
+    at.session({ session_id: `ses_${uuid(0x90)}` as Id<"ses">, consultation: mission, short_id: 1 });
+    const add = (from: number, to: number, over: object = {}) => {
+      for (let n = from; n <= to; n += 1) at.session({ session_id: `ses_${uuid(0xa000 + n)}` as Id<"ses">, machine_id: MCH2, state: "stopped", short_id: n, ...over });
+    };
+    const numbers = async () => (await sessionNumberLists(at.db, OWNED))[0]!.numbers;
+    add(2, 101);
+    // 席の無いチームの分
+    add(201, 205, { project_id: OTHER_PRJ, team_id: OTHER_TEAM });
+    expect((await numbers()).sessions).toHaveLength(100);
+    expect(await numbers()).not.toHaveProperty("sessions_remaining");
+    add(102, 103);
+    expect((await numbers()).sessions).toHaveLength(100);
+    expect(await numbers()).toMatchObject({ sessions_remaining: 2 });
   });
 
   it("ミッションのセッションには、持ち主の席のあるすべてのチームのセッションを載せ、開発のセッションと相談には、同じ組のほかにミッションのセッションだけを載せる（#2080・#2426）", async () => {

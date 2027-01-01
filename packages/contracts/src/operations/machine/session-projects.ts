@@ -2,6 +2,7 @@ import { z } from "zod";
 import { cloudName } from "../../cloud-federation.ts";
 import { idOf } from "../../ids.ts";
 import { PLUGINS_MAX, pluginManifest, pluginName, pluginPath } from "../../plugins.ts";
+import { restCount } from "../../rows/common.ts";
 import { branchName, SESSION_CONTAINERS_MAX, sessionContainerState, sessionName, sessionNumber } from "../../rows/local.ts";
 import { githubUserId } from "../../rows/local/own-issues.ts";
 import { secretDescription, secretKind, secretName } from "../../rows/secrets.ts";
@@ -18,11 +19,12 @@ export const projectDocumentPlace = sharedDocumentPlace.extend({ repositories: z
 export type ProjectDocumentPlace = z.infer<typeof projectDocumentPlace>;
 
 // セッションのコンテナの中の AI に伝える、短いセッション ID（session-claude.md の「短いセッション ID」）。sessions は、同じ一覧に載せるほかのセッションで、
-// 新しい番号から SESSION_NUMBER_ENTRIES_MAX 件まで。name は人が付けた名前で、付けていなければ null
+// 新しい番号から SESSION_NUMBER_ENTRIES_MAX 件まで。name は人が付けた名前で、付けていなければ null。
+// sessions_remaining は、上限で切って載せなかった残りの数。切っていないときと、前の版の API の応答には無い
 export const SESSION_NUMBER_ENTRIES_MAX = 100;
 export const sessionNumberEntry = z.object({ short_id: sessionNumber, name: sessionName.nullable(), repository: githubRepo, branch: branchName.nullable(), state: sessionContainerState });
 export type SessionNumberEntry = z.infer<typeof sessionNumberEntry>;
-export const sessionNumbers = z.object({ short_id: sessionNumber, sessions: z.array(sessionNumberEntry).max(SESSION_NUMBER_ENTRIES_MAX) });
+export const sessionNumbers = z.object({ short_id: sessionNumber, sessions: z.array(sessionNumberEntry).max(SESSION_NUMBER_ENTRIES_MAX), sessions_remaining: restCount });
 export type SessionNumbers = z.infer<typeof sessionNumbers>;
 export const sessionNumbersOf = z.object({ session_id: idOf("ses"), numbers: sessionNumbers });
 export type SessionNumbersOf = z.infer<typeof sessionNumbersOf>;
@@ -41,11 +43,14 @@ export const SESSION_PROJECT_REPOSITORIES_MAX = 100;
 export const SESSION_PROJECT_SECRETS_MAX = 200;
 // label はシークレットの「ツールの名前 の 何の値か」。文にするのは API で、ツールを足しても nd ランタイムの更新を待たない。ツールの分からないものと、前の版の API の応答には無い
 export const sessionProjectSecret = z.object({ name: secretName, kind: secretKind, description: secretDescription.nullable(), label: z.string().min(1).max(200).optional() });
+// repositories_remaining と secrets_remaining は、上限で切って写しに載せなかった残りの数。切っていないときと、前の版の API の応答には無い
 export const sessionProject = z.object({
   name: z.string().min(1).max(100),
   consultation: z.boolean(),
   repositories: z.array(z.object({ github_repo: githubRepo, primary: z.boolean() })).min(1).max(SESSION_PROJECT_REPOSITORIES_MAX),
+  repositories_remaining: restCount,
   secrets: z.array(sessionProjectSecret).max(SESSION_PROJECT_SECRETS_MAX),
+  secrets_remaining: restCount,
   clouds: z.array(cloudName).max(cloudName.options.length),
 });
 export type SessionProject = z.infer<typeof sessionProject>;
