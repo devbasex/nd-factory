@@ -95,6 +95,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "connector_confirmations.answer": ONLINE,
   "understandings.advance": ONLINE,
   "understandings.revert": ONLINE,
+  "first_guides.update": ONLINE,
   "delegations.create": ONLINE,
   "delegations.revoke": ONLINE,
   "machines.create": ONLINE,

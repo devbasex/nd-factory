@@ -4,7 +4,11 @@ import type { ContinueFrom, MachineRow, SessionContainerRow } from "@nd-factory/
 import type { Principal } from "@nd-factory/core/auth";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Id } from "@nd-factory/core/ids";
 import { supportsFeature } from "../../machines/features.ts";
+import { firstGuideWrites } from "../../first-guides/index.ts";
+import { readEveryMachine } from "../../machines/rows.ts";
+import { readContainers } from "../consultations.ts";
 import type { LocalDeps } from "../deps.ts";
 import { areRepositoriesDeferred } from "../../operate.ts";
 import { ownMachine } from "../inputs.ts";
@@ -60,8 +64,18 @@ const createHandler = (given: LocalDeps): Handler => async (raw, ctx) => {
   const message = await firstMessageColumns(ctx, item.first_message);
   if (message === null) return NOT_FOUND;
   const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...grouped, ...originMission(ctx.principal), ...chosenColumns(item, secrets.ids, clouds.clouds), ...message });
-  return added.result.ok && continued !== null ? { ...added, writes: [...added.writes, ...continued] } : added;
+  if (!added.result.ok) return added;
+  const guide = (await hasProjectSession(ctx, machine)) ? [] : await firstGuideWrites(ctx.db, machine.user_id, ctx.clock.iso());
+  return { ...added, writes: [...added.writes, ...(continued ?? []), ...guide] };
 };
+
+// 持ち主のどれかのマシンに、プロジェクトのセッションがあるか。相談とミッションのセッションは数えない。多くの人は、始めるマシンの行だけで決まる
+async function hasProjectSession(ctx: HandlerContext, machine: MachineRow): Promise<boolean> {
+  const isOnMachine = async (machineId: string): Promise<boolean> => (await readContainers(ctx.db, machineId)).some((row) => row.consultation === undefined);
+  if (await isOnMachine(machine.machine_id)) return true;
+  const others = (await readEveryMachine(ctx.db, machine.user_id as Id<"usr">)).filter(({ machine_id }) => machine_id !== machine.machine_id);
+  return (await Promise.all(others.map(({ machine_id }) => isOnMachine(machine_id)))).includes(true);
+}
 
 // 前のセッションから続ける（#1162）。選んだ文書の写しが確定まで残っていることの条件と、前のセッションが準備の途中か動いていれば、
 // 新しいセッションの行と同じトランザクションで残す停止の指示。止め方は今の停止と同じで、前のセッションは消さない

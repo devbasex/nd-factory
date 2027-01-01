@@ -42,6 +42,8 @@ const LOCAL_BROWSER_ROWS = ["local_browser", "browser_presence"];
 const PLUGIN_ROWS = ["plugin"];
 // 理解の記録（#1710）で足した行
 const UNDERSTANDING_ROWS = ["understanding"];
+// 最初の 1 件の案内（#4002）で足した行
+const FIRST_GUIDE_ROWS = ["first_guide"];
 // 多要素認証の行（#3499）
 const MFA_ROWS = ["mfa_summary", "mfa_method", "mfa_challenge", "mfa_confirmation", "mfa_recovery"];
 // アカウントグループ（#3252）で足した行
@@ -95,7 +97,7 @@ const cases = Object.entries(ROW_CASES);
 
 describe("行の形（受け入れ条件 8）", () => {
   it("行の形の見本がすべてそろい、どの表の行の種類とも 1 対 1 に当たる", () => {
-    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...LOCAL_BROWSER_ROWS, ...PLUGIN_ROWS, ...UNDERSTANDING_ROWS, ...ACCOUNT_GROUP_ROWS, ...MFA_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS, ...SECRET_ROWS, ...SECRET_SHARE_ROWS, ...SAAS_ROWS, ...CONNECTOR_ROW_NAMES].sort());
+    expect(Object.keys(ROW_CASES).sort()).toEqual([...DETAIL_ROWS, ...OVERALL_ROWS, ...AUTH_ROWS, ...WRITER_ROWS, ...ALLOWED_DOMAIN_ROWS, ...LOCAL_BROWSER_ROWS, ...PLUGIN_ROWS, ...UNDERSTANDING_ROWS, ...FIRST_GUIDE_ROWS, ...ACCOUNT_GROUP_ROWS, ...MFA_ROWS, ...UNLINK_ROWS, ...GITHUB_APP_ROWS, ...PRIMARY_ROWS, ...LOCAL_ROWS, ...SPRINT_ROWS, ...DECISION_ROWS, ...SECRET_ROWS, ...SECRET_SHARE_ROWS, ...SAAS_ROWS, ...CONNECTOR_ROW_NAMES].sort());
     const specRows = Object.values(TABLES).flatMap((t) => t.rows.map((r) => r.name));
     expect(specRows.sort()).toEqual(Object.keys(ROW_CASES).sort());
   });
