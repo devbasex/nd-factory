@@ -1,12 +1,12 @@
 import type { CommandRunner } from "../command.ts";
-import { isMadeOnlyBy, pruneBuildCache, readBuilds } from "../build-cache.ts";
+import { pruneBuildCache, readBuilds } from "../build-cache.ts";
 import { SHORT_MS } from "../session-containers.ts";
 import type { Book } from "./book.ts";
-import { checked, LOCAL_ENV_LABEL, LocalEnvFailure, removeLabeled } from "./containers.ts";
+import { checked, LocalEnvFailure, removeLabeled } from "./containers.ts";
 import { builtFor, imageId, imageRefs } from "./images.ts";
 import type { Ledger, LedgerImage } from "./ledger.ts";
 import { isAtRest, type LocalEnvRecord, servicesOf } from "./records.ts";
-import { type CacheRecord, type DockerUsage, imageTotalBytes, readUsage } from "./usage.ts";
+import { cacheOwnerOf, type CacheRecord, type DockerUsage, imageTotalBytes, readUsage } from "./usage.ts";
 
 // 使っているストレージの測定と、作り直せるものの上限と期限による片付け（docs/nd-factory/local-environment.md の「ストレージ」）。
 // データのボリュームと、台帳（ledger.ts）に無いイメージには触れない
@@ -76,8 +76,7 @@ export function createEnvCleaner({ docker, now, book: { records, patch }, ledger
     if (known.size === 0 && !hasBuilds) return;
     const builds = await readBuilds(run);
     if ("failed" in builds) throw new LocalEnvFailure("docker_failed", ["docker buildx history"]);
-    const envs = new Set(builds.flatMap(({ labels }) => labels.get(LOCAL_ENV_LABEL) ?? []));
-    const madeFor = (at: number): string | undefined => [...envs].find((env) => isMadeOnlyBy(builds, ({ labels }) => labels.get(LOCAL_ENV_LABEL) === env, at));
+    const madeFor = cacheOwnerOf(builds);
     await ledger.setCache(new Map(cache.flatMap(({ id, createdAt }) => {
       const env = known.get(id) ?? madeFor(createdAt);
       return env === undefined ? [] : [[id, env] as const];

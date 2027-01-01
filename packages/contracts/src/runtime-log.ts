@@ -123,6 +123,7 @@ export const RUNTIME_LOG_LINES = {
   storage_measured: { kind: "storage", scope: "all", shown: ["gap_ms"] },
   storage_stage_changed: { kind: "storage", scope: "all", shown: ["from", "to", "reasons", "free_bytes", "kind"] },
   storage_docker_disk_missing: { kind: "storage", scope: "all" },
+  storage_local_env_unreadable: { kind: "storage", scope: "all", shown: ["reason"] },
   storage_history_written: { kind: "storage", scope: "all" },
   storage_history_write_failed: { kind: "storage", scope: "all", shown: ["reason"] },
   storage_os_notice: { kind: "storage", scope: "all", shown: ["notice", "result"] },

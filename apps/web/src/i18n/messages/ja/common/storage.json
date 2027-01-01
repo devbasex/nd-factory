@@ -60,6 +60,8 @@
       "nd_images": "nd-factory のイメージ",
       "nd_volumes": "nd-factory のボリューム",
       "nd_containers": "nd-factory のコンテナ",
+      "local_env_data": "検証環境のデータ",
+      "local_env_rebuildable": "検証環境のイメージとキャッシュなど",
       "session": "セッションのデータ"
     },
     "reserveMissing": "予備タンクを作成できていません。コンテナを起動できません",
