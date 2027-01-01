@@ -63,6 +63,11 @@ describe("学ぶ問いの読み方", () => {
     expect(learnQuestionOf(result)).toBeNull();
   });
 
+  it("後ろに別の出力が続いても読み、2 つあれば後ろのほうを読む", () => {
+    const text = [openedOf({ issue: 11 }), openedOf(), { ok: true }].map((json) => JSON.stringify(json)).join("\n");
+    expect(learnQuestionOf({ isError: false, parts: [{ type: "text", text: `${text}\nexit=0\n` }] })?.issue).toBe(12);
+  });
+
   it("同じ Issue の同じ段に出し直した問いは最後の 1 つだけにし、ほかの段と Issue の問いは残す", () => {
     const units = [unitOf(bash("t1", resultOf(openedOf()))), unitOf(bash("t2", resultOf(openedOf({ phase: "design" }))), bash("t3", resultOf(openedOf({ aspect: "security" }))), bash("t4", resultOf(openedOf({ issue: 13 }))))];
     expect([...learnCallsOf(units)].toSorted()).toEqual(["t2", "t3", "t4"]);

@@ -68,10 +68,32 @@ describe("safetyResultOf", () => {
     expect(safetyResultOf(resultOf(json))).toBeNull();
   });
 
-  it("失敗した実行・まだ結果の無い実行・JSON でない最後の行はカードにしない", () => {
+  it("失敗した実行・まだ結果の無い実行はカードにしない", () => {
     expect(safetyResultOf(resultOf(safety("stop", [STOP]), true))).toBeNull();
     expect(safetyResultOf(null)).toBeNull();
-    expect(safetyResultOf({ isError: false, parts: [{ type: "text", text: `${JSON.stringify(safety("stop", [STOP]))}\n終わり` }] })).toBeNull();
+  });
+
+  const printed = (...lines: readonly unknown[]): ToolResult => ({ isError: false, parts: [{ type: "text", text: lines.map((line) => (typeof line === "string" ? line : JSON.stringify(line))).join("\n") }] });
+  const [PASS, CARES, STOPS] = [safety("pass", []), safety("care", [CARE]), safety("stop", [STOP])];
+  const older = (verdict: "care" | "stop") => safety(verdict, [{ ...(verdict === "stop" ? STOP : CARE), rule: "older" }]);
+
+  it.each<[string, readonly unknown[], string, string]>([
+    ["後ろに別の出力が続く", [STOPS, "exit=0", { ok: true }], "stop", STOP.rule],
+    ["止めるの後ろに通すが続く", [STOPS, PASS], "stop", STOP.rule],
+    ["気をつけるの後ろに通すが続く", [CARES, PASS], "care", CARE.rule],
+    ["止めるの後ろに気をつけるが続く", [STOPS, CARES], "stop", STOP.rule],
+    ["気をつけるの後ろに止めるが続く", [CARES, STOPS], "stop", STOP.rule],
+    ["止めるが 2 つある", [older("stop"), STOPS, CARES], "stop", STOP.rule],
+    ["気をつけるが 2 つある", [older("care"), CARES, PASS], "care", CARE.rule],
+  ])("%s結果は、一番厳しいもののうち後ろのほうを読む", (_, lines, verdict, rule) => {
+    const found = safetyResultOf(printed(...lines));
+    expect(found?.verdict).toBe(verdict);
+    expect(found?.findings.map((finding) => finding.rule)).toEqual([rule]);
+  });
+
+  it("すべて「通す」か、形の合わない行だけの結果はカードにしない", () => {
+    expect(safetyResultOf(printed(PASS, PASS, "exit=0"))).toBeNull();
+    expect(safetyResultOf(printed(safety("stop", []), { ok: true }, "exit=0"))).toBeNull();
   });
 });
 
