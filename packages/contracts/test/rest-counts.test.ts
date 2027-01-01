@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { operationByName } from "../src/operations/index.ts";
-import { heartbeatRequest, ndfSettingReportRequest, secretScanResultsRequest, secretTransferPlanRequest, sessionNumbers, sessionProject } from "../src/operations/machine-endpoint.ts";
+import { heartbeatRequest, ndfSettingReportRequest, secretScanResultsRequest, secretTransferPlanRequest, sessionNumbers, sessionPluginsOf, sessionProject } from "../src/operations/machine-endpoint.ts";
 import { type NdfSettingReading, ndfValuesRow, secretScanRow, sessionCommandsRow } from "../src/rows/local.ts";
 import { browserConnectionRow } from "../src/rows/local/browser-connections.ts";
+import { machineRowV2 } from "../src/rows/local/machine-parts.ts";
 import { candidateOf } from "../src/secret-sources.ts";
 import { readTolerant } from "../src/tolerant.ts";
 import { ROW_CASES } from "./fixtures/rows.ts";
@@ -53,6 +54,19 @@ const project = (count?: number) => ({
   ...(count === undefined ? {} : { repositories_remaining: count, secrets_remaining: count }),
 });
 
+const sha = "a".repeat(40);
+const failedPlugins = [{ name: "release-notes", commit_sha: sha, reason: "not_fetched", session_ids: [SESSION] }];
+const unplacedBeat = (count?: number) => ({ ...beat(), unplaced_plugins: failedPlugins, ...(count === undefined ? {} : { unplaced_plugins_remaining: [{ session_id: SESSION, remaining: count }] }) });
+const givenPlugins = (count?: number) => ({ session_id: SESSION, plugins: [{ name: "release-notes", repository: "acme/skills", path: "skills/release-notes", commit_sha: sha }], ...(count === undefined ? {} : { plugins_remaining: count }) });
+/** 一覧の操作の見本のページ。count があれば、先頭の行に残りの数を付ける */
+const pageWith = (operation: string, field: string) => (count?: number) => {
+  const page = structuredClone(operationByName(operation)?.examples?.normal?.[0]) as { items: Record<string, unknown>[] };
+  if (count !== undefined) page.items[0]![field] = count;
+  return page;
+};
+const pluginsPage = pageWith("plugins.list", "unplaced_remaining");
+const handoffsPage = pageWith("session_handoffs.list", "handoffs_remaining");
+
 const CASES: readonly [string, z.ZodType, (count?: number) => object][] = [
   [
     "ndf設定の読み取り",
@@ -71,6 +85,10 @@ const CASES: readonly [string, z.ZodType, (count?: number) => object][] = [
   ["短いセッション ID の一覧（#4026）", sessionNumbers, numbers],
   ["プロジェクトの設定の写し（#4026）", sessionProject, project],
   ["ブラウザの接続の一覧（#4026）", connectionsList?.result as z.ZodType, connectionsPage],
+  ["ハートビートの置けなかったプラグイン（#4027）", heartbeatRequest, unplacedBeat],
+  ["セッションに渡すプラグインの一覧（#4027）", sessionPluginsOf, givenPlugins],
+  ["プラグインの一覧（#4027）", operationByName("plugins.list")?.result as z.ZodType, pluginsPage],
+  ["引継ぎ文書の一覧（#4027）", operationByName("session_handoffs.list")?.result as z.ZodType, handoffsPage],
   ["探した結果の行", secretScanRow, (count) => ({ ...ROW_CASES["secret_scan"]?.sample, ...(count === undefined ? {} : { candidates_rest: count }) })],
 ];
 
@@ -120,5 +138,30 @@ describe("残りの数を知らない前の版（#4025）", () => {
     const { dropped_origins: _dropped, ...olderShape } = browserConnectionRow.shape;
     const sample = ROW_CASES["browser_connection"]?.sample;
     expect(z.object(olderShape).parse({ ...sample, dropped_origins: ["https://docs.example.com"] })).toEqual(sample);
+  });
+
+  it("API は、置けなかったプラグインの残りの数の付いたハートビートとマシンの行を断らず、今と同じに読む。一覧の中に足した項目は断るので、外に置く（#4027）", () => {
+    const { unplaced_plugins_remaining: _added, ...olderShape } = heartbeatRequest.shape;
+    const older = z.object(olderShape);
+    expect(older.parse(unplacedBeat(3))).toEqual(unplacedBeat());
+    expect(older.safeParse({ ...beat(), unplaced_plugins: [{ ...failedPlugins[0], remaining: 3 }] }).success).toBe(false);
+    const { unplaced_plugins_remaining: _column, ...olderRow } = machineRowV2.shape;
+    const sample = ROW_CASES["machine"]?.sample;
+    expect(z.object(olderRow).parse({ ...sample, unplaced_plugins_remaining: [{ session_id: SESSION, remaining: 3 }] })).toEqual(sample);
+  });
+
+  it("nd ランタイムは、残りの数の付いた渡すプラグインの一覧を断らず、今と同じに読む（#4027）", () => {
+    const { plugins_remaining: _added, ...olderShape } = sessionPluginsOf.shape;
+    expect(z.object(olderShape).parse(givenPlugins(3))).toEqual(givenPlugins());
+  });
+
+  it.each([
+    ["plugins.list", "unplaced_remaining", pluginsPage],
+    ["session_handoffs.list", "handoffs_remaining", handoffsPage],
+  ] as const)("フロントは、残りの数の付いた %s の応答を断らず、今と同じに読む（#4027）", (operation, field, page) => {
+    const row = (operationByName(operation)?.result as unknown as { shape: { items: { element: z.ZodObject } } }).shape.items.element;
+    const olderRow = Object.fromEntries(Object.entries(row.shape).filter(([key]) => key !== field));
+    const older = z.strictObject({ ok: z.literal(true), items: z.array(z.strictObject(olderRow)), next_cursor: z.null() });
+    expect(readTolerant(older, page(3)).data).toEqual(page());
   });
 });

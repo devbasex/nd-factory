@@ -18,6 +18,7 @@ import type { GroupScope } from "./shared/account-groups.ts";
 import { DifferenceGuide } from "./shared/difference-guide.tsx";
 import { type Change, type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { isReadFailed, type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
+import { RemainingNote } from "./shared/truncated-note.tsx";
 
 // R14 の「プラグイン」（docs/nd-factory/plugins.md の「「プラグイン」のページ」）。アカウントに入れたプラグインと Skill・つないだコネクタの一覧・有効と無効・使うプロジェクト・更新・削除。?add=1 の間は、追加するページを代わりに出す。
 // フィーチャートグル plugins が Off の間は、me.tsx がこの一覧を描かず、項目は「シークレット」のままにする
@@ -193,6 +194,7 @@ function Plugins({ client, io, group, projects, onCount, connectors }: Props & {
           {found.isNothing ? <NothingFound isEmpty={all === 0 && kind === "all"} /> : null}
           <PluginGroup isOn {...{ client, io, found, connectors, projects, online, actions, touched }} />
           <PluginGroup isOn={false} {...{ client, io, found, connectors, projects, online, actions, touched }} />
+          <RemainingNote remaining={shown.find((row) => row.unplaced_remaining !== undefined)?.unplaced_remaining} all={t("screens.plugins.unplaced.all")} />
           {kind === "connectors" ? null : <BuiltIn />}
           <p>
             <Link data-part="add-more" to={pluginAddPath}>

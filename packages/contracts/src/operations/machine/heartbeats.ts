@@ -7,7 +7,7 @@ import { sha256Hex, uuid } from "../../rows/common.ts";
 import { collectorState, containerHostState, containerId, DEV_CONTAINERS_MAX, devContainer, devContainerRequest, keyStorage, localRole, localSessionStateShape, machineOwnService, machineStopMark, machineStopOrder, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, OPEN_QUESTIONS_MAX, OWN_ISSUES_READS, PLACES_MAX, placeState, questionId, QUEUE_ADDS_MAX, queueRunTarget, SESSION_CONTAINERS_MAX, sessionQueue, sessionRefusal, STORAGE_LOG_MAX, storageAlertLevel, storageLogLine, talkId, wrapperId } from "../../rows/local.ts";
 import { ACCEPTANCE_REPOSITORIES_MAX } from "../../rows/local/acceptance-tests.ts";
 import { FRONT_RECORDS_MAX, frontRecord } from "../../rows/local/front-watches.ts";
-import { unplacedPlugins } from "../../rows/local/machines.ts";
+import { unplacedPlugins, unplacedPluginsRemaining } from "../../rows/local/machines.ts";
 import { MALFORMED_ASKS_MAX, malformedAsk } from "../../rows/local/malformed-asks.ts";
 import { MACHINE_TERMINALS_MAX, machineTerminals } from "../../rows/local/session-terminals.ts";
 import { sessionCommands } from "../../session-commands.ts";
@@ -188,6 +188,8 @@ export const heartbeatRequest = z
     placed_plugins: auditPlacedPlugins.optional(),
     // セッションに置けなかったプラグインの名前・SHA・理由の種類と、そのセッション。ある間は毎回載せ、一時停止の間も載せる。無ければサーバーは消す。この項目を知らない前の版は載せない
     unplaced_plugins: unplacedPlugins.optional(),
+    // 置けなかったもののうち、上限で載せなかった残りの数（#4027）。あるときだけ載せる。unplaced_plugins の中に足すと、前の版の API が要求ごと断る（要素は知らない項目を断る）ので、外に置く。前の版の API は読み飛ばす
+    unplaced_plugins_remaining: unplacedPluginsRemaining.optional(),
     // 満杯で Docker が止まる前に動いていて、再開してほしいセッション（#1762。storage-reserve.md の「止まる前のセッションの再開」）。
     // 応答の resumes_settled に載るまで毎回載せる。この項目を知らない前の版と、一時停止の間は載せない
     resume_sessions: z.array(idOf("ses")).max(SESSION_CONTAINERS_MAX).optional(),

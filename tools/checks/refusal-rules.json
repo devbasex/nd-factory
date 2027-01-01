@@ -66,8 +66,6 @@
       "apps/api/src/modules/local/secret-checks.ts": 1,
       "apps/api/src/modules/local/secret-scans.ts": 1,
       "apps/api/src/modules/local/secret-transfers.ts": 1,
-      "apps/api/src/modules/local/session-containers/deliveries.ts": 1,
-      "apps/api/src/modules/local/session-handoffs.ts": 1,
       "apps/api/src/modules/local/session-secrets.ts": 1,
       "apps/api/src/modules/local/terminal-rows.ts": 1,
       "apps/api/src/modules/machines/features.ts": 1,
@@ -90,7 +88,6 @@
       "apps/nd-runtime/src/session-approvals.ts": 1,
       "apps/nd-runtime/src/session-asks.ts": 1,
       "apps/nd-runtime/src/session-handoffs.ts": 1,
-      "apps/nd-runtime/src/session-manager/placed-plugins.ts": 3,
       "apps/nd-runtime/src/session-manager/start.ts": 1,
       "apps/nd-runtime/src/session-terminals.ts": 1,
       "apps/nd-runtime/src/storage-asks.ts": 1,
@@ -142,6 +139,12 @@
       "path": "apps/api/src/modules/local/machine-status.ts",
       "count": 1,
       "reason": "nd ランタイムへ 1 回に渡すチケットの数の上限。渡さなかった中継の行は未渡しのまま残り、次のハートビートの応答が指示をもう一度読ませる（#3553）"
+    },
+    {
+      "rule": "cut",
+      "path": "apps/nd-runtime/src/session-manager/placed-plugins.ts",
+      "count": 1,
+      "reason": "1 回のハートビートに載せる、置いたプラグインの監査の記録のセッションの数の上限。減らしたのではなく、分けて送っているだけである。載せなかったセッションの分は未報告のまま残り、次の回に載る（#4027）"
     },
     {
       "rule": "redact",

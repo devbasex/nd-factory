@@ -4,7 +4,7 @@ import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { accountGroupRef, sessionAccountGroupRef } from "../rows/account-groups.ts";
-import { uuid as uuidValue } from "../rows/common.ts";
+import { restCount, uuid as uuidValue } from "../rows/common.ts";
 import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, SESSION_HANDOFFS_MAX, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, dockerProblem, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesAuthored, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, containerProblem, sessionRefusals, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
 import { frontNotice } from "../rows/local/front-watches.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
@@ -302,6 +302,8 @@ const sessionHandoff = z.strictObject({
   session_state: sessionContainerState,
   ...handoffFacts.shape,
   received_at: at,
+  // 一覧を上限で切って返さなかった残りの数。先頭の行だけが持ち、切っていなければ無い
+  handoffs_remaining: restCount,
 });
 const HANDOFFS: z.infer<typeof sessionHandoff>[] = [
   { machine_id: MACHINE, session_id: container(1, {}).session_id, short_id: 0x11, session_name: "ログインの改善", session_state: "running", repository: "acme/web", name: "organizer-acme", purpose: "ログインの改善を続ける", written_at: "2026-01-02T23:50:00.000Z", received_at: "2026-01-02T23:51:00.000Z" },

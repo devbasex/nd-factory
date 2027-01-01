@@ -19,7 +19,7 @@ import { type FoundPlugin, type ListedManifests, readFolders, readPlugin, Unread
 import { latestShas } from "./latest.ts";
 import { repositoryOpener, type RepositoryReader } from "./repository.ts";
 import { withFuture, withoutUnseen, withProjects } from "./scope.ts";
-import { unplacedReasonsOf } from "./unplaced.ts";
+import { readUnplaced } from "./unplaced.ts";
 
 // アカウントに入れたプラグインと Skill の選択の操作（docs/nd-factory/plugins.md の「API と記録」）。どれも本人の行だけを読み書きする。
 // リポジトリの名前と、見えないプロジェクトがあることは、断る理由にもログにも出さない
@@ -42,7 +42,8 @@ const listHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => {
   const { github, copies, log } = deps;
   const caller = await callerOf(ctx);
   const rows = (await pluginsOf(ctx.db, caller.userId)).map((p) => p.row).filter((row) => isListed(row, caller));
-  const page = pageOf(rows, (r) => r.plugin_id, raw as { readonly limit?: number; readonly cursor?: string });
+  const paging = raw as { readonly limit?: number; readonly cursor?: string };
+  const page = pageOf(rows, (r) => r.plugin_id, paging);
   // 中身の写しがあっても、返す前に毎回、今読めるリポジトリかを見る。GitHub に届かない間も、選択は変えて消せるように返す
   const open = github === null ? async () => null : repositoryOpener(github, ctx, [...caller.shown]);
   const names = [...new Set(page.items.map((r) => r.repository))];
@@ -51,8 +52,8 @@ const listHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => {
   // 写しの置き場の無い設置には、公式の一覧から入れたものが無い
   const official = () => (copies === undefined ? Promise.resolve([]) : CATALOG_SOURCES.official(deps, ctx));
   const latestOf = await latestShas({ log, official, readers }, ctx, page.items);
-  const unplacedReasons = await unplacedReasonsOf(ctx.db, caller.userId, caller.shown);
-  const items = page.items.map((row) => {
+  const unplaced = await readUnplaced(ctx.db, caller.userId, caller.shown);
+  const items = page.items.map((row, k) => {
     const isReadable = readers.has(row.repository);
     const isNamed = isReadable || !caller.isDelegated;
     const { plugin_id, name, kind, source, commit_sha, enabled, created_at, version } = row;
@@ -67,7 +68,8 @@ const listHandler = (deps: PluginModuleDeps): Handler => async (raw, ctx) => {
       future_projects: caller.isDelegated ? null : row.scope.kind === "all",
       owner_only: isOwnerOnly(row, caller),
       added_by_agent: row.added_via.agent,
-      unplaced_reasons: unplacedReasons(row),
+      unplaced_reasons: unplaced.reasonsOf(row),
+      ...(k === 0 && paging.cursor === undefined && unplaced.remaining > 0 ? { unplaced_remaining: unplaced.remaining } : {}),
     };
   });
   return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };

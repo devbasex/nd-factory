@@ -77,22 +77,21 @@ export const sessionHandoffsListHandler: Handler = async (raw, ctx) => {
   const usable = await Promise.all(sessions.map((row) => handable(ctx.db, principal.userId, row)));
   const found = await Promise.all(sessions.filter((_, k) => usable[k]).map(async (session) => (await readHandoffs(ctx.db, session.machine_id, session.session_id, nowMs)).filter((h) => sameRepository(h.repository, item.repository)).map((handoff) => ({ session, handoff }))));
   const lastOf = ({ handoff }: { handoff: SessionHandoffRow }): string => handoff.written_at ?? handoff.received_at;
-  const items = found
-    .flat()
-    .sort((a, b) => lastOf(b).localeCompare(lastOf(a)))
-    .slice(0, SESSION_HANDOFFS_LIST_MAX)
-    .map(({ session, handoff }) => ({
-      machine_id: session.machine_id,
-      session_id: session.session_id,
-      short_id: session.short_id ?? null,
-      session_name: session.name ?? null,
-      session_state: session.state,
-      repository: handoff.repository,
-      name: handoff.name,
-      purpose: handoff.purpose,
-      written_at: handoff.written_at,
-      received_at: handoff.received_at,
-    }));
+  const all = found.flat().sort((a, b) => lastOf(b).localeCompare(lastOf(a)));
+  const remaining = all.length - SESSION_HANDOFFS_LIST_MAX;
+  const items = all.slice(0, SESSION_HANDOFFS_LIST_MAX).map(({ session, handoff }, k) => ({
+    machine_id: session.machine_id,
+    session_id: session.session_id,
+    short_id: session.short_id ?? null,
+    session_name: session.name ?? null,
+    session_state: session.state,
+    repository: handoff.repository,
+    name: handoff.name,
+    purpose: handoff.purpose,
+    written_at: handoff.written_at,
+    received_at: handoff.received_at,
+    ...(k === 0 && remaining > 0 ? { handoffs_remaining: remaining } : {}),
+  }));
   return { result: { ok: true, items, next_cursor: null }, writes: [] };
 };
 

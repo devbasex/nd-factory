@@ -4,6 +4,7 @@ import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { ListRow, OpNamed, RouteReply } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { TimeText } from "../../ui/time-text.tsx";
+import { RemainingNote } from "../shared/truncated-note.tsx";
 import { MachineFix } from "./machine-fix.tsx";
 
 // 「新しいセッション」のダイアログの「前のセッションから続ける」（docs/nd-factory/detail/local-conversation.md の「前のセッションから続ける」）。
@@ -96,6 +97,7 @@ function HandoffChoices({ rows, picked, usable, machine, machines, onChoose }: C
           <TimeText iso={row.written_at ?? row.received_at} mode="relative" />
         </label>
       ))}
+      <RemainingNote remaining={rows.find((row) => row.handoffs_remaining !== undefined)?.handoffs_remaining} all={t("local.start.handoff.all")} />
       {usable ? null : (
         <p className="nd-note" data-part="handoff-outdated">
           {t("local.start.handoff.outdated")} {machine === undefined ? null : <MachineFix block="outdated" machine={machine} />}

@@ -555,6 +555,15 @@ describe("新しいセッションのダイアログ", () => {
       expect(sent).not.toHaveProperty("continue_from");
     });
 
+    it("引継ぎ文書を切っていたら、残りの数と全部を見る方法を出す。残りの数が無ければ出さない（#4027）", async () => {
+      const cut = await open(() => [handoff({ handoffs_remaining: 4 }), handoff({ name: "old" })]);
+      const note = (host: HTMLElement) => host.querySelector('[data-part="handoffs"] [data-part="remaining"]')?.textContent;
+      expect(note(cut.host)).toContain("ほかに 4 件あります。");
+      expect(note(cut.host)).toContain(".ndf/handoff/ の引継ぎ文書を一覧にして");
+      const whole = await open(() => [handoff()]);
+      expect([whole.host.querySelectorAll("[data-handoff]").length, note(whole.host)]).toEqual([1, undefined]);
+    });
+
     it("選ぶと、前のセッションと文書の名前を送る", async () => {
       const { host, start } = await open(() => [handoff()]);
       choose(host, "organizer-acme");

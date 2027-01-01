@@ -5,10 +5,13 @@ import { join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
 import type { SessionPlugin } from "@nd-factory/contracts/machine-endpoint";
+import { PLUGINS_MAX } from "@nd-factory/contracts/plugins";
+import { PLACED_SESSIONS_MAX } from "@nd-factory/contracts/rows/audit";
+import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCollectorContext } from "../src/collect.ts";
 import { type CommandResult, type CommandRunner, createCommandRunner } from "../src/command.ts";
-import { fakeDocker, NAMES, SES } from "./fixtures/fake-docker.ts";
+import { fakeDocker, NAMES, seedSessions, SES } from "./fixtures/fake-docker.ts";
 import { createPluginRepository, type Files, linkTo } from "./fixtures/plugin-repository.ts";
 import type { Harness } from "./fixtures/run-harness.ts";
 import { instruction, manager, process as settle, TEAM } from "./fixtures/session-containers.ts";
@@ -254,6 +257,58 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     expect(m.unplacedPlugins()).toEqual([]);
   });
 
+  describe("上限で切ったとき（#4027）", () => {
+    const idOf = (n: number) => `ses_01890a5d-ac96-774b-bcce-${String(n).padStart(12, "0")}` as typeof SES;
+    const SHA = "a".repeat(40);
+    const named = (name: string) => plugin(SHA, { name, path: name });
+    /** 手順はどれも動かさず、取得を失敗させるか、置けたことにする */
+    const many = async (sessions: number, pluginsOf: (n: number) => SessionPlugin[], { fetched = false, remaining }: { fetched?: boolean; remaining?: number } = {}) => {
+      const docker = fakeDocker();
+      const runner: CommandRunner = async (args, opts) => {
+        const step = args[args.indexOf("/opt/nd-session/session.sh") + 1] ?? "";
+        if (!step.startsWith("plugin")) return await docker.runner(args, opts);
+        if (step === "plugins-keep") return { code: 0, stdout: JSON.stringify({ placed: fetched ? ["demo"] : [], removed: false }), stderr: "" };
+        return { code: 1, stdout: "", stderr: "" };
+      };
+      const m = manager({ ...docker, runner }, { usesPlugins: () => true, now: () => now });
+      const ids = Array.from({ length: sessions }, (_, n) => idOf(n + 1));
+      seedSessions(docker, sessions);
+      await m.placeSessionPlugins(ids.map((session_id, n) => ({ session_id, plugins: pluginsOf(n), ...(remaining === undefined ? {} : { plugins_remaining: remaining }) })), ids.map((session_id) => ({ session_id, state: "running" as const })));
+      return m;
+    };
+
+    it("プラグインを上限で切ったら、載せなかった数をセッションごとに返す。上限までなら返さない", async () => {
+      const half = PLUGINS_MAX / 2;
+      const namesOf = (count: number) => (n: number) => Array.from({ length: count }, (_, k) => named(`p${n}-${k}`));
+      const cut = await many(2, namesOf(half + 1));
+      expect(cut.unplacedPlugins()[0]?.reason).toBe("not_fetched");
+      expect([cut.unplacedPlugins().length, cut.unplacedPluginsRemaining()]).toEqual([PLUGINS_MAX, [{ session_id: idOf(2), remaining: 2 }]]);
+      const full = await many(2, namesOf(half));
+      expect([full.unplacedPlugins().length, full.unplacedPluginsRemaining()]).toEqual([PLUGINS_MAX, []]);
+    });
+
+    it("セッションを上限で切ったら、載せなかったセッションの分を返す", async () => {
+      const m = await many(SESSION_CONTAINERS_MAX + 1, () => [named("demo")]);
+      expect(m.unplacedPlugins().map(({ session_ids }) => session_ids.length)).toEqual([SESSION_CONTAINERS_MAX]);
+      expect(m.unplacedPluginsRemaining()).toEqual([{ session_id: idOf(SESSION_CONTAINERS_MAX + 1), remaining: 1 }]);
+    });
+
+    it("サーバーが上限で渡さなかった数を、置けなかった残りの数に足す", async () => {
+      const m = await many(1, () => [named("demo")], { remaining: 3 });
+      expect([m.unplacedPlugins().length, m.unplacedPluginsRemaining()]).toEqual([1, [{ session_id: idOf(1), remaining: 3 }]]);
+    });
+
+    it("置いたプラグインの記録は、1 回の上限を超えた分を失わず、次の回に送る", async () => {
+      const m = await many(PLACED_SESSIONS_MAX + 2, () => [named("demo")], { fetched: true });
+      const first = m.placedPlugins();
+      m.placedPluginsSent(first);
+      const second = m.placedPlugins();
+      m.placedPluginsSent(second);
+      expect([first.length, second.length, m.placedPlugins()]).toEqual([PLACED_SESSIONS_MAX, 2, []]);
+      expect(new Set([...first, ...second].map(({ session_id }) => session_id)).size).toBe(PLACED_SESSIONS_MAX + 2);
+    });
+  });
+
   it("コンテナの中に置けないときと、置き場を用意できないときは、置けない（not_placed）と報告する", async () => {
     const sha = commit(DEMO);
     for (const broken of ["plugin-place", "plugins-keep"]) {
@@ -409,7 +464,7 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     server.sessionInstructions = [instruction()];
     server.enabledTeams = [TEAM];
     server.featureFlags = [{ name: "plugins", on: true }];
-    server.sessionPlugins = [{ session_id: SES, plugins: [plugin(sha)] }];
+    server.sessionPlugins = [{ session_id: SES, plugins: [plugin(sha)], plugins_remaining: 2 }];
     await writeFile(join(h.dir, "nd-runtime.mjs"), "// runtime");
     h.start({ collector: createCollectorContext(docker.runner, {}, join(h.dir, "nd-runtime.mjs")) });
     const last = () => server.heartbeats.at(-1)?.unplaced_plugins;
@@ -418,6 +473,8 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     await h.runFor(180_000);
     expect(server.heartbeats.length).toBeGreaterThan(count);
     expect(last()).toEqual([{ name: "demo", commit_sha: sha, reason: "not_fetched", session_ids: [SES] }]);
+    // サーバーが上限で渡さなかった残りの数も、同じ報告に載せる（#4027）
+    expect(server.heartbeats.at(-1)?.unplaced_plugins_remaining).toEqual([{ session_id: SES, remaining: 2 }]);
     expect(server.invalid).toBe(0);
     isDown = false;
     await h.runUntil(() => last() === undefined);
