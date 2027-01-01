@@ -87,7 +87,6 @@
       "apps/nd-runtime/src/run/areas/session-instructions.ts": 1,
       "apps/nd-runtime/src/run/heartbeat.ts": 2,
       "apps/nd-runtime/src/run/inputs.ts": 1,
-      "apps/nd-runtime/src/run/snapshot.ts": 1,
       "apps/nd-runtime/src/runtime-container.ts": 1,
       "apps/nd-runtime/src/session-approvals.ts": 1,
       "apps/nd-runtime/src/session-asks.ts": 1,
