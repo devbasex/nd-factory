@@ -277,6 +277,15 @@ describe("追加のページの検索", () => {
     expect(host.querySelector('[data-part="federation"] a')?.getAttribute("href") ?? "/projects").toBe("/projects");
   });
 
+  // 現状固定テスト（#3930）
+  it("読み終えて 1 つも無ければ、検索していない間は、無いとだけ出す。読んでいる間は言わない", async () => {
+    const { host } = open({ official: listOf(0) });
+    expect(host.querySelector('[data-part="nothing"]')).toBeNull();
+    await until(() => expect(host.querySelector('[data-part="nothing"]')).not.toBeNull());
+    expect(host.querySelector('[data-part="nothing"]')!.textContent).not.toContain("「");
+    expect(host.querySelector("section[data-group]")).toBeNull();
+  });
+
   it("つながらなければ、読まずにそう出し、見つからないとは言わない", async () => {
     const { host, sent } = open({ online: false });
     await until(() => expect(host.querySelector('p[role="status"]')).not.toBeNull());

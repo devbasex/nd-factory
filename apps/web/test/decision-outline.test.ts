@@ -52,6 +52,26 @@ describe("承認を取り直す依頼の見出し（#3721）", () => {
   });
 });
 
+// 現状固定テスト（#3930）: 見出しと決めることの出し分け
+describe("見出しと決めることが同じ文のとき", () => {
+  const relayed = of("ask", true);
+  const sameTitle = (title: string, over: Partial<Approval> = {}): Approval => ({ ...relayed, ...over, title, relay: { ...relayed.relay!, title, decide: title } });
+
+  it.each([
+    ["枠が題を出していない", false, false, { heading: null, decide: "**進めてよいか**" }],
+    ["枠が題を出している", true, false, { heading: null, decide: null }],
+    ["枠が題を出していて、取り直す", true, true, { heading: null, decide: null }],
+  ])("%s", (_name, titled, reasked, expected) => {
+    expect(outlineOf(sameTitle("**進めてよいか**", { reasked }), t, titled)).toMatchObject(expected);
+  });
+
+  it("取り次ぎの題が依頼の題と違えば、枠が題を出していても見出しに出す", () => {
+    const approval = { ...relayed, title: "依頼の題", relay: { ...relayed.relay!, title: "取り次ぎの題", decide: "決めること" } };
+    expect(outlineOf(approval, t, true)).toMatchObject({ heading: "取り次ぎの題", decide: "決めること" });
+    expect(outlineOf({ ...approval, reasked: true }, t)).toMatchObject({ heading: "【再承認依頼】取り次ぎの題", decide: "決めること" });
+  });
+});
+
 describe("5 つの並び", () => {
   it("前提・課題・決めたいこと・承認の対象を足した取り次ぎの資料でも、推す回答・要点・選択肢・読む資料は消えずに出て、決めることは資料の決めたいことになる（#3880）", () => {
     const approval = of("ask", true);

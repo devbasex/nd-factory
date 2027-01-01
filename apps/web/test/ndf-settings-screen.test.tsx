@@ -643,6 +643,28 @@ describe("値の変更", () => {
     expect(sent(host, "ndf_setting_changes.withdraw")).toEqual([{ machine_id: MACHINE, change_id: waiting }]);
   });
 
+  // 現状固定テスト（#3930）: リポジトリの値の欄が、Pull Request の状態とためた変更ごとに出すもの
+  it.each([
+    ["pending", { number: null }, "8 回", false],
+    ["failed", { number: null, problem: "push_refused", changes: [{ key: KEY, value: null }] }, "削除", true],
+    ["open", {}, "8 回", false],
+  ])("リポジトリの値の Pull Request が %s なら、変更の中身を出し、作れなかったときだけ加え直せる", async (state, over, text, canRedo) => {
+    const host = await edit("repo", { changed: { pulls: [pull({ state, ...over })] } });
+    const line = host.querySelector<HTMLElement>('[data-part="ndf-change"]')!;
+    expect(line.textContent).toContain(text);
+    expect([...line.querySelectorAll("button")].map((button) => button.textContent)).toEqual(canRedo ? ["変更に加え直す"] : []);
+    expect(host.querySelector('[data-part="ndf-draft"]')).toBeNull();
+    await press(host, "値を削除");
+    expect(host.querySelector('[data-part="ndf-change"]')).toBeNull();
+    expect(host.querySelector('[data-part="ndf-draft"]')).not.toBeNull();
+  });
+
+  it.each(["merged", "closed"])("リポジトリの値の Pull Request が %s なら、変更の行を出さない", async (state) => {
+    const host = await edit("repo", { changed: { pulls: [pull({ state })] } });
+    expect(host.querySelector('[data-part="ndf-edit"]')).not.toBeNull();
+    expect(host.querySelector('[data-part="ndf-change"]')).toBeNull();
+  });
+
   it("プロジェクトに足したリポジトリの .ndf/ の用意は、最近の変更に Pull Request の番号と出す（#1601）", async () => {
     const host = await edit("repo", { changed: { pulls: [pull({ changes: [], prepare: true })] } });
     const pulls = host.querySelector('[data-part="ndf-pulls"]')!;
