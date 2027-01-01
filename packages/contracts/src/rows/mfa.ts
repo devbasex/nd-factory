@@ -98,6 +98,8 @@ export const mfaRecoveryRow = versionlessRow(1, {
   ...signIn,
   user_id: idOf("usr"),
   started_at: utcDateTime,
+  // 使った後に残った控えのコードの要約値。まとめの行にここに無い要約値があれば、後から登録し直したか作り直したので、途中とみなさない
+  recovery_code_hashes: z.array(sha256Hex).max(MFA_RECOVERY_CODES),
   expire_at: expireAt,
 });
 export type MfaRecoveryRow = z.infer<typeof mfaRecoveryRow>;

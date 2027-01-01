@@ -4,8 +4,8 @@ import type { ItemResult } from "@nd-factory/core/idempotency";
 import type { StepUpReject } from "@nd-factory/core/step-up";
 import { failed } from "../teams/rules.ts";
 
-/** 処理をまだ作っていない操作の答え。トグルを On にされても、通さずに断る（#3499） */
-export const UNBUILT: HandlerOutput = { result: failed(FEATURE_DISABLED.status, FEATURE_DISABLED.code), writes: [] };
+/** トグル mfa が Off のときの答え */
+export const FLAG_OFF: HandlerOutput = { result: failed(FEATURE_DISABLED.status, FEATURE_DISABLED.code), writes: [] };
 
 type Reason = StepUpReject | "code_invalid" | "not_found";
 

@@ -21,7 +21,7 @@ const reasons = [FEATURE_DISABLED];
 const CODE_INVALID = { code: "code_invalid", status: 403, when: "always", ground: "identity", keepsAccess: true } as const satisfies ReasonDef;
 const CODE_LOCKED = { code: "code_locked", status: 403, when: "always", ground: "identity", keepsAccess: true } as const satisfies ReasonDef;
 const STEP_UP_REQUIRED = { code: "step_up_required", status: 403, when: "always", ground: "identity", keepsAccess: true } as const satisfies ReasonDef;
-// AI が同じサインインの Chrome を使っている間は、手段の追加と追加認証を断る
+// AI が同じサインインの Chrome を使っている間は、手段の追加・追加認証・控えのコードの使用を断る
 const BROWSER_CONNECTED = { code: "browser_connected", status: 403, when: "always", ground: "identity", keepsAccess: true } as const satisfies ReasonDef;
 const NOT_REGISTERED = { code: "mfa_not_registered", status: 403, when: "always", ground: "identity", keepsAccess: true } as const satisfies ReasonDef;
 // 1 人が持てる手段の数の上限（rows/mfa.ts の MFA_METHOD_LIMITS）
@@ -121,7 +121,8 @@ export const MFA_OPERATIONS = [
     sameTarget: "item",
     onceOnly: ["item.recovery_codes"],
     result: okItem(z.strictObject({ recovery_codes: recoveryCodes })),
-    reasons,
+    // 判定を通した後に、ほかのブラウザーが手段を登録し直した
+    reasons: [...reasons, STEP_UP_REQUIRED],
     examples: { normal: [one({ recovery_codes: CODES })], edge: [one({ recovery_codes: null })] },
   }),
   // パスキーの答えか 6 桁のコードを確かめ、このサインインを確認済みにする
@@ -142,7 +143,7 @@ export const MFA_OPERATIONS = [
     sameTarget: "item",
     secretFields: ["code"],
     result: okItem(z.strictObject({ expires_at: at })),
-    reasons: [...reasons, CODE_INVALID],
+    reasons: [...reasons, BROWSER_CONNECTED, CODE_INVALID],
     examples: { normal: [one({ expires_at: "2026-01-03T00:15:00.000Z" })], edge: [] },
   }),
 ] as const;
