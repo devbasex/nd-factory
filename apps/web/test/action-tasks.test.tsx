@@ -4,7 +4,7 @@ import { listOf, type LocalWorld, newWorld, sessionRow } from "../e2e/support/lo
 import { changesOf, MACHINE, ndfSettingsWorld, PROJECT as NDF_PROJECT, SES as NDF_SESSION, TURNS } from "../e2e/support/ndf-settings-world.ts";
 import { SECRETS_PROJECT, secretsWorld, TALK_PATH, talkOfProject } from "../e2e/support/secrets-world.ts";
 import { all, button, dialog, field, link, nameOf, named, noDialog, on, one, textOf } from "./support/app-dom.ts";
-import { closeApp, openApp, openWorld, settle } from "./support/whole-app.tsx";
+import { closeApp, openApp, openWorld, receive, settle } from "./support/whole-app.tsx";
 
 // 主な作業のアクションの数（docs/nd-factory/fewer-actions.md の「アクション」）。どの作業も、会話か一覧を開いている所から始め、終わりの表示まで進める。
 // フロントの全体をスマートフォンの幅の形で描く。サインインから最初のセッションまで（F1）は、本物のブラウザーで通す e2e/budget.spec.ts が数える
@@ -371,6 +371,44 @@ const TASKS: Record<Task, (user: ActionCounter) => Promise<void>> = {
     expect(sentItems(world, "ndf_setting_changes.create")).toMatchObject([{ scope: "user", key: TURNS, value: null, expected: "3" }]);
   },
   // スマートフォンの幅では、会話の下端の帯の「新しいセッション」から、一覧へ移らずに始める
+  // 最初の 1 件の案内（first-guide.md）に沿う。GitHub で設定の Pull Request をマージする手は外の手なので数えない。送った後は、Pull Request ができるまで押すものが無い
+  "F2 最初のセッションが始まってから最初の Issue の PR ができるまで（案内に沿う・承認の範囲は後で決める・Issue は 1 件を選ぶ）": async (user) => {
+    const at = "2026-01-02T23:00:00.000Z";
+    const given: { pull: string; merged: boolean; task: object | null } = { pull: "handed", merged: false, task: null };
+    const run = { repo: "web", github: "acme/web", issue: 12, title: "ボタンの文言", result: "running", step: null, reason: null, pr: 15, usd: 0, started_at: at, updated_at: at, steps: null };
+    const facts = () => ({ ndf: given.merged, branches: [], github_login: "octocat", approval_elsewhere: false });
+    const world = await openTalk(() => [{ ...containerRow(CONTAINER, "running"), repository_facts: facts() }], {
+      "feature_flags.get": { ok: true, item: { flags: [{ name: "first_guide", on: true }] } },
+      "first_guides.get": () => ({ ok: true, item: { guide: { closed: false, task: given.task, seen_at: null, created_at: at }, reads_default_branch: true } }),
+      "ndf_setting_changes.get": () => ({ ok: true, item: { machine_id: MACHINE, repository_writable: true, user_values: [], user_problems: [], changes: [], pulls: [{ change_id: "nsc_01935b4e-7c2a-7d10-8f3e-00000000e601", repository: "acme/web", changes: [], prepare: true, state: given.pull, number: given.pull === "open" ? 1 : null, conflicts: [], problem: null, text: "", created_at: at, updated_at: at }] } }),
+      "issue_candidates.list": (item: { assignee?: string }) => listOf(item.assignee === "octocat" ? [{ project_id: SECRETS_PROJECT, repository: "acme/web", issue: "acme/web#12", number: 12, title: "ボタンの文言", url: "https://github.com/acme/web/issues/12", author: null, milestone: null, rank: null, updated_at: at }] : []),
+      "session_queues.list": () => listOf(given.task === null ? [] : [{ machine_id: MACHINE, session_id: CONTAINER, received_at: at, queue: { state: null, reason: null, concurrency: 1, running: 1, items: [], runs: [run] } }]),
+      "local_inputs.list": listOf([]),
+      "local_inputs.create": { ok: true, item: { input_id: "inp_01935b4e-7c2a-7d10-8f3e-00000000e901", state: "pending" } },
+    });
+    const step = (name: string) => one(`[data-guide-step="${name}"]`);
+    // 1・2. セッションの準備と、設定の Pull Request ができるのを待って開く
+    await settle(() => expect(one('[data-part="setup-pull"]').dataset["pull"]).toBe("preparing"));
+    given.pull = "open";
+    await receive();
+    const pull = on(() => link("Pull Request #1 を開く", step("setup")));
+    await user.waitBack(pull);
+    await user.press(pull);
+    // 3・4. GitHub でマージして戻り、案内に届くのを待って、承認の範囲を後に回す
+    given.merged = true;
+    await receive();
+    const later = on(() => button("あとで決める", step("approval")));
+    await user.waitBack(later);
+    await user.press(later);
+    // 5・6. Issue を選ぶと頼む文が入力欄に入る。送るのは本人
+    await user.press(on(() => one('[data-issue="12"]', step("task"))));
+    await user.press(on(() => button("送る", one(".nd-composer"))));
+    await settle(() => expect(JSON.stringify(sentItems(world, "local_inputs.create"))).toContain("Issue #12 だけを進めてください"));
+    // Pull Request ができた実行が届いても、本人の答えを待つ段は無い
+    given.task = { project_id: SECRETS_PROJECT, repository: "acme/web", number: 12, tracker: null, pr: 15, started_at: at, finished_at: null };
+    await receive();
+    await settle(() => expect(step("task").dataset["view"]).toBe("running"));
+  },
   "S1 新しいセッションを始める": async (user) => {
     // 必須の NDF の認証（GitHub と Claude）がそろったマシンだけを始める先に選べる
     const ready = (kind: string) => ({ kind, name: kind === "claude" ? "main" : null, state: "ready", usage_percent: null, resets_at: null });
@@ -423,6 +461,8 @@ const TASKS: Record<Task, (user: ActionCounter) => Promise<void>> = {
 vi.setConfig({ testTimeout: 30_000 });
 // 開いたときだけ読むモジュールの変換の時間を、始めのテストの待ちに入れない
 beforeAll(async () => {
+  // jsdom に無い
+  Element.prototype.scrollIntoView ??= () => {};
   await openApp("/");
   await closeApp();
 }, 60_000);

@@ -28,6 +28,7 @@ export const ACTION_TASKS = [
   { name: "N2 ndf 設定の値をリポジトリで変える（Pull Request）", actions: 6 },
   { name: "N3 ndf 設定のユーザーの値を削除する", actions: 4 },
   { name: "F1 サインインから最初のセッションを始めるまで（1 人目のオーナー・リポジトリ 1 つ・GitHub と Claude 1 件）", actions: 14 },
+  { name: "F2 最初のセッションが始まってから最初の Issue の PR ができるまで（案内に沿う・承認の範囲は後で決める・Issue は 1 件を選ぶ）", actions: 6 },
   { name: "S1 新しいセッションを始める", actions: 2 },
   { name: "S4 動いているセッションにシークレットを渡す（候補 1 件）", actions: 3 },
   { name: "S5 セッションを停止する", actions: 2 },
