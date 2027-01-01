@@ -1,12 +1,13 @@
 import { keepsAccessReason } from "@nd-factory/contracts/operation";
 import { MAX_ITEMS } from "@nd-factory/contracts/values";
-import { type ApiReply, replyAt } from "./api-transport.ts";
+import type { ApiReply } from "./api-transport.ts";
 import { CREATE, WITHDRAW, withdrawnRow } from "./conversation.ts";
 import { type Owner, prepareGuard } from "./guarded-commit.ts";
 import { rebuildLegacy } from "./item-build.ts";
 import { missingChecks, type OperationClass, operationClassOf } from "./operation-classes.ts";
 import type { OutboxItem } from "./outbox.ts";
 import { withSigninLock } from "./quarantine.ts";
+import { replyAt } from "./reply-at.ts";
 import { checkDeadline } from "./resend-time.ts";
 import { holdDenied } from "./revocation.ts";
 import { defOf, giveUp, idempotentOf, type Next, note, rateLimit, readTime, report, type Round, type SendDeps, type TimeRead } from "./send-round.ts";
