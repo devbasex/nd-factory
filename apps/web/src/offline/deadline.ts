@@ -1,7 +1,7 @@
 import { createClock } from "@nd-factory/core/clock";
 
 // 返事の来ない要求を終える期限（docs/nd-factory/detail/web-data.md の「返事の来ない読み出し」）。
-// API の要求・会話の Worker への要求・見える状態へ戻ったときの読み直しが、同じ長さを使う
+// API の要求・会話の Worker への要求・見えている間の読み直しが、同じ長さを使う
 
 /** 返事か続きが来ないまま待つ上限。API の関数のタイムアウト（10 秒）と、書き込みの冪等キーのリース（20 秒）より長くする */
 export const RESPONSE_TIMEOUT_MS = 30_000;
