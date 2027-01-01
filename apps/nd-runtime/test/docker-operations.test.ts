@@ -311,6 +311,7 @@ describe("開発コンテナ", () => {
   const devContainers: DockerOperationDeps["devContainers"] = {
     scan: async () => ({
       listed: [{ docker_container_id: DEV, name: "web-dev-1", source: null, state: "not_installed" }],
+      remaining: 0,
       facts: new Map(),
       chosen: [],
       excluded: [

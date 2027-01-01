@@ -18,9 +18,12 @@ import { wakeMachines } from "./wake.ts";
 
 // 開発コンテナの一覧（#792。dev-containers.md）。どれが持ち主のものかは nd ランタイムが決め、ここは届いた一覧を残して持ち主に返し、持ち主が選んだ会話の表示を nd ランタイムへ渡す
 
+// 残りの数の無い報告からは、項目ごと無いままにする
+const remainingOf = (remaining: number | undefined): { remaining?: number } => (remaining === undefined ? {} : { remaining });
+
 // マシンの行を丸ごと上書きする書き込み。自分では書かない
-export function buildDevContainersWrite(machineId: Id<"mch">, items: readonly DevContainer[], nowMs: number): TransactItem {
-  const item = rowToCreate(devContainersCodec, { version: 1, machine_id: machineId, items: [...items], reported_at: new Date(nowMs).toISOString() });
+export function buildDevContainersWrite(machineId: Id<"mch">, { items, remaining }: { readonly items: readonly DevContainer[]; readonly remaining?: number | undefined }, nowMs: number): TransactItem {
+  const item = rowToCreate(devContainersCodec, { version: 1, machine_id: machineId, items: [...items], ...remainingOf(remaining), reported_at: new Date(nowMs).toISOString() });
   return { ...putIfAbsent({ table: "local", item, onConflict: "fail" }), condition: ANY };
 }
 
@@ -64,7 +67,7 @@ export function devContainersListHandler(deps: LocalDeps): Handler {
     const items = row.items.map((container) => ({ ...container, requested: pendingOf(container, requests.get(container.docker_container_id)) }));
     const fresh = items.some((c) => c.requested !== null && ctx.clock.epochMs() - Date.parse(requests.get(c.docker_container_id)?.requested_at ?? "") < WAKE_WINDOW_MS);
     if (isSelf(principal) && fresh) await wakeMachines(deps, ctx.db, principal.userId, { type: "wake", machineId: machine.machine_id });
-    return { result: { ok: true, items: [{ machine_id: row.machine_id, items, reported_at: row.reported_at }], next_cursor: null }, writes: [] };
+    return { result: { ok: true, items: [{ machine_id: row.machine_id, items, ...remainingOf(row.remaining), reported_at: row.reported_at }], next_cursor: null }, writes: [] };
   };
 }
 

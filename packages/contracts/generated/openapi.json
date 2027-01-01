@@ -53195,6 +53195,11 @@
 "minLength": 1,
 "maxLength": 2000
 },
+"headline": {
+"type": "string",
+"minLength": 1,
+"maxLength": 2000
+},
 "short_id": {
 "type": "string",
 "pattern": "^[0-9a-f]{8}$"
@@ -55319,6 +55324,12 @@
 "title"
 ],
 "additionalProperties": false
+},
+
+"headline": {
+"type": "string",
+"minLength": 1,
+"maxLength": 2000
 },
 
 "decide": {
@@ -87956,6 +87967,11 @@
 ],
 "additionalProperties": false
 }
+},
+"remaining": {
+"type": "integer",
+"minimum": 0,
+"maximum": 9007199254740991
 },
 "reported_at": {
 "type": "string",

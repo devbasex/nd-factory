@@ -17,8 +17,8 @@ type DevContainerItem = z.infer<typeof devContainerItem>;
 
 const SHOW_FIELDS = z.strictObject({ show: z.boolean() });
 
-// マシン 1 台の一覧。reported_at は nd ランタイムから最後に受けた時刻
-const devContainerList = z.strictObject({ machine_id: idOf("mch"), items: z.array(devContainerItem).max(DEV_CONTAINERS_MAX), reported_at: at });
+// マシン 1 台の一覧。remaining は上限で切って items に入れなかった残りの数で、切っていなければ無い。reported_at は nd ランタイムから最後に受けた時刻
+const devContainerList = z.strictObject({ machine_id: idOf("mch"), items: z.array(devContainerItem).max(DEV_CONTAINERS_MAX), remaining: z.int().min(0).optional(), reported_at: at });
 
 const MACHINE = `mch_${uuid(0xe201)}` as const;
 const container = (n: number, over: Partial<DevContainerItem>): DevContainerItem => ({

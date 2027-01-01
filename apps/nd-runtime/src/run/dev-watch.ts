@@ -16,6 +16,9 @@ export type DevWatch = Awaited<ReturnType<typeof createDevWatch>>;
 export async function createDevWatch({ dir, initial, io, keep, log, muted, now, signal, status, waker }: RunBase, collector: CollectorContext, readings: Readings, jobs: () => Pick<SessionJobs, "ask_dev_container" | "list_dev_containers">) {
   /** 最後に調べた開発コンテナの一覧（調べ終えるまでは null）と、最後に 2xx を受けた一覧（メモリ。起動の後に 1 回は送る） */
   let devContainers: readonly DevContainer[] | null = null;
+  /** 一覧を上限で切った残りの数。調べるのは本体なので、仕事の答えには載せず、調べたときに控える（前の版のコンテナの部分は、答えの知らない項目を断る） */
+  let scannedRemaining = 0;
+  let devRemaining = 0;
   let sentDevContainers: string | null = null;
   /** 一度でも一覧に出たコンテナ。止まっていても一覧に残すために、`state.json` に残す */
   let seenDevContainers = [...(initial.dev_containers ?? [])];
@@ -38,7 +41,8 @@ export async function createDevWatch({ dir, initial, io, keep, log, muted, now, 
     },
     onProblem: (reason) => log("dev_container_problem", { reason }),
   });
-  const devContainersDue = (): boolean => !muted && !status.paused && devContainers !== null && JSON.stringify(devContainers) !== sentDevContainers;
+  const signatureOf = (items: readonly DevContainer[], remaining: number): string => JSON.stringify([items, remaining]);
+  const devContainersDue = (): boolean => !muted && !status.paused && devContainers !== null && signatureOf(devContainers, devRemaining) !== sentDevContainers;
   /** 開発コンテナを調べる。調べられなければ null */
   const scan = async (): Promise<DevContainerScan | null> => {
     const { added, rechecked_at } = await readDevContainerChoices(dir);
@@ -60,6 +64,7 @@ export async function createDevWatch({ dir, initial, io, keep, log, muted, now, 
       const found = await jobs().list_dev_containers({});
       if (found === null) return;
       devContainers = relay.accept(found.listed);
+      devRemaining = scannedRemaining;
       // 中を一時的に見られなかったコンテナは、忘れずに残す
       const unread = seenDevContainers.filter((c) => found.unreadable.includes(c.docker_container_id));
       seenDevContainers = [...devContainers.map((c) => ({ docker_container_id: c.docker_container_id, shown: c.state === "shown" })), ...unread];
@@ -83,10 +88,10 @@ export async function createDevWatch({ dir, initial, io, keep, log, muted, now, 
 
   const area: RunArea = {
     unreported: () => devContainersDue() || dev.input !== sentDevInput,
-    heartbeat: () => (devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers] } : {}),
+    heartbeat: () => (devContainersDue() && devContainers !== null ? { dev_containers: [...devContainers], ...(devRemaining === 0 ? {} : { dev_containers_remaining: devRemaining }) } : {}),
     reported: (body) => {
       sentDevInput = body.dev_container_input ?? null;
-      if (body.dev_containers !== undefined) sentDevContainers = JSON.stringify(body.dev_containers);
+      if (body.dev_containers !== undefined) sentDevContainers = signatureOf(body.dev_containers, body.dev_containers_remaining ?? 0);
     },
     heard: (response) => {
       if (!muted && response.dev_container_document_places !== undefined) void relay.placeDocuments(devAdded, response.dev_container_document_places);
@@ -106,6 +111,7 @@ export async function createDevWatch({ dir, initial, io, keep, log, muted, now, 
     /** 一覧を組み立てる仕事のために調べ、持ち主の選びを当てる。一時停止の間と、会話を送らない設定では調べず、null */
     scan: async (): Promise<ChosenScan | null> => {
       const found = muted || status.paused ? null : await scan();
+      scannedRemaining = found?.remaining ?? 0;
       return found && { ...found, chosen: relay.choose(found) };
     },
     /** 開発コンテナの範囲の仕事が頼んだ、決まったコマンドを打つ。相手が許したものでなければ null */

@@ -77,7 +77,7 @@ export const setupSessions = async (options: Parameters<typeof world>[0] = {}) =
   converse(DEV, [QUESTION]);
   await queuesHeartbeat(w.db, MCH, [{ session_id: DEV as Id<"ses">, queue: QUEUE }], w.now.ms);
   await contextExtensionsHeartbeat(w.db, MCH, [{ session_id: DEV as Id<"ses">, wait: { wait_id: WAIT, until: new Date(w.now.ms + 180_000).toISOString() } }], [], w.now.ms);
-  await writeAtomically(w.db, [buildDevContainersWrite(MCH, [{ docker_container_id: DOCKER, name: "dev-1", source: { kind: "compose", name: "web" }, state: "not_installed" }], w.now.ms)]);
+  await writeAtomically(w.db, [buildDevContainersWrite(MCH, { items: [{ docker_container_id: DOCKER, name: "dev-1", source: { kind: "compose", name: "web" }, state: "not_installed" }] }, w.now.ms)]);
   await ndfSettingReportsCreate(w.db, { machine_id: MCH, places: [] }, { reading: { place: "pc", ndf_version: "12.4.2", definitions_digest: DOCKER, problem: null, values: [], unknown: [], read_at: AT }, definitions: [DEFINITION] }, w.now.ms);
   const say = (item: object, who = AI) => w.call(who, "local_inputs.create", { machine_id: MCH, container_id: DEV, session_id: "organizer-1", question_id: null, answers: ["#12 を次に流してください"], ...item });
   const inputs = () => readInputs(w.db, MCH, w.now.ms);

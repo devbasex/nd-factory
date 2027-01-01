@@ -442,6 +442,17 @@ describe("依頼の前置き（#3485）", () => {
     expect(askOf(headed())?.digest).toBe(askOf(question())?.digest);
   });
 
+  it.each([
+    ["質問", (headline: unknown) => headed({ headline })],
+    ["検証依頼", (headline: unknown) => requested({ headline })],
+  ])("%s: 1 文の要約を届け、要約だけが違っても同じ要約値にする（#3980）", (_kind, make) => {
+    const [first, second, none] = [make("環境を足すか"), make("検証環境を増やすか"), make(undefined)].map((raw) => askOf(raw));
+    expect([first, second, none].map((ask) => ask?.material.brief?.headline)).toEqual(["環境を足すか", "検証環境を増やすか", undefined]);
+    expect(new Set([first, second, none].map((ask) => ask?.digest)).size).toBe(1);
+    // 長い要約と、シークレットの形を含む要約でも、依頼は出す
+    expect([`鍵 ${SECRET}`, "長".repeat(3_000)].map((headline) => askOf(make(headline))?.material.brief?.headline)).toEqual(["[redacted]", "長".repeat(2_000)]);
+  });
+
   it("読めない形の項目だけを省き、依頼は出す", () => {
     expect(askOf(headed({ asks_for: "other", target: "x", premise: 1, problem: " ", short_id: "短い" }))?.material.brief).toEqual({ to_decide: TEXTS.to_decide, background: "環境は 1 つを共有する", happens_next: "環境を作り始める" });
   });
