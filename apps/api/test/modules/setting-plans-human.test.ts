@@ -79,7 +79,7 @@ const setup = () => {
   };
   const operate = createOperate({ scope: createApiScope(machineDb), handlers: () => handlers });
   const audit = (more: object) => machineAuditItem({ clock: w.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.setting_plans.create", status: 200, reasons: [], outcome: "ok", targetIds: {}, ...more });
-  const plan = (...changes: SettingChange[]) => settingPlansCreate({ operate }, machineDb, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes }, audit, false);
+  const plan = (...changes: SettingChange[]) => settingPlansCreate({ operate }, machineDb, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes }, audit, { detailed: false, project: false });
   const planned = async (...changes: SettingChange[]): Promise<string> => {
     const result = await plan(...changes);
     if (result.result !== "planned") throw new Error(JSON.stringify(result));

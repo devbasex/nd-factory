@@ -1,0 +1,9 @@
+{
+  "order": 340,
+  "description": "開発のセッションの AI が、自分のプロジェクトの設定とシークレットの有無を読む（issues/3877/design.md）。`nd-settings show` の応答",
+  "descriptionKey": "feature_flag.session_settings",
+  "defaultValue": true,
+  "kind": "release",
+  "removeBy": "2027-04-01",
+  "issue": "#3877"
+}

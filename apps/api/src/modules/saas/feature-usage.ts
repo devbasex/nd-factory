@@ -60,6 +60,8 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   account_groups: ["account_groups.create"],
   mfa: ["mfa_methods.create"],
   secret_shares: ["secret_shares.create"],
+  // 読む口は、ミッションのセッションの読み取りと案の受け取りと同じ操作を使うので、どちらの分かを見分けられない
+  session_settings: "unmeasured",
   // 移行を進めるコマンドはコンテナの中で動く。渡してよい印を付ける操作は、オンボーディングの「作り始める」も使うので、どちらの分かを見分けられない
   development_start: "unmeasured",
 };

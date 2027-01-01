@@ -68,6 +68,7 @@
 | `mfa` | `mfa_methods.create` |
 | `secret_shares` | `secret_shares.create`。渡す入口の [会話のカード](mission-setting-plans.md#シークレットを別のプロジェクトへ渡す案) は `setting_plans.apply` で確定し、操作の記録にもその名前で残るので、**カードで渡した分はまだ数えられない**。トグルは既定で Off なので、On にするまで `recent` になる。On にした後の 0 回と `low` は、使われていないことを表さない |
 | `development_start` | `unmeasured`: 移行を進めるコマンドはコンテナの中で動く。[渡してよい印](detail/development-start.md#渡してよい印) を付ける操作は、オンボーディングの「作り始める」も使うので、どちらの分かを見分けられない |
+| `session_settings` | `unmeasured`: [読む口](mission-setting-plans.md#開発のセッションから読む設定) は、ミッションのセッションの読み取りと案の受け取りと同じ操作を使うので、どちらの分かを見分けられない |
 | `status_panel` | `unmeasured`: 中継を開く操作は、パネルが見えている間フロントがひとりでにくり返すので、数が使われ方を表さない |
 
 - [理解の記録](beginner-mode.md#理解の記録の操作) の操作（`understandings.*`）は、操作ごとの数にも入れない。答えた回数を、件数でも本人のほかの人に見せないためである
