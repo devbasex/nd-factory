@@ -2,12 +2,12 @@ import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/ma
 import { EXIT_CODES, handedUrls, SessionFailure, tail } from "../session-containers.ts";
 import type { SessionOperations } from "./host.ts";
 import type { Step } from "./queue.ts";
-import type { SessionImages } from "./images.ts";
+import type { InstructionImages } from "./instruction-handling.ts";
 
 // 相談とミッションのセッションの、GitHub への受け渡し
 
 /** 相談のセッション */
-export function createConsultations({ operate }: SessionOperations, { ensureImage }: SessionImages) {
+export function createConsultations({ operate }: SessionOperations, { ensureImage }: InstructionImages) {
   /** 相談のセッションの AI は自分で push する。前の API が残した push の指示には、しないことだけを知らせる */
   const refusePush = async (_i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("push");

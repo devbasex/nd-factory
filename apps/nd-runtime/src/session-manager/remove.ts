@@ -3,7 +3,7 @@ import { hasUnsavedWork, type UnsavedWork } from "@nd-factory/contracts/rows/loc
 import { isUp } from "../session-containers.ts";
 import { type InstructionDeps, script, type SessionOperations } from "./host.ts";
 import type { Step } from "./queue.ts";
-import type { SessionImages } from "./images.ts";
+import type { InstructionImages } from "./instruction-handling.ts";
 import type { Pauses } from "./pause.ts";
 import { type Stops, UNCOUNTED } from "./stop.ts";
 
@@ -12,7 +12,7 @@ import { type Stops, UNCOUNTED } from "./stop.ts";
 const sameUnsaved = (a: UnsavedWork, b: UnsavedWork | null): boolean => b !== null && a.changes === b.changes && a.commits === b.commits && a.stashes === b.stashes && a.unknown === b.unknown;
 
 /** 削除の手順 */
-export function createRemoval(deps: InstructionDeps, { operate, mustOperate, findPart, hasVolume }: SessionOperations, { ensureImage }: SessionImages, { halt, countUnsaved }: Stops, { thaw }: Pauses) {
+export function createRemoval(deps: InstructionDeps, { operate, mustOperate, findPart, hasVolume }: SessionOperations, { ensureImage }: InstructionImages, { halt, countUnsaved }: Stops, { thaw }: Pauses) {
   const remove = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("delete");
     // 一時停止中なら先に戻す。戻せなければ、何も消さず、一時停止のまま残す

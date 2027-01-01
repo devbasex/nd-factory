@@ -2,11 +2,11 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { cliFailure, consultationMaterial, handoverInstruction, sessionCli, sessionPlugin, sharedDocumentPlace } from "../operations/machine-endpoint.ts";
 import { PLUGIN_PACK_BYTES_MAX, PLUGINS_MAX } from "../plugins.ts";
-import { branchName, handoffName, SESSION_DOCKERFILE_MAX_BYTES } from "../rows/local.ts";
+import { branchName, handoffName, projectImageProblem, SESSION_DOCKERFILE_MAX_BYTES } from "../rows/local.ts";
 import { consultation } from "../rows/local/consultations.ts";
 import { githubRepo } from "../values.ts";
 import { commandOutcome } from "./command.ts";
-import { buildSteps, INSTRUCTION_OPERATIONS } from "./session-instructions.ts";
+import { INSTRUCTION_OPERATIONS } from "./session-instructions.ts";
 
 // 通り道の形のうち、セッションのコンテナの範囲（docs/nd-factory/detail/session-container-operations.md の「セッションのコンテナの決めた操作」。#2918）。
 // イメージ・マウント・権限・ラベル・置き場のパスは引数に無く、本体のひな形が決める。シークレットと証明の値は、引数にも結果にも載せない
@@ -138,8 +138,8 @@ export const OPERATIONS = [
   // 反映のパイプラインが置いた共通のイメージを取る。結果は sessionImagePulled
   z.strictObject({ name: z.literal("session_image_pull") }),
   z.strictObject({ name: z.literal("sidecar_image_pull") }),
-  // 共通のイメージの、土台か層を組み立てる。steps を付けると、本体が出力から進み具合を読んで知らせる
-  z.strictObject({ name: z.literal("session_image_build"), layer: z.enum(["base", "session"]), steps: buildSteps.optional(), ...buildTimeout }),
+  // 共通のイメージの、土台か層を組み立てる
+  z.strictObject({ name: z.literal("session_image_build"), layer: z.enum(["base", "session"]), ...buildTimeout }),
   // Dockerfile に当たるプロジェクトのイメージ。結果は projectImageFound
   z.strictObject({ name: z.literal("project_image_find"), dockerfile }),
   // プロジェクトのイメージを、Dockerfile から組み立てる・その上に仕上げの段を重ねる・消す（stage は仕上げの前のもの）
@@ -242,3 +242,5 @@ export type SessionValuesPlaced = z.infer<typeof sessionValuesPlaced>;
 // revision は置いた組の版、missing_clis は入れられなかったクラウドの CLI、cli_exit_code はそのうち最後に失敗した手順の終了コード、cli_failures は失敗した段の分かるもの
 export const sessionSecretsGiven = sessionValuesPlaced.extend({ revision: z.int().min(0), missing_clis: z.array(sessionCli), cli_exit_code: z.int().optional(), cli_failures: z.array(cliFailure).optional() });
 export type SessionSecretsGiven = z.infer<typeof sessionSecretsGiven>;
+// project はプロジェクトのイメージの要約値と、コンテナのラベルに付ける Dockerfile の要約値。null なら共通のイメージで、problem はその理由
+export const projectChoice = z.strictObject({ project: projectImage.nullable(), problem: projectImageProblem.optional() });

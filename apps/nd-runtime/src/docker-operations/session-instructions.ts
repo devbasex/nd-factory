@@ -2,7 +2,7 @@ import type { SessionCarryRestored, SessionHandoffReceived, SessionLogEntry, Ses
 import { CarryRefused } from "../session-carry-git.ts";
 import { exitCodeOf, type SessionInstructionParts, sessionNames } from "../session-containers.ts";
 import type { AreaOperations, DockerOperationDeps } from "./area.ts";
-import { hostOf } from "./session-host.ts";
+import { hostOf, settled } from "./session-host.ts";
 import { ownSessionId } from "./sessions.ts";
 
 // 指示の手順が、`docker` のほかに本体へ頼むもの（docs/nd-factory/detail/session-container-operations.md の「指示の手順が本体に頼むもの」）。
@@ -60,6 +60,14 @@ const HOLDS = {
   connector: async (parts, sessionId) => await parts.holdConnectorProof?.(sessionId),
 } as const satisfies Record<string, (parts: SessionInstructionParts, sessionId: string) => Promise<void>>;
 
+/** 本体の見回りと覚えを共にするものの置き方 */
+const KEPT = {
+  plugins: async (kept, sessionId) => await kept.placeForStart(sessionId),
+  project: async (kept, sessionId) => await kept.placeReceivedProject(sessionId),
+  hook: async (kept, sessionId) => await kept.refreshHook(sessionId),
+  forget: async (kept, sessionId) => kept.forgetPlaced(sessionId),
+} as const satisfies Record<string, (kept: SessionInstructionParts["kept"], sessionId: string) => Promise<void>>;
+
 export const INSTRUCTION_OPERATIONS = {
   session_start_check: async (deps): Promise<SessionStartCheck> => {
     const parts = partsOf(deps);
@@ -86,8 +94,16 @@ export const INSTRUCTION_OPERATIONS = {
     await writeLog(deps, entry);
     return null;
   },
-  session_image_progress: async (deps, { progress }) => {
-    partsOf(deps).imageProgress(progress);
+  session_image_ensure: async (deps) =>
+    await settled(async () => {
+      await partsOf(deps).ensureImage();
+      return null;
+    }),
+  project_image_choose: async (deps, { repository }) => await settled(async () => await partsOf(deps).projectImageOf(repository)),
+  session_kept_place: async (deps, { session_id, placement }) => {
+    // 忘れるだけなら、コンテナを作る前に失敗したセッションでも行う
+    if (placement !== "forget") await ownSessionId(deps, session_id);
+    await KEPT[placement](partsOf(deps).kept, session_id);
     return null;
   },
   session_proof_hold: async (deps, { session_id, proof }) => {
@@ -127,7 +143,7 @@ export const INSTRUCTION_OPERATIONS = {
   session_handoff_receive: async (deps, { session_id, generation }): Promise<SessionHandoffReceived> => await partsOf(deps).receiveHandoff({ session_id, generation }),
   session_settings_deliver: async (deps, { session_id }): Promise<SessionSettingsDelivered> => {
     await ownSessionId(deps, session_id);
-    return await partsOf(deps).deliverSettings(session_id, sessionNames(session_id, deps.machineId).container).then(
+    return await partsOf(deps).deliverSettings(session_id).then(
       () => ({ delivered: true }),
       (error: unknown) => ({ delivered: false, ...exitCodeOf(error) }),
     );

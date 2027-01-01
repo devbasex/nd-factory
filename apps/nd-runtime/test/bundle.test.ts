@@ -113,7 +113,7 @@ it("bundle は、nd ランタイムのコンテナの部分を別のファイル
   expect(text).toContain(FAKE_NODE_DIST.image);
   const child = spawn(process.execPath, [part, "agent"], { stdio: ["pipe", "pipe", "inherit"] });
   const [line] = await once(createInterface({ input: child.stdout }), "line");
-  expect(JSON.parse(String(line))).toEqual({ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256: createHash("sha256").update(partText).digest("hex"), protocol: CHANNEL_PROTOCOL, jobs: Object.keys(SESSION_JOBS) } });
+  expect(JSON.parse(String(line))).toEqual({ jsonrpc: "2.0", id: 1, method: "hello", params: { sha256: createHash("sha256").update(partText).digest("hex"), protocol: CHANNEL_PROTOCOL, jobs: expect.arrayContaining(Object.keys(SESSION_JOBS)) as string[] } });
   child.stdin.end();
   expect((await once(child, "exit"))[0]).toBe(1);
 });

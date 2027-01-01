@@ -7,7 +7,7 @@ import { projectBuildArgs, projectDockerfileDigest, projectImage, projectImageTa
 import { exitCodeOf, IMAGE_DIR, LONG_MS, Superseded } from "../session-containers.ts";
 import { contentTag, parsePublishedImage, sessionBuildArgs, sessionImageTags, SIDECAR_IMAGE, writeImageContext } from "../session-image.ts";
 import type { SessionHost } from "../session-manager/host.ts";
-import { BUILD_STALL_MS, buildStepWatch } from "../session-manager/images.ts";
+import { BUILD_STALL_MS } from "../session-manager/images.ts";
 import { type AreaOperations, type DockerOperationDeps, refuse } from "./area.ts";
 import { commonImage, hostOf, settled } from "./session-host.ts";
 
@@ -46,8 +46,8 @@ async function pullPublishedImage(run: SessionHost["run"], published: string | n
 const stageOf = (tag: string): string => `${tag}-project`;
 
 /** 組み立てる。出力が止まれば `stalled` で返し、始め直すかは頼む側が決める */
-const build = async (deps: DockerOperationDeps, args: readonly string[], timeoutMs: number, input?: string, onOutput = deps.onOutput): Promise<SessionOutcome> =>
-  await settled(async () => await hostOf(deps).run(["build", ...args], timeoutMs, BUILD_STALL_MS, onOutput, input));
+const build = async (deps: DockerOperationDeps, args: readonly string[], timeoutMs: number, input?: string): Promise<SessionOutcome> =>
+  await settled(async () => await hostOf(deps).run(["build", ...args], timeoutMs, BUILD_STALL_MS, deps.onOutput, input));
 
 /** 組み立ての文脈を状態ディレクトリに作り、済んだら消す。並べて組み立てても、文脈は分かれる */
 async function withContext<T>({ sessionParts }: DockerOperationDeps, work: (context: string) => Promise<T>): Promise<T> {
@@ -60,15 +60,12 @@ async function withContext<T>({ sessionParts }: DockerOperationDeps, work: (cont
   }
 }
 
-/** 通り道から頼まれた取得と組み立ての進み具合を、本体で待っている人へ渡す */
-const imageProgress = ({ sessionParts }: DockerOperationDeps) => sessionParts.instructionParts().imageProgress;
-
 export const IMAGE_OPERATIONS = {
   build_cache_drop: async (deps) => await settled(async () => await dropOwnBuildCache(hostOf(deps).run)),
-  session_image_pull: async (deps) => await settled(async () => await pullPublishedImage(hostOf(deps).run, deps.sessionParts.published, await commonImage(deps), deps.onPull ?? (() => imageProgress(deps)({ step: null, total: null })))),
+  session_image_pull: async (deps) => await settled(async () => await pullPublishedImage(hostOf(deps).run, deps.sessionParts.published, await commonImage(deps), deps.onPull)),
   sidecar_image_pull: async (deps) => await settled(async () => await hostOf(deps).run(["pull", SIDECAR_IMAGE], LONG_MS)),
-  session_image_build: async (deps, { layer, steps, timeout_ms }) =>
-    await withContext(deps, async (context) => await build(deps, sessionBuildArgs(context, sessionImageTags(await deps.sessionParts.files()))[layer], timeout_ms, undefined, steps && buildStepWatch(steps, imageProgress(deps)))),
+  session_image_build: async (deps, { layer, timeout_ms }) =>
+    await withContext(deps, async (context) => await build(deps, sessionBuildArgs(context, sessionImageTags(await deps.sessionParts.files()))[layer], timeout_ms)),
   project_image_find: async (deps, { dockerfile }) =>
     await settled(async (): Promise<ProjectImageFound> => {
       const { must, run } = hostOf(deps);

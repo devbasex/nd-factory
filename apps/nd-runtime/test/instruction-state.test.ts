@@ -169,7 +169,7 @@ describe("指示の処理と本体の持ち物の境目", () => {
     const asked: string[] = [];
     const answers: Partial<Record<DockerOperation["name"], unknown>> = { session_part_find: null, session_volume_find: false };
     const deps: InstructionDeps = {
-      machineId: MACHINE_ID, now: () => 0, wait: async () => undefined,
+      now: () => 0, wait: async () => undefined,
       operate: async ({ name }) => {
         asked.push(name);
         return name in answers ? answers[name] : ok();
@@ -180,7 +180,7 @@ describe("指示の処理と本体の持ち物の境目", () => {
     const operations = createSessionOperations(deps);
     const queue = createInstructionQueue(deps);
     const files = createContainerFiles(deps, operations);
-    const { instructions } = createInstructionHandling(deps, { operations, queue, files, values: createValuePlacement(deps, operations, files) }, {
+    const { instructions } = createInstructionHandling(deps, { operations, queue, files, images: { ensureImage: async () => undefined, projectImageOf: async () => ({ project: null }) }, values: createValuePlacement(deps, operations, files) }, {
       masked: (_sessionId, text) => text, maskOf: async () => null, placeForStart: async () => undefined, placeReceivedProject: async () => undefined, forgetPlaced: () => undefined, refreshHook: async () => undefined,
     });
 

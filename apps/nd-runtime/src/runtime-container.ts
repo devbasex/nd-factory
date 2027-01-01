@@ -1,7 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { CollectRequest } from "@nd-factory/contracts/machine-endpoint";
-import { acceptsProtocol, CHANNEL_PROTOCOL, channelHello, RPC_ERROR, SESSION_JOBS, type SessionJobResult } from "@nd-factory/contracts/runtime-channel";
+import { acceptsProtocol, CHANNEL_PROTOCOL, channelHello, INSTRUCTION_JOBS, RPC_ERROR, SESSION_JOBS, type SessionJobResult } from "@nd-factory/contracts/runtime-channel";
 import type { RuntimeContainerManifest } from "@nd-factory/core/runtime-manifest";
 import { z } from "zod";
 import { COLLECT_TIMEOUT_MS, type CollectPart, parseCollected, RELAY_ROOT } from "./collect.ts";
@@ -15,6 +15,7 @@ import type { RuntimeLog } from "./logs.ts";
 import { createRpcPeer, type RpcPeer, RpcRefusal, RpcUnanswered } from "./rpc-peer.ts";
 import { LABEL, type LocalOperate, RELAY_VOLUME } from "./session-containers.ts";
 import type { JobPart } from "./session-jobs.ts";
+import type { InstructionPart } from "./session-manager/entrusted.ts";
 import { createStatusReads } from "./session-status.ts";
 import { writeFileAtomic } from "./state.ts";
 import { sha256Hex } from "./tail.ts";
@@ -39,6 +40,8 @@ const HELLO_MS = 30_000;
 const FIRST_JOB_MS = 5 * 60_000;
 /** セッションの仕事 1 つを待つ長さ。中で打つコマンドは、それぞれの上限で先に終わる */
 const SESSION_JOB_MS = 10 * 60_000;
+/** 指示 1 つを待つ長さ。組み立てや引継ぎを含み、終わりは相手の答えか通り道が切れることで分かるので、長くする */
+const INSTRUCTION_MS = 24 * 60 * 60_000;
 /** 通り道が開くのを、異常とみなさずに待つ長さ（コンテナを作り、最初の仕事を終えるまで） */
 const OPENING_MAX_MS = CREATE_MS + FIRST_JOB_MS;
 /** 仕事が時間切れになった相手が、生きているかを確かめるときに待つ長さ */
@@ -92,6 +95,8 @@ export type RuntimeContainerDeps = Pick<DockerOperationDeps, "maskOf" | "loginCo
 };
 
 export type RuntimeContainer = CollectPart & JobPart & {
+  /** 指示の処理を任せる口 */
+  readonly instructions: InstructionPart;
   /** 通り道が開いていなければ開く。ハートビートのたびに呼ぶ。待たなくてよい */
   keep(): Promise<void>;
   /** 本体の版に合うコンテナの部分をまだ置いていないか */
@@ -104,7 +109,7 @@ export type RuntimeContainer = CollectPart & JobPart & {
 };
 
 /** `jobs` は、コンテナの部分が名乗った、行える仕事の名前 */
-type Channel = { sha256: string; jobs: ReadonlySet<string>; peer: RpcPeer; exec: EditorExec };
+type Channel = { sha256: string; jobs: ReadonlySet<string>; peer: RpcPeer; exec: EditorExec; /** 頼まれて行っている Docker の操作が、すべて終わるまで待つ */ quiet: () => Promise<void> };
 
 async function readRecord(dir: string): Promise<PartRecord | null> {
   try {
@@ -298,10 +303,12 @@ type Receiving = {
   greeted: (jobs: ReadonlySet<string>) => void;
   close: () => void;
   log: RuntimeLog;
+  /** 行っている途中の操作 */
+  running: Set<Promise<unknown>>;
 };
 
 /** コンテナの部分から来る頼みの受け口。名乗りの前は、名乗りだけを受ける */
-function receiver({ operations, expected, protocol, greeted, close, log }: Receiving) {
+function receiver({ operations, expected, protocol, greeted, close, log, running }: Receiving) {
   let known = false;
   let refusals = 0;
   const greet = (params: unknown): unknown => {
@@ -318,7 +325,9 @@ function receiver({ operations, expected, protocol, greeted, close, log }: Recei
     if (!known && method === "hello") return greet(params);
     try {
       if (!known || method !== "docker") throw new RpcRefusal(RPC_ERROR.methodNotFound, "知らない頼みです");
-      const result = await runDockerOperation(operations, params);
+      const operation = runDockerOperation(operations, params);
+      running.add(operation);
+      const result = await operation.finally(() => running.delete(operation));
       refusals = 0;
       return result;
     } catch (error) {
@@ -346,7 +355,8 @@ async function connect(deps: Connecting, sha256: string): Promise<Channel> {
     greeted = resolve;
   });
   const closing = new AbortController();
-  const receive = receiver({ operations: deps.operationDeps(closing.signal), expected: sha256, protocol, greeted: (jobs) => greeted(jobs), close: () => peer.close(), log });
+  const running = new Set<Promise<unknown>>();
+  const receive = receiver({ operations: deps.operationDeps(closing.signal), expected: sha256, protocol, greeted: (jobs) => greeted(jobs), close: () => peer.close(), log, running });
   const peer: RpcPeer = createRpcPeer(exec.stream, exec.stream, receive);
   void peer.closed.then(() => closing.abort());
   const timer = setTimeout(() => peer.close(), HELLO_MS);
@@ -355,7 +365,7 @@ async function connect(deps: Connecting, sha256: string): Promise<Channel> {
     clearTimeout(timer);
     const first: CollectRequest = { op: "collect", cursors: [], max_bytes: 1 };
     parseCollected(first, await peer.request("collect", first, FIRST_JOB_MS));
-    return { sha256, jobs, peer, exec };
+    return { sha256, jobs, peer, exec, quiet: async () => void (await Promise.allSettled(running)) };
   } catch (error) {
     clearTimeout(timer);
     peer.close();
@@ -508,6 +518,42 @@ async function ask<T>(peer: RpcPeer | undefined, log: RuntimeLog, job: string, r
   }
 }
 
+/** 指示の処理を任せる口。答えを受けられなければ通り道を閉じ、頼まれていた操作が終わってから返す。1 つの指示を、本体とコンテナの部分が同時に行わないためである */
+function createInstructionPart(channel: () => Channel | null, opening: () => boolean, log: RuntimeLog): InstructionPart {
+  const names = Object.keys(INSTRUCTION_JOBS);
+  const able = (): Channel | null => {
+    const found = channel();
+    return found !== null && names.every((name) => found.jobs.has(name)) ? found : null;
+  };
+  const request = async <N extends keyof typeof INSTRUCTION_JOBS>({ peer }: Channel, name: N, params: z.output<(typeof INSTRUCTION_JOBS)[N]["params"]>, timeoutMs: number): Promise<void> =>
+    await ask(peer, log, name, async (to) => void INSTRUCTION_JOBS[name].result.parse(await to.request(name, z.encode(INSTRUCTION_JOBS[name].params as z.ZodType, params), timeoutMs)));
+  return {
+    opening,
+    announce: (instruction) => {
+      const to = able();
+      if (to !== null) void request(to, "announce_instruction", { instruction }, SESSION_JOB_MS).catch(() => undefined);
+    },
+    handle: async (instruction, enabledTeams) => {
+      const to = able();
+      if (to === null) return "not_taken";
+      try {
+        await request(to, "handle_instruction", { instruction, enabled_teams: [...enabledTeams] }, INSTRUCTION_MS);
+        return "done";
+      } catch (error) {
+        // 引数の形で断られたなら、まだ何も始めていない
+        if (error instanceof RpcRefusal && error.code !== RPC_ERROR.internal) return "not_taken";
+        to.peer.close();
+        await to.quiet();
+        return "cut";
+      }
+    },
+    settle: async (ended) => {
+      const to = able();
+      return to !== null && (await request(to, "settle_instructions", { ended: [...ended] }, SESSION_JOB_MS).then(() => true, () => false));
+    },
+  };
+}
+
 export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promise<RuntimeContainer> {
   const { dir, log, protocol = CHANNEL_PROTOCOL } = deps;
   const statuses = createStatusReads();
@@ -525,12 +571,14 @@ export async function createRuntimeContainer(deps: RuntimeContainerDeps): Promis
   const connecting: Connecting = { dir, exec: deps.exec, log, protocol, must: care.must, operationDeps };
   const keeper = createChannelKeeper({ ...deps, care, failures, parts, connect: async (sha256) => await connect(connecting, sha256) });
   const peer = (): RpcPeer | undefined => keeper.channel()?.peer;
+  const opening = (): boolean => parts.record().replaced && keeper.opening();
   let keeping: Promise<void> | null = null;
 
   return {
     open: () => keeper.channel() !== null,
     replaced: () => parts.record().replaced,
-    opening: () => parts.record().replaced && keeper.opening(),
+    opening,
+    instructions: createInstructionPart(keeper.channel, opening, log),
     collect: async (request) => await ask(peer(), log, "collect", async (to) => parseCollected(request, await to.request("collect", request, COLLECT_TIMEOUT_MS))),
     works: (name) => keeper.channel()?.jobs.has(name) === true,
     work: async (name, params) =>

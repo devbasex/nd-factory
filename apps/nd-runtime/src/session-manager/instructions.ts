@@ -5,6 +5,7 @@ import { type InstructionDeps, script, type SessionOperations } from "./host.ts"
 import type { InstructionQueue, Step } from "./queue.ts";
 import type { ContainerFiles } from "./container-files.ts";
 import type { KeptParts } from "./instruction-handling.ts";
+import { createEntrusted, type InstructionPart } from "./entrusted.ts";
 import type { Consultations } from "./consultations.ts";
 import type { Pauses } from "./pause.ts";
 import type { Stops } from "./stop.ts";
@@ -35,7 +36,7 @@ const firstStepOf = (kind: SessionInstruction["kind"]): SessionStep => {
 const isLogged = (kind: SessionInstruction["kind"]): kind is LoggedInstruction => kind === "stop" || kind === "delete" || kind === "run";
 
 /** 指示の処理 */
-export function createInstructions(deps: InstructionDeps, { findPart, runStep }: SessionOperations, queue: InstructionQueue, { replaceScript }: ContainerFiles, { masked, maskOf }: Pick<KeptParts, "masked" | "maskOf">, actions: InstructionActions) {
+export function createInstructions(deps: InstructionDeps, { findPart, runStep }: SessionOperations, queue: InstructionQueue, { replaceScript }: ContainerFiles, { masked, maskOf }: Pick<KeptParts, "masked" | "maskOf">, actions: InstructionActions, part?: InstructionPart) {
   const { signal } = deps;
   const { report } = queue;
   const { start } = actions.start;
@@ -104,7 +105,17 @@ export function createInstructions(deps: InstructionDeps, { findPart, runStep }:
     return done.kind === "stopped" && name !== null ? { ...done, local_env: name } : done;
   };
 
-  const handle = async (i: SessionInstruction): Promise<void> => {
+  /** コンテナの部分に任せた指示 */
+  const entrusted = createEntrusted({ ...(part === undefined ? {} : { instructionPart: part }), signal, wait: deps.wait }, queue, { noteStep: (i, step) => noteStart(i, step, true), stopTold: stopSettled });
+
+  /** もう一度行うと二重に効く手順（`ndf run` を始める・Issue を作る）が途中で切れたときの結果。行えたかは分からないので、時間切れと同じに知らせる */
+  const unknownResult = (i: SessionInstruction): SessionReport | null => {
+    if (i.kind === "run") throw new SessionFailure("run_not_started", "");
+    return i.kind === "hand" ? { session_id: i.session_id, generation: i.generation, kind: "handed", urls: [], problem: { code: "hand_unknown", text: "" } } : null;
+  };
+
+  /** ここで行う。`cut` は、前に始めて途中で切れた指示 */
+  const handleHere = async (i: SessionInstruction, cut: boolean): Promise<void> => {
     let at: SessionStep = firstStepOf(i.kind);
     noteStart(i, at, true);
     const step: Step = (next) => {
@@ -115,7 +126,8 @@ export function createInstructions(deps: InstructionDeps, { findPart, runStep }:
     };
     try {
       await clearTheWay(i);
-      report(await withLocalEnv(i, await procedures[i.kind](i, step)));
+      if (cut) step(at);
+      report(await withLocalEnv(i, (cut ? unknownResult(i) : null) ?? (await procedures[i.kind](i, step))));
       if (i.kind === "start" || i.kind === "delete") starts.delete(i.session_id);
     } catch (error) {
       noteStart(i, at, false);
@@ -127,12 +139,21 @@ export function createInstructions(deps: InstructionDeps, { findPart, runStep }:
     }
   };
 
+  const handle = async (i: SessionInstruction): Promise<void> => {
+    const done = await entrusted.handle(i, firstStepOf(i.kind));
+    if (done === "not_taken" || done === "cut") return await handleHere(i, done === "cut" || queue.wasCut(i));
+    stopSettled(i);
+    if ((i.kind === "start" || i.kind === "delete") && done.result !== null && done.result.kind !== "failed") starts.delete(i.session_id);
+    else noteStart(i, done.at, false);
+  };
+
   const accept: SessionManager["accept"] = (instructions, enabledTeams) => {
     queue.enableTeams(enabledTeams);
     for (const i of instructions) {
       if (!queue.admit(i)) continue;
       if (i.kind === "stop") deps.onStopProgress?.(i.session_id, "received");
       interrupt(i);
+      entrusted.announce(i);
       // 前の指示の後に並んでいる間も、始める途中と数える
       noteStart(i, firstStepOf(i.kind), true);
       if (i.kind === "stop" || i.kind === "delete") stopping.set(i.session_id, i.generation);
@@ -142,6 +163,7 @@ export function createInstructions(deps: InstructionDeps, { findPart, runStep }:
 
   return {
     accept,
+    entrusted,
     startOf: (sessionId: string) => starts.get(sessionId) ?? null,
     underway: (): readonly string[] => [...[...starts].flatMap(([sessionId, { running }]) => (running ? [sessionId] : [])), ...stopping.keys()],
   };
