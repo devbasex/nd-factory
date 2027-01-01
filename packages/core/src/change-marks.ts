@@ -101,6 +101,7 @@ export const MARK_RULES: Readonly<Record<string, MarkRule>> = {
   runs: { none: "書く所がもう無い" },
   // 記録と片付け
   read_mark: { none: "ページを見た時刻" },
+  front_watch: { none: "照らす側だけが読む" },
   storage_watch: { none: "途絶えを見張る索引" },
   storage_record: { none: NOT_LISTED },
   sub_patrol_pointer: { none: "プロジェクトの区切りにあり、PC に渡さない" },

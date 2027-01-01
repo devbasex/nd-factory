@@ -105,6 +105,7 @@ import {
 import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorLoginKey, connectorLoginRow, connectorProofKey, connectorProofRow, connectorTurnKey, connectorTurnRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
 import { detachChangesKey, detachChangesRow } from "../../src/rows/local/machine-detaches.ts";
 import { machineMarkKey, machineMarkRow, sessionMarkKey, sessionMarkRow } from "../../src/rows/local/change-marks.ts";
+import { frontWatchKey, frontWatchRow } from "../../src/rows/local/front-watches.ts";
 import { machineAuthKey, machineAuthRow, machineBytesKey, machineBytesRow, machineProofKey, machineProofRow, machineProofsBeforeKey, machineProofsBeforeRow, machinePulseKey, machinePulseRow, machineRowV2 } from "../../src/rows/local/machine-parts.ts";
 import { missionTokenKey, missionTokenRow } from "../../src/rows/local/mission-tokens.ts";
 import { receivingKeyKey, receivingKeyRow } from "../../src/rows/local/receiving-keys.ts";
@@ -406,6 +407,22 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: machineMarkKey,
     overwrite: true,
     sample: { schema_version: 1, version: 3, incarnation: INC, user_id: USR, machine_id: id("mch", 9), machines: 2, asks: 3, last_heartbeat_at: AT, running_team_ids: [id("team", 9)], next_triage_due_at: null },
+  },
+  front_watch: {
+    schema: frontWatchRow,
+    keyOf: frontWatchKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 2,
+      incarnation: INC,
+      machine_id: id("mch", 9),
+      user_id: USR,
+      purge_pending: "1",
+      candidates: [{ target: "request", ref: SHA, session_id: id("ses", 9), reason: "ci_pending", head: "0123456789abcdef", first_seen_at: AT, counted_at: AT, reason_ms: 300_000, total_ms: 600_000, resumes: { reason: "ci_none", reason_ms: 0 }, over_rounds: 2, fixes: 1, asked: { at: AT, to: "organizer" }, noticed_at: AT }],
+      candidates_remaining: 1,
+      records: [{ record_id: INC, session_id: id("ses", 9), target: "request", reason: "ci_pending", found: 1, fixed: 0, asked: 0, noticed: 0, lasted_ms: 600_000 }],
+    },
   },
   session_mark: {
     schema: sessionMarkRow,

@@ -21,6 +21,7 @@ import { localEnvCodec } from "./rows/local/local-envs.ts";
 import { machineStatusLinkCodec } from "./rows/local/machine-status-links.ts";
 import { machineStatusReadCodec } from "./rows/local/machine-status-reads.ts";
 import { machineMarkCodec, sessionMarkCodec } from "./rows/local/change-marks.ts";
+import { frontWatchCodec } from "./rows/local/front-watches.ts";
 import { detachChangesCodec } from "./rows/local/machine-detaches.ts";
 import { machineAuthCodec, machineBytesCodec, machineFormsCodec, machineProofCodec, machineProofsBeforeCodec, machinePulseCodec } from "./rows/local/machine-parts.ts";
 import { missionTokenCodec } from "./rows/local/mission-tokens.ts";
@@ -287,6 +288,7 @@ export const TABLES = defineTables([
       // 前に答えた問い（同じ問いへ前の答えを送り直すための索引。行の形は rows/decisions.ts）
       { name: "answered_digest", skPattern: new RegExp(`^ANSWERED#${ID}#[0-9a-f]{64}$`), codec: answeredDigestCodec, writes: "overwrite" },
       { name: "machine_mark", skPattern: /^MARK$/, codec: machineMarkCodec, writes: "overwrite" },
+      { name: "front_watch", skPattern: /^FRONTCHECK$/, codec: frontWatchCodec, writes: "overwrite" },
       { name: "session_mark", skPattern: new RegExp(`^MARK#${ID}$`), codec: sessionMarkCodec, writes: "overwrite" },
       { name: "session_queue", skPattern: new RegExp(`^QUEUE#${ID}$`), codec: sessionQueueCodec, writes: "overwrite" },
       { name: "session_editor", skPattern: new RegExp(`^EDITOR#${ID}$`), codec: sessionEditorCodec, writes: "overwrite" },

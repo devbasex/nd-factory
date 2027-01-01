@@ -3,9 +3,10 @@ import { evaluatedFlag, FEATURE_FLAGS_MAX, ndfFlag } from "../../feature-flags.t
 import { idOf } from "../../ids.ts";
 import { MACHINE_STATUS_READS_MAX, machineStatus } from "../../machine-status.ts";
 import { auditPlacedPlugins } from "../../rows/audit.ts";
-import { uuid } from "../../rows/common.ts";
+import { sha256Hex, uuid } from "../../rows/common.ts";
 import { collectorState, containerHostState, containerId, DEV_CONTAINERS_MAX, devContainer, devContainerRequest, keyStorage, localRole, localSessionStateShape, machineOwnService, machineStopMark, machineStopOrder, machineStopProgress, machineStorage, nodeSwitchProblem, offlineReason, OPEN_QUESTIONS_MAX, OWN_ISSUES_READS, PLACES_MAX, placeState, questionId, QUEUE_ADDS_MAX, queueRunTarget, SESSION_CONTAINERS_MAX, sessionQueue, sessionRefusal, STORAGE_LOG_MAX, storageAlertLevel, storageLogLine, talkId, wrapperId } from "../../rows/local.ts";
 import { ACCEPTANCE_REPOSITORIES_MAX } from "../../rows/local/acceptance-tests.ts";
+import { FRONT_RECORDS_MAX, frontRecord } from "../../rows/local/front-watches.ts";
 import { unplacedPlugins } from "../../rows/local/machines.ts";
 import { MALFORMED_ASKS_MAX, malformedAsk } from "../../rows/local/malformed-asks.ts";
 import { MACHINE_TERMINALS_MAX, machineTerminals } from "../../rows/local/session-terminals.ts";
@@ -85,6 +86,16 @@ export type HeartbeatQueue = z.infer<typeof heartbeatQueue>;
 export const heartbeatRefusal = sessionRefusal.extend({ session_id: idOf("ses") });
 export type HeartbeatRefusal = z.infer<typeof heartbeatRefusal>;
 export const HEARTBEAT_REFUSALS_MAX = 100;
+
+// 照らしの直しの頼み 1 つ。material は承認資料の送り直し、result は渡した文か回答の結果だけの送り直し、waiting は待っている一覧の読み直し。
+// 文と回答の中身は送り直させない（会話に 2 度入るおそれがある）。依頼を閉じることと答えることは頼まない
+const frontFixWanted = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("material"), session_id: idOf("ses"), digest: sha256Hex }),
+  z.object({ kind: z.literal("result"), session_id: idOf("ses"), of: z.enum(["input", "answer"]), id: z.string().min(1).max(64) }),
+  z.object({ kind: z.literal("waiting"), session_id: idOf("ses") }),
+]);
+const FRONT_FIXES_MAX = 100;
+const FRONT_UNSETTLED_MAX = 200;
 
 // 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
 // 全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
@@ -173,6 +184,11 @@ export const heartbeatRequest = z
     stop_progress: machineStopProgress.optional(),
     // 応答の stop_wanted を受けた ID。サーバーは、同じ ID の指示を消す
     stop_taken: uuid.optional(),
+    // 照らし（front-check.ts）のために、受け取って結果を返していない文（inputs）と回答（answers）の ID。毎回載せる。上限を超えた分は載せない。
+    // 使える機能 front_check を知らせない版は載せない
+    front_unsettled: z.object({ inputs: z.array(idOf("inp")).max(FRONT_UNSETTLED_MAX), answers: z.array(uuid).max(FRONT_UNSETTLED_MAX) }).optional(),
+    // 応答の front_records のうち、受け取ってログに残したもの。応答に載らなくなるまで載せる
+    front_records_taken: z.array(uuid).max(FRONT_RECORDS_MAX).optional(),
     paused: z.boolean(),
     collector: collectorState,
     no_organizer: z.boolean(),
@@ -301,5 +317,9 @@ export const heartbeatResponse = z.object({
   // マシンの持ち主に今効く進め方（#1709）。トグル guide.beginner_mode と合わせた結果で、Off なら standard。nd ランタイムは、セッションのコンテナの NDF へ渡す。
   // 値を読めなかった回は載せない（nd ランタイムは前の値を保つ）
   guide_mode: guideMode.optional(),
+  // 照らしで見つけた食い違いの、直しの頼み。使える機能 front_check を知らせた nd ランタイムにだけ載せる
+  front_fixes_wanted: z.array(frontFixWanted).max(FRONT_FIXES_MAX).optional(),
+  // 照らした記録。nd ランタイムが診断のログに残し、要求の front_records_taken で返すまで載せる。使える機能 front_check を知らせた nd ランタイムにだけ載せる
+  front_records: z.array(frontRecord).max(FRONT_RECORDS_MAX).optional(),
 });
 export type HeartbeatResponse = z.infer<typeof heartbeatResponse>;
