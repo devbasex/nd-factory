@@ -40,8 +40,8 @@ const dockerWith = (running: boolean): FakeDocker => {
   return docker;
 };
 
-/** nd ランタイムを起こして `given` を流し、行 `name` を読む */
-const linesOf = async (runner: CommandRunner, given: SessionInstruction, name: string): Promise<Line[]> => {
+/** nd ランタイムを起こして `given` を流し、行 `name` が `count` 行出たら読む */
+const linesOf = async (runner: CommandRunner, given: SessionInstruction, name: string, count = 1): Promise<Line[]> => {
   h = await createStridedHarness({ server: { interval: 60 }, state: { machine_id: MACHINE_ID } });
   const { io, server, dir } = h;
   await writeFile(join(dir, "nd-runtime.mjs"), "// runtime");
@@ -49,7 +49,7 @@ const linesOf = async (runner: CommandRunner, given: SessionInstruction, name: s
   server.sessionInstructions = [given];
   h.start({ collector: createCollectorContext(runner, {}, join(dir, "nd-runtime.mjs")) });
   const lines = (): Line[] => io.err.flatMap((text) => (text.startsWith("{") ? [JSON.parse(text) as Line] : [])).filter((line) => line["msg"] === name);
-  await h.runUntil(() => lines().length > 0);
+  await h.runUntil(() => lines().length >= count);
   await h.stop();
   return lines();
 };
@@ -91,6 +91,21 @@ describe("session_instruction_failed", { timeout: 30_000 }, () => {
     const failed: unknown[] = [];
     const [report] = await process(manager(dockerWith(true), { onInstructionFailed: (...given: unknown[]) => failed.push(given) }), instruction({ kind: "push" }));
     expect([report?.kind, failed]).toEqual(["failed", []]);
+  });
+});
+
+describe("session_stop_progress", { timeout: 30_000 }, () => {
+  it.each([false, true])("止める指示（再起動 %s）を受けたときと、コンテナを止めたときに、時刻の付いた行を 1 つずつ残す", async (restart) => {
+    const lines = await linesOf(dockerWith(true).runner, instruction({ kind: "stop", ...(restart ? { restart } : {}) }), "session_stop_progress", 2);
+    expect(lines).toEqual(["received", "stopped"].map((phase) => expect.objectContaining({ level: "info", session_id: SES, phase, time: expect.any(String) })));
+  });
+
+  it("コンテナを止められなければ、止めた行を残さない", async () => {
+    const phases: string[] = [];
+    const docker = dockerWith(true);
+    const [report] = await process(manager(docker, { docker: failing(docker, failStop("止まらない")), onStopProgress: (_id: string, phase: string) => phases.push(phase) }), instruction({ kind: "stop" }));
+    expect(report).toMatchObject({ kind: "failed" });
+    expect(phases).toEqual(["received"]);
   });
 });
 
