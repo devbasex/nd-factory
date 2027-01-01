@@ -180,9 +180,9 @@ function isReadOnly(value: unknown): boolean {
  * Pull Request で起動するワークフローにあっても、必須のチェックに数えないジョブの鍵。
  * leak-check-push は main への push と、main の定期・手動の全体の回だけで動き（ジョブの `if:`）、Pull Request のマージを決めない（#96 #101 の決定 3、#2990）。
  * e2e-scope は e2e を打つかを決めるだけで、落ちればまとめのジョブ `e2e` が失敗にする（#1779）。
- * schedule-scope と schedule-notify は main の定期の回だけで動く（#1824）
+ * schedule-scope と schedule-notify は main の定期の回だけで動く（#1824）。connector-browser の結果は、必須のチェック check が判定する（#3819）
  */
-const NOT_REQUIRED_JOBS = ["leak-check-push", "e2e-scope", "schedule-scope", "schedule-notify"];
+const NOT_REQUIRED_JOBS = ["connector-browser", "leak-check-push", "e2e-scope", "schedule-scope", "schedule-notify"];
 
 /** `needs` の 2 つの書き方（文字列・配列）を、ジョブの鍵の並びにそろえる */
 export function needsOf(job: Job | null | undefined): string[] {
@@ -1121,7 +1121,8 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
     ["まとめのジョブの needs にほかのジョブを足す", [[GATE_NEEDS_LINE, "    needs: [e2e-scope, e2e-shard, synth]\n"]], ["jobs.e2e#needs"]],
     ["まとめのジョブの needs を、シャードの needs を除いてシャードだけにする", [[GATE_NEEDS_LINE, "    needs: [e2e-shard]\n"]], ["jobs.e2e#needs"]],
     ["check が静的な検査の結果を判定しない", [["          STATIC_RESULT: ${{ needs.check-static.result }}\n", ""]], ["jobs.check#needs"]],
-    ["check が静的な検査を待たない", [["    needs: [schedule-scope, check-static, check-test]\n", "    needs: [schedule-scope, check-test]\n"]], ["jobs.check#needs"]],
+    ["check が静的な検査を待たない", [["    needs: [schedule-scope, check-static, check-test, connector-browser]\n", "    needs: [schedule-scope, check-test, connector-browser]\n"]], ["jobs.check#needs"]],
+    ["check がブラウザーの関数の結合テストの結果を判定しない", [["          BROWSER_RESULT: ${{ needs.connector-browser.result }}\n", ""]], ["jobs.check#needs"]],
     ["check を分けたジョブの失敗で飛ばす（飛ばしたジョブは成功と数えられる）", [inJob("check", "always()", "success()")], ["jobs.check#if"]],
   ])("%s と、その印だけが出る（まとめのジョブの組）", (_label, replacements, expected) => {
     expect(shardGroupViolations(ciWith(...replacements))).toEqual(expected);
@@ -1187,7 +1188,11 @@ describe("e2e のシャードとまとめのジョブ・concurrency", () => {
       ["success", bad, 1],
     ]),
   ] as [string, string, number][])("check の判定は、単体テストが %j・静的な検査が %j のとき終了コード %i", (test, statics, code) => {
-    expect(judgeStatus(ci().doc.jobs?.check?.steps?.[0]?.run as string, test, { STATIC_RESULT: statics })).toBe(code);
+    expect(judgeStatus(ci().doc.jobs?.check?.steps?.[0]?.run as string, test, { STATIC_RESULT: statics, BROWSER_RESULT: "success" })).toBe(code);
+  });
+
+  it.each([["success", 0], ["skipped", 0], ["failure", 1], ["cancelled", 1], ["", 1]] as const)("check の判定は、ブラウザーの関数の結合テストが %j のとき終了コード %i（#3819）", (browser, code) => {
+    expect(judgeStatus(ci().doc.jobs?.check?.steps?.[0]?.run as string, "success", { STATIC_RESULT: "success", BROWSER_RESULT: browser })).toBe(code);
   });
 
   it("判定を != failure に変えた作り物は skipped を通してしまい、テストの値で違いが見える", () => {
@@ -1413,6 +1418,15 @@ describe("evaluateIf・simulateRun（Pull Request と定期の回と push で、
     expect(requiredResults(results).every((result) => result === "success" || result === "skipped")).toBe(true);
   });
 
+  it.each([
+    ["関わる Pull Request では動く", pull("main", "feature"), "true", "success"],
+    ["関わらない Pull Request では飛ぶ", pull("main", "feature"), "false", "skipped"],
+    ["打つかを決めるジョブが落ちたら飛ぶ（必須のチェック e2e が落ちる）", pull("main", "feature"), "", "skipped"],
+  ])("ブラウザーの関数の結合テストのジョブは、%s。どちらでも check は動く（#3819）", (_label, github, connector_browser, expected) => {
+    const results = simulateRun(ci().doc, github, { "e2e-scope": { e2e: "true", connector_browser } });
+    expect(resultsOf(results, ["connector-browser", "check"])).toEqual({ "connector-browser": expected, check: "success" });
+  });
+
   it("定期の回で全体の回が既に成功したコミットなら、schedule-scope のほかは動かない", () => {
     const results = simulateRun(ci().doc, { event_name: "schedule", repository: REPO }, { "schedule-scope": { full: "false" } });
     expect(Object.entries(results).filter(([, result]) => result === "success").map(([id]) => id)).toEqual(["schedule-scope"]);
@@ -1577,6 +1591,17 @@ describe("CI の定義", () => {
     expect(job?.container?.image).toBe(ci?.doc.jobs?.["e2e-screens"]?.container?.image);
     expect(job?.container?.options).toBe("--ipc=host --user 1001");
     expect(runsOf(job).filter((run) => /playwright install|\bapt/.test(run))).toEqual([]);
+  });
+
+  it("ブラウザーの関数の結合テスト（connector-browser）は、ほかのどのジョブも打たず、e2e-shard と同じイメージの中で、7 分を上限に条件なしの手順で打つ（#3819）", () => {
+    if (!ci) throw new Error("ci.yml を読めない");
+    expect(integrationJobs(ci, "apps/api/test/connector-browser.integration.test.ts")).toEqual(["connector-browser"]);
+    const job = ci.doc.jobs?.["connector-browser"];
+    expect(job?.container).toEqual(ci.doc.jobs?.["e2e-shard"]?.container);
+    expect(job?.["timeout-minutes"]).toBe(7);
+    expect([job, ...(job?.steps ?? [])].filter((item) => item?.["continue-on-error"] !== undefined)).toEqual([]);
+    expect((job?.steps ?? []).filter((step) => step.if !== undefined)).toEqual([]);
+    expect(ci.doc.jobs?.["e2e-scope"]?.outputs?.["connector_browser"]).toBe("${{ steps.scope.outputs.connector_browser }}");
   });
 
   it("スクリーンショットの比べ（e2e-screens）は、要約値で固定した Playwright のイメージの中で、@playwright/test と同じ版で打ち、差が出たら差を上げる", () => {
