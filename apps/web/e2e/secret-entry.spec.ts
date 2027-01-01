@@ -101,15 +101,16 @@ test("「設定を進める」から選ぶと、カードが出て、登録か�
   const token = card(page).getByLabel("アクセストークン", { exact: true });
   await token.fill(VALUE);
   expect(await placesOf(page, VALUE)).toEqual([]);
+  // 640 px を跨ぐと会話を作り直し、入れた値も消える。作り直しの途中の表示に触れないよう、幅を替えたら読み込み直す
+  await page.setViewportSize({ width: 360, height: 780 });
   await page.reload();
   await expect(token).toHaveValue("");
-  await page.setViewportSize({ width: 360, height: 780 });
-  await expect(token).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(await smallTargets(page)).toEqual([]);
   expect(await overflowingLabels(page)).toEqual([]);
   expect((await new AxeBuilder({ page }).include('[data-part="secret-entry"]').analyze()).violations).toEqual([]);
   await page.setViewportSize({ width: 1280, height: 800 });
+  await page.reload();
   await token.fill(VALUE);
   await card(page).getByRole("button", { name: "登録して接続を確認", exact: true }).click();
   await untilReread(page, () => expect(card(page).locator('[data-part="secret-check"]')).toHaveAttribute("data-result", "connected", { timeout: 500 }));
