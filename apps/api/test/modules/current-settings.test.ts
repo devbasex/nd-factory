@@ -10,6 +10,7 @@ import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import type { FeatureFlags } from "../../src/modules/saas/flags.ts";
 import { bodyOf, heartbeatBody, MCH, newEnv, OWNER, send, serverNonceOf } from "./machine-harness.ts";
 import { id, INC, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, PRJ, SES, TEAM, uuid } from "./world.ts";
 
@@ -33,8 +34,8 @@ const beforeDetails = z.strictObject({
   plans: z.array(z.unknown()),
 });
 
-async function setup() {
-  const e = await newEnv();
+async function setup(flags?: Pick<FeatureFlags, "isOn">) {
+  const e = await newEnv(flags === undefined ? {} : { local: { flags } });
   const team = (team_id: Id<"team">, user: string, role: "owner" | "member", name: string) => {
     e.table.seed("teams", writeRow(teamCodec, { ...common, team_id, name, plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed", created_at: AT }));
     e.table.seed("teams", writeRow(seatCodec, { ...common, team_id, user_id: user, role, added_at: AT } as never));
@@ -64,17 +65,20 @@ async function setup() {
 
   let last = await send(e, { body: heartbeatBody({}, e.key) });
   const token = bodyOf(last)["token"] as string;
-  /** features を省けば、足した値を読めない前の版の nd ランタイム */
-  const show = async (features = "mission,current_settings"): Promise<CurrentSettings> => {
+  /** features は、nd ランタイムが知らせる使える機能 */
+  const read = async (session_id: string, features: string, more: object = {}): Promise<unknown> => {
     e.table.setIndex("teams", "user-seats", e.table.rows("teams").filter((row) => row["user_id"] !== undefined));
     e.table.setIndex("projects", "team-projects", e.table.rows("projects").filter((row) => row["current_team_id"] !== undefined));
-    last = await send(e, { path: "/v1/machine/setting_plans/create", body: { session_id: SES, changes: [] }, token, nonce: serverNonceOf(last), features });
-    const result = bodyOf(last)["result"] as { readonly settings: CurrentSettings };
+    last = await send(e, { path: "/v1/machine/setting_plans/create", body: { session_id, changes: [], ...more }, token, nonce: serverNonceOf(last), features });
+    return bodyOf(last)["result"];
+  };
+  const show = async (features?: string): Promise<CurrentSettings> => {
+    const result = (await read(SES, features ?? "mission,current_settings")) as { readonly settings: CurrentSettings };
     if (last.statusCode !== 200 || result.settings === undefined) throw new Error(last.body);
     return result.settings;
   };
   const user = (work_project_id: Id<"prj">) => e.table.seed("users", writeRow(userCodec, { ...common, user_id: OWNER, login_count: 1, display_name: "acme-owner", created_at: AT, work_project_id }));
-  return { e, team, project, session, secret, auths, destination, show, user, response: () => last };
+  return { e, team, project, session, secret, auths, destination, read, show, user, response: () => last };
 }
 
 describe("今の設定に足した値", () => {
@@ -153,6 +157,92 @@ describe("今の設定に足した値", () => {
     // 席の無いチームへ移った後の ndf-home は、登録してあると言わない
     w.user(OTHER_PRJ);
     expect(await w.show()).toEqual(before);
+  });
+});
+
+describe("開発のセッションが読む、自分のプロジェクトの設定（#3877）", () => {
+  const DEV = `ses_${uuid(0x61)}`;
+  const NEW = "mission,current_settings,session_settings";
+  const NOT_MISSION = { result: "refused", reason: "not_mission", index: null };
+  /** 開発のセッションが動いていて、自分のプロジェクトのほかに、本人に見えるプロジェクトと見えないプロジェクトがある */
+  async function development() {
+    let isOn = true;
+    const w = await setup({ isOn: async (name) => name === "session_settings" && isOn });
+    w.session(0x61, { name: "開発" });
+    w.team(WORK_TEAM, OWNER, "owner", "HIDDEN_TEAM");
+    w.project(WORK_PRJ, WORK_TEAM, "HIDDEN_VISIBLE_PROJECT", ["acme/HIDDEN"]);
+    return { ...w, turnOff: () => void (isOn = false) };
+  }
+
+  it("プロジェクトの設定と、このプロジェクトで使うシークレットの名前・種類・置き場・渡し方・値の有無だけを返す。値・用途・ほかのプロジェクトのものは、応答のどこにも無い", async () => {
+    const w = await development();
+    w.project(PRJ, TEAM, "acme-web", ["acme/web", "acme/api"], { shared_documents: { github_repo: "acme/docs", installation_id: 1001 }, cloud_federation: { aws: { role_arn: "arn:aws:iam::123456789012:role/acme-deploy", delivery: "ask" } } });
+    w.secret(OWNER, "ACME_USER_TOKEN", { project_ids: [PRJ, WORK_PRJ] });
+    w.secret(TEAM, "ACME_TEAM_CONFIG", { kind: "file", delivery: "always", has_value: false, project_ids: [PRJ] });
+    w.secret(PRJ, "ACME_PROJECT_TOKEN", { team_id: TEAM });
+    w.secret(OWNER, "HIDDEN_UNSELECTED_TOKEN", { project_ids: [WORK_PRJ] });
+    w.secret(TEAM, "HIDDEN_TEAM_TOKEN");
+    w.secret(WORK_PRJ, "HIDDEN_VISIBLE_TOKEN", { team_id: WORK_TEAM });
+    w.secret(OTHER_PRJ, "HIDDEN_OTHER_TOKEN", { team_id: OTHER_TEAM });
+
+    expect(await w.read(DEV, NEW, { role: "organizer" })).toEqual({
+      result: "project_settings",
+      settings: {
+        session: { machine_id: MCH, conversation_id: null },
+        project: {
+          project_id: PRJ,
+          name: "acme-web",
+          team: { team_id: TEAM, name: "acme", my_role: "member" },
+          repositories: [
+            { github_repo: "acme/web", primary: true, doc_branch: null, doc_paths: ["docs"] },
+            { github_repo: "acme/api", primary: false, doc_branch: null, doc_paths: ["docs"] },
+          ],
+          shared_documents: "acme/docs",
+          cloud_federation: { aws: true, gcp: false },
+        },
+        secrets: [
+          { holder: "user", name: "ACME_USER_TOKEN", kind: "env", delivery: "ask", has_value: true },
+          { holder: "project", name: "ACME_PROJECT_TOKEN", kind: "env", delivery: "ask", has_value: true },
+          { holder: "team", name: "ACME_TEAM_CONFIG", kind: "file", delivery: "always", has_value: false },
+        ],
+        plans: [],
+      },
+    });
+    expect(settingPlanResponse.safeParse(bodyOf(w.response())).error).toBeUndefined();
+    const { body } = w.response();
+    for (const leaked of [VALUE, Buffer.from(VALUE).toString("base64"), "HIDDEN", "見えないプロジェクト", "123456789012", WORK_PRJ, OTHER_PRJ, WORK_TEAM]) expect(body, leaked).not.toContain(leaked);
+  });
+
+  it.each(["organizer", "butler", "other", undefined])("どの役でも同じものを読める: %s", async (role) => {
+    const w = await development();
+    expect(await w.read(DEV, NEW, role === undefined ? {} : { role })).toMatchObject({ result: "project_settings", settings: { project: { project_id: PRJ } } });
+  });
+
+  it("トグルが Off の間と、機能を知らせない版の nd ランタイムには、今と同じ not_mission を返す", async () => {
+    const w = await development();
+    expect(await w.read(DEV, "mission,current_settings")).toEqual(NOT_MISSION);
+    w.turnOff();
+    expect(await w.read(DEV, NEW)).toEqual(NOT_MISSION);
+  });
+
+  it("本人がプロジェクトのチームから外れていれば、プロジェクトが在ることも返さない", async () => {
+    const w = await development();
+    w.project(PRJ, OTHER_TEAM, "acme-web", ["acme/web"]);
+    expect(await w.read(DEV, NEW)).toEqual({ result: "refused", reason: "not_found", index: null });
+  });
+
+  it("ミッションのセッションでは役を見ず、どの役でも応答が同じ", async () => {
+    const w = await development();
+    const before = await w.read(SES, NEW);
+    expect(before).toMatchObject({ result: "settings" });
+    for (const role of ["organizer", "butler", "other"]) expect(await w.read(SES, NEW, { role }), role).toEqual(before);
+  });
+
+  it.each(["organizer", "butler", "other"].flatMap((role) => ["approval_answer", "secret_value"].map((kind) => [role, kind])))("承認への回答と、シークレットの値を読む頼みは、どの役の要求でも形で断り、案も書かない: %s %s", async (role, kind) => {
+    const w = await development();
+    await w.read(DEV, NEW, { role, changes: [{ kind }] });
+    expect(w.response().statusCode).toBe(400);
+    expect(w.e.table.rows("local").filter((row) => String(row["sk"]).startsWith("SETTING_PLAN#"))).toEqual([]);
   });
 });
 

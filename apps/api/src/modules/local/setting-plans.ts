@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
+import { DEFAULT_DOC_PATHS } from "@nd-factory/contracts/document-outline";
 import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
-import type { CurrentSettings, SettingPlanOutcome, SettingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
+import type { CurrentSettings, ProjectSettings, SettingPlanOutcome, SettingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OperationName, OPERATIONS } from "@nd-factory/contracts/operations";
 import { itemFailureOf } from "@nd-factory/contracts/reasons";
@@ -21,7 +22,7 @@ import { type Operate, planningContextOf, sessionPlanningContextOf } from "../op
 import { createProjectsOfTeams, distinctNamesOf, load, loadAll, loadProject, type Loaded, repositoriesOf, reservedReasonOf } from "../projects/rows.ts";
 import { incomingTransferOf } from "../projects/transfers.ts";
 import { refOf } from "../secrets/account-group-choices.ts";
-import { ownSecretRows, secretRowsOf } from "../secrets/delivery.ts";
+import { ownSecretRows, readSessionSecrets, secretRowsOf } from "../secrets/delivery.ts";
 import { enteredSecret } from "../secrets/index.ts";
 import { secretIdNamed } from "../secrets/shares.ts";
 import { createSeatsOf } from "../teams/seats-of.ts";
@@ -472,15 +473,18 @@ export const settingPlanHandlers = (deps: LocalDeps): Readonly<Record<string, Ha
 // ---- エンドポイント machine が照合の後に呼ぶ部品 ----
 
 type HeldSecret = NonNullable<CurrentSettings["secrets"]>[number];
+/** セッションの AI に見せるシークレットの項目。値も用途も持たない */
+const heldOf = ({ name, kind, delivery, has_value }: SecretRow) => ({ name, kind, delivery, has_value });
+/** 要求を出した nd ランタイムが読める応答。前の版は、知らない項目や形で応答の全体を読めない */
+export type ReadableSettings = { /** ミッションのセッションの、手順書が使う値 */ readonly detailed: boolean; /** 開発のセッションの、自分のプロジェクトの設定 */ readonly project: boolean };
 
 /** 本人が見られる置き場のシークレットの、名前・種類・渡し方・値の有無。読むのはセッションの AI なので、本人の置き場は、そのセッションのアカウントグループで使えるものだけにする。値の行は読まない */
 async function heldSecretsOf(db: Db, userId: Id<"usr">, accountGroup: SessionContainerRow["account_group"], teamIds: readonly string[], projects: CurrentSettings["projects"]): Promise<HeldSecret[]> {
-  const held = ({ name, kind, delivery, has_value }: SecretRow) => ({ name, kind, delivery, has_value });
   const groups = await Promise.all([
-    ownSecretRows(db, userId, accountGroup).then((rows) => rows.map((row): HeldSecret => ({ holder: "user", ...held(row) }))),
-    ...teamIds.map(async (team_id) => (await secretRowsOf(db, team_id)).map((row): HeldSecret => ({ holder: "team", team_id, ...held(row) }))),
+    ownSecretRows(db, userId, accountGroup).then((rows) => rows.map((row): HeldSecret => ({ holder: "user", ...heldOf(row) }))),
+    ...teamIds.map(async (team_id) => (await secretRowsOf(db, team_id)).map((row): HeldSecret => ({ holder: "team", team_id, ...heldOf(row) }))),
     // 前のチームが登録した行は、フロントの一覧（secrets.list）と同じく、無いものとして扱う
-    ...projects.map(async ({ project_id, team_id }) => (await secretRowsOf(db, project_id)).filter((row) => row.team_id === team_id).map((row): HeldSecret => ({ holder: "project", project_id, ...held(row) }))),
+    ...projects.map(async ({ project_id, team_id }) => (await secretRowsOf(db, project_id)).filter((row) => row.team_id === team_id).map((row): HeldSecret => ({ holder: "project", project_id, ...heldOf(row) }))),
   ]);
   return groups.flat();
 }
@@ -534,9 +538,46 @@ async function currentSettingsOf(db: Db, container: SessionContainerRow, userId:
     teams: teams.flatMap(({ team, teamId, role }) => (team === null ? [] : [{ team_id: teamId, name: team.row.name, my_role: role }])),
     projects: projects.flatMap(({ project, projectId, teamId }) => (project === null ? [] : [{ project_id: projectId, team_id: teamId, name: project.row.name }])),
     machines: (await readOwnerMachines(db, userId)).map((machine) => ({ machine_id: machine.machine_id, name: machine.name, enabled_team_ids: teamIds.filter((id) => teamEnabled(machine, id)), container: machine.container_concurrency ?? null, machine: machine.machine_concurrency ?? null })),
-    plans: plans.map((row) => ({ plan_id: row.plan_id, direct: row.direct, changes: row.changes.map(({ change, state }) => ({ kind: change.kind, state })) })),
+    plans: listedPlans(plans),
   };
   return detailed ? await withDetails(db, userId, container.account_group, profile.row.work_project_id, settings) : settings;
+}
+
+/** 案の応答に載せる形。シークレットの用途などの中身は返さない */
+const listedPlans = (rows: readonly SettingPlanRow[]): CurrentSettings["plans"] => rows.map((row) => ({ plan_id: row.plan_id, direct: row.direct, changes: row.changes.map(({ change, state }) => ({ kind: change.kind, state })) }));
+
+/**
+ * 開発のセッションが読む、自分のプロジェクトの設定（issues/3877/design.md の「読めるもの」）。対象はセッションの行のプロジェクトだけで、本人がもう見られなければ null。
+ * シークレットは、このプロジェクトのセッションに渡してよいものだけにし、値・用途・ほかに渡しているプロジェクトは返さない
+ */
+async function projectSettingsOf(db: Db, container: SessionContainerRow, userId: Id<"usr">, nowMs: number): Promise<ProjectSettings | null> {
+  const { project_id, machine_id, session_id, account_group: accountGroup } = container;
+  const [project, seats] = await Promise.all([loadProject(db, project_id), createSeatsOf(db)(userId)]);
+  const seat = seats.find(({ teamId }) => teamId === project?.row.current_team_id);
+  if (project === null || seat === undefined) return null;
+  const { teamId } = seat;
+  const [team, repositories, secrets, plans, sessions] = await Promise.all([
+    readTeam(db, teamId),
+    repositoriesOf(db, project_id),
+    readSessionSecrets(db, { userId, projectId: project_id, teamId, accountGroup }),
+    openPlansOf(db, userId, nowMs),
+    readSessions(db, machine_id as Id<"mch">),
+  ]);
+  if (team === null) return null;
+  const { name, shared_documents, cloud_federation } = project.row;
+  return {
+    session: { machine_id, conversation_id: conversationOf(container, sessions, nowMs)?.session_id ?? null },
+    project: {
+      project_id,
+      name,
+      team: { team_id: teamId, name: team.row.name, my_role: seat.role },
+      repositories: repositories.map(({ row }) => ({ github_repo: row.github_repo, primary: row.primary, doc_branch: row.doc_branch ?? null, doc_paths: [...(row.doc_paths ?? DEFAULT_DOC_PATHS)] })),
+      shared_documents: shared_documents?.github_repo ?? null,
+      cloud_federation: { aws: cloud_federation?.aws !== undefined, gcp: cloud_federation?.gcp !== undefined },
+    },
+    secrets: secrets.map(({ holder, row }) => ({ holder, ...heldOf(row) })),
+    plans: listedPlans(plans.filter((row) => row.session_id === session_id)),
+  };
 }
 
 /** 作るプロジェクトのチームがまだ決まらないときに、チームによらず断る理由。無ければ null */
@@ -593,9 +634,9 @@ async function plannedChange(deps: LocalDeps, ctx: HandlerContext, userId: Id<"u
 
 /**
  * ミッションのセッションか開発のセッションが出した設定の案を受ける。書ける種類は、セッションの種類で違う（setting-plans-development.ts）。変更ごとに本人の権限で確かめ、1 つでも断られたら案の全体を受けない（I46）。
- * detailed は、今の設定に足した値を読める nd ランタイムか（前の版は知らない項目で応答の全体を読めない）
+ * 開発のセッションの今の設定は、トグル session_settings が On で、応答を読める nd ランタイムにだけ返す。読むだけなので、どの役にも返す
  */
-export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, machine: Pick<MachineRow, "machine_id" | "user_id">, request: SettingPlanRequest, audit: PlanAudit, detailed: boolean): Promise<SettingPlanOutcome> {
+export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, machine: Pick<MachineRow, "machine_id" | "user_id">, request: SettingPlanRequest, audit: PlanAudit, readable: ReadableSettings): Promise<SettingPlanOutcome> {
   const refused = (reason: string, index: number | null = null): SettingPlanOutcome => ({ result: "refused", reason, index });
   const nowMs = clock.epochMs();
   const userId = machine.user_id as Id<"usr">;
@@ -603,9 +644,14 @@ export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, 
   const container = await readContainer(db, machine.machine_id, session_id);
   if (container === null || container.state !== "running") return refused("not_found");
   const isMission = container.consultation?.mission === true;
-  // 開発のセッションは案を出すだけで、今の設定は読めない。テーマの相談は、どちらもできない
-  if (!isMission && (container.consultation !== undefined || request.changes.length === 0)) return refused("not_mission");
-  if (request.changes.length === 0) return { result: "settings", settings: await currentSettingsOf(db, container, userId, nowMs, detailed) };
+  // テーマの相談は、読むことも案を出すこともできない
+  if (!isMission && container.consultation !== undefined) return refused("not_mission");
+  if (!isMission && request.changes.length === 0) {
+    if (!readable.project || (await deps.flags?.isOn("session_settings", userId)) !== true) return refused("not_mission");
+    const settings = await projectSettingsOf(db, container, userId, nowMs);
+    return settings === null ? refused("not_found") : { result: "project_settings", settings };
+  }
+  if (request.changes.length === 0) return { result: "settings", settings: await currentSettingsOf(db, container, userId, nowMs, readable.detailed) };
 
   const ctx = sessionPlanningContextOf(db, clock, userId);
   const earlier = isMission ? [] : (await openPlansOf(db, userId, nowMs)).filter((row) => row.session_id === session_id);

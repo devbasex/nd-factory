@@ -56,7 +56,7 @@ const setup = (over: { mission?: boolean; state?: "running" | "stopped"; linked?
   const machineHandlers = { ...createTeamHandlers({ clock: w.clock }), ...createProjectHandlers({ github: app, visibleProjects: async () => [], isPrivateRepository: async () => true, clock: w.clock, webOrigin: "https://app.example.com" }), "users.update": usersUpdateHandler({} as never), "machine_teams.update": machineTeamsUpdateHandler({}), "machine_concurrency.update": machineConcurrencyUpdateHandler, ...sessionContainersHandlers({}) };
   const operate = createOperate({ scope: createApiScope(machineDb), handlers: () => machineHandlers });
   const audit = (more: object) => machineAuditItem({ clock: w.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.setting_plans.create", status: 200, reasons: [], outcome: "ok", targetIds: {}, ...more });
-  const plan = (...changes: SettingChange[]) => settingPlansCreate({ operate }, machineDb, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes }, audit, false);
+  const plan = (...changes: SettingChange[]) => settingPlansCreate({ operate }, machineDb, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes }, audit, { detailed: false, project: false });
   const planned = async (...changes: SettingChange[]): Promise<string> => {
     const result = await plan(...changes);
     if (result.result !== "planned") throw new Error(JSON.stringify(result));
