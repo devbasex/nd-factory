@@ -4,9 +4,9 @@ import type { ScreenDevice } from "../../app/device-view.ts";
 import type { ListRow, RouteClient, RouteReply } from "../../app/operations.ts";
 import type { NdfAuths } from "../me-ndf-auths.tsx";
 import type { SessionFeed } from "../local/session-feed.ts";
-import { useRememberedFlag } from "../local/remembered-flag.ts";
+import { useRememberedFlag, useRememberedText } from "../local/remembered-flag.ts";
 import { untilCleanup } from "../shared/until-cleanup.ts";
-import { type SetupProgress, setupActive, setupProgress } from "./setup-steps.ts";
+import { type SetupProgress, setupActive, setupProgress, type StartKind } from "./setup-steps.ts";
 
 // セットアップ（R18）のステップを決める値の読み出し。枠の一覧と同じく、ログインの間に 1 つだけ置き、左の列・最初のページ（R2）・R18 が同じ値を使う。
 // チーム・マシン・セッションは枠が読んだものを使い、GitHub App の導入（持ち主のチームごと）と NDF の認証（自分のマシンごと）だけを R18 の操作で読む。
@@ -30,15 +30,22 @@ export type SetupState = {
   // ビギナーモードの「GitHub のアカウントを用意」と「最初のリポジトリを作成」を、本人の印で済んだものにする
   passAccount: () => void;
   passRepository: () => void;
+  // 始まりの選択で選んだもの。選んでいないか、トグル first_guide が Off なら null
+  start: StartKind | null;
+  chooseStart: (next: StartKind | null) => void;
 };
 
-const NO_SETUP: SetupState = { progress: null, active: false, reload: () => {}, installations: [], auths: new Map(), passHome: () => {}, passAccount: () => {}, passRepository: () => {} };
+/** @internal */
+export const NO_SETUP: SetupState = { progress: null, active: false, reload: () => {}, installations: [], auths: new Map(), passHome: () => {}, passAccount: () => {}, passRepository: () => {}, start: null, chooseStart: () => {} };
 
 // ndf-home を作成のステップを押した印。端末ごとの見え方だけの値で、秘密もリポジトリの名前も含まない
 const HOME_PASSED_KEY = "nd-setup-home-passed";
 // ビギナーモードの 2 つのステップの印。GitHub App を入れる前は GitHub を読めないので、本人が押したことで進む
 const ACCOUNT_PASSED_KEY = "nd-setup-account-passed";
 const REPOSITORY_PASSED_KEY = "nd-setup-repository-passed";
+
+// 始まりの選択で選んだもの
+const START_KEY = "nd-first-guide-start";
 
 /** Ready が読んだセットアップの状態を、枠・R2・R18 へ渡す */
 export const SetupContext = createContext<SetupState>(NO_SETUP);
@@ -96,9 +103,11 @@ type SetupReadDeps = {
   // ビギナーモードか（進め方とトグルを合わせた結果）と、GitHub でサインインできるアカウントか
   beginner: boolean;
   githubSignIn: boolean;
+  // 始まりの選択を出すか（トグル first_guide）
+  startOn: boolean;
 };
 
-export function useSetupState({ client, device, deviceOpening, online, feed, teams, onSetup, location, beginner, githubSignIn }: SetupReadDeps): SetupState {
+export function useSetupState({ client, device, deviceOpening, online, feed, teams, onSetup, location, beginner, githubSignIn, startOn }: SetupReadDeps): SetupState {
   const sessions = sessionCountOf(feed);
   const finishedOnce = useFinishedOnce(device, deviceOpening, sessions);
   const active = setupActive(sessions, finishedOnce);
@@ -110,6 +119,8 @@ export function useSetupState({ client, device, deviceOpening, online, feed, tea
   const [homePassed, setHomePassed] = useRememberedFlag(HOME_PASSED_KEY);
   const [accountPassed, setAccountPassed] = useRememberedFlag(ACCOUNT_PASSED_KEY);
   const [repositoryPassed, setRepositoryPassed] = useRememberedFlag(REPOSITORY_PASSED_KEY);
+  const [savedStart, chooseStart] = useRememberedText(START_KEY);
+  const start = startOn && (savedStart === "existing" || savedStart === "new") ? savedStart : null;
   const account = githubSignIn || accountPassed;
   // 中身が同じなら読み直さないよう、ID を 1 つの文字列にまとめて比べる
   const ownedKey = teams === null ? null : teams.filter((t) => t.my_role === "owner").map((t) => t.team_id).join(",");
@@ -134,8 +145,8 @@ export function useSetupState({ client, device, deviceOpening, online, feed, tea
     return untilCleanup(readNdfAuths(client, idsOf(machineKey)), setAuths);
   }, [client, reading, online, machineKey, asked, location]);
   const progress = useMemo(
-    () => (reading ? setupProgress({ teams, installations, machines, auths, sessions, homePassed, beginner: beginner ? { account, repository: repositoryPassed } : null }) : null),
-    [reading, teams, installations, machines, auths, sessions, homePassed, beginner, account, repositoryPassed],
+    () => (reading ? setupProgress({ teams, installations, machines, auths, sessions, homePassed, repositoryPassed, beginner: beginner ? { account } : null, start }) : null),
+    [reading, teams, installations, machines, auths, sessions, homePassed, beginner, account, repositoryPassed, start],
   );
   return useMemo(
     () => ({
@@ -147,7 +158,9 @@ export function useSetupState({ client, device, deviceOpening, online, feed, tea
       passHome: () => setHomePassed(true),
       passAccount: () => setAccountPassed(true),
       passRepository: () => setRepositoryPassed(true),
+      start,
+      chooseStart,
     }),
-    [progress, active, installations, auths, setHomePassed, setAccountPassed, setRepositoryPassed],
+    [progress, active, installations, auths, setHomePassed, setAccountPassed, setRepositoryPassed, start, chooseStart],
   );
 }

@@ -16,7 +16,7 @@ import { PrivateRepositoryCreate } from "../work/ndf-home-create.tsx";
 // セットアップ（R18）の、進め方を選ぶ所と、ビギナーモードに限らず出す「用意するもの」と、ビギナーモードだけのステップ（docs/nd-factory/beginner-mode.md の「セットアップ」）
 
 /** 最初のリポジトリに埋めておく名前 */
-const FIRST_REPOSITORY_NAME = "my-first-app";
+export const FIRST_REPOSITORY_NAME = "my-first-app";
 const GITHUB_SIGNUP_URL = "https://github.com/signup";
 
 type SelfRow = ListRow<"users.get">;

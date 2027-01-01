@@ -1,0 +1,30 @@
+{
+  "screens": {
+    "start": {
+      "title": "Where do you want to start?",
+      "readyTitle": "You're ready. Where do you want to start?",
+      "optional": "You can continue with the steps below without choosing. In that case, you use an existing repository.",
+      "optionalJoined": "You can continue with the steps below without choosing. In that case, you start in a project of the team you joined.",
+      "changeable": "You can change this along the way.",
+      "existing": {
+        "title": "Work on an existing repository",
+        "lead": "Move one small issue forward in a repository you already have on GitHub.",
+        "action": "Choose a repository and start"
+      },
+      "new": {
+        "title": "Create something new",
+        "lead": "For people without a repository yet. Start by creating your first repository.",
+        "talkLead": "AI asks what you want to make in a conversation, then creates the repository.",
+        "githubLead": "Create a repository on GitHub's page, then come back here to start.",
+        "action": "Create something new"
+      },
+      "join": {
+        "title": "Join the team you were invited to",
+        "lead": "Go back to the invitation you opened. You don't create a team.",
+        "open": "Open the invitation",
+        "joined": "Joined",
+        "joinedLead": "Start in a project of {{teams}}. You don't create a team."
+      }
+    }
+  }
+}

@@ -28,6 +28,7 @@ import { CreateTeam } from "../team-create.tsx";
 import { NdfHomeCreate } from "../work/ndf-home-create.tsx";
 import { AccountBody, GuideStart, Preparations, RepositoryAccessFigure, RepositoryBody } from "./setup-beginner.tsx";
 import { SetupContinue } from "./setup-continue.tsx";
+import { FirstStarts, ReadyStarts } from "./start-choice.tsx";
 import { SetupContext, type SetupState } from "./setup-feed.ts";
 import { authsReady, currentStep, type FirstSessionFacts, firstSession, readyMachines, type SetupProgress, type SetupStep, type SetupStepId } from "./setup-steps.ts";
 
@@ -130,6 +131,7 @@ function Steps({ progress, setup, feed, frame, action, online, clients, io }: St
           ) : null}
         </details>
       ) : null}
+      {remaining > 0 && flags.get("first_guide") === true ? <FirstStarts progress={progress} setup={setup} io={io} teams={frame.teams} /> : null}
       <ol className="nd-setup-steps" aria-label={t("screens.setup.progress", { total: steps.length, done: steps.length - remaining })}>
         {steps.map((step, index) => (
           <li key={step.id} data-setup-step={step.id} data-step-state={beginner && step.state === "open" && !isOpen(step) ? "later" : step.state} aria-current={step.id === current ? "step" : undefined}>
@@ -196,6 +198,7 @@ type BodyProps = Omit<StepsProps, "progress"> & { id: SetupStepId; beginner: boo
 
 function StepBody({ id, beginner, setup, feed, frame, action, online, owned, clients, io }: BodyProps) {
   const { t } = useI18n();
+  const startOn = useContext(FeatureFlagsContext).get("first_guide") === true;
   const go = (to: string, label: MessageKey) => (
     <p>
       <Link className="nd-button" data-variant="primary" to={to}>
@@ -242,7 +245,7 @@ function StepBody({ id, beginner, setup, feed, frame, action, online, owned, cli
           <p>
             <GuideText text={t("screens.setup.steps.github.lead")} />
           </p>
-          {beginner ? <RepositoryAccessFigure /> : null}
+          {beginner || setup.start === "new" ? <RepositoryAccessFigure /> : null}
           <p className="nd-note">{t("screens.setup.steps.github.approval")}</p>
           {teamId === undefined ? null : (
             <GithubConnect client={clients.team} io={io} teamId={teamId} returnTo={routePath("R18")} back={routePath("R18")} ready={frame.deviceOpening !== true} onLinked={setup.reload} linkSingle />
@@ -278,16 +281,38 @@ function StepBody({ id, beginner, setup, feed, frame, action, online, owned, cli
       );
     }
     case "session":
-      return <FirstSessionBody setup={setup} feed={feed} owned={owned} clients={clients} io={io} online={online} />;
+      return startOn ? (
+        <StartedSession setup={setup} feed={feed} frame={frame} owned={owned} clients={clients} io={io} online={online} />
+      ) : (
+        <FirstSessionBody setup={setup} projects={feed.projects} feed={feed} owned={owned} clients={clients} io={io} online={online} />
+      );
     case "join":
       return null;
   }
 }
 
-type FirstSessionProps = Pick<BodyProps, "setup" | "feed" | "owned" | "clients" | "io" | "online">;
+type FirstSessionProps = Pick<BodyProps, "setup" | "feed" | "owned" | "clients" | "io" | "online"> & {
+  // 始める所に選べるプロジェクト
+  projects: SessionFeed["projects"];
+  // 「新しく作る」で、今使えるようにしたリポジトリ
+  made?: string | null;
+};
+
+// 始まりの選択を出すときの最後のステップ。参加したチームで始める人には、今の開始のボタンだけを出す（選択は上に出ている）
+function StartedSession({ frame, owned, feed, setup, ...props }: Omit<FirstSessionProps, "projects" | "made"> & Pick<BodyProps, "frame">) {
+  // ndf-home を置く 1 人だけのチームは、開発を始める所にしない
+  const solo = new Set((frame.teams ?? []).filter((team) => team.solo === true).map((team) => team.team_id));
+  const teams = owned.filter((team) => !solo.has(team.team_id));
+  // 始まりを選んだ人は、参加したチームでなく、自分のチームで始める
+  const isMine = (teamId: string) => setup.start === null || teams.some((team) => team.team_id === teamId);
+  const projects = feed.projects.filter((project) => !solo.has(project.team_id) && isMine(project.team_id));
+  const body = (made: string | null) => <FirstSessionBody {...props} setup={setup} feed={feed} owned={teams} projects={projects} made={made} />;
+  if (setup.progress?.path === "invited") return body(null);
+  return <ReadyStarts clients={props.clients} io={props.io} online={props.online} frame={frame} teamId={teams[0]?.team_id} reload={setup.reload} existing={body} />;
+}
 
 // 最初のセッションを 1 手で始める。プロジェクトが無ければ作ってから始め、作った後に開始が失敗しても、作ったプロジェクトで始め直す（作り直さない）
-function FirstSessionBody({ setup, feed, owned, clients, io, online }: FirstSessionProps) {
+function FirstSessionBody({ setup, feed, projects, owned, clients, io, online, made = null }: FirstSessionProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const [chosen, setChosen] = useState<string | null>(null);
@@ -297,12 +322,13 @@ function FirstSessionBody({ setup, feed, owned, clients, io, online }: FirstSess
   const projectAction = useSettingsAction(clients.team, io, { returnTo, failed: "screens.projectNew.states.failed" });
   const sessionAction = useSettingsAction(clients.session, io, { returnTo, failed: "local.answer.actionFailed", reload: feed.reload });
   const plan = firstSession({
-    projects: feed.projects,
+    projects,
     repositories: feed.repositories,
     owned: owned.map((team) => team.team_id),
     available: availableRepositories(setup.installations),
     chosen,
     created,
+    made,
   });
   const teamId = plan.kind === "create" ? plan.teamId : plan.kind === "start" ? (feed.projects.find((p) => p.project_id === plan.projectId)?.team_id ?? created?.teamId ?? null) : null;
   const authOf = (machineId: string) => (authsReady(setup.auths.get(machineId)) ? "ready" : setup.auths.has(machineId) ? "missing" : "reading");

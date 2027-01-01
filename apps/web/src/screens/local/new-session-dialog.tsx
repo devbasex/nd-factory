@@ -34,8 +34,8 @@ import { type AskedSecrets, useSecretChoice } from "./session-secrets.tsx";
 const SESSION_KINDS = ["project", "mission"] as const;
 type SessionKind = (typeof SESSION_KINDS)[number];
 
-/** ndf-home のプロジェクト。読んでいる間は undefined、まだ無ければ null */
-export function useWorkProject(client: RouteClient<"R2">, io: ScreenIo): string | null | undefined {
+/** ndf-home のプロジェクト（読んでいる間は undefined、まだ無ければ null）と、読めなかったか */
+export function useWorkProjectRead(client: RouteClient<"R2">, io: ScreenIo): { projectId: string | null | undefined; failed: boolean } {
   const spec = useMemo(
     (): ReadSpec<"R2", { work_project_id?: string } | null> => ({
       reads: [{ op: "users.get", item: {} }],
@@ -46,9 +46,13 @@ export function useWorkProject(client: RouteClient<"R2">, io: ScreenIo): string 
     }),
     [],
   );
-  const self = valueOf(useScreenRead(spec, client, io));
-  return self === null ? undefined : (self.work_project_id ?? null);
+  const read = useScreenRead(spec, client, io);
+  const self = valueOf(read);
+  return { projectId: self === null ? undefined : (self.work_project_id ?? null), failed: self === null && read.kind !== "loading" };
 }
+
+/** ndf-home のプロジェクト。読んでいる間と読めなかったときは undefined、まだ無ければ null */
+export const useWorkProject = (client: RouteClient<"R2">, io: ScreenIo): string | null | undefined => useWorkProjectRead(client, io).projectId;
 
 /** 枠の書き込みの口。枠の一覧と同じ R2 の操作で送る */
 export const NewSessionWriterContext = createContext<{ client: RouteClient<"R2">; io: ScreenIo } | null>(null);
@@ -222,6 +226,8 @@ export type NewSessionDialogProps = {
   from?: HandoffStart;
   // 「入力に戻る」で開くときの、残した書きかけ
   draft?: NewSessionDraft;
+  // 初めから選んでおく種類。無ければ、プロジェクトがあるかで決める
+  kind?: SessionKind;
 };
 
 export function NewSessionDialog(props: NewSessionDialogProps) {
@@ -258,8 +264,8 @@ function CreateProjectLink({ teamId, owned, onClose }: Pick<NewSessionDialogProp
 }
 
 /** 始めるセッションの種類。切り替えるまでは開発。一覧を読み終えて、プロジェクトが 1 つも無いと分かったときだけミッションモードにする */
-function useSessionKind(read: SessionFeed["projectsRead"], projects: readonly unknown[]): readonly [SessionKind, (kind: SessionKind) => void] {
-  const [chosen, setChosen] = useState<SessionKind | null>(null);
+function useSessionKind(read: SessionFeed["projectsRead"], projects: readonly unknown[], given: SessionKind | undefined): readonly [SessionKind, (kind: SessionKind) => void] {
+  const [chosen, setChosen] = useState<SessionKind | null>(given ?? null);
   const initial = read === "read" && projects.length === 0 ? "mission" : "project";
   return [chosen ?? initial, setChosen];
 }
@@ -402,10 +408,10 @@ type OpenProps = NewSessionDialogProps & { client: RouteClient<"R2">; io: Screen
 type InitialValues = ReturnType<typeof initialValues>;
 
 /** 始める場所。セッションの種類・プロジェクトとリポジトリ・マシンの選択 */
-function useSessionPlace({ feed, teamId, client, io }: OpenProps, initial: InitialValues) {
+function useSessionPlace({ feed, teamId, client, io, kind: given }: OpenProps, initial: InitialValues) {
   const workProjectId = useWorkProject(client, io);
   const choice = useRepositoryChoice(feed, teamId, initial);
-  const [kind, setKind] = useSessionKind(feed.projectsRead, choice.projects);
+  const [kind, setKind] = useSessionKind(feed.projectsRead, choice.projects, given);
   const mission = kind === "mission";
   const project = mission ? feed.projects.find((p) => p.project_id === workProjectId) : choice.project;
   const machines = useMachineChoice(client, feed, io.online(), project?.team_id ?? null, initial.machineId);
