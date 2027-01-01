@@ -4,7 +4,7 @@ import { rowCodec } from "../row-codec.ts";
 import { githubRepo, issueTracker, utcDateTime } from "../values.ts";
 import { overwriteRow, type RowKey } from "./common.ts";
 
-// 最初の 1 件の案内の行（issues/3953/design.md の「データ構造」）
+// 最初の 1 件の案内の行（docs/nd-factory/detail/users-and-teams.md の「最初の 1 件の案内の行」）
 
 // 小さい 1 件を任せる段で任せた Issue。終わった実行は 7 日でキューから消えるので、ここに残す。2 件目からは書かない
 const firstGuideTask = z.strictObject({

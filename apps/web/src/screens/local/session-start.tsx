@@ -15,7 +15,7 @@ import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { fillOf } from "../work/mission-start.tsx";
 import { DockerHelp } from "./docker-help.tsx";
 import { preparingPath } from "./new-session-dialog.tsx";
-import { type IssueCounts, OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
+import { GUIDED, type IssueCounts, OTHER_WORK, repoSituation, type Suggestion, suggestionFor } from "./new-session.ts";
 import { SessionFeedContext } from "./session-feed.ts";
 import { MachineFix } from "./machine-fix.tsx";
 import { controlBlock, controlMachineBlock } from "./session-control.tsx";
@@ -160,11 +160,12 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
   );
 }
 
-type StartProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; onFill: (text: string) => void };
+type StartProps = { client: LocalClient; io: ScreenIo; machineId: string; containerId: string; onFill: (text: string) => void; guided?: boolean };
 
 /** 開始のページ。会話にまだ人の発言が無い、フロントから始めたセッションで出す。勧める作業を押すと文を入力欄に入れるだけで、送らない。停止中のセッションの再開だけは、押すとその場で始める。
+ * guided は、最初の 1 件の案内が開いている会話か。案内と重なる勧めは出さない。
  * ミッションのセッションには、前回の続きとテーマへの入口を出す（screens/mission/mission-start.tsx） */
-export function SessionStartPanel({ client, io, machineId, containerId, onFill }: StartProps) {
+export function SessionStartPanel({ client, io, machineId, containerId, onFill, guided = false }: StartProps) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const location = useLocation();
@@ -239,6 +240,7 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
     );
   }
   const { heading, suggestion, params } = found;
+  const suggests = !(guided && GUIDED.has(situation.kind));
   const target = "resume" in suggestion.action ? suggestion.action.resume : null;
   const place = {
     online,
@@ -258,25 +260,29 @@ export function SessionStartPanel({ client, io, machineId, containerId, onFill }
   };
   return (
     <section className="nd-wl" data-part="start" data-situation={situation.kind}>
-      <h2>{t(heading, params)}</h2>
-      <button
-        type="button"
-        className="nd-recommend"
-        data-suggestion={situation.kind}
-        disabled={target !== null && (action.busy || resume.reading || block !== null)}
-        aria-describedby={block === null ? undefined : blockNote}
-        onClick={() => press(suggestion.action)}
-      >
-        <span className="nd-tag">{t("local.start.recommended")}</span>
-        <b>{t(suggestion.title, params)}</b>
-        <small>{t(suggestion.note, params)}</small>
-      </button>
+      {suggests ? (
+        <>
+          <h2>{t(heading, params)}</h2>
+          <button
+            type="button"
+            className="nd-recommend"
+            data-suggestion={situation.kind}
+            disabled={target !== null && (action.busy || resume.reading || block !== null)}
+            aria-describedby={block === null ? undefined : blockNote}
+            onClick={() => press(suggestion.action)}
+          >
+            <span className="nd-tag">{t("local.start.recommended")}</span>
+            <b>{t(suggestion.title, params)}</b>
+            <small>{t(suggestion.note, params)}</small>
+          </button>
+        </>
+      ) : null}
       {block === null ? null : (
         <p className="nd-note" id={blockNote} data-part="resume-block">
           {t(block)} <MachineFix block={controlMachineBlock("resume", place)} machine={place.machine} />
         </p>
       )}
-      {situation.kind === "openIssues" && situation.unassigned > 0 ? (
+      {suggests && situation.kind === "openIssues" && situation.unassigned > 0 ? (
         <p className="nd-note" data-part="unassigned">
           {t("local.start.unassigned.note", { n: String(situation.unassigned) })}{" "}
           <Button data-suggestion="unassigned" onClick={() => onFill(t("local.start.suggest.unassigned.prompt"))}>

@@ -10,6 +10,7 @@ import { ConversationFlow, type ConversationFlowProps } from "../conversation.ts
 import { openDocks } from "../frame/dock-places.ts";
 import { DevContainerInputNote } from "../shared/dev-container-input.tsx";
 import { keepFieldFocus, passFieldFocus } from "./composer-press.ts";
+import { FirstGuidePanel } from "./first-guide.tsx";
 import { GithubRequests } from "./github-requests.tsx";
 import type { ImageLoader } from "./image-view.tsx";
 import { TalkActionDialog } from "./local-session-action.tsx";
@@ -228,17 +229,19 @@ function TalkContexts({ talk: { client, io, returnTo, writing, repos }, children
 /** 会話の流れと、下端の入力欄 */
 export function TalkChat({ talk, state, onDeleted }: ChatProps & { onDeleted: (() => void) | undefined }) {
   const { t } = useI18n();
-  const { client, io, place, read, writing, panels } = talk;
+  const { client, io, place, read, writing, panels, guide } = talk;
   const { failed, units } = read.transcript;
   const { opened, dock } = place;
   const items = flowItemsOf(talk);
+  const guided = guide !== null && !guide.closed;
   const expiredNote: Item = { key: "older-expired", mark: () => "older-expired", uncounted: true, node: <li className="nd-note">{t("local.session.olderExpired")}</li> };
   return (
     <section className="nd-chat" aria-label={t("local.session.flow")} onMouseDown={keepFieldFocus} onClickCapture={passFieldFocus}>
       {failed ? <Loading /> : null}
       {units.length === 0 && !failed ? <p className="nd-note">{t("local.session.empty")}</p> : null}
+      {guide === null ? null : <FirstGuidePanel guide={guide} talk={talk} state={state} />}
       {/* 人がまだ何も頼んでいない会話には、開始のページを出す */}
-      {state.fresh ? <SessionStartPanel client={client} io={io} machineId={opened.machine_id} containerId={opened.container_id} onFill={writing.onFill} /> : null}
+      {state.fresh ? <SessionStartPanel client={client} io={io} machineId={opened.machine_id} containerId={opened.container_id} onFill={writing.onFill} guided={guided} /> : null}
       {/* 理解の記録は、学ぶ問いのカードがあるときだけ読む */}
       {writing.learn !== null && writing.learn.cards.size > 0 ? <LearnStages learn={writing.learn} onRead={writing.setExplained} /> : null}
       <TalkContexts talk={talk}>
@@ -251,6 +254,7 @@ export function TalkChat({ talk, state, onDeleted }: ChatProps & { onDeleted: ((
           unseenLabel={(count) => t("local.session.unseen", { count })}
           toEndLabel={t("local.session.toEnd")}
           atEndRef={read.atEnd}
+          headFirst={guided}
           behind={state.behind ? { label: t("local.session.latest"), onLatest: () => void read.backToLatest() } : null}
           layoutKey={dock === null ? panels.panel : openDocks(dock.places).map(({ id }) => id).join(" ")}
           items={showsExpired(talk) ? [expiredNote, ...items] : items}

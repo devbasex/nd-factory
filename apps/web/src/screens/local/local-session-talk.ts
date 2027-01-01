@@ -17,6 +17,7 @@ import type { TalkPlace } from "./local-session-place.ts";
 import { useTalkRepos } from "./local-session-repos.ts";
 import { useLanded, useSending, useSentFlow } from "./local-session-sending.ts";
 import type { ContainerRow, LocalClient, MachineRow, SessionRow, TalkIds, TalkRead } from "./local-session-types.ts";
+import { useFirstGuide } from "./first-guide-state.tsx";
 import { useProgressPane } from "./progress-pane.ts";
 import { useQueueAdds } from "./queue-adds.tsx";
 import { orderBlock, useQueueOrder } from "./queue-order.tsx";
@@ -118,7 +119,7 @@ function useTalkQueue({ client, io }: Pick<TalkSource, "client" | "io">, machine
   const ordering = useQueueOrder(client, io, { machineId, container, queue, receivedAt, block });
   // 計画に無い自分の Issue / チケット（#2616）
   const own = useQueueAdds(client, io, { container, queue, block });
-  return { queue, receivedAt, beforeResume, frozenAt: frozenAtOf(container, receivedAt), ordering, own };
+  return { queue, receivedAt, beforeResume, halted, frozenAt: frozenAtOf(container, receivedAt), ordering, own };
 }
 
 /** 会話の末尾に出しているカードのうち、出したことをページが知るもの。鍵が変わったら、末尾を見ている人には末尾へ送る */
@@ -164,6 +165,17 @@ export function useTalk(source: TalkSource) {
   // サイドバーのリポジトリと同じ値から決め、分け合う接続を、読む時刻の違いで切らない
   const editorMachine = feed.machines.find((one) => one.machine_id === opened.machine_id) ?? machine;
   const queue = useTalkQueue(source, opened.machine_id, machine, container, queueRow, isSession);
+  const guide = useFirstGuide({
+    client: source.client,
+    io,
+    on: flags.get("first_guide") === true && isSession,
+    container,
+    queue: queue.queue,
+    halted: queue.halted,
+    known: repos.knownRepos,
+    returnTo: location.pathname,
+    reloadFeed: feed.reload,
+  });
   // 実行が動いている間は、進捗のパネルを初めから開く。開くのはパネルの配置だけ
   const pane = useProgressPane(!stopped && isQueueActive(queue.queue, queue.beforeResume));
   const panels = useTalkPanels({ io, place, editorAllowed, pane, gone: read.status === "notFound", repository: repos.sessionRepository, knownRepos: repos.knownRepos });
@@ -172,5 +184,5 @@ export function useTalk(source: TalkSource) {
   const controls = useTalkControl(source, talk, repos.project?.team_id ?? null, phoneWidth, isClaudeEnded(container, inputs));
   const wait = { block: blockReasonOf({ machine, held }), refusal: refusalOf(container) };
   const flow = useSentFlow({ units: transcript.units, shown, inputs, hasOlder, sending, sentKeys, machine, session, stopped, held, wait, now: io.clock.epochMs() });
-  return { ...source, ...talk, returnTo: location.pathname, cards, writing, repos, shownTab, editorAllowed, browserOn, editorMachine, queue, panels, editorMenuHost, setEditorMenuHost, ...controls, wait, flow };
+  return { ...source, ...talk, returnTo: location.pathname, cards, writing, repos, shownTab, editorAllowed, browserOn, editorMachine, queue, guide, panels, editorMenuHost, setEditorMenuHost, ...controls, wait, flow };
 }

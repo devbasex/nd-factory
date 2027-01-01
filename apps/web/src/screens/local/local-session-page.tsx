@@ -9,6 +9,7 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { WatchMachine } from "../shared/machine-messages.tsx";
 import { EditorOpenerContext } from "./editor-open.tsx";
+import { FirstGuideBar } from "./first-guide.tsx";
 import { withGivenName } from "./group-sessions.ts";
 import { TalkChat } from "./local-session-chat.tsx";
 import { TalkPanels } from "./local-session-side.tsx";
@@ -69,6 +70,7 @@ function TalkHead({ talk, state }: PageProps) {
       panelToggle={dock === null ? <PanelToggle open={panels.openPanel} /> : <ProgressOpen open={panels.openProgress} />}
       detailToggle={<TranscriptDetailToggle detail={writing.detail} onChange={writing.setDetail} />}
       onScenarios={scenariosOn ? panels.openScenarios : null}
+      guide={talk.guide}
     />
   );
 }
@@ -91,6 +93,7 @@ function TalkTop({ talk, state }: PageProps) {
         answers={answerable === undefined ? null : { count: state.answerables.length, path: answerable.path }}
         standbyAt={container?.state === "running" ? (container.standby_at ?? null) : null}
       />
+      {talk.guide === null ? null : <FirstGuideBar guide={talk.guide} state={state} />}
       {talk.browserOn ? (
         <Suspense fallback={null}>
           <BrowserBar client={client} io={io} machineId={machineId} sessionId={containerId} returnTo={talk.returnTo} elsewhere={talk.cards.browserElsewhere} />
