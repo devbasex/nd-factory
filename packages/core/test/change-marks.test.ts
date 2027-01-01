@@ -9,7 +9,7 @@ import { cond, deleteIfVersion, putIfAbsent, TRANSACT_MAX_ITEMS, type TransactIt
 import { createDb, type Row, TABLE_PURPOSES, type TableNames } from "../src/db.ts";
 import { fakeTable } from "./fakes/table.ts";
 
-// 変化の印（docs/nd-factory/change-marks.md の「印を進める場所」）。書いた行の種類に当たる番号が、同じトランザクションで進むこと
+// 変化の印（docs/nd-factory/detail/database.md の「印を進める場所」）。書いた行の種類に当たる番号が、同じトランザクションで進むこと
 
 const uuidOf = (n: number): string => `01890a5d-ac96-774b-bcce-${String(n).padStart(12, "0")}`;
 const MCH = `mch_${uuidOf(1)}`;

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import data from "../data/secret-sources.json" with { type: "json" };
+import { restCount } from "./rows/common.ts";
 import { SECRET_VALUE_MAX_BYTES, secretDelivery, secretKind, secretName } from "./rows/secrets.ts";
 import { nameRefusal } from "./secret-rules.ts";
 import { SECRET_TOOLS, toolOfName } from "./secret-tools.ts";
@@ -97,6 +98,10 @@ export const secretCandidate = z.strictObject({
   selected: z.boolean(),
 });
 export type SecretCandidate = z.infer<typeof secretCandidate>;
+
+/** 探して見つけた候補の欄。candidates_rest は、上限で切って載せなかった候補の数 */
+export const foundCandidatesShape = { candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX), candidates_rest: restCount };
+export type FoundCandidates = { readonly candidates: SecretCandidate[]; readonly candidates_rest?: number | undefined };
 
 const deliveryOf = (tool: string | null): z.infer<typeof secretDelivery> => {
   const found = SECRET_TOOLS.find((t) => t.id === tool);

@@ -94,7 +94,8 @@ const frontFixWanted = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("waiting"), session_id: idOf("ses") }),
 ]);
 const FRONT_FIXES_MAX = 100;
-const FRONT_UNSETTLED_MAX = 200;
+/** front_unsettled の文と回答の、それぞれの上限。この数まで載っていれば、載せきれなかったものがありうる */
+export const FRONT_UNSETTLED_MAX = 200;
 
 // 一時停止（paused）の間は sessions と statuses を空にし、places を載せない（決定 26）。
 // 全コンテナで sessions は最大 50、places は PLACES_MAX（32）個まで
@@ -173,6 +174,8 @@ export const heartbeatRequest = z
     session_members: sessionMembersAsk.optional(),
     // 自分のものと確かめた開発コンテナの一覧の全部。前に送ったものから変わったときだけ載せる。この項目を知らない前の版と、会話を送らない設定のマシンと、一時停止の間は載せない
     dev_containers: z.array(devContainer).max(DEV_CONTAINERS_MAX).optional(),
+    // dev_containers を上限で切って載せなかった残りの数（#3931）。切ったときだけ、dev_containers と一緒に載せる。この項目を知らない前の版の API は読み飛ばす
+    dev_containers_remaining: z.int().min(0).optional(),
     // 開発コンテナの会話へのフロントからの送信と回答を、持ち主が PC で許しているか。毎回載せる。この項目を知らない前の版は載せず、サーバーは許していないものとして扱う
     dev_container_input: z.boolean().optional(),
     // 利用者が PC を休ませた印の写し。印がある間は毎回載せる。この項目を知らない前の版は載せない

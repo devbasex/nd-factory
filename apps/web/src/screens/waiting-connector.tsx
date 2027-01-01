@@ -13,6 +13,7 @@ import { groupNameOf } from "./shared/account-groups.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { AnswerProject } from "./shared/shown-project.tsx";
 
 // 「承認待ち・問い合わせ」で選んだ、コネクタの書き込みの確認（docs/nd-factory/connectors.md の「書き込みの確認」）。
 // 相手へ送る値を 1 つも省かずに出し、読めるまでは答えさせない
@@ -125,6 +126,7 @@ export function ConnectorWaiting({ client, io, confirmation, session, onAnswered
           </section>
           <p className="nd-note">{t("screens.approvals.connector.care", { name: service })}</p>
           <div className="nd-answer-bar">
+            <AnswerProject />
             <Button variant="primary" needsConnection={!online} busy={action.busy} onClick={() => answer("approve", "screens.approvals.notes.connectorApproved")}>
               {t("screens.approvals.connector.approve")}
             </Button>

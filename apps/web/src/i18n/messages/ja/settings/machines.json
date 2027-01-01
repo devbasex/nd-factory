@@ -154,6 +154,7 @@
           "stopped": "停止中 ・ 起動すると表示できます",
           "install_failed": "起動中 ・ 会話を表示するための準備に失敗しました。1 分ごとにやり直します"
         },
+        "remainingAll": "「ndfコンテナ」と「その他のコンテナ」を合わせて、表示していない数です。PC のコンテナの全部は、PC のターミナルで `docker ps --all` を実行すると確認できます。",
         "missing": "一覧に無いコンテナがあるとき",
         "missingHelp": "Claude Code の無いコンテナと、自分のものと確認できないコンテナは表示しません。PC で `nd-runtime dev-containers` を実行すると、理由を確認できます。",
         "stoppedChosen": "停止中 ・ 起動すると表示を続けます",

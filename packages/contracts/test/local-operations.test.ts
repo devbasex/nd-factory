@@ -354,6 +354,14 @@ describe("chunkResponse・heartbeat・socket・collect", () => {
     expect([read.success, read.data !== undefined && "storage" in read.data]).toEqual([true, false]);
   });
 
+  it("開発コンテナの残りの数を載せたハートビートを、その項目を知らない前の版の API も断らず、一覧はそのまま受ける（#3931）", () => {
+    const dev_containers = [{ docker_container_id: "a".repeat(64), name: "dev-1", source: null, state: "stopped" }];
+    const { dev_containers_remaining: _remaining, ...olderShape } = heartbeatRequest.shape;
+    const read = z.object(olderShape).safeParse(heartbeat({ dev_containers, dev_containers_remaining: 3 }));
+    expect(read.data?.dev_containers).toEqual(dev_containers);
+    expect(read.data).not.toHaveProperty("dev_containers_remaining");
+  });
+
   it("socketMessage は wake と input だけ", () => {
     expect(ok(socketMessage, { type: "wake" })).toBe(true);
     expect(ok(socketMessage, { type: "input" })).toBe(true);

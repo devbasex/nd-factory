@@ -1,3 +1,4 @@
+import { isSessionContainer } from "@nd-factory/contracts/rows/local";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ListRow, PagesRead, RouteClient, ScreenIo } from "../app/operations.ts";
 import { type I18n, useI18n } from "../i18n/context.ts";
@@ -19,6 +20,7 @@ import { type SessionFeed, SessionFeedContext } from "./local/session-feed.ts";
 import { type Unconfirmed, UnconfirmedReasons } from "./shared/approval-unconfirmed.tsx";
 import { type Hold, HoldBadge, HoldNext, holdReasonKey } from "./shared/approval-hold.tsx";
 import { GATE_KEYS } from "./shared/approval-material.tsx";
+import { repositoriesOf } from "./shared/approval-answer.tsx";
 import { approvalTitle } from "./shared/approval-title.ts";
 import { isInputRefused } from "./shared/dev-container-input.tsx";
 import { SearchLink, usePlace } from "./shared/place.tsx";
@@ -26,6 +28,7 @@ import type { ProjectsCheck, ReadSpec, ReadState } from "./shared/read.ts";
 import { useScreenRead, valueOf } from "./shared/read.ts";
 import { type AskedSession, SessionHaltNotes } from "./shared/session-halt.tsx";
 import { ReloadFailedNotice } from "./shared/reload-failed.tsx";
+import { ProjectName, type ShownProject } from "./shared/shown-project.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
 import { useWriter } from "./shared/use-writer.ts";
 import { useReloadOnMark, useShownReload } from "./shared/visible-reload.ts";
@@ -66,6 +69,27 @@ function rowsOf<N extends "approvals.list" | "notices.list">(
   return (parts[op] ?? []) as ListRow<N>[];
 }
 
+/** 依頼のもと。projectId は、結び付くプロジェクトが無ければ null、どれか分からなければ undefined */
+type Origin = { projectId: string | null | undefined; repositories: readonly string[] };
+
+// 承認・質問・検証依頼のもと。依頼の対象のリポジトリが無ければ、出したセッションのリポジトリ
+function originOfApproval(projectId: string, asked: Parameters<typeof repositoriesOf>[0]): Origin {
+  const targets = repositoriesOf(asked);
+  return { projectId, repositories: targets.length > 0 || asked.place === null ? targets : [asked.place.repository] };
+}
+
+// ほかの種類のもと。セッションのコンテナの行が、プロジェクトとリポジトリを持つ。開発コンテナの会話は、プロジェクトに結び付かない
+function originOfItem({ place, container: orphan, sessionKey, about }: BellItem, feed: EntryFeed): Origin {
+  const id = place?.container_id ?? orphan;
+  const container = feed.containers.find((c) => c.session_id === id);
+  const stoppedAt = about.type === "failure" || about.type === "interrupted" ? about.recordAt : null;
+  const repository = stoppedAt ?? container?.repository ?? feed.rows.find((row) => row.key === sessionKey)?.row.status?.workspace?.repository;
+  return {
+    projectId: container?.project_id ?? (id !== undefined && isSessionContainer(id) ? undefined : null),
+    repositories: repository === undefined ? [] : [repository],
+  };
+}
+
 /** 承認待ちの一覧の 1 行。承認の依頼は、一覧の読み出しと枠が読んだ一覧のどちらか先に読めた方から作る */
 export type Entry = {
   key: string;
@@ -76,6 +100,8 @@ export type Entry = {
   blocks: MessageKey;
   issues: readonly string[];
   projectId: string | null;
+  // 行と詳細に出す、どのプロジェクトとリポジトリの依頼か。絞り込みは projectId だけを見る
+  origin: Origin;
   since: string | null;
   // 検証依頼のかかる時間と影響。ほかの種類は null
   estimate: string | null;
@@ -119,6 +145,7 @@ const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
   blocks: BLOCK_KEYS[row.gate],
   issues: row.issues,
   projectId: row.project_id,
+  origin: originOfApproval(row.project_id, row),
   since: row.waiting_since,
   // 前の版が端末に残した写しには estimate が無い
   estimate: row.estimate ?? null,
@@ -136,12 +163,12 @@ const entryOfApproval = (row: ApprovalRow, item: BellItem | null): Entry => ({
 
 const isRun = (about: BellItem["about"]) => about.type === "failure" || about.type === "interrupted";
 
-function entryOfItem(item: BellItem, containerProject: (containerId: string | undefined) => string | null): Entry {
+function entryOfItem(item: BellItem, feed: EntryFeed): Entry {
   const { about } = item;
   const base = { key: item.key, kind: item.kind, title: item.title, since: item.since, organizer: null, item, unconfirmed: null, twins: [], askedBy: [{ place: about.type === "approval" ? about.askedFrom : about.type === "question" ? item.place : null, name: item.session }] };
   if (about.type === "approval") {
     const { gate, issues, projectId, approvalId, version, estimate, reasked, hold = null, sameKey } = about;
-    return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, estimate, reasked, hold, sameKey, mark: String(version), approval: { id: approvalId, projectId } };
+    return { ...base, badge: { tone: "waiting", labelKey: GATE_KEYS[gate] }, blocks: BLOCK_KEYS[gate], issues, projectId, origin: originOfApproval(projectId, { gate, issues, place: about.askedFrom }), estimate, reasked, hold, sameKey, mark: String(version), approval: { id: approvalId, projectId } };
   }
   return {
     ...base,
@@ -153,7 +180,8 @@ function entryOfItem(item: BellItem, containerProject: (containerId: string | un
     reasked: false,
     hold: null,
     sameKey: null,
-    projectId: containerProject(item.place?.container_id),
+    projectId: feed.containers.find((c) => c.session_id === item.place?.container_id)?.project_id ?? null,
+    origin: originOfItem(item, feed),
     // 実行の無い項目（リリースの失敗など）は、止まった時刻が同じでも理由が変われば新しい失敗なので、理由も含める
     mark: about.type === "question" ? about.openQuestions.join() : isRun(about) ? [item.since ?? "", about.item?.reason ?? ""].join("\n") : about.type === "resume" ? String(about.count) : "",
     approval: null,
@@ -171,12 +199,11 @@ function unreadOf(notices: readonly NoticeRow[]): Map<string, string[]> {
 
 export const isAnsweredIn = (answered: ReadonlyMap<string, string>, entry: Entry) => answered.get(entry.key) === entry.mark;
 
-type EntryFeed = Pick<SessionFeed, "machines" | "containers">;
+type EntryFeed = Pick<SessionFeed, "machines" | "containers" | "rows">;
 
 /** 一覧が読んだ承認と枠が読んだ一覧を 1 つの並びにし、自分の答えを待つもの・ほかの人の答えを待つもの・確かめられない依頼に分ける。一覧から消えたことを見る settled-details.tsx も使う */
 export function entriesOf(approvals: readonly ApprovalRow[], items: readonly BellItem[], feed: EntryFeed, answered: ReadonlyMap<string, string>) {
   const itemOf = new Map(items.map((item) => [item.key, item]));
-  const containerProject = (id: string | undefined) => feed.containers.find((c) => c.session_id === id)?.project_id ?? null;
   // フロントから答えられない開発コンテナのものは、入口の件数と同じく並べない
   const isRefused = ({ place }: ApprovalRow) => place !== null && isInputRefused(feed.machines.find((m) => m.machine_id === place.machine_id), place.container_id);
   // 人が今手を打っても進まない依頼（オーガナイザーが先に捌いている依頼を含む。#1385）は並べない
@@ -186,7 +213,7 @@ export function entriesOf(approvals: readonly ApprovalRow[], items: readonly Bel
   const unconfirmed = open.filter((r) => r.unconfirmed != null).map((r) => entryOfApproval(r, null)).sort(bySince);
   const unconfirmedKeys = new Set(unconfirmed.map((entry) => entry.key));
   const listed = new Set(rows.map((entry) => entry.key));
-  const sorted = [...rows, ...items.filter((item) => !listed.has(item.key) && !unconfirmedKeys.has(item.key)).map((item) => entryOfItem(item, containerProject))].sort(bySince);
+  const sorted = [...rows, ...items.filter((item) => !listed.has(item.key) && !unconfirmedKeys.has(item.key)).map((item) => entryOfItem(item, feed))].sort(bySince);
   // 答えた行を外す前にまとめる。後にすると、答えた直後に、まとめた残りの依頼が別の行として出る
   const actionable = foldSame(sorted, (entry) => entry.sameKey)
     .map(({ first, others }): Entry => ({ ...first, twins: others.map((entry) => entry.key), askedBy: [first, ...others].flatMap((entry) => entry.askedBy) }))
@@ -454,6 +481,13 @@ export function useWaitingList({ client, io, projects, keep }: WaitingListInput)
 
   const storedNames = useStoredNames(io.device, all.map((entry) => entry.projectId).join());
   const names = listedNames ?? storedNames;
+  // 読めないプロジェクトは、ID も出さない
+  const projectOf = ({ projectId, repositories }: Origin): ShownProject => {
+    if (projectId === null) return { name: { kind: "none" }, repositories };
+    const text = projectId === undefined ? undefined : names.get(projectId);
+    if (text !== undefined) return { name: { kind: "named", text }, repositories };
+    return { name: { kind: projectId !== undefined && listedNames === null && read.kind === "loading" ? "loading" : "unread" }, repositories };
+  };
 
   const { shownIds, filter, kinds, kind, within } = filtersOf(all, names, only, onlyKind);
   const { selectedKey, selected } = useSelected(all, search);
@@ -474,6 +508,8 @@ export function useWaitingList({ client, io, projects, keep }: WaitingListInput)
     selected,
     hrefOf,
     textOf,
+    projectOf,
+    projectOfApproval: (approval: Pick<ApprovalRow, "project_id" | "gate" | "issues" | "place">) => projectOf(originOfApproval(approval.project_id, approval)),
     // 行の一覧の代わりに出す様子。一覧を出すなら null。1 行も無く読み漏れも無ければ、quiet のときだけ空の状態を出す
     stateBody: (quiet: boolean) => stateBodyOf({ denied, read, empty: all.length === 0, cached: value !== null, quiet: quiet && unreadProjects === 0 && feed.bell !== null }),
     filters: { kinds, kind, onKind: setOnlyKind, projectIds: shownIds, project: filter, names, onProject: setOnly },
@@ -482,7 +518,7 @@ export function useWaitingList({ client, io, projects, keep }: WaitingListInput)
         key={entry.key}
         entry={entry}
         text={textOf(entry)}
-        names={names}
+        project={projectOf(entry.origin)}
         unread={entry.approval !== null && unread.has(entry.approval.id)}
         pending={entry.approval !== null && pending.has(entry.approval.id)}
         answered={isAnsweredIn(answered, entry)}
@@ -550,17 +586,17 @@ export function WaitingSide(props: Omit<WaitingListInput, "keep">) {
   );
 }
 
-type WaitingRowProps = { entry: Entry; text: string; names: Names; unread: boolean; pending: boolean; answered: boolean; nowMs: number; halt: ReactNode; to: string; current: boolean; onOpen: () => void };
+type WaitingRowProps = { entry: Entry; text: string; project: ShownProject; unread: boolean; pending: boolean; answered: boolean; nowMs: number; halt: ReactNode; to: string; current: boolean; onOpen: () => void };
 
 // 行の全体をリンクにする。行のどこを押しても、材料と答えの欄を開く。ダブルクリックでは、開いた詳細のタブを固定する
-function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, halt, to, current, onOpen }: WaitingRowProps) {
+function WaitingRow({ entry, text, project, unread, pending, answered, nowMs, halt, to, current, onOpen }: WaitingRowProps) {
   const { t, locale, timeZone } = useI18n();
   const { item } = entry;
   const dock = useContext(PanelDockContext);
-  const projectName = entry.projectId === null ? undefined : names.get(entry.projectId);
   return (
     <li data-row={entry.approval?.id ?? entry.key}>
       <SearchLink className="nd-queue-row" search={to} onClick={onOpen} onDoubleClick={() => dock?.pinPanel(detailPanelId(entry.key))} aria-current={current ? "true" : undefined}>
+        <ProjectName project={project} />
         {unread ? (
           <span className="nd-unread" data-unread="">
             <span aria-hidden="true">●</span>
@@ -583,7 +619,6 @@ function WaitingRow({ entry, text, names, unread, pending, answered, nowMs, halt
             {t("screens.approvals.items.sharedBy", { count: entry.twins.length + 1 })}
           </span>
         )}
-        {projectName === undefined ? null : <span className="nd-note">{projectName}</span>}
         {entry.issues.length === 0 ? null : <span className="nd-note">{entry.issues.join(" ")}</span>}
         {entry.since === null ? null : (
           <span className="nd-note">

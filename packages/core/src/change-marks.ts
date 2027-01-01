@@ -1,12 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { isContainerActive, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
-import { conversationColumn, type MachineMarkRow, type MachineNumber, machineMarkCodec, machineMarkKey, sessionMarkCodec, sessionMarkKey, type SessionNumber, type SettledBeat } from "@nd-factory/contracts/rows/local/change-marks";
+import { conversationColumn, type MachineMarkRow, type MachineNumber, machineMarkCodec, machineMarkKey, sessionMarkCodec, sessionMarkKey, type SessionNumber } from "@nd-factory/contracts/rows/local/change-marks";
 import { TABLES } from "@nd-factory/contracts/tables";
 import { v4 } from "uuid";
 import { cond, type MarkChange, TRANSACT_MAX_ITEMS, type TransactItem, type UpdateAction, WriteSpecError } from "./conditional-write.ts";
 import type { RowKey } from "./db.ts";
 
-// 変化の印（docs/nd-factory/change-marks.md の「印を進める場所」）。書く行の種類から進める番号を決め、印の行の書き込みを同じトランザクションに足す。
+// 変化の印（docs/nd-factory/detail/database.md の「印を進める場所」）。書く行の種類から進める番号を決め、印の行の書き込みを同じトランザクションに足す。
 // Db の 2 つの書き込みの口（transactWrite・writeOne）が呼ぶので、書き手は印のことを知らなくてよい。フィーチャートグル change_marks は見ない
 
 /** 行の種類 1 つの決まり */
@@ -300,8 +300,8 @@ const markValuesWrite = (mark: MachineMarkRow, values: Partial<MachineMarkRow>):
   onConflict: "rebuild",
 });
 
-/** ハートビートの短い道の控えを書く。mark は、受け取るものを読む前に読んだ印 */
-export const settledBeatWrite = (mark: MachineMarkRow, settled_beat: SettledBeat): TransactItem => markValuesWrite(mark, { settled_beat });
+/** ハートビートの終わりに、短い道の控えと、最後に照らした時刻を書く。無いものは前の値のまま残す。mark は、受け取るものを読む前に読んだ印 */
+export const beatEndWrite = (mark: MachineMarkRow, values: Partial<Pick<MachineMarkRow, "settled_beat" | "front_checked_at">>): TransactItem => markValuesWrite(mark, values);
 
 /**
  * PC の印に持つ事実（動いているセッションのチームと、最も早い捌く期限）を、今の値に合わせる書き込み。同じなら null。番号は進めない。

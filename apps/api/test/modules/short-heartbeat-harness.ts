@@ -11,6 +11,7 @@ import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { ndfSettingReportsCreate } from "../../src/modules/local/ndf-settings.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../../src/modules/machines/machine-auth.ts";
+import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { bodyOf, heartbeatBody, machineKeyOf, newEnv, NOW, register, send, type SendOptions, serverNonceOf } from "./machine-harness.ts";
 import { type Meter, meterOf } from "./read-units-harness.ts";
@@ -27,9 +28,9 @@ const DEFINITION: NdfSettingDefinition = { key: "run.repairs", description: "", 
 export const defineSettings = (w: ReturnType<typeof world>) =>
   ndfSettingReportsCreate(w.db, { machine_id: MCH, places: [] }, { reading: { place: "pc", ndf_version: "12.7.0", definitions_digest: "a".repeat(64), problem: null, values: [], unknown: [], read_at: iso(w.now.ms) }, definitions: [DEFINITION] }, w.now.ms);
 
-/** on は、トグル change_marks の全体の値。省けば、だれも切り替えていないときの既定値になる */
-export async function pcOf(w: ReturnType<typeof world>, { on, report = {}, signResponse }: { readonly on?: boolean; readonly report?: Record<string, unknown>; readonly signResponse?: NonNullable<MachineEndpointDeps["signResponse"]> }) {
-  const e = await newEnv();
+/** on は、トグル change_marks の全体の値。省けば、だれも切り替えていないときの既定値になる。features は、いつもの機能に足して知らせるもの */
+export async function pcOf(w: ReturnType<typeof world>, { on, report = {}, signResponse, github = null, features = [], logSink }: { readonly on?: boolean; readonly report?: Record<string, unknown>; readonly signResponse?: NonNullable<MachineEndpointDeps["signResponse"]>; readonly github?: GithubApp | null; readonly features?: readonly string[]; readonly logSink?: (line: string) => void }) {
+  const e = await newEnv(logSink === undefined ? {} : { logSink });
   w.now.ms = NOW;
   w.table.seed("local", e.table.row("local", machineKeyOf()) as never);
   // 見ているページが、ずっと最終閲覧時刻を書いている
@@ -39,14 +40,14 @@ export async function pcOf(w: ReturnType<typeof world>, { on, report = {}, signR
   const db = grantedDb(w.db);
   const featureFlags = featureFlagsOf(db, w.clock, w.log);
   const localDeps = { ...e.localDeps, flags: featureFlags };
-  const handler = createMachineHandler({ ...e.deps, db, clock: w.clock, featureFlags, ...(signResponse === undefined ? {} : { signResponse }) }, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github: null, flags: featureFlags }));
+  const handler = createMachineHandler({ ...e.deps, db, clock: w.clock, featureFlags, ...(signResponse === undefined ? {} : { signResponse }) }, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github, flags: featureFlags }));
   let requestNonce = "";
   const pc = { ...e, handler: async (event: HttpEvent) => ((requestNonce = event.headers?.["nd-request-nonce"] ?? ""), await handler(event)) };
   let { token, nonce } = await register(pc, report);
   const meter = meterOf(db);
   const request = async (path: string, body: object, options: SendOptions = {}) => {
     e.clock.ms = w.now.ms;
-    const response = await send(pc, { path: `/v1/machine/${path}`, body, token, nonce, features: FEATURES, ...options });
+    const response = await send(pc, { path: `/v1/machine/${path}`, body, token, nonce, features: [FEATURES, ...features].join(","), ...options });
     nonce = serverNonceOf(response) || nonce;
     const replied = bodyOf(response);
     if (typeof replied["token"] === "string") token = replied["token"];
@@ -72,5 +73,5 @@ export async function pcOf(w: ReturnType<typeof world>, { on, report = {}, signR
   const machine = () => w.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE_PULSE#${MCH}` })!;
   const mark = () => w.table.row("local", { pk: `MACHINE#${MCH}`, sk: "MARK" })!;
   const container = (session_id: string, machine_id: Id<"mch"> = MCH) => w.table.row("local", { pk: `MACHINE#${machine_id}`, sk: `CONTAINER#${session_id}` })!;
-  return { beat, request, quiet, isShort, flag, read: () => last, pulse: machine, mark, container, used: () => ({ token, nonce }) };
+  return { beat, request, quiet, isShort, flag, read: () => last, pulse: machine, mark, container, used: () => ({ token, nonce }), connections: e.connections };
 }

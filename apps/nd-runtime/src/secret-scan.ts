@@ -1,6 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { candidateOf, envNameReason, SECRET_CANDIDATES_MAX, type SecretCandidate, type SecretSource, type SecretSourceReader, SECRET_SOURCES } from "@nd-factory/contracts/secret-sources";
+import { candidateOf, envNameReason, type FoundCandidates, SECRET_CANDIDATES_MAX, type SecretCandidate, type SecretSource, type SecretSourceReader, SECRET_SOURCES } from "@nd-factory/contracts/secret-sources";
+import { limited } from "./session-queue-items.ts";
 
 // PC の認証情報の候補を、決めた場所だけから探す（docs/nd-factory/secret-transfer.md の「見つける場所」）。
 // 候補には名前・種類・場所・大きさ・推す扱いだけを入れ、値を持たない。読んだ中身は、名前と種類を決めるのに要る所だけを見てその場で捨て、
@@ -82,8 +83,8 @@ const READERS: Readonly<Record<SecretSourceReader, Reader>> = {
   ndf_auth: async (path, source) => ((await exists(path)) ? [{ name: null, kind: "file", bytes: null, reason: "ndf_auth", tool: source.tool ?? null }] : []),
 };
 
-/** 決めた場所だけを読み、候補を返す。home は nd ランタイムを入れた OS ユーザーのホーム。同じ名前の環境変数は、先に見つけた場所の 1 件にする */
-export async function scanSecretCandidates(home: string, sources: readonly SecretSource[] = SECRET_SOURCES): Promise<SecretCandidate[]> {
+/** 決めた場所だけを読み、候補を返す。home は nd ランタイムを入れた OS ユーザーのホーム。同じ名前の環境変数は、先に見つけた場所の 1 件にする。上限で切ったら、載せなかった数を付ける */
+export async function scanSecretCandidates(home: string, sources: readonly SecretSource[] = SECRET_SOURCES): Promise<FoundCandidates> {
   const candidates: SecretCandidate[] = [];
   const envNames = new Set<string>();
   for (const source of sources) {
@@ -96,5 +97,6 @@ export async function scanSecretCandidates(home: string, sources: readonly Secre
       candidates.push(candidateOf({ ...found, location: found.location ?? source.path }));
     }
   }
-  return candidates.slice(0, SECRET_CANDIDATES_MAX);
+  const { kept, rest } = limited(candidates, SECRET_CANDIDATES_MAX);
+  return { candidates: kept, ...(rest === 0 ? {} : { candidates_rest: rest }) };
 }

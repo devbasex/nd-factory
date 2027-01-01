@@ -1,3 +1,4 @@
+import type { UnreadRepositories, WaitingPlace } from "@nd-factory/contracts/machine-endpoint";
 import { answerCodec, answerKey, type AnswerRow, approvalCodec, approvalKey, type ApprovalRow, isHeld, isTriaging, openApprovalCodec, openApprovalKey, type OpenApprovalRow } from "@nd-factory/contracts/rows/decisions";
 import type { AcceptanceStartRow } from "@nd-factory/contracts/rows/local/acceptance-tests";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
@@ -13,6 +14,17 @@ export const loadApproval = (db: Db, projectId: string, approvalId: string) => l
 
 /** 依頼の今の状態。廃止したスプリントの依頼（origin が無い）は、待っている実行がもう無いので、答える前のものも取り消しとして見せる（#632） */
 export const stateOf = (row: Pick<ApprovalRow, "origin" | "state">): ApprovalRow["state"] => (row.origin === undefined && row.state === "waiting" ? "canceled" : row.state);
+
+/** 答えがあり、依頼を出した実行へ渡し終えていないか */
+export const undelivered = (row: ApprovalRow): boolean => row.state === "answered" && (row.delivery === "pending" || row.delivery === "delivering");
+
+/** 依頼のリポジトリの待ちを、全部読めているか。一部だけの一覧でも、読めなかったリポジトリを名前で絞れていれば、ほかのリポジトリは全部読めている（#3868） */
+export function isFullyRead(row: Pick<ApprovalRow, "origin"> | null, place: WaitingPlace, unreadRepositories: readonly UnreadRepositories[] | undefined): boolean {
+  if (place.complete !== false) return true;
+  const unread = unreadRepositories?.find((one) => one.container_id === place.container_id)?.repositories;
+  const repository = row?.origin?.repository.toLowerCase();
+  return unread !== undefined && repository !== undefined && !unread.some((name) => name.toLowerCase() === repository);
+}
 
 /** 承認でない依頼（`ndf ask` の質問と検証依頼）の区分か */
 export const isQuestion = (gate: ApprovalRow["gate"]): boolean => gate === "ask" || gate === "verify";

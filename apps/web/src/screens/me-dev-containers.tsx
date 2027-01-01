@@ -16,6 +16,7 @@ import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { usePollWhile } from "./shared/poll.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { RemainingNote } from "./shared/truncated-note.tsx";
 import { useVisibleReload } from "./shared/visible-reload.ts";
 
 // R19 の「ndfコンテナ」と「その他のコンテナ」の項目（#792・#931・#956。dev-containers.md）。
@@ -186,13 +187,19 @@ function HideButton({ container, online, busy, onHide }: { container: DevContain
   );
 }
 
-type NdfPanelProps = PanelProps & {
+// PC が一覧を上限で切ったときの、残りの数と全部を見る方法。切るのは「ndfコンテナ」と「その他のコンテナ」に分ける前なので、どちらにも同じ文を出す
+function DevContainersRemaining({ value }: Pick<DevContainersRead, "value">) {
+  const { t } = useI18n();
+  return <RemainingNote remaining={value?.remaining} all={t("settings.machines.devContainers.remainingAll")} />;
+}
+
+type NdfPanelProps = PanelProps & Pick<DevContainersRead, "value"> & {
   readonly rows: readonly NdfContainer[];
   readonly conversations: Conversations;
 };
 
 /** 「ndfコンテナ」の中身。開発コンテナの行には、状態・送信できること・表示の終了を添える */
-export function NdfContainersPanel({ rows, conversations, ...panel }: NdfPanelProps) {
+export function NdfContainersPanel({ value, rows, conversations, ...panel }: NdfPanelProps) {
   const { t } = useI18n();
   const { io } = panel;
   const { action, send } = useShowAction(panel);
@@ -238,6 +245,7 @@ export function NdfContainersPanel({ rows, conversations, ...panel }: NdfPanelPr
           })}
         </ul>
       )}
+      <DevContainersRemaining value={value} />
       {rows.some(({ container }) => container !== null) ? (
         <section data-part="dev-container-input">
           <h3>{t("settings.machines.devContainers.input.title")}</h3>
@@ -340,6 +348,7 @@ export function OtherContainersPanel({ value, kind, others, viewOnly, conversati
           })}
         </ul>
       )}
+      <DevContainersRemaining value={value} />
       <details>
         <summary>{t("settings.machines.devContainers.missing")}</summary>
         <p className="nd-note">{t("settings.machines.devContainers.missingHelp")}</p>

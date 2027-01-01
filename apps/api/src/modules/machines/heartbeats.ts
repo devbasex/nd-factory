@@ -1,9 +1,10 @@
 import type { HeartbeatPlace, HeartbeatRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import { machineKey, PLACES_MAX, type PlaceEntry } from "@nd-factory/contracts/rows/local";
+import type { MachineMarkRow } from "@nd-factory/contracts/rows/local/change-marks";
 import { machineTerminals } from "@nd-factory/contracts/rows/local/session-terminals";
 import { settledDisconnections } from "@nd-factory/contracts/triage-window";
-import { settledBeatWrite, transactionsOf, withMarks } from "@nd-factory/core/change-marks";
+import { beatEndWrite, transactionsOf, withMarks } from "@nd-factory/core/change-marks";
 import { cond, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
 import { newTokenSecret } from "@nd-factory/core/ids";
@@ -17,6 +18,7 @@ import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
 import { containersOnce } from "./containers-once.ts";
 import { supportsFeature } from "./features.ts";
+import { frontCheck } from "./front-check.ts";
 import type { RuntimeFacts } from "./features.ts";
 import { detachWantedFor, dropDetachChanges, isDetachOver } from "./detach-rows.ts";
 import { stopColumns, stopOrderFor } from "./machine-stops.ts";
@@ -222,7 +224,7 @@ async function plannedWrites(beat: Beat, approvals: ApprovalMachineRoutes, first
   const isUndone = row.detach !== undefined && isDetachOver(row, request.stop, supportsFeature(context.runtime, "machine_detach"));
   const conversations = request.paused ? [] : await activeWrites(beat, set);
   const also: TransactItem[] = [];
-  if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, request.dev_containers, nowMs));
+  if (request.dev_containers !== undefined) also.push(local.buildDevContainersWrite(auth.machineId, { items: request.dev_containers, remaining: request.dev_containers_remaining }, nowMs));
   if (isUndone) also.push(dropDetachChanges(auth.machineId));
   const storage = storageHeartbeat(row, request, nowMs);
   Object.assign(set, storage.set);
@@ -492,11 +494,12 @@ async function replyOf(beat: Beat, { planned, first, token, approvalsReply, sess
   return { body, guideMode, concurrency };
 }
 
-// 次の回を短い道で返すための控えを書く。切り離しの途中と、受け取るものが残っている回では控えを残さず、次の回も全部を読む
-async function keepSettled({ auth, deps, settle }: Beat, base: LongPath["base"], mark: Awaited<ReturnType<ApprovalMachineRoutes["settleMark"]>> | null, failures: readonly string[], { body, guideMode, concurrency }: Awaited<ReturnType<typeof replyOf>>): Promise<void> {
-  if (base === null || mark === null || failures.length > 0 || auth.row.detach !== undefined || !isSettled(body)) return;
-  const settled = { ...base, ...(guideMode === null ? {} : { guide_mode: guideMode }), concurrency };
-  await settle("短い道の控えを書けない", undefined, async () => void (await writeOne(deps.db, settledBeatWrite(mark, settled))));
+// 次の回を短い道で返すための控えと、照らした時刻（照らさなかった回は null）を書く。切り離しの途中と、受け取るものが残っている回では控えを残さず、次の回も全部を読む
+async function endBeat({ auth, deps, settle }: Beat, base: LongPath["base"], mark: MachineMarkRow, failures: readonly string[], { body, guideMode, concurrency }: Awaited<ReturnType<typeof replyOf>>, checkedAt: string | null): Promise<void> {
+  const settled = base === null || failures.length > 0 || auth.row.detach !== undefined || !isSettled(body) ? null : { ...base, ...(guideMode === null ? {} : { guide_mode: guideMode }), concurrency };
+  if (settled === null && checkedAt === null) return;
+  const values = { ...(settled === null ? {} : { settled_beat: settled }), ...(checkedAt === null ? {} : { front_checked_at: checkedAt }) };
+  await settle("短い道の控えを書けない", undefined, async () => void (await writeOne(deps.db, beatEndWrite(mark, values))));
 }
 
 /** 短い道でないハートビート。報告を書き、応答に載せる値を読む。セッションのコンテナの行は、初めの 1 度だけ読む */
@@ -531,6 +534,10 @@ export async function heartbeatsCreate(auth: MachineAuthOk, request: HeartbeatRe
   const isUnasked = mark !== null && (mark.asks ?? 0) === path.base?.asks;
   const asked = path.kind === "report" && isUnasked ? NO_ASKS : await askReads(beat, toggled, path.kind === "full" && path.hasNoInputs === true && isUnasked);
   const reply = await replyOf(beat, { planned, first, token, approvalsReply, sessions, asked });
-  await keepSettled(beat, path.base, mark, failures, reply);
-  return { kind: "ok", body: reply.body };
+  if (mark === null) return { kind: "ok", body: reply.body };
+  // 応答に載せる値を決めた後の、最後の段。失敗しても、応答と短い道の控えは変わらない
+  const front = path.kind === "full" ? await frontCheck({ ...beat, approvals, runtime: context.runtime, mark, hasInputs: asked.hasInputs, mayHoldRecords: path.hasNoInputs !== true, log: context.log }) : { reply: {}, checkedAt: null };
+  const body = { ...reply.body, ...front.reply };
+  await endBeat(beat, path.base, mark, failures, { ...reply, body }, front.checkedAt);
+  return { kind: "ok", body };
 }

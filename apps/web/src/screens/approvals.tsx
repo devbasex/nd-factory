@@ -5,6 +5,7 @@ import type { MessageKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { PANED_MEDIA } from "../ui/panels.ts";
 import { StatusBadge } from "../ui/status-badge.tsx";
+import { AnswerProjectContext, ProjectHead, type ShownProject } from "./shared/shown-project.tsx";
 import { TopBar } from "../ui/top-bar.tsx";
 import { useMedia } from "./documents/media.ts";
 import { isByFocus, isWaitingList } from "./frame/dock-places.ts";
@@ -179,11 +180,11 @@ function WaitingScreen({ client, io, frame, projects, paned }: ApprovalsScreenPr
               {selected === null ? (
                 <>
                   {back}
-                  <UnlistedDetail client={client} io={io} frame={frame} detailKey={selectedKey} unlisted={unlisted} onSettled={list.read.reload} />
+                  <UnlistedDetail client={client} io={io} frame={frame} detailKey={selectedKey} unlisted={unlisted} projectOf={list.projectOfApproval} onSettled={list.read.reload} />
                 </>
               ) : (
                 <div key={selected.key}>
-                  <WaitingDetail client={client} io={io} frame={frame} entry={selected} text={textOf(selected)} back={back} asked={questions.get(selected.key) ?? []} onAnswered={(message) => settle(selected, message)} onMissing={deny} />
+                  <WaitingDetail client={client} io={io} frame={frame} entry={selected} text={textOf(selected)} project={list.projectOf(selected.origin)} back={back} asked={questions.get(selected.key) ?? []} onAnswered={(message) => settle(selected, message)} onMissing={deny} />
                 </div>
               )}
             </section>
@@ -207,7 +208,7 @@ function AnsweredNotice({ notice, selectedKey, onClose }: { notice: Notice | nul
 }
 
 // 一覧に無い行の中身。読んだ依頼か、もう待っていないこと
-function UnlistedDetail({ client, io, frame, detailKey, unlisted, onSettled }: Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { detailKey: string; unlisted: Unlisted; onSettled: () => void }) {
+function UnlistedDetail({ client, io, frame, detailKey, unlisted, projectOf, onSettled }: Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { detailKey: string; unlisted: Unlisted; projectOf: WaitingListState["projectOfApproval"]; onSettled: () => void }) {
   const { t } = useI18n();
   const marks = useContext(DetailMarksContext);
   const gone = unlisted.id === null && !unlisted.reading;
@@ -232,17 +233,19 @@ function UnlistedDetail({ client, io, frame, detailKey, unlisted, onSettled }: P
       onSettled={onSettled}
       missing={<p data-state="notFound">{t("screens.approvals.detail.gone")}</p>}
       onRead={unlisted.onRead}
+      projectOf={projectOf}
     />
   );
 }
 
-type WaitingDetailProps = Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { entry: Entry; text: string; back: ReactNode; asked: readonly AskedQuestion[]; onAnswered: (message: MessageKey) => void; onMissing: () => void };
+type WaitingDetailProps = Pick<ApprovalsScreenProps, "client" | "io" | "frame"> & { entry: Entry; text: string; project: ShownProject; back: ReactNode; asked: readonly AskedQuestion[]; onAnswered: (message: MessageKey) => void; onMissing: () => void };
 
 // 選んだ行の材料と答えの欄
-function WaitingDetail({ client, io, frame, entry, text, back, asked, onAnswered, onMissing }: WaitingDetailProps) {
+function WaitingDetail({ client, io, frame, entry, text, project, back, asked, onAnswered, onMissing }: WaitingDetailProps) {
   const { t } = useI18n();
   return (
-    <>
+    <AnswerProjectContext value={project}>
+      <ProjectHead project={project} />
       {/* 選んだ行と同じ印と問いの 1 文を先頭に出し、一覧のどの行の詳細かが見て分かるようにする。承認の依頼は、この下に資料が自分の題を出す */}
       <div className="nd-back-head">
         {back}
@@ -259,6 +262,6 @@ function WaitingDetail({ client, io, frame, entry, text, back, asked, onAnswered
         <ItemWaiting client={client} io={io} item={entry.item} asked={asked} onSent={() => onAnswered("screens.approvals.notes.sent")} onDismissed={() => onAnswered("screens.approvals.notes.dismissed")} onAnswered={onAnswered} />
       ) : null}
       <ConversationLink place={entry.item?.place ?? null} />
-    </>
+    </AnswerProjectContext>
   );
 }

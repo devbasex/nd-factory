@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "34de67bd65df9e564693c74adead613533aac436",
-    "tag": "ndf--v13.0.3"
+    "commit": "68c146c304b9521c58e3f525cbd2194536c845af",
+    "tag": "ndf--v13.0.4"
   },
   "sections": [
     {
@@ -517,6 +517,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/container-list.md",
+      "id": "container-list",
+      "audience": "user",
+      "en": {
+        "title": "See the containers on your PC and how many more there are",
+        "summary": "See the container lists and how many are not shown, then see all of them on your PC"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/help.md",
       "id": "help",
       "audience": "user",
@@ -562,6 +571,16 @@
       "en": {
         "title": "Check just one issue before it is merged",
         "summary": "Add a label to an issue so that you are asked before that one is merged"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/file-approval.md",
+      "id": "ndf-file-approval",
+      "audience": "user",
+      "en": {
+        "title": "Check before merging only when chosen files change",
+        "summary": "Choose files that must not change unseen, and get an approval question only for work that changes them"
       }
     },
     {
@@ -616,6 +635,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/owned-elsewhere.md",
+      "id": "ndf-owned-elsewhere",
+      "audience": "user",
+      "en": {
+        "title": "When work started elsewhere has your issue",
+        "summary": "Read which computer or folder is working on an issue marked owned_elsewhere or locked"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/change-order.md",
       "id": "ndf-change-order",
       "audience": "user",
@@ -642,6 +671,16 @@
       "en": {
         "title": "Hand work in progress to another computer",
         "summary": "Move only the issues you choose, continue them there, and take them back if needed"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/two-plans.md",
+      "id": "ndf-two-plans",
+      "audience": "user",
+      "en": {
+        "title": "Rules for working in two places at once",
+        "summary": "Learn which computer or folder works on each issue, and what happens when one stops"
       }
     },
     {
@@ -716,6 +755,26 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-answered.md",
+      "id": "ndf-setting-answered",
+      "audience": "user",
+      "en": {
+        "title": "What to do after answering a settings question",
+        "summary": "Check that your answer reached the settings, then review and merge the pull request"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-summary.md",
+      "id": "ndf-setting-summary",
+      "audience": "user",
+      "en": {
+        "title": "See whether a settings question needs your answer",
+        "summary": "Read the text above the progress table to tell whether a settings question is waiting for you"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/setup-answer.md",
       "id": "ndf-setup-answer",
       "audience": "user",
@@ -766,6 +825,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/sub-repository-proposals.md",
+      "id": "ndf-sub-repository-proposals",
+      "audience": "user",
+      "en": {
+        "title": "Turn on Vision proposals for a sub-repository",
+        "summary": "Prepare a supporting repository so that the AI can propose ways to get closer to its Vision"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/sub-repository-migration.md",
       "id": "ndf-sub-repository-migration",
       "audience": "user",
@@ -782,6 +851,26 @@
       "en": {
         "title": "See when the next automatic check starts",
         "summary": "Read the name and next time of each check, and find out why one has not started"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/vision-proposals.md",
+      "id": "ndf-vision-proposals",
+      "audience": "user",
+      "en": {
+        "title": "Get proposals toward your Vision and choose what to build",
+        "summary": "Read the AI's ideas on what to add or drop, and pick only the ones to build"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/vision-proposals-interval.md",
+      "id": "ndf-vision-proposals-interval",
+      "audience": "user",
+      "en": {
+        "title": "Change how often Vision proposals arrive, or stop them",
+        "summary": "Set the interval for every project on your computer, or stop the proposals"
       }
     },
     {
@@ -843,6 +932,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/ndf-settings.md",
+      "id": "ndf-settings-rest",
+      "audience": "user",
+      "en": {
+        "title": "Read the NDF settings that do not fit on the page",
+        "summary": "Ask in a session to see every setting, including the ones not shown"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/own-startup-setting.md",
       "id": "own-startup-setting",
       "audience": "user",
@@ -897,6 +995,16 @@
       "en": {
         "title": "When work waits for a connection or a busy service",
         "summary": "Use the message in the progress table to tell whether to wait or ask to continue"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/old-ndf-computer.md",
+      "id": "ndf-old-ndf-computer",
+      "audience": "user",
+      "en": {
+        "title": "Update a computer that runs an old NDF",
+        "summary": "Update NDF on the computer named in the message, and check that work moves on"
       }
     },
     {
