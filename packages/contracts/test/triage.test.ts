@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type ApprovalGate, type AskMaterial, isHeld, organizerMayAnswer, type RelayMaterial, relayFits, relayTargetOf, relayUnmatched, TRIAGE_WINDOW_MS, triageReasonOf, type VerifyMaterial } from "../src/rows/decisions.ts";
+import { RESTART_ASK_SOURCE } from "../src/ndf-run.ts";
 import { INPUT_ANSWER_MAX } from "../src/rows/local.ts";
 import { isNoReplyNotice, TRIAGE_REPEATED_NOTE, triageAskText, triageAskTriager, triageReportText } from "../src/triage.ts";
 
@@ -20,6 +21,10 @@ describe("オーガナイザーが答えてよいか", () => {
     expect(organizerMayAnswer("ask", null)).toBe(false);
     expect(organizerMayAnswer("ask", ask("設定を 1 行戻す"))).toBe(true);
     expect(organizerMayAnswer("verify", null)).toBe(true);
+  });
+
+  it("セッションの再起動を聞く質問は、戻し方があっても答えられない（#3869）", () => {
+    expect(organizerMayAnswer("ask", { ask: { reversible: "後から再起動できる", source: RESTART_ASK_SOURCE } as AskMaterial })).toBe(false);
   });
 
   it("受け入れテストの行の ID の付いた検証依頼は答えられず、無いものは答えられる", () => {

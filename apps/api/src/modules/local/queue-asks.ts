@@ -34,14 +34,28 @@ export function talkOf(container: Pick<SessionContainerRow, "session_id">, sessi
   return currentConversationOf(sessions.filter((row) => row.container_id === container.session_id && row.role === role && (row.agent_id ?? null) === null && !isExpired(row.expire_at, nowMs)));
 }
 
+/** 終わった会話を、捌く者がいないと数えるまでの長さ（ミリ秒）。中継が会話を切り替える短い間を取り違えないよう、長くて 70 秒のハートビートが 1 回は届く長さにする */
+const TRIAGER_GONE_AFTER_MS = 2 * 60_000;
+
+/**
+ * 依頼と失敗を捌くよう頼める会話。終わって 2 分たった会話は、いないものとする（#3869）。
+ * 再開したセッションには前の会話の行が終わったまま残るので、再開からも 2 分待ち、新しい会話が届く前にいないと数えない
+ */
+export function triagerConversationOf(container: SessionContainerRow, sessions: readonly ListedSessionRow[], nowMs: number, role: Triager): ListedSessionRow | null {
+  const conversation = conversationOf(container, sessions, nowMs, role);
+  if (conversation?.state?.kind !== "ended") return conversation;
+  const goneSinceMs = Math.max(Date.parse(conversation.state.at), Date.parse(container.resumed_at ?? container.created_at));
+  return nowMs - goneSinceMs < TRIAGER_GONE_AFTER_MS ? conversation : null;
+}
+
 /**
  * 頼む先。バトラーの会話があればバトラー、無くオーガナイザーの会話があればオーガナイザー、どちらも無ければ null。
  * バトラーの端末が閉じられない選択画面（許可・信頼の確認など）で止まっている間は、バトラーがいないものとする（#1473）
  */
 export function triagerOf(container: SessionContainerRow, sessions: readonly ListedSessionRow[], nowMs: number): Triager | null {
-  const butler = conversationOf(container, sessions, nowMs, "butler");
+  const butler = triagerConversationOf(container, sessions, nowMs, "butler");
   if (butler !== null && butler.state?.terminal_waiting !== true) return "butler";
-  return conversationOf(container, sessions, nowMs) === null ? null : "organizer";
+  return triagerConversationOf(container, sessions, nowMs, "organizer") === null ? null : "organizer";
 }
 
 /** 失敗の要約値。頼む文に書き、捌く者が人へ回すときに失敗を指す */
@@ -60,8 +74,8 @@ const isDeliverable = (input: LocalInputRow): boolean => input.state !== "withdr
 function askTargetOf(fact: QueueStop, container: SessionContainerRow, sessions: readonly ListedSessionRow[], inputs: readonly LocalInputRow[], nowMs: number): { readonly conversation: ListedSessionRow; readonly triager: Triager } | null {
   const triager = triagerOf(container, sessions, nowMs);
   if (triager === null) return null;
-  const organizer = conversationOf(container, sessions, nowMs);
-  const butler = triager === "butler" ? conversationOf(container, sessions, nowMs, "butler") : null;
+  const organizer = triagerConversationOf(container, sessions, nowMs, "organizer");
+  const butler = triager === "butler" ? triagerConversationOf(container, sessions, nowMs, "butler") : null;
   const before = inputs.findLast((input) => input.container_id === container.session_id && input.origin === "ask_conversation" && isDeliverable(input) && isAskAbout(input.answers[0] ?? "", fact));
   const preferred = before === undefined ? (fact.gaveUp ? organizer : butler) : ([butler, organizer].find((row) => row?.session_id === before.session_id) ?? null);
   const conversation = preferred ?? butler ?? organizer;
@@ -102,7 +116,7 @@ export function autoAskWrites({ machineId, container, queue, sessions, inputs, c
   const nowMs = clock.epochMs();
   const now = clock.iso();
   const triager = triagerOf(container, sessions, nowMs);
-  const organizer = conversationOf(container, sessions, nowMs);
+  const organizer = triagerConversationOf(container, sessions, nowMs, "organizer");
   const sends = new Map<string, ListedSessionRow>();
   const marks: EscalatedFailure[] = [];
   let due: string | null = null;

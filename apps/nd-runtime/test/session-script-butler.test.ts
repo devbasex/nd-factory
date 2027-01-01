@@ -3,6 +3,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { env } from "node:process";
 import { fileURLToPath } from "node:url";
+import { RESTART_ASK_SOURCE, versionRestartAsks } from "@nd-factory/contracts/ndf-run";
 import { describe, expect, it } from "vitest";
 import { SES } from "./fixtures/fake-docker.ts";
 import { root, useSessionRoot } from "./fixtures/session-root.ts";
@@ -117,6 +118,102 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
 
     it("butler: 立てられなければ失敗を返す（nd ランタイムが続けての失敗を数える）", async () => {
       expect(await keep([organizerRow(true)], { spawn: `"relay spawn") echo '{"status":"stopped"}'; exit 1 ;;` })).toBe(14);
+    });
+
+    describe("NDF のメジャーバージョンの違い（#3869）", () => {
+      const ID = "0123456789abcdef0123456789abcdef";
+      const OTHER = "f".repeat(32);
+      const MARK = () => join(root, ".nd", "restart-asked");
+      type Waiting = { id: string; source: string };
+      type World = { installed?: string; relays: readonly object[]; waiting?: readonly Waiting[]; spawns?: boolean; language?: string };
+      /** 偽の ndf で手順を打つ。待っている質問は asks.json に置き、`ask open` は渡された中身を残して質問を 1 件足し、`ask retract` は外す */
+      const step = async (args: readonly string[], { installed = "13.0.1", relays, waiting, spawns = false, language }: World): Promise<{ code: number; stdout: string }> => {
+        const bin = join(root, "bin");
+        for (const dir of [join(root, "web"), join(root, ".nd"), bin]) await mkdir(dir, { recursive: true });
+        await writeFile(join(root, ".nd", "consultation"), "  \n");
+        const asks = join(root, "asks.json");
+        if (waiting !== undefined) await writeFile(asks, JSON.stringify({ items: waiting }));
+        if (language !== undefined) await writeFile(join(root, "language.json"), JSON.stringify({ language }));
+        const rows = JSON.stringify({ items: relays }).replaceAll("<web>", join(root, "web"));
+        const opened = `jq -c . >> "${root}/opened"; echo "$4" >> "${root}/opened-in"; jq -c '.items += [{id: "${ID}", source: "${RESTART_ASK_SOURCE}"}]' "${asks}" > "${asks}.new" && mv "${asks}.new" "${asks}"; echo '{"items":[{"id":"${ID}"}]}'`;
+        const retracted = `echo "$3" >> "${root}/retracted"; jq -c --arg id "$3" '.items |= map(select(.id != $id))' "${asks}" > "${asks}.new" && mv "${asks}.new" "${asks}"`;
+        await writeFile(
+          join(bin, "ndf"),
+          `#!/bin/sh\ncase "$1 $2" in\n"--version ") echo "ndf ${installed}" ;;\n"relay spawn") exit ${spawns ? 0 : 1} ;;\n"relay ls") echo '${rows}' ;;\n"ask list") cat "${asks}" ;;\n"ask open") ${opened} ;;\n"ask retract") ${retracted} ;;\n*) exit 9 ;;\nesac\n`,
+          { mode: 0o755 },
+        );
+        const script = fileURLToPath(new URL("../session/session.sh", import.meta.url));
+        const done = spawnSync("bash", [script, ...args], { env: { PATH: `${bin}:${env["PATH"] ?? ""}`, HOME: root, ND_WORK: root, ND_RELAY: root, ND_SECRETS: join(root, "none"), ND_LANGUAGE: join(root, "language.json") }, input: JSON.stringify(versionRestartAsks(12, 13)), encoding: "utf8" });
+        return { code: done.status ?? -1, stdout: done.stdout };
+      };
+      const lines = async (name: string): Promise<string[]> => (await readFile(join(root, name), "utf8").catch(() => "")).split("\n").filter((line) => line !== "");
+      const relay = (name: string, version: string | null, running = true) => ({ name, running, cwd: "<web>", ...(version === null ? {} : { version }) });
+
+      it("butler: 立てられず、動いている中継のメジャーバージョンが今の NDF と違えば、専用の終了コードと 2 つのバージョンを返す", async () => {
+        expect(await step(["butler"], { relays: [relay("session", "12.9.3")] })).toEqual({ code: 23, stdout: "version_mixed: 12 13\n" });
+      });
+
+      it.each([
+        ["メジャーバージョンが同じ", [relay("session", "13.2.0")], "13.0.1"],
+        ["違う中継が止まっている", [relay("session", "13.0.1"), relay("butler", "12.9.3", false)], "13.0.1"],
+        ["中継のバージョンが分からない", [relay("session", null)], "13.0.1"],
+        ["今の NDF のバージョンを読めない", [relay("session", "12.9.3")], ""],
+      ])("butler: 立てられなくても、%sなら、ほかの失敗と同じ終了コードにする", async (_name, relays, installed) => {
+        expect(await step(["butler"], { relays, installed })).toEqual({ code: 14, stdout: "" });
+      });
+
+      it("butler: メジャーバージョンが違っても、立てられれば成功を返す", async () => {
+        expect(await step(["butler"], { relays: [relay("session", "12.9.3")], spawns: true })).toEqual({ code: 0, stdout: "" });
+      });
+
+      const ASK_RESTART = ["ask-restart", "12", "13"];
+      const old = [relay("session", "12.9.3")];
+
+      it("ask-restart: 理由を添えた質問を 1 件だけ出す。答えを待つ間も「再起動しない」の後も重ねず、もう一度上がったら前の質問を取り下げて出し直す", async () => {
+        expect((await step(ASK_RESTART, { relays: old, waiting: [] })).code).toBe(0);
+        const [asked] = (await lines("opened")).map((line) => JSON.parse(line) as { source: string; problem: string; target: { place: string } });
+        expect(asked).toMatchObject({ source: RESTART_ASK_SOURCE, problem: expect.stringContaining("NDF が 12 から 13 に上がりました") as string });
+        expect(await readFile(asked?.target.place ?? "", "utf8")).toBe("session: 12.9.3\nndf 13.0.1\n");
+        expect(await lines(".nd/restart-asked")).toEqual([`12 13 ${ID}`]);
+        // 答えを待つ間
+        expect((await step(ASK_RESTART, { relays: old })).code).toBe(0);
+        // 「再起動しない」と答えて、待つ質問が無くなった後
+        expect((await step(ASK_RESTART, { relays: old, waiting: [] })).code).toBe(0);
+        expect(await lines("opened")).toHaveLength(1);
+        // さらに上がった
+        expect((await step(["ask-restart", "12", "14"], { relays: old, installed: "14.0.0", waiting: [{ id: ID, source: RESTART_ASK_SOURCE }] })).code).toBe(0);
+        expect(await lines("retracted")).toEqual([ID]);
+        expect(await lines("opened")).toHaveLength(2);
+        expect(await lines(".nd/restart-asked")).toEqual([`12 14 ${ID}`]);
+      });
+
+      it("ask-restart: 会話から頼んだ再起動の質問が答えを待っていれば、新しく出さない", async () => {
+        expect((await step(ASK_RESTART, { relays: old, waiting: [{ id: OTHER, source: RESTART_ASK_SOURCE }, { id: ID, source: "ndf-ask:environment" }] })).code).toBe(0);
+        expect(await lines("opened")).toEqual([]);
+        expect(await lines(".nd/restart-asked")).toEqual([`12 13 ${OTHER}`]);
+      });
+
+      it.each([["ja", "ja", "このセッションを再起動しますか"], ["fr", "en", "Restart this session?"]])("ask-restart: 対話の言語が %s なら、%s の文で聞く", async (language, asked, question) => {
+        await step(ASK_RESTART, { relays: old, waiting: [], language });
+        expect(JSON.parse((await lines("opened"))[0] ?? "")).toMatchObject({ question });
+        expect(await lines("opened-in")).toEqual([asked]);
+      });
+
+      it("butler: 再起動せずに両方が今のバージョンで動いたら、残った質問を取り下げて印を消す。片方が前のバージョンなら残す", async () => {
+        await step(ASK_RESTART, { relays: old, waiting: [] });
+        await step(["butler"], { relays: [relay("session", "12.9.3"), relay("butler", "13.0.1")] });
+        expect(await lines("retracted")).toEqual([]);
+        expect((await step(["butler"], { relays: [relay("session", "13.0.1"), relay("butler", "13.0.1")] })).code).toBe(0);
+        expect(await lines("retracted")).toEqual([ID]);
+        await expect(readFile(MARK())).rejects.toThrow("ENOENT");
+      });
+
+      it("start: 始め直したら、印を消す", async () => {
+        await mkdir(join(root, ".nd"), { recursive: true });
+        await writeFile(MARK(), `12 13 ${ID}\n`);
+        await spawned();
+        await expect(readFile(MARK())).rejects.toThrow("ENOENT");
+      });
     });
   });
 });
