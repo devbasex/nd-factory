@@ -528,11 +528,11 @@ describe("スマートフォンの幅", () => {
     let worker: EventTarget;
     beforeEach(() => {
       worker = new EventTarget();
-      Object.defineProperty(navigator, "serviceWorker", { value: Object.assign(worker, { getRegistration: async () => undefined }), configurable: true });
+      Object.defineProperty(navigator, "serviceWorker", { value: Object.assign(worker, { getRegistration: async () => undefined, ready: Promise.resolve({ active: null }) }), configurable: true });
     });
     afterEach(() => void Reflect.deleteProperty(navigator, "serviceWorker"));
     /** Service Worker が、押した通知の依頼を開くよう頼む */
-    const pressNotice = () => act(async () => void worker.dispatchEvent(Object.assign(new Event("message"), { data: { type: "notice-open", url: `${window.location.origin}${itemUrl("approval")}` }, ports: [] })));
+    const pressNotice = (to = itemUrl("approval")) => act(async () => void worker.dispatchEvent(Object.assign(new Event("message"), { data: { type: "notice-open", url: `${window.location.origin}${to}` }, ports: [] })));
 
     it("移ると消える書きかけがあるページでは移らずに知らせ、「依頼へ移る」を押したときだけ移る", async () => {
       await openWorld("/me?item=profile", twoSessions());
@@ -544,6 +544,64 @@ describe("スマートフォンの幅", () => {
       expect(window.location.pathname).toBe("/me");
       expect(name().value).toBe("書きかけの名前");
       await on(() => button("依頼へ移る")).click();
+      await at(materialUrl("approval"));
+      await settle(() => expect(textOf(one("main"))).toContain(TITLES.approval));
+    });
+
+    it("別の会話を見ていても、依頼の出たセッションの会話とその依頼の詳細が開き、書きかけは残る。通知は既読にする（#3678）", async () => {
+      widen();
+      const notice_id = "ntc_01935b4e-7c2a-7d10-8f3e-000000000001";
+      const world = twoSessions();
+      world.replies["notices.mark_read"] = { ok: true, item: { notice_id, read_at: "2026-01-02T03:10:00.000Z" } };
+      await openWorld(SECOND, world);
+      await settle(() => void chatTab("organizer-2")());
+      await on(composer).fill("書きかけの指示");
+      // 一覧を読み終えてから押す
+      await settle(() => expect(textOf(one("[data-count]", bell()))).toBe("3"));
+      await pressNotice(`${itemUrl("question")}&notice=${notice_id}&via=web_push`);
+      await reads("question");
+      // 640 px 以上では、詳細の URL を「承認待ち・問い合わせ」の形にそろえ、会話はその横のタブに開く
+      await at(`/approvals?item=${encodeURIComponent(`approval:${IDS.question}`)}&notice=${notice_id}&via=web_push`);
+      await settle(() => void chatTab("organizer-1")());
+      await settle(() => expect(world.calls.filter((c) => c.name === "notices.mark_read").map((c) => c.item)).toEqual([{ notice_id, via: "web_push" }]));
+      await press(listed("organizer-2"));
+      await at(SECOND);
+      await settle(() => expect(composer().value).toBe("書きかけの指示"));
+    });
+
+    it.each([
+      ["answered", "スマートフォン", 360],
+      ["canceled", "スマートフォン", 360],
+      ["answered", "PC", 1280],
+      ["canceled", "PC", 1280],
+    ] as const)("押す前に %s になった依頼は、%s の幅でもその結果を出す（#3678）", async (state, _name, width) => {
+      widen(width);
+      const world = twoSessions();
+      const item = { ...MERGE, state, ...(state === "answered" ? { delivery: "delivered", answer: ANSWER } : {}) };
+      world.replies["approvals.list"] = listOf([]);
+      world.replies["approvals.get"] = { ok: true, item };
+      await openWorld(SECOND, world);
+      await settle(() => void composer());
+      await pressNotice();
+      const narrow = width === 360;
+      await at(narrow ? materialUrl("approval") : itemUrl("approval"));
+      const shown = () => (narrow ? one("main .nd-panel") : detail());
+      await settle(() => expect(textOf(state === "answered" ? one("[data-answered]", shown()) : shown())).toContain(state === "answered" ? "acme" : "今の状態: 取り消し済み"));
+      if (!narrow) chatTab("organizer-1")();
+    });
+
+    it("依頼の出たセッションが一覧に無いか、依頼を読めなければ、依頼の詳細だけを開く（#3678）", async () => {
+      const world = twoSessions();
+      world.replies["approvals.list"] = listOf([]);
+      world.replies["approvals.get"] = { ok: true, item: { ...MERGE, place: { ...(MERGE["place"] as object), container_id: "dev-gone" } } };
+      await openWorld(SECOND, world);
+      await settle(() => void composer());
+      await pressNotice();
+      await at(itemUrl("approval"));
+      world.replies["approvals.get"] = { ok: false, status: 404, reason: "not_found" };
+      await openWorld(SECOND, world);
+      await settle(() => void composer());
+      await pressNotice();
       await at(itemUrl("approval"));
     });
   });
