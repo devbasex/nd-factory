@@ -64,7 +64,7 @@ import { createProjectHandlers, type ProjectModuleDeps } from "../modules/projec
 import { createProjectsOfTeams, projectTargetOf } from "../modules/projects/rows.ts";
 import { createPrivateRepositoriesCheck, createPrivateRepositoryCheck } from "../modules/secrets/delivery.ts";
 import { createDirectCipher, createSecretDecryptor, createSecretEncryptor } from "../modules/secrets/encrypt.ts";
-import { createSecretEntryCheck, createSecretHandlers, createTransferCheck, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
+import { createHeldRegister, createSecretEntryCheck, createSecretHandlers, createTransferCheck, createTransferRegister, type SecretModuleDeps } from "../modules/secrets/index.ts";
 import { createSaasHandlers, featureFlagsOf, firstSaasOwnerAtSignin, releaseSaasOwnerOf, saasAdminOf } from "../modules/saas/index.ts";
 import { createSeatsOf } from "../modules/teams/seats-of.ts";
 import { releaseSeatsOf } from "../modules/teams/delete.ts";
@@ -531,6 +531,7 @@ const notifierOf = (env: Readonly<Record<string, string | undefined>>, settings:
 // PC から転送の値は、暗号化の権限を持つ受け取りの関数（secret-intake-fn）だけが登録できる。ほかの関数でも組むが、KMS が断る
 const secretIntakeOf = (deps: Parameters<typeof createTransferRegister>[0]) => ({
   registerTransferred: createTransferRegister(deps),
+  registerHeld: createHeldRegister(deps),
   checkTransfer: createTransferCheck(deps),
   checkSecretEntry: createSecretEntryCheck(deps),
 });

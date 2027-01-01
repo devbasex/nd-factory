@@ -4,7 +4,7 @@ import { FIRST_ACCOUNT_GROUP, type HeldAccountGroupRef } from "@nd-factory/contr
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { givenSecretCodec, givenSecretKey, type SecretTransferProblem, type SecretTransferResult, type SecretTransferTarget } from "@nd-factory/contracts/rows/local";
-import type { SecretEntryChange } from "@nd-factory/contracts/rows/local/setting-proposals";
+import type { HeldEntryChange, SecretEntryChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import {
   secretCodec,
   SECRET_VALUE_MAX_BYTES,
@@ -533,11 +533,11 @@ export function createTransferCheck(deps: SecretModuleDeps): TransferCheck {
 const refusedAs = (reason: SecretTransferProblem): SecretTransferResult => ({ status: "refused", reason, secret_id: null });
 
 /** 転送が置き換える、同じ名前の登録済みのシークレット。1 つの人には「どのグループでも使う」ものも同じ名前と数える（groupToEnter の sameName） */
-async function namedSecret(db: Db, holderId: string, name: string, group: HeldAccountGroupRef | undefined): Promise<Loaded<SecretRow> | null> {
+async function namedSecret(db: Db, place: Omit<Parameters<typeof secretNameKey>[0], "account_group">, group: HeldAccountGroupRef | undefined): Promise<Loaded<SecretRow> | null> {
   const columns = [group === undefined || group === FIRST_ACCOUNT_GROUP ? undefined : group, "any"] as const;
   for (const column of columns) {
-    const named = await load(db, secretNameCodec, secretNameKey({ holder_id: holderId, name, ...groupColumn(column) }), "secrets");
-    if (named !== null) return load(db, secretCodec, secretKey({ holder_id: holderId, secret_id: named.row.secret_id }), "secrets");
+    const named = await load(db, secretNameCodec, secretNameKey({ ...place, ...groupColumn(column) }), "secrets");
+    if (named !== null) return load(db, secretCodec, secretKey({ holder_id: place.holder_id, secret_id: named.row.secret_id }), "secrets");
   }
   return null;
 }
@@ -547,19 +547,60 @@ async function namedSecret(db: Db, holderId: string, name: string, group: HeldAc
  * 呼ぶ。用途が要るかは確定のときに見たので、ここでは見ない（前の版が受けた確定には用途が無い）。名前がツールのものなら tool を付け、置き換えでは今の用途を残す。席・書ける人・断る名前と値・名前の重なりを、フロントからの登録と 2 つ持たない（T6）。組み直しはせず、書き込みが外れたら conflict を返す
  */
 export function createTransferRegister(deps: SecretModuleDeps): TransferRegister {
-  const create = createSecret(deps);
-  const update = updateSecret(deps);
+  const register = createRegister(deps);
   return async (db, clock, userId, { value, ...entry }) => {
     const { target, kind } = entry;
     const holder = transferHolderOf(target);
     if (holder === null) return refusedAs("not_found");
+    const named = async () => await namedSecret(db, { holder_id: holder.holder === "user" ? userId : holder.team_id, name: target.name }, entry.group);
+    return await register(humanContextOf(db, clock, userId), { ...transferredSecretOf(holder, entry), value }, target.replace ? { holder, named, over: { kind, delivery: target.delivery, project_ids: target.project_ids } } : null);
+  };
+}
+
+/** 本人がカードで確定した、預けた値の登録 1 件。group は利用者の置き場の登録先のアカウントグループ */
+type HeldSecret = { readonly change: HeldEntryChange; readonly group: HeldAccountGroupRef | undefined; readonly replace: boolean; readonly value: string };
+/** 確定した本人として、預けた値を登録するか置き換える。書き込みまで済ませ、結果を返す */
+export type HeldRegister = (db: Db, clock: Clock, userId: Id<"usr">, entry: HeldSecret) => Promise<SecretTransferResult>;
+
+/** PC から転送と同じ登録に、預けた値の案の置き場・ツール・用途を渡す。置き換えでは、入力のカードと同じく値だけを替え、渡し方と渡すプロジェクトは今のまま残す */
+export function createHeldRegister(deps: SecretModuleDeps): HeldRegister {
+  const register = createRegister(deps);
+  return async (db, clock, userId, { change, group, replace, value }) => {
+    const { place, name, secret_kind: kind, delivery, tool, description } = change;
     const ctx = humanContextOf(db, clock, userId);
-    let output = await create({ ...transferredSecretOf(holder, entry), value }, ctx);
+    const holder = holderOf(place);
+    const named = async () => {
+      const found = await writablePlace(ctx, holder);
+      if (!found.ok) return null;
+      const { holderId, teamId } = found.place;
+      return await namedSecret(db, { holder_id: holderId, name, ...(teamId === undefined ? {} : { team_id: teamId }) }, group);
+    };
+    const item = { ...place, ...(group === undefined ? {} : { account_group: group }), name, kind, delivery, ...(tool === undefined ? {} : { tool }), ...(description === undefined ? {} : { description }), value };
+    return await register(ctx, item, replace ? { holder, named, over: {} } : null);
+  };
+}
+
+/** 置き場を指す項目だけ */
+function holderOf(place: HeldEntryChange["place"]): HolderRef {
+  if (place.holder === "user") return { holder: "user" };
+  return place.holder === "project" ? { holder: "project", project_id: place.project_id } : { holder: "team", team_id: place.team_id };
+}
+
+/** 同じ名前の登録済みの値を置き換えるときの、置き場・登録済みの行の読み方・値と一緒に替える項目 */
+type Replacing = { readonly holder: HolderRef; readonly named: () => Promise<Loaded<SecretRow> | null>; readonly over: object };
+
+/** 値 1 つを登録する。同じ名前があれば、replacing のときだけ置き換える。書き込みまで済ませる */
+function createRegister(deps: SecretModuleDeps) {
+  const create = createSecret(deps);
+  const update = updateSecret(deps);
+  return async (ctx: HandlerContext, item: SecretToEnter & { readonly value: string }, replacing: Replacing | null): Promise<SecretTransferResult> => {
+    const { db } = ctx;
+    let output = await create(item, ctx);
     let status: "registered" | "replaced" = "registered";
-    if (!output.result.ok && output.result["reason"] === "name_taken" && target.replace) {
-      const current = await namedSecret(db, holder.holder === "user" ? userId : holder.team_id, target.name, entry.group);
+    if (!output.result.ok && output.result["reason"] === "name_taken" && replacing !== null) {
+      const current = await replacing.named();
       if (current === null) return refusedAs("conflict");
-      output = await update({ ...holder, secret_id: current.row.secret_id, version: current.row.version, kind, delivery: target.delivery, project_ids: target.project_ids, value }, ctx);
+      output = await update({ ...replacing.holder, ...replacing.over, secret_id: current.row.secret_id, version: current.row.version, value: item.value } as UpdateItem, ctx);
       status = "replaced";
     }
     if (!output.result.ok) return refusedAs(TRANSFER_REASONS[String(output.result["reason"])] ?? "conflict");

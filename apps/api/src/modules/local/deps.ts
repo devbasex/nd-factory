@@ -5,7 +5,7 @@ import type { GithubApp } from "../projects/github-app.ts";
 import type { FeatureFlags } from "../saas/flags.ts";
 import type { PrivateRepositoryCheck } from "../secrets/delivery.ts";
 import type { SecretDecryptor } from "../secrets/encrypt.ts";
-import type { SecretEntryCheck, TransferCheck, TransferRegister } from "../secrets/index.ts";
+import type { HeldRegister, SecretEntryCheck, TransferCheck, TransferRegister } from "../secrets/index.ts";
 import type { EditorAccess } from "./editors.ts";
 import type { ImageStore } from "./input-images.ts";
 import type { CarryAccess } from "./session-carries.ts";
@@ -26,6 +26,8 @@ export type LocalDeps = {
   readonly decrypt?: SecretDecryptor;
   // PC から転送で確定した値を、確定した本人として登録する（secrets の createTransferRegister）。無ければ、値を受けたときに投げる
   readonly registerTransferred?: TransferRegister;
+  // 本人が確定した、預けた値を登録する（secrets の createHeldRegister）。無ければ、値を受けたときに投げる
+  readonly registerHeld?: HeldRegister;
   // 確定を待たない転送の候補を、値を読む前に登録と同じ判定に通す（secrets の createTransferCheck）。無ければ、その転送を受けるときに投げる
   readonly checkTransfer?: TransferCheck;
   // シークレットの入力のカードの案を、登録と同じ判定に通す（secrets の createSecretEntryCheck）。無ければ、その案を受けるときに投げる

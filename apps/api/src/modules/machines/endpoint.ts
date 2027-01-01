@@ -683,7 +683,7 @@ async function settingPlansCreate(exchange: Exchange): Promise<HttpResponse> {
   if (!request.success) return problem(400, "body_invalid");
   const { session_id, changes, role = "other" } = request.data;
   return commitAndReply(exchange, [...ownAudit({ targetIds: { session_id } })], async () => {
-    const result = await local.settingPlansCreate(deps.db, deps.clock, auth.row, request.data, auditOf, { detailed: supportsFeature(runtime, "current_settings"), project: supportsFeature(runtime, "session_settings") });
+    const result = await local.settingPlansCreate(deps.db, deps.clock, auth.row, request.data, auditOf, { detailed: supportsFeature(runtime, "current_settings"), project: supportsFeature(runtime, "session_settings"), held: supportsFeature(runtime, "held_secrets") });
     const outcome = result.result === "refused" ? { reason: result.reason } : result.result !== "planned" ? {} : { plan_id: result.plan_id };
     log.info("設定の案を受けた", { machine_id: auth.machineId, session_id, result: result.result, kinds: changes.map((change) => change.kind), role, ...outcome });
     return { result };
@@ -809,10 +809,10 @@ async function featureUsageGet(exchange: Exchange): Promise<HttpResponse> {
 // PC の認証情報の転送の確定の受け渡しと、確定した値の受け取り。値を受けるのは、暗号化だけができる受け取りの関数（secret-intake-fn）への経路だけで、
 // ほかの関数へ届いても KMS の暗号化の権限が無く登録できない。値・名前・場所はログにも操作の記録にも出さず、記録に残すのは確定とシークレットの ID だけ
 async function secretTransfersList(exchange: Exchange): Promise<HttpResponse> {
-  const { auth, json, deps, local, ownAudit, nowMs } = exchange;
+  const { auth, json, deps, local, runtime, ownAudit, nowMs } = exchange;
   if (!secretTransfersRequest.safeParse(json).success) return problem(400, "body_invalid");
-  const handed = await local.secretTransfersList(deps.db, auth.machineId, nowMs);
-  return commitAndReply(exchange, [...ownAudit({ targetIds: { transfer_ids: handed.transfers.map((transfer) => transfer.transfer_id) } })], async () => handed);
+  const handed = await local.secretTransfersList(deps.db, auth.machineId, nowMs, supportsFeature(runtime, "held_secrets"));
+  return commitAndReply(exchange, [...ownAudit({ targetIds: { transfer_ids: [...handed.transfers, ...(handed.held_transfers ?? [])].map((transfer) => transfer.transfer_id) } })], async () => handed);
 }
 
 async function secretTransferDeliver(exchange: Exchange): Promise<HttpResponse> {
