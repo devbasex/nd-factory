@@ -14,10 +14,11 @@ import type { LocalMachineRoutes } from "../local/index.ts";
 import { isAnswerHeld } from "../local/session-pauses.ts";
 import { load, type Loaded } from "../projects/rows.ts";
 import { type RuntimeFacts, supportsFeature } from "./features.ts";
+import { frontNoticeMarks } from "./front-check-notices.ts";
 import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 
 // 照らし（docs/nd-factory/detail/decisions.md の「食い違いの照らし」）の段。全部を読むハートビートの最後に 5 分ごとに行い、食い違いを数え、直しを頼み、見張りの行と記録を書く。
-// 依頼の中身・答え・状態と、会話の文は書き換えない。会話への頼みと持ち主への知らせは、まだ作っていないので出さない。
+// 依頼の中身・答え・状態と、会話の文は書き換えない。会話への頼みと、持ち主への知らせ（front-check-notices.ts）へのつなぎは、まだ作っていないので出さない。
 // 照らす対象を足すときは、FrontView を返す読み手を別のファイルに作り、viewsOf に足す
 
 /** この段に使う時間の上限（ミリ秒）。超えたら次の回に回す */
@@ -194,11 +195,11 @@ async function compare(beat: FrontBeat, row: FrontWatchRow | null, sessions: Ses
   return { candidates, isWaiting, fixes: [...fixes.values()], isWoken, records: tally.records() };
 }
 
-/** 見張りの行の書き込み。変わらなければ null。待っているものも食い違いも渡す記録も無ければ、読んだときから変わっていないときだけ消す */
+/** 見張りの行の書き込み。変わらなければ null。PC がつながったので、つながっていないことを知らせた印は残さない。待っているものも食い違いも渡す記録も無ければ、読んだときから変わっていないときだけ消す */
 function watchWrite({ auth }: FrontBeat, read: Loaded<FrontWatchRow> | null, { candidates, isWaiting }: Pick<Round, "candidates" | "isWaiting">, records: readonly FrontRecord[]): TransactItem | null {
   const { machineId: machine_id, userId: user_id } = auth;
   if (!isWaiting && candidates.length === 0 && records.length === 0)
-    return read === null ? null : deleteIfVersion({ table: "local", key: frontWatchKey({ machine_id }), expect: read.stored, onConflict: "fail" });
+    return read === null ? null : { ...deleteIfVersion({ table: "local", key: frontWatchKey({ machine_id }), expect: read.stored, onConflict: "fail" }), marks: frontNoticeMarks(read.row, null, machine_id) };
   const remaining = candidates.length - FRONT_CANDIDATES_MAX;
   const values: Omit<FrontWatchRow, "schema_version" | "version" | "incarnation"> = {
     machine_id,
@@ -211,7 +212,7 @@ function watchWrite({ auth }: FrontBeat, read: Loaded<FrontWatchRow> | null, { c
   if (read === null) return putIfAbsent({ table: "local", item: rowToCreate(frontWatchCodec, { ...values, version: 1 }), onConflict: "fail" });
   const { schema_version, version, incarnation } = read.row;
   const next: FrontWatchRow = { ...values, schema_version, version, incarnation };
-  return isDeepStrictEqual(next, read.row) ? null : replaceRead({ table: "local", codec: frontWatchCodec, read, next, onConflict: "fail" });
+  return isDeepStrictEqual(next, read.row) ? null : { ...replaceRead({ table: "local", codec: frontWatchCodec, read, next, onConflict: "fail" }), marks: frontNoticeMarks(read.row, next, machine_id) };
 }
 
 /** 見つけた数・直した数を、セッションを除いて対象と理由ごとにまとめ、API のログに残す。名前も ID も書かない */

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { FEATURE_DISABLED, NOTICE_FLAGS } from "@nd-factory/contracts/feature-flags";
-import { digestHoursOf, destinationCodec, type DestinationRow, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
+import { digestHoursOf, destinationCodec, type DestinationRow, isMachineNotice, type MachineNoticeKind, noticeCodec, type NoticeRow } from "@nd-factory/contracts/rows/notices";
 import type { Principal } from "@nd-factory/core/auth";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate } from "@nd-factory/core/conditional-write";
 import type { Db, StoredRow } from "@nd-factory/core/db";
@@ -53,9 +53,9 @@ async function newestNotices(db: Db, userId: string, range: NoticeRange, accept:
   return out.slice(0, limit);
 }
 
-// 一覧に並べる通知。所有PC のストレージの通知（storage）はプロジェクトを持たず、フロントの帯と所有PC に出す
-type ListedNotice = NoticeRow & { readonly project_id: string; readonly kind: Exclude<NoticeRow["kind"], "storage"> };
-const listed = (row: NoticeRow): row is ListedNotice => row.project_id !== undefined && row.kind !== "storage";
+// 一覧に並べる通知。所有PC の知らせ（ストレージの通知と食い違いの通知）はプロジェクトを持たず、フロントの帯・所有PC・セッションの欄に出す
+type ListedNotice = NoticeRow & { readonly project_id: string; readonly kind: Exclude<NoticeRow["kind"], MachineNoticeKind> };
+const listed = (row: NoticeRow): row is ListedNotice => row.project_id !== undefined && !isMachineNotice(row.kind);
 
 // 持ち主だけが読める依頼の通知は、依頼と同じく、本人のログインにだけ見せる（委任には無いものと同じ）
 const readable = (principal: Principal, row: NoticeRow): boolean => row.owner_only !== true || principal.kind === "human";

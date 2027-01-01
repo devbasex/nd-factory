@@ -126,6 +126,19 @@ describe("所有PC のストレージの通知（#1763）", () => {
   const seedStorageNotice = (s: ReturnType<typeof setup>, notice: NonNullable<NoticeRow["storage"]>["notice"] = FACTS.notice) =>
     s.w.table.seed("notices", writeRow(noticeCodec, { schema_version: 1, version: 1, incarnation: INC, notice_id: `ntc_${uuid(0x5701)}`, user_id: OWNER, kind: "storage", target_id: MCH, storage: { ...FACTS, notice }, occurred_at: new Date(s.w.now.ms).toISOString(), deliveries: {} }));
 
+  it("フロントとの食い違いの通知も、待たせずに送り、押すと所有PC を開く。通知の一覧には並べない", async () => {
+    const s = setup();
+    const phone = device();
+    await s.add(phone.item);
+    const slack = await s.slack();
+    await s.w.call(human(OWNER), "notification_targets.update", { destination_id: slack.item["destination_id"], digest: true }, false);
+    s.w.table.seed("notices", writeRow(noticeCodec, { schema_version: 1, version: 1, incarnation: INC, notice_id: `ntc_${uuid(0x5702)}`, user_id: OWNER, kind: "front", target_id: MCH, front: { machine_name: "acme-pc", kinds: ["offline"] }, occurred_at: new Date(s.w.now.ms).toISOString(), deliveries: {} }));
+    await s.deliver();
+    expect(phone.open(s.sent.find((r) => r.url === phone.item.endpoint)?.body as Buffer)).toMatchObject({ title: "PC がつながっていません: acme-pc", url: `${ORIGIN}/me/machines?machine=${MCH}&notice=ntc_${uuid(0x5702)}`, tag: MCH, kind: "front" });
+    expect(s.sent.some((r) => r.url === SLACK_URL)).toBe(true);
+    expect(await s.w.read(human(OWNER), "notices.list", {})).toMatchObject({ ok: true, items: [] });
+  });
+
   it("まとめて受け取る通知先にも待たせずに送り、Web Push と Slack に同じ文を出し、押すと所有PC を開く。通知の一覧には並べない", async () => {
     const s = setup();
     const phone = device();

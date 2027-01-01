@@ -57,6 +57,13 @@ export const frontRecord = z.object({
 });
 export const FRONT_RECORDS_MAX = 100;
 
+/** 持ち主へ知らせるものの種類。offline は PC がつながっていない、other は、知らせる側の版が名前を知らない対象。ほかは食い違いの対象の名前と同じ */
+export const frontNoticeKind = z.enum(["offline", "request", "talk", "settled_request", "other"]);
+export type FrontNoticeKind = z.infer<typeof frontNoticeKind>;
+/** セッションの欄に出す、持ち主への知らせ 1 つ */
+export const frontNotice = z.strictObject({ kind: frontNoticeKind, noticed_at: utcDateTime });
+export type FrontNotice = z.infer<typeof frontNotice>;
+
 // 上書き（MACHINE#<PC> / FRONTCHECK）。依頼を作る書き込みが、同じトランザクションで置いて版を進める。
 // 待っているものも食い違いも無くなれば、読んだときから版が変わっていないときだけ消す
 export const frontWatchRow = overwriteRow(1, {
@@ -65,6 +72,8 @@ export const frontWatchRow = overwriteRow(1, {
   // 待っている依頼か食い違いがある間だけ持ち、連絡の途絶えた PC を探す定期ジョブが索引 purge-pending で引く。片付けの印ではない
   purge_pending: z.literal(PURGE_PENDING).optional(),
   candidates: z.array(frontCandidate).max(FRONT_CANDIDATES_MAX).optional(),
+  // PC がつながっていないことを持ち主へ知らせた時刻と、その途絶えの始まり（最後のハートビートの時刻）。つながり直すと始まりが変わるので、次の途絶えはまた知らせる
+  offline_noticed: z.object({ since: utcDateTime, at: utcDateTime }).optional(),
   // candidates に入れられず、次の回に回した件数
   candidates_remaining: z.int().min(1).optional(),
   // PC が受け取ったと返すまで送り直す記録
