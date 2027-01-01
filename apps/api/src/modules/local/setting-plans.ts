@@ -46,7 +46,7 @@ import { wakeMachines } from "./wake.ts";
 type ApplyItem = ItemOf<Extract<(typeof OPERATIONS)[number], { name: "setting_plans.apply" }>>;
 
 /** 案を受けて書く操作の記録の行。operation を渡すと、確定を待たずに呼んだ操作の名前で残す */
-export type PlanAudit = (more: { readonly itemIndex: number; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation?: OperationName }) => TransactItem;
+export type PlanAudit = (more: { readonly itemIndex: number; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation?: OperationName; readonly projectId?: Id<"prj"> }) => TransactItem;
 
 // ---- 行 ----
 
@@ -78,8 +78,7 @@ type ImportPlan = { readonly user_id: SettingPlanRow["user_id"]; readonly machin
  * 案の行を作る書き込み。同じセッションの、何も確定していない前の案を置き換える。取り込みの案は、前の取り込みの案だけを置き換える。
  * PC から転送の案とほかの設定の案は、互いに置き換えない。役のある案は、同じ役の前の案だけを置き換える。ほかの会話が出した案を、本人が読む前に消さないため
  */
-export async function planWrites(db: Db, clock: Clock, plan: SessionPlan | ImportPlan): Promise<{ readonly planId: SettingPlanRow["plan_id"]; readonly writes: TransactItem[] }> {
-  const planId = newId("spl", clock);
+export async function planWrites(db: Db, clock: Clock, plan: SessionPlan | ImportPlan, planId: SettingPlanRow["plan_id"] = newId("spl", clock)): Promise<{ readonly planId: SettingPlanRow["plan_id"]; readonly writes: TransactItem[] }> {
   const now = clock.iso();
   const row = { ...plan, direct: false, version: 1, plan_id: planId, created_at: now, updated_at: now, expire_at: Math.floor(clock.epochMs() / 1000) + SETTING_PLAN_TTL_SECONDS };
   const isReplaced = (old: SettingPlanRow): boolean => !old.direct && old.session_id === plan.session_id && isTransfer(old) === isTransfer(plan) && (plan.role === undefined || old.role === plan.role) && old.changes.every(({ state }) => state === "open");
@@ -315,7 +314,8 @@ async function callOf(from: CallSource, change: CalledChange): Promise<Call | nu
   return await read(from, change);
 }
 
-type Prepared = { readonly ok: true; readonly call: Call; readonly output: HandlerOutput } | { readonly ok: false; readonly output: HandlerOutput };
+/** current は、今の値が expected と違うので断ったときの、今の値 */
+type Prepared = { readonly ok: true; readonly call: Call; readonly output: HandlerOutput } | { readonly ok: false; readonly output: HandlerOutput; readonly current?: Values };
 
 /**
  * 変更を、本人の権限で、書き込まずに走らせる。断られたら、その操作の理由のまま返す。
@@ -329,7 +329,7 @@ export async function prepare(operate: Operate, ctx: HandlerContext, userId: Id<
   if (call === null) return { ok: false, output: failedWith("not_found") };
   const isChanged = expected !== undefined && !isDeepStrictEqual(call.before, expected);
   const output = await operate(isChanged ? planningContextOf(ctx.db, ctx.clock, userId) : ctx, call.operation, call.item);
-  if (isChanged && output.result.ok) return { ok: false, output: failedWith("state_mismatch") };
+  if (isChanged && output.result.ok) return { ok: false, output: failedWith("state_mismatch"), current: call.before };
   return output.result.ok ? { ok: true, call, output } : { ok: false, output: { result: output.result, writes: [] } };
 }
 
@@ -378,11 +378,11 @@ const DECIDED_ON_APPLY: Partial<Record<SettingChange["kind"], (typeof SUBJECT_KE
 // 自分のプロジェクトの設定を変える種類は、人が直せる値が無いので、変更の全体を照らす
 const subjectOf = (change: SettingChange) => {
   const values: Readonly<Record<string, unknown>> = change;
-  return [...SUBJECT_KEYS.map((key) => (key === DECIDED_ON_APPLY[change.kind] ? null : values[key])), change.kind === "account" ? Object.keys(change).sort() : null, change.kind === "secret_share" || change.kind === "session_create" ? change.name : null, ownProjectSettingChange.safeParse(change).data ?? null];
+  return [...SUBJECT_KEYS.map((key) => (key === DECIDED_ON_APPLY[change.kind] ? null : values[key])), change.kind === "account" ? Object.keys(change).sort() : null, change.kind === "secret_share" || change.kind === "session_create" || change.kind === "project_rename" ? change.name : null, ownProjectSettingChange.safeParse(change).data ?? null];
 };
 
-/** 読めるだけで、確定できない変更か。今は AI が元の操作を直に呼ぶ設定の、前に書いた案 */
-const isReadOnlyChange = (change: SettingChange): boolean => change.kind !== "secret_transfer" && change.kind !== "secret_entry" && ![sessionSettingChange, sessionCreateChange, ownProjectSettingChange].some((form) => form.safeParse(change).success);
+/** 読めるだけで、確定できない変更か。今は AI が元の操作を直に呼ぶ設定の、前に書いた案。名前の変更は、役のある案（開発のセッションが出した案）だけを確定できる */
+const isReadOnlyChange = (change: SettingChange, role: SettingPlanRow["role"]): boolean => !(change.kind === "project_rename" && role !== undefined) && change.kind !== "secret_transfer" && change.kind !== "secret_entry" && ![sessionSettingChange, sessionCreateChange, ownProjectSettingChange].some((form) => form.safeParse(change).success);
 
 /**
  * 取り込みの案の変更を確定しない理由。確定してよければ null。値はサーバーが控えから作ったものなので、人が選べるのは作るプロジェクトのチームだけで（P2）、
@@ -435,7 +435,7 @@ const applyHandler =
     if (read.row.session_id === undefined) {
       const refused = importRefused(planned.change, item.change);
       if (refused !== null) return refused;
-    } else if (isReadOnlyChange(planned.change) || !isDeepStrictEqual(subjectOf(planned.change), subjectOf(item.change))) return failedWith("state_mismatch");
+    } else if (isReadOnlyChange(planned.change, read.row.role) || !isDeepStrictEqual(subjectOf(planned.change), subjectOf(item.change))) return failedWith("state_mismatch");
     const { change } = item;
     // 作るプロジェクトのチームを、本人がまだ選んでいない
     if (change.kind === "project_create" && change.team_id === undefined) return failedWith("state_mismatch");
@@ -598,7 +598,7 @@ async function moveToPlan(deps: LocalDeps, db: Db, userId: Id<"usr">, accountGro
 }
 
 /** 受けた案の全体のうち、変更 1 件を確かめるのに要るもの */
-type PlanScope = { readonly changes: SettingPlanRequest["changes"]; readonly accountGroup: SessionContainerRow["account_group"]; readonly sendsHeld: boolean };
+export type PlanScope = { readonly changes: SettingPlanRequest["changes"]; readonly accountGroup: SessionContainerRow["account_group"]; readonly sendsHeld: boolean };
 /** 変更 1 件のうち、案の行に残さずに確かめだけに使うもの。own は、トグル session_settings が On の開発のセッションだけが持つ */
 type PlacedAt = { readonly own: OwnProject | null; readonly secretId?: string; readonly toName?: string };
 type PlannedChange = Omit<SettingPlanChange, "state"> | { readonly reason: string };
@@ -644,7 +644,7 @@ async function plannedShare(deps: LocalDeps, ctx: HandlerContext, own: OwnProjec
 }
 
 /** 変更 1 件を本人の権限で確かめ、案に残す今の値と名前を添える。受けられなければ理由を返す */
-async function plannedChange(deps: LocalDeps, ctx: HandlerContext, userId: Id<"usr">, scope: PlanScope, change: WritableChange, { own, secretId, toName }: PlacedAt): Promise<PlannedChange> {
+export async function plannedChange(deps: LocalDeps, ctx: HandlerContext, userId: Id<"usr">, scope: PlanScope, change: WritableChange, { own, secretId, toName }: PlacedAt): Promise<PlannedChange> {
   if (own !== null && change.kind === "secret_share") return await plannedShare(deps, ctx, own, change, toName);
   if (change.kind === "secret_entry") return await plannedEntry(deps, ctx, userId, scope, change);
   if (change.kind === "secret_move") {
@@ -661,6 +661,19 @@ async function plannedChange(deps: LocalDeps, ctx: HandlerContext, userId: Id<"u
   return prepared.ok ? { change, before: prepared.call.before, names: prepared.call.names } : { reason: String(prepared.output.result["reason"]) };
 }
 
+/** 要求を出したセッション。isOwnOpen は、自分のプロジェクトの設定を読み、変えられる開発のセッション（トグル session_settings が On）か */
+type SettingSession = { readonly container: SessionContainerRow; readonly isMission: boolean; readonly isOwnOpen: boolean };
+
+/** 動いているセッションの種類と、トグル。受けないセッションなら断る理由 */
+export async function settingSessionOf(deps: LocalDeps, db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, sessionId: string): Promise<SettingSession | { readonly reason: "not_found" | "not_mission" }> {
+  const container = await readContainer(db, machine.machine_id, sessionId);
+  if (container === null || container.state !== "running") return { reason: "not_found" };
+  const isMission = container.consultation?.mission === true;
+  // テーマの相談は、読むことも案を出すこともできない
+  if (!isMission && container.consultation !== undefined) return { reason: "not_mission" };
+  return { container, isMission, isOwnOpen: !isMission && (await deps.flags?.isOn("session_settings", machine.user_id as Id<"usr">)) === true };
+}
+
 /**
  * ミッションのセッションか開発のセッションが出した設定の案を受ける。書ける種類は、セッションの種類で違う（setting-plans-development.ts）。変更ごとに本人の権限で確かめ、1 つでも断られたら案の全体を受けない（I46）。
  * トグル session_settings が On の開発のセッションでは、案を出せるのをオーガナイザーとバトラーに限り、対象を自分のプロジェクトに限る。ミッションのセッションでは、役を見ない。
@@ -671,12 +684,9 @@ export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, 
   const nowMs = clock.epochMs();
   const userId = machine.user_id as Id<"usr">;
   const { session_id } = request;
-  const container = await readContainer(db, machine.machine_id, session_id);
-  if (container === null || container.state !== "running") return refused("not_found");
-  const isMission = container.consultation?.mission === true;
-  // テーマの相談は、読むことも案を出すこともできない
-  if (!isMission && container.consultation !== undefined) return refused("not_mission");
-  const isOwnOpen = !isMission && (await deps.flags?.isOn("session_settings", userId)) === true;
+  const session = await settingSessionOf(deps, db, machine, session_id);
+  if ("reason" in session) return refused(session.reason);
+  const { container, isMission, isOwnOpen } = session;
   if (!isMission && request.changes.length === 0) {
     if (!readable.project || !isOwnOpen) return refused("not_mission");
     const settings = await projectSettingsOf(db, container, userId, nowMs);

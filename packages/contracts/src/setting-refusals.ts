@@ -1,6 +1,8 @@
 // `nd-settings` が断るときの文の表（issues/3877/design.md の「断る文に必ず入れるもの」）。理由のコードは API か nd ランタイムが決め、文は nd ランタイムのコマンドが出す。
 // reason は断った理由、next は次に打つものか開く場所。別の道の無い断りを作らないよう、どの行も両方を持つ
 
+import type { SettingPlanRequest } from "./operations/machine/setting-proposals.ts";
+
 export type SettingRefusal = { readonly reason: string; readonly next: string };
 
 const SETTING_REFUSALS = {
@@ -39,6 +41,10 @@ const SETTING_REFUSALS = {
     reason: "この種類の案は、開発のセッションだけで出せます",
     next: "nd-settings --help の「API で直に変える設定」にあるものは直に変え、無いものは利用者にフロントの「設定」を案内してください",
   },
+  change_not_in_mission: {
+    reason: "nd-settings change と nd-settings revert は、開発のセッションだけで使えます。何も変えていません",
+    next: "ミッションのセッションでは、nd-settings --help の「API で直に変える設定」のとおりに、API を直に呼んで変えてください。戻すときも、同じ API に前の値を渡してください",
+  },
   starts_directly: { reason: "ミッションのセッションからのセッションの開始は、案にしません", next: "nd-settings --help の「API で直に変える設定」のとおりに、直に始めてください" },
   not_found: { reason: "対象が見つからないか、利用者が見られません", next: "ID を nd-settings show で読み直してください。ほかのプロジェクトのものなら、そのプロジェクトのセッションか、フロントの「設定」で行うよう伝えてください" },
   role_insufficient: {
@@ -48,6 +54,12 @@ const SETTING_REFUSALS = {
   state_mismatch: { reason: "確かめている間に、設定かこのセッションの案が変わりました", next: "nd-settings show で読み直してから、案を出し直してください" },
   feature_disabled: { reason: "この種類の案は、まだ使えません", next: "シークレットの登録なら、フロントの「設定 > アカウント > シークレット」を、ほかは利用者にフロントの「設定」を案内してください" },
   item_invalid: { reason: "変更の値がフロントの決まりに合いません（元と渡し先に、同じプロジェクトは指せません）", next: "nd-settings --help の書き方に合わせて直し、案を出し直してください" },
+
+  revert_organizer_only: {
+    reason: "確認なしで変えた設定を戻せるのは、オーガナイザーの会話だけです。何も変えていません",
+    next: "戻したい設定と理由を、ndf ask の質問でオーガナイザーに頼んでください",
+  },
+  value_looks_secret: { reason: "名前か文書の場所に、秘密の値の形をした文字があります。何も変えていません", next: "シークレットの値を外して、打ち直してください。シークレットを登録したいなら、値を書かずに登録の案（secret_entry）を出してください" },
 
   // ---- PC とセッション ----
   team_not_enabled: { reason: "この PC は、そのプロジェクトのチームで使う設定になっていません", next: "フロントの「設定 > アカウント > PC」で、使うチームに加えるよう伝えてください" },
@@ -112,9 +124,21 @@ const SETTING_REFUSALS = {
 export type SettingRefusalCode = keyof typeof SETTING_REFUSALS;
 export const SETTING_REFUSAL_CODES = Object.keys(SETTING_REFUSALS) as readonly SettingRefusalCode[];
 
-/** 断った理由と次にすること。表に無い理由（新しい版の API が足したもの）は、コードをそのまま理由に入れる */
-export const settingRefusalOf = (code: string): SettingRefusal =>
-  Object.hasOwn(SETTING_REFUSALS, code) ? SETTING_REFUSALS[code as SettingRefusalCode] : { reason: `サーバーが断りました（${code}）`, next: "この理由を利用者に伝え、フロントの「設定」を案内してください" };
+// 前の値へ戻す頼み（mode が revert）でだけ、次にすることが違う理由
+const REVERT_REFUSALS: Readonly<Record<string, SettingRefusal>> = {
+  state_mismatch: {
+    reason: "変えた後に、別の変更で今の値が変わっています。後の変更を消さないよう、戻していません",
+    next: "今の値を利用者に伝え、前の値で上書きしてよいかを聞いてください。よければ、nd-settings change で前の値に変えてください",
+  },
+  not_found: {
+    reason: "その変更の記録が、このセッションにありません。記録は 90 日で消えます",
+    next: "変更の ID が、変えたときに出たものかを確かめてください。記録が消えていれば、nd-settings change で前の値に変えてください",
+  },
+};
+
+/** 断った理由と次にすること。表に無い理由（新しい版の API が足したもの）は、コードをそのまま理由に入れる。mode は、断られた要求のもの */
+export const settingRefusalOf = (code: string, mode?: SettingPlanRequest["mode"]): SettingRefusal =>
+  mode === "revert" && Object.hasOwn(REVERT_REFUSALS, code) ? REVERT_REFUSALS[code]! : Object.hasOwn(SETTING_REFUSALS, code) ? SETTING_REFUSALS[code as SettingRefusalCode] : { reason: `サーバーが断りました（${code}）`, next: "この理由を利用者に伝え、フロントの「設定」を案内してください" };
 
 // この口では扱わない頼みの言い方。コマンドの下位の名前（approve・get-secret）でも、案の種類（approval_answer・secret_value）でも同じに見分ける
 const REFUSED_ASKS: readonly (readonly [RegExp, SettingRefusalCode])[] = [

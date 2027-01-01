@@ -14,6 +14,8 @@ import { list, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 // F4〜F6: プロジェクト・GitHub App の導入・リポジトリ・割り当ての移し（受け持つ子 #5）。
 // R8・R10 のページが読み書きする操作の最初の形は #28 が書く
 const { read, write, human } = ownedBy("#5");
+// 開発のセッションの AI が確認なしで変えたとき（machine.setting_plans.create の mode）に、変更の記録とセッションを操作の記録に残す
+const DIRECT_CHANGE_AUDIT_KEYS = ["project_id", "change_id", "session_id"] as const;
 const { human: humanCloud } = ownedBy("#1019");
 
 // 全部か無かの上限は要素 1 つの書き込みの件の数から見積もる（詳細設計の「全部か無かの上限」）。
@@ -388,7 +390,7 @@ export const PROJECT_OPERATIONS = [
   }),
   // ask_human_only を変える要素だけ人だけ（docs/nd-factory/detail/api.md の「人に限る操作」）。委任が自分の答えられる問いの範囲を広げないため。
   // 今変えられるのは名前だけなので、人だけの要素はまだ無い。ask_human_only の項目は、問いの答えを作る子が足す
-  write("projects.update", ["F4"], "manage", { ...OWNER_ONLY, humanOnly: "per_item" }, {
+  write("projects.update", ["F4"], "manage", { ...OWNER_ONLY, humanOnly: "per_item", auditKeys: DIRECT_CHANGE_AUDIT_KEYS }, {
     fields: UPDATE_FIELDS,
     item: itemWith(UPDATE_FIELDS, { project_id: idOf("prj"), version }),
     sameTarget: ["project_id"],
@@ -565,7 +567,7 @@ export const PROJECT_OPERATIONS = [
     examples: { normal: ADDED_REPOSITORIES.map((r) => one({ repo_id: r.repo_id, project_id: r.project_id })), edge: [] },
   }),
   // 照合の値を持たない。後から保存した値で置き換える
-  write("repositories.update", ["F5", "F38"], "manage", OWNER_ONLY, {
+  write("repositories.update", ["F5", "F38"], "manage", { ...OWNER_ONLY, auditKeys: DIRECT_CHANGE_AUDIT_KEYS }, {
     fields: REPOSITORY_UPDATE_FIELDS,
     item: itemWith(REPOSITORY_UPDATE_FIELDS, { repo_id: idOf("repo"), project_id: idOf("prj") }),
     sameTarget: ["repo_id"],

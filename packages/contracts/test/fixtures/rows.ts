@@ -115,6 +115,7 @@ import { machineStatusLinkKey, machineStatusLinkRow } from "../../src/rows/local
 import { machineStatusReadKey, machineStatusReadRow } from "../../src/rows/local/machine-status-reads.ts";
 import { sessionTerminalKey, sessionTerminalRow } from "../../src/rows/local/session-terminals.ts";
 import { developmentConfirmationKey, developmentConfirmationRow } from "../../src/development/confirmation.ts";
+import { settingChangeKey, settingChangeRow } from "../../src/rows/local/setting-changes.ts";
 import { settingPlanKey, settingPlanRow } from "../../src/rows/local/setting-proposals.ts";
 import { settingsBackupKey, settingsBackupRow } from "../../src/rows/local/settings-backups.ts";
 import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
@@ -1062,6 +1063,24 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       changes: [{ change: { kind: "team_rename", team_id: id("team", 9), name: "acme-sales" }, before: { name: "acme" }, names: { team: "acme", project: null, machine: null }, state: "open" }],
       created_at: AT,
       updated_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  setting_change: {
+    schema: settingChangeRow,
+    keyOf: settingChangeKey,
+    overwrite: false,
+    sample: {
+      schema_version: 1,
+      incarnation: INC,
+      user_id: id("usr", 9),
+      change_id: id("scg", 9),
+      machine_id: id("mch", 9),
+      session_id: id("ses", 9),
+      changed_by: "organizer",
+      project_id: id("prj", 9),
+      setting: { kind: "project_rename", target_id: id("prj", 9), before: { name: "acme-site" }, after: { name: "acme-shop" } },
+      changed_at: AT,
       expire_at: 1_900_000_000,
     },
   },

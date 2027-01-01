@@ -72,6 +72,7 @@ export const MARK_RULES: Readonly<Record<string, MarkRule>> = {
   github_request: { machine: ["asks"], session: ["cards"], container: "key" },
   browser_connection: { machine: ["asks"], session: ["cards"], container: "session_id" },
   setting_plan: { session: ["cards"], container: "session_id" },
+  setting_change: { session: ["cards"], container: "session_id" },
   consultation_diff: { none: NOT_LISTED },
   // PC への頼みと、その結果
   queue_view: { machine: ["asks"] },

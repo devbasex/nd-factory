@@ -7,7 +7,7 @@ import { auditWriteOf, flushAudits, recordAudit, type AuditWrite } from "../audi
 import { authenticate, idempotencyPrincipalKey, isFromTab, isSelf, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
 import { authorize, type ItemAuthz } from "../authorize.ts";
 import { withMarks } from "../change-marks.ts";
-import { AuditAppendOnlyError, cond, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, writeOne, type ConflictRule, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
+import { AuditAppendOnlyError, cond, mergeByRow, TRANSACT_MAX_ITEMS, WriteSpecError, WriteUnavailableError, writeAtomically, writeOne, type ConflictRule, type OwnedItem, type TransactItem, type WriteOutcome } from "../conditional-write.ts";
 import type { RowKey, StoredRow } from "../db.ts";
 import { checkLeaseHeld, claimIdempotency, readIdempotency, releaseIdempotency, settleIdempotency, type IdempotencyClaimInput, type ItemResult } from "../idempotency.ts";
 import { v4 } from "uuid";
@@ -181,9 +181,7 @@ type Part = { readonly element: number; readonly writes: readonly TransactItem[]
 // guarded は要求元の照らしの持ち手
 type Owner = { readonly element: number | null; readonly role: "write" | "audit" | "settle" | "guard"; readonly writeIndex: number; readonly guarded: boolean; readonly onConflict: ConflictRule };
 
-type Entry = { readonly item: TransactItem; readonly owner: Owner };
-
-const sameRow = (a: TransactItem, b: TransactItem): boolean => a.table === b.table && a.key.pk === b.key.pk && a.key.sk === b.key.sk;
+type Entry = OwnedItem<Owner>;
 
 // もう一方のプロジェクトの区切りに置く、同じ要素の記録。対象のプロジェクトをその側に替え、元の側のプロジェクトを書かない
 function counterpartItems(req: Request, op: OperationDef, entry: AuditEntry, counterparts: NonNullable<HandlerOutput["auditCounterparts"]>): TransactItem[] {
@@ -202,27 +200,6 @@ function partOf(req: Request, principal: Principal, op: OperationDef, element: n
     ...(result.ok ? definedOnly(okFactsOf(h)) : {}),
   });
   return { element, writes, audit: isAuditKept(entry, op) ? auditWriteOf(req.deps.db, entry, op, req.deps.clock, isRefusedItem(result)) : NO_AUDIT, counterparts: result.ok ? counterpartItems(req, op, entry, h.auditCounterparts ?? []) : [], settle: h.leased === null ? null : settleIdempotency(h.leased, result, op, req.deps.clock) };
-}
-
-// 同じ行を指す件は 2 回指せないため 1 件にまとめる。書かない照らし（check）は、同じ行の照らしか書き込みの条件へ AND で足す
-// （要求元の照らしと同じ行を指す logins.delete の書き込み・全部か無かで要素ごとに同じプロジェクトの行を照らす repositories.add）。
-// まとめた件が外れたら、その件のすべての持ち手が外れたとする。書き込みどうしが同じ行を指すのは組み方の誤りで、writeAtomically が断つ
-function mergeByRow(entries: readonly Entry[]): { items: TransactItem[]; slots: Owner[][] } {
-  const items: TransactItem[] = [];
-  const slots: Owner[][] = [];
-  for (const { item, owner } of entries) {
-    const at = items.findIndex((existing) => sameRow(existing, item) && (existing.op === "check" || item.op === "check"));
-    const existing = at < 0 ? undefined : items[at];
-    if (existing === undefined) {
-      items.push(item);
-      slots.push([owner]);
-      continue;
-    }
-    const base = existing.op === "check" ? item : existing;
-    items[at] = { ...base, condition: cond.and(base.condition, base === item ? existing.condition : item.condition) };
-    slots[at]?.push(owner);
-  }
-  return { items, slots };
 }
 
 const writeEntry = (item: TransactItem, element: number | null, writeIndex: number): Entry => ({ item, owner: { element, role: "write", writeIndex, guarded: false, onConflict: item.onConflict } });
