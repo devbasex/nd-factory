@@ -333,7 +333,52 @@
       "audience": "user",
       "en": {
         "title": "Answer approvals and questions",
-        "summary": "Choose an item waiting for you, answer it or ask for changes, and get notified"
+        "summary": "Choose an item waiting for you, read it, and answer it or ask the AI back"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/approvals-notices.md",
+      "id": "approvals-notices",
+      "audience": "user",
+      "en": {
+        "title": "Get notified and open requests",
+        "summary": "Receive notifications on your device or Slack and open a request from one"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/approvals-gates.md",
+      "id": "approvals-gates",
+      "audience": "user",
+      "en": {
+        "title": "Answer approval requests",
+        "summary": "Know what to read for each kind of approval, then approve, reject, or ask for changes"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/approvals-questions.md",
+      "id": "approvals-questions",
+      "audience": "user",
+      "en": {
+        "title": "Answer questions and check requests",
+        "summary": "Answer a question from the AI, or try something out and report the result"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/approvals-cases.md",
+      "id": "approvals-cases",
+      "audience": "user",
+      "en": {
+        "title": "When a request looks different from usual",
+        "summary": "Find out what to do when a request shows an unusual mark or message"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/approvals-after.md",
+      "id": "approvals-after",
+      "audience": "user",
+      "en": {
+        "title": "Check after you answer",
+        "summary": "See whether your answer reached the AI, and answer again if it did not"
       }
     },
     {

@@ -942,8 +942,15 @@
         "other_product"
       ]
     },
-    "docs/nd-factory/manual/approvals.md": {
-      "lines": 16,
+    "docs/nd-factory/manual/approvals-gates.md": {
+      "lines": 9,
+      "reasons": [
+        "physical",
+        "other_product"
+      ]
+    },
+    "docs/nd-factory/manual/approvals-notices.md": {
+      "lines": 7,
       "reasons": [
         "physical",
         "other_product"
