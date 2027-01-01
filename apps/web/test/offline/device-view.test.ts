@@ -210,8 +210,22 @@ describe("フロントと端末のデータ", () => {
     for (const id of ["n-1", "n-2", "n-3"]) await t.view.press(t.draft(id, "notices.mark_read"));
     expect(t.view.snapshot().queued).toBe(3);
     await t.connect(true);
-    expect(t.writes().map((r) => r.items[0]?.["id"])).toEqual(["n-1", "n-2", "n-3"]);
+    expect(t.writes().flatMap((r) => r.items.map((item) => item["id"]))).toEqual(["n-1", "n-2", "n-3"]);
     expect(t.view.snapshot().queued).toBe(0);
+    stop();
+    t.db.close();
+  });
+
+  it("つながっているときにまとめて押した件は、最後の件を置いてから 1 つの要求で送る（#3833）", async () => {
+    const t = await setup();
+    const stop = t.view.start();
+    await t.connect(true);
+    await t.view.screen.press(t.draft("n-1", "notices.mark_read"), true);
+    await t.view.idle();
+    expect(t.writes()).toEqual([]);
+    await t.view.screen.press(t.draft("n-2", "notices.mark_read"));
+    await t.view.idle();
+    expect(t.writes().map((r) => r.items.map((item) => item["id"]))).toEqual([["n-1", "n-2"]]);
     stop();
     t.db.close();
   });
@@ -285,7 +299,7 @@ describe("フロントと端末のデータ", () => {
     expect(t.writes()).toHaveLength(0);
     release();
     await t.view.idle();
-    expect(t.writes().map((r) => r.items[0]?.["id"])).toEqual(["n-1", "n-2"]);
+    expect(t.writes().flatMap((r) => r.items.map((item) => item["id"]))).toEqual(["n-1", "n-2"]);
     expect(await t.db.count("outbox")).toBe(0);
     stop();
     t.db.close();

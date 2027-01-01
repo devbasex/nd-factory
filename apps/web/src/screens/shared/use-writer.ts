@@ -13,9 +13,10 @@ import { createUnconfirmedStore, createWriter, type Writer } from "./write.ts";
 // サーバーの状態が変わったかもしれない結果
 const ANSWERED: ReadonlySet<WriteOutcome["kind"]> = new Set(["confirmed", "rejected", "unconfirmed"]);
 
-async function announced(op: string, going: Promise<WriteOutcome>): Promise<WriteOutcome> {
+async function announced<T extends WriteOutcome | WriteOutcome[]>(op: string, going: Promise<T>): Promise<T> {
   const outcome = await going;
-  if (ANSWERED.has(outcome.kind)) announceWritten(op);
+  const all: WriteOutcome[] = Array.isArray(outcome) ? outcome : [outcome];
+  if (all.some(({ kind }) => ANSWERED.has(kind))) announceWritten(op);
   return outcome;
 }
 
@@ -37,6 +38,7 @@ export function useWriter<R extends RouteId>(client: RouteClient<R>, io: ScreenI
     const direct = createWriter(client, io, { returnTo, store, routeProjectId, signal: controller.signal, ...(frame === undefined ? {} : { frame }) });
     const writer: Writer<R> = {
       submit: (op, values, ctx) => holdingSwitch(() => announced(op, direct.submit(op, values, ctx))),
+      submitAll: (op, ctxs) => holdingSwitch(() => announced(op, direct.submitAll(op, ctxs))),
       recheck: (pending) => holdingSwitch(() => announced(pending.operation, direct.recheck(pending))),
       startAnew: (from) => holdingSwitch(() => announced("op" in from ? from.op : from.operation, direct.startAnew(from))),
     };

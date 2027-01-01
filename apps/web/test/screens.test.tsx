@@ -550,7 +550,7 @@ const HELD = WAITING.filter((row) => row["answerable"] === false);
 const MINE = WAITING.filter((row) => row["place"] !== null && row["answerable"] !== false);
 const OTHERS = WAITING.filter((row) => row["place"] === null);
 
-type R16Options = { tab?: { named: () => void; gone: () => void; close: () => void }; extra?: ReactNode; feed?: Partial<typeof NO_FEED>; fail?: (name: string, project: string) => boolean; empty?: readonly string[]; settled?: ReadonlySet<string>; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; machines?: readonly unknown[]; containers?: readonly unknown[]; projects?: readonly unknown[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: InitialEntry };
+type R16Options = { notices?: readonly Record<string, unknown>[]; tab?: { named: () => void; gone: () => void; close: () => void }; extra?: ReactNode; feed?: Partial<typeof NO_FEED>; fail?: (name: string, project: string) => boolean; empty?: readonly string[]; settled?: ReadonlySet<string>; device?: ScreenDevice; now?: number; self?: string | null; bell?: readonly BellItem[]; machines?: readonly unknown[]; containers?: readonly unknown[]; projects?: readonly unknown[]; answers?: Record<string, (item: Record<string, unknown>) => unknown>; at?: InitialEntry };
 
 function approvalsScreen(options: R16Options = {}) {
   const calls: { name: string; items: readonly Record<string, unknown>[] }[] = [];
@@ -561,10 +561,10 @@ function approvalsScreen(options: R16Options = {}) {
     call: async (name: string, sent: readonly Record<string, unknown>[]) => {
       calls.push({ name, items: sent });
       const answer = options.answers?.[name];
-      if (answer !== undefined) return replyOf([answer(sent[0]!)]);
+      if (answer !== undefined) return replyOf(sent.map(answer));
       if (name === "approvals.get") return replyOf([{ ok: false, status: 404, reason: "not_found" }]);
-      if (name === "notices.list") return replyOf(listReply(NOTICES));
-      if (name === "notices.mark_read") return replyOf([{ ok: true, item: { notice_id: sent[0]!["notice_id"], read_at: "2026-01-03T00:00:00.000Z" } }]);
+      if (name === "notices.list") return replyOf(listReply([...(options.notices ?? NOTICES)]));
+      if (name === "notices.mark_read") return replyOf(sent.map(({ notice_id }) => ({ ok: true, item: { notice_id, read_at: "2026-01-03T00:00:00.000Z" } })));
       const projects = sent.map((i) => (i as Item).project_ids![0]!);
       if (projects.some((p) => options.fail?.(name, p) === true)) {
         return { kind: "response", status: 503, result: { ok: false, status: 503, reason: "unavailable" }, retryAfter: null, date: null, owner: OWNER_SESSION };
@@ -669,6 +669,68 @@ describe("承認待ちの一覧（R16）", () => {
     await until(() =>
       expect(calls.filter((c) => c.name === "notices.mark_read").map((c) => c.items)).toEqual([[{ notice_id: unread["notice_id"] }]]),
     );
+  });
+
+  describe("未読の通知が 2 件以上ある行（#3833）", () => {
+    const first = NOTICES.find((n) => n["read_at"] === null)!;
+    const noticeIdAt = (n: number) => `${(first["notice_id"] as string).slice(0, -3)}${String(n).padStart(3, "0")}`;
+    const unreadOf = (count: number) => Array.from({ length: count }, (_, n) => ({ ...first, notice_id: noticeIdAt(n) }));
+    const linkIn = (host: HTMLElement) => host.querySelector(`[data-row="${first["target_id"] as string}"]`)?.querySelector("a") ?? null;
+    const shown = (host: HTMLElement) => until(() => expect(host.querySelector(`[data-row="${first["target_id"] as string}"] [data-unread]`)).not.toBeNull());
+    const sentIn = (calls: ReturnType<typeof approvalsScreen>["calls"]) => calls.filter((c) => c.name === "notices.mark_read").map((c) => c.items.map((item) => item["notice_id"]));
+
+    it("既読にする要求を 1 回だけ送り、押し直しても送り直さない", async () => {
+      const { host, calls } = approvalsScreen({ notices: unreadOf(3) });
+      await shown(host);
+      click(linkIn(host));
+      await until(() => expect(sentIn(calls)).toEqual([[0, 1, 2].map(noticeIdAt)]));
+      await act(async () => {});
+      click(linkIn(host));
+      await act(async () => {});
+      expect(sentIn(calls)).toHaveLength(1);
+    });
+
+    it.each([404, 503])("1 件が %i で失敗したら、次に選んだときにその 1 件だけを送り直す", async (status) => {
+      const answer = ({ notice_id }: Record<string, unknown>) => (notice_id === noticeIdAt(1) ? { ok: false, status, reason: "unavailable" } : { ok: true, item: { notice_id, read_at: "2026-01-03T00:00:00.000Z" } });
+      const { host, calls } = approvalsScreen({ notices: unreadOf(3), answers: { "notices.mark_read": answer } });
+      await shown(host);
+      click(linkIn(host));
+      await until(() => {
+        click(linkIn(host));
+        expect(sentIn(calls).slice(0, 2)).toEqual([[0, 1, 2].map(noticeIdAt), [noticeIdAt(1)]]);
+      });
+    });
+
+    it("未読の通知が無ければ送らない", async () => {
+      const { host, calls } = approvalsScreen({ notices: [] });
+      await until(() => expect(linkIn(host)).not.toBeNull());
+      click(linkIn(host));
+      await act(async () => {});
+      expect(sentIn(calls)).toEqual([]);
+    });
+
+    it("端末のデータを使えるときは、まとめて送る列に置き、後で断られた件だけを次に選んだときに置き直す", async () => {
+      const pressed: [string, boolean | undefined][] = [];
+      const device = {
+        begin: async () => ({ fetchSeq: 1, generation: 0, owner: OWNER_SESSION }),
+        apply: async (_t: unknown, _r: unknown, _p: unknown, show: () => void) => (show(), "shown"),
+        deny: async () => "held",
+        readSnapshot: async () => ({ kind: "none" }),
+        press: async (draft: { targetId: string }, more?: boolean) => (pressed.push([draft.targetId, more]), "tag-1"),
+        pending: async () => [],
+        pendingOf: async () => [],
+        takeRejection: (targetId: string) => (targetId === noticeIdAt(1) ? "not_found" : null),
+        watch: () => () => {},
+        records: { claim: async () => ({ kind: "session" }), update: async () => {}, remove: async () => {} },
+        subscribe: () => () => {},
+      } as unknown as ScreenDevice;
+      const { host } = approvalsScreen({ notices: unreadOf(2), device });
+      await shown(host);
+      click(linkIn(host));
+      await until(() => expect(pressed).toEqual([[noticeIdAt(0), true], [noticeIdAt(1), undefined]]));
+      click(linkIn(host));
+      await until(() => expect(pressed.slice(2)).toEqual([[noticeIdAt(1), undefined]]));
+    });
   });
 
   it("通知から開く（?item=…&notice=…）と、その行の詳細を開き、その通知を既読にする（#1329）", async () => {

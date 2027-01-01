@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { type OperationDef, pendingShape, type SameTarget } from "@nd-factory/contracts/operation";
+import { MAX_ITEMS } from "@nd-factory/contracts/values";
 import { createClock } from "@nd-factory/core/clock";
 import { beforeEach, describe, expect, it } from "vitest";
 import { seal, unseal } from "../../src/offline/crypto.ts";
@@ -497,6 +498,85 @@ describe("送る列を送る", () => {
     expect(await t.db.count("outbox")).toBe(0);
     expect(await t.db.count("held")).toBe(0);
     t.db.close();
+  });
+
+  describe("続けて並んだ既読を 1 つの要求にまとめる（#3833）", () => {
+    const marks = async (ids: readonly string[]) => {
+      // 1 つのテストで何度か組めるよう、端末のデータベースを作り直す
+      freshIndexedDb();
+      const t = await setup();
+      for (const id of ids) await t.enqueue("notices.mark_read", id, { projectId: null });
+      const requested = () => t.writes().map((r) => r.items.map((item) => item["text"]));
+      const left = async () => (await t.outbox.readBatch()).items.map(({ targetId, sendStarted }) => ({ targetId, sendStarted }));
+      return { ...t, requested, left };
+    };
+
+    it("1 回で送り、成功した件をすべて消す", async () => {
+      const t = await marks(["n1", "n2", "n3"]);
+      expect(await t.run()).toBe("done");
+      expect(t.requested()).toEqual([["n1", "n2", "n3"]]);
+      expect(await t.left()).toEqual([]);
+      t.db.close();
+    });
+
+    it("1 件が断られても、ほかの件は成功として消し、断られた件だけを知らせる", async () => {
+      const t = await marks(["n1", "n2", "n3"]);
+      const done = { ok: true, item: { id: "id-example" } };
+      t.replies.push(() => json([done, { ok: false, status: 404, reason: "not_found" }, done]));
+      expect(await t.run()).toBe("done");
+      expect(await t.left()).toEqual([]);
+      expect(t.events.map((e) => [e.kind, e.reason])).toEqual([["rejected", "not_found"]]);
+      expect(t.reverted).toEqual(["n2"]);
+      t.db.close();
+    });
+
+    it("通信の失敗では、どの件も残して次の回にまとめて送り直す", async () => {
+      const t = await marks(["n1", "n2"]);
+      t.replies.push(() => new TypeError("offline"));
+      expect(await t.run()).toBe("stopped");
+      expect((await t.left()).map((item) => item.targetId)).toEqual(["n1", "n2"]);
+      expect(await t.run()).toBe("done");
+      expect(t.requested()).toEqual([["n1", "n2"], ["n1", "n2"]]);
+      expect(await t.left()).toEqual([]);
+      t.db.close();
+    });
+
+    it("要求全体の 429 は、待機の期限を 1 回分だけ延ばし、どの件も送っていない件として残す", async () => {
+      const waitAfter = async (ids: readonly string[]) => {
+        const t = await marks(ids);
+        t.replies.push(() => json({ reason: "too_many_requests" }, { status: 429 }));
+        expect(await t.run()).toBe("stopped");
+        expect(await t.left()).toEqual(ids.map((targetId) => ({ targetId, sendStarted: false })));
+        const backoff = (await t.wait.read())?.backoffMs;
+        t.db.close();
+        return backoff;
+      };
+      const one = await waitAfter(["n1"]);
+      expect(one).toBeGreaterThan(0);
+      expect(await waitAfter(["n1", "n2", "n3"])).toBe(one);
+    });
+
+    it("送る直前にセッションが外れたら、送らずにどの件も送っていない件として残す", async () => {
+      const t = await marks(["n1", "n2"]);
+      t.state.flagged = true;
+      expect(await t.run()).toBe("stopped");
+      expect(t.requested()).toEqual([]);
+      t.state.flagged = false;
+      expect(await t.left()).toEqual([{ targetId: "n1", sendStarted: false }, { targetId: "n2", sendStarted: false }]);
+      t.db.close();
+    });
+
+    it("API の上限を超える件は分け、同じ通知は同じ要求に 2 つ載せない", async () => {
+      const ids = Array.from({ length: MAX_ITEMS + 1 }, (_, n) => `n${n}`);
+      const many = await marks(ids);
+      expect(await many.run()).toBe("done");
+      expect(many.requested()).toEqual([ids.slice(0, MAX_ITEMS), ids.slice(MAX_ITEMS)]);
+      many.db.close();
+      const twice = await marks(["n1", "n2", "n1"]);
+      expect(await twice.run()).toBe("done");
+      expect(twice.requested()).toEqual([["n1", "n2"], ["n1"]]);
+      twice.db.close();
+    });
   });
 
   it("応答の前にフラグが立てば、レスポンスを捨てて件を残す", async () => {
