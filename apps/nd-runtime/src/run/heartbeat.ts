@@ -184,6 +184,7 @@ function createContainers({ dir, muted, status }: RunBase, { link, runtimeContai
   const placeInSessions = (response: HeartbeatResponse, sessions: NonNullable<HeartbeatContainers["sessions"]>): void => {
     if (response.shared_document_places !== undefined) sessionContainers.placeDocuments(response.shared_document_places, sessions);
     if (response.session_numbers !== undefined) sessionContainers.placeSessionNumbers(response.session_numbers, sessions);
+    sessionContainers.placeSessionFeatures(sessions);
     if (response.session_projects !== undefined) sessionContainers.placeSessionProjects(response.session_projects, sessions);
     if (response.session_secrets_wanted !== undefined) sessionContainers.giveSecrets(response.session_secrets_wanted, sessions);
   };

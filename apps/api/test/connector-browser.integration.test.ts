@@ -20,7 +20,8 @@ import { CNN, textsOf } from "./modules/connector-harness.ts";
 import { OWNER } from "./modules/world.ts";
 
 // ブラウザーの関数の通し（docs/nd-factory/connector-connections.md の「ブラウザーの関数」）。中継・関数の起点・Chromium は本物で、
-// 偽にするのは、作り物のサービスとその手順・表の中身・KMS である。打つには Playwright の Chromium が要る（npx playwright install --only-shell chromium）
+// 偽にするのは、作り物のサービスとその手順・表の中身・KMS である。打つには Playwright の Chromium が要る（npx playwright install --only-shell chromium）。
+// 関わるファイルを変えた Pull Request では、CI の connector-browser が打つ
 
 vi.mock("../../../packages/contracts/data/connectors.json", () => ({
   default: [

@@ -30,6 +30,8 @@ type StepDeps = {
   readonly local: Pick<LocalMachineRoutes, "frontAsks">;
   readonly audit: AskAudit;
   readonly nowMs: number;
+  /** nd ランタイムの更新も、この回に持ち主へ知らせるか */
+  readonly isUpdateNoticed: boolean;
 };
 
 /** 1 回に扱うセッションの数。頼む文と印を 1 つのトランザクション（100 件まで）で書くため。残りは次の回に扱う */
@@ -40,8 +42,8 @@ const NO_STEPS: FrontSteps = { next: new Map(), asked: [], noticed: [], writes: 
 const isAwaited = ({ restarted_at }: FrontCandidate, nowMs: number): boolean => restarted_at !== undefined && nowMs - Date.parse(restarted_at) < FRONT_RESTART_WAIT_MS;
 
 /** 食い違いの次の段を、セッションごとにまとめて決める */
-export async function frontSteps({ auth, request, deps, local, audit, nowMs }: StepDeps, due: readonly FrontDue[], sessions: ReadonlyMap<string, SessionContainerRow>): Promise<FrontSteps> {
-  if (due.length === 0) return NO_STEPS;
+export async function frontSteps({ auth, request, deps, local, audit, nowMs, isUpdateNoticed }: StepDeps, due: readonly FrontDue[], sessions: ReadonlyMap<string, SessionContainerRow>): Promise<FrontSteps> {
+  if (due.length === 0 && !isUpdateNoticed) return NO_STEPS;
   const at = new Date(nowMs).toISOString();
   const dueRows = [...new Set(due.map(({ candidate }) => candidate.session_id))].flatMap((id) => sessions.get(id) ?? []);
   const rows = dueRows.slice(0, SESSIONS_MAX);
@@ -82,7 +84,7 @@ export async function frontSteps({ auth, request, deps, local, audit, nowMs }: S
     for (const candidate of restarting) next.set(candidate, { ...candidate, restarted_at: at });
     noticed.push(...left.filter((candidate) => !restarting.includes(candidate)));
   }
-  const told = noticeMismatches(auth.row, noticed, nowMs);
+  const told = noticeMismatches(auth.row, noticed, nowMs, isUpdateNoticed);
   for (const [index, candidate] of told.candidates.entries()) next.set(noticed[index]!, candidate);
   return { next, asked, noticed, writes: [...writes, ...told.writes], restarts, remaining };
 }

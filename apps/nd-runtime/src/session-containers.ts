@@ -303,6 +303,8 @@ export type SessionManager = {
    * `lists` に無いセッションからは消す。前に置いたものから変わったときだけ裏で打ち、失敗したら次に呼ばれたときに試し直す
    */
   placeSessionNumbers(lists: readonly SessionNumbersOf[], sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
+  /** 動いているセッションのコンテナに、会話の hook が読むフィーチャートグルの今の値を置く（session-features.ts）。Off なら消す。前に置いたものから変わったときだけ裏で打つ */
+  placeSessionFeatures(sessions: NonNullable<HeartbeatContainers["sessions"]>): void;
   /** ハートビートに載せる、持っているメンバーの一覧の版と、確かめ直しの求め（docs/nd-factory/detail/session-claude.md の「チームのメンバーの一覧」）。ハートビートを送るたびに 1 回呼ぶ */
   membersAsk(): SessionMembersAsk;
   /**

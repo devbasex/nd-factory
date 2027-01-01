@@ -1187,7 +1187,7 @@ describe("追加認証（docs/nd-factory/mfa.md の「AI からは通せない�
     expect(await at.act()).toBe(PASSED);
   });
 
-  it("つながっている間は、同じサインインの印の無い要求から、手段の追加と追加認証を断り、別のサインインでは断らない", async () => {
+  it("つながっている間は、同じサインインの印の無い要求から、手段の追加・追加認証・控えのコードの使用を断り、別のサインインでは断らない", async () => {
     const at = await confirmed();
     const connection_id = await at.linked();
     const challenge_id = `mfc_${uuid(0xa2)}`;
@@ -1197,6 +1197,7 @@ describe("追加認証（docs/nd-factory/mfa.md の「AI からは通せない�
       ["mfa_challenges.create", { purpose: "confirm_passkey" }],
       ["mfa_methods.create", { ...answer, name: "Mac の Chrome" }],
       ["mfa_confirmations.create", answer],
+      ["mfa_recoveries.create", { code: "EXAMPLECODE00000" }],
     ] as const;
     const reasonsOf = async (who: Who) => {
       const reasons = [];
@@ -1206,7 +1207,7 @@ describe("追加認証（docs/nd-factory/mfa.md の「AI からは通せない�
     expect(await reasonsOf(human(OWNER))).toEqual(requests.map(() => "browser_connected"));
     expect(await at.call(human(OWNER), "mfa_confirmations.create", answer)).toMatchObject({ status: 403 });
     // 登録の問いは作れる。パスキーは持たず、問いも無いので、残りは中身で断る
-    expect(await reasonsOf(OTHER_SIGN_IN)).toEqual([undefined, "not_found", "code_invalid", "code_invalid"]);
+    expect(await reasonsOf(OTHER_SIGN_IN)).toEqual([undefined, "not_found", "code_invalid", "code_invalid", "code_invalid"]);
     await at.close(connection_id);
     expect(await reasonsOf(human(OWNER))).not.toContain("browser_connected");
   });

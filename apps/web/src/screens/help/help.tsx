@@ -12,12 +12,12 @@ import { Loading } from "../../ui/loading.tsx";
 import { PANEL_BODY, placeIn, type ReadingPlace, returnTo } from "../../ui/panel-body.ts";
 import { TopBar } from "../../ui/top-bar.tsx";
 import { Contents, useWideBody } from "../documents/document-view.tsx";
-import { ID_PREFIX } from "../documents/links.ts";
+import { ID_PREFIX } from "../documents/id-prefix.ts";
 import { MarkdownView } from "../documents/markdown-view.tsx";
 import { markdownTree } from "../documents/markdown.ts";
 import { decoded, relativeTarget } from "../documents/repo-path.ts";
 import { wordsOf } from "../frame/search-candidates.ts";
-import { type BodiesState, bodyOf, loadBody, useBodies } from "./bodies.ts";
+import { type BodiesState, bodyOf, loadBody, textsOf, useBodies } from "./bodies.ts";
 import { type HelpEntry, helpLinks, helpSections, type HelpSection } from "./catalog.ts";
 import { excerptOf, findHelp, type HelpPart, helpParts, markWords } from "./search.ts";
 
@@ -125,17 +125,17 @@ function BodiesWaiting({ failed, retry }: BodiesState) {
   return failed ? <ErrorNotice code="unavailable" onRetry={retry} /> : <Loading />;
 }
 
-// 検索で見る本文。文書は組み立てのときに決まるので、読み終えた後に 1 回だけ作る
+// 検索で見る本文。文書は組み立てのときに決まるので、読み終えた後に 1 回だけそろえる
 const searchedParts = new Map<string, readonly HelpPart[]>();
 function partsOf(id: string): readonly HelpPart[] {
-  const parts = searchedParts.get(id) ?? helpParts(bodyOf(id));
+  const parts = searchedParts.get(id) ?? helpParts(textsOf(id));
   searchedParts.set(id, parts);
   return parts;
 }
 
 /**
- * 検索で見る本文を、ヘルプを開いている間に 1 本ずつ読んで作っておく。全部を一度に作ると、入力が止まって見える。
- * 返すのは、全部を作り終えたか。enabled が偽の間は作らない
+ * 検索で見る本文を、ヘルプを開いている間に 1 本ずつ読んでそろえておく。全部を一度にそろえると、入力が止まって見える。
+ * 返すのは、全部をそろえ終えたか。enabled が偽の間はそろえない
  */
 function usePreparedParts(entries: readonly HelpEntry[], enabled = true): boolean {
   const [, setPrepared] = useState<readonly HelpEntry[]>();

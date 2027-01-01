@@ -57,6 +57,7 @@
         "at": "{{time}}: {{what}}",
         "what": {
           "offline": "The PC is not connected. This session waits until it reconnects",
+          "outdated": "The nd runtime on the PC is outdated, so mismatches with this site are not fixed automatically",
           "request": "A request this session is waiting for you to answer is not shown here",
           "talk": "The result of a message or answer sent to this session is not shown here",
           "settled_request": "A finished request of this session is still listed here",
@@ -64,6 +65,7 @@
         },
         "next": {
           "offline": "Next: check the power, the network, and the nd runtime of the PC",
+          "outdated": "Next: update the nd runtime in \"Your machines\" in settings",
           "ask": "Next: ask in this session's conversation what it is waiting for"
         }
       },

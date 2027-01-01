@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Plugin } from "vite";
 import { isAbsolute, relativeTarget } from "../src/screens/documents/repo-path.ts";
+import { helpTexts } from "../src/screens/help/texts.ts";
 
 // ヘルプの目次と本文と画像を virtual:nd-help としてフロントに渡す。本文は、文書ごとの塊に分けて渡す（docs/nd-factory/help.md の「文書の出し方」）
 
@@ -62,7 +63,11 @@ export function helpPlugin(root = join(import.meta.dirname, "../../.."), url?: s
     },
     resolveId: (id) => (id === ID || id.startsWith(BODY) ? `\0${id}` : null),
     load(id) {
-      if (id.startsWith(`\0${BODY}`)) return `export default ${JSON.stringify(read().contents.bodies[id.slice(BODY.length + 1)])};`;
+      if (id.startsWith(`\0${BODY}`)) {
+        const body = read().contents.bodies[id.slice(BODY.length + 1)] ?? "";
+        // 検索で見る文字もここで作る。ブラウザーで全部の文書を解析すると、数秒のあいだ入力が止まる
+        return `export default ${JSON.stringify(body)};\nexport const texts = ${JSON.stringify(helpTexts(body))};`;
+      }
       if (id !== `\0${ID}`) return null;
       const { contents, images } = read();
       const { bodies, ...data } = contents;

@@ -184,7 +184,7 @@ const REST: readonly Real[] = [
       return [{ w, operation: "session_messages.list", items: [placeOf(0)] }];
     },
   },
-  { operation: "session_containers.list", measured: 37.1, before: 44, after: 34.5, goal: 40, seed: async () => [{ w: realWorld(), operation: "session_containers.list", items: [{}] }] },
+  { operation: "session_containers.list", measured: 37.1, before: 44, after: 35.5, goal: 40, seed: async () => [{ w: realWorld(), operation: "session_containers.list", items: [{}] }] },
   { operation: "machines.list", measured: 16.5, before: 19, after: 18, goal: 20, seed: async () => [{ w: realWorld(), operation: "machines.list", items: [{}] }] },
   { operation: "local_messages.list", measured: 13.3, before: 14, after: 14, goal: 15, seed: async () => [{ w: realWorld(), operation: "local_messages.list", items: [{ machine_id: MCH, container_id: realSes(0), session_id: "talk-0" }], isEmpty: true }] },
   { operation: "browser_connections.list", measured: 13.5, before: 14, after: 9, goal: 11, seed: async () => [{ w: realWorld(), operation: "browser_connections.list", items: [placeOf(0)], isEmpty: true }] },

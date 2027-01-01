@@ -4,7 +4,7 @@ import { v4 } from "uuid";
 import { cond, type TransactItem } from "./conditional-write.ts";
 
 /**
- * 見張りの行を置く書き込み（issues/3676/design.md の「見張りの行」）。依頼を作る書き込みと同じトランザクションに足す。
+ * 見張りの行を置く書き込み（docs/nd-factory/detail/decisions.md の「見張りの行」）。依頼を作る書き込みと同じトランザクションに足す。
  * 行があれば中の食い違いを残し、版だけを進める。照らす側が「待っているものが無い」と読んで行を消すのと並んでも、消す側の条件が外れる。
  * フィーチャートグル front_check は見ない。On にした回から、前に作った依頼も照らすためである
  */

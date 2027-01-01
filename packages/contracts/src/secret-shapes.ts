@@ -15,9 +15,10 @@ export function isSecretKey(key: string): boolean {
   return KEY_NAMES.some((name) => lower.includes(name));
 }
 
-/** 文の中の、秘密の形に当たる最初の所。形の名前と行の番号だけを返し、値は返さない。無ければ null */
-export function secretShapeIn(text: string): { readonly name: string; readonly line: number } | null {
+/** 文の中の、秘密の形に当たる最初の所。形の名前と行の番号だけを返し、値は返さない。無ければ null。`except` は見ない形の名前 */
+export function secretShapeIn(text: string, except: readonly string[] = []): { readonly name: string; readonly line: number } | null {
   for (const { name, pattern } of VALUE_PATTERNS) {
+    if (except.includes(name)) continue;
     const at = text.search(pattern);
     if (at !== -1) return { name, line: text.slice(0, at).split("\n").length };
   }

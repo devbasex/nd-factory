@@ -68,6 +68,11 @@
 "ok": false,
 "status": 404,
 "reason": "feature_disabled"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "step_up_required"
 }
 ],
 "byRole": null,

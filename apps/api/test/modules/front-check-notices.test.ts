@@ -21,14 +21,14 @@ const MARK = { pk: `MACHINE#${MCH}`, sk: "MARK" };
 const DIGEST = "a".repeat(64);
 const isoOf = (ms: number) => new Date(ms).toISOString();
 
-/** 待っている依頼を持つ PC。hasWatch が偽なら、待っているものが無い */
-async function pc({ isOn = true, hasWatch = true }: { readonly isOn?: boolean; readonly hasWatch?: boolean } = {}) {
+/** 待っている依頼を持つ PC。hasWatch が偽なら、待っているものが無い。isOn が null なら、トグルの値をどの段でも決めない */
+async function pc({ isOn = true, hasWatch = true, features = ["front_check"] }: { readonly isOn?: boolean | null; readonly hasWatch?: boolean; readonly features?: readonly string[] } = {}) {
   const w = world({ notices: { send: async () => "sent", secrets: { put: async () => {}, remove: async () => {} } } as never });
   w.session();
   const waiting = hasWatch ? [{ container_id: SES, repository: "acme/Web", digests: [DIGEST] }] : [];
-  const at = await pcOf(w, { features: ["front_check"], report: { containers: { state: "ready", sessions: [{ session_id: SES, state: "running" }] }, approvals_waiting: waiting, front_unsettled: { inputs: [], answers: [] } } });
+  const at = await pcOf(w, { features, report: { containers: { state: "ready", sessions: [{ session_id: SES, state: "running" }] }, approvals_waiting: waiting, front_unsettled: { inputs: [], answers: [] } } });
   const setFlag = (on: boolean) => w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "front_check", on, updated_at: isoOf(w.now.ms) } as never));
-  setFlag(isOn);
+  if (isOn !== null) setFlag(isOn);
   if (hasWatch) await w.db.transactWrite([frontWatchWrite({ machine_id: MCH, user_id: OWNER })]);
   const lines: string[] = [];
   const log = createLogger({ request_id: "scheduled", fn: "test", endpoint: "scheduled" }, (line) => void lines.push(line));
@@ -177,6 +177,70 @@ describe("直らない食い違い", () => {
   });
 });
 
+describe("古い nd ランタイム", () => {
+  const HOUR = 60 * MINUTE;
+  const UPDATED = { features: "secret_check,front_check" };
+  /** 用の無い、front_check を知らせない PC。登録の直後は短い道で返るので、全部を読む 1 分後の 1 回から数える */
+  const outdatedPc = async (isOn: boolean | null = true) => {
+    const at = await pc({ hasWatch: false, features: [], isOn });
+    await at.beat({}, MINUTE);
+    return at;
+  };
+
+  it("24 時間より前には知らせず、続くと持ち主に 1 回だけ知らせ、セッションの欄にも出す", async () => {
+    const at = await outdatedPc();
+    await at.beat({}, 24 * HOUR - 1);
+    expect([at.notices(), await at.shown()]).toEqual([[], undefined]);
+    await at.beat({}, 5 * MINUTE);
+    expect(at.notices()).toMatchObject([{ user_id: OWNER, target_id: MCH, front: { kinds: ["outdated"] } }]);
+    expect(await at.shown()).toEqual([{ kind: "outdated", noticed_at: isoOf(at.w.now.ms) }]);
+    for (let n = 0; n < 72; n += 1) await at.beat({}, HOUR);
+    expect(at.notices()).toHaveLength(1);
+  });
+
+  it("更新すると欄から消える。また古い版に戻れば、初めから数える", async () => {
+    const at = await outdatedPc();
+    await at.beat({}, 24 * HOUR);
+    await at.beat({}, 5 * MINUTE, UPDATED);
+    expect([await at.shown(), at.w.table.row("local", WATCH)]).toEqual([undefined, undefined]);
+    await at.beat({}, 25 * HOUR, UPDATED);
+    await at.beat({}, 5 * MINUTE);
+    await at.beat({}, 23 * HOUR);
+    expect(at.notices()).toHaveLength(1);
+    await at.beat({}, HOUR);
+    expect(at.notices()).toHaveLength(2);
+  });
+
+  it("送信の一時停止の間も知らせる", async () => {
+    const at = await outdatedPc();
+    await at.beat({ paused: true, containers: undefined, approvals_waiting: undefined, front_unsettled: undefined }, 24 * HOUR);
+    expect(at.notices()).toMatchObject([{ front: { kinds: ["outdated"] } }]);
+  });
+
+  it("運用のトグルが Off の間は、知らせず、欄にも出さない", async () => {
+    const off = await outdatedPc(false);
+    for (let n = 0; n < 50; n += 1) await off.beat({}, HOUR);
+    expect(off.notices()).toEqual([]);
+
+    const noticed = await outdatedPc();
+    await noticed.beat({}, 24 * HOUR);
+    noticed.setFlag(false);
+    noticed.w.now.ms += 5 * MINUTE;
+    expect(await noticed.shown()).toBeUndefined();
+  });
+
+  it("運用のトグルの値をどの段でも決めていなければ、On として知らせる", async () => {
+    const at = await outdatedPc(null);
+    await at.beat({}, 24 * HOUR);
+    expect(at.notices()).toHaveLength(1);
+    expect(await at.shown()).toMatchObject([{ kind: "outdated" }]);
+  });
+
+  it("同じ回に知らせる食い違いがあれば、1 通にまとめる", () => {
+    expect(itemsOf(noticeMismatches(MACHINE, [candidateOf()], T0, true).writes)).toMatchObject([{ front: { kinds: ["outdated", "request"] } }]);
+  });
+});
+
 describe("読める人", () => {
   const READS = ["session_containers.list", "notices.list", "machines.list", "approvals.list", "waiting_counts.get"];
   const noticedPc = async () => {
@@ -206,6 +270,27 @@ describe("読める人", () => {
     expect(at.notices()).toHaveLength(1);
     expect(await readAll()).toEqual(before);
     expect(await at.w.call(who, "notices.mark_read", { notice_id: at.notices()[0]!.notice_id }, false)).toMatchObject({ ok: false, status: 404 });
+  });
+});
+
+describe("nd ランタイムの更新の知らせを読める人", () => {
+  const READS = ["session_containers.list", "notices.list", "machines.list", "approvals.list", "waiting_counts.get"];
+
+  it.each([["ほかの人", human(MEMBER)], ["持ち主の委任の AI", delegation(OWNER)]])("%sが読む返しは、知らせても変わらない", async (_name, who) => {
+    const at = await pc({ hasWatch: false, features: [] });
+    await at.beat({}, MINUTE);
+    await at.beat({}, 24 * 60 * MINUTE);
+    expect(at.notices()).toMatchObject([{ front: { kinds: ["outdated"] } }]);
+    expect(await at.shown()).toMatchObject([{ kind: "outdated" }]);
+    const readAll = () => Promise.all(READS.map((operation) => at.w.read(who, operation, {})));
+    const noticed = await readAll();
+    expect(noticed.map(({ ok }) => ok)).toEqual(READS.map(() => true));
+    expect(await at.w.call(who, "notices.mark_read", { notice_id: at.notices()[0]!.notice_id }, false)).toMatchObject({ ok: false, status: 404 });
+    // 知らせた印も通知も無いときの返しと同じ
+    at.edit(WATCH, { outdated: undefined });
+    for (const { pk, sk } of at.w.table.rows("notices")) await at.w.db.transactWrite([{ table: "notices", op: "delete", key: { pk: String(pk), sk: String(sk) }, condition: { kind: "exists", path: "pk" }, onConflict: "fail" }]);
+    expect(at.notices()).toEqual([]);
+    expect(await readAll()).toEqual(noticed);
   });
 });
 

@@ -263,7 +263,7 @@ describe("PC が状態を送った後の印", () => {
   });
 });
 
-// フィーチャートグル front_check も、既定の Off のままである（issues/3676/design.md の「見張りの行」）
+// docs/nd-factory/detail/decisions.md の「見張りの行」
 describe("依頼と一緒に置く見張りの行", () => {
   const watchOf = ({ w }: ReturnType<typeof pc>) => w.table.row("local", { pk: PK, sk: "FRONTCHECK" });
 

@@ -10,9 +10,10 @@ import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./
 const NDF = "acme/ndf";
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
-vi.mock("virtual:nd-help", () => {
+vi.mock("virtual:nd-help", async () => {
+  const { helpTexts } = await import("../src/screens/help/texts.ts");
   const row = (title: string, section: string, path: string, repository?: string) => ({ title, summary: `${title}の説明`, section, path, covers: ["src/**"], ...(repository === undefined ? {} : { repository }) });
-  const body = (text: string) => () => Promise.resolve({ default: text });
+  const body = (text: string) => () => Promise.resolve({ default: text, texts: helpTexts(text) });
   const values = (id: string, path: string, audience: string, more: object = {}) => ({ id, path, audience, en: { title: `Title ${id}`, summary: `Summary ${id}` }, ...more });
   return {
     catalog: {

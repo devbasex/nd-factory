@@ -1,7 +1,8 @@
 import type { Nodes } from "mdast";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
-import { DocumentBody, parseMarkdown } from "../../ui/document-body.tsx";
+import { DocumentBody } from "../../ui/document-body.tsx";
+import { parseMarkdown } from "../../ui/parse-markdown.ts";
 import type { Approval } from "./approval-material.tsx";
 
 // 読む資料の中身（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1506）。`nd-approvals escalate` が実物から取ったものを、開かなくても判断の裏付けになる長さで出す。

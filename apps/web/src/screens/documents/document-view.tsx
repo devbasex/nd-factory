@@ -11,7 +11,8 @@ import type { ScreenReadView } from "../shared/read.ts";
 import type { PickSource } from "./attach-target.ts";
 import { useDocumentLocation } from "./document-url.ts";
 import { HtmlFrame, RunnableHtmlFrame } from "./html-frame.tsx";
-import { ID_PREFIX, type OpenDocument } from "./links.ts";
+import { ID_PREFIX } from "./id-prefix.ts";
+import type { OpenDocument } from "./links.ts";
 import { type Heading, markdownTree } from "./markdown.ts";
 import { MarkdownView } from "./markdown-view.tsx";
 
