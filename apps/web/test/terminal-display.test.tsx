@@ -76,6 +76,13 @@ async function opened() {
 const BRACKETED_ON = "\x1b[?2004h";
 const band = (host: HTMLElement) => host.querySelector(".nd-terminal-paste");
 
+it("端末の並びとして読めない出力を受けても、ブラウザーのコンソールに診断を書かずに、続きを描く", async () => {
+  const diagnostics = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const { print } = await opened();
+  await print("\x7f\x1b[é\r\n", "ready$");
+  expect(diagnostics).not.toHaveBeenCalled();
+});
+
 describe("貼り付け", () => {
   it("括弧つきの貼り付けを受けない間に複数行を貼ると、送らずに行の数を出し、「貼り付ける」で送る", async () => {
     const { host, sent, paste } = await opened();

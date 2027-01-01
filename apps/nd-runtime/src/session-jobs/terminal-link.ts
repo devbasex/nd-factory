@@ -29,7 +29,8 @@ const ITEM_BYTES = 16 * 1024;
 export async function openTerminalLink(operate: SessionJobsDeps["operate"], { session_id, folder, cols, rows }: Extract<SessionLinkTarget, { kind: "terminal" }>, out: LinkOutput): Promise<LinkWork> {
   const shell = await openTerminal(operate, { session_id, folder, cols, rows });
   const { stream } = shell;
-  const screen = new headless.Terminal({ cols, rows, scrollback: SCROLLBACK, allowProposedApi: true });
+  // 読めない並びの診断を書かせない。縮まないファイルの cat では 1 MB ごとに数千件になり、書き終えるまで描くのも打鍵を受けるのも待つ
+  const screen = new headless.Terminal({ cols, rows, scrollback: SCROLLBACK, allowProposedApi: true, logLevel: "off" });
   const serializer = new serializeAddon.SerializeAddon();
   screen.loadAddon(serializer);
   /** 映している相手の番号。だれにも映していなければ null */
