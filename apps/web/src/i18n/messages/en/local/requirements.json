@@ -34,5 +34,14 @@
       "answered": "Your response to this draft was sent.",
       "replaced": "There is a newer draft below."
     }
+  },
+  "beginner": {
+    "local": {
+      "requirements": {
+        "title": "Here is what we will build (draft requirements)",
+        "noRepository": "There is no {{term_repository}} yet. AI will ask for its name when you start.",
+        "public": "The {{term_repository}} is public, so anyone can read the issue that will be created."
+      }
+    }
   }
 }

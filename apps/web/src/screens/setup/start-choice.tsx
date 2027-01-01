@@ -1,3 +1,4 @@
+import { FIRST_REPOSITORY_NAME } from "@nd-factory/contracts/values";
 import { type ReactNode, useContext, useState } from "react";
 import { generatePath, Link, useNavigate } from "react-router";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
@@ -13,7 +14,6 @@ import type { SessionFeed } from "../local/session-feed.ts";
 import { GithubConnect } from "../project-new-github.tsx";
 import { PrivateRepositoryCreate } from "../work/ndf-home-create.tsx";
 import { openedInvitation } from "./opened-invitation.ts";
-import { FIRST_REPOSITORY_NAME } from "./setup-beginner.tsx";
 import { StartMission } from "./setup-continue.tsx";
 import type { SetupState } from "./setup-feed.ts";
 import { isInvited, type SetupProgress, type StartKind } from "./setup-steps.ts";

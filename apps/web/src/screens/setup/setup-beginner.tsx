@@ -1,4 +1,5 @@
 import { DOCKER_MIN_MAJOR, SMALL_DISK_GB, START_FREE_GB } from "@nd-factory/contracts/pc-requirements";
+import { FIRST_REPOSITORY_NAME } from "@nd-factory/contracts/values";
 import { type ReactNode, useMemo, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
@@ -15,8 +16,6 @@ import { PrivateRepositoryCreate } from "../work/ndf-home-create.tsx";
 
 // セットアップ（R18）の、進め方を選ぶ所と、ビギナーモードに限らず出す「用意するもの」と、ビギナーモードだけのステップ（docs/nd-factory/beginner-mode.md の「セットアップ」）
 
-/** 最初のリポジトリに埋めておく名前 */
-export const FIRST_REPOSITORY_NAME = "my-first-app";
 const GITHUB_SIGNUP_URL = "https://github.com/signup";
 
 type SelfRow = ListRow<"users.get">;

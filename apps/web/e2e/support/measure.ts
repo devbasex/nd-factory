@@ -125,7 +125,7 @@ export async function recordTiming(
   await writeFile(file, `${JSON.stringify([...before, record], null, 2)}\n`);
 }
 
-// 幅か高さが下限より小さい押せる要素（文中のリンクと、フォーカスするまで隠すリンクとボタンを除く）。下限は、指で触れるものが 1 つも無い
+// 幅か高さが下限より小さい押せる要素（文中のリンクと、文中の専門の語と、フォーカスするまで隠すリンクとボタンを除く）。下限は、指で触れるものが 1 つも無い
 // 640 px 以上の端末では 32 px、ほかは 44 px（web-ui.md の「部品と見た目の決まり」）
 export async function smallTargets(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -133,7 +133,7 @@ export async function smallTargets(page: Page): Promise<string[]> {
     const selector = 'a[href], button, input, select, textarea, summary, [role="button"]';
     return [...document.querySelectorAll<HTMLElement>(selector)]
       // 読み上げだけに残して見た目を隠す（clip-path: inset(50%)）要素は、指で押す物でない
-      .filter((e) => !e.matches(".nd-inline, .nd-skip:not(:focus)") && e.checkVisibility() && getComputedStyle(e).clipPath !== "inset(50%)")
+      .filter((e) => !e.matches(".nd-inline, .nd-term, .nd-skip:not(:focus)") && e.checkVisibility() && getComputedStyle(e).clipPath !== "inset(50%)")
       .map((e) => ({ e, box: e.getBoundingClientRect() }))
       // ブラウザーは大きさを 1/64 px の刻みで決める。刻みより小さい不足は、位置から大きさを引き算した小数の誤差（32 px が 31.99994 になる）なので数えない
       .filter(({ box }) => Math.min(box.width, box.height) <= min - 1 / 64)

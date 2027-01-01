@@ -59,6 +59,9 @@ export const GUIDE_MODES = ["beginner", "standard"] as const;
 export const guideMode = z.enum(GUIDE_MODES);
 export type GuideMode = z.infer<typeof guideMode>;
 
+/** セットアップの「最初のリポジトリを作成」で、GitHub のページに埋めておく名前。オンボーディングは、この名前の本人のリポジトリを作品の保管場所に使う（docs/nd-factory/beginner-mode.md の「オンボーディング」） */
+export const FIRST_REPOSITORY_NAME = "my-first-app";
+
 // 学ぶ支援の観点と、観点ごとの段（docs/nd-factory/beginner-mode.md の「学ぶ支援」）。
 // 観点は順に、機能の抜け漏れ・例外の扱い・非機能の要件・資源の管理・セキュリティ
 export const UNDERSTANDING_VIEWPOINTS = ["completeness", "exceptions", "non_functional", "resources", "security"] as const;
