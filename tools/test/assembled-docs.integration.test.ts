@@ -50,6 +50,11 @@ const DOCUMENTS = [
   "detail/ci",
   "detail/session-editor",
   "detail/session-queues",
+  "detail/database",
+  "detail/users-and-teams",
+  "detail/machine-conversations",
+  "detail/repository",
+  "detail/machine-inputs",
 ];
 
 const { tempDir } = useTempTree("assembled-docs-");
