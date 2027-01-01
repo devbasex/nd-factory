@@ -1,10 +1,9 @@
+import { readFileSync } from "node:fs";
 import { NOTICE_BODY_MAX, NOTICE_TITLE_MAX, noticeWidth } from "@nd-factory/contracts/notice-text";
 import { type ApprovalGate, approvalGate } from "@nd-factory/contracts/rows/decisions";
 import { retiredWordsIn } from "@nd-factory/contracts/wording";
 import { describe, expect, it } from "vitest";
 import { type Language, type Message, noticeText, slackPlain } from "../../src/modules/notices/text.ts";
-import en from "../../../web/src/i18n/messages/en/screens/me.json" with { type: "json" };
-import ja from "../../../web/src/i18n/messages/ja/screens/me.json" with { type: "json" };
 
 // 通知の文（#3980）。文言の出典は docs/nd-factory/detail/decisions.md の「通知先」の表
 
@@ -151,7 +150,11 @@ describe("そのほかの通知と、使わない言葉", () => {
 });
 
 describe("設定のページの説明が挙げる「通知に入る内容」", () => {
-  const MESSAGES = { ja: ja.screens.me.targets, en: en.screens.me.targets };
+  // apps どうしは import しないので、フロントの文言は文字として読む
+  type Descriptions = { readonly detailsRisk: string; readonly detailsNote: string };
+  const descriptionsOf = (language: Language): Descriptions =>
+    (JSON.parse(readFileSync(new URL(`../../../web/src/i18n/messages/${language}/screens/me.json`, import.meta.url), "utf8")) as { screens: { me: { targets: Descriptions } } }).screens.me.targets;
+  const MESSAGES = { ja: descriptionsOf("ja"), en: descriptionsOf("en") };
   // 文に入る項目ごとの、見分けるための値と、説明での呼び名
   const ITEMS = {
     project: { value: "PROJECTNAME", ja: "プロジェクトの名前", en: "project name" },
