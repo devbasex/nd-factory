@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>始まりの選択と、最初の 1 件の案内のモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色は apps/web/src/ui/tokens.generated.css の標準の配色と同じ値にそろえる（暗い配色は ../status-panel/index.html と同じ値） */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#faf9f5, #262624); --side: light-dark(#f3f1ea, #1f1e1d); --card: light-dark(#ffffff, #2f2e2b); --ink: light-dark(#1f1e1c, #f2f0e8);
+  --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #4a4842); --pri: light-dark(#b04f2c, #eb9a7b); --priink: light-dark(#ffffff, #1f1e1c);
+  --soft: light-dark(#f6e6dd, #43312a); --ok: light-dark(#14532d, #86efac); --okbg: light-dark(#dcfce7, #17301f); --warn: light-dark(#713f12, #fde68a); --warnbg: light-dark(#fef9c3, #3a300f);
+}
+:root[data-color=light] { color-scheme: light }
+:root[data-color=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.65 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ol, ul { margin: 0 } ol, ul { padding: 0; list-style: none }
+h1 { font-size: 18px } h2 { font-size: 16px } h3 { font-size: 14px }
+button, select, input { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 6px 14px }
+button { cursor: pointer } input { width: 100%; max-width: 420px }
+button.pri { background: var(--pri); border-color: var(--pri); color: var(--priink); font-weight: 600 }
+:focus-visible { outline: 2px solid light-dark(#2563eb, #93c5fd); outline-offset: 2px }
+small, .mute { color: var(--mute); font-size: 12px }
+/* モックの操作。実際のフロントには出さない */
+.tools { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 14px; background: #2b2a27; color: #f9fafb; font-size: 12px }
+.tools label { display: flex; gap: 6px; align-items: center } .tools select { min-height: 30px; padding: 0 6px; color: var(--ink) }
+:root[data-bare] .tools { display: none }
+.frame { display: grid; grid-template-columns: 270px 1fr; min-height: 760px }
+.list { padding: 12px; background: var(--side); border-right: 1px solid var(--line); display: grid; gap: 8px; align-content: start }
+.row { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg) }
+main { display: grid; gap: 14px; align-content: start; padding: 18px; width: 100%; max-width: 940px }
+.stack { display: grid; gap: 8px } .acts { display: flex; flex-wrap: wrap; gap: 8px }
+.starts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px }
+.start { display: grid; gap: 4px; align-content: start; text-align: left; padding: 14px; border-radius: 12px }
+.start b { font-size: 15px } .start[aria-pressed=true], .start.main { border-color: var(--pri); background: var(--soft) }
+.step { display: grid; align-content: start; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg) }
+.step.now { border-color: var(--pri) } .step.added { border-style: dashed; border-color: var(--pri) }
+.top { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center }
+.no { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--side); font-size: 12px }
+.tag { padding: 1px 8px; border-radius: 6px; font-size: 12px; background: var(--side) } .tag.ok { background: var(--okbg); color: var(--ok) } .tag.wait { background: var(--warnbg); color: var(--warn) } .tag.next { background: var(--soft) }
+.guide { border: 1px solid var(--pri); border-radius: 12px; background: var(--card); padding: 6px 14px 14px; display: grid; gap: 10px }
+.guide.shut { padding: 4px 8px 4px 14px }
+.bar { display: flex; gap: 8px; align-items: center; min-height: 44px } .bar .text { flex: 1 } .bar button { background: none }
+.pick { display: grid; gap: 2px; text-align: left; width: 100% } .pick[aria-pressed=true] { border-color: var(--pri); background: var(--soft) }
+.say { padding: 10px 14px; border-radius: 12px; background: var(--side); max-width: 80% } .say.me { justify-self: end; background: var(--soft) }
+.box { padding: 10px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card) }
+.menu { justify-self: end; border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 4px; display: grid } .menu button { border: 0; text-align: left }
+.two { display: grid; align-items: start; grid-template-columns: 1fr 280px; gap: 14px } .sub { border-left: 1px solid var(--line); padding-left: 14px; display: grid; gap: 8px; align-content: start }
+@media (max-width: 767px) { .frame { display: block } .list { display: none } main { padding: 12px } .two { grid-template-columns: 1fr } .two .talk { display: none } .sub { border: 0; padding: 0 } }
+</style>
+</head>
+<body>
+<div class="tools"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<div class="frame"><aside class="list" id="list"></aside><main id="main"></main></div>
+<script>
+const query = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id);
+const button = (text, kind = "") => `<button class="${kind}">${text}</button>`;
+const tag = (text, kind) => `<span class="tag ${kind}">${text}</span>`;
+
+/* 始まりの選択。セットアップの初め・準備の後・トップで同じ部品を使う */
+const NAMES = {
+  existing: ["今あるリポジトリを任せる", "GitHub にあるリポジトリで、小さい Issue を 1 件進めます。"],
+  new: ["新しく作る", "まだリポジトリが無い人向けです。作りたいものから始めます。"],
+  join: ["招待されたチームに参加する", "「Acme 開発」のリポジトリで始めます。チームは作りません。"],
+};
+const starts = (ids, chosen) => `<div class="starts" data-starts>${ids.map((id) => `<button class="start" data-start="${id}" aria-pressed="${id === chosen}"><b>${NAMES[id][0]}</b><small>${NAMES[id][1]}</small></button>`).join("")}</div>`;
+
+const step = (no, name, state, body = "", kind = "") => `<li class="step ${kind}"><div class="top"><span class="no">${state === "済み" ? "✓" : no}</span><b>${name}</b>${tag(state, state === "済み" ? "ok" : state === "待ち" ? "" : "next")}</div>${body}</li>`;
+const setup = (ids, chosen) => {
+  const made = chosen === "new" ? [["最初のリポジトリを作成", `<p>開発に使うリポジトリを 1 つ、GitHub の作成ページで作ります。名前と非公開の設定は埋めてあります。</p><input aria-label="リポジトリの名前" value="my-first-app"><div class="acts">${button("GitHub で作成", "pri")}${button("作成した")}</div>`, "added"]] : [];
+  const names = [["チームを作成", `<p>1 人で使う場合も作成します。</p><input aria-label="チームの名前" value="マイチーム"><div class="acts">${button("作成", "pri")}</div>`, "now"], ["ndf-home を作成", "<small>あとで作成できます。</small>"], ...made, ["GitHub と接続", ""], ["マシンを登録", ""], ["NDF の認証を設定", ""], ["プロジェクトを作成してセッションを開始", ""]];
+  return `<h1>セットアップ</h1><section class="stack"><h2>どちらから始めますか</h2>${starts(ids, chosen)}<small>${chosen === "" ? "選ばなくても、このまま下の手順を進められます。その場合は、今あるリポジトリを使います。" : "途中で選び直せます。"}</small></section>
+  <section class="stack"><h2>あと ${names.length} ステップ</h2><ol class="stack">${names.map(([name, body, kind], i) => step(i + 1, name, i < 2 || kind === "added" ? "進められます" : "待ち", body, kind)).join("")}</ol></section>`;
+};
+
+/* 最初の 1 件の案内。states は 4 つの段の状態（done・now・later・wait・stop）、open は開いた段の中身 */
+const STEPS = ["設定を入れる", "承認の範囲を決める", "小さい 1 件を任せる", "結果を見る"];
+const WORDS = { done: ["済み", "ok"], now: ["次にすること", "next"], later: ["このあと", ""], wait: ["進行中", "wait"], stop: ["回答待ち", "wait"], unread: ["分かりません", ""] };
+const guide = (states, notes, body) => {
+  const done = states.filter((s) => s === "done").length;
+  return `<section class="guide" data-guide><div class="bar"><span class="text"><b>最初の 1 件まで</b> <small>${done} / 4 済み</small></span>${button("畳む")}${button("閉じる")}</div>
+  <ol class="stack">${STEPS.map((name, i) => `<li class="step ${states[i] === "done" || states[i] === "later" ? "" : "now"}" data-guide-step="${states[i]}"><div class="top"><span class="no">${states[i] === "done" ? "✓" : i + 1}</span><b>${name}</b>${tag(...WORDS[states[i]])}<small>${notes[i] ?? ""}</small></div>${body[i] ?? ""}</li>`).join("")}</ol></section>`;
+};
+const shut = (done, next) => `<section class="guide shut" data-guide><div class="bar"><span class="text"><b>最初の 1 件まで</b> <small>${done} / 4 済み・次は「${next}」</small></span>${button("開く")}</div></section>`;
+const talk = (top, rest = "", name = "acme/web") => `<h1>${name}</h1>${top}${rest}<div class="box mute">メッセージを入力</div>`;
+const said = `<p class="say me">このリポジトリの構成を教えて。</p><p class="say">フロントと API の 2 つに分かれています。</p>`;
+
+const PHASES = [
+  ["初期開発", "使うのは作る人だけ", "AI が検査を通して、本番のブランチへのマージとリリースまで進めます。リリースの前に、あなたの承認を求めないことがあります。必ず承認してから出したいときは、「立ち上げ」を選びます。", "NDF がこのリポジトリを調べた結果です。"],
+  ["立ち上げ", "作る人のほかに、使う人がいる", "本番のブランチへマージする前に、Issue ごとにあなたが承認します。リリースの前にも承認します。"],
+  ["運用中", "多くの人が業務で使う", "承認する所は「立ち上げ」と同じです。多くの人が使うようになったら、これに変えます。"],
+];
+const phaseBody = `<p>選ぶと、人がどこで承認するかが決まります。決めないうちは、マージのたびに承認を求めます。どの範囲でも、新しい機能の要求や設計の承認は求めることがあります。</p><div class="stack" data-phases>${PHASES.map(([name, who, where, why], i) => `<button class="pick" aria-pressed="${i === 0}"><b>${name}</b> <small>${who}</small><span>${where}</span>${why ? `<small>おすすめ: ${why}</small>` : ""}</button>`).join("")}</div>
+<small>押すと、会話で AI が確認の質問を出します。答えると設定を変える Pull Request ができ、マージすると決まります。後から変えられます。</small><div class="acts">${button("「初期開発」で進める", "pri")}${button("あとで決める")}</div>`;
+const taskBody = `<p>1 件だけ選んで進めます。初めは、文言の直しのような小さいものが向いています。</p><div class="stack" data-issues><button class="pick"><b>#12 ボタンの文言をそろえる</b><small>あなたが担当</small></button><button class="pick"><b>#9 README の手順の誤りを直す</b><small>担当者なし</small></button><button class="pick"><b>#7 一覧の並び順を保存する</b><small>担当者なし</small></button></div>
+<small>選ぶと、頼む文が入力欄に入ります。読んでから送ってください。</small><div class="acts">${button("小さいものを選ぶのを手伝ってもらう")}${button("直したいことを自分で書く")}</div>`;
+const merged = ["", "初期開発", "", ""];
+
+const SCENES = {
+  "setup": ["セットアップの初め", () => setup(["existing", "new"], "")],
+  "setup-new": ["「新しく作る」を選んだ後", () => setup(["existing", "new"], "new")],
+  "setup-invited": ["招待リンクを開いた人", () => setup(["join", "existing", "new"], "")],
+  "ready": ["準備が済み、セッションが無い", () => `<h1>セットアップ</h1><section class="stack"><h2>準備ができました。どちらから始めますか</h2><div class="starts" data-starts><div class="step now"><b>今あるリポジトリを任せる</b><small>プロジェクト「web」を作り、acme/web で始めます。使う PC は「MacBook」です。</small><div>${button("プロジェクトを作成してセッションを開始", "pri")}</div></div><div class="step"><b>新しく作る</b><small>作りたいものを会話で聞き、AI がリポジトリを作ります。</small><div>${button("新しく作る")}</div></div></div></section>`],
+  "home": ["トップ（セッションが無い）", () => `<h1>最初のページ</h1><section class="stack"><h2>どちらから始めますか</h2>${starts(["existing", "new"], "")}</section>`],
+  "new-talk": ["「新しく作る」の会話", () => `<h1>新しく作る</h1><div class="two"><div class="stack talk"><p class="mute">右の「シナリオ」から、作りたいものに近いものを選んでください。</p><div class="box mute">メッセージを入力</div></div><section class="sub"><h2>シナリオ</h2><h3>新しく作成</h3><button class="pick" aria-pressed="true"><b>ブラウザのゲーム</b><small>リンクを開けば遊べるゲーム</small></button><input aria-label="作りたいもの" placeholder="作りたいもの（書かなくてもよい）"><div>${button("始める", "pri")}</div><button class="pick"><b>スマホのゲーム</b><small>スマートフォンで遊ぶゲーム</small></button><button class="pick"><b>自由</b><small>ゲームのほかの、作りたいもの</small></button></section></div>`],
+  "guide-settings": ["段 1 設定を入れる", () => talk(guide(["now", "later", "later", "later"], [], [`<p>AI がこのリポジトリを調べて、NDF の設定を足す Pull Request を作りました。中身を見て、マージすると済みます。</p><div class="acts">${button("Pull Request #1 を開く", "pri")}</div><small>マージは 1 分ほどで反映されます。</small>`]))],
+  "guide-phase": ["段 2 承認の範囲を決める", () => talk(guide(["done", "now", "later", "later"], [], ["", phaseBody]), said)],
+  "guide-task": ["段 3 小さい 1 件を任せる（発言の後）", () => talk(guide(["done", "done", "now", "later"], merged, ["", "", taskBody]), said)],
+  "guide-running": ["段 3 進行中", () => talk(guide(["done", "done", "wait", "later"], [...merged.slice(0, 2), "#12 ボタンの文言をそろえる"], ["", "", `<p>実装しています。閉じても進みます。あなたの答えが要るときは知らせます。</p><div class="acts">${button("進捗を見る")}</div>`]), said)],
+  "guide-stopped": ["段 3 回答待ち", () => talk(guide(["done", "done", "stop", "later"], [...merged.slice(0, 2), "#12 ボタンの文言をそろえる"], ["", "", `<p>あなたの回答を待っています。答えると続きが進みます。</p><div class="acts">${button("質問に答える", "pri")}</div>`]), said)],
+  "guide-result": ["段 4 結果を見る", () => talk(guide(["done", "done", "done", "now"], [...merged.slice(0, 2), "#12"], ["", "", "", `<p>#12「ボタンの文言をそろえる」が終わりました。何が変わったかを見てください。</p><div class="acts">${button("結果を見る", "pri")}</div>`]), said)],
+  "guide-finished": ["4 つとも済んだ", () => talk(`<section class="guide" data-guide><div class="bar"><span class="text"><b>最初の 1 件が終わりました</b> <small>4 / 4 済み</small></span>${button("閉じる")}</div><p>次からは、この会話で Issue を頼むだけで同じように進みます。いくつも任せるときは、順番の案を作ってもらえます。</p><div class="acts">${button("次の 1 件を選ぶ", "pri")}${button("順番の案を頼む")}</div></section>`, said)],
+  "guide-folded": ["畳んだ形", () => talk(shut(2, "小さい 1 件を任せる"), said)],
+  "guide-closed": ["閉じた後に開き直す所", () => talk(`<div class="menu" role="menu">${button("ターミナルへ接続")}${button("最初の 1 件の案内を開く（2 / 4 済み）")}${button("停止")}</div>`, said)],
+  "guide-unread": ["段の状態を読めない", () => talk(guide(["unread", "later", "later", "later"], [], [`<p>PC がオフラインのため、今の状態を読めません。つながると続きから出ます。</p><div class="acts">${button("PC の接続を確認する")}${button("もう一度読む")}</div>`]), said)],
+};
+
+$("scene").innerHTML = Object.entries(SCENES).map(([id, [name]], i) => `<option value="${id}">${i + 1} ${name}</option>`).join("");
+const scene = query.get("scene") in SCENES ? query.get("scene") : "setup";
+$("scene").value = scene;
+$("color").value = query.get("color") === "dark" ? "dark" : "light";
+document.documentElement.dataset.color = $("color").value;
+if (query.has("bare")) document.documentElement.dataset.bare = "";
+const talking = scene.startsWith("guide");
+$("list").innerHTML = `${talking || scene === "home" || scene === "new-talk" ? "" : '<div class="row"><b>セットアップ</b></div>'}<button class="pri">新しいセッション</button>${talking ? '<div class="row">acme/web<br><small>MacBook</small></div>' : scene === "new-talk" ? '<div class="row">新しく作る<br><small>MacBook</small></div>' : "<small>セッションがありません</small>"}`;
+$("main").innerHTML = SCENES[scene][1]();
+for (const id of ["scene", "color"]) $(id).addEventListener("change", () => {
+  query.set(id, $(id).value);
+  location.search = query.toString();
+});
+</script>
+</body>
+</html>
