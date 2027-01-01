@@ -18,6 +18,7 @@ import { reasonText, scopeName } from "./ndf-settings-scope.ts";
 import { BLOCKED_KEYS, ChangeBadge, DraftBar, type Editing, RecentChanges, RepositoryBadge, ScopeEditor, useChanges } from "./ndf-settings-edit.tsx";
 import { defaultPlace, type Drafts, groupsOf, latestChange, matchesQuery, type NdfPick, type NdfPlace, newestReading, placeOfScope, placesOf, readersOf, repositoryNamesOf, rowsOfReading, SCOPES, type Scope, settableRows, type SettingRow, statusOf, unusedKeysOf, userValueOf, valueOfScope, valueText } from "./ndf-settings-view.ts";
 import { useLastOpened } from "./shared/last-opened.ts";
+import { RemainingNote } from "./shared/truncated-note.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 import { usePollWhile } from "./shared/poll.ts";
@@ -416,6 +417,8 @@ function Settings({ value, scope, filter: { only, setOnly }, editing }: { value:
           </ul>
         </section>
       ))}
+      <RemainingNote remaining={value.rest?.values} all={t("settings.ndf.rest.values")} />
+      <RemainingNote remaining={value.rest?.definitions} all={t("settings.ndf.rest.definitions")} />
       {unknown.length === 0 ? null : (
         <section aria-label={t("settings.ndf.unknown.title")} data-part="ndf-unknown">
           <h2>{t("settings.ndf.unknown.title")}</h2>
@@ -446,6 +449,7 @@ function Settings({ value, scope, filter: { only, setOnly }, editing }: { value:
           </ul>
         </section>
       )}
+      <RemainingNote remaining={value.rest?.unknown} all={t("settings.ndf.rest.unknown")} />
       {editing.changes === null ? null : <RecentChanges changes={editing.changes} editing={editing} rows={all} />}
       <DraftBar editing={editing} />
     </>
@@ -547,6 +551,9 @@ function ScopeValues({ row }: { row: SettingRow }) {
           ))}
         </tbody>
       </table>
+      <RemainingNote remaining={row.rest?.unused} all={t("settings.ndf.rest.unused")} />
+      <RemainingNote remaining={row.rest?.merged} all={t("settings.ndf.rest.merged")} />
+      <RemainingNote remaining={row.definition?.scopes_rest} all={t("settings.ndf.rest.scopes")} />
       {row.omitted === "command" ? <p className="nd-note">{t("settings.ndf.classes.command")}</p> : null}
       {row.pending ? <p className="nd-note">{t("settings.ndf.pending")}</p> : null}
     </>

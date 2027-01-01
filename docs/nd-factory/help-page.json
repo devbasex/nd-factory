@@ -843,6 +843,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/ndf-settings.md",
+      "id": "ndf-settings-rest",
+      "audience": "user",
+      "en": {
+        "title": "Read the NDF settings that do not fit on the page",
+        "summary": "Ask in a session to see every setting, including the ones not shown"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/own-startup-setting.md",
       "id": "own-startup-setting",
       "audience": "user",

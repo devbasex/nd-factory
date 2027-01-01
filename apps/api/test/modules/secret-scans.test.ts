@@ -56,6 +56,17 @@ describe("探す依頼と探した結果", () => {
     expect(await at.handed()).toEqual([]);
   });
 
+  it("nd ランタイムが数えた候補の残りの数を返す。数を送らない前の版の返しでは付けない", async () => {
+    const at = setup();
+    const answerWith = async (rest: object) => {
+      const scanId = (await at.create()).item["scan_id"] as `scn_${string}`;
+      await secretScansUpdate(at.db, MCH, { scans: [{ scan_id: scanId, candidates: CANDIDATES, ...rest }] }, at.now.ms);
+      return (await at.list()).items.find((item) => item["scan_id"] === scanId);
+    };
+    expect(await answerWith({ candidates_rest: 7 })).toMatchObject({ candidates: CANDIDATES, candidates_rest: 7 });
+    expect(await answerWith({})).not.toHaveProperty("candidates_rest");
+  });
+
   it("まだ候補を返していない依頼があれば、押し直しても新しく作らずにそれを返す。返した後は新しく探せる", async () => {
     const at = setup();
     const first = await at.create();
@@ -141,8 +152,8 @@ describe("相談しながら送る転送の案", () => {
     at.session({ team_id: team, ...(over.materials === undefined ? {} : { consultation: { theme_id: `thm_${uuid(0x71)}`, web: false, materials: over.materials as Id<"prj">[] } }) });
     if (over.conversation !== false) at.table.seed("local", writeRow(localSessionCodec, { schema_version: 1, version: 1, incarnation: INC, machine_id: MCH, container_id: SES, session_id: "organizer-1", name: "", role: "organizer", started_at: new Date(T0).toISOString(), files: {}, next_seq: 1, expire_at: Math.floor(T0 / 1000) + 86_400 }));
     const audit = (more: object) => machineAuditItem({ clock: at.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.secret_transfer_plans.create", status: 200, reasons: [], outcome: "ok", targetIds: {}, ...more });
-    const plan = (entries: ReturnType<typeof planEntry>[], sessionId: string = SES) =>
-      secretTransferPlansCreate({}, at.db, { machine_id: MCH, user_id: OWNER }, { session_id: sessionId as Id<"ses">, candidates: PLAN_CANDIDATES, entries }, at.now.ms, { clock: at.clock, audit, webOrigin: "https://app.example.com", direct: true });
+    const plan = (entries: ReturnType<typeof planEntry>[], sessionId: string = SES, rest: object = {}) =>
+      secretTransferPlansCreate({}, at.db, { machine_id: MCH, user_id: OWNER }, { session_id: sessionId as Id<"ses">, candidates: PLAN_CANDIDATES, entries, ...rest }, at.now.ms, { clock: at.clock, audit, webOrigin: "https://app.example.com", direct: true });
     const inputs = () => at.table.rows("local" as never).filter((row) => (row as Record<string, unknown>)["origin"] === "secret_transfer_plan") as Record<string, unknown>[];
     // 案の付いた最新の探した結果と、その案の確定。人が確定した行は理由の文を持たない
     const latest = async () => (await at.list()).items[0] as { scan_id: string; plan: { plan_id: string | null } | null };
@@ -155,6 +166,12 @@ describe("相談しながら送る転送の案", () => {
     const transfers = async () => (await at.read(human(OWNER), "secret_transfers.list", { machine_id: MCH })).items;
     return { ...at, plan, inputs, latest, targetOf, confirmedOf, apply, transfers };
   };
+
+  it("会話から探した候補の残りの数も、探した結果に残してフロントへ返す", async () => {
+    const at = await planSetup();
+    await at.plan([], SES, { candidates_rest: 9 });
+    expect((await at.list()).items[0]).toMatchObject({ candidates: PLAN_CANDIDATES, candidates_rest: 9 });
+  });
 
   it("案を受けると、探した結果に案が付いてフロントに出て、会話へ「フロントで読んで確定する」1 行だけを送る。確定の行は作らない", async () => {
     const at = await planSetup();

@@ -73,6 +73,14 @@
         "lead": "These keys are in the settings files, but NDF at this place ignores them.",
         "row": "{{scope}} ・ {{path}}"
       },
+      "rest": {
+        "values": "These settings are not shown. To see them all, ask in a session at this place: “Run ndf settings list and show me the whole result without leaving anything out.”",
+        "definitions": "The descriptions and allowed scopes of these settings were not read. To see them all, ask in a session at this place: “Run ndf settings schema and show me the whole result without leaving anything out.”",
+        "unknown": "These are keys NDF does not use. To see them all, ask in a session at this place: “Run ndf settings list and show me every unknown-setting without leaving anything out.”",
+        "unused": "These are values that are not used. To see them all, ask in a session at this place: “Run ndf settings list and show me every unused value of this key without leaving anything out.”",
+        "merged": "These are scopes merged into this value. To see them all, ask in a session at this place: “Run ndf settings list and show me every merged scope of this key without leaving anything out.”",
+        "scopes": "These are scopes that can hold this setting. To see them all, ask in a session at this place: “Run ndf settings schema and show me every scope of this key without leaving anything out.”"
+      },
       "retired": {
         "title": "Values left in the retired Container scope",
         "lead": "The Container scope has been retired, so these values are not used. Set the values you need again in the Machine or Repository scope.",

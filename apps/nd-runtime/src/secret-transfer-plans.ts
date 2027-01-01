@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 import type { SecretTransferPlanOutcome } from "@nd-factory/contracts/machine-endpoint";
 import { SECRET_PLAN_NOTE_MAX, SECRET_TRANSFER_ENTRIES_MAX, type SecretTransferPlanEntry, secretTransferPlanEntry } from "@nd-factory/contracts/rows/local";
 import { secretDelivery, secretName } from "@nd-factory/contracts/rows/secrets";
-import { SECRET_CANDIDATES_MAX, type SecretCandidate, secretCandidate } from "@nd-factory/contracts/secret-sources";
+import { type FoundCandidates, foundCandidatesShape, SECRET_CANDIDATES_MAX, SECRET_SOURCES, type SecretCandidate } from "@nd-factory/contracts/secret-sources";
 import { idOf } from "@nd-factory/contracts/ids";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
@@ -38,12 +38,15 @@ export type PlacedSecretPlan = SecretPlanRequest & { readonly container_id: stri
  * 結果のファイル。scanned は探した候補、planned は確定を待つ案を受けた、transferred は転送を始めた、refused は API か nd ランタイムが断った（scan_first は、先に探していない。index は断られた行の番号）、failed は送れなかった
  */
 const resultFile = z.discriminatedUnion("result", [
-  z.strictObject({ result: z.literal("scanned"), candidates: z.array(secretCandidate).max(SECRET_CANDIDATES_MAX) }),
+  z.strictObject({ result: z.literal("scanned"), ...foundCandidatesShape }),
   z.strictObject({ result: z.enum(["planned", "transferred"]) }),
   z.strictObject({ result: z.literal("refused"), reason: z.string(), index: z.int().min(0).optional() }),
   z.strictObject({ result: z.literal("failed"), text: z.string().max(2_000) }),
 ]);
 export type SecretPlanOutcome = z.infer<typeof resultFile>;
+
+/** 最後に探した候補の控え。前の版の控えは候補の一覧だけで、切った数を持たない */
+const lastCandidatesFile = z.union([z.strictObject(foundCandidatesShape), foundCandidatesShape.candidates.transform((candidates): FoundCandidates => ({ candidates }))]);
 
 // ---- コンテナの中のコマンド ----
 
@@ -102,10 +105,11 @@ export function planEntriesOf(raw: unknown, candidates: readonly SecretCandidate
   return entries;
 }
 
-/** 候補を 1 行ずつ出す。値は持たないので出しようがない */
-function candidateLines(candidates: readonly SecretCandidate[]): string[] {
+/** 候補を 1 行ずつ出す。値は持たないので出しようがない。上限で切ったら、残りの数と全部を見る方法を添える */
+function candidateLines({ candidates, candidates_rest: remaining }: FoundCandidates): string[] {
   if (candidates.length === 0) return ["候補は見つかりませんでした"];
-  return candidates.map((c, i) => [String(i), c.advice, c.name ?? `(${c.tool ?? "名前なし"})`, c.kind, c.location, c.bytes === null ? "-" : `${c.bytes}B`, c.reason, c.selected ? "推す" : "-"].join("\t"));
+  const lines = candidates.map((c, i) => [String(i), c.advice, c.name ?? `(${c.tool ?? "名前なし"})`, c.kind, c.location, c.bytes === null ? "-" : `${c.bytes}B`, c.reason, c.selected ? "推す" : "-"].join("\t"));
+  return remaining === undefined ? lines : [...lines, `候補はほかに ${remaining} 件あります。全部は、利用者が PC で、探す場所（${SECRET_SOURCES.map(({ path }) => path).join("・")}）を開くと見られます。中身には値があるので、会話に貼るよう頼まないでください`];
 }
 
 const SCAN_FIRST = "nd ランタイムが、このセッションで探した候補を持っていません。先に nd-secret-transfer scan を打ってください";
@@ -166,12 +170,14 @@ async function planRequestOf(file: string, candidates: readonly SecretCandidate[
 /** 書き戻された結果を出し、終了コードを返す。探した候補は lastPath に控える */
 async function showOutcome(outcome: SecretPlanOutcome, lastPath: string, io: PlanIo): Promise<number> {
   switch (outcome.result) {
-    case "scanned":
-      await writeFileAtomic(lastPath, JSON.stringify(outcome.candidates), 0o600);
+    case "scanned": {
+      const { result: _, ...found } = outcome;
+      await writeFileAtomic(lastPath, JSON.stringify(found), 0o600);
       io.out("番号\t推す扱い\t名前\t種類\t場所\t大きさ\t理由\t初めに選ぶか");
-      for (const line of candidateLines(outcome.candidates)) io.out(line);
+      for (const line of candidateLines(found)) io.out(line);
       io.out("値（token・パスワード・確認コード）を会話に貼るよう利用者に頼まないでください。送るものは nd-secret-transfer plan --file <案の JSON> で出します（nd-secret-transfer --help）");
       return 0;
+    }
     case "planned":
       io.out("案を出しました。利用者に、ブラウザーの「設定 > アカウント > シークレット > PC から転送」で案を読んで確定するよう伝えてください。確定するまで何も送りません");
       return 0;
@@ -199,13 +205,13 @@ export async function ndSecretTransferCommand(args: readonly string[], io: Io, d
   let request: SecretPlanRequest | number;
   if (call.action === "scan") request = { request_id: newIdempotencyKey(createClock()), action: "scan" };
   else {
-    const candidates = await readJsonFile(lastPath, z.array(secretCandidate).max(SECRET_CANDIDATES_MAX));
-    if (candidates === null) return quit(io, 1, SCAN_FIRST);
+    const found = await readJsonFile(lastPath, lastCandidatesFile);
+    if (found === null) return quit(io, 1, SCAN_FIRST);
     if (call.action === "candidates") {
-      for (const line of candidateLines(candidates)) io.out(line);
+      for (const line of candidateLines(found)) io.out(line);
       return 0;
     }
-    request = await planRequestOf(call.file, candidates, io);
+    request = await planRequestOf(call.file, found.candidates, io);
   }
   if (typeof request === "number") return request;
   const outcome = await relayAndWait(dir, request, resultFile, deps);
@@ -225,35 +231,35 @@ export async function writeSecretPlanOutcome(jobs: RelayResultJobs, sessionId: s
 }
 
 /** API へ送る 1 回。session_id はコンテナ（セッション）の ID */
-export type PlanSend = { readonly session_id: string; readonly candidates: readonly SecretCandidate[]; readonly entries: readonly SecretTransferPlanEntry[] };
+export type PlanSend = FoundCandidates & { readonly session_id: string; readonly entries: readonly SecretTransferPlanEntry[] };
 
 /**
  * 依頼の並びと、コンテナごとに最後に探した候補（メモリ）。案は nd ランタイムが PC で探した候補にだけ当て、コンテナが書いた候補を使わない。
  * 同じ依頼を 2 回送らない
  */
-export function createSecretPlanQueue(scan: () => Promise<SecretCandidate[]>) {
-  const scanned = new Map<string, SecretCandidate[]>();
+export function createSecretPlanQueue(scan: () => Promise<FoundCandidates>) {
+  const scanned = new Map<string, FoundCandidates>();
   return {
     ...createRelayQueue<PlacedSecretPlan>(),
     /**
      * 依頼 1 件の送るもの。探す依頼は、ここで PC の決めた場所を読む。案の依頼で、そのコンテナで探した候補が無ければ、送らずに断る結果
      */
-    async prepare(item: PlacedSecretPlan): Promise<{ readonly send: PlanSend; readonly candidates: SecretCandidate[] } | { readonly outcome: SecretPlanOutcome }> {
+    async prepare(item: PlacedSecretPlan): Promise<{ readonly send: PlanSend; readonly found: FoundCandidates } | { readonly outcome: SecretPlanOutcome }> {
       if (item.action === "scan") {
-        const candidates = await scan();
-        return { send: { session_id: item.container_id, candidates, entries: [] }, candidates };
+        const found = await scan();
+        return { send: { session_id: item.container_id, ...found, entries: [] }, found };
       }
-      const candidates = scanned.get(item.container_id);
-      if (candidates === undefined) return { outcome: { result: "refused", reason: "scan_first" } };
-      return { send: { session_id: item.container_id, candidates, entries: item.entries }, candidates };
+      const found = scanned.get(item.container_id);
+      if (found === undefined) return { outcome: { result: "refused", reason: "scan_first" } };
+      return { send: { session_id: item.container_id, ...found, entries: item.entries }, found };
     },
     /** API の結果をコンテナへ書く結果にする。探した候補は、受けられたときだけ覚える */
-    outcomeOf(item: PlacedSecretPlan, candidates: SecretCandidate[], result: SecretTransferPlanOutcome): SecretPlanOutcome {
+    outcomeOf(item: PlacedSecretPlan, found: FoundCandidates, result: SecretTransferPlanOutcome): SecretPlanOutcome {
       if (result.result === "refused") return result;
       if (result.result === "transferred") return { result: "transferred" };
       if (item.action === "plan") return { result: "planned" };
-      scanned.set(item.container_id, candidates);
-      return { result: "scanned", candidates };
+      scanned.set(item.container_id, found);
+      return { result: "scanned", ...found };
     },
   };
 }
