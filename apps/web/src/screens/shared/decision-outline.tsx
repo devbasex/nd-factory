@@ -395,6 +395,14 @@ function relayOutline(
   };
 }
 
+/** 見出しを除く並び。取り次ぎの資料があればそれから、無ければ元の資料から組む */
+function bodyOf(approval: Approval, t: Translator): Omit<Outline, "heading"> {
+  const repo = refRepoOf(approval);
+  return approval.relay === null
+    ? originalOutline(approval, t, repo)
+    : relayOutline(approval.relay, t, repo);
+}
+
 /** 出す見出し。shown は、決めることや枠がもう出した文で、同じ文なら出さない（同じ文を 1 つのページに 2 回出さない） */
 function newTitleOf(
   { relay, title }: Approval,
@@ -415,7 +423,7 @@ const decideBeside = (title: string, decide: string | null): string | null =>
   decide !== null && plainText(decide) === plainText(title) ? null : decide;
 
 /**
- * 依頼 1 件の 5 つの並び。取り次ぎの資料があればそれから、無ければ元の資料から組む。
+ * 依頼 1 件の 5 つの並び。
  * titled は、フロントの枠が依頼のタイトルをもう出しているか（「承認待ち・問い合わせ」の詳細）。出していれば、見出しに依頼のタイトルを繰り返さない @internal
  */
 export function outlineOf(
@@ -423,12 +431,8 @@ export function outlineOf(
   t: Translator,
   titled = false,
 ): Outline {
-  const repo = refRepoOf(approval);
   const { relay, title } = approval;
-  const body =
-    relay === null
-      ? originalOutline(approval, t, repo)
-      : relayOutline(relay, t, repo);
+  const body = bodyOf(approval, t);
   // 前置きを持つ依頼では、題の下に小さな欄を置くので、題をいつも先頭に出し、決めたいことを省かない
   const head = headOf(approval);
   const found = newTitleOf(approval, titled, [
