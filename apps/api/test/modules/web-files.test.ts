@@ -18,15 +18,18 @@ const RUNTIME = "downloads/nd-runtime-aaaaaaaaaaaa.mjs";
 function world() {
   const objects = new Map<string, { modifiedMs: number; body: string }>();
   let nowMs = START;
+  const released = { runtimeRelease: "", channelDev: "" };
   const put = (key: string, body = "") => objects.set(key, { modifiedMs: nowMs, body });
   const store: WebFileStore = {
     list: async () => [...objects].map(([key, { modifiedMs }]) => ({ key, modifiedMs })),
     readJson: async (key) => JSON.parse(objects.get(key)?.body ?? "null") as unknown,
+    readText: async (key) => objects.get(key)?.body ?? null,
     writeJson: async (key, value) => void put(key, JSON.stringify(value)),
     remove: async (keys) => keys.forEach((key) => objects.delete(key)),
   };
   return {
     objects,
+    released,
     put,
     deploy: (...files: string[]) => {
       const all = ["index.html", WEB_FILES_KEY, ...files];
@@ -34,7 +37,7 @@ function world() {
     },
     purgeAfter: async (days: number) => {
       nowMs += days * DAY;
-      await purgeWebFiles({ store, clock: createClock(() => nowMs), log: createLogger({ request_id: "scheduled", fn: "test", endpoint: "scheduled" }, () => {}) });
+      await purgeWebFiles({ store, released, clock: createClock(() => nowMs), log: createLogger({ request_id: "scheduled", fn: "test", endpoint: "scheduled" }, () => {}) });
     },
     has: (key: string) => objects.has(key),
   };
@@ -82,6 +85,34 @@ describe("古い版のファイルを消す", () => {
     expect([...stone, STEPPING_STONE_KEY].map(w.has)).toEqual([true, true, true]);
     // 踏み台でなくなった前の版は、ほかのファイルと同じに消える
     expect(w.has(RUNTIME)).toBe(false);
+  });
+
+  it("配っている 2 つのマニフェストが指す配布物は、今の版と踏み台の一覧のどちらに無くても消えない（#3497）", async () => {
+    const jws = (claims: object) => `h.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.s`;
+    const part = (digit: string) => ({ sha256: digit.repeat(64) });
+    const files = (body: string, container: string) => [`downloads/nd-runtime-${body.repeat(12)}.mjs`, `downloads/nd-runtime-container-${container.repeat(12)}.mjs`];
+    const w = world();
+    // 踏み台の版（b・c）と、中身が変わらずに引き継いだ前の dev の版（d・e）
+    w.deploy(...files("b", "c"), ...files("d", "e"), RUNTIME);
+    w.deploy("downloads/nd-runtime-ffffffffffff.mjs");
+    w.put("releases/7.jws", jws({ components: { runtime: part("d"), runtime_container: part("e") } }));
+    Object.assign(w.released, { runtimeRelease: `2026.1231.2359,${jws({ ...part("b"), container: part("c") })}`, channelDev: "7" });
+    for (let i = 0; i < 3; i += 1) await w.purgeAfter(WEB_FILE_RETENTION_DAYS);
+    expect([...files("b", "c"), ...files("d", "e")].map(w.has)).toEqual([true, true, true, true]);
+    expect(w.has(RUNTIME)).toBe(false);
+  });
+
+  it.each([
+    ["指し先の Release Manifest が無い", { channelDev: "7" }],
+    ["踏み台のマニフェストを読めない", { runtimeRelease: "2026.1231.2359,broken" }],
+  ])("%sなら失敗し、何も消さない（#3497）", async (_, released) => {
+    const w = world();
+    w.deploy();
+    w.put("assets/old.js");
+    w.put(SUPERSEDED_WEB_FILES_KEY, JSON.stringify({ "assets/old.js": START }));
+    Object.assign(w.released, released);
+    await expect(w.purgeAfter(100)).rejects.toThrow();
+    expect(w.has("assets/old.js")).toBe(true);
   });
 
   it("踏み台の一覧の形が壊れていれば失敗し、何も消さない（#3069）", async () => {

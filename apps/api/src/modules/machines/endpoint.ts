@@ -887,12 +887,12 @@ async function runtimeUpdatesCreate(exchange: Exchange): Promise<HttpResponse> {
   const bodyOf = async (): Promise<Omit<RuntimeUpdateResponse, "request_interval_seconds">> => {
     if (report !== undefined) log.info("nd ランタイムの更新の知らせを受けた", { machine_id: auth.machineId, phase: report.phase, version: report.version, problem: report.problem ?? null });
     const wanted = runtimeUpdateWanted({ ...auth.row, runtime_update: update }, runtime, deps, nowMs);
-    const { release, downloads } = deps;
+    const { release } = deps;
     const pointed = releaseManifestFor(runtime, deps);
     // Release Manifest を渡すなら、年月日の版は渡さない。本人がリリースチャンネルを替える操作はまだ無いので、switched は false
     const offered = pointed !== null
       ? { release: null, release_manifest: { ...pointed, switched: false } }
-      : { release: release === null || release.manifest === null || downloads === null ? null : { version: release.version, url: downloads.url, manifest: release.manifest } };
+      : { release: release === null || release.manifest === null || release.url === null ? null : { version: release.version, url: release.url, manifest: release.manifest } };
     return { ...offered, wanted, ...(runtime.runtime_features.includes("runtime_container") ? { auto_update: auth.row.runtime_auto_update ?? true } : {}) };
   };
   return commitAndReply(exchange, [...ownAudit()], bodyOf, { last_heartbeat_at: nowIso, ...disconnectedSet(auth.row, nowMs), ...runtime, ...(update === undefined ? {} : { runtime_update: update }) });

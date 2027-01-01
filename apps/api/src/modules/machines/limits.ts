@@ -9,7 +9,7 @@ import { stopView } from "./machine-stops.ts";
 import { makesCarries } from "./rows.ts";
 import { type Releases, runtimeUpdateView } from "./runtime-updates.ts";
 import { silenceViewOf } from "./storage-alerts.ts";
-import { compareVersions } from "./version.ts";
+import { compareVersions, isOlder } from "./version.ts";
 
 // 手元のマシンの量の上限と、machines.list の 1 行の導き方。行を読み書きしない
 
@@ -79,8 +79,7 @@ function quotaStateOf(row: MachineRow, stored: number, limits: LocalLimits, nowM
 // 最後のハートビートで受けた版が最小の版より古いか。版をまだ送っていなければ古いとしない。読めない版は古いとする
 export function runtimeOutdated(row: MachineRow, minVersion: string): boolean {
   if (row.runtime_version === undefined) return false;
-  const against = compareVersions(row.runtime_version, minVersion);
-  return against === null || against < 0;
+  return compareVersions(row.runtime_version, minVersion) === null || isOlder(row.runtime_version, minVersion);
 }
 
 // ハートビートで受けた、マシンの今の様子の列のうち、まだ受けていなければ null にするもの

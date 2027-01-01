@@ -211,7 +211,7 @@
         {
           "target": "本番のリリース（GitHub Release のタグ。本番の環境ができるまで反映先は無い）",
           "kind": "manual",
-          "trigger": "リリース承認ゲートの承認の後に ndf run --release が作るタグと GitHub Release。本番の環境ができるまで、届く先は自分で設置する人だけである",
+          "trigger": "リリース承認ゲートの承認の後に ndf run --release が作るタグと GitHub Release。タグは、stable のチャンネルができるまで年月日の番号（YYYY.MM.DD-HHMM）にする。本番の環境ができるまで、届く先は自分で設置する人だけである",
           "channel": "production",
           "versioned": false,
           "manual_reason": "main へのマージでは届かず、承認の後のタグで届くため"
@@ -219,7 +219,7 @@
         {
           "target": "検証環境のアプリのスタック（反映のパイプライン）",
           "kind": "auto",
-          "trigger": "main への push で、反映のパイプラインが準備から反映まで進む。パイプラインの個々の実行は承認を待たず、main へのマージはリリースの承認を取らない",
+          "trigger": "main への push で、反映のパイプラインが準備から反映まで進む。パイプラインの個々の実行は承認を待たず、main へのマージはリリースの承認を取らない。版の番号は準備の段が取る dev の番号（X.Y.Z-dev.N）で、取れない反映だけ年月日の番号（YYYY.MM.DD-HHMM）になる",
           "channel": "base",
           "versioned": false
         },

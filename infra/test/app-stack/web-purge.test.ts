@@ -40,6 +40,15 @@ it("年月日の番号の版だけが、踏み台の一覧に自分のファイ�
   const [dated] = stones("2026.1228.524");
   expect(steppingStoneSchema.parse(JSON.parse(dated!)).files).toEqual([expect.stringMatching(/^downloads\/nd-runtime-[0-9a-f]{12}\.mjs$/), expect.stringMatching(/^downloads\/nd-runtime-container-[0-9a-f]{12}\.mjs$/)]);
   expect(stones("12.21.0")).toEqual([]);
+  expect(stones("12.21.1-dev.5")).toEqual([]);
+});
+
+it("反映のパイプラインがある設置では、配っている 2 つのマニフェストを受け、Release Manifest を読める（#3497）", () => {
+  const { template } = build(PIPELINE_SETTINGS);
+  const { props } = functionNamed(template, "acme-test-web-purge");
+  expect((props["Environment"] as { Variables: object }).Variables).toMatchObject({ ND_RUNTIME_RELEASE: { Ref: "RuntimeRelease" }, RELEASE_CHANNEL_DEV: { Ref: "ReleaseChannelDev" } });
+  const policies = Object.entries(resources(template)).filter(([id, r]) => r.Type === "AWS::IAM::Policy" && id.startsWith("WebPurge"));
+  expect(JSON.stringify(policies)).toContain("/releases/*.jws");
 });
 
 it("1 日 1 回だけ起き、書けるのは置き換わった時刻の一覧だけ（#2710）", () => {
