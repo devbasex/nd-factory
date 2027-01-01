@@ -32,7 +32,7 @@ const sessionsList = operationByName("local_sessions.list");
 const sessionsResult = sessionsList?.result as z.ZodType;
 const sessionsPage = (count?: number) => {
   const page = structuredClone(sessionsList?.examples?.normal?.[0]) as { items: Record<string, unknown>[] };
-  if (count !== undefined) Object.assign(page.items[0]!, { skills_remaining: count, subagents_remaining: count });
+  if (count !== undefined) Object.assign(page.items[0]!, { open_questions_remaining: count, skills_remaining: count, subagents_remaining: count });
   return page;
 };
 
@@ -83,7 +83,7 @@ describe("残りの数を知らない前の版（#4025）", () => {
   it("フロントは、残りの数の付いた会話の一覧を断らず、使える命令とサブエージェントの会話を今と同じに読む", () => {
     // 前の版の行の形。知らない項目を断る形のまま、応答を読む側の緩め方で読む
     const row = (sessionsResult as unknown as { shape: { items: { element: z.ZodObject } } }).shape.items.element;
-    const { skills_remaining: _skills, subagents_remaining: _agents, ...olderRow } = row.shape;
+    const { open_questions_remaining: _questions, skills_remaining: _skills, subagents_remaining: _agents, ...olderRow } = row.shape;
     const older = z.strictObject({ ok: z.literal(true), items: z.array(z.strictObject(olderRow)), next_cursor: z.null() });
     expect(older.safeParse(sessionsPage(3)).success).toBe(false);
     expect(readTolerant(older, sessionsPage(3)).data).toEqual(sessionsPage());

@@ -127,8 +127,7 @@ export const heartbeatRequest = z
     // containers の sessions を上限で切って載せなかった残りの数（#3932）。切ったときだけ、containers と一緒に載せる。containers の中に足すと、
     // 前の版の API が要求ごと断る（heartbeatContainers は知らない項目を断る）ので、外に置く。前の版の API は読み飛ばす
     session_containers_remaining: z.int().min(0).optional(),
-    // 会話の open_questions を上限で切って載せなかった残りの数（#4046・#4047 で使う）。切った会話だけを載せる。heartbeatSession も知らない項目を断るので、外に置く。
-    // まだどの版の nd ランタイムも載せない
+    // 会話の open_questions を上限で切って載せなかった残りの数（#4046）。切った会話だけを載せ、載せない会話は切っていないとみなす。heartbeatSession も知らない項目を断るので、外に置く。
     open_questions_remaining: z.array(z.strictObject({ container_id: containerId, session_id: wrapperId, remaining: z.int().min(0) })).max(HEARTBEAT_SESSIONS_MAX).optional(),
     // PC 本体のストレージ（disk-space.md）。まだ測っていなければ載せない。一時停止の間も載せる。この項目を知らない前の版は載せず、
     // この項目を知らない前の版の API は読み飛ばす（形が z.object なので、知らない項目で断らない）
