@@ -76,7 +76,6 @@
       "apps/api/src/modules/machines/features.ts": 1,
       "apps/api/src/modules/machines/heartbeats.ts": 1,
       "apps/api/src/modules/machines/rows.ts": 2,
-      "apps/api/src/modules/machines/storage-alerts.ts": 1,
       "apps/nd-runtime/src/acceptance-tests.ts": 2,
       "apps/nd-runtime/src/approvals.ts": 3,
       "apps/nd-runtime/src/consultation-diffs.ts": 1,
@@ -106,8 +105,7 @@
       "apps/nd-runtime/src/session-manager/start.ts": 1,
       "apps/nd-runtime/src/session-queues.ts": 9,
       "apps/nd-runtime/src/session-terminals.ts": 1,
-      "apps/nd-runtime/src/storage-asks.ts": 2,
-      "apps/nd-runtime/src/storage-notices.ts": 1,
+      "apps/nd-runtime/src/storage-asks.ts": 1,
       "apps/nd-runtime/src/storage.ts": 1,
       "packages/core/src/audit-folds.ts": 1,
       "packages/core/src/onboarding-answers.ts": 1

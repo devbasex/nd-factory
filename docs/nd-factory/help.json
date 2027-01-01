@@ -580,6 +580,17 @@
       ]
     },
     {
+      "title": "PC のストレージを多く使っているものを見るマニュアル",
+      "summary": "所有PC のストレージを多く使っているものの上位と残りの件数をページで見て、全部を PC の記録で見る",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/pc-storage.md",
+      "covers": [
+        "apps/web/src/screens/local/storage-notice.ts",
+        "apps/nd-runtime/src/storage.ts",
+        "packages/contracts/src/storage-alerts.ts"
+      ]
+    },
+    {
       "title": "ヘルプの使い方",
       "summary": "使い方の文書をヘルプで開いて読み、元の会話へ戻る",
       "section": "使い方",
