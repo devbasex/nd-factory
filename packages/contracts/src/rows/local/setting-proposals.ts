@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { awsRoleArn, gcpProvider, gcpServiceAccount } from "../../cloud-federation.ts";
+import { docBranch, docPaths } from "../../document-outline.ts";
 import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
 import { colorTheme, conversationLanguage, githubRepo, timeZone, utcDateTime } from "../../values.ts";
@@ -165,8 +167,32 @@ const FORMER_CHANGES = [
   }),
 ] as const;
 
+// 後の版が書く種類（#3984。issues/3877/design.md の「案になる変更」）。案の一覧は読めない行が 1 つでもあると全体が失敗するので、書く版より先に読めるようにする。
+// 読めるだけで、案の要求でも確定でも受けない
+const secretTarget = z.discriminatedUnion("holder", [
+  z.strictObject({ holder: z.literal("user") }),
+  z.strictObject({ holder: z.literal("project"), project_id: idOf("prj") }),
+  z.strictObject({ holder: z.literal("team"), team_id: idOf("team") }),
+]);
+// クラウドの連携の、1 つのクラウドの値。null は、案では連携を消すこと、変える前の値では連携が無かったことを指す
+const awsFederation = z.strictObject({ role_arn: awsRoleArn, delivery: secretDelivery }).nullable();
+const gcpFederation = z.strictObject({ provider: gcpProvider, service_account: gcpServiceAccount.nullable(), delivery: secretDelivery }).nullable();
+const LATER_CHANGES = [
+  // 用途と渡し方だけを変える。無い項目は変えず、用途の null は消す。値の欄は持たない（値の入れ直しは secret_entry）
+  z.strictObject({ kind: z.literal("secret_update"), target: secretTarget, name: secretName, secret_kind: secretKind.optional(), delivery: secretDelivery.optional(), description: secretDescription.nullable().optional() }),
+  z.strictObject({ kind: z.literal("secret_delete"), target: secretTarget, name: secretName }),
+  z.strictObject({ kind: z.literal("repository_remove"), project_id: idOf("prj"), github_repo: githubRepo }),
+  z.strictObject({ kind: z.literal("repository_documents"), project_id: idOf("prj"), github_repo: githubRepo, doc_branch: docBranch, doc_paths: docPaths }),
+  z.strictObject({ kind: z.literal("seat_update"), team_id: idOf("team"), user_id: idOf("usr"), role: seatRole }),
+  z.strictObject({ kind: z.literal("seat_delete"), team_id: idOf("team"), user_id: idOf("usr") }),
+  // 無いクラウドは変えない
+  z.strictObject({ kind: z.literal("cloud_federation"), project_id: idOf("prj"), aws: awsFederation.optional(), gcp: gcpFederation.optional() }),
+] as const;
+// 預けた値を使う secret_entry も、後の版が書く。held は預けた値の ID で、値は持たない
+const storedEntryChange = secretEntryChange.extend({ held: idOf("hld").optional() });
+
 // 案の行が持つ変更の種類の全部。project_create の team_change（同じ案で作るチームの番号）も、前に書いた行にだけある
-export const settingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.extend({ team_change: madeByChange }), projectRename, account, ...CONFIRMED_CHANGES, secretEntryChange, secretMoveChange, secretTransferChange, ...IMPORT_ONLY_CHANGES, repositoryAdd, ...FORMER_CHANGES]);
+export const settingChange = z.discriminatedUnion("kind", [teamCreate, teamRename, projectCreate.extend({ team_change: madeByChange }), projectRename, account, ...CONFIRMED_CHANGES, storedEntryChange, secretMoveChange, secretTransferChange, ...IMPORT_ONLY_CHANGES, repositoryAdd, ...FORMER_CHANGES, ...LATER_CHANGES]);
 export type SettingChange = z.infer<typeof settingChange>;
 
 // 確定で受ける変更。PC から転送の行は、人が書いたシークレットの用途（description）も持てる。用途は転送の確定の行だけに書き、案の行には残さない
@@ -207,6 +233,15 @@ const settingBefore = z.strictObject({
   team_id: idOf("team").optional(),
   to_team_id: idOf("team").optional(),
   to_name: settingBeforeValue,
+  // 後の版が書く種類（LATER_CHANGES）の前の値。シークレットの名前は name、席の人の表示名は display_name
+  secret_kind: secretKind.optional(),
+  delivery: secretDelivery.optional(),
+  description: secretDescription.nullable().optional(),
+  doc_branch: docBranch.optional(),
+  doc_paths: docPaths.optional(),
+  role: seatRole.optional(),
+  aws: awsFederation.optional(),
+  gcp: gcpFederation.optional(),
 });
 
 // 変更 1 件。before は案を書いたときの値（確定のときに今の値と照らす。作るものと転送は空）、names は対象の呼び名（フロントに出す）

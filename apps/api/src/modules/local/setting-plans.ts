@@ -387,8 +387,8 @@ const subjectOf = (change: SettingChange) => {
   return [...SUBJECT_KEYS.map((key) => (key === DECIDED_ON_APPLY[change.kind] ? null : values[key])), change.kind === "account" ? Object.keys(change).sort() : null, change.kind === "secret_share" || change.kind === "session_create" ? change.name : null];
 };
 
-/** 今は AI が元の操作を直に呼ぶ設定の、前に書いた案か。読めるだけで、確定できない */
-const isFormerChange = (change: SettingChange): boolean => change.kind !== "secret_transfer" && ![sessionSettingChange, sessionCreateChange].some((form) => form.safeParse(change).success);
+/** 読めるだけで、確定できない変更か。今は AI が元の操作を直に呼ぶ設定の、前に書いた案と、後の版が書く種類（預けた値を使う入力のカードを含む） */
+const isReadOnlyChange = (change: SettingChange): boolean => change.kind !== "secret_transfer" && ![sessionSettingChange, sessionCreateChange].some((form) => form.safeParse(change).success);
 
 /**
  * 取り込みの案の変更を確定しない理由。確定してよければ null。値はサーバーが控えから作ったものなので、人が選べるのは作るプロジェクトのチームだけで（P2）、
@@ -445,7 +445,7 @@ const applyHandler =
     if (read.row.session_id === undefined) {
       const refused = importRefused(planned.change, item.change);
       if (refused !== null) return refused;
-    } else if (isFormerChange(planned.change) || !isDeepStrictEqual(subjectOf(planned.change), subjectOf(item.change))) return failedWith("state_mismatch");
+    } else if (isReadOnlyChange(planned.change) || !isDeepStrictEqual(subjectOf(planned.change), subjectOf(item.change))) return failedWith("state_mismatch");
     const { change } = item;
     // 作るプロジェクトのチームを、本人がまだ選んでいない
     if (change.kind === "project_create" && change.team_id === undefined) return failedWith("state_mismatch");

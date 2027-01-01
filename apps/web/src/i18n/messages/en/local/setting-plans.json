@@ -3,6 +3,7 @@
     "settingPlans": {
       "title": "Proposed settings",
       "lead": "Claude wrote this proposal. Nothing changes until you confirm it.",
+      "notYet": "These changes can’t be confirmed here yet. Make them on the settings page.",
       "changes": {
         "team_create": "Create the team “{{name}}”",
         "team_rename": "Rename the team “{{team}}” to “{{name}}”",
@@ -28,7 +29,15 @@
         "session_create_branch": "Start the session “{{name}}” in the project “{{project}}” on the PC “{{machine}}” ({{repository}}, branch {{branch}})",
         "session_delete": "Delete the session “{{session}}” on the PC “{{machine}}”",
         "secret_move": "Move the secret “{{name}}” to the account group you choose",
-        "secret_share": "Share the secret “{{name}}” from the project “{{project}}” with “{{to}}”"
+        "secret_share": "Share the secret “{{name}}” from the project “{{project}}” with “{{to}}”",
+        "secret_entry_held": "Register the secret “{{name}}” with the value held on the PC",
+        "secret_update": "Change how the secret “{{name}}” is described or passed",
+        "secret_delete": "Delete the secret “{{name}}”",
+        "repository_remove": "Remove the repository {{repository}} from the project “{{project}}”",
+        "repository_documents": "Change the document location of the repository {{repository}} in the project “{{project}}”",
+        "seat_update": "Change the role of “{{name}}” in the team “{{team}}” to {{role}}",
+        "seat_delete": "Remove “{{name}}” from the team “{{team}}”",
+        "cloud_federation": "Change the cloud connection of the project “{{project}}”"
       },
       "lost": {
         "project_archive": "No team will be able to see the project. This cannot be undone.",

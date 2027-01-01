@@ -36,8 +36,10 @@ type Plan = ListRow<"setting_plans.list">;
 type PlanChange = Plan["changes"][number];
 type Entry = Omit<PlanChange, "change"> & { readonly index: number; readonly change: SecretEntryChange };
 
+/** 本人が値を入れて登録する変更か。預けた値（held）を使うものは、値を入れないので入力のカードに出さない */
+const isEntered = (change: PlanChange["change"]): change is SecretEntryChange => change.kind === "secret_entry" && change.held === undefined;
 /** 案のうち、入力のカードに出す変更 */
-const secretEntriesOf = (plan: Plan): Entry[] => plan.changes.flatMap((entry, index) => (entry.change.kind === "secret_entry" ? [{ ...entry, change: entry.change, index }] : []));
+const secretEntriesOf = (plan: Plan): Entry[] => plan.changes.flatMap((entry, index) => (isEntered(entry.change) ? [{ ...entry, change: entry.change, index }] : []));
 /** 案の行にある名前。登録した後は、確定した名前 */
 function plannedName(plan: Plan, index: number): string {
   const change = plan.changes[index]?.change;
@@ -45,6 +47,8 @@ function plannedName(plan: Plan, index: number): string {
 }
 /** 入力のカードを持つ案か */
 export const hasSecretEntry = (plan: Plan): boolean => secretEntriesOf(plan).length > 0;
+/** 入力のカードに、まだ登録していない値があるか */
+export const hasOpenSecretEntry = (plan: Plan): boolean => secretEntriesOf(plan).some(({ state }) => state === "open");
 
 type Value = { readonly text: string; readonly sso: SsoValues };
 const NO_VALUE: Value = { text: "", sso: { start_url: "", region: "" } };

@@ -38929,6 +38929,10 @@
 "type": "string",
 "minLength": 1,
 "maxLength": 500
+},
+"held": {
+"type": "string",
+"pattern": "^hld_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 }
 },
 "required": [
@@ -39283,12 +39287,404 @@
 "first_message"
 ],
 "additionalProperties": false
+},
+
+{
+"type": "object",
+"properties": {
+"kind": {
+"type": "string",
+"const": "secret_update"
+},
+"target": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"holder": {
+"type": "string",
+"const": "user"
+}
+},
+"required": [
+"holder"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"holder": {
+"type": "string",
+"const": "project"
+},
+"project_id": {
+"type": "string",
+"pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"holder",
+"project_id"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"holder": {
+"type": "string",
+"const": "team"
+},
+"team_id": {
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"holder",
+"team_id"
+],
+"additionalProperties": false
+}
+]
+},
+"name": {
+"type": "string",
+"maxLength": 128,
+"pattern": "^[A-Z_][A-Z0-9_]*$"
+},
+"secret_kind": {
+"type": "string",
+"enum": [
+"env",
+"file"
+]
+},
+"delivery": {
+"type": "string",
+"enum": [
+"always",
+"ask"
+]
+},
+"description": {
+"anyOf": [
+{
+"type": "string",
+"minLength": 1,
+"maxLength": 500
+},
+{
+"type": "null"
+}
+]
+}
+},
+"required": [
+"kind",
+"target",
+"name"
+],
+"additionalProperties": false
+},
+
+{
+"type": "object",
+"properties": {
+"kind": {
+"type": "string",
+"const": "secret_delete"
+},
+"target": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"holder": {
+"type": "string",
+"const": "user"
+}
+},
+"required": [
+"holder"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"holder": {
+"type": "string",
+"const": "project"
+},
+"project_id": {
+"type": "string",
+"pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"holder",
+"project_id"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"holder": {
+"type": "string",
+"const": "team"
+},
+"team_id": {
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"holder",
+"team_id"
+],
+"additionalProperties": false
+}
+]
+},
+"name": {
+"type": "string",
+"maxLength": 128,
+"pattern": "^[A-Z_][A-Z0-9_]*$"
+}
+},
+"required": [
+"kind",
+"target",
+"name"
+],
+"additionalProperties": false
+},
+
+{
+"type": "object",
+"properties": {
+"kind": {
+"type": "string",
+"const": "repository_remove"
+},
+"project_id": {
+"type": "string",
+"pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"github_repo": {
+"type": "string",
+"pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+}
+},
+"required": [
+"kind",
+"project_id",
+"github_repo"
+],
+"additionalProperties": false
+},
+
+{
+"type": "object",
+"properties": {
+"kind": {
+"type": "string",
+"const": "repository_documents"
+},
+"project_id": {
+"type": "string",
+"pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"github_repo": {
+"type": "string",
+"pattern": "^[A-Za-z0-9-]{1,39}\\/[A-Za-z0-9._-]{1,100}$"
+},
+"doc_branch": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 255,
+"pattern": "^[^\\s~^:?*[\\\\]+$"
+},
+{
+"type": "null"
+}
+]
+},
+"doc_paths": {
+"minItems": 1,
+"maxItems": 10,
+"type": "array",
+"items": {
+"type": "string",
+"pattern": "^(?:\\.|\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}(?:\\/\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}){0,31})$"
+}
+}
+},
+"required": [
+"kind",
+"project_id",
+"github_repo",
+"doc_branch",
+"doc_paths"
+],
+"additionalProperties": false
+},
+
+{
+"type": "object",
+"properties": {
+"kind": {
+"type": "string",
+"const": "seat_update"
+},
+"team_id": {
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"user_id": {
+"type": "string",
+"pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"role": {
+"type": "string",
+"enum": [
+"owner",
+"member"
+]
+}
+},
+"required": [
+"kind",
+"team_id",
+"user_id",
+"role"
+],
+"additionalProperties": false
+},
+
+{
+"type": "object",
+"properties": {
+"kind": {
+"type": "string",
+"const": "seat_delete"
+},
+"team_id": {
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"user_id": {
+"type": "string",
+"pattern": "^usr_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"kind",
+"team_id",
+"user_id"
+],
+"additionalProperties": false
+},
+
+{
+"type": "object",
+"properties": {
+"kind": {
+"type": "string",
+"const": "cloud_federation"
+},
+"project_id": {
+"type": "string",
+"pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"aws": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"role_arn": {
+"type": "string",
+"maxLength": 600,
+"pattern": "^arn:aws:iam::\\d{12}:role\\/(?:[\\x21-\\x7e]+\\/)?[\\w+=,.@-]{1,64}$"
+},
+"delivery": {
+"type": "string",
+"enum": [
+"always",
+"ask"
+]
+}
+},
+"required": [
+"role_arn",
+"delivery"
+],
+"additionalProperties": false
+},
+{
+"type": "null"
+}
+]
+},
+"gcp": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"provider": {
+"type": "string",
+"maxLength": 300,
+"pattern": "^\\/\\/iam\\.googleapis\\.com\\/projects\\/\\d+\\/locations\\/global\\/workloadIdentityPools\\/[a-z0-9-]{4,32}\\/providers\\/[a-z0-9-]{4,32}$"
+},
+"service_account": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 254,
+"pattern": "^[a-z0-9-]+@[a-z0-9.-]+\\.gserviceaccount\\.com$"
+},
+{
+"type": "null"
+}
+]
+},
+"delivery": {
+"type": "string",
+"enum": [
+"always",
+"ask"
+]
+}
+},
+"required": [
+"provider",
+"service_account",
+"delivery"
+],
+"additionalProperties": false
+},
+{
+"type": "null"
+}
+]
+}
+},
+"required": [
+"kind",
+"project_id"
+],
+"additionalProperties": false
 }
 ]
 },
 
 "before": {
 "type": "object",
+
 "properties": {
 "name": {
 "anyOf": [
@@ -39305,6 +39701,7 @@
 }
 ]
 },
+
 "display_name": {
 "anyOf": [
 {
@@ -39320,6 +39717,7 @@
 }
 ]
 },
+
 "locale": {
 "anyOf": [
 {
@@ -39335,6 +39733,7 @@
 }
 ]
 },
+
 "conversation_language": {
 "anyOf": [
 {
@@ -39350,6 +39749,7 @@
 }
 ]
 },
+
 "time_zone": {
 "anyOf": [
 {
@@ -39365,6 +39765,7 @@
 }
 ]
 },
+
 "color_theme": {
 "anyOf": [
 {
@@ -39380,6 +39781,7 @@
 }
 ]
 },
+
 "use": {
 "anyOf": [
 {
@@ -39395,6 +39797,7 @@
 }
 ]
 },
+
 "container": {
 "anyOf": [
 {
@@ -39410,6 +39813,7 @@
 }
 ]
 },
+
 "machine": {
 "anyOf": [
 {
@@ -39425,6 +39829,7 @@
 }
 ]
 },
+
 "value": {
 "anyOf": [
 {
@@ -39440,6 +39845,7 @@
 }
 ]
 },
+
 "github_repo": {
 "anyOf": [
 {
@@ -39455,12 +39861,15 @@
 }
 ]
 },
+
 "show_details": {
 "type": "boolean"
 },
+
 "digest": {
 "type": "boolean"
 },
+
 "digest_hours": {
 "minItems": 1,
 "maxItems": 24,
@@ -39471,6 +39880,7 @@
 "maximum": 23
 }
 },
+
 "account_group": {
 "anyOf": [
 {
@@ -39487,6 +39897,7 @@
 }
 ]
 },
+
 "unsaved": {
 "anyOf": [
 {
@@ -39524,18 +39935,22 @@
 }
 ]
 },
+
 "secret_id": {
 "type": "string",
 "pattern": "^sec_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
+
 "team_id": {
 "type": "string",
 "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
+
 "to_team_id": {
 "type": "string",
 "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
+
 "to_name": {
 "anyOf": [
 {
@@ -39550,8 +39965,142 @@
 "type": "null"
 }
 ]
+},
+
+"secret_kind": {
+"type": "string",
+"enum": [
+"env",
+"file"
+]
+},
+
+"delivery": {
+"type": "string",
+"enum": [
+"always",
+"ask"
+]
+},
+
+"description": {
+"anyOf": [
+{
+"type": "string",
+"minLength": 1,
+"maxLength": 500
+},
+{
+"type": "null"
+}
+]
+},
+
+"doc_branch": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 255,
+"pattern": "^[^\\s~^:?*[\\\\]+$"
+},
+{
+"type": "null"
+}
+]
+},
+
+"doc_paths": {
+"minItems": 1,
+"maxItems": 10,
+"type": "array",
+"items": {
+"type": "string",
+"pattern": "^(?:\\.|\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}(?:\\/\\.{0,2}[^\\/\\\\.\\x00-\\x1f][^\\/\\\\\\x00-\\x1f]{0,252}){0,31})$"
 }
 },
+
+"role": {
+"type": "string",
+"enum": [
+"owner",
+"member"
+]
+},
+
+"aws": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"role_arn": {
+"type": "string",
+"maxLength": 600,
+"pattern": "^arn:aws:iam::\\d{12}:role\\/(?:[\\x21-\\x7e]+\\/)?[\\w+=,.@-]{1,64}$"
+},
+"delivery": {
+"type": "string",
+"enum": [
+"always",
+"ask"
+]
+}
+},
+"required": [
+"role_arn",
+"delivery"
+],
+"additionalProperties": false
+},
+{
+"type": "null"
+}
+]
+},
+
+"gcp": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"provider": {
+"type": "string",
+"maxLength": 300,
+"pattern": "^\\/\\/iam\\.googleapis\\.com\\/projects\\/\\d+\\/locations\\/global\\/workloadIdentityPools\\/[a-z0-9-]{4,32}\\/providers\\/[a-z0-9-]{4,32}$"
+},
+"service_account": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 254,
+"pattern": "^[a-z0-9-]+@[a-z0-9.-]+\\.gserviceaccount\\.com$"
+},
+{
+"type": "null"
+}
+]
+},
+"delivery": {
+"type": "string",
+"enum": [
+"always",
+"ask"
+]
+}
+},
+"required": [
+"provider",
+"service_account",
+"delivery"
+],
+"additionalProperties": false
+},
+{
+"type": "null"
+}
+]
+}
+},
+
 "additionalProperties": false
 },
 
