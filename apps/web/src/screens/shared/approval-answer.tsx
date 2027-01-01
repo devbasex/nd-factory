@@ -36,6 +36,7 @@ import { asksIssueFix } from "./release-designs.tsx";
 import { isRestartAsk, RestartAnswers, type RestartAsk } from "./restart-ask.tsx";
 import { type AcceptanceAsk, VERIFY_NOTE_KEYS, VERIFY_WORD_KEYS, VerifyAnswers, verifyWordKeys } from "./verify-material.tsx";
 import { type AnswerHold, useAnswerHold } from "./session-halt.tsx";
+import { AnswerProject } from "./shown-project.tsx";
 import { useShownReload } from "./visible-reload.ts";
 
 // 承認の依頼 1 件を読み、答える。承認の詳細（R6）と、会話の承認カード・承認資料のパネル（R17）が使う
@@ -161,7 +162,7 @@ export function useApproval(o: { client: ApprovalClient; io: ScreenIo; approvalI
   return { read, approval, decision, loadImage, twins: twins.length };
 }
 
-const repositoriesOf = ({ gate, issues, place }: Approval): string[] => (gate === "issue_request" ? [] : [...new Set([...issues.map((ref) => issueOf(ref).repository), ...(place === null ? [] : [place.repository])])]);
+export const repositoriesOf = ({ gate, issues, place }: { gate: Approval["gate"]; issues: readonly string[]; place: { repository: string } | null }): string[] => (gate === "issue_request" ? [] : [...new Set([...issues.map((ref) => issueOf(ref).repository), ...(place === null ? [] : [place.repository])])]);
 
 /** 前置きを持つ依頼の、題の下の小さな欄のすぐ下の 1 行。区分は、種類の名前と違うときだけ添える */
 function PlaceLine({ approval, frame, now }: { approval: Approval; frame: FrameState; now: number }) {
@@ -334,6 +335,7 @@ function Answers({ approval, decision, extra, restart, io, acceptance }: { appro
         <ReasonField id={reasonId} label={t("local.ask.note")} value={reason} onChange={setReason} errorKey={errors["reason"]} />
         <p className="nd-note">{t("local.ask.approvalOnly")}</p>
         <div className="nd-answer-bar">
+          <AnswerProject />
           {extra}
           <Button variant="primary" disabled={decision.locked} onClick={reply}>
             {t("local.ask.answer")}
@@ -347,6 +349,7 @@ function Answers({ approval, decision, extra, restart, io, acceptance }: { appro
       <div className="nd-answers" data-answers="">
         {reasonField}
         <div className="nd-answer-bar">
+          <AnswerProject />
           {extra}
           <Button variant="approve" disabled={decision.locked} onClick={() => send("approved")}>
             {t("screens.approvalDetail.actions.createIssue")}
@@ -365,6 +368,7 @@ function Answers({ approval, decision, extra, restart, io, acceptance }: { appro
           {approval.gate === "merge" ? <p className="nd-note">{t("screens.approvalDetail.effects.mergeRequestChanges")}</p> : null}
           {isDesign ? <p className="nd-note">{t("screens.approvalDetail.effects.designRequestChanges")}</p> : null}
           {reasonField}
+          <AnswerProject />
           <p>
             <Button variant="primary" disabled={decision.locked} onClick={() => send("request_changes")}>
               {t(isDesign ? "screens.approvalDetail.actions.confirmDesignChanges" : "screens.approvalDetail.actions.confirmRequestChanges")}
@@ -373,6 +377,7 @@ function Answers({ approval, decision, extra, restart, io, acceptance }: { appro
         </>
       ) : null}
       <div className="nd-answer-bar">
+        <AnswerProject />
         {extra}
         <Button variant="approve" disabled={decision.locked} onClick={() => send("approved")}>
           {t("screens.approvalDetail.words.approved")}

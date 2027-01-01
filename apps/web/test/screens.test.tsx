@@ -827,7 +827,9 @@ describe("承認待ちの一覧（R16）", () => {
   };
 
   it("端末での選択の詳細は、PC の名前と OS・セッション・プロジェクト・聞かれていること・コマンドを、この順に出す（#2504）", async () => {
-    const text = (await openChoice("other")).textContent!;
+    // 題の上にもプロジェクトの名前が出るので（#4038）、PC の名前から後ろを見る
+    const whole = (await openChoice("other")).textContent!;
+    const text = whole.slice(whole.indexOf("MacBook"));
     const parts = ["MacBook（macOS）", "acme-organizer ・ S12", PROJECT_ROWS[0]!.name, "聞かれていること", "docker exec -it"];
     const at = parts.map((part) => text.indexOf(part));
     expect(at).not.toContain(-1);

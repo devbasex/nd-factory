@@ -11,6 +11,7 @@ import { checkFields, type FieldErrors, fieldErrorsOf } from "../shared/form.ts"
 import type { KeptDrafts } from "./kept-draft.ts";
 import { isHeldByDraft } from "./message-delay.ts";
 import { OptionDetails } from "./question-option.tsx";
+import { AnswerProject } from "../shared/shown-project.tsx";
 
 // 手元の会話の問いのカードから答える欄（#400）。答えられるのは、手元で今開いている問いだけ。
 // 手元の端末で先に答えた問いは、次の読み直しで開いている問いから外れ、欄が消える
@@ -233,6 +234,7 @@ function AnswerForm({ questions, questionId, answers }: { questions: readonly Lo
         )}
       </fieldset>
       <FieldAlert errorKey={error} />
+      <AnswerProject />
       <p>
         {step > 0 ? <Button onClick={() => move(step - 1)}>{t("local.answer.back")}</Button> : null}
         {last ? (

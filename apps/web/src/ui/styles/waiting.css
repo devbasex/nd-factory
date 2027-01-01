@@ -93,6 +93,42 @@
   box-shadow: inset 3px 0 0 var(--color-focus);
   padding-inline-start: var(--space-2);
 }
+/* どのプロジェクトの依頼か。行では題と同じ大きさの太い字で 1 段目に置き、長い名前は途中で切る（全体は詳細が折り返して出す） */
+.nd-project-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  font-weight: bold;
+}
+.nd-queue-row > .nd-project-name {
+  flex: 1 1 100%;
+}
+.nd-queue-row > .nd-project-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nd-project-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+  margin-block: var(--space-3) var(--space-1);
+}
+.nd-project-head > .nd-project-name {
+  font-size: var(--font-size-section);
+}
+.nd-project-head + .nd-back-head > h2 {
+  margin-block-start: 0;
+}
+/* ボタンの並びの中では、ボタンの上の段に置く */
+.nd-answer-project {
+  display: block;
+  flex: 1 1 100%;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
 /* 詳細の先頭の、選んだ行と同じ印と問い。一覧のどの行の詳細かを示す */
 .nd-waiting-head {
   display: flex;

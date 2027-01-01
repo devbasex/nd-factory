@@ -81,6 +81,8 @@ export type BellItem = {
   sessionKey: string | null;
   // 結び付いた会話。無ければ null
   place: { machine_id: string; container_id: string; session_id: string } | null;
+  // 結び付いた会話が無いときの、依頼のもとのセッションのコンテナの ID。どのプロジェクトの依頼かを出すのに使う
+  container?: string;
   about: BellAbout;
 };
 
@@ -224,7 +226,7 @@ function sessionItems({ answerable, now }: BellContext): BellItem[] {
 function conversationOfQueue(
   own: readonly ListedSession[],
   { machine_id, session_id, repo, issue }: Pick<QueueFailure, "machine_id" | "session_id" | "repo" | "issue">,
-): Pick<BellItem, "session" | "machine" | "to" | "sessionKey" | "place"> | null {
+): Pick<BellItem, "session" | "machine" | "to" | "sessionKey" | "place" | "container"> | null {
   const current = currentConversation(own.map(({ row }) => row), { machine_id, container_id: session_id });
   const found = own.find(({ row }) => row === current);
   if (found === undefined) return null;
@@ -264,14 +266,14 @@ function placeOfQueue(failure: QueueFailure, container: ContainerRow | undefined
   const found = conversationOfQueue(own, failure);
   const machine = machineName.get(failure.machine_id);
   if (found !== null || container === undefined || machine === undefined || !heldProject(container.project_id) || isRefused(failure.machine_id, failure.session_id)) return found;
-  return { session: container.name ?? container.repository, machine, to: waitingPath(failureKey(failure)), sessionKey: null, place: null };
+  return { session: container.name ?? container.repository, machine, to: waitingPath(failureKey(failure)), sessionKey: null, place: null, container: failure.session_id };
 }
 
 /** 捌く会話が無いセッションの失敗をまとめる行の鍵 */
 const resumeKey = ({ machine_id, session_id }: Pick<QueueFailure, "machine_id" | "session_id">): string => `resume:${machine_id}/${session_id}`;
 
 /** ベルに出す失敗と、行に使う値 */
-type ShownFailure = { readonly failure: QueueFailure; readonly run: ReturnType<typeof stoppedRunOf>; readonly item: QueueFailure["item"]; readonly base: Pick<BellItem, "key" | "title" | "session" | "machine" | "to" | "sessionKey" | "place" | "since"> };
+type ShownFailure = { readonly failure: QueueFailure; readonly run: ReturnType<typeof stoppedRunOf>; readonly item: QueueFailure["item"]; readonly base: Pick<BellItem, "key" | "title" | "session" | "machine" | "to" | "sessionKey" | "place" | "container" | "since"> };
 
 // 出す失敗だけを、行に使う値にする。出さないものは null
 function shownFailure(failure: QueueFailure, containers: readonly ContainerRow[], context: BellContext): ShownFailure | null {
@@ -338,6 +340,7 @@ function loginItems(containers: readonly ContainerRow[], { machineName, heldProj
         to: preparingPath(container.machine_id, container.session_id),
         sessionKey: null,
         place: null,
+        container: container.session_id,
         about: { type: "login" },
       },
     ];
@@ -353,7 +356,7 @@ function confirmationItems(confirmations: readonly ConfirmationRow[], containers
     const conversation = container === undefined ? null : conversationOfQueue(own, { machine_id: container.machine_id, session_id, repo: null, issue: null });
     const machine = container === undefined ? null : (machineName.get(container.machine_id) ?? null);
     const key = `connector:${confirmation_id}`;
-    return [{ session: container?.name ?? null, machine, sessionKey: null, place: null, ...conversation, kind: "connector", key, title: null, since: created_at, to: waitingPath(key), about: { type: "connector", confirmation } }];
+    return [{ session: container?.name ?? null, machine, sessionKey: null, place: null, container: session_id, ...conversation, kind: "connector", key, title: null, since: created_at, to: waitingPath(key), about: { type: "connector", confirmation } }];
   });
 }
 
