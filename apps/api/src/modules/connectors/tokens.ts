@@ -20,6 +20,16 @@ class RefreshUnavailableError extends Error {
   override name = "RefreshUnavailableError";
 }
 
+/** 相手が、求めた権限への絞り込みを断った。今の token と接続はそのまま使える */
+export class ScopeRefusedError extends Error {
+  override name = "ScopeRefusedError";
+}
+
+/** access token に求める権限。narrow なら、更新のときに、許可のうちこの権限だけを求める */
+export type WantedScopes = { readonly scopes: readonly string[]; readonly narrow: boolean };
+/** 相手が返した scope を、権限の並びにする */
+export const scopesOf = ({ scope = "" }: Pick<ConnectorTokens, "scope">): string[] => scope.split(" ").filter((one) => one !== "");
+
 const REFRESH_BEFORE_MS = 5 * 60_000;
 // 印がこれより古ければ、更新の途中で落ちたとみなす。更新の要求の全体の期限（http-connector-token の 20 秒）より長くする
 const ABANDONED_AFTER_MS = 30_000;
@@ -39,13 +49,18 @@ type RefreshOutcome =
   | { readonly kind: "rejected" }
   // 呼びすぎで、相手は token を使っていない
   | { readonly kind: "untouched" }
+  // 権限の絞り込みだけを断った。token は使われていない
+  | { readonly kind: "scope_refused" }
   // 相手が token を使ったか分からない
   | { readonly kind: "uncertain" };
 
-async function requestRefresh(deps: TokenDeps, connector: OauthConnector, client: PeerClient, refreshToken: string): Promise<RefreshOutcome> {
+const scopeRefusal = z.object({ error: z.literal("invalid_scope") });
+
+async function requestRefresh(deps: TokenDeps, connector: OauthConnector, client: PeerClient, refreshToken: string, narrowTo: readonly string[]): Promise<RefreshOutcome> {
   // 使い終えた更新用の token を送り直すと、相手が接続ごと取り消しうるので、冪等でない要求として送る
-  const { status, body } = await postForm(deps, connector, endpointOf(connector, hasEndpoint(connector, "refresh") ? "refresh" : "token"), client, { grant_type: "refresh_token", refresh_token: refreshToken, ...(connector.resource === undefined ? {} : { resource: connector.resource }) }, false);
+  const { status, body } = await postForm(deps, connector, endpointOf(connector, hasEndpoint(connector, "refresh") ? "refresh" : "token"), client, { grant_type: "refresh_token", refresh_token: refreshToken, ...(narrowTo.length === 0 ? {} : { scope: narrowTo.join(" ") }), ...(connector.resource === undefined ? {} : { resource: connector.resource }) }, false);
   if (status === 429) return { kind: "untouched" };
+  if (status === 400 && narrowTo.length > 0 && scopeRefusal.safeParse(body).success) return { kind: "scope_refused" };
   if (status === 400 || status === 401 || status === 403) return { kind: "rejected" };
   const response = tokenResponse.safeParse(body);
   return status === 200 && response.success ? { kind: "refreshed", response: response.data } : { kind: "uncertain" };
@@ -67,8 +82,15 @@ const leftMsOf = ({ token_expires_at: expiresAt }: ConnectorValueRow, clock: Clo
 /** 更新用の token。更新の URL を持たない相手（許可の先の列を足す前の、自分で足したコネクタ）には、更新用の token があっても送る先が無い */
 const refreshTokenOf = (connector: OauthConnector, { refresh_token }: ConnectorTokens): string | undefined => (hasEndpoint(connector, "refresh") || hasEndpoint(connector, "token") ? refresh_token : undefined);
 
-export function createTokenSource(deps: TokenDeps): ConnectorTokenSource {
+/** wanted を渡すと、current は、今の token の権限が求めるものとちょうど同じときだけ使い回し、違えば更新する。更新で返った権限は、呼び手が scope で確かめる */
+export function createTokenSource(deps: TokenDeps, wanted?: WantedScopes): ConnectorTokenSource {
   const { store, cipher, clock, wait = sleep } = deps;
+
+  const isWanted = (tokens: ConnectorTokens): boolean => {
+    if (wanted === undefined) return true;
+    const held = new Set(scopesOf(tokens));
+    return held.size === wanted.scopes.length && wanted.scopes.every((one) => held.has(one));
+  };
 
   async function requireReauth(connection: ConnectorConnectionRow): Promise<ReauthRequiredError> {
     await store.replaceConnection(connection, { ...connection, state: "reauth_required", updated_at: clock.iso() });
@@ -84,13 +106,14 @@ export function createTokenSource(deps: TokenDeps): ConnectorTokenSource {
 
   // 「更新中」の印を書けた後の更新。保存した token を返す。ほかの書き手が行を替えていれば null
   async function refresh(connector: OauthConnector, connection: ConnectorConnectionRow, client: PeerClient, before: ConnectorValueRow, claimed: ConnectorValueRow, old: ConnectorTokens & { refresh_token: string }): Promise<ConnectorTokens | null> {
-    const outcome = await requestRefresh(deps, connector, client, old.refresh_token);
+    const outcome = await requestRefresh(deps, connector, client, old.refresh_token, wanted?.narrow === true ? wanted.scopes : []);
     if (outcome.kind === "rejected" || (outcome.kind === "uncertain" && claimed.refresh_retried)) throw await requireReauth(connection);
-    if (outcome.kind === "untouched") await store.replaceValue(claimed, before);
+    if (outcome.kind === "untouched" || outcome.kind === "scope_refused") await store.replaceValue(claimed, before);
+    if (outcome.kind === "scope_refused") throw new ScopeRefusedError("相手が権限を絞った token を出さない");
     // uncertain は印を残す。落ちたときと同じく、印が古くなった後の呼び出しが 1 回だけ試し直す
     if (outcome.kind !== "refreshed") throw new RefreshUnavailableError("相手が token の更新に答えない");
-    const { access_token, refresh_token = old.refresh_token, expires_in } = outcome.response;
-    const tokens = { access_token, refresh_token };
+    const { access_token, refresh_token = old.refresh_token, expires_in, scope } = outcome.response;
+    const tokens = { access_token, refresh_token, ...(scope === undefined ? {} : { scope }) };
     const { refresh_started_at: _started, refresh_retried: _retried, token_expires_at: _expires, ...rest } = claimed;
     const saved = await store.replaceValue(claimed, {
       ...rest,
@@ -127,7 +150,7 @@ export function createTokenSource(deps: TokenDeps): ConnectorTokenSource {
       const tokens = await cipher.open(value.ciphertext, { ...value, connector: connector.id });
       seen.push(tokens);
       const leftMs = leftMsOf(value, clock);
-      if (rejected === null ? leftMs > REFRESH_BEFORE_MS : tokens.access_token !== rejected) return tokens;
+      if (rejected === null ? leftMs > REFRESH_BEFORE_MS && isWanted(tokens) : tokens.access_token !== rejected) return tokens;
       // 更新できなければ、期限までは使う
       if (rejected === null && leftMs > 0 && refreshTokenOf(connector, tokens) === undefined) return tokens;
       const renewed = await renew(connector, connection, value, tokens);

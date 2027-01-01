@@ -50,7 +50,7 @@
 | `connectors.figma` | `recorded`: Figma の道具を呼び、相手が答えた |
 | `connectors.custom` | `recorded`: 自分で足したコネクタの道具を呼び、相手が答えた |
 | `connectors.hubspot` | `recorded`: HubSpot の道具を呼び、相手が答えた |
-| `connectors.google_workspace` | `recorded`: Google Workspace の道具を呼び、相手が答えた |
+| `connectors.google_workspace` | `recorded`: Google Workspace の道具を呼び、相手が答えた。またはセッションの `gwscli` に token を渡した |
 | `acceptance_tests` | `acceptance_tests.start`（「テスト開始」と「このテストは要らない」）。一覧の受け取りと読み取りは、ひとりでに呼ばれるので数えない |
 | `message_history` | `unmeasured`: 履歴は端末から読むだけで、開いても API に何も送らない |
 | `terminal_panel` | `session_terminals.open` |

@@ -25413,6 +25413,25 @@
 "github_login": {
 "type": "string",
 "pattern": "^[A-Za-z0-9_-]{1,100}$"
+},
+"phase": {
+"type": "string",
+"enum": [
+"initial",
+"early",
+"production"
+]
+},
+"approval_elsewhere": {
+"type": "boolean"
+},
+"phase_recommended": {
+"type": "string",
+"enum": [
+"initial",
+"early",
+"production"
+]
 }
 },
 "required": [

@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
 import { commitVersions, RELEASE_NUMBER_ENV } from "@nd-factory/contracts/git-version";
 import { build } from "esbuild";
@@ -117,6 +117,12 @@ const ENTRIES: Record<Part, string> = {
 /** 1 行目のコメント。合成（infra/lib/app-stack.ts）が、署名する値として読む */
 const firstLine = (part: Part, version: string): string => (part === "host" ? `// nd-runtime ${version}` : `// nd-runtime-container ${version} protocol ${CHANNEL_PROTOCOL}`);
 
+/** 束ねる木のセッションのファイル。ファイルの一覧は版で変わるので、今の一覧でなく、その木の session-image.ts に読ませる */
+async function sessionFilesAt(root: string): Promise<SessionFiles> {
+  const tree = (await import(/* @vite-ignore */ pathToFileURL(join(root, "src", "session-image.ts")).href)) as { readSessionFiles: typeof readSessionFiles };
+  return tree.readSessionFiles(root);
+}
+
 /** `image` は、反映のパイプラインが置いたセッションのイメージ（空なら PC で組み立てる）。`node` は同梱の Node.js の版と SHA-256 */
 async function render(repo: string, part: Part, version: string, node: NodeDist, image = ""): Promise<{ text: string; inputs: string[] }> {
   const root = join(repo, PACKAGE);
@@ -140,7 +146,7 @@ async function render(repo: string, part: Part, version: string, node: NodeDist,
       __ND_RUNTIME_VERSION__: JSON.stringify(version),
       __ND_SE_HELPER_SOURCE__: JSON.stringify(await readFile(join(root, "helpers", "se-helper.swift"), "utf8")),
       // セッションのコンテナのイメージを、利用者の Docker が組み立てるためのファイル
-      __ND_SESSION_FILES__: JSON.stringify(await readSessionFiles(root)),
+      __ND_SESSION_FILES__: JSON.stringify(await sessionFilesAt(root)),
       // `run` の領域のファイル。置き場にあるものをすべて束ねる（src/run/area-files.ts）
       __ND_RUN_AREAS__: JSON.stringify(await readAreaNames(join(root, "src"))),
       // 反映のパイプラインが置いたセッションのイメージ。PC はこれを取り、組み立てない
