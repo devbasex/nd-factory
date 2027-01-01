@@ -447,10 +447,11 @@ API への送信と、起こす合図の接続が続かないときは、次の�
 | 行 | 分かること |
 | --- | --- |
 | `session_instruction_failed` | 止める・削除する・続きを流す指示の失敗。セッションの ID（`session_id`）・指示の種類（`instruction`。`stop` は止める、`delete` は削除する、`run` は続きを流す）・失敗した段階（`step`）・理由の種類（`problem`）・手順の出力の末尾（`text`）・会話を起こし直したか（`relaunched`） |
-| `session_container_problem` | セッションのコンテナやイメージの用意・手入れの失敗。理由の種類（`reason`）と、分かるときはセッションの ID（`session_id`）・失敗したコマンドの終了コード（`exit_code`）。終了コードの 124 は時間切れである |
+| `session_container_problem` | セッションのコンテナやイメージの用意・手入れの失敗。理由の種類（`reason`）と、分かるときはセッションの ID（`session_id`）・失敗したコマンドの終了コード（`exit_code`）。終了コードの 124 は時間切れである。理由が `session_butler_version_mixed` の行には、動いている会話の NDF（`running_major`）と、今入っている NDF（`current_major`）のメジャーバージョンも入る |
 
 - まず `session_id` と時刻で、失敗した操作の行を探す。次に `step` と `problem` で、どこで何に失敗したかを見て、`text` で詳しい理由を読む
 - `text` は、セッションに渡したシークレットの値を伏せ字にしてある。伏せられるかを確かめられないときは空になる
+- 理由が `session_butler_version_mixed` の行は、NDF のメジャーバージョンが上がり、質問を先に捌く会話（バトラー）を立てられないことを示す。「承認待ち・問い合わせ」に出る「このセッションを再起動しますか」に「再起動」と答えると直る。その質問を出せないことが続くと、理由が `session_restart_not_asked` の行が残る。そのときは、セッションの「⋯」から「再起動」を押す
 - `session_container_problem` に `session_id` が無い行は、イメージの用意など、PC 全体で 1 つの失敗である。`exit_code` が無い行は、コマンドを打てなかったか、コマンドの失敗ではない
 - セッションを始める・再開する指示の失敗は、`session_start_trouble` の行に、`instruction` を除く同じ項目で残る
 

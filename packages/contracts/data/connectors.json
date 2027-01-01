@@ -131,5 +131,43 @@
       { "name": "manage_crm_objects", "access": "write", "label": { "ja": "レコードを作成・更新する", "en": "Create or update records" } }
     ],
     "flag": "connectors.hubspot"
+  },
+  {
+    "id": "google_workspace",
+    "name": { "ja": "Google Workspace", "en": "Google Workspace" },
+    "use": { "ja": "ドライブ・ドキュメント・スプレッドシート・スライドの読み取り", "en": "Read Drive, Docs, Sheets, and Slides" },
+    "type": "oauth",
+    "app": "team",
+    "endpoints": [
+      { "use": "mcp", "server": "drive", "url": "https://drivemcp.googleapis.com/mcp/v1self" },
+      { "use": "mcp", "server": "docs", "url": "https://docsmcp.googleapis.com/mcp/v1self" },
+      { "use": "mcp", "server": "sheets", "url": "https://sheetsmcp.googleapis.com/mcp/v1self" },
+      { "use": "mcp", "server": "slides", "url": "https://slidesmcp.googleapis.com/mcp/v1self" },
+      { "use": "token", "url": "https://oauth2.googleapis.com/token" },
+      { "use": "revoke", "url": "https://oauth2.googleapis.com/revoke" },
+      { "use": "authorize", "url": "https://accounts.google.com/o/oauth2/v2/auth" }
+    ],
+    "authorize_params": { "access_type": "offline", "prompt": "consent" },
+    "partial_grants": true,
+    "revokes_all": true,
+    "scopes": {
+      "read": ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.metadata.readonly", "https://www.googleapis.com/auth/documents.readonly", "https://www.googleapis.com/auth/spreadsheets.readonly", "https://www.googleapis.com/auth/presentations.readonly", "https://www.googleapis.com/auth/drive.file"],
+      "write": ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.metadata.readonly", "https://www.googleapis.com/auth/documents.readonly", "https://www.googleapis.com/auth/spreadsheets.readonly", "https://www.googleapis.com/auth/presentations.readonly", "https://www.googleapis.com/auth/drive.file"]
+    },
+    "tools": [
+      { "name": "search_files", "server": "drive", "access": "read", "label": { "ja": "ファイルを探す", "en": "Search files" } },
+      { "name": "list_recent_files", "server": "drive", "access": "read", "label": { "ja": "最近のファイルを見る", "en": "List recent files" } },
+      { "name": "read_file_content", "server": "drive", "access": "read", "label": { "ja": "ファイルの本文を読む", "en": "Read a file" } },
+      { "name": "download_file_content", "server": "drive", "access": "read", "label": { "ja": "ファイルを落とす", "en": "Download a file" } },
+      { "name": "get_file_metadata", "server": "drive", "access": "read", "label": { "ja": "ファイルの情報を見る", "en": "Get file details" } },
+      { "name": "get_file_permissions", "server": "drive", "access": "read", "label": { "ja": "共有の範囲を見る", "en": "Get file permissions" } },
+      { "name": "read_doc", "server": "docs", "access": "read", "label": { "ja": "ドキュメントを読む", "en": "Read a document" } },
+      { "name": "get_spreadsheet", "server": "sheets", "access": "read", "label": { "ja": "スプレッドシートの構成を見る", "en": "Get a spreadsheet" } },
+      { "name": "get_values", "server": "sheets", "access": "read", "label": { "ja": "スプレッドシートの値を読む", "en": "Read spreadsheet values" } },
+      { "name": "read_presentation", "server": "slides", "access": "read", "label": { "ja": "スライドを読む", "en": "Read a presentation" } },
+      { "name": "read_slide_page", "server": "slides", "access": "read", "label": { "ja": "スライドの 1 ページを読む", "en": "Read a slide" } },
+      { "name": "read_slide_page_thumbnail", "server": "slides", "access": "read", "label": { "ja": "スライドの 1 ページを画像で見る", "en": "Get a slide image" } }
+    ],
+    "flag": "connectors.google_workspace"
   }
 ]

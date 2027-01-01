@@ -51,6 +51,7 @@ describe("種類の宣言", () => {
     ["許可のページの URL の無い OAuth の型", (one) => ({ ...one, endpoints: one.endpoints.filter(({ use }) => use !== "authorize") })],
     ["登録の URL の無い自動の登録", (one) => ({ ...one, endpoints: one.endpoints.filter(({ use }) => use !== "register") })],
     ["MCP サーバーも REST API の送り先も無い道具", (one) => ({ ...one, endpoints: one.endpoints.filter(({ use }) => use !== "mcp") })],
+    ["送る MCP サーバーの分からない道具", (one) => ({ ...one, tools: [{ ...one.tools[0], server: "docs" }] })],
     ["知らない欄", (one) => ({ ...one, client_secret: "example" })],
   ])("%sのある宣言は読めない", (_name, broken) => {
     expect(connectors.safeParse([notion]).success).toBe(true);

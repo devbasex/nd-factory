@@ -146,6 +146,54 @@ describe("始める・停止・再開・削除", () => {
     expect(docker.calls.some((c) => c[0] === "stop" || c[0] === "start")).toBe(false);
   });
 
+  describe("NDF のメジャーバージョンの違いでバトラーを立てられないとき（#3869）", () => {
+    const MIXED = { code: 23, stdout: "version_mixed: 12 13\n", stderr: "" };
+    const world = () => {
+      const docker = fakeDocker();
+      const problems: { reason: string; facts: unknown }[] = [];
+      const m = manager(docker, { onProblem: (reason: string, facts?: unknown) => problems.push({ reason, facts }) });
+      const asked = () => docker.calls.filter((c) => c.includes("ask-restart"));
+      /** ハートビート 1 回。butler の手順が `result` を返す */
+      const beat = async (result: { code: number; stdout: string; stderr: string }) => {
+        docker.scripts["butler"] = () => result;
+        m.keepButlers([{ session_id: SES, state: "running" }]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await m.idle();
+      };
+      return { docker, problems, asked, beat };
+    };
+
+    it("3 回続いたら、2 つのバージョンを添えて記録を 1 回残し、再起動を聞く手順を 1 回だけ打つ", async () => {
+      const { problems, asked, beat } = world();
+      await beat(MIXED);
+      await beat(MIXED);
+      expect(asked()).toEqual([]);
+      for (let i = 0; i < 3; i += 1) await beat(MIXED);
+      expect(problems).toEqual([{ reason: "session_butler_version_mixed", facts: { session_id: SES, exit_code: 23, running_major: 12, current_major: 13 } }]);
+      expect(asked()).toEqual([["exec", "-i", NAMES.container, "bash", "/opt/nd-session/session.sh", "ask-restart", "12", "13"]]);
+    });
+
+    it("ほかの失敗では聞かず、混ざったら数え直す", async () => {
+      const { problems, asked, beat } = world();
+      for (const result of [MIXED, MIXED, bad(14, ""), MIXED, MIXED, bad(14, ""), bad(14, ""), bad(14, "")]) await beat(result);
+      expect(asked()).toEqual([]);
+      expect(problems.map((p) => p.reason)).toEqual(["session_butler_not_started"]);
+    });
+
+    it("依頼を出せなければ、次のハートビートで試し直し、3 回続いたら記録に残す", async () => {
+      const { docker, problems, asked, beat } = world();
+      let refuses = true;
+      docker.scripts["ask-restart"] = () => (refuses ? bad(14, "") : ok());
+      for (let i = 0; i < 5; i += 1) await beat(MIXED);
+      expect(asked()).toHaveLength(3);
+      expect(problems.map((p) => p.reason)).toEqual(["session_butler_version_mixed", "session_restart_not_asked"]);
+      refuses = false;
+      await beat(MIXED);
+      await beat(MIXED);
+      expect(asked()).toHaveLength(4);
+    });
+  });
+
   it("再開では、前のイメージの hook に戻す手順の後で、今の版に入れ替える（#764）", async () => {
     const docker = fakeDocker();
     await process(manager(docker), instruction());

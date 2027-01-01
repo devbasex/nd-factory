@@ -127,7 +127,7 @@ sequenceDiagram
 | 起こす合図が切れた（#1337） | `wake_closed` に時刻・理由の種類・つながっていた長さ。理由が `closed` なら WebSocket の終了の番号（終了の知らせの無いまま切れたら 1006）、回線の誤りなら誤りの名前、`rejected` なら状態コードも残る。応えなくなったときの理由は `pong_timeout` になる | 無し |
 | 更新が前の版へ戻る（#1902） | `runtime_rolled_back` に戻した版と戻された版、`old_not_exited` か `new_not_started`。新しい版が起動の途中で落ちたときは `run_start_failed` に版・段階・誤りの名前 | 無し |
 | 見張りが途切れる（#1902） | `storage_unmeasured`（15 分を過ぎた）に最後に測れた時刻と止まっている段階、`storage_measured`（測れた）に途切れた長さ。`run_started` に、前に動いていた最後の時刻と、前の回が `run_stopped` を残して終わったか | 無し |
-| 始める工程の失敗（#1886） | `session_start_trouble` に段階・理由の種類・出力の末尾（渡した値は伏せる）。止める・削除・続きを流す指示の失敗は `session_instruction_failed` に、指示の種類と同じ項目。`session_container_problem` に理由の種類と、セッションの分かるものは ID、コマンドの失敗によるものは終了コード。クラウドの CLI を入れられなかったときは `cli_failures` に、CLI ごとの [失敗した段](detail/session-images.md#クラウドの-cli) と終了コード | 無し |
+| 始める工程の失敗（#1886） | `session_start_trouble` に段階・理由の種類・出力の末尾（渡した値は伏せる）。止める・削除・続きを流す指示の失敗は `session_instruction_failed` に、指示の種類と同じ項目。`session_container_problem` に理由の種類と、セッションの分かるものは ID、コマンドの失敗によるものは終了コード。[NDF のメジャーバージョンの違いでバトラーを立てられない](detail/session-restarts.md#バージョンの違いで再起動を聞く) ときは、動いている側と今の側のメジャーバージョン（`running_major`・`current_major`）。クラウドの CLI を入れられなかったときは `cli_failures` に、CLI ごとの [失敗した段](detail/session-images.md#クラウドの-cli) と終了コード | 無し |
 
 - `run_start_failed` は、更新で入れ替えた版が、サーバーの応答を受ける前に起動の途中で落ちたときだけ書く。段階は `lock`・`state`・`version`・`base`・`container`・`update`・`areas` のどれかである。ほかの起動の失敗は、常駐サービスが起こし直すたびに増えてほかの行を押し出すので書かない。配布物を読み込めずに落ちた版は自分では書けないので、`runtime_rolled_back` の `new_not_started` だけが残る
 - `storage_unmeasured` の段階は `target`・`space`・`samples`・`vdisk`・`breakdown`・`record` のどれかである。起きてから 1 度も測れていなければ、最後に測れた時刻は空（null）で、途切れた長さは測り始めてから数える

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>登録できないので、止めるとき</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="mock.css">
+</head>
+<body>
+<header>nd-factory</header>
+<main>
+<h1>登録できないので、止めるとき</h1>
+<p class="note">貼り付けたコマンドを実行した後の、PC のターミナル</p>
+<pre class="terminal">このPC の条件を調べています
+[不足] WSL2: WSL1 で動いています。WSL1 では登録できません
+       直し方: PowerShell で wsl -l -v を実行して名前を確かめ、wsl --set-version &lt;名前&gt; 2 を実行します
+[不足] Docker の起動: docker コマンドが見つかりません
+       直し方: Windows に Docker Desktop をインストールし、設定の Resources → WSL integration でこのディストリビューションをオンにします
+[不明] Docker のバージョン: 調べられませんでした（docker コマンドが無いため）
+       確かめ方: Docker を起動してから docker version を実行し、Server の Version が 26 以上かを確かめます
+[OK]   空き容量: 120 GB（30 GB 以上が必要です）
+足りないものが 2 つあります。WSL2 に切り替えるまで登録できません
+直してから、フロントのコマンドをもう一度実行してください。何も変更していません
+</pre>
+</main>
+</body>
+</html>

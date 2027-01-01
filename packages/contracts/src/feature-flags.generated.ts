@@ -34,4 +34,5 @@ export const FLAG_DEFINITIONS = {
   "development_start": { descriptionKey: "feature_flag.development_start", defaultValue: true, requires: "mission_scenarios", kind: "release", removeBy: "2027-03-31", issue: "#3476" },
   "status_panel": { descriptionKey: "feature_flag.status_panel", defaultValue: true, kind: "release", removeBy: "2027-03-31", issue: "#3553" },
   "secret_shares": { descriptionKey: "feature_flag.secret_shares", defaultValue: false, kind: "release", removeBy: "2027-03-31", issue: "#3674" },
+  "connectors.google_workspace": { descriptionKey: "feature_flag.connectors_google_workspace", defaultValue: false, kind: "ops", removeBy: null, issue: "#3119" },
 } as const;

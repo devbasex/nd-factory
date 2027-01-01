@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { repairIdentity, rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
+import { RESTART_ASK_SOURCE } from "../ndf-run.ts";
 import { type Disconnection, TRIAGE_WINDOW_MS, triageWait, type TriageWait } from "../triage-window.ts";
 import { conversationLanguage, githubIssueRef, githubRepo, issueTracker, utcDateTime } from "../values.ts";
 import { developerMark } from "./audit.ts";
@@ -351,16 +352,19 @@ export const triageReasonOf = (row: TriageFacts & { readonly triage_reason?: Tri
 };
 
 /** 受け入れテストの検証依頼（行の ID の付いたもの）か。捌く者に回さず、人だけが答える（docs/nd-factory/human-checks.md の「人の番」） */
-export const isAcceptanceTest = (material: Pick<ApprovalMaterial, "verify"> | null): boolean => material?.verify?.acceptance_test_id !== undefined;
+const isAcceptanceTest = (material: Pick<ApprovalMaterial, "verify"> | null): boolean => material?.verify?.acceptance_test_id !== undefined;
+
+/** だれがいても捌く者に回さず、はじめから人へ出す依頼か。受け入れテストの検証依頼と、セッションの再起動を聞く質問（再起動を始められるのは持ち主だけ。docs/nd-factory/detail/session-restarts.md の「再起動」） */
+export const isForPersonOnly = (material: Pick<ApprovalMaterial, "ask" | "verify"> | null): boolean => isAcceptanceTest(material) || material?.ask?.source === RESTART_ASK_SOURCE;
 
 /**
- * オーガナイザーが代わりに答えてよいか。要求の承認・設計の承認・リリースの承認（承認の区分）・何を問うか分からない承認（other）・取り返しのつかない操作・受け入れテストの行の ID の付いた検証依頼は答えられない。
+ * オーガナイザーが代わりに答えてよいか。要求の承認・設計の承認・リリースの承認（承認の区分）・何を問うか分からない承認（other）・取り返しのつかない操作・はじめから人へ出す依頼（isForPersonOnly）は答えられない。
  * 取り返しのつかない操作は、NDF が印を付けるまで、`ndf ask` の質問のうち戻し方（reversible）を持たないもので見分ける。`nd-approvals` の行と API が同じものを使う
  */
 export function organizerMayAnswer(gate: ApprovalGate, material: Pick<ApprovalMaterial, "ask" | "verify"> | null): boolean {
   if (APPROVAL_CATEGORIES[gate] !== null || gate === "other" || gate === "issue_request") return false;
+  if (isForPersonOnly(material)) return false;
   if (gate === "ask") return material?.ask !== undefined && material.ask.reversible !== null;
-  if (gate === "verify") return !isAcceptanceTest(material);
   return true;
 }
 

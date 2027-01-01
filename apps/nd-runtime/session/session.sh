@@ -417,6 +417,39 @@ clone_subs() {
     fi
   done < <(project_repos sub)
 }
+# NDF のメジャーバージョンの違いで再起動を聞いた印（docs/nd-factory/detail/session-restarts.md の「バージョンの違いで再起動を聞く」）。中身は「動いている側 今の側 質問の ID」
+restart_asked="$work/.nd/restart-asked"
+# 今入っている NDF のメジャーバージョン。読めなければ空
+ndf_major() {
+  local version
+  version=$(ndf --version 2> /dev/null) || version=
+  [[ ! "$version" =~ ^ndf\ ([0-9]+)\. ]] || echo "${BASH_REMATCH[1]}"
+}
+# 中継の一覧 $1 に、今とメジャーバージョンの違う動いている中継があれば「動いている側 今の側」を出す。バージョンの分からない中継は数えない
+mixed_versions() {
+  local current
+  current=$(ndf_major)
+  [ -n "$current" ] || return 0
+  jq -r --arg c "$current" '[.items[] | select(.running == true) | .version // "" | capture("^(?<major>[0-9]+)\\.").major | select(. != $c)] | first // empty | "\(.) \($c)"' <<< "$1"
+}
+# 中継の一覧 $1 で、オーガナイザーとバトラーの両方が、今のメジャーバージョンで動いているか
+runs_current() {
+  local current
+  current=$(ndf_major)
+  [ -n "$current" ] && jq -e --arg c "$current" --arg o "$wrapper" --arg b "$butler" '[.items[] | select((.name == $o or .name == $b) and .running == true and ((.version // "") | startswith($c + ".")))] | length == 2' <<< "$1" > /dev/null
+}
+# 答えを待っている、再起動を聞く質問の ID。区分は contracts の RESTART_ASK_SOURCE と同じ
+waiting_restarts() { ndf ask list | jq -r '.items[]? | select(.source == "ndf-ask:session-restart") | .id'; }
+retract_restart() { ndf ask retract "$1" --reason "NDF のバージョンの状況が変わり、この質問は要らなくなった" > /dev/null; }
+# 印の質問がまだ答えを待っていれば取り下げ、印を消す。リポジトリの clone の中で打つ
+clear_restart_ask() {
+  local id waiting
+  [ -e "$restart_asked" ] || return 0
+  read -r _ _ id < "$restart_asked" || true
+  waiting=$(waiting_restarts) || return 1
+  if [ -n "$id" ] && grep -qxF -- "$id" <<< "$waiting"; then retract_restart "$id" || return 1; fi
+  rm -f "$restart_asked"
+}
 # 止める手順の支度を打ち切る印。取りやめか強制への切り替えで、nd ランタイムが interrupt で置く（session-restarts.md の「支度の進みと切り替え」）
 stop_interrupt="$work/.nd/stop-interrupt"
 interrupted() { [ -e "$stop_interrupt" ]; }
@@ -1055,6 +1088,29 @@ approvals-entry)
   done
   ;;
 
+# NDF のメジャーバージョンの違い（$2 は動いている側、$3 は今の側）でバトラーを立てられないとき、再起動するかを聞く質問を 1 件だけ出す。
+# 標準入力は、言語ごとの依頼の中身（contracts の versionRestartAsks）。今の側がもう一度変わるまで、答えを待つ間も「再起動しない」の後も重ねない
+ask-restart)
+  asks=$(cat) asked_current= asked_id= other=
+  [ ! -s "$restart_asked" ] || read -r _ asked_current asked_id < "$restart_asked" || true
+  [ "$asked_current" != "$3" ] || exit 0
+  dir=$(organizer_dir) || fail 14 "ndf relay ls を読めません"
+  [ -n "$dir" ] || fail 14 "オーガナイザーの中継がありません"
+  cd "$dir"
+  waiting=$(waiting_restarts) || fail 14 "ndf ask list を読めません"
+  for id in $waiting; do
+    if [ "$id" = "$asked_id" ]; then retract_restart "$id" || fail 14 "前の質問を取り下げられません"; else other=$id; fi
+  done
+  # 会話から頼んだ再起動か、印を残す前に落ちたときの質問があれば、新しく出さない
+  if [ -n "$other" ]; then echo "$2 $3 $other" > "$restart_asked"; exit 0; fi
+  asks_in=$(jq -r '.language // "ja"' "$language" 2> /dev/null) || asks_in=ja
+  [ "$asks_in" = ja ] || asks_in=en
+  versions="$work/.nd/restart-versions.txt"
+  { ndf relay ls | jq -r '.items[] | select(.running == true) | "\(.name): \(.version // "-")"'; ndf --version; } > "$versions"
+  out=$(jq -c --arg l "$asks_in" --arg place "$versions" '.[$l] | .target.place = $place' <<< "$asks" | ndf ask open --language "$asks_in") || fail 14 "$(tail -c 800 <<< "$out")"
+  echo "$2 $3 $(jq -r '.items[0].id // empty' <<< "$out" 2> /dev/null || true)" > "$restart_asked"
+  ;;
+
 # 入口は nd-aws-profile。会話で選んだ AWS のアカウントとロールを控えに書き、今の組の AWS の設定にプロファイルとして足す。同じロールとアカウントなら置き換える。
 # 登録した値（secrets.json）は変えない。設定は毎回、登録した値から組み立て直す
 aws-profile)
@@ -1110,10 +1166,21 @@ butler)
   # 値を待っているか、取得か計画へ加えられない理由の残るサブリポジトリがあれば、5 分ごとに見直す
   [ -z "$(find "$work/.nd" -maxdepth 1 \( -name 'awaiting-patrol-*' -o -name 'sub-problem-*' \) -mmin +4 -print -quit 2> /dev/null)" ] || setsid -f bash "$0" sub-patrols > /dev/null 2>&1 < /dev/null
   rows=$(ndf relay ls) || fail 14 "ndf relay ls を読めません"
-  [ "$(jq -r --arg n "$butler" '.items[] | select(.name == $n) | .running' <<< "$rows")" != true ] || exit 0
   dir=$(jq -r --arg n "$wrapper" '.items[] | select(.name == $n) | .cwd // empty' <<< "$rows")
+  if [ "$(jq -r --arg n "$butler" '.items[] | select(.name == $n) | .running' <<< "$rows")" = true ]; then
+    # 再起動せずに両方が今のバージョンで動いたら、再起動を聞いた質問は要らない。取り下げられなければ、次のハートビートで試し直す
+    if [ -e "$restart_asked" ] && [ -d "$dir" ] && runs_current "$rows"; then cd "$dir"; clear_restart_ask || true; fi
+    exit 0
+  fi
   [ -n "$dir" ] || exit 0
-  start_butler "$dir" || fail 14 "$(tail -c 800 "$work/.nd/butler.log")"
+  start_butler "$dir" && exit 0
+  why=$(tail -c 800 "$work/.nd/butler.log")
+  # 動いている中継と今の NDF のメジャーバージョンが違えば、NDF は起動を断る。ほかの失敗と見分けられるよう、専用の終了コードで知らせる
+  rows=$(ndf relay ls) || fail 14 "$why"
+  mixed=$(mixed_versions "$rows") || fail 14 "$why"
+  [ -n "$mixed" ] || fail 14 "$why"
+  echo "version_mixed: $mixed"
+  fail 23 "$why"
   ;;
 
 # 移ってきた作業場所の依存を入れる。start が裏で打つ
@@ -2320,6 +2387,8 @@ start)
   rm -f "$standby_held" "$resume_handoff" "$resume_working"
   # テーマの相談では、バトラーもキューも使わない
   [ -z "$consulting" ] || exit 0
+  # 始め直したので、バージョンの違いで再起動を聞いた質問は要らない。取り下げられなければ、ハートビートの `butler` が試し直す
+  clear_restart_ask || true
   # バトラーは、オーガナイザーの起動を待たせないよう、その後に立てる。立たなくても始める。ハートビートの `butler` が立て直す
   start_butler "$dir" || true
   hold_subs
