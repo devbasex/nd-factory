@@ -1,3 +1,4 @@
+import { type FrontNoticeKind, frontNoticeKind } from "@nd-factory/contracts/rows/local/front-watches";
 import { readFileSync } from "node:fs";
 import { NOTICE_BODY_MAX, NOTICE_TITLE_MAX, noticeWidth } from "@nd-factory/contracts/notice-text";
 import { type ApprovalGate, approvalGate } from "@nd-factory/contracts/rows/decisions";
@@ -119,6 +120,22 @@ describe("長さと、残る順", () => {
     expect(long.body).toMatch(/^acme-web: 承認するまで、本番に出ません。変{50}。（#214 題+…$/);
     expect([noticeWidth(long.title ?? "") <= NOTICE_TITLE_MAX, noticeWidth(long.body) <= NOTICE_BODY_MAX]).toEqual([true, true]);
     expect([NOTICE_TITLE_MAX, NOTICE_BODY_MAX]).toEqual([80, 240]);
+  });
+});
+
+describe("フロントとの食い違いと、つながらない PC の通知", () => {
+  const front = (...kinds: FrontNoticeKind[]): Message => ({ kind: "front", url: "u", tag: "t", front: { machine_name: "dev-mac", kinds } });
+
+  it("PC がつながっていないことと、電源・ネットワーク・nd ランタイムを確かめることを書く", () => {
+    expect(noticeText(front("offline"), "ja", SLACK_OFF)).toEqual({ title: "PC がつながっていません: dev-mac", body: "PC の電源・ネットワーク・nd ランタイムを確認してください。つながるまで、このPC のセッションは進みません。" });
+    expect(noticeText(front("offline"), "en", SLACK_OFF)).toEqual({ title: "PC is not connected: dev-mac", body: "Check the power, the network, and the nd runtime of the PC. Sessions on this PC wait until it reconnects." });
+  });
+
+  it("次にすることを 1 つと、何が出ていないかを並べ、どれを合わせても上限で切れない", () => {
+    expect(noticeText(front("request", "talk"), "ja", PUSH_ON).body).toBe("知らせの出ているセッションを開き、何を待っているかを会話で聞いてください。回答を待つ依頼が出ていません。送信したメッセージか回答の結果が出ていません。");
+    expect(noticeText(front("request"), "en", PUSH_ON).body).toBe("Open the session with the notice and ask it what it is waiting for. A request for you is missing.");
+    for (const language of ["ja", "en"] as const) expect(noticeText(front("request", "talk", "settled_request", "other"), language, PUSH_ON).body).not.toContain("…");
+    for (const kind of frontNoticeKind.options) expect(Object.values(noticeText(front(kind), "ja", PUSH_ON)).flatMap((text) => retiredWordsIn(text ?? ""))).toEqual([]);
   });
 });
 

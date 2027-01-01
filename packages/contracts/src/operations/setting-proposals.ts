@@ -4,6 +4,7 @@ import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
+import { heldProgress } from "../rows/local/secret-transfers.ts";
 import { appliedSettingChange, importSettingChange, SETTING_IMPORT_ITEMS_MAX, SETTING_PLAN_CHANGES_MAX, settingPlanChange, type SettingPlanChange } from "../rows/local/setting-proposals.ts";
 import { commitSha } from "../values.ts";
 import { at } from "./fields.ts";
@@ -20,13 +21,15 @@ const SESSION = `ses_${uuid(0xe801)}`;
 const TEAM = `team_${uuid(0xa001)}`;
 const NO_NAMES = { team: null, project: null, machine: null };
 
+const listedChange = settingPlanChange.omit({ transfer_id: true }).extend({ registration: heldProgress.optional() });
+
 // machine_id と session_id は、セッションに結ばない取り込みの案には無い
 const plan = z.strictObject({
   plan_id: idOf("spl"),
   machine_id: idOf("mch").optional(),
   session_id: idOf("ses").optional(),
   direct: z.boolean(),
-  changes: z.array(settingPlanChange).max(SETTING_PLAN_CHANGES_MAX),
+  changes: z.array(listedChange).max(SETTING_PLAN_CHANGES_MAX),
   created_at: at,
   expires_at: at,
 });
@@ -122,12 +125,14 @@ export const SETTING_PLAN_OPERATIONS = [
       { code: "too_many_projects", status: 409, when: "always", ground: "capacity" },
       // シークレットを移すか、PC から転送の登録先のアカウントグループを指すときに、トグル account_groups が Off。別のプロジェクトへ渡すときに、トグル secret_shares が Off
       FEATURE_DISABLED,
+      // 預けた値を登録するとき。セッションのコンテナが止まると、預けた値は消える
+      { code: "held_value_missing", status: 409, when: "always", ground: "corruption" },
       { code: "not_copyable", status: 400, when: "always", ground: "corruption" },
       { code: "description_required", status: 400, when: "always", ground: "corruption" },
       { code: "description_looks_secret", status: 400, when: "always", ground: "visibility" },
       { code: "account_group_required", status: 400, when: "always", ground: "corruption" },
     ],
-    // team_id などは、作ったか変えた対象の ID（無ければ無い）。transfer_id は、PC から転送か、プロジェクトの移し。repo_id と new_repo_id は、ndf-home の前と後のリポジトリ
+    // team_id などは、作ったか変えた対象の ID（無ければ無い）。transfer_id は、PC から転送か、預けた値の登録か、プロジェクトの移し。repo_id と new_repo_id は、ndf-home の前と後のリポジトリ
     result: okItem(z.strictObject({ plan_id: idOf("spl"), index: z.int().min(0), team_id: idOf("team").optional(), project_id: idOf("prj").optional(), machine_id: idOf("mch").optional(), session_id: idOf("ses").optional(), transfer_id: z.union([idOf("stf"), idOf("trf")]).optional(), destination_id: idOf("dst").optional(), invitation_id: idOf("inv").optional(), repo_id: idOf("repo").optional(), new_repo_id: idOf("repo").optional(), secret_id: idOf("sec").optional() })),
     examples: { normal: [one({ plan_id: PLAN(1), index: 0, team_id: TEAM })], edge: [] },
   }),

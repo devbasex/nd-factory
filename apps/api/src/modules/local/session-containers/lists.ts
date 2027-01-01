@@ -1,11 +1,14 @@
 import { FIRST_ACCOUNT_GROUP } from "@nd-factory/contracts/rows/account-groups";
 import { isPausedContainer, type MachineRow, type RepositoryFacts, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
+import { frontWatchCodec, frontWatchKey } from "@nd-factory/contracts/rows/local/front-watches";
 import { isSelf } from "@nd-factory/core/auth";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import { approvalMarksOf } from "../../decisions/waiting.ts";
 import { supportsFeature } from "../../machines/features.ts";
+import { frontNoticesOf } from "../../machines/front-check-notices.ts";
 import { readOwnerMachines } from "../../machines/rows.ts";
+import { load } from "../../projects/rows.ts";
 import type { LocalDeps } from "../deps.ts";
 import { hiddenContainers, readContainers } from "../consultations.ts";
 import { WAKE_WINDOW_MS } from "../inputs.ts";
@@ -86,6 +89,7 @@ type Looked = {
   readonly approvals_mark: string | undefined;
   readonly context_extension: ReturnType<typeof shownExtension>;
   readonly refusals: SessionContainerRow["refusals"];
+  readonly front_notices: ReturnType<typeof frontNoticesOf>;
   readonly carry: ValueOf<typeof usableCarries> | undefined;
   readonly carried: ValueOf<typeof carriedCopies> | undefined;
   readonly carry_settled: boolean | undefined;
@@ -154,6 +158,9 @@ function listHandler(deps: LocalDeps): Handler {
     const isPauseOn = isSelf(principal) && rows.some((of) => of.some(canPause)) && (await deps.flags?.isOn("session_pause", principal.userId)) === true;
     // 連れて止めた検証環境の名前は、トグルが On の間だけ返す
     const isLocalEnvOn = rows.some((of) => of.some((row) => row.stopped_local_env !== undefined)) && (await deps.flags?.isOn("local_environment", principal.userId)) === true;
+    // フロントとの食い違いと PC の途絶えを知らせたことは、持ち主のログインにだけ返す。トグルが Off の間は読まない
+    const isFrontShown = principal.kind === "human" && (await deps.flags?.isOn("front_check", principal.userId)) === true;
+    const watches = isFrontShown ? await Promise.all(machines.map(async (machine) => (await load(ctx.db, frontWatchCodec, frontWatchKey(machine), "local"))?.row ?? null)) : [];
     const items = rows.flatMap((of, index) =>
       of.map((row) =>
         listedRow(row, {
@@ -167,6 +174,7 @@ function listHandler(deps: LocalDeps): Handler {
           context_extension: isExtendable ? shownExtension(row, ctx.clock.epochMs()) : undefined,
           // 会話へ知らせた断りは、持ち主のログインにだけ返す（refusal-rules.md の「理由を出す相手」）
           refusals: principal.kind === "human" ? row.refusals : undefined,
+          front_notices: frontNoticesOf(watches[index] ?? null, machines[index]!, row),
           carry: carries[index]?.get(row.session_id),
           carried: carried[index]?.get(row.session_id),
           carry_settled: settled[index]?.get(row.session_id),

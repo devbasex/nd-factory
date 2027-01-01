@@ -1,7 +1,8 @@
 import { NOTICE_BODY_MAX, NOTICE_NAME_MAX, NOTICE_TITLE_MAX, noticeLine } from "@nd-factory/contracts/notice-text";
 import { APPROVAL_CATEGORIES, type ApprovalGate } from "@nd-factory/contracts/rows/decisions";
 import { storageNoticeText } from "@nd-factory/contracts/storage-alerts";
-import type { DestinationRow, NoticeRow, StorageNoticeFacts } from "@nd-factory/contracts/rows/notices";
+import type { FrontNoticeKind } from "@nd-factory/contracts/rows/local/front-watches";
+import type { DestinationRow, FrontNoticeFacts, NoticeRow, StorageNoticeFacts } from "@nd-factory/contracts/rows/notices";
 
 // 通知の文（docs/nd-factory/detail/decisions.md の「通知先」）。題は「種類 → 決めること」、本文は「プロジェクトの名前 → すること・止まること → 変わること → Issue の番号と題」の順で、
 // 上限を超えた分は後ろから切る。Web Push と Slack が同じ文を使う
@@ -27,11 +28,13 @@ export type Message = {
   readonly details?: { readonly project: string | undefined; readonly title: string | undefined; readonly subject?: string | undefined } | undefined;
   // 所有PC のストレージの通知の、文の材料（storage だけが持つ）
   readonly storage?: StorageNoticeFacts | undefined;
+  // 食い違いの通知の、文の材料（front だけが持つ）
+  readonly front?: FrontNoticeFacts | undefined;
   // まとめた通知の件数（digest だけが持つ）
   readonly count?: number;
 };
 
-/** 通知の題と本文。依頼でもストレージでもない通知（試し・まとめた 1 通など）は、題を持たない */
+/** 通知の題と本文。依頼でも所有PC の知らせでもない通知（試し・まとめた 1 通など）は、題を持たない */
 export type NoticeText = { readonly title: string | null; readonly body: string };
 
 // 「種類ごとの決まった題」を 40 文字（半角）に収める、バージョンの長さ
@@ -125,7 +128,7 @@ const WORDS: Readonly<Record<Language, Words>> = {
 };
 
 // 依頼でない通知の本文。sprint_ の 2 つと cap_reached は、廃止した通知（#632）で、廃止の前にできてまだ送っていない通知だけが使う
-type PlainKind = Exclude<Message["kind"], "approval" | "question" | "verification" | "storage">;
+type PlainKind = Exclude<Message["kind"], "approval" | "question" | "verification" | "storage" | "front">;
 const PLAIN: Readonly<Record<Language, Readonly<Record<PlainKind, (issue: string, count: number) => string>>>> = {
   ja: {
     sprint_finished: (issue) => `スプリントが終わりました${issue}`,
@@ -142,6 +145,42 @@ const PLAIN: Readonly<Record<Language, Readonly<Record<PlainKind, (issue: string
     digest: (_issue, count) => `${String(count)} ${count === 1 ? "item is" : "items are"} waiting for your reply`,
   },
 };
+
+// フロントとの食い違いと、つながらない PC の通知の文（docs/nd-factory/detail/decisions.md の「持ち主への知らせ」）。what は何が出ていないか、next は次にすること
+type FrontWords = { readonly title: string; readonly next: string; readonly what: string };
+const FRONT_OFFLINE: Readonly<Record<Language, FrontWords>> = {
+  ja: { title: "PC がつながっていません", next: "PC の電源・ネットワーク・nd ランタイムを確認してください。", what: "つながるまで、このPC のセッションは進みません。" },
+  en: { title: "PC is not connected", next: "Check the power, the network, and the nd runtime of the PC. ", what: "Sessions on this PC wait until it reconnects." },
+};
+const FRONT_MISMATCH: Readonly<Record<Language, Omit<FrontWords, "what"> & { readonly what: Readonly<Record<Exclude<FrontNoticeKind, "offline">, string>> }>> = {
+  ja: {
+    title: "フロントに正しく出ていません",
+    next: "知らせの出ているセッションを開き、何を待っているかを会話で聞いてください。",
+    what: {
+      request: "回答を待つ依頼が出ていません。",
+      talk: "送信したメッセージか回答の結果が出ていません。",
+      settled_request: "済んだ依頼が残っています。",
+      other: "PC の今の様子が出ていません。",
+    },
+  },
+  en: {
+    title: "Not shown correctly",
+    next: "Open the session with the notice and ask it what it is waiting for. ",
+    what: {
+      request: "A request for you is missing. ",
+      talk: "The result of a message or answer is missing. ",
+      settled_request: "A finished request is still listed. ",
+      other: "The latest PC state is missing. ",
+    },
+  },
+};
+
+/** 食い違いの通知の題と本文。本文は、次にすること・何が出ていないかの順で、上限を超えた分は後ろから切る */
+function frontText({ machine_name, kinds }: FrontNoticeFacts, language: Language): NoticeText {
+  const { title, next, what } = kinds.includes("offline") ? FRONT_OFFLINE[language] : FRONT_MISMATCH[language];
+  const missing = typeof what === "string" ? what : kinds.map((kind) => (kind === "offline" ? "" : what[kind])).join("");
+  return { title: noticeLine(`${title}: ${noticeLine(machine_name, NOTICE_NAME_MAX)}`, NOTICE_TITLE_MAX), body: noticeLine(`${next}${missing}`, NOTICE_BODY_MAX) };
+}
 
 const WIDE: Readonly<Record<string, string>> = { "&": "&amp;", "<": "＜", ">": "＞", "*": "＊", _: "＿", "~": "～", "`": "｀", "@": "＠" };
 
@@ -185,6 +224,8 @@ export function noticeText(message: Message, language: Language, to: Pick<Destin
   switch (message.kind) {
     case "storage":
       return message.storage === undefined ? { title: null, body: "" } : storageNoticeText(message.storage, language);
+    case "front":
+      return message.front === undefined ? { title: null, body: "" } : frontText(message.front, language);
     case "approval":
       return requestText(message, message.approval?.gate ?? "other", words, to);
     case "question":

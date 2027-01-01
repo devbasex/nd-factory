@@ -75,6 +75,8 @@ const SETTING_REFUSALS = {
   cloud_federation_unconfigured: { reason: "この nd-factory は、クラウドの連携を使わない設定です", next: "クラウドの認証情報は、利用者にフロントの「設定」の「シークレット」を案内してください" },
 
   // ---- シークレット ----
+  held_value_missing: { reason: "預けた値が、PC にもう残っていません", next: "nd-settings hold で値を作り直して預け、新しい ID で案（secret_entry）を出し直してください" },
+  runtime_outdated: { reason: "この PC の nd ランタイムは、預けた値（held）をまだ扱えません", next: "フロントの「設定 > アカウント > PC」で nd ランタイムを更新するよう伝えてください。急ぐなら held と held_bytes を外し、利用者が値を入れる案にしてください" },
   too_many_secrets: { reason: "いつも渡すシークレットが、1 つのセッションに渡せる数を超えています", next: "フロントで、いつも渡すものを減らすよう伝えてください" },
   description_required: { reason: "ツールの ID が無いシークレットには、用途（description）が要ります", next: "description を足して、案を出し直してください" },
   description_looks_secret: { reason: "用途に、秘密の値の形をした文字があります", next: "値を案に書かず、用途だけを書いて出し直してください" },

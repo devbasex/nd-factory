@@ -2,7 +2,9 @@
 import { subProblemCode } from "@nd-factory/contracts/rows/local/sub-patrols";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ListRow, RouteClient } from "../src/app/operations.ts";
+import { createI18n } from "../src/i18n/context.ts";
 import { isProgressDocked, useSessionControl } from "../src/screens/local/session-control.tsx";
+import { SessionFrontNotices } from "../src/screens/local/session-front-notices.tsx";
 import { LocalSessionHead } from "../src/screens/local/session-head.tsx";
 import { MenuToggle } from "../src/ui/menu.tsx";
 import { capacityTextOf, capacityWords, refusedAtLimit } from "./support/capacity.ts";
@@ -311,6 +313,33 @@ describe("API が断り、会話へ知らせたこと（#3830）", () => {
     const head = show({ refusals: [refused("newer_reason", "none")] });
     expect(head.textOf("control-refusals")).toContain("できることはありません");
     expect(head.textOf("control-refusals")).not.toContain("newer_reason");
+  });
+});
+
+describe("フロントとの食い違いと PC の途絶えの知らせ（#3991）", () => {
+  const at = new Date(NOW - 60_000).toISOString();
+  const KINDS = ["offline", "request", "talk", "settled_request", "other"];
+  const words = {
+    ja: { missing: ["PC がつながっていません", "依頼が、フロントに出ていません", "回答の結果が、フロントに出ていません", "済んだ依頼が、フロントに残っています", "今の様子が、フロントに出ていません"], next: "次にすること: ", check: "PC の電源・ネットワーク・nd ランタイムを確認してください" },
+    en: { missing: ["The PC is not connected", "is waiting for you to answer is not shown", "message or answer sent to this session is not shown", "finished request of this session is still listed", "latest state of this session is not shown"], next: "Next: ", check: "check the power, the network, and the nd runtime of the PC" },
+  };
+
+  it.each(["ja", "en"] as const)("%s で、何が出ていないかと、次にすることを 1 つずつ出す", (locale) => {
+    const { host } = render(<SessionFrontNotices notices={KINDS.map((kind) => ({ kind, noticed_at: at })) as never} />, createI18n(locale, "UTC", () => NOW));
+    const rows = [...host.querySelectorAll("li")].map((row) => row.textContent ?? "");
+    expect(rows).toHaveLength(KINDS.length);
+    for (const [index, text] of rows.entries()) {
+      expect(text).toContain(words[locale].missing[index]);
+      expect(text.split(words[locale].next)).toHaveLength(2);
+    }
+    expect(rows[0]).toContain(words[locale].check);
+  });
+
+  it("見出しに出し、項目が無くなれば消す", () => {
+    const head = show({ front_notices: [{ kind: "request", noticed_at: at }] });
+    expect(head.textOf("control-front-notices")).toContain("フロントに出ていません");
+    head.become({});
+    expect(head.part("control-front-notices")).toBeNull();
   });
 });
 

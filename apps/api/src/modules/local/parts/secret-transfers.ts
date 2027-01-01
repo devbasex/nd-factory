@@ -2,7 +2,7 @@ import type { SecretTransferDeliverRequest } from "@nd-factory/contracts/machine
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
-import type { TransferRegister } from "../../secrets/index.ts";
+import type { HeldRegister, TransferRegister } from "../../secrets/index.ts";
 import type { LocalDeps } from "../deps.ts";
 import { hasSecretTransfers, secretTransferHandlers, secretTransfersDeliver, secretTransfersList, type TransferDelivered } from "../secret-transfers.ts";
 
@@ -21,10 +21,17 @@ const registerOf =
     return deps.registerTransferred(...args);
   };
 
+const heldRegisterOf =
+  (deps: LocalDeps): HeldRegister =>
+  async (...args) => {
+    if (deps.registerHeld === undefined) throw new Error("預けた値を登録する部品が無い");
+    return deps.registerHeld(...args);
+  };
+
 export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
   hasSecretTransfers,
   secretTransfersList,
-  secretTransfersDeliver: (db, clock, machine, request) => secretTransfersDeliver(db, clock, machine, request, registerOf(deps)),
+  secretTransfersDeliver: (db, clock, machine, request) => secretTransfersDeliver(db, clock, machine, request, registerOf(deps), heldRegisterOf(deps)),
 });
 
 export const handlers = (deps: LocalDeps) => secretTransferHandlers(deps);

@@ -53,6 +53,20 @@
           "none": "Next: there is nothing you can do"
         }
       },
+      "frontNotices": {
+        "at": "{{time}}: {{what}}",
+        "what": {
+          "offline": "The PC is not connected. This session waits until it reconnects",
+          "request": "A request this session is waiting for you to answer is not shown here",
+          "talk": "The result of a message or answer sent to this session is not shown here",
+          "settled_request": "A finished request of this session is still listed here",
+          "other": "The latest state of this session is not shown here"
+        },
+        "next": {
+          "offline": "Next: check the power, the network, and the nd runtime of the PC",
+          "ask": "Next: ask in this session's conversation what it is waiting for"
+        }
+      },
       "menuOf": "Actions for {{name}}",
       "group": {
         "view": "View",

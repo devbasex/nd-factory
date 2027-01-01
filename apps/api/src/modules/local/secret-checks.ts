@@ -25,7 +25,7 @@ import { type AskAudit, askConversationWrites, conversationOf } from "./queue-as
 import { isExpired, readSessions } from "./rows.ts";
 import { stillSeated } from "./session-givable.ts";
 import { givenSecrets, secretsAfterChange, wantsSecrets } from "./session-secrets.ts";
-import { failedWith, secretPhrase } from "./setting-plans.ts";
+import { failedWith, secretPhrase } from "./setting-plan-rows.ts";
 import { wakeMachines } from "./wake.ts";
 
 // シークレットの接続の確認の依頼と結果（#2186。docs/nd-factory/mission-scenario-checks.md の「接続の確認」）。値はここを通らない。

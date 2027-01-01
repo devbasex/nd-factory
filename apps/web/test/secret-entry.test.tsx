@@ -86,7 +86,7 @@ beforeEach(() => {
 afterEach(unmountAll);
 
 describe("預けた値を使う案（#3984）", () => {
-  const HELD = { ...NPM, name: "ACME_SIGNING_KEY", held: "hld_01935b4e-7c2a-7d10-8f3e-00000000c001" };
+  const HELD = { ...NPM, name: "ACME_SIGNING_KEY", held: "hld_01935b4e-7c2a-7d10-8f3e-00000000c001", held_bytes: 64 };
 
   it("入力のカードを出さない", async () => {
     const { host } = await open({ changes: [entry(HELD)] });

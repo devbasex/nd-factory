@@ -4,15 +4,13 @@ import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
 import type { CurrentSettings, ProjectSettings, SettingPlanOutcome, SettingPlanRequest } from "@nd-factory/contracts/machine-endpoint";
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OperationName, OPERATIONS } from "@nd-factory/contracts/operations";
-import { itemFailureOf } from "@nd-factory/contracts/reasons";
 import type { MachineRow, SessionContainerRow } from "@nd-factory/contracts/rows/local";
-import { type AppliedSecretEntry, type AppliedSettingChange, type ImportSettingChange, importSettingChange, ownProjectSettingChange, type SecretEntryChange, sessionCreateChange, sessionSettingChange, SETTING_PLAN_TTL_SECONDS, type SettingChange, type SettingPlanChange, settingPlanCodec, settingPlanKey, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
+import { type AppliedSecretEntry, type AppliedSettingChange, type ImportSettingChange, importSettingChange, ownProjectSettingChange, type ProposedSettingChange, type SecretEntryChange, sessionCreateChange, sessionSettingChange, SETTING_PLAN_TTL_SECONDS, type SettingChange, type SettingPlanChange, settingPlanCodec, settingPlanKey, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { secretCodec, secretKey, type SecretRow } from "@nd-factory/contracts/rows/secrets";
 import { userCodec, type UserRow } from "@nd-factory/contracts/rows/users";
-import { toolLabelOf } from "@nd-factory/contracts/secret-tools";
 import { importRefusal } from "@nd-factory/contracts/settings-backup";
 import type { Clock } from "@nd-factory/core/clock";
-import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
+import { deleteIfVersion, putIfAbsent, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId, newIdempotencyKey } from "@nd-factory/core/ids";
@@ -35,7 +33,9 @@ import { readStates } from "./ndf-auths.ts";
 import { readUserSettings } from "./ndf-setting-changes.ts";
 import { askConversationWrites, conversationOf } from "./queue-asks.ts";
 import { isExpired, readSessions } from "./rows.ts";
+import { failedWith, markWrite, secretPhrase, withApplied } from "./setting-plan-rows.ts";
 import { type Call, type CallSource, cloudFederationCall, NO_NAMES, repositoryCall, seatCall, secretCall, type Values } from "./setting-plan-calls.ts";
+import { applyHeldEntry, withHeldProgress } from "./setting-plans-held.ts";
 import { developmentChange, missionChange, type OwnProject, ownProjectChange, ownProjectOf, type WritableChange } from "./setting-plans-development.ts";
 import { wakeMachines } from "./wake.ts";
 
@@ -48,8 +48,6 @@ type ApplyItem = ItemOf<Extract<(typeof OPERATIONS)[number], { name: "setting_pl
 /** 案を受けて書く操作の記録の行。operation を渡すと、確定を待たずに呼んだ操作の名前で残す */
 export type PlanAudit = (more: { readonly itemIndex: number; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation?: OperationName }) => TransactItem;
 
-export const failedWith = (code: Parameters<typeof itemFailureOf>[0]): HandlerOutput => ({ result: itemFailureOf(code), writes: [] });
-
 // ---- 行 ----
 
 const readPlans = (db: Db, userId: string): Promise<Loaded<SettingPlanRow>[]> => loadAll(db, settingPlanCodec, `USER#${userId}`, "SETTING_PLAN#", "local");
@@ -61,22 +59,14 @@ export const openPlansOf = async (db: Db, userId: string, nowMs: number): Promis
     .filter((row) => !isExpired(row.expire_at, nowMs))
     .sort((a, b) => (a.plan_id < b.plan_id ? 1 : -1));
 
-const withApplied = (row: SettingPlanRow, index: number, over: Pick<SettingPlanChange, "change"> & Partial<Pick<SettingPlanChange, "names">>): SettingPlanRow => ({
-  ...row,
-  changes: row.changes.map((entry, i) => (i === index ? { ...entry, state: "applied", ...over } : entry)),
-});
-
-/** 確定した変更の、案の行に残す形。シークレットの用途は転送の確定の行だけに書き、入力のカードで登録したシークレットの ID は操作の記録だけに残す。シークレットを移した先と、転送の登録先のアカウントグループは、AI が読む案の行に残さない */
+/** 確定した変更の、案の行に残す形。シークレットの用途は転送の確定の行だけに書き、入力のカードで登録したシークレットの ID は操作の記録だけに、預けた値の置き換えの印は転送の行だけに残す。シークレットを移した先と、転送の登録先のアカウントグループは、AI が読む案の行に残さない */
 function storedChange(change: AppliedSettingChange): SettingChange {
   if (change.kind === "secret_transfer") return { ...change, entries: change.entries.map(({ description: _description, account_group: _group, ...entry }) => entry) };
   if (change.kind === "secret_move") return { kind: change.kind, secret_id: change.secret_id };
   if (change.kind !== "secret_entry") return change;
-  const { secret_id: _, ...entry } = change;
+  const { secret_id: _secret, replace: _replace, account_group: _group, ...entry } = change;
   return entry;
 }
-
-const markWrite = (read: Loaded<SettingPlanRow>, next: SettingPlanRow, clock: Clock): TransactItem =>
-  replaceRead({ table: "local", codec: settingPlanCodec, read, next: { ...next, updated_at: clock.iso() }, onConflict: "state_mismatch" });
 
 const isTransfer = ({ changes }: Pick<SettingPlanRow, "changes">): boolean => changes.some(({ change }) => change.kind === "secret_transfer");
 
@@ -105,7 +95,7 @@ export async function planWrites(db: Db, clock: Clock, plan: SessionPlan | Impor
 
 // ---- 変更から、フロントがふだん呼ぶ操作へ ----
 
-/** フロントの操作を呼んで確定する変更。入力のカードは、値を送る操作をフロントが先に済ませるので含めない */
+/** フロントの操作を呼んで確定する変更。シークレットの登録は、値をフロントが先に送るか、PC が後で送るので含めない */
 type CalledChange = Exclude<AppliedSettingChange, AppliedSecretEntry>;
 type ChangeOf<Kind extends SettingChange["kind"]> = Extract<AppliedSettingChange, { kind: Kind }>;
 
@@ -353,9 +343,9 @@ export const operateOf = (deps: LocalDeps): Operate => {
 /** AI に見せる変更。移すシークレットの名前とグループは出さない。ほかのグループのセッションの案も、移した後の案も読めるため */
 const shownToMission = (entry: SettingPlanChange): SettingPlanChange => (entry.change.kind === "secret_move" ? { ...entry, before: {} } : entry);
 
-function planView(row: SettingPlanRow) {
+async function planView(db: Db, row: SettingPlanRow, nowMs: number) {
   const session = row.session_id === undefined ? {} : { machine_id: row.machine_id, session_id: row.session_id };
-  return { plan_id: row.plan_id, ...session, direct: row.direct, changes: row.changes, created_at: row.created_at, expires_at: new Date(row.expire_at * 1000).toISOString() };
+  return { plan_id: row.plan_id, ...session, direct: row.direct, changes: await withHeldProgress(db, row, nowMs), created_at: row.created_at, expires_at: new Date(row.expire_at * 1000).toISOString() };
 }
 
 const listHandler: Handler = async (raw, ctx) => {
@@ -367,9 +357,10 @@ const listHandler: Handler = async (raw, ctx) => {
   // セッションを指さなければ、どのセッションにも結ばない案
   const machine = machine_id === undefined ? undefined : await readMachine(ctx.db, userId, machine_id, false);
   if (machine === null || machine?.state === "deleted") return failedWith("not_found");
-  const plans = (await openPlansOf(ctx.db, userId, ctx.clock.epochMs())).filter((row) => row.machine_id === machine_id && row.session_id === session_id);
+  const nowMs = ctx.clock.epochMs();
+  const plans = (await openPlansOf(ctx.db, userId, nowMs)).filter((row) => row.machine_id === machine_id && row.session_id === session_id);
   const items = principal.kind === "mission" ? plans.map((row) => ({ ...row, changes: row.changes.map(shownToMission) })) : plans;
-  return { result: { ok: true, items: items.map(planView), next_cursor: null }, writes: [] };
+  return { result: { ok: true, items: await Promise.all(items.map((row) => planView(ctx.db, row, nowMs))), next_cursor: null }, writes: [] };
 };
 
 /** 本人の、期限の内の案。ほかの人の案は、在ることも 404 で隠す */
@@ -381,7 +372,7 @@ async function ownPlan(ctx: HandlerContext, planId: string): Promise<{ readonly 
 }
 
 // 確定する変更が、案の変更と同じ種類で同じ対象を指すか。違ってよいのは、人が直せる値だけ
-const SUBJECT_KEYS = ["kind", "team_id", "project_id", "machine_id", "scan_id", "to_team_id", "to_project_id", "transfer_id", "github_repo", "repository", "branch", "first_message", "email", "role", "removal_kind", "session_id", "tool", "secret_kind", "secret_id"] as const;
+const SUBJECT_KEYS = ["kind", "team_id", "project_id", "machine_id", "scan_id", "to_team_id", "to_project_id", "transfer_id", "github_repo", "repository", "branch", "first_message", "email", "role", "removal_kind", "session_id", "tool", "secret_kind", "secret_id", "held"] as const;
 // 案に無く、確定で初めて決まる対象。作るプロジェクトのチームは本人が選び（P2）、入力のカードのシークレットは本人が先に登録する
 const DECIDED_ON_APPLY: Partial<Record<SettingChange["kind"], (typeof SUBJECT_KEYS)[number]>> = { project_create: "team_id", secret_entry: "secret_id" };
 // 自分のプロジェクトの設定を変える種類は、人が直せる値が無いので、変更の全体を照らす
@@ -390,8 +381,8 @@ const subjectOf = (change: SettingChange) => {
   return [...SUBJECT_KEYS.map((key) => (key === DECIDED_ON_APPLY[change.kind] ? null : values[key])), change.kind === "account" ? Object.keys(change).sort() : null, change.kind === "secret_share" || change.kind === "session_create" ? change.name : null, ownProjectSettingChange.safeParse(change).data ?? null];
 };
 
-/** 読めるだけで、確定できない変更か。今は AI が元の操作を直に呼ぶ設定の、前に書いた案と、後の版が書く、預けた値を使う入力のカード */
-const isReadOnlyChange = (change: SettingChange): boolean => change.kind !== "secret_transfer" && ![sessionSettingChange, sessionCreateChange, ownProjectSettingChange].some((form) => form.safeParse(change).success);
+/** 読めるだけで、確定できない変更か。今は AI が元の操作を直に呼ぶ設定の、前に書いた案 */
+const isReadOnlyChange = (change: SettingChange): boolean => change.kind !== "secret_transfer" && change.kind !== "secret_entry" && ![sessionSettingChange, sessionCreateChange, ownProjectSettingChange].some((form) => form.safeParse(change).success);
 
 /**
  * 取り込みの案の変更を確定しない理由。確定してよければ null。値はサーバーが控えから作ったものなので、人が選べるのは作るプロジェクトのチームだけで（P2）、
@@ -404,14 +395,8 @@ function importRefused(planned: SettingChange, given: SettingChange): HandlerOut
   return isDeepStrictEqual(wanted, given) ? null : failedWith("state_mismatch");
 }
 
-/** 会話への文でのシークレットの呼び方。名前と種類だけで、値も用途も書かない */
-export const secretPhrase = ({ name, tool, kind }: Pick<SecretRow, "name" | "tool" | "kind">): string => {
-  const label = toolLabelOf({ name, tool });
-  return `シークレット「${name}」（${label === null ? "" : `${label}。`}${kind === "env" ? "環境変数" : "ファイル"}）`;
-};
-
 /** 会話の AI へ送る、登録された知らせ */
-const entryNoticeText = ({ name, tool, secret_kind }: SecretEntryChange): string =>
+const entryNoticeText = ({ name, tool, secret_kind }: Pick<SecretEntryChange, "name" | "tool" | "secret_kind">): string =>
   `${secretPhrase({ name, tool, kind: secret_kind })}が、入力のカードで登録されました。値はここに書きません。接続できるかは、まだ確かめていません。`;
 
 /**
@@ -420,7 +405,9 @@ const entryNoticeText = ({ name, tool, secret_kind }: SecretEntryChange): string
  */
 async function applySecretEntry(deps: LocalDeps, ctx: HandlerContext, read: Loaded<SettingPlanRow>, index: number, change: AppliedSecretEntry): Promise<HandlerOutput> {
   const { machine_id, session_id, plan_id, user_id } = read.row;
-  const found = await enteredSecret(ctx, change.place, change.secret_id);
+  const { secret_id } = change;
+  if (secret_id === undefined) return failedWith("item_invalid");
+  const found = await enteredSecret(ctx, change.place, secret_id);
   if (!found.ok) return found.refused;
   if (found.row.name !== change.name || !found.row.has_value) return failedWith("state_mismatch");
   const container = machine_id === undefined || session_id === undefined ? null : await readContainer(ctx.db, machine_id, session_id);
@@ -429,7 +416,7 @@ async function applySecretEntry(deps: LocalDeps, ctx: HandlerContext, read: Load
   const conversation = container === null ? null : conversationOf(container, await readSessions(ctx.db, machineId), ctx.clock.epochMs());
   const told = conversation === null ? [] : askConversationWrites({ machineId, conversation, text: entryNoticeText(change), origin: "secret_entry", clock: ctx.clock });
   return {
-    result: { ok: true, item: { plan_id, index, secret_id: change.secret_id } },
+    result: { ok: true, item: { plan_id, index, secret_id } },
     writes: [...told, markWrite(read, withApplied(read.row, index, { change: storedChange(change) }), ctx.clock)],
     afterCommit: async () => void (await wakeMachines(deps, ctx.db, user_id as Id<"usr">, { type: "input", machineId })),
   };
@@ -452,6 +439,10 @@ const applyHandler =
     const { change } = item;
     // 作るプロジェクトのチームを、本人がまだ選んでいない
     if (change.kind === "project_create" && change.team_id === undefined) return failedWith("state_mismatch");
+    if (change.kind === "secret_entry" && change.held !== undefined) {
+      // 預けた値の登録は、人が直せる値が無いので、変更の全体を照らす
+      return isDeepStrictEqual(storedChange(change), planned.change) ? await applyHeldEntry(deps, ctx, read, item.index, change) : failedWith("state_mismatch");
+    }
     if (change.kind === "secret_entry") return await applySecretEntry(deps, ctx, read, item.index, change);
     // 案を書いた後に、ほかで値が変わっていれば、読んだ案と違う変更になるので確定しない
     const prepared = await prepare(operateOf(deps), ctx, userId, change, planned.before);
@@ -478,8 +469,8 @@ export const settingPlanHandlers = (deps: LocalDeps): Readonly<Record<string, Ha
 type HeldSecret = NonNullable<CurrentSettings["secrets"]>[number];
 /** セッションの AI に見せるシークレットの項目。値も用途も持たない */
 const heldOf = ({ name, kind, delivery, has_value }: SecretRow) => ({ name, kind, delivery, has_value });
-/** 要求を出した nd ランタイムが読める応答。前の版は、知らない項目や形で応答の全体を読めない */
-export type ReadableSettings = { /** ミッションのセッションの、手順書が使う値 */ readonly detailed: boolean; /** 開発のセッションの、自分のプロジェクトの設定 */ readonly project: boolean };
+/** 要求を出した nd ランタイムが扱えるもの。前の版は、知らない項目や形で応答の全体を読めない */
+export type ReadableSettings = { /** ミッションのセッションの、手順書が使う値 */ readonly detailed: boolean; /** 開発のセッションの、自分のプロジェクトの設定 */ readonly project: boolean; /** 預けた値の確定を受け取って、値を送れるか */ readonly held?: boolean };
 
 /** 本人が見られる置き場のシークレットの、名前・種類・渡し方・値の有無。読むのはセッションの AI なので、本人の置き場は、そのセッションのアカウントグループで使えるものだけにする。値の行は読まない */
 async function heldSecretsOf(db: Db, userId: Id<"usr">, accountGroup: SessionContainerRow["account_group"], teamIds: readonly string[], projects: CurrentSettings["projects"]): Promise<HeldSecret[]> {
@@ -607,14 +598,20 @@ async function moveToPlan(deps: LocalDeps, db: Db, userId: Id<"usr">, accountGro
 }
 
 /** 受けた案の全体のうち、変更 1 件を確かめるのに要るもの */
-type PlanScope = { readonly changes: SettingPlanRequest["changes"]; readonly accountGroup: SessionContainerRow["account_group"] };
+type PlanScope = { readonly changes: SettingPlanRequest["changes"]; readonly accountGroup: SessionContainerRow["account_group"]; readonly sendsHeld: boolean };
 /** 変更 1 件のうち、案の行に残さずに確かめだけに使うもの。own は、トグル session_settings が On の開発のセッションだけが持つ */
 type PlacedAt = { readonly own: OwnProject | null; readonly secretId?: string; readonly toName?: string };
 type PlannedChange = Omit<SettingPlanChange, "state"> | { readonly reason: string };
 
-/** 入力のカードの案。カード 1 枚に出すので、1 つの案の値は、ツール・登録先・渡すときが同じものに限る */
-async function plannedEntry(deps: LocalDeps, ctx: HandlerContext, userId: Id<"usr">, { changes }: PlanScope, change: SecretEntryChange): Promise<PlannedChange> {
-  const first = changes.find((one) => one.kind === "secret_entry") ?? change;
+type PlannedEntry = Extract<ProposedSettingChange, { kind: "secret_entry" }>;
+
+/** シークレットの登録の案。預けた値のものは 1 件ずつのカードに、ほかはカード 1 枚に出すので、1 つの案の値は、ツール・登録先・渡すときが同じものに限る */
+async function plannedEntry(deps: LocalDeps, ctx: HandlerContext, userId: Id<"usr">, { changes, sendsHeld }: PlanScope, change: PlannedEntry): Promise<PlannedChange> {
+  if (change.held !== undefined) {
+    const reason = (sendsHeld ? null : "runtime_outdated") ?? (await entryRefusal(deps, ctx, userId, change));
+    return reason === null ? { change, before: {}, names: NO_NAMES } : { reason };
+  }
+  const first = changes.filter((one) => one.kind === "secret_entry").find(({ held }) => held === undefined) ?? change;
   const sameCard = isDeepStrictEqual([change.tool, change.place, change.delivery], [first.tool, first.place, first.delivery]);
   const reason = sameCard ? await entryRefusal(deps, ctx, userId, change) : "item_invalid";
   return reason === null ? { change, before: {}, names: NO_NAMES } : { reason };
@@ -697,7 +694,7 @@ export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, 
   for (const [index, proposed] of request.changes.entries()) {
     const placed = isMission ? missionChange(proposed) : own === null ? await developmentChange(db, container, earlier, proposed) : await ownProjectChange(db, clock, container, own, earlier, proposed);
     if ("reason" in placed) return refused(placed.reason, index);
-    const planned = await plannedChange(deps, ctx, userId, { changes: request.changes, accountGroup: container.account_group }, placed.change, { ...placed, own });
+    const planned = await plannedChange(deps, ctx, userId, { changes: request.changes, accountGroup: container.account_group, sendsHeld: readable.held === true }, placed.change, { ...placed, own });
     if ("reason" in planned) return refused(planned.reason, index);
     changes.push({ ...planned, state: "open" });
   }

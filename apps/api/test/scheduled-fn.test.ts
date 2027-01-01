@@ -4,6 +4,7 @@ import { DIAGNOSIS_LOG_FIELDS as F } from "@nd-factory/contracts/server-diagnosi
 import { createClock } from "@nd-factory/core/clock";
 import { cond, putIfAbsent, writeAtomically, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
+import { frontWatchWrite } from "@nd-factory/core/front-watch";
 import { createLogger } from "@nd-factory/core/log";
 import type { Context } from "aws-lambda";
 import { describe, expect, it } from "vitest";
@@ -112,6 +113,7 @@ function harness(extra: Partial<ScheduledDeps> = {}, nowMs: number = NOW): Harne
     purgeLeftConsultations: async () => {},
     purgeExpiredCarries: async () => {},
     noticeSilentMachines: async () => {},
+    noticeSilentFronts: async () => {},
     settleTransfers: async () => {},
     purgeMovedSecrets: async () => {},
     closeConnection: async (connectionId) => {
@@ -631,5 +633,16 @@ describe("再開用のコピー（session-move.md の「置き場と消える時
     expect(await purgeMachine(h.deps, M1, () => 60_000)).toBe("done");
     expect(removed).toHaveLength(2);
     expect(h.table.rows("local")).toEqual([]);
+  });
+});
+
+describe("つながらない PC の見張り", () => {
+  it("索引から見張りの行だけを引いて渡し、行は消さない", async () => {
+    const watched: unknown[] = [];
+    const h = harness({ noticeSilentFronts: async (rows) => void watched.push(...rows.map(({ sk, machine_id, user_id }) => ({ sk, machine_id, user_id }))) });
+    await writeAtomically(h.deps.db, [frontWatchWrite({ machine_id: M1, user_id: USER })]);
+    await createScheduledHandler(h.deps)({}, { getRemainingTimeInMillis: () => 60_000 } as Context);
+    expect(watched).toEqual([{ sk: "FRONTCHECK", machine_id: M1, user_id: USER }]);
+    expect(h.table.row("local", { pk: `MACHINE#${M1}`, sk: "FRONTCHECK" })).not.toBeNull();
   });
 });

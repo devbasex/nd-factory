@@ -175,7 +175,7 @@ function grantTables(fn: NodejsFunction, tables: readonly ServiceTable[]): void 
   fn.addToRolePolicy(new PolicyStatement({ actions: TABLE_ACTIONS, resources }));
 }
 
-// フィーチャートグルの値を読む許可（apps/api/src/modules/saas の readFlagTable。区切り FLAGS を 1 回の強整合の読みで引くだけ）。マシンの API の関数と、通知を送る 2 つの関数が使う
+// フィーチャートグルの値を読む許可（apps/api/src/modules/saas の readFlagTable。区切り FLAGS を 1 回の強整合の読みで引くだけ）。マシンの API の関数・通知を送る 2 つの関数・手元のマシンの定期ジョブの関数が使う
 function grantFlagReads(fn: NodejsFunction, saas: ServiceTable): void {
   fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [saas.table.tableArn] }));
 }
@@ -263,9 +263,12 @@ export class AppStack extends Stack {
       });
     }
     const ndRuntimeBundlePath = props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE;
-    const { machineApi, local, localKey, downloads, runtimeParts } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath, audit, shared: { decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    const { machineApi, purgeFunction, local, localKey, downloads, runtimeParts } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath, audit, shared: { decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
+    // 連絡の途絶えた PC を持ち主に知らせるかを、運用のトグルで決める（apps/api/src/modules/machines の noticeSilentFronts）
+    purgeFunction.addEnvironment(saas.envName, saas.table.tableName);
+    grantFlagReads(purgeFunction, saas);
     grantConnectorProofs(machineApi, connectors.table);
     const connectorFunction = addConnectorFunction(this, { names, webOrigin, connectors, localKey, machineApi, tables: { users, teams, projects, local, saas, audit } });
     if (s.connector_browser) addConnectorBrowser(this, names, connectorFunction);
@@ -541,7 +544,7 @@ export class AppStack extends Stack {
     // 通知が急ぎかを決めるために、セッションのキューの行を読むだけの関数（通知を送る関数）
     queueReaders: readonly NodejsFunction[];
     serviceVersion: string | undefined;
-  }): { machineApi: NodejsFunction; local: ServiceTable; localKey: IKey; downloads: readonly string[]; runtimeParts: RuntimeParts } {
+  }): { machineApi: NodejsFunction; purgeFunction: NodejsFunction; local: ServiceTable; localKey: IKey; downloads: readonly string[]; runtimeParts: RuntimeParts } {
     // 操作の記録の表（audit）。エンドポイント machine と $connect は、照合の書き込みと記録の行を 1 回のトランザクションで書く
     // （apps/api/src/modules/machines の machineAuditItem）
     const { names, settings: s, api, audit, userFunction } = props;
@@ -637,7 +640,7 @@ export class AppStack extends Stack {
     const purged = [props.users, props.shared.notices, props.shared.teams, props.secrets.table].map((t) => t.table.tableArn);
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query", "dynamodb:DeleteItem"], resources: purged }));
     new CfnOutput(this, "MachineSocketUrl", { value: socket.url });
-    return { machineApi: apiFunction, local, localKey: key, downloads: download.files, runtimeParts: download.parts };
+    return { machineApi: apiFunction, purgeFunction, local, localKey: key, downloads: download.files, runtimeParts: download.parts };
   }
 
   // 行の版を上げるときの表の移しと版の数えの関数（docs/nd-factory/detail/database.md の「行の版を上げる」）。運用者が表の用途を指して起こす。
@@ -761,6 +764,8 @@ export class AppStack extends Stack {
       environment: { ...props.environment, [API_ENV_NAMES.secretsKeyId]: props.secrets.key.keyId },
     });
     fn.addToRolePolicy(new PolicyStatement({ actions: TABLE_ACTIONS, resources: [props.local.table.tableArn] }));
+    // 預けた値の登録の結果を知らせる会話を引く（#3976）
+    fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${props.local.table.tableArn}/index/*`] }));
     props.key.grant(fn, ...LOCAL_KEY_ACTIONS);
     fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [props.audit.table.tableArn] }));
     const [teams, projects] = [props.shared.teams.table.tableArn, props.shared.projects.table.tableArn];
