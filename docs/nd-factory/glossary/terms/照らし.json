@@ -2,5 +2,5 @@
   "term": "照らし",
   "context": "local",
   "meaning": "nd ランタイムとフロントの食い違いを探して定期に行う、AI を呼ばない比べ合わせ。API がハートビートの中で行う",
-  "source": "issues/3676/design.md"
+  "source": "docs/nd-factory/detail/decisions.md"
 }
