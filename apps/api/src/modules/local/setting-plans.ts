@@ -455,8 +455,10 @@ const applyHandler =
     // 作ったプロジェクトのチームは、確定で初めて決まる
     const next = withApplied(read.row, item.index, { change: storedChange(item.change), names: call.names });
     // この操作は本人のもので、プロジェクトの区切りに記録を残さない。渡す操作を直に呼んだときと同じに、渡した元の側にも残す
-    const shared = change.kind === "secret_share" && output.auditCounterparts !== undefined ? { auditCounterparts: [{ projectId: change.project_id as Id<"prj">, hidesActor: false }, ...output.auditCounterparts] } : {};
-    return { ...output, ...shared, result: { ok: true, item: { plan_id: item.plan_id, index: item.index, ...ids } }, writes: [...output.writes, markWrite(read, next, ctx.clock)] };
+    const counterparts = change.kind === "secret_share" && output.auditCounterparts !== undefined ? { auditCounterparts: [{ projectId: change.project_id as Id<"prj">, hidesActor: false }, ...output.auditCounterparts] } : {};
+    // 記録の操作の名前は案の確定になるので、渡したことを機能の名前で残す（docs/nd-factory/feature-usage.md の「トグルと操作の対応」）
+    const used = change.kind === "secret_share" ? ({ auditFeature: "secret_shares" } as const) : {};
+    return { ...output, ...counterparts, ...used, result: { ok: true, item: { plan_id: item.plan_id, index: item.index, ...ids } }, writes: [...output.writes, markWrite(read, next, ctx.clock)] };
   };
 
 export const settingPlanHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({

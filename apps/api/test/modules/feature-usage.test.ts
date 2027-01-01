@@ -131,6 +131,17 @@ describe("日ごとの集計", () => {
     expect(of(flags, "session_move")).toBeUndefined();
   });
 
+  it("専用の操作を持つトグルは、ほかの操作の記録に残した機能の名前も足し、同じ人は 1 人にする（#3913）", async () => {
+    const w = world();
+    w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "secret_shares", on: true, updated_at: NOW }));
+    w.used(A, "secret_shares.create");
+    w.used(A, "setting_plans.apply");
+    w.used(A, "setting_plans.apply", { item_index: 0, feature: "secret_shares" });
+    w.used(B, "setting_plans.apply", { item_index: 0, feature: "secret_shares" });
+    await w.count();
+    expect(of(w.dayRow(DAY!)?.flags, "secret_shares")).toEqual({ name: "secret_shares", uses: 3, people: 2 });
+  });
+
   it("専用の操作を持たないトグルは、成功した記録に残した機能の名前で数え、要約の行と二重に数えない。使われなければ 0 で残す", async () => {
     const w = world();
     for (const feature of ["element_pick", "onboarding", "mission_scenarios"]) {

@@ -119,7 +119,7 @@ export type WriteConflict = { readonly result: ItemResult } | { readonly existin
 // auditContextExtension は、会話の量の上限の延長の、どの待ちに何と答えたか（#2333）
 // auditPlugin は、足したか更新したプラグインのリポジトリ・パスと、前と後の SHA（#2968）
 // auditMfa は、多要素認証のできごと（#3713）。断った要素でも残す（コードを止めたこと）
-// auditFeature は、専用の操作を持たない機能を使ったときの、フィーチャートグルの名前（docs/nd-factory/feature-usage.md）
+// auditFeature は、専用の操作を呼ばずに機能を使ったときの、フィーチャートグルの名前（docs/nd-factory/feature-usage.md）
 // auditCounterparts は、2 つのプロジェクトにまたがる操作の、もう一方のプロジェクト（#3674）。成功した要素の記録を、その区切りにも 1 行ずつ残す。元の行の対象のうち、プロジェクトの ID だけをその側のものに替える
 export type HandlerOutput = {
   readonly result: ItemResult;
