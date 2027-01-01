@@ -10,6 +10,7 @@ import { useForegroundPolling } from "../shared/foreground-polling.ts";
 import { unitsOf } from "./chunks.ts";
 import type { ImageLoader } from "./image-view.tsx";
 import { SearchLink } from "../shared/place.tsx";
+import { RemainingNote } from "../shared/truncated-note.tsx";
 import { runSearchOf, withPanel } from "./side-panel.tsx";
 import { UnitView } from "./unit-view.tsx";
 
@@ -62,6 +63,7 @@ function TalkLine({ talk, search, back }: { talk: QueueTalk; search: string; bac
         </span>
         <TalkState talk={talk} />
       </p>
+      <RemainingNote remaining={talk.steps_rest} all={t("local.queue.rest.talkSteps")} />
       {talk.fallback === null ? null : <p className="nd-note">{t("local.queue.talk.fallback", { reason: talk.fallback })}</p>}
       {id === null ? null : (
         <SearchLink className="nd-link-block" data-part="talk-open" search={withPanel(search, { ...back, panel: "talk", talk: id })}>
@@ -76,11 +78,13 @@ function TalkLine({ talk, search, back }: { talk: QueueTalk; search: string; bac
  * 実行の詳細の、その実行の AI の会話の並び。talks が undefined なら（まだ詳しく読んでいない・前の nd ランタイム）何も出さない。
  * null は会話の対応を返さない版の NDF、空は会話を残す形で呼んだ工程が無い。工程の中に会話の無い工程があれば、その旨を添える
  */
-export function RunTalkRows({ talks, steps, repo, issue, search }: { talks: readonly QueueTalk[] | null | undefined; steps: readonly string[]; repo: string; issue: number; search: string }) {
+export function RunTalkRows({ talks, rest, steps, repo, issue, search }: { talks: readonly QueueTalk[] | null | undefined; rest: number | undefined; steps: readonly string[]; repo: string; issue: number; search: string }) {
   const { t } = useI18n();
   if (talks === undefined) return null;
   const talked = new Set((talks ?? []).flatMap((talk) => talk.steps));
-  const fresh = steps.filter((step) => !talked.has(step));
+  // 届かなかった会話か工程があれば、会話の無い工程だとは言い切れない
+  const isCut = rest !== undefined || (talks ?? []).some((talk) => talk.steps_rest !== undefined);
+  const fresh = isCut ? [] : steps.filter((step) => !talked.has(step));
   return (
     <section aria-label={t("local.queue.talk.list")} data-part="run-talks">
       <h4>{t("local.queue.talk.list")}</h4>
@@ -95,6 +99,7 @@ export function RunTalkRows({ talks, steps, repo, issue, search }: { talks: read
               <TalkLine key={`${talk.session ?? ""}-${i}`} talk={talk} search={search} back={{ repo, issue: String(issue) }} />
             ))}
           </ul>
+          <RemainingNote remaining={rest} all={t("local.queue.rest.runTalks", { number: issue })} />
           {fresh.length === 0 ? null : <p className="nd-note" data-part="talk-fresh">{t("local.queue.talk.freshSteps", { steps: fresh.join("・") })}</p>}
         </>
       )}
@@ -103,7 +108,7 @@ export function RunTalkRows({ talks, steps, repo, issue, search }: { talks: read
 }
 
 /** 進捗のパネルの一番下の、計画の判断（ndf supervisor）の会話のカード。閉じて始める。会話が無ければ出さない */
-export function JudgeTalksCard({ talks, search }: { talks: readonly QueueTalk[] | undefined; search: string }) {
+export function JudgeTalksCard({ talks, rest, command, search }: { talks: readonly QueueTalk[] | undefined; rest: number | undefined; command: string; search: string }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   if (talks === undefined || talks.length === 0) return null;
@@ -124,6 +129,7 @@ export function JudgeTalksCard({ talks, search }: { talks: readonly QueueTalk[] 
             <TalkLine key={`${talk.session ?? ""}-${i}`} talk={talk} search={search} back={{}} />
           ))}
         </ul>
+        <RemainingNote remaining={rest} all={t("local.queue.rest.talks", { command })} />
       </details>
     </section>
   );

@@ -123,3 +123,27 @@ describe("requestsOf", () => {
     expect(requests.flatMap(({ tests }) => tests.map(({ test_id }) => test_id))).toEqual(requests.at(-1)?.heading?.test_ids);
   });
 });
+
+describe("上限で切った一覧の、残りの数（#3687）", () => {
+  it("待っているものがある行を切れば、その数を送る", async () => {
+    const [list] = await listsOf([...rowsOf(5, { wait: { waiting_for: "release", note: null } }), ...rowsOf(198, {}, 6)]);
+    expect(list).toMatchObject({ total: 198, waiting_rest: 3 });
+    expect(requestsOf(SES, list!).at(-1)?.heading).toMatchObject({ waiting_rest: 3 });
+  });
+
+  it("リポジトリを切れば、その数を最後の一覧にだけ付け、減れば外して要約値を変える", async () => {
+    const rows = Array.from({ length: 103 }, (_, i) => rowOf(i + 1, { repo_name: `acme/r${i}`, url: `https://github.com/acme/r${i}/issues/1` }));
+    const cut = await listsOf(rows);
+    expect(cut).toHaveLength(100);
+    expect(cut.flatMap(({ repositories_rest }) => repositories_rest ?? [])).toEqual([3]);
+    expect(cut.at(-1)?.repositories_rest).toBe(3);
+    const whole = await listsOf(rows.slice(0, 100));
+    expect(whole.at(-1)).not.toHaveProperty("repositories_rest");
+    expect(whole.at(-1)?.digest).not.toBe(cut.at(-1)?.digest);
+    expect(whole[0]?.digest).toBe(cut[0]?.digest);
+  });
+
+  it("切っていなければ、残りの数の項目を付けない", async () => {
+    expect(JSON.stringify(await listsOf(rowsOf(2)))).not.toContain("_rest");
+  });
+});

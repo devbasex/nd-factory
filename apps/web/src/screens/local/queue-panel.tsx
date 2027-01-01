@@ -18,7 +18,7 @@ import { TimeText } from "../../ui/time-text.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { approvalKey, failureKey, waitingPath } from "../frame/bell-items.ts";
 import { Card, EMPTY_NOTES, HeldRows } from "./queue-card.tsx";
-import { ApprovalsUnreadable, commandOf, FrozenLine, OrderNotes, QueueNotes } from "./queue-notes.tsx";
+import { ApprovalsUnreadable, commandOf, EntryRests, FrozenLine, OrderNotes, QueueNotes, QueueRests } from "./queue-notes.tsx";
 import type { QueueOrdering } from "./queue-order.tsx";
 import {
   type EscalatedNote,
@@ -721,6 +721,7 @@ function EmptyQueue({ queue, own, acceptance, search, opened }: Pick<FilledPanel
       ) : (
         <p className="nd-note" data-part="queue-empty">{t("local.queue.empty", { command: commandOf(queue) })}</p>
       )}
+      {queue === null ? null : <QueueRests queue={queue} />}
       <AcceptanceCard lists={acceptance} search={search} opened={opened} />
       {own === null ? null : (
         <>
@@ -877,7 +878,7 @@ function QueueCards(panel: FilledPanelProps) {
         )}
         {own === null ? null : <OwnIssuesCards own={own} queue={queue} />}
         {STATE_CARDS.map((card) => <EntriesCard key={card} card={card} rows={rows} />)}
-        <JudgeTalksCard talks={queue.talks} search={search} />
+        <JudgeTalksCard talks={queue.talks} rest={queue.rest?.talks} command={commandOf(queue)} search={search} />
         <DeliveryFlowCard flows={queue.delivery_flows} />
       </div>
     </OpenedContext>
@@ -1034,7 +1035,7 @@ function RunProgress({ run, entry, ask, repo, search }: { run: QueueRun; entry: 
   return (
     <>
       <RunStepList run={run} entry={entry} answerable={ask === null || ask.kind === "open"} />
-      {entry.issue === null ? null : <RunTalkRows talks={run.talks} steps={started} repo={repo ?? run.repo} issue={entry.issue} search={search} />}
+      {entry.issue === null ? null : <RunTalkRows talks={run.talks} rest={run.talks_rest} steps={started} repo={repo ?? run.repo} issue={entry.issue} search={search} />}
     </>
   );
 }
@@ -1074,6 +1075,7 @@ export function RunDetailBody({ search, frozenAt = null, back: goesBack = true, 
       )}
       {ask === null ? null : <AskLine ask={ask} />}
       <OperationDetail entry={entry} github={github} />
+      <EntryRests entry={entry} command={commandOf(target.queue)} />
       <ReleaseProgress entry={entry} github={github} now={elapsedUntil(frozenAt, target.now ?? i18nNow())} />
       <Reason entry={entry} github={github} />
       {entry.holder === null ? null : <HolderLine holder={entry.holder} />}

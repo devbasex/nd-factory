@@ -377,8 +377,8 @@ describe("材料を足す（#820）", () => {
   };
   // 持ち主のマシンにある、材料のプロジェクトのふつうのセッションと、そのキュー
   const RUNNING_ITEMS: SessionQueueRow["queue"]["items"] = [{ kind: "issue", repo: "Web", name: "#12", result: "running", reason: null, title: null, position: null, waits: null, github: "acme/Web" }];
-  const queueOf = (at: ReturnType<typeof setup>, items = RUNNING_ITEMS, session = SES) => {
-    at.session({ session_id: session });
+  const queueOf = (at: ReturnType<typeof setup>, items = RUNNING_ITEMS, session = SES, over: Partial<SessionQueueRow["queue"]> = {}, project_id = PRJ) => {
+    at.session({ session_id: session, project_id });
     at.table.seed(
       "local",
       writeRow(sessionQueueCodec, {
@@ -387,7 +387,7 @@ describe("材料を足す（#820）", () => {
         incarnation: INC,
         machine_id: MCH,
         session_id: session,
-        queue: { status_version: "1", state: "running", concurrency: 2, running: 1, items, runs: [] },
+        queue: { status_version: "1", state: "running", concurrency: 2, running: 1, items, runs: [], ...over },
         received_at: new Date(at.now.ms).toISOString(),
         expire_at: Math.floor(at.now.ms / 1000) + DAY,
       }),
@@ -404,6 +404,21 @@ describe("材料を足す（#820）", () => {
     const items = (await at.instructions(true, true))[0]?.materials?.[0]?.progress.items ?? [];
     expect(items).toHaveLength(60);
     expect(items.filter((item) => item.repo === "api").map((item) => item.name)).toEqual(["#1", "#11", "#12", "#13"]);
+  });
+
+  it("進みの上限を超えた項目と実行は、nd ランタイムが先に切った分も足して、残りの数を添える（#3687）", async () => {
+    const at = materialSetup();
+    const rows = (count: number, from: number) => Array.from({ length: count }, (_, i) => ({ ...RUNNING_ITEMS[0]!, name: `#${from + i}` }));
+    const run = (issue: number) => ({ repo: "Web", issue, result: "running", step: null, reason: null, pr: null, usd: 0, started_at: null, updated_at: new Date(at.now.ms).toISOString(), steps: null });
+    const runs = Array.from({ length: 20 }, (_, i) => run(i + 1));
+    queueOf(at, rows(60, 1), SES, { runs, omitted: [{ repo: "Web", result: "running", count: 4 }], rest: { items: 1, runs: 6 } });
+    queueOf(at, rows(3, 100), `ses_${uuid(0x52)}`, { runs });
+    // ほかのプロジェクトのセッションの分は数えない
+    queueOf(at, rows(9, 200), `ses_${uuid(0x53)}`, { rest: { items: 50 } }, OTHER_PRJ);
+    await at.consult({ materials: [PRJ] });
+    const material = (await at.instructions(true, true))[0]?.materials?.[0];
+    expect(material?.progress).toMatchObject({ items: { length: 60 }, runs: { length: 30 }, rest: { items: 3 + 4 + 1, runs: 10 + 6 } });
+    expect(material).not.toHaveProperty("repositories_rest");
   });
 
   it("選んだプロジェクトだけを、リポジトリ・文書の置き場・進みと一緒に、相談の start に添える。consultation には選んだ ID を載せない", async () => {

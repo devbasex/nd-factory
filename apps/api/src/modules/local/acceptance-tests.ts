@@ -70,8 +70,8 @@ function listedOf(heading: AcceptanceTestsRow, rows: readonly AcceptanceTestRow[
     const started = starts.get(key);
     return [{ ...acceptanceTest.strip().parse(row), started: started === undefined ? null : acceptanceStart.strip().parse(started.row), delivery: started?.delivery ?? null, approval_id: asked.get(key) ?? null }];
   });
-  const { machine_id, session_id, github, read_at, total, url } = heading;
-  return { machine_id, session_id, github, read_at, total, url, rest: Math.max(0, total - tests.filter(({ waiting }) => waiting === null).length), tests };
+  const { machine_id, session_id, github, read_at, total, url, waiting_rest, repositories_rest } = heading;
+  return { machine_id, session_id, github, read_at, total, url, rest: Math.max(0, total - tests.filter(({ waiting }) => waiting === null).length), ...(waiting_rest === undefined ? {} : { waiting_rest }), ...(repositories_rest === undefined ? {} : { repositories_rest }), tests };
 }
 
 // 応答の大きさは、要求の全体（複数の要素）で共有する

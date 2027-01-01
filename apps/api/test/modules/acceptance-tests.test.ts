@@ -71,6 +71,17 @@ const setup = ({ isOn = true as boolean | null } = {}) => {
 };
 
 describe("受け入れテストの一覧", () => {
+  it("待っている行とリポジトリの残りの数を持ち主にだけ返し、付けない前の版の見出しも受ける（#3687）", async () => {
+    const at = setup();
+    const tests = testsOf(1);
+    expect(await at.post({ github: "acme/web", tests, heading: { ...at.headingOf(tests), waiting_rest: 3, repositories_rest: 2 } })).toBe("recorded");
+    expect(await at.sendList(testsOf(1), { github: "acme/api" })).toBe("recorded");
+    const [api, web] = await at.lists();
+    expect(web).toMatchObject({ github: "acme/web", waiting_rest: 3, repositories_rest: 2 });
+    expect(Object.keys(api!).filter((key) => key.endsWith("_rest"))).toEqual([]);
+    for (const who of [human(MEMBER), human(OUTSIDER)]) expect((await at.list(who)).items).toEqual([]);
+  });
+
   it("60 件・500 文字を超える行を、切らずに送った順で返す", async () => {
     const at = setup();
     const long = "あ".repeat(1_500);

@@ -3,6 +3,7 @@ import { useI18n } from "../../i18n/context.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { RefusalNextStep } from "../shared/refusal-next-step.tsx";
+import { RemainingNote } from "../shared/truncated-note.tsx";
 import { OrderAskDialog, type QueueOrdering } from "./queue-order.tsx";
 import { idleReasons, movingEntries, type QueueEntry, type QueueView, type SessionQueue, type StateLabel } from "./queue-view.ts";
 
@@ -60,6 +61,19 @@ function usePausedNote({ queue, halted, beforeResume }: QueueState, paused: bool
   return paused ? t("local.queue.pausedRunning", { command: commandOf(queue) }) : null;
 }
 
+/** 上限で切ったキューの一覧ごとの、届かなかった数と全部を見る方法（#3687）。計画の判断の会話の分は、その会話のカードが出す */
+export function QueueRests({ queue: { command = "supervisor", omitted = [], rest = {} } }: { queue: SessionQueue }) {
+  const { t } = useI18n();
+  const counts = { items: omitted.reduce((sum, { count }) => sum + count, rest.items ?? 0), runs: rest.runs, repositories: rest.repositories, sub_patrols: rest.sub_patrols };
+  return (["items", "runs", "repositories", "sub_patrols"] as const).map((name) => <RemainingNote key={name} remaining={counts[name]} all={t(`local.queue.rest.${name}`, { command })} />);
+}
+
+/** 上限で切った、項目 1 件の中の並びの、届かなかった数と全部を見る方法（#3687） */
+export function EntryRests({ entry: { rest }, command }: { entry: Pick<QueueEntry, "rest">; command: string }) {
+  const { t } = useI18n();
+  return (["verifies", "waits", "waitIssues", "together"] as const).map((name) => <RemainingNote key={name} remaining={rest[name]} all={t(`local.queue.rest.${name}`, { command })} />);
+}
+
 /** 計画の全体についての知らせ。asked は、パネルに出す行に、承認と質問の今を合わせたもの */
 export function QueueNotes({ view, asked, ...state }: QueueState & { view: QueueView; asked: () => readonly QueueEntry[] }) {
   const { t } = useI18n();
@@ -81,6 +95,7 @@ export function QueueNotes({ view, asked, ...state }: QueueState & { view: Queue
       )}
       {note === null ? null : <p className="nd-note" data-part="queue-paused">{note}</p>}
       {queue.unread === true ? <p className="nd-note" data-part="queue-unread">{t("local.queue.unread")}</p> : ndfListsQueuedRuns(queue.command) ? null : <p className="nd-note" data-part="queue-no-waiting">{t("local.queue.noWaiting")}</p>}
+      <QueueRests queue={queue} />
     </>
   );
 }

@@ -36,8 +36,9 @@ export const acceptanceTest = z.strictObject({
 });
 export type AcceptanceTest = z.infer<typeof acceptanceTest>;
 
+// waiting_rest は上限で切った、待っているものがある行の数。repositories_rest は上限で切ったリポジトリの数で、並びの最後の一覧にだけ付く。どちらも切っていないときと、前の nd ランタイムでは無い（#3687）
 // 見出しの中身。digest は要約値で、一覧が変わったかを照らす。total は全部の数（待っているものがある行は数えない）、url は全部を読む先
-export const acceptanceTestsHeading = z.strictObject({ digest: sha256Hex, read_at: utcDateTime, total: z.int().min(0), url: webUrl });
+export const acceptanceTestsHeading = z.strictObject({ digest: sha256Hex, read_at: utcDateTime, total: z.int().min(0), url: webUrl, waiting_rest: z.int().min(1).optional(), repositories_rest: z.int().min(1).optional() });
 
 const listColumns = { machine_id: idOf("mch"), session_id: idOf("ses"), github: githubRepo };
 type ListId = { readonly machine_id: string; readonly session_id: string; readonly github: string };

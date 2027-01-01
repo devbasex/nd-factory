@@ -258,3 +258,20 @@ it("進捗の帯の件数には入れない", () => {
   expect(band.querySelector('[data-group="answer"]')).toBeNull();
   expect(band.textContent).not.toContain("受け入れテスト");
 });
+
+describe("上限で切った一覧の、残りの数と全部を読む方法（#3687）", () => {
+  const notesIn = (host: HTMLElement) => [...(card(host)?.querySelectorAll('[data-part="remaining"]') ?? [])];
+
+  it("待っているテストの残りは Issue の一覧へのリンクを、読んでいないリポジトリの数は頼み方を添える", () => {
+    const [waiting, repositories] = notesIn(panel([listOf([testOf(1)], { waiting_rest: 3 }), listOf([testOf(2)], { github: "acme/api", repositories_rest: 2 })]));
+    expect(waiting?.textContent).toContain("ほかに 3 件");
+    expect(waiting?.querySelector("a")?.getAttribute("href")).toBe("https://github.com/acme/web/issues");
+    expect(repositories?.textContent).toMatch(/ほかに 2 件.*ndf supervisor --status/);
+  });
+
+  it("出すテストが 1 件も無くても、残りがあればカードを出す。残りの数を送らない前の版では、今までどおり出さない", () => {
+    const waiting = testOf(1, { waiting: { for: "release", note: null } });
+    expect(notesIn(panel([listOf([waiting], { total: 0, waiting_rest: 3 })]))).toHaveLength(1);
+    expect(card(panel([listOf([waiting], { total: 0 })]))).toBeNull();
+  });
+});

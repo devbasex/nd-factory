@@ -74,8 +74,10 @@ export const QUEUE_VERIFIES_MAX = 50;
 export const QUEUE_TOGETHER_MAX = 50;
 // NDF の状態と種類の語
 const queueWord = z.string().min(1).max(32);
+// 上限で切った一覧の、送らなかった数（docs/nd-factory/refusal-rules.md の「断る・待たせる・減らすときに出すもの」）。切っていないときと、前の nd ランタイムでは無い（#3687）
+const restCount = z.int().min(1).optional();
 // 待っている理由。issues は blocked by の完了を待つ相手（GitHub の owner/name と番号）
-export const queueWait = z.strictObject({ kind: queueWord, issues: z.array(z.strictObject({ repo: z.string().min(1).max(141), number: z.int().min(1) })).max(10) });
+export const queueWait = z.strictObject({ kind: queueWord, issues: z.array(z.strictObject({ repo: z.string().min(1).max(141), number: z.int().min(1) })).max(10), issues_rest: restCount });
 // 流している実行の、`ndf supervisor` のスロットの状態（slot。held 使っている・freed マージを待つ間返した・wanted 取り直しを待っている・no_slot 持たない）と、
 // マージの工程の中で何をしているか（merge_phase。resolving_conflict・fixing・waiting_slot・waiting_others・waiting_ci）。NDF の語を訳さずに通す。
 // 流していない項目と、返さない前の NDF（devbasex/ai-plugins#6766 より前）・前の nd ランタイムでは無い（#1734）
@@ -123,6 +125,8 @@ export const queueItem = z.strictObject({
   release_progress: z
     .strictObject({ step: z.string().min(1).max(64).nullable(), version: z.string().min(1).max(64).nullable(), pr: z.int().min(1).nullable(), started_at: utcDateTime.nullable() })
     .optional(),
+  // 上限で切った、確かめる元の Issue（verifies）・待っている理由（waits）・続けて行う手順（together）の、送らなかった数
+  rest: z.strictObject({ verifies: restCount, waits: restCount, together: restCount }).optional(),
   ...queueSlotShape,
 });
 export type QueueItem = z.infer<typeof queueItem>;
@@ -145,6 +149,7 @@ export const queueTalk = z.strictObject({
   form: queueWord,
   session: z.string().min(1).max(128).nullable(),
   steps: z.array(z.string().min(1).max(64)).max(QUEUE_STEPS_MAX),
+  steps_rest: restCount,
   started_at: utcDateTime,
   ended_at: utcDateTime.nullable(),
   keep_until: utcDateTime.nullable(),
@@ -180,12 +185,14 @@ export const queueRun = z.strictObject({
   started_at: utcDateTime.nullable(),
   updated_at: utcDateTime,
   steps: z.array(queueStep).max(QUEUE_STEPS_MAX).nullable(),
+  steps_rest: restCount,
   // steps が null の理由。not_read は nd ランタイムが読まなかった（周期の読み取りの数の上限か、詳細を開いていない）か読めなかった、
   // unsupported は `ndf run --status <番号>` が工程ごとの経過を返さなかった。steps が null のときだけ付く。前の nd ランタイムは送らない（フロントは not_read とみなす。#1371）
   steps_missing: z.enum(["not_read", "unsupported"]).optional(),
   // 実行の会話の要約。null は `ndf run --status <番号>` が会話の対応（talks）を返さなかった（NDF 12.4.25 より前）。
   // 詳しく読まなかった実行と、前の nd ランタイムでは付かない（#1458）
   talks: z.array(queueTalk).max(QUEUE_TALKS_MAX).nullable().optional(),
+  talks_rest: restCount,
   // セッションの停止で止めた実行にだけ付く。人が `ndf run --stop` で止めたものと見分ける
   interrupted: z.literal(true).optional(),
   // セッションの再開で続きを始められなかった理由（コマンドの出力の末尾）。始められなかった実行にだけ付く。前の nd ランタイムは送らない
@@ -261,6 +268,9 @@ export const sessionQueue = z.strictObject({
   sub_problems: z.array(subProblem).min(1).max(SUB_PROBLEMS_MAX).optional(),
   // 開発の流れの指標。まだ 1 度も読めていないときと、前の nd ランタイムでは無い（#1834）
   delivery_flows: z.array(deliveryFlow).min(1).max(DELIVERY_FLOWS_MAX).optional(),
+  // 上限で切った一覧の、送らなかった数。items は omitted にも入らなかった項目、runs は実行、repositories は実行を読まなかったリポジトリ、
+  // talks は計画の判断の会話、sub_patrols は次の巡回の時期（契機ごとに 1 件）
+  rest: z.strictObject({ items: restCount, runs: restCount, repositories: restCount, talks: restCount, sub_patrols: restCount }).optional(),
 });
 export type SessionQueue = z.infer<typeof sessionQueue>;
 export type QueueOmitted = z.infer<typeof queueOmitted>;

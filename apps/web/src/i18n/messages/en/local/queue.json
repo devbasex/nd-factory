@@ -334,7 +334,8 @@
         "state": {
           "running": "Requested",
           "failed": "Failed",
-          "absent": "Pending"
+          "absent": "Pending",
+          "full": "Waiting for room"
         },
         "rest_one": "{{count}} more",
         "rest_other": "{{count}} more",
@@ -353,7 +354,10 @@
         "block": {
           "offline": "Cannot add to the plan while offline",
           "halted": "Cannot add to the plan because the session is not running"
-        }
+        },
+        "repositoriesRest": "These are repositories in this project that were not read because of the limit.",
+        "readAll": "See all your issues on GitHub",
+        "full": "Waiting for room to add to the plan. The issue you chose is kept. {{reason}}"
       },
       "acceptance": {
         "card": "Acceptance tests",
@@ -465,7 +469,23 @@
           "leftNone": "No acceptance tests are left in #{{issue}}. If the other conditions are also met, the issue is completed.",
           "next": "Next test",
           "reflecting": "Updating #{{issue}} with your answer."
-        }
+        },
+        "waitingRest": "These are tests in {{repo}} that are waiting for a release or something else.",
+        "repositoriesRest": "These are repositories whose acceptance tests were not read. To see them all, ask in the conversation: \"Show all acceptance_tests of ndf supervisor --status\""
+      },
+      "rest": {
+        "items": "These are items in the plan. To see them all, ask in the conversation: \"Show every item of ndf {{command}} --status\"",
+        "runs": "These are runs. To see them all, ask in the conversation: \"Show every run of ndf run --status\"",
+        "repositories": "These are repositories whose runs were not read. To see them all, ask in the conversation: \"Run ndf run --status in every repository in the plan and show the results\"",
+        "sub_patrols": "These are next patrol times of sub-repositories. To see them all, ask in the conversation: \"Show all sub_patrols of ndf {{command}} --status\"",
+        "talks": "These are conversations about planning decisions. To see them all, ask in the conversation: \"Show all talks of ndf {{command}} --status\"",
+        "verifies": "These are issues to verify. To see them all, ask in the conversation: \"Show all verifies of this item in ndf {{command}} --status\"",
+        "waits": "These are reasons for waiting. To see them all, ask in the conversation: \"Show all waits of this item in ndf {{command}} --status\"",
+        "waitIssues": "These are issues this one is waiting for. To see them all, ask in the conversation: \"Show all waits of this item in ndf {{command}} --status\"",
+        "together": "These are steps to do in a row. Read them all in the body of this issue",
+        "steps": "These are steps. To see them all, ask in the conversation: \"Show every step of ndf run --status {{number}}\"",
+        "runTalks": "These are conversations. To see them all, ask in the conversation: \"Show all talks of ndf run --status {{number}}\"",
+        "talkSteps": "These are steps called in this conversation. Open the conversation to read them all"
       }
     }
   }

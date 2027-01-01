@@ -1,4 +1,4 @@
-# 材料の写しに、読んだ時刻・プロジェクトの名前・進み・入れなかった件数の案内を書く。標準入力は {read_at, projects: [{project_id, name, repositories, progress, unread}]}
+# 材料の写しに、読んだ時刻・プロジェクトの名前・進み・入れなかった件数の案内を書く。標準入力は {read_at, projects: [{project_id, name, repositories, repositories_rest, progress, unread}]}
 consult-notes)
   python3 -c '
 import json, os, sys
@@ -14,6 +14,12 @@ for p in given["projects"]:
     with open(os.path.join(folder, "progress.json"), "w") as f:
         json.dump(p["progress"], f, ensure_ascii=False, indent=1)
     lines = ["# " + p["name"], "", given["read_at"] + " に読んだ写しである。", "", "- progress.json: 進み（nd-factory のフロントの進捗と同じ値）"]
+    rest = p["progress"].get("rest", {})
+    for key, label in (("items", "計画の項目"), ("runs", "実行")):
+        if rest.get(key, 0) > 0:
+            lines.append("- progress.json に入れなかった" + label + ": " + str(rest[key]) + " 件。全部は、nd-factory のフロントで、このプロジェクトのセッションの進捗を開くと、セッションごとに見る方法が出る")
+    if p.get("repositories_rest", 0) > 0:
+        lines.append("- 写しに入れなかったリポジトリ: " + str(p["repositories_rest"]) + " 件。全部は、nd-factory のフロントの、このプロジェクトの設定のリポジトリの一覧で見られる")
     for repo in p["repositories"]:
         base = os.path.join(folder, repo)
         if repo in p["unread"] or not os.path.isdir(base):

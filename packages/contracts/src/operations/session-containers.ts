@@ -351,7 +351,8 @@ const ordered = okItem(z.strictObject({ session_id: idOf("ses"), order_id: queue
 // コンテナの NDF が並び順を受けない（前の NDF か、前の nd ランタイム）か、項目のリポジトリの GitHub の owner/name が分からない
 const ORDER_UNAVAILABLE = { code: "order_unavailable", status: 409, when: "always", ground: "wait" } as const;
 // 計画に無い自分の Issue / チケット。reading は nd ランタイムの結果を待っている間で、前の結果があれば一緒に返す。read_at は読んだ時刻で、まだ無ければ null
-const ownIssues = z.strictObject({ ...TARGET, reading: z.boolean(), read_at: at.nullable(), ...ownIssuesFound.shape });
+// repositories_rest は、上限のために読まないプロジェクトのリポジトリの数。上限に収まれば無い（#3687）
+const ownIssues = z.strictObject({ ...TARGET, reading: z.boolean(), read_at: at.nullable(), ...ownIssuesFound.shape, repositories_rest: z.int().min(1).optional() });
 const ADD_ITEM = z.strictObject({ ...TARGET, ...queueAdd.pick({ github: true, tracker: true, number: true, how: true }).shape, idempotency_key: uuidValue });
 const added = okItem(z.strictObject({ session_id: idOf("ses"), add_id: queueAdd.shape.add_id }));
 // マシンとつながっていないか、マシンで Docker を使えない
