@@ -6,6 +6,9 @@ import { type MemoryLoad, memoryLoadOf } from "./machine-load.ts";
 // 引数には指示の文や秘密が入りうるので、コンテナの中で数にしてから出す。本体は数の形だけを受け、形が違えば中身を書かずに捨てる。
 // 見分けは NDF の起動の引数に頼るので、数え方はここだけに置く
 
+/** AI の CLI の実行ファイルの名前 */
+export const AI_PROGRAMS = ["claude", "codex", "kiro-cli"] as const;
+
 /** コンテナの中の手順を待つ長さ（秒）。過ぎたら、コンテナの中で止める */
 const LIMIT_SECONDS = "10";
 
@@ -29,7 +32,7 @@ function role(args) {
   parent[$1] = $2
   name = $3
   sub(/.*\//, "", name)
-  if (name ~ /^(claude|codex|kiro-cli)$/) ai[$1] = 1
+  if (name ~ /^(${AI_PROGRAMS.join("|")})$/) ai[$1] = 1
   else if (name ~ /^python[0-9.]*$/ && match($0, /(\/bin\/start\.py|run_module\('ndf'[^)]*\) +[^ ]+) +/)) {
     found = role(substr($0, RSTART + RLENGTH))
     if (found != "") { own[$1] = found; processes[found]++ }
