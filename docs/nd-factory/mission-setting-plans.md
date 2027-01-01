@@ -125,7 +125,7 @@ sequenceDiagram
 | 値が PC にもう無ければ、登録せずに `held_value_missing` を返す。セッションが動いていなければ、確定の時点で返す。次にすることは、値を預け直して案を出し直すこと。[一時停止](session-pause.md) の間も同じ理由で断るが、値は残っているので、再開すれば同じ案を確定できる | 預けた値は、コンテナが止まると消える |
 | 期限までに結果が届かないか、登録できなければ、カードに理由を出し、もう一度確定できる | 値が残っていれば、作り直さずに済む |
 
-カードの例は、[確定を待つ間](mock/issue-3976-ready.webp)（[スマートフォンの幅](mock/issue-3976-ready-phone.webp)）・[PC がオフラインの間](mock/issue-3976-offline.webp)・[PC からの登録を待つ間](mock/issue-3976-waiting.webp)・[預けた値が無くなっていたとき](mock/issue-3976-missing.webp) にある。
+カードの例は、[確定を待つ間](manual/images/secret-entry-held.webp)（[スマートフォンの幅](mock/issue-3976-ready-phone.webp)）・[PC がオフラインの間](mock/issue-3976-offline.webp)・[PC からの登録を待つ間](mock/issue-3976-waiting.webp)・[預けた値が無くなっていたとき](mock/issue-3976-missing.webp) にある。
 
 転送の行の `held` と案の行の `held_bytes`・`transfer_id` は、前の版の API が読めない。書くのは `held_secrets` を知らせる nd ランタイムの PC にだけなので、読める版の API が先に反映される。
 
