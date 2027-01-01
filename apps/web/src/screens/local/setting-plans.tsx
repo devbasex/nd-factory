@@ -1,5 +1,5 @@
 import type { HeldAccountGroupRef } from "@nd-factory/contracts/rows/account-groups";
-import type { SecretEntryChange, SessionSettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
+import { type OwnProjectSettingChange, ownProjectSettingChange, type SecretEntryChange, type SessionSettingChange } from "@nd-factory/contracts/rows/local/setting-proposals";
 import type { ColorTheme, ConversationLanguage } from "@nd-factory/contracts/values";
 import { type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { generatePath, Link } from "react-router";
@@ -21,6 +21,7 @@ import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import type { KeptDrafts } from "./kept-draft.ts";
+import { ownValueLines, ReachNote, type ValueLine } from "./own-project-changes.tsx";
 import { type LinkedRepositories, PlanGithub, type TeamNeed } from "./plan-github.tsx";
 import { hasOpenSecretEntry, hasSecretEntry, SecretEntryCard } from "./secret-entry.tsx";
 import { type MoveField, SecretMoveField } from "./secret-move-field.tsx";
@@ -28,37 +29,29 @@ import { SecretShareNote, type ShareTarget } from "./secret-share-note.tsx";
 import { UnsavedCounts } from "./unsaved-counts.tsx";
 
 // ミッションのセッションか開発のセッションで AI が書いた設定の案（docs/nd-factory/detail/api.md の「設定の案」）。会話の末尾に出し、人が直して選んだ変更だけを確定する。
-// 案にするのは、割り当てと見られる範囲を変える変更と、消すと戻せない変更と、シークレットの届く先を広げる変更と、開発のセッションからのセッションの開始だけ（docs/nd-factory/mission-setting-plans.md）。案を読んだだけでは何も変わらない。
+// 案にするのは、割り当てと見られる範囲を変える変更と、消すと戻せない変更と、シークレットの届く先を広げる変更と、開発のセッションからのセッションの開始と、自分のプロジェクトの設定の変更だけ（docs/nd-factory/mission-setting-plans.md）。案を読んだだけでは何も変わらない。
 // PC から転送の案は件数だけを出し、中身を読んで確定するのは「シークレット」のページ（secret-transfer.tsx）で行う
 
 type Plan = ListRow<"setting_plans.list">;
 type PlanChange = Plan["changes"][number];
-type Change = Extract<PlanChange["change"], { kind: Exclude<SessionSettingChange, SecretEntryChange>["kind"] | "session_create" }>;
-/** 後の版が書く種類。題だけを出し、確定の操作は出さない。secret_entry は、預けた値（held）を使うものだけが当たる */
-type LaterKind = "secret_update" | "secret_delete" | "repository_remove" | "repository_documents" | "seat_update" | "seat_delete" | "cloud_federation" | "secret_entry";
-type LaterChange = Extract<PlanChange["change"], { kind: LaterKind }>;
+type Change = Extract<PlanChange["change"], { kind: Exclude<SessionSettingChange, SecretEntryChange>["kind"] | OwnProjectSettingChange["kind"] | "session_create" }>;
+/** 後の版が書く、預けた値（held）を使う登録。題だけを出し、確定の操作は出さない */
+type LaterChange = Extract<PlanChange["change"], { kind: "secret_entry" }>;
 /** 案の変更 1 件と、案の中の番号。moveTo は、シークレットを移す先に本人が選んだアカウントグループ */
 type Entry = PlanChange & { readonly index: number; readonly change: Change; readonly moveTo?: HeldAccountGroupRef | undefined };
 /** シークレットを渡す変更の、確かめるものの欄。すべて読めたかを onRead で受ける */
 type ShareField = { readonly target: ShareTarget; readonly onRead: (isRead: boolean) => void };
 type Values = PlanChange["before"];
 /** 見出しと値の文を持つ変更。会話のカードの種類と、設定の控えの取り込みの案（ndf-home-import.tsx）が使う種類 */
-type Described = Pick<PlanChange, "names" | "before"> & { readonly change: Extract<PlanChange["change"], { kind: Change["kind"] | "team_create" | "team_rename" | "project_rename" | "account" | LaterKind }> };
+type Described = Pick<PlanChange, "names" | "before"> & { readonly change: Extract<PlanChange["change"], { kind: Change["kind"] | "team_create" | "team_rename" | "project_rename" | "account" | LaterChange["kind"] }> };
 
 /** 案を読み直す間隔（ミリ秒） */
 const POLL_MS = 5_000;
 
-/** カードで確定しない種類。PC から転送は件数だけを、シークレットの入力は別のカード（secret-entry.tsx）を出す。title は後の版が書く種類で、題だけを出す。ほかは、設定の控えの取り込みの案か、前に書いた案だけにある種類で、このカードには出さない */
-const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], Change["kind"]>, "count" | "entry" | "title" | "hidden">> = {
+/** カードで確定しない種類。PC から転送は件数だけを、シークレットの入力は別のカード（secret-entry.tsx）を出す。ほかは、設定の控えの取り込みの案か、前に書いた案だけにある種類で、このカードには出さない */
+const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], Change["kind"]>, "count" | "entry" | "hidden">> = {
   secret_transfer: "count",
   secret_entry: "entry",
-  secret_update: "title",
-  secret_delete: "title",
-  repository_remove: "title",
-  repository_documents: "title",
-  seat_update: "title",
-  seat_delete: "title",
-  cloud_federation: "title",
   team_create: "hidden",
   team_rename: "hidden",
   project_rename: "hidden",
@@ -73,7 +66,7 @@ const NOT_CONFIRMED_HERE: Readonly<Record<Exclude<PlanChange["change"]["kind"], 
 const isConfirmedHere = (change: PlanChange["change"]): change is Change => !(change.kind in NOT_CONFIRMED_HERE) && !("team_change" in change) && !("project_change" in change);
 
 const entriesOf = (plan: Plan): Entry[] => plan.changes.flatMap((entry, index) => (isConfirmedHere(entry.change) ? [{ ...entry, change: entry.change, index }] : []));
-const isTitleOnly = (change: PlanChange["change"]): change is LaterChange => (change.kind === "secret_entry" ? change.held !== undefined : change.kind in NOT_CONFIRMED_HERE && NOT_CONFIRMED_HERE[change.kind as keyof typeof NOT_CONFIRMED_HERE] === "title");
+const isTitleOnly = (change: PlanChange["change"]): change is LaterChange => change.kind === "secret_entry" && change.held !== undefined;
 const isOpen = (plan: Plan): boolean => !plan.direct && plan.changes.some(({ change, state }) => state === "open" && (isConfirmedHere(change) || isTitleOnly(change) || NOT_CONFIRMED_HERE[change.kind] === "count"));
 
 /** アカウントの設定の変更が、今どの値にしたか。確定を待つ間は null */
@@ -368,6 +361,7 @@ function OpenPlan({ plan, online, busy, linked, kept, teams, projectTeams, conne
             <ChangedValues entry={entry} />
             <LostNote entry={entry} />
             <ReadersNote entry={entry} />
+            <ReachNote entry={entry} />
             <SessionNote entry={entry} />
             <ShareNote entry={entry} field={shareField} onRead={onShareRead} />
             {isSelected ? <NameField change={change} saved={plan.changes[index]!.change} onChange={(name) => setEdits({ ...edits, names: { ...edits.names, [index]: name } })} /> : null}
@@ -499,6 +493,7 @@ const LOST_KEYS = {
   team_delete: "local.settingPlans.lost.team_delete",
   machine_delete: "local.settingPlans.lost.machine_delete",
   session_delete: "local.settingPlans.lost.session_delete",
+  secret_delete: "local.settingPlans.lost.secret_delete",
 } as const satisfies Partial<Record<Change["kind"], MessageKey>>;
 
 /** 確定の前に読む、失うものと、元に戻せないこと。戻せる変更には出さない */
@@ -544,8 +539,14 @@ function ShareNote({ entry: { change, before, names, state, index }, field, onRe
   const { t } = useI18n();
   const onShown = useCallback((isRead: boolean) => onRead(index, isRead), [index, onRead]);
   const { secret_id: secretId, to_team_id: toTeamId } = before;
-  // どちらも案を受けるときにサーバーが必ず残す。無ければ確かめられないので、読めたことにせず確定させない
-  if (state !== "open" || change.kind !== "secret_share" || secretId === undefined || toTeamId === undefined) return null;
+  if (state !== "open" || change.kind !== "secret_share") return null;
+  // 渡し先を 1 つに決められなかったか、本人に見えない案。AI には伝わっていないので、ここで知らせる。読めたことにせず、確定させない
+  if (secretId === undefined || toTeamId === undefined)
+    return (
+      <p role="alert" data-part="share-unresolved">
+        {t("local.settingPlans.share.unresolved")}
+      </p>
+    );
   const unknown = t("local.settingPlans.unknown");
   return field({ target: { secretId, projectId: change.project_id, toTeamId, from: names.project ?? unknown, to: names.to_project ?? unknown, team: names.team ?? unknown }, onRead: onShown });
 }
@@ -556,8 +557,6 @@ export function accountValueText({ t, locale }: Pick<I18n, "t" | "locale">, key:
   if (key === "locale" || key === "conversation_language") return new Intl.DisplayNames([locale], { type: "language", fallback: "code" }).of(String(value)) ?? String(value);
   return String(value);
 }
-
-type ValueLine = { readonly label: string; readonly before: string; readonly after: string };
 
 /** 変える前の値と変えた後の値。名前の変更と作るものは、見出しの文で分かる */
 function valueLinesOf(i18n: I18n, { change, before }: Described): ValueLine[] {
@@ -571,7 +570,8 @@ function valueLinesOf(i18n: I18n, { change, before }: Described): ValueLine[] {
     const show = (value: unknown): string => (value == null ? t("local.settingPlans.none") : String(value));
     return [{ label: t("local.settingPlans.repository"), before: show(before.github_repo), after: show("github_repo" in change ? change.github_repo : null) }];
   }
-  return [];
+  const own = ownProjectSettingChange.safeParse(change);
+  return own.success ? ownValueLines(t, own.data, before) : [];
 }
 
 type PlanChangeRowProps = { title: string; kind: PlanChange["change"]["kind"]; state: PlanChange["state"]; isSelected: boolean; disabled: boolean; onSelect: (on: boolean) => void; children: ReactNode };

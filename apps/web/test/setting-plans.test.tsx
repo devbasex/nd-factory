@@ -302,13 +302,14 @@ describe("シークレットを別のプロジェクトへ渡す案（#3887）",
   });
 });
 
-describe("後の版が書く種類（#3984）", () => {
+describe("自分のプロジェクトの設定を変える種類（#3975）", () => {
   const HOLDERS = { team: "acme", project: "acme-web" };
   const SECRET = { target: { holder: "project", project_id: WORK }, name: "ACME_API_KEY" };
   const REPOSITORY = { project_id: WORK, github_repo: "acme/docs" };
+  const ROLE_ARN = "arn:aws:iam::123456789012:role/acme-deploy";
   const SEAT = { team_id: TEAM, user_id: id("usr", "b001") };
   const HELD = { kind: "secret_entry", place: { holder: "project", project_id: WORK }, name: "ACME_SIGNING_KEY", secret_kind: "env", delivery: "ask", held: id("hld", "c001") };
-  const LATER: [Row, string, string][] = [
+  const OWN: [Row, string, string][] = [
     [{ kind: "secret_update", ...SECRET, delivery: "always" }, "シークレット「ACME_API_KEY」の用途・渡し方・渡すときを変更", "Change how the secret “ACME_API_KEY” is described or passed"],
     [{ kind: "secret_delete", ...SECRET }, "シークレット「ACME_API_KEY」を削除", "Delete the secret “ACME_API_KEY”"],
     [{ kind: "repository_remove", ...REPOSITORY }, "プロジェクト「acme-web」からリポジトリ acme/docs を削除", "Remove the repository acme/docs from the project “acme-web”"],
@@ -316,26 +317,52 @@ describe("後の版が書く種類（#3984）", () => {
     [{ kind: "seat_update", ...SEAT, role: "owner" }, "チーム「acme」の「acme-dev」の役割をオーナーにする", "Change the role of “acme-dev” in the team “acme” to Owner"],
     [{ kind: "seat_delete", ...SEAT }, "チーム「acme」から「acme-dev」を削除", "Remove “acme-dev” from the team “acme”"],
     [{ kind: "cloud_federation", project_id: WORK, aws: null }, "プロジェクト「acme-web」のクラウドの連携を変更", "Change the cloud connection of the project “acme-web”"],
-    [HELD, "シークレット「ACME_SIGNING_KEY」を、預けた値で登録", "Register the secret “ACME_SIGNING_KEY” with the value held on the PC"],
   ];
+  const HELD_TITLE = "シークレット「ACME_SIGNING_KEY」を、預けた値で登録";
   const rowOf = (change: Row) => entry(change, { display_name: "acme-dev" }, HOLDERS);
 
-  it.each(LATER)("%j の題は、日本語と英語で出る", (change, ja, en) => {
+  it.each([...OWN, [HELD, HELD_TITLE, "Register the secret “ACME_SIGNING_KEY” with the value held on the PC"] as [Row, string, string]])("%j の題は、日本語と英語で出る", (change, ja, en) => {
     const described = rowOf(change) as unknown as Parameters<typeof titleOf>[1];
     expect((["ja", "en"] as const).map((locale) => titleOf(createI18n(locale, "UTC", () => 0).t, described))).toEqual([ja, en]);
   });
 
-  it("題と、まだ確定できないことだけを出し、選ぶ欄も値の欄も確定のボタンも出さない", async () => {
-    const { host } = await open(LATER.map(([change]) => rowOf(change)));
-    expect([...host.querySelectorAll("[data-change] p")].map((one) => one.textContent?.trim())).toEqual(LATER.map(([, ja]) => ja));
+  it("どの種類も、選んで確定できる。送るのは案と同じ変更", async () => {
+    const { host, applied } = await open(OWN.map(([change]) => rowOf(change)));
+    expect(titles(host)).toEqual(OWN.map(([, ja]) => ja));
+    expect(host.textContent).not.toContain("まだここで確定できません");
+    await confirm(host, OWN.length);
+    expect(applied()[0]).toMatchObject({ index: 0, change: OWN[0]![0] });
+  });
+
+  it.each<[Row, Row, string[]]>([
+    [{ kind: "secret_update", ...SECRET, delivery: "always", description: null }, { delivery: "ask", description: "前の用途" }, ["渡すとき: 開始時に選んだ回だけ渡す → いつも渡す", "何に使うか: 前の用途 → なし", "登録先: プロジェクト「acme-web」"]],
+    [{ kind: "secret_delete", ...SECRET, target: { holder: "team", team_id: TEAM } }, {}, ["元に戻せません", "登録先: チーム「acme」", "ほかのプロジェクトでも使っていれば"]],
+    [{ kind: "repository_documents", ...REPOSITORY, doc_branch: null, doc_paths: ["docs", "design"] }, { doc_branch: "main", doc_paths: ["docs"] }, ["読むブランチ: main → 既定のブランチ", "文書のフォルダー: docs → docs design", "GitHub で読めないメンバーも読めます"]],
+    [{ kind: "seat_update", ...SEAT, role: "owner" }, { role: "member" }, ["役割: メンバー → オーナー", "ほかのプロジェクトを見られる人も変わります"]],
+    [{ kind: "seat_delete", ...SEAT }, { role: "member" }, ["ほかのプロジェクトを見られる人も変わります"]],
+    [{ kind: "cloud_federation", project_id: WORK, aws: null }, { aws: { role_arn: ROLE_ARN, delivery: "ask" } }, [`AWS: ${ROLE_ARN}（開始時に選んだ回だけ渡す） → なし`]],
+  ])("%j は、確定の前に、前と後の値と、ほかへ及ぶことを読める", async (change, before, texts) => {
+    const { host } = await open([entry(change, before, HOLDERS)]);
+    for (const text of texts) expect(host.textContent).toContain(text);
+  });
+
+  it("渡し先を 1 つに決められない渡しの案は、その理由を出し、確定できない", async () => {
+    const share = { kind: "secret_share", project_id: WORK, name: "ACME_API_KEY", to_project_id: id("prj", "b009") };
+    const { host } = await open([entry(share, { name: "acme-web", team_id: TEAM, secret_id: id("sec", "b001") }, { project: "acme-web", to_project: "acme-nowhere" })]);
+    expect(host.querySelector('[data-part="share-unresolved"]')!.textContent).toContain("確定できません");
+    expect(buttonNamed(host, "確定する（0 件）")!.disabled).toBe(true);
+  });
+
+  it("預けた値の登録は、題と、まだ確定できないことだけを出し、確定のボタンも出さない", async () => {
+    const { host } = await open([rowOf(HELD)]);
+    expect([...host.querySelectorAll("[data-change] p")].map((one) => one.textContent?.trim())).toEqual([HELD_TITLE]);
     expect(host.textContent).toContain("まだここで確定できません");
     expect(host.querySelectorAll("input, textarea, select, button")).toHaveLength(0);
   });
 
-  it("確定できる変更と混ざっていれば、確定できる変更だけを、案の中の番号のまま送る", async () => {
-    const { host, applied } = await open([rowOf(LATER[0]![0]), inviting()]);
+  it("預けた値の登録が混ざっていれば、確定できる変更だけを、案の中の番号のまま送る", async () => {
+    const { host, applied } = await open([rowOf(HELD), inviting()]);
     expect(titles(host)).toEqual([INVITE_TITLE]);
-    expect(host.textContent).toContain(LATER[0]![1]);
     await confirm(host, 1);
     expect(applied()).toEqual([expect.objectContaining({ index: 1, change: INVITE })]);
   });
