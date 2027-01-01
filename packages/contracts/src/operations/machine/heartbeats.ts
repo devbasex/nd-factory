@@ -220,6 +220,8 @@ export const heartbeatRequest = z
         version: z.int().min(1),
         statuses: z.array(z.object({ container_id: idOf("ses"), session_id: wrapperId, digest: frontDigest })).max(FRONT_STATUS_DIGESTS_MAX),
         queues: z.array(z.object({ session_id: idOf("ses"), digest: frontDigest })).max(SESSION_CONTAINERS_MAX),
+        // statuses か queues は全部ではない（上限で切った）。サーバーは、載っていない会話と計画を無くなったとみなさない
+        partial: z.literal(true).optional(),
       })
       .optional(),
     // 応答の front_records のうち、受け取ってログに残したもの。応答に載らなくなるまで載せる

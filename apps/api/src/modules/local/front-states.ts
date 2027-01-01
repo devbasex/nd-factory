@@ -17,7 +17,7 @@ type Report = Pick<HeartbeatRequest, "front_digests" | "containers">;
 /** 比べられる要約値が載っているか。載せない版と、作り方の版が違う要約値は比べない */
 export const hasFrontDigests = (report: Report): report is Report & { readonly front_digests: Digests } => report.front_digests?.version === FRONT_DIGEST_VERSION;
 
-/** 見張りの行の候補が指す値。会話の状態は会話ごとに、ほかはセッションに 1 つ持つ */
+/** 見張りの行の候補が指す値。会話の状態は会話ごとに、コンテナの様子と計画はセッションごとに分ける */
 const CONTAINER_REF = "container";
 const QUEUE_REF = "queue";
 const statusRef = (sessionId: string): string => `status:${sessionId}`;
@@ -44,6 +44,8 @@ export async function frontStates(db: Db, machineId: Id<"mch">, report: Report, 
   if (!hasFrontDigests(report)) return [];
   const { session, queue } = FRONT_STATE_TARGETS;
   const containers = report.containers?.sessions;
+  // 上限で切った回は、載っていない会話と計画が無くなったのか、載せきれなかったのかが分からない
+  const isPartial = report.front_digests.partial === true;
   const statuses = report.front_digests.statuses.filter(({ container_id }) => sessions.has(container_id));
   const queues = report.front_digests.queues.filter(({ session_id }) => sessions.has(session_id));
   const [statusesDiffering, queuesDiffering] = await Promise.all([
@@ -66,6 +68,8 @@ export async function frontStates(db: Db, machineId: Id<"mch">, report: Report, 
   const containersDiffering = containers === undefined ? [] : [...sessions.values()].filter((row) => isContainerDiffering(row, containers.find(({ session_id }) => session_id === row.session_id)));
   const statusKeys = new Set(statuses.map(({ container_id, session_id }) => `${container_id}#${statusRef(session_id)}`));
   const queueKeys = new Set<string>(queues.map(({ session_id }) => session_id));
+  const isStatusMissing = ({ session_id, ref }: Pick<FrontSeen, "session_id" | "ref">): boolean => ref !== CONTAINER_REF && !statusKeys.has(`${session_id}#${ref}`);
+  const isQueueMissing = ({ session_id }: Pick<FrontSeen, "session_id">): boolean => !queueKeys.has(session_id);
   return [
     {
       target: session,
@@ -74,14 +78,14 @@ export async function frontStates(db: Db, machineId: Id<"mch">, report: Report, 
         ...statusesDiffering.map(({ container_id, session_id }): FrontSeen => ({ ref: statusRef(session_id), session_id: container_id, reason: "differs" })),
       ],
       // Docker に聞けなかった回は、コンテナの状態が分からない
-      isUnread: ({ ref }) => ref === CONTAINER_REF && containers === undefined,
-      isGone: ({ session_id, ref }) => ref !== CONTAINER_REF && !statusKeys.has(`${session_id}#${ref}`),
+      isUnread: (held) => (held.ref === CONTAINER_REF && containers === undefined) || (isPartial && isStatusMissing(held)),
+      isGone: (held) => !isPartial && isStatusMissing(held),
     },
     {
       target: queue,
       seen: queuesDiffering.map(({ session_id }): FrontSeen => ({ ref: QUEUE_REF, session_id, reason: "differs" })),
-      isUnread: () => false,
-      isGone: ({ session_id }) => !queueKeys.has(session_id),
+      isUnread: (held) => isPartial && isQueueMissing(held),
+      isGone: (held) => !isPartial && isQueueMissing(held),
     },
   ];
 }

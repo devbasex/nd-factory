@@ -34,10 +34,13 @@ function digestsOf({ base: { muted }, readings, notices, queues }: Pick<RunConte
   // プロセスの無くなった会話の状態は、サーバーから先に消えうる
   const live = new Set(readings.reportedAll().filter((notice) => !notices.isGone(notice)).map(notices.noticeKey));
   const statuses = muted ? [] : (readings.containerScan?.statuses ?? []).filter(({ containerId, sessionId }) => isSessionContainer(containerId) && live.has(keyOf(containerId, sessionId)));
+  const plans = [...queues.all()];
+  const isCut = statuses.length > FRONT_STATUS_DIGESTS_MAX || plans.length > SESSION_CONTAINERS_MAX;
   return {
     version: FRONT_DIGEST_VERSION,
     statuses: statuses.slice(0, FRONT_STATUS_DIGESTS_MAX).map(({ item }) => ({ container_id: item.container_id, session_id: item.session_id, digest: statusDigest(item.status) })) as Digests["statuses"],
-    queues: [...queues.all()].slice(0, SESSION_CONTAINERS_MAX).map(([session_id, queue]) => ({ session_id, digest: queueDigest(queue) })) as Digests["queues"],
+    queues: plans.slice(0, SESSION_CONTAINERS_MAX).map(([session_id, queue]) => ({ session_id, digest: queueDigest(queue) })) as Digests["queues"],
+    ...(isCut ? { partial: true } : {}),
   };
 }
 

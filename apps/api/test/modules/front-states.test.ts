@@ -181,4 +181,15 @@ describe("食い違いと数えないもの", () => {
     expect(sumOf(bodies, "fixed")).toBe(0);
     expect(at.watch()?.["candidates"]).toBeUndefined();
   });
+
+  it.each(DRIFTS)("$name が上限で切られて載らなかった回は、無くなったとも直ったともせずに残し、載った回に直ったと数える", async ({ key }) => {
+    const at = await pc();
+    at.drift[key]();
+    await at.minutes(FOUND_WITHIN);
+    const cut = await at.minutes(16, { front_digests: { ...at.digests, statuses: [], queues: [], partial: true } });
+    expect(sumOf(cut, "fixed")).toBe(0);
+    expect(at.watch()?.["candidates"]).toHaveLength(1);
+    await at.beat(at.sent[key]);
+    expect(sumOf(await at.minutes(16), "fixed")).toBe(1);
+  });
 });

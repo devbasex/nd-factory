@@ -2,8 +2,10 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { queueDigest } from "@nd-factory/contracts/front-states";
-import type { SessionQueue } from "@nd-factory/contracts/rows/local";
+import { FRONT_STATUS_DIGESTS_MAX } from "@nd-factory/contracts/machine-endpoint";
+import { SESSION_CONTAINERS_MAX, type SessionQueue } from "@nd-factory/contracts/rows/local";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { keyOf } from "../src/conversations.ts";
 import type { RefusalNotice } from "../src/refusal-notices.ts";
 import { createArea } from "../src/run/areas/front-check.ts";
 import type { RunBase } from "../src/run/base.ts";
@@ -14,6 +16,8 @@ import { type IssueFacts, newIssueFacts } from "../src/session-queues.ts";
 // 1 つのコンテナの中の読み方は session-queues.test.ts、上限の割り振りの計算は concurrency.test.ts が受け持つ
 
 const [A, B, C] = ["ses_a", "ses_b", "ses_c"];
+/** 番号の形を確かめる所に渡す、本物と同じ形のセッションの ID */
+const SES = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
 const queueOf = (concurrency: number): SessionQueue => ({ state: "running", concurrency, running: 1, runs: [], items: [], command: "supervisor" }) as unknown as SessionQueue;
 type Found = { queue: SessionQueue | null; facts: IssueFacts; problems: string[] } | null;
 type Asked = { readonly session_id: string; readonly facts: IssueFacts; readonly viewed: unknown };
@@ -88,6 +92,23 @@ describe("照らし（front-check.ts）へ渡すキュー", () => {
     const fix = { kind: "queue", session_id: A };
     // 送った回の応答で頼まれても、送り終えたことにしない
     expect([beat(fix), beat(), beat(fix), beat(), beat()]).toEqual([[A, B], [A], [], [A], []]);
+  });
+
+  it.each([
+    { name: "上限ちょうどなら、全部ではない印を付けない", statuses: FRONT_STATUS_DIGESTS_MAX, plans: SESSION_CONTAINERS_MAX, partial: undefined },
+    { name: "会話の状態が上限を超えると、切って印を付ける", statuses: FRONT_STATUS_DIGESTS_MAX + 1, plans: 0, partial: true },
+    { name: "計画が上限を超えると、切って印を付ける", statuses: 0, plans: SESSION_CONTAINERS_MAX + 1, partial: true },
+  ])("要約値は、$name", async ({ statuses, plans, partial }) => {
+    const none = { unsettled: () => [] };
+    const talks = Array.from({ length: statuses }, (_, n) => ({ containerId: SES, sessionId: `talk-${n}`, item: { container_id: SES, session_id: `talk-${n}`, status: {} } }));
+    const readings = { reportedAll: () => talks, containerScan: { statuses: talks } };
+    const notices = { noticeKey: (talk: (typeof talks)[number]) => keyOf(talk.containerId, talk.sessionId), isGone: () => false };
+    const queues = { all: () => new Map(Array.from({ length: plans }, (_, n) => [`ses_${n}`, queueOf(2)])) };
+    const context = { base: { dir, logger: {}, muted: false, status: { paused: false } }, approvals: none, inputs: none, readings, notices, queues };
+    const digests = (await createArea(context as unknown as Parameters<typeof createArea>[0])).heartbeat?.().front_digests;
+    expect(digests?.statuses).toHaveLength(Math.min(statuses, FRONT_STATUS_DIGESTS_MAX));
+    expect(digests?.queues).toHaveLength(Math.min(plans, SESSION_CONTAINERS_MAX));
+    expect(digests?.partial).toBe(partial);
   });
 });
 
