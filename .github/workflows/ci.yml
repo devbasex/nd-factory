@@ -145,7 +145,7 @@ jobs:
   # 例外は、全体の回が既に成功したコミットの定期の回で、このジョブごと飛ばす。
   # 手順に条件と continue-on-error を付けない（tools/test/ci-definition.test.ts が確かめる）
   check:
-    needs: [schedule-scope, check-static, check-test]
+    needs: [schedule-scope, check-static, check-test, connector-browser]
     if: ${{ always() && needs.schedule-scope.outputs.full != 'false' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -154,7 +154,32 @@ jobs:
         env:
           SHARD_RESULT: ${{ needs.check-test.result }}
           STATIC_RESULT: ${{ needs.check-static.result }}
-        run: '[[ "$SHARD_RESULT" == "success" && "$STATIC_RESULT" == "success" ]]'
+          # ブラウザーの関数に関わらない変更では飛ぶ。e2e-scope が落ちて飛んだときは、必須のチェック `e2e` が落ちる
+          BROWSER_RESULT: ${{ needs.connector-browser.result }}
+        run: '[[ "$SHARD_RESULT" == "success" && "$STATIC_RESULT" == "success" && "$BROWSER_RESULT" =~ ^(success|skipped)$ ]]'
+
+  # コネクタのブラウザーの関数の結合テスト（#3819）。関わるファイル（tools/checks/src/e2e-scope.ts の CONNECTOR_BROWSER_PATHS）を変えた Pull Request だけで動き、
+  # 定期・手動の回では動かない。結果は、必須のチェック `check` が判定する。Chromium は e2e-shard と同じイメージのものを使う
+  connector-browser:
+    needs: [e2e-scope]
+    if: ${{ !cancelled() && needs.e2e-scope.outputs.connector_browser == 'true' }}
+    runs-on: ubuntu-26.04
+    # 必須の検査がそろうまでの目標（7 分）を超えたら落とす
+    timeout-minutes: 7
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+      options: --ipc=host --user 1001
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: ブラウザーの関数の結合テスト（中継から本物の Chromium まで）
+        run: npm run test:integration -- apps/api/test/connector-browser
 
   synth:
     needs: [schedule-scope]
@@ -205,6 +230,7 @@ jobs:
           node infra/bin/data-loss-check.ts "$RUNNER_TEMP/base" .
 
   # e2e を打つかを決める。e2e に関わらない変更（コメントだけの変更を含む）だけの Pull Request では false にし、シャードとスクリーンショットの比べを動かさない（#1779・#1824・#2031）。
+  # ブラウザーの関数の結合テスト（connector-browser）を打つかも、同じ手順で決める（#3819）。
   # 落ちたときは出力が空になり、シャードが飛ばされ、まとめのジョブ `e2e` が失敗にする。
   e2e-scope:
     needs: [schedule-scope]
@@ -213,6 +239,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       e2e: ${{ steps.scope.outputs.e2e }}
+      connector_browser: ${{ steps.scope.outputs.connector_browser }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -224,8 +251,8 @@ jobs:
           cache: npm
       # コメントだけの変更かを、TypeScript と CSS の構文を解析して決める（#2031）
       - run: npm ci
-      # 定期・手動では基点が空になり、いつも打つ
-      - name: 変わったファイルから e2e を打つかを決める
+      # 定期・手動では基点が空になり、e2e はいつも打ち、ブラウザーの関数の結合テストは打たない
+      - name: 変わったファイルから e2e とブラウザーの関数の結合テストを打つかを決める
         id: scope
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}

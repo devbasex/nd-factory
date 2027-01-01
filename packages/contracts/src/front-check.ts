@@ -2,7 +2,7 @@ import type { WithheldReason } from "./answerable.ts";
 import type { FrontCandidate } from "./rows/local/front-watches.ts";
 import { TRIAGE_WINDOW_MS } from "./triage-window.ts";
 
-// 照らし（issues/3676/design.md）の決まり。PC の側の値とサーバーがフロントへ返す値の食い違いを、いつ食い違いと決め、次に何をするかを、入出力の無い関数と表で持つ。
+// 照らし（docs/nd-factory/detail/decisions.md の「食い違いの照らし」）の決まり。PC の側の値とサーバーがフロントへ返す値の食い違いを、いつ食い違いと決め、次に何をするかを、入出力の無い関数と表で持つ。
 // 「人に出すべきか」は決めない。出さない理由は answerable.ts の withheldReasonOf が返し、ここは理由から待ってよい長さを引くだけにする。
 // 対象を足すときは、FrontTarget を別のファイルに作って同じ関数へ渡す。ここには足さない
 

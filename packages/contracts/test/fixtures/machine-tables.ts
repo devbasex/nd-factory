@@ -14,8 +14,9 @@ export const MACHINE_API_GRANTS: TableGrants = {
   audit: ["PutItem"],
   // 引くのは、設定の控えに書く通知の受け取り方（#2119）
   notices: ["PutItem", "Query"],
-  teams: ["GetItem", "Query", "QueryIndex"],
-  projects: ["GetItem", "Query", "QueryIndex", "UpdateItem", "ConditionCheckItem"],
+  // teams の ConditionCheckItem と projects の PutItem は、確認なしで変えられる設定を書くときの、本人がチームの持ち主のままであることの照らしと、行の置き換え（#3977）
+  teams: ["GetItem", "Query", "QueryIndex", "ConditionCheckItem"],
+  projects: ["GetItem", "Query", "QueryIndex", "PutItem", "UpdateItem", "ConditionCheckItem"],
   secrets: ["GetItem", "Query"],
   // 始める指示に載せる持ち主の対話の言語（#1265）と、ハートビートの応答に載せる、入れたプラグインの選択（#2961）。
   // PutItem は、マシンの行を分けた形へ移す前に、利用者の行のデータの形の番号を上げる（#3663）

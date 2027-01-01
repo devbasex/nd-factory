@@ -324,6 +324,9 @@ export async function ndSettingsCommand(args: readonly string[], io: Io, deps: S
       for (const change of changes) if (change.kind === "secret_entry" && change.held !== undefined) await keepHeld(change.held, deps.heldDir);
       for (const line of plannedLines(changes)) io.out(line);
       return 0;
+    // 確認なしの変更の結果。この版は mode を送らないので届かない（#3977）
+    case "changed":
+      throw new Error("頼んでいない変更の結果が届いた");
     case "refused":
       io.err(refusalText(outcome));
       return 1;

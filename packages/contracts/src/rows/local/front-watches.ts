@@ -5,7 +5,7 @@ import { utcDateTime } from "../../values.ts";
 import { overwriteRow, type RowKey, uuid } from "../common.ts";
 import { PURGE_PENDING } from "./purges.ts";
 
-// 見張りの行（issues/3676/design.md の「見張りの行」）。食い違いとその扱いを持つ、PC ごとの 1 行。
+// 見張りの行（docs/nd-factory/detail/decisions.md の「見張りの行」）。食い違いとその扱いを持つ、PC ごとの 1 行。
 // 依頼の題・文・答え・リポジトリの名前は入れない。数え方と段の決まりは front-check.ts にある
 
 /** 対象と理由の名前。後から足した名前を知らない版も行を読めるよう、一覧で縛らない */
@@ -59,15 +59,15 @@ export const frontRecord = z.object({
 });
 export const FRONT_RECORDS_MAX = 100;
 
-/** 持ち主へ知らせるものの種類。offline は PC がつながっていない、other は、セッションと会話の状態・計画と実行（front-states.ts）と、知らせる側の版が名前を知らない対象。ほかは食い違いの対象の名前と同じ */
-export const frontNoticeKind = z.enum(["offline", "request", "talk", "settled_request", "other"]);
+/** 持ち主へ知らせるものの種類。offline は PC がつながっていない、outdated は nd ランタイムが古い、other は、セッションと会話の状態・計画と実行（front-states.ts）と、知らせる側の版が名前を知らない対象。ほかは食い違いの対象の名前と同じ */
+export const frontNoticeKind = z.enum(["offline", "outdated", "request", "talk", "settled_request", "other"]);
 export type FrontNoticeKind = z.infer<typeof frontNoticeKind>;
 /** セッションの欄に出す、持ち主への知らせ 1 つ */
 export const frontNotice = z.strictObject({ kind: frontNoticeKind, noticed_at: utcDateTime });
 export type FrontNotice = z.infer<typeof frontNotice>;
 
 // 上書き（MACHINE#<PC> / FRONTCHECK）。依頼を作る書き込みが、同じトランザクションで置いて版を進める。
-// 待っているものも食い違いも無くなれば、読んだときから版が変わっていないときだけ消す
+// 待っているものも食い違いも古い nd ランタイムの控えも無くなれば、読んだときから版が変わっていないときだけ消す
 export const frontWatchRow = overwriteRow(1, {
   machine_id: idOf("mch"),
   user_id: idOf("usr"),
@@ -76,6 +76,8 @@ export const frontWatchRow = overwriteRow(1, {
   candidates: z.array(frontCandidate).max(FRONT_CANDIDATES_MAX).optional(),
   // PC がつながっていないことを持ち主へ知らせた時刻と、その途絶えの始まり（最後のハートビートの時刻）。つながり直すと始まりが変わるので、次の途絶えはまた知らせる
   offline_noticed: z.object({ since: utcDateTime, at: utcDateTime }).optional(),
+  // 使える機能 front_check を知らせない古い nd ランタイムだと初めて見た時刻と、更新を持ち主へ知らせた時刻。新しくなれば消す
+  outdated: z.object({ since: utcDateTime, noticed_at: utcDateTime.optional() }).optional(),
   // candidates に入れられず、次の回に回した件数
   candidates_remaining: z.int().min(1).optional(),
   // PC が受け取ったと返すまで送り直す記録

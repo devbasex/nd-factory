@@ -265,7 +265,9 @@
 
 費用は、[動かした分](connectors.md#費用) のほかに、イメージの置き場（ECR）が 1 つにつき月に約 0.04 ドル掛かる（約 0.4 GB × 0.1 ドルの見込み）。イメージは中身が変わるたびに 1 つ増え、自動では消えない。
 
-通しの確かめ（`apps/api/test/connector-browser.integration.test.ts`）は、作り物のサービスを相手に、中継から本物の Chromium までを動かす。CI には載せず、`npm run test:integration -- connector-browser` で手で打つ。
+通しの確かめ（`apps/api/test/connector-browser.integration.test.ts`）は、作り物のサービスを相手に、中継から本物の Chromium までを動かす。関わるファイルを変えた Pull Request の CI で、ジョブ `connector-browser` が打つ（[CI の決めたこと](detail/ci.md#決めたことと理由)）。手元では `npm run test:integration -- connector-browser` で打つ。
+
+起きた出来事からどの答えにするか（読めない・再ログイン・失敗の見分け）は、Chromium を起こさない単体テスト（`apps/api/test/modules/connector-browser-run.test.ts`）が確かめる。
 
 ## 行の形
 

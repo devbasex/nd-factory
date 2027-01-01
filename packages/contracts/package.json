@@ -67,6 +67,7 @@
     "./secret-tools": "./src/secret-tools.ts",
     "./secret-rules": "./src/secret-rules.ts",
     "./secret-shapes": "./src/secret-shapes.ts",
+    "./direct-setting-changes": "./src/direct-setting-changes.ts",
     "./setting-refusals": "./src/setting-refusals.ts",
     "./sha256": "./src/sha256.ts",
     "./secret-sources": "./src/secret-sources.ts",

@@ -1,5 +1,5 @@
 import type { SessionContainerRow } from "@nd-factory/contracts/rows/local";
-import { type DevelopmentSettingChange, developmentSettingChange, type OwnProjectSettingChange, ownProjectSettingChange, type ProposedSettingChange, type sessionCreateChange, type SessionSettingChange, sessionSettingChange, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
+import { type DevelopmentSettingChange, developmentSettingChange, type OwnProjectSettingChange, ownProjectSettingChange, type projectRename, type ProposedSettingChange, type RequestedSettingChange, type sessionCreateChange, type SessionSettingChange, sessionSettingChange, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
 import type { SecretRow } from "@nd-factory/contracts/rows/secrets";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Db } from "@nd-factory/core/db";
@@ -15,16 +15,16 @@ import { displayNameOf } from "../teams/seats.ts";
 // 自分のプロジェクトの設定の変更のうち、リポジトリの追加だけを書ける
 
 /** セッションの種類で書けると決めた変更 */
-export type WritableChange = SessionSettingChange | Extract<ProposedSettingChange, { kind: "secret_entry" }> | OwnProjectSettingChange | z.infer<typeof sessionCreateChange>;
+export type WritableChange = SessionSettingChange | Extract<ProposedSettingChange, { kind: "secret_entry" }> | OwnProjectSettingChange | z.infer<typeof sessionCreateChange> | z.infer<typeof projectRename>;
 /** secretId は、変えるか消すシークレット。toName は、渡し先のプロジェクトを指した、利用者が言った名前 */
 type PlacedChange =
   | { readonly change: WritableChange; readonly secretId?: string; readonly toName?: string }
   | { readonly reason: "starts_directly" | "item_invalid" | "not_in_mission" | "not_in_development" | "not_own_project" | "outside_project" | "not_found" | "received_secret" | "member_not_identified" };
 
-const OWN_PROJECT_KINDS: ReadonlySet<string> = new Set(ownProjectSettingChange.options.map((option) => option.shape.kind.value));
+const OWN_PROJECT_KINDS: ReadonlySet<string> = new Set([...ownProjectSettingChange.options.map((option) => option.shape.kind.value), "project_rename"]);
 
 /** ミッションのセッションの変更。セッションの開始は、案にせず直に呼べる */
-export function missionChange(change: ProposedSettingChange): PlacedChange {
+export function missionChange(change: RequestedSettingChange): PlacedChange {
   if (change.kind === "session_create") return { reason: "starts_directly" };
   if (OWN_PROJECT_KINDS.has(change.kind) || (change.kind === "secret_entry" && change.held !== undefined)) return { reason: "not_in_mission" };
   const parsed = sessionSettingChange.safeParse(change);
@@ -54,7 +54,7 @@ function projectToStart(candidates: readonly ProjectCandidate[], { project_id, r
 }
 
 /** 開発のセッションの変更。対象は、セッションのプロジェクトか、このセッションの案で作ったプロジェクトに限る。plans は、このセッションの期限の内の案 */
-export async function developmentChange(db: Db, container: Pick<SessionContainerRow, "project_id" | "machine_id">, plans: readonly SettingPlanRow[], change: ProposedSettingChange): Promise<PlacedChange> {
+export async function developmentChange(db: Db, container: Pick<SessionContainerRow, "project_id" | "machine_id">, plans: readonly SettingPlanRow[], change: RequestedSettingChange): Promise<PlacedChange> {
   const parsed = developmentSettingChange.safeParse(change);
   if (!parsed.success) return { reason: "not_in_development" };
   const { data } = parsed;
@@ -84,12 +84,13 @@ export async function ownProjectOf(db: Db, userId: Id<"usr">, { project_id, acco
 const isOnly = (projectIds: readonly string[], projectId: string): boolean => projectIds.length > 0 && projectIds.every((id) => id === projectId);
 
 /** 変更の対象が自分のプロジェクトのものか。プロジェクトの外の設定（アカウント・PC・ndf-home など）は null */
-function isOwn(change: ProposedSettingChange, { projectId, teamId }: OwnProject): boolean | null {
+function isOwn(change: RequestedSettingChange, { projectId, teamId }: OwnProject): boolean | null {
   switch (change.kind) {
     case "repository_add":
       return (change.project_id ?? projectId) === projectId;
     // 渡し先はほかのプロジェクトなので、照らすのは元だけ
     case "secret_share":
+    case "project_rename":
     case "project_transfer":
     case "project_archive":
     case "shared_document_place":
@@ -142,7 +143,7 @@ async function otherProjectNamed(db: Db, { userId, projectId }: OwnProject, name
  * トグル session_settings が On の、開発のセッションの変更。対象を自分のプロジェクトに限り、ほかのプロジェクトのものは、無い ID と同じ not_found で断る。
  * 名前で指された渡し先を 1 つに決められなくても断らず、どのプロジェクトも指さない ID にする。見えるかの答えは、本人のカードだけに出すため（issues/3877/design.md の「子の Issue の分け方」）
  */
-export async function ownProjectChange(db: Db, clock: Clock, container: Pick<SessionContainerRow, "project_id" | "machine_id">, own: OwnProject, plans: readonly SettingPlanRow[], change: ProposedSettingChange): Promise<PlacedChange> {
+export async function ownProjectChange(db: Db, clock: Clock, container: Pick<SessionContainerRow, "project_id" | "machine_id">, own: OwnProject, plans: readonly SettingPlanRow[], change: RequestedSettingChange): Promise<PlacedChange> {
   if (change.kind === "project_create" || change.kind === "session_create") return await developmentChange(db, container, plans, change);
   const found = isOwn(change, own);
   if (found !== true) return { reason: found === null ? "outside_project" : "not_found" };

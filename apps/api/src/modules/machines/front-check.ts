@@ -17,7 +17,7 @@ import { hasFrontDigests } from "../local/front-states.ts";
 import { isAnswerHeld } from "../local/session-pauses.ts";
 import { load, type Loaded } from "../projects/rows.ts";
 import { type RuntimeFacts, supportsFeature } from "./features.ts";
-import { frontNoticeMarks } from "./front-check-notices.ts";
+import { frontNoticeMarks, noticeMismatches, outdatedStep } from "./front-check-notices.ts";
 import { type FrontDue, frontSteps } from "./front-check-steps.ts";
 import type { MachineAuthOk, MachineEndpointDeps } from "./machine-auth.ts";
 
@@ -174,7 +174,7 @@ function pausedRound(row: FrontWatchRow | null, nowMs: number): Round {
 }
 
 /** 両側の値を比べ、前の回からの続きを数え、次にすることを決める。書き込みは返すだけにする */
-async function compare(beat: FrontBeat, row: FrontWatchRow | null, sessions: Sessions): Promise<Round> {
+async function compare(beat: FrontBeat, row: FrontWatchRow | null, sessions: Sessions, isUpdateNoticed: boolean): Promise<Round> {
   const { runtime, nowMs } = beat;
   const held = row?.candidates ?? [];
   const tells = supportsFeature(runtime, "front_check");
@@ -228,7 +228,7 @@ async function compare(beat: FrontBeat, row: FrontWatchRow | null, sessions: Ses
     });
     return [...kept, ...[...now].flatMap(([key, one]) => (known.has(key) ? [] : [nextOf(target, null, one)]))];
   });
-  const steps = await frontSteps({ ...beat, audit: beat.askAudit }, due, sessions);
+  const steps = await frontSteps({ ...beat, audit: beat.askAudit, isUpdateNoticed }, due, sessions);
   for (const candidate of steps.asked) tally.add("asked", candidate);
   for (const candidate of steps.noticed) tally.add("noticed", candidate);
   return {
@@ -247,10 +247,10 @@ async function compare(beat: FrontBeat, row: FrontWatchRow | null, sessions: Ses
 // 上限を超えたら、頼んだ印と知らせた印を持ちうる、前からのものを残す
 const oldestFirst = (candidates: readonly FrontCandidate[]): FrontCandidate[] => candidates.toSorted((a, b) => a.first_seen_at.localeCompare(b.first_seen_at));
 
-/** 見張りの行の書き込み。変わらなければ null。PC がつながったので、つながっていないことを知らせた印は残さない。待っているものも食い違いも渡す記録も無ければ、読んだときから変わっていないときだけ消す */
-function watchWrite({ auth }: FrontBeat, read: Loaded<FrontWatchRow> | null, { candidates, isWaiting }: Pick<Round, "candidates" | "isWaiting">, records: readonly FrontRecord[]): TransactItem | null {
+/** 見張りの行の書き込み。変わらなければ null。PC がつながったので、つながっていないことを知らせた印は残さない。待っているものも食い違いも渡す記録も古い nd ランタイムの控えも無ければ、読んだときから変わっていないときだけ消す */
+function watchWrite({ auth }: FrontBeat, read: Loaded<FrontWatchRow> | null, { candidates, isWaiting }: Pick<Round, "candidates" | "isWaiting">, records: readonly FrontRecord[], outdated: FrontWatchRow["outdated"]): TransactItem | null {
   const { machineId: machine_id, userId: user_id } = auth;
-  if (!isWaiting && candidates.length === 0 && records.length === 0)
+  if (!isWaiting && candidates.length === 0 && records.length === 0 && outdated === undefined)
     return read === null ? null : { ...deleteIfVersion({ table: "local", key: frontWatchKey({ machine_id }), expect: read.stored, onConflict: "fail" }), marks: frontNoticeMarks(read.row, null, machine_id) };
   const remaining = candidates.length - FRONT_CANDIDATES_MAX;
   const values: Omit<FrontWatchRow, "schema_version" | "version" | "incarnation"> = {
@@ -259,6 +259,7 @@ function watchWrite({ auth }: FrontBeat, read: Loaded<FrontWatchRow> | null, { c
     ...(isWaiting || candidates.length > 0 ? { purge_pending: PURGE_PENDING } : {}),
     ...(candidates.length === 0 ? {} : { candidates: remaining > 0 ? oldestFirst(candidates).slice(0, FRONT_CANDIDATES_MAX) : [...candidates] }),
     ...(remaining > 0 ? { candidates_remaining: remaining } : {}),
+    ...(outdated === undefined ? {} : { outdated }),
     ...(records.length === 0 ? {} : { records: [...records] }),
   };
   if (read === null) return putIfAbsent({ table: "local", item: rowToCreate(frontWatchCodec, { ...values, version: 1 }), onConflict: "fail" });
@@ -298,13 +299,14 @@ async function check(beat: FrontBeat, isExpired: () => boolean): Promise<FrontRe
 
   const read = await load(deps.db, frontWatchCodec, frontWatchKey({ machine_id: auth.machineId }), "local");
   const row = read?.row ?? null;
-  const round = !due ? null : request.paused ? pausedRound(row, nowMs) : await compare(beat, row, sessions);
+  const { outdated, isNoticed } = outdatedStep(row?.outdated, !tells, nowMs);
+  const round = !due ? null : request.paused ? { ...pausedRound(row, nowMs), writes: noticeMismatches(auth.row, [], nowMs, isNoticed).writes } : await compare(beat, row, sessions, isNoticed);
   const taken = new Set<string>(request.front_records_taken);
   // 受け取れない版には渡さないので、残さない
   const records = tells ? [...(row?.records ?? []).filter(({ record_id }) => !taken.has(record_id)), ...(round?.records ?? [])].slice(-FRONT_RECORDS_MAX) : [];
   if (isExpired()) return NOT_CHECKED;
   // 照らさない回は、受け取ったと返った記録だけを消す
-  const write = watchWrite(beat, read, round ?? { candidates: row?.candidates ?? [], isWaiting: row?.purge_pending !== undefined }, records);
+  const write = watchWrite(beat, read, round ?? { candidates: row?.candidates ?? [], isWaiting: row?.purge_pending !== undefined }, records, outdated);
   // 読んだ後に依頼が作られていれば外れる。この回は無かったことにし、次の回に同じ行から続ける
   const writes = [...(write === null ? [] : [write]), ...(round?.writes ?? [])];
   if (writes.length > 0 && !(await writeAtomically(deps.db, writes, log)).ok) return NOT_CHECKED;

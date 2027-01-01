@@ -1,11 +1,12 @@
 /**
- * e2e を打つかを決めるスクリプト（#1779・#1824・#2031。設計は docs/nd-factory/detail/ci-e2e.md の「e2e に関わらない Pull Request」）。
+ * e2e と、ブラウザーの関数の結合テスト（#3819）を打つかを決めるスクリプト（#1779・#1824・#2031。設計は docs/nd-factory/detail/ci-e2e.md の「e2e に関わらない Pull Request」）。
  *
  *     node tools/checks/src/e2e-scope.ts <基点のコミット> <先端のコミット>
  *
  * 基点と先端の分岐点から先端までに変わったファイルを git で読み、`e2e=true` か `e2e=false` を 1 行出す。
  * 変わったファイルがどれも、e2e の読まない置き場（`OUTSIDE_E2E`。#1824）にあるか、コメントと空白だけの変更（#2031）のときだけ `e2e=false` にする。
  * 基点が空（定期・手動の実行）のときと、変わったファイルが 0 件のときは `e2e=true`。
+ * 続けて `connector_browser=true` か `connector_browser=false` を 1 行出す。`CONNECTOR_BROWSER_PATHS` のファイルを、コメントと空白のほかも変えた Pull Request だけで true にする。
  * git が読めないときは終了コード 1 で落ち、CI のまとめのジョブ `e2e` が失敗にする。
  */
 
@@ -61,6 +62,27 @@ export function isOutsideE2e(path: string): boolean {
   return OUTSIDE_E2E.some(({ prefix, except = [] }) => path.startsWith(prefix) && !except.some((kept) => path.startsWith(kept)));
 }
 
+/**
+ * ブラウザーの関数の結合テスト（`apps/api/test/connector-browser.integration.test.ts`）に関わる置き場。このどれかで始まるパスの変更で打つ。
+ * 結合テストは中継から Chromium までを通すので、中継のあるコネクタのモジュール全体を入れる。多くの機能が使う土台（`packages/core` など）は、単体テストに任せて入れない
+ */
+export const CONNECTOR_BROWSER_PATHS: readonly string[] = [
+  "apps/api/src/modules/connectors/",
+  // 関数の起点・関数を呼ぶ口・中継の起点
+  "apps/api/src/entries/connector-",
+  "apps/api/test/connector-browser.integration.test.ts",
+  "apps/api/test/modules/connection-harness.ts",
+  "apps/api/test/modules/connector-harness.ts",
+  // playwright-core の版
+  "apps/api/package.json",
+  "packages/contracts/src/connector-login.ts",
+  "packages/contracts/src/connectors.ts",
+  "packages/contracts/src/rows/connectors.ts",
+  // 打つ設定と、打つジョブ
+  "vitest.integration.config.ts",
+  ".github/workflows/ci.yml",
+];
+
 /** 変わったファイル。`before`・`after` は前後の中身の blob。中身だけの変更でない（足した・消した・名前か種別を変えた）ときは持たない */
 export type Change = { path: string; blobs?: { before: string; after: string } };
 
@@ -112,6 +134,14 @@ export function scopeLine(git: GitRun, base: string, head: string): string {
   return `e2e=${String(run)}`;
 }
 
+/** `GITHUB_OUTPUT` に足す、ブラウザーの関数の結合テストの 1 行。基点が空（定期・手動）なら打たない */
+export function connectorBrowserLine(git: GitRun, base: string, head: string): string {
+  const run =
+    base !== "" &&
+    changesOf(git, base, head).some((change) => CONNECTOR_BROWSER_PATHS.some((prefix) => change.path.startsWith(prefix)) && !hasOnlyCommentChange(git, change));
+  return `connector_browser=${String(run)}`;
+}
+
 /** 今のディレクトリで git を起動する */
 export const runGit: GitRun = (args) => {
   const got = spawnSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -121,5 +151,5 @@ export const runGit: GitRun = (args) => {
 // モジュールが直に起動されたときだけ動かす
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [base = "", head = ""] = process.argv.slice(2);
-  process.stdout.write(`${scopeLine(runGit, base, head)}\n`);
+  process.stdout.write(`${scopeLine(runGit, base, head)}\n${connectorBrowserLine(runGit, base, head)}\n`);
 }

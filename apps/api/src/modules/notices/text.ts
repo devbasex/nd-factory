@@ -155,7 +155,11 @@ const FRONT_OFFLINE: Readonly<Record<Language, FrontWords>> = {
   ja: { title: "PC がつながっていません", next: "PC の電源・ネットワーク・nd ランタイムを確認してください。", what: "つながるまで、このPC のセッションは進みません。" },
   en: { title: "PC is not connected", next: "Check the power, the network, and the nd runtime of the PC. ", what: "Sessions on this PC wait until it reconnects." },
 };
-const FRONT_MISMATCH: Readonly<Record<Language, Omit<FrontWords, "what"> & { readonly what: Readonly<Record<Exclude<FrontNoticeKind, "offline">, string>> }>> = {
+const FRONT_OUTDATED: Readonly<Record<Language, FrontWords>> = {
+  ja: { title: "nd ランタイムが古くなっています", next: "設定の「所有PC」で nd ランタイムを更新してください。", what: "古いままでは、フロントとの食い違いを自動で直せません。" },
+  en: { title: "nd runtime is outdated", next: "Update the nd runtime in \"Your machines\" in settings. ", what: "Until then, mismatches with this site are not fixed automatically. " },
+};
+const FRONT_MISMATCH: Readonly<Record<Language, Omit<FrontWords, "what"> & { readonly what: Readonly<Record<Exclude<FrontNoticeKind, "offline" | "outdated">, string>> }>> = {
   ja: {
     title: "フロントに正しく出ていません",
     next: "知らせの出ているセッションを開き、何を待っているかを会話で聞いてください。",
@@ -178,10 +182,11 @@ const FRONT_MISMATCH: Readonly<Record<Language, Omit<FrontWords, "what"> & { rea
   },
 };
 
-/** 食い違いの通知の題と本文。本文は、次にすること・何が出ていないかの順で、上限を超えた分は後ろから切る */
+/** 食い違いの通知の題と本文。本文は、次にすること・何が出ていないかの順で、更新の知らせと重なれば、次にすることは更新だけにする。上限を超えた分は後ろから切る */
 function frontText({ machine_name, kinds }: FrontNoticeFacts, language: Language): NoticeText {
-  const { title, next, what } = kinds.includes("offline") ? FRONT_OFFLINE[language] : FRONT_MISMATCH[language];
-  const missing = typeof what === "string" ? what : kinds.map((kind) => (kind === "offline" ? "" : what[kind])).join("");
+  const pc = kinds.includes("offline") ? FRONT_OFFLINE[language] : kinds.includes("outdated") ? FRONT_OUTDATED[language] : null;
+  const { title, next } = pc ?? FRONT_MISMATCH[language];
+  const missing = [pc?.what ?? "", ...kinds.map((kind) => (kind === "offline" || kind === "outdated" ? "" : FRONT_MISMATCH[language].what[kind]))].join("");
   return { title: noticeLine(`${title}: ${noticeLine(machine_name, NOTICE_NAME_MAX)}`, NOTICE_TITLE_MAX), body: noticeLine(`${next}${missing}`, NOTICE_BODY_MAX) };
 }
 

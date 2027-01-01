@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { isCommentOnly } from "../checks/src/comment-only.ts";
-import { changedFiles, isOutsideE2e, scopeLine, type GitResult, type GitRun } from "../checks/src/e2e-scope.ts";
+import { changedFiles, connectorBrowserLine, isOutsideE2e, scopeLine, type GitResult, type GitRun } from "../checks/src/e2e-scope.ts";
 
 // e2e を打つかを決めるスクリプトの単体テスト（#1779・#2031）。偽の git だけを使い、子プロセスを起こさない
 
@@ -195,5 +195,36 @@ describe("isCommentOnly", () => {
     ["UTF-8 として読めない", "a.ts", "// \uFFFD", "// a"],
   ])("%s ファイルは決められないので、コメントだけとしない", (_label, path, before, after) => {
     expect(isCommentOnly(path, before, after)).toBe(false);
+  });
+});
+
+describe("connectorBrowserLine（ブラウザーの関数の結合テストを打つか。#3819）", () => {
+  it.each([
+    "apps/api/src/modules/connectors/browser/run.ts",
+    "apps/api/src/modules/connectors/login.ts",
+    "apps/api/src/entries/connector-browser-fn.ts",
+    "apps/api/test/connector-browser.integration.test.ts",
+    "apps/api/package.json",
+    "packages/contracts/src/connector-login.ts",
+    ".github/workflows/ci.yml",
+  ])("%s を変えたら、関わらないファイルと一緒でも打つ", (path) => {
+    expect(connectorBrowserLine(repoGit({ "docs/a.md": codeEdit, [path]: codeEdit }), "b", "h")).toBe("connector_browser=true");
+  });
+
+  it("関わるファイルを消しても打つ", () => {
+    expect(connectorBrowserLine(repoGit({ "apps/api/src/modules/connectors/browser/run.ts": { before: { text: "const a = 1;" }, after: { text: null } } }), "b", "h")).toBe("connector_browser=true");
+  });
+
+  it("関わらないファイルだけか、関わるファイルのコメントだけの変更なら打たない", () => {
+    const git = repoGit({ "apps/web/src/app.tsx": codeEdit, "apps/api/src/modules/local/index.ts": codeEdit, "package-lock.json": codeEdit, "apps/api/src/modules/connectors/login.ts": commentEdit });
+    expect(connectorBrowserLine(git, "b", "h")).toBe("connector_browser=false");
+  });
+
+  it("定期・手動の回（基点が空）では打たない", () => {
+    expect(connectorBrowserLine(repoGit({ "apps/api/src/modules/connectors/login.ts": codeEdit }), "", "")).toBe("connector_browser=false");
+  });
+
+  it("git が失敗したら、打たないと答えずに投げる", () => {
+    expect(() => connectorBrowserLine(fakeGit({ status: 128, stdout: "" }).git, "b", "h")).toThrow();
   });
 });

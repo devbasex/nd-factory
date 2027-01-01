@@ -3,7 +3,9 @@ import { z } from "zod";
 import { docBranch, docPaths } from "../../document-outline.ts";
 import { idOf } from "../../ids.ts";
 import { ndfAccountName, ndfAuthKind, ndfAuthState, wrapperId } from "../../rows/local.ts";
-import { proposedSettingChange, SETTING_PLAN_CHANGES_MAX, settingPlanChange } from "../../rows/local/setting-proposals.ts";
+import { uuid } from "../../rows/common.ts";
+import { changedSetting, changedSettingValue } from "../../rows/local/setting-changes.ts";
+import { requestedSettingChange, SETTING_PLAN_CHANGES_MAX, settingPlanChange } from "../../rows/local/setting-proposals.ts";
 import { secretDelivery, secretKind, secretName } from "../../rows/secrets.ts";
 import { seatRole } from "../../rows/teams.ts";
 import { colorTheme, conversationLanguage, githubRepo, timeZone } from "../../values.ts";
@@ -23,7 +25,27 @@ export const SETTING_PROPOSALS_OPERATIONS = [
 const settingCallerRole = z.enum(["organizer", "butler", "other"]);
 // ミッションのセッションか開発のセッションが出す案。changes が空なら、今の設定を読むだけ。nd ランタイムは、トグル session_settings が On のときだけ role を載せる。無い要求は other と同じに扱う。
 // トグルが On の開発のセッションで、案を出せるのは organizer と butler だけである
-export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), changes: z.array(proposedSettingChange).max(SETTING_PLAN_CHANGES_MAX), role: settingCallerRole.optional() });
+// mode は、読む・変える（すぐ変えるか案にするかは API が決める）・いつも案にする・前の値へ戻す。無い要求は、changes が空なら read、ほかは plan と同じに扱う。
+// request_id は change と revert の依頼の ID で、同じものが 2 回届いても 1 回だけ変える。change_id は revert が戻す変更
+const settingRequestMode = z.enum(["read", "change", "plan", "revert"]);
+type RequestParts = { readonly mode?: z.infer<typeof settingRequestMode> | undefined; readonly request_id?: string | undefined; readonly change_id?: string | undefined; readonly changes: readonly { readonly kind: string }[] };
+/** mode ごとに要る項目がそろい、要らない項目が無いか */
+function isWellFormed({ mode, request_id, change_id, changes }: RequestParts): boolean {
+  if ((change_id !== undefined) !== (mode === "revert")) return false;
+  if ((mode === "change" || mode === "revert") && request_id === undefined) return false;
+  if (mode === undefined) return changes.every(({ kind }) => kind !== "project_rename");
+  return changes.length > 0 === (mode === "change" || mode === "plan");
+}
+export const settingPlanRequest = z
+  .strictObject({
+    session_id: idOf("ses"),
+    changes: z.array(requestedSettingChange).max(SETTING_PLAN_CHANGES_MAX),
+    role: settingCallerRole.optional(),
+    mode: settingRequestMode.optional(),
+    request_id: uuid.optional(),
+    change_id: idOf("scg").optional(),
+  })
+  .refine(isWellFormed, "mode に要る項目が無いか、要らない項目があります");
 export type SettingPlanRequest = z.infer<typeof settingPlanRequest>;
 // 今の設定。持ち主本人が見られるものだけ。plans は、このセッションの期限の内の案と、変更ごとの状態（新しい順）
 // 省ける項目は、機能 current_settings を知らせた nd ランタイムにだけ載せる値で、載せるときはどれも載せる（ミッションシナリオの手順書が使う。#2183）。
@@ -92,6 +114,7 @@ const projectSettings = z.strictObject({
   plans: sessionPlans,
 });
 export type ProjectSettings = z.infer<typeof projectSettings>;
+// changed は確認なしで変えたか戻した（mode が change か revert の要求だけに返す）。plan_id は、残りの変更を入れた案。
 // planned は案を残した（フロントでの確定を待つ）。refused の reason は断った理由（not_mission・starts_directly・
 // not_in_development・not_own_project・role_read_only・outside_project・not_in_mission と、変更ごとの操作の理由）で、index は断った変更の番号（案の全体なら null）
 export const settingPlanResponse = z.strictObject({
@@ -100,7 +123,9 @@ export const settingPlanResponse = z.strictObject({
     // 使える機能 session_settings を知らせた nd ランタイムにだけ返す。前の版は、この形を読めない
     z.strictObject({ result: z.literal("project_settings"), settings: projectSettings }),
     z.strictObject({ result: z.literal("planned"), plan_id: idOf("spl") }),
-    z.strictObject({ result: z.literal("refused"), reason: z.string().regex(/^[a-z_]{1,64}$/), index: z.int().min(0).nullable() }),
+    z.strictObject({ result: z.literal("changed"), changed: z.array(z.strictObject({ change_id: idOf("scg"), setting: changedSetting })).min(1), plan_id: idOf("spl").optional() }),
+    // current は、後の変更を消さないために戻しを断ったときの、今の値
+    z.strictObject({ result: z.literal("refused"), reason: z.string().regex(/^[a-z_]{1,64}$/), index: z.int().min(0).nullable(), current: changedSettingValue.optional() }),
   ]),
   request_interval_seconds: requestIntervalSeconds,
 });
