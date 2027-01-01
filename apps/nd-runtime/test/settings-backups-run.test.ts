@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { SettingsBackupHanded } from "@nd-factory/contracts/machine-endpoint";
+import { RUNTIME_FEATURES, type SettingsBackupHanded } from "@nd-factory/contracts/machine-endpoint";
 import { SETTINGS_BACKUP_PATHS, type SettingsBackupItem, writeSettingsBackup } from "@nd-factory/contracts/settings-backup";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCollectorContext } from "../src/collect.ts";
@@ -58,6 +58,10 @@ const start = (): void => h.start({ collector: createCollectorContext(docker, {}
 const pathsOf = (name: string): string[] => h.server.paths.filter((path) => path.endsWith(`/settings_backups/${name}`));
 
 describe("runCommand: 設定の控え", () => {
+  it("設定の控えを書けることを、使える機能として知らせる", () => {
+    expect(RUNTIME_FEATURES).toContain("settings_backup");
+  });
+
   it("指示を受けて中身を受け取り、サーバーごとのブランチへ書かせて、書いたコミットと番号を返す。中身と要約値はログに出ない", async () => {
     h.server.settingsBackup = handed(clean, "b".repeat(40));
     start();

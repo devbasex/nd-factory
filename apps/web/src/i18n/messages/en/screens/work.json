@@ -123,6 +123,7 @@
           "written": "ndf-home has a backup of the current settings. The backup is updated when you change settings",
           "stopped": "Another server or a person changed the backup, so writing is paused. Until you import or overwrite it, neither side changes"
         },
+        "outdated": "The nd runtime on your machines is too old to write the settings backup. Update the nd runtime and the backup will be written",
         "overwrite": {
           "action": "Overwrite with the settings here",
           "title": "Overwrite the ndf-home backup with the settings here?",

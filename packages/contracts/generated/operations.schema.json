@@ -40072,6 +40072,10 @@
 "type": "boolean"
 },
 
+"settings_backup": {
+"type": "boolean"
+},
+
 "session_carry": {
 "type": "boolean"
 },
@@ -41169,6 +41173,7 @@
 "handoff",
 "session_move",
 "secret_check",
+"settings_backup",
 "session_carry",
 "quota_state",
 "stored_bytes_30d",
