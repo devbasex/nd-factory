@@ -10,6 +10,7 @@ import type { Approval } from "./approval-material.tsx";
 import { type Decision, ReasonField, useAnswerDraft } from "./decision.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./form.ts";
 import { useStepMarks } from "./verify-marks.ts";
+import { AnswerProject } from "./shown-project.tsx";
 
 // `ndf ask` の検証依頼の材料と答えの欄（docs/nd-factory/detail/decisions.md の「検証依頼」）。
 // 書式の欄（対象・目的・理由・時間と影響・準備）・手順・戻し方を、NDF の書式の順に出す。手順は、開く所・すること・こうなれば正しい、を分けて出し、
@@ -187,6 +188,7 @@ export function VerifyAnswers({ approval, verify, decision, extra, acceptance }:
         </>
       )}
       <div className="nd-answer-bar">
+        <AnswerProject />
         {extra}
         <Button variant="approve" disabled={decision.locked} onClick={() => send("as_expected")}>
           {t(wordKeys.as_expected)}

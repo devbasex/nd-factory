@@ -43,7 +43,8 @@ describe("「承認待ち・問い合わせ」の一覧", () => {
     expect(plain.textContent).toContain(LISTED.title);
     for (const issuer of [...ROLES, ...UNKNOWN]) {
       const row = await rowOf(issuer);
-      expect([row.querySelector("svg"), row.textContent, row.getAttribute("href")]).toEqual([null, plain.textContent, plain.getAttribute("href")]);
+      // プロジェクトの印（#4038）のほかに絵が無い
+      expect([row.querySelector(':scope > :not([data-part="project"]) svg'), row.textContent, row.getAttribute("href")]).toEqual([null, plain.textContent, plain.getAttribute("href")]);
     }
   });
 });

@@ -194,6 +194,12 @@
         "itemUnknown_other": "読み取れない形の依頼がありました（{{count}} 件）",
         "limitExceeded_one": "一度に送れる上限を超えたため、一覧に入りませんでした（{{count}} 件）",
         "limitExceeded_other": "一度に送れる上限を超えたため、一覧に入りませんでした（{{count}} 件）"
+      },
+      "project": {
+        "label": "プロジェクト:",
+        "none": "プロジェクトなし",
+        "unread": "プロジェクトの名前を読めません",
+        "loading": "プロジェクトの名前を読み込んでいます"
       }
     }
   }

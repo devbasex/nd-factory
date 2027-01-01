@@ -21,6 +21,7 @@ import { connectCommand } from "./local/terminal-dialog.tsx";
 import { containerOfRow } from "./local/session-list.ts";
 import { sessionPath } from "./local/session-nav.tsx";
 import { ApprovalBody, useApproval } from "./shared/approval-answer.tsx";
+import type { Approval } from "./shared/approval-material.tsx";
 import { approvalTitle } from "./shared/approval-title.ts";
 import { SessionHaltNote } from "./shared/session-halt.tsx";
 import { AskButton } from "./shared/approval-ask.tsx";
@@ -29,6 +30,7 @@ import { KeptText } from "./shared/kept-text.tsx";
 import { useRestartAsk } from "./shared/restart-ask.tsx";
 import { ChangeMarksContext, createMarkGate, sessionNumbers, useIsShown, WHOLE } from "./shared/change-marks.ts";
 import { useForegroundPolling } from "./shared/foreground-polling.ts";
+import { AnswerProject, AnswerProjectContext, ProjectHead, type ShownProject } from "./shared/shown-project.tsx";
 import { CommandBlock, RunOnMachine } from "./shared/run-on-machine.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
@@ -85,10 +87,12 @@ type ApprovalWaitingProps = DetailProps & {
   missing?: ReactNode;
   // 読めた依頼の題（まだ読めていなければ null）と、見つからないか見られないか
   onRead?: (read: { title: string | null; missing: boolean }) => void;
+  // 一覧に無い依頼の、題の上に出すプロジェクト。一覧の行の詳細では、枠が出す
+  projectOf?: (approval: Approval) => ShownProject;
 };
 
 /** 承認と `ndf ask` の質問。onSettled は、答えが確定したときに呼ぶ */
-export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSettled, missing, onRead }: ApprovalWaitingProps) {
+export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSettled, missing, onRead, projectOf }: ApprovalWaitingProps) {
   const { t } = useI18n();
   const open = useApproval({ client, io, approvalId, ...(projectId === undefined ? {} : { projectId }), returnTo: "/approvals", onSettled });
   const restart = useRestartAsk(client, io, "/approvals");
@@ -99,7 +103,8 @@ export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSe
     onRead?.({ title, missing: notFound });
   }, [title, notFound]);
   if (missing !== undefined && notFound) return missing;
-  return (
+  const project = open.approval === null ? undefined : projectOf?.(open.approval);
+  const body = (
     <EditorOpenerContext value={openFile}>
       <ApprovalBody
         open={open}
@@ -112,6 +117,13 @@ export function ApprovalWaiting({ client, io, frame, approvalId, projectId, onSe
         titled={projectId !== undefined}
       />
     </EditorOpenerContext>
+  );
+  if (project === undefined) return body;
+  return (
+    <AnswerProjectContext value={project}>
+      <ProjectHead project={project} />
+      {body}
+    </AnswerProjectContext>
   );
 }
 
@@ -238,6 +250,7 @@ function BrowserWaiting({ approval, now }: { approval: Extract<BellItem["about"]
           },
         ]}
       />
+      <AnswerProject />
       <p className="nd-note">{t("screens.approvals.detail.browserCare")}</p>
     </>
   );
@@ -269,6 +282,7 @@ function PermissionWaiting({ item, place, choice }: { item: BellItem; place: Pla
           { name: t("screens.approvals.detail.choice"), value: t(CHOICE_KEYS[choice]) },
         ]}
       />
+      <AnswerProject />
       <p>{t("screens.approvals.detail.permission")}</p>
       <CommandBlock command={connectCommand(place)} />
     </>
@@ -316,6 +330,7 @@ export function ItemWaiting({ client, io, item, asked, onSent, onDismissed, onAn
         <>
           <p>{t(about.reason === undefined ? "screens.approvals.detail.login" : "screens.approvals.detail.loginExpired")}</p>
           {about.reason == null ? null : <p className="nd-plain">{about.reason}</p>}
+          <AnswerProject />
           <p>
             <Link className="nd-link-block" to={item.to}>
               {t(about.reason === undefined ? "screens.approvals.detail.openLogin" : "screens.approvals.detail.openAuth")}

@@ -15,6 +15,7 @@ import { SessionFeedContext } from "./local/session-feed.ts";
 import { useResume } from "./local/session-secrets.tsx";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { AnswerProject } from "./shared/shown-project.tsx";
 
 // 「承認待ち・問い合わせ」で選んだ、失敗したか中断した実行の操作（docs/nd-factory/detail/web-navigation.md の「止まった実行の対処」）。
 // どの行にも、利用者ができる操作を置く（#974）
@@ -87,6 +88,7 @@ function ItemWaiting<R extends StoppedRoute>({ client, action, io, place, item, 
   return (
     <div data-part="run-actions">
       <div className="nd-control-buttons">
+        <AnswerProject />
         <Button variant="primary" needsConnection={!online} disabled={busy} onClick={ask}>
           {t("screens.approvals.actions.askConversation")}
         </Button>
@@ -201,6 +203,7 @@ function RunWaiting<R extends StoppedRoute>({ client, io, action, place, run, as
     <div data-part="run-actions">
       <RunNotes run={run} seen={seen} stopped={stopped} containerState={container.state} busy={action.busy} />
       <div className="nd-control-buttons">
+        <AnswerProject />
         {askFirst ? askButton : null}
         {stopped ? (
           <Button variant="primary" {...pressable} onClick={() => resume.press(container)}>
@@ -262,6 +265,7 @@ export function ResumeWaiting<R extends StoppedRoute>({ client, io, item, return
       <p data-part="resume-count">{t("screens.approvals.detail.resume.count", { count: item.about.count })}</p>
       {container !== undefined && stopped ? (
         <div className="nd-control-buttons">
+          <AnswerProject />
           <Button variant="primary" disabled={action.busy || resume.reading || block !== null} aria-describedby={block === null ? undefined : note} onClick={() => resume.press(container)}>
             {t("local.control.resume")}
           </Button>

@@ -194,6 +194,12 @@
         "itemUnknown_other": "{{count}} requests had an unknown format.",
         "limitExceeded_one": "{{count}} request was left out because the list hit its limit.",
         "limitExceeded_other": "{{count}} requests were left out because the list hit its limit."
+      },
+      "project": {
+        "label": "Project:",
+        "none": "No project",
+        "unread": "Project name unavailable",
+        "loading": "Loading the project name"
       }
     }
   }

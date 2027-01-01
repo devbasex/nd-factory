@@ -9,6 +9,7 @@ import type { Approval } from "./approval-material.tsx";
 import type { Decision } from "./decision.tsx";
 import { type SettingsAction, useSettingsAction } from "./settings-action.ts";
 import { ActionNotes, AskDialog } from "./settings-parts.tsx";
+import { AnswerProject } from "./shown-project.tsx";
 
 // 会話から頼まれた再起動の確かめ（docs/nd-factory/detail/session-restarts.md の「会話から頼む」）。
 // 会話は `ndf ask` で再起動の区分の質問を出すだけで、持ち主が「再起動」を押したときに、フロントが持ち主のログインで再起動を送る。
@@ -46,6 +47,7 @@ export function RestartAnswers({ approval, decision, restart, io, extra }: { app
     <div className="nd-answers" data-answers="" data-restart-ask="">
       <p className="nd-note">{t("local.ask.restartNote")}</p>
       <div className="nd-answer-bar">
+        <AnswerProject />
         {extra}
         <Button variant="primary" data-control="restart" needsConnection={!io.online()} disabled={locked} onClick={() => restart.start(place, () => reply("local.ask.restartAccepted"))}>
           {t("local.control.restart")}
