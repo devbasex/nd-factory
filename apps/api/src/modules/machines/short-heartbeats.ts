@@ -55,6 +55,7 @@ const PARTS: Readonly<Record<keyof HeartbeatRequest, PartKind>> = {
   front_digests: "standing",
   front_records_taken: "standing",
   statuses: "changed",
+  session_skills_remaining: "changed",
   queues: "changed",
   dev_containers: "changed",
   dev_containers_remaining: "changed",

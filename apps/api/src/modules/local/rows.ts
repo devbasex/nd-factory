@@ -1,9 +1,8 @@
 import { readRow, sameValue } from "@nd-factory/contracts/row-codec";
-import { TAIL_BYTES, type ChunkItem, type HeartbeatSession, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
-import type { SessionCommands } from "@nd-factory/contracts/session-commands";
+import { TAIL_BYTES, type ChunkItem, type HeartbeatRequest, type HeartbeatSession, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import type { RowKey } from "@nd-factory/contracts/rows/common";
-import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localInputCodec, type LocalInputRow, localSessionCodec, localSessionFormsCodec, localSessionRowV2, readMarkCodec, sessionCommandsCodec, sessionCommandsKey, statusCodec, statusRow, tailCodec, type SessionContainerRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localInputCodec, type LocalInputRow, localSessionCodec, localSessionFormsCodec, localSessionRowV2, readMarkCodec, sessionCommandsCodec, sessionCommandsKey, type SessionCommandsRow, statusCodec, statusRow, tailCodec, type SessionContainerRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db, Page, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
@@ -57,11 +56,12 @@ export async function readSession(db: Db, machineId: Id<"mch">, containerId: str
   return raw === null ? null : assembleConversation(raw);
 }
 
-// 会話で使える命令。別の行に無ければ（まだ移していない会話）、会話の行に残る前の値。どちらも無ければ null
-export async function readCommands(db: Db, session: Conversation, nowMs: number): Promise<SessionCommands | null> {
+// 会話で使える命令と、その Skill の残りの数。別の行に無ければ（まだ移していない会話）、会話の行に残る前の値（残りの数は無い）。どちらも無ければ null
+export async function readCommands(db: Db, session: Conversation, nowMs: number): Promise<Pick<SessionCommandsRow, "commands" | "skills_remaining"> | null> {
   const raw = await db.get("local", sessionCommandsKey(session), true);
   const read = raw === null ? null : readRow(sessionCommandsCodec, raw);
-  return read?.ok === true && !isExpired(read.row.expire_at, nowMs) ? read.row.commands : (session.commands ?? null);
+  if (read?.ok === true && !isExpired(read.row.expire_at, nowMs)) return read.row;
+  return session.commands === undefined ? null : { commands: session.commands };
 }
 
 // 手元の会話の行だけが載る索引（tables.ts）。マシンの区切りの起動の時刻を持つ行は、会話の行だけである
@@ -174,14 +174,14 @@ export async function listSessionRows(db: Db, machineId: Id<"mch">): Promise<boo
 }
 
 // その本体の下のサブエージェントの会話の行だけを返す。TTL を過ぎてまだ消えていない行を除いてから SUBAGENT_LIST_MAX 件で切り、
-// 最後にチャンクを受けた時刻の新しい順に返す（期限切れの行が枠を埋めて、期限内の会話が欠けないようにする）
-export async function readSubagentSessions(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, nowMs: number): Promise<readonly ListedSessionRow[]> {
+// 最後にチャンクを受けた時刻の新しい順に返す（期限切れの行が枠を埋めて、期限内の会話が欠けないようにする）。
+// remaining は、上限で切って返さなかった残りの数（切っていなければ 0）。期限切れの行は数えない
+export async function readSubagentSessions(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, nowMs: number): Promise<{ readonly rows: readonly ListedSessionRow[]; readonly remaining: number }> {
   // サブエージェントの会話の行のソートキーは SESSION#<コンテナの ID>#<ラッパーの ID>#SUB#<エージェントの ID> の 5 区切り
-  const rows = await readListed(db, machineId, await ofContainers(db, machineId, [containerId]), `${sessionSortOf(containerId, sessionId, null)}#SUB#`, 5);
-  return rows
-    .filter((row) => !isExpired(row.expire_at, nowMs))
-    .slice(0, SUBAGENT_LIST_MAX)
-    .sort((a, b) => (b.last_chunk_at ?? "").localeCompare(a.last_chunk_at ?? ""));
+  const found = await readListed(db, machineId, await ofContainers(db, machineId, [containerId]), `${sessionSortOf(containerId, sessionId, null)}#SUB#`, 5);
+  const alive = found.filter((row) => !isExpired(row.expire_at, nowMs));
+  const rows = alive.slice(0, SUBAGENT_LIST_MAX);
+  return { rows: rows.sort((a, b) => (b.last_chunk_at ?? "").localeCompare(a.last_chunk_at ?? "")), remaining: alive.length - rows.length };
 }
 
 // 状態を読む、置き場ごとの終わった会話の数。新しい会話の状態がまだ届かない間、フロントが前の会話の状態で補う
@@ -261,12 +261,13 @@ export async function purgePrefix(db: Db, machineId: string, prefix: string): Pr
 
 // 届いた使える命令と、会話の行に残る前の形の使える命令を、別の行に書く。会話の行から前の値を外す書き込み（buildSessionWrites）より先に確定させる。
 // 大きい行が会話の数だけ並ぶと 1 つのトランザクションの上限を超えるので、1 行ずつ書く。同じ値の上書きなので、後の確定が外れても次の要求が書き直せる
-async function moveCommands(db: Db, machineId: Id<"mch">, sessions: readonly HeartbeatSession[], existing: readonly (Conversation | null)[], nowMs: number, retention: Retention): Promise<void> {
+async function moveCommands(db: Db, machineId: Id<"mch">, sessions: readonly HeartbeatSession[], skillsRemaining: HeartbeatRequest["session_skills_remaining"], existing: readonly (Conversation | null)[], nowMs: number, retention: Retention): Promise<void> {
   await Promise.all(
     sessions.map(async ({ container_id, session_id, commands: sent }, index) => {
       const commands = sent ?? existing[index]?.commands;
       if (commands === undefined) return;
-      const row = rowToCreate(sessionCommandsCodec, { version: 1, machine_id: machineId, container_id, session_id, commands, expire_at: Math.floor(nowMs / 1000) + retention(container_id) });
+      const count = skillsRemaining?.find((one) => one.container_id === container_id && one.session_id === session_id)?.count;
+      const row = rowToCreate(sessionCommandsCodec, { version: 1, machine_id: machineId, container_id, session_id, commands, ...(count === undefined ? {} : { skills_remaining: count }), expire_at: Math.floor(nowMs / 1000) + retention(container_id) });
       await writeAtomically(db, [{ ...putIfAbsent({ table: "local", item: row, onConflict: "fail" }), condition: ANY }]);
     }),
   );
@@ -275,11 +276,11 @@ async function moveCommands(db: Db, machineId: Id<"mch">, sessions: readonly Hea
 // ハートビートのセッションファイル（コンテナの ID とラッパーの ID の組）ごとに、手元の会話の行をまとめて強整合で読み、行ごとの書き込みを返す。自分で書くのは、使える命令の行（moveCommands）と、前の形の会話を新しい形へ移す書き込み（moveConversation）だけ。
 // 行があり TTL を過ぎていなければ、値が変わったとき（確かめた時刻だけなら 60 秒ごと）だけ、読んだ版を条件に名前・役割・起動の時刻・開いている問い・会話の状態・NDF のバージョン・コンテナの名前だけを書き（会話の状態と NDF のバージョンは、載せなければ消す）、会話ログの ID ごとの位置（files）・連番・TTL は変えない。
 // 行が無ければ作り、TTL を過ぎていれば TTL を今から残す長さ（retention）にする（送り済みの位置の行は、その行の期限で空とみなす）。連番は、TTL を過ぎてまだ消えていない行では次の値を残し、行が無いときは今のミリ秒から始める
-export async function buildSessionWrites(db: Db, machineId: Id<"mch">, sessions: readonly ReportedSession[], nowMs: number, retention: Retention): Promise<readonly TransactItem[]> {
+export async function buildSessionWrites(db: Db, machineId: Id<"mch">, { sessions, session_skills_remaining }: Pick<HeartbeatRequest, "session_skills_remaining"> & { readonly sessions: readonly ReportedSession[] }, nowMs: number, retention: Retention): Promise<readonly TransactItem[]> {
   // 同じ組が 2 つ並ぶと 1 つのトランザクションで同じ行を 2 回書くので、後の値を取る
   const unique = [...new Map(sessions.map((session) => [`${session.container_id}\u0000${session.session_id}`, session])).values()];
   const existing = await Promise.all(unique.map((session) => readSession(db, machineId, session.container_id, session.session_id, null)));
-  await moveCommands(db, machineId, unique, existing, nowMs, retention);
+  await moveCommands(db, machineId, unique, session_skills_remaining, existing, nowMs, retention);
   const writes = await Promise.all(unique.map(async (session, index): Promise<TransactItem[]> => {
     const expireAt = Math.floor(nowMs / 1000) + retention(session.container_id);
     const read = existing[index] ?? null;

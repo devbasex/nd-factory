@@ -18,6 +18,8 @@
       "subagentThread": "Subagent conversation",
       "subagentCount": "{{messages}} messages, {{tools}} tool calls",
       "subagentMissing": "The subagent conversation was not found on the machine",
+      "subagentUnlisted": "This subagent conversation is not in the loaded list, which was cut at its limit",
+      "subagentRest": "To read them all, ask in this conversation: \"List every subagent log of this conversation without omitting any, and show me the contents\"",
       "fromScreen": "Sent from the app",
       "fromAgent": {
         "plain": "Request from nd-factory (not written by a person)",

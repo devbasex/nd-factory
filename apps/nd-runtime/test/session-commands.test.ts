@@ -1,4 +1,4 @@
-import { SKILL_DESCRIPTION_MAX } from "@nd-factory/contracts/session-commands";
+import { SESSION_SKILLS_MAX, SKILL_DESCRIPTION_MAX } from "@nd-factory/contracts/session-commands";
 import { describe, expect, it } from "vitest";
 import { COMMAND_RESULT_WAIT_MS, commandStep, commandsOf, compactedOfReads, type CommandSituation, skillsOfListing, skillsOfLog, skillsOfReads } from "../src/session-commands.ts";
 
@@ -13,7 +13,7 @@ const base64 = (lines: readonly string[]): string => Buffer.from(`${lines.join("
 
 describe("skillsOfListing", () => {
   it("`- <名前>: <説明>` の行から名前と説明を読み、説明の無い行は空の説明にする", () => {
-    expect(skillsOfListing("- ndf:release: Release a merged change.\n- simplify\n- review: Review the diff: twice.")).toEqual([
+    expect(skillsOfListing("- ndf:release: Release a merged change.\n- simplify\n- review: Review the diff: twice.").skills).toEqual([
       { name: "ndf:release", description: "Release a merged change." },
       { name: "simplify", description: "" },
       { name: "review", description: "Review the diff: twice." },
@@ -21,16 +21,24 @@ describe("skillsOfListing", () => {
   });
 
   it("形に合わない行と、同じ名前の 2 つ目は読まず、長い説明は上限の長さで切る", () => {
-    const skills = skillsOfListing(`見出し\n- bad/name: x\n- one: ${"あ".repeat(SKILL_DESCRIPTION_MAX + 5)}\n- one: again`);
+    const { skills, remaining } = skillsOfListing(`見出し\n- bad/name: x\n- one: ${"あ".repeat(SKILL_DESCRIPTION_MAX + 5)}\n- one: again`);
     expect(skills.map((skill) => skill.name)).toEqual(["one"]);
     expect([...(skills[0]?.description ?? "")]).toHaveLength(SKILL_DESCRIPTION_MAX);
+    expect(remaining).toBe(0);
+  });
+
+  it("上限を超えた分は、残りの数で返す。形に合わない行と同じ名前の 2 つ目は数えない（#4025）", () => {
+    const lines = (count: number) => Array.from({ length: count }, (_, i) => `- skill-${i}: S.`);
+    const cut = skillsOfListing([...lines(SESSION_SKILLS_MAX + 2), "- skill-0: again", `- skill-${SESSION_SKILLS_MAX}: again`, "- bad/name: x"].join("\n"));
+    expect([cut.skills.length, cut.skills.at(-1)?.name, cut.remaining]).toEqual([SESSION_SKILLS_MAX, `skill-${SESSION_SKILLS_MAX - 1}`, 2]);
+    expect(skillsOfListing(lines(SESSION_SKILLS_MAX).join("\n")).remaining).toBe(0);
   });
 });
 
 describe("skillsOfLog", () => {
   it("最後の `skill_listing` の行を読む。利用者の文に同じ語があっても読まない", () => {
     const text = [listingLine("- old: Old."), userLine('"skill_listing" を説明して'), listingLine("- new: New.")].join("\n");
-    expect(skillsOfLog(text)).toEqual([{ name: "new", description: "New." }]);
+    expect(skillsOfLog(text)).toEqual({ skills: [{ name: "new", description: "New." }], remaining: 0 });
   });
 
   it("`skill_listing` の行が無ければ null", () => {
@@ -53,8 +61,8 @@ describe("skillsOfReads", () => {
       { path: "/nd-relay/c/unknown.jsonl", body: base64([listingLine("- stray: Stray.")]) },
     ];
     expect(skillsOfReads(reads, convs)).toEqual([
-      { containerId: SES, sessionId: "organizer-1", skills: [{ name: "ndf:release", description: "Release." }] },
-      { containerId: OTHER, sessionId: "organizer-1", skills: [{ name: "carul:deploy", description: "Deploy carul." }] },
+      { containerId: SES, sessionId: "organizer-1", listing: { skills: [{ name: "ndf:release", description: "Release." }], remaining: 0 } },
+      { containerId: OTHER, sessionId: "organizer-1", listing: { skills: [{ name: "carul:deploy", description: "Deploy carul." }], remaining: 0 } },
     ]);
   });
 

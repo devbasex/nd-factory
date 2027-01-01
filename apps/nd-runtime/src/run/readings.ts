@@ -1,9 +1,8 @@
 import type { HeartbeatPlace, MessageState, QuestionState } from "@nd-factory/contracts/machine-endpoint";
-import type { SessionSkill } from "@nd-factory/contracts/session-commands";
 import type { CollectorUnavailable, CollectResult } from "../collect.ts";
 import { type ChangedStatus, type ContainerScan, type Conv, keyOf } from "../conversations.ts";
 import type { ChangedLog, LogProbe } from "../pause-ranges.ts";
-import { compactedOfReads, skillsOfReads } from "../session-commands.ts";
+import { compactedOfReads, type SkillListing, skillsOfReads } from "../session-commands.ts";
 import type { StatusRecord, TranscriptRecord } from "../state.ts";
 import type { RunBase } from "./base.ts";
 
@@ -39,7 +38,7 @@ export type Readings = {
   /** 最後のハートビートに載せた置き場（状態の写しの「集めているコンテナ」） */
   lastPlaces: HeartbeatPlace[];
   /** 会話（keyOf）ごとの、会話ログの最後の `skill_listing` の行の Skill（メモリ） */
-  readonly sessionSkills: Map<string, SessionSkill[]>;
+  readonly sessionSkills: Map<string, SkillListing>;
   /** 会話（keyOf）ごとの、会話ログに要約の区切りの行を最後に読んだ時刻（メモリ） */
   readonly compactedAt: Map<string, number>;
   allConvs(): Conv[];
@@ -56,7 +55,7 @@ export function createReadings({ initial, keep, now }: RunBase): Readings {
   const allConvs = (): Conv[] => [...readings.containerDraining, ...(readings.containerScan?.convs ?? [])];
   /** この回に読めた会話ログの増えた分から、本体の会話の最後の Skill を覚える。会話ログを頭から読み直さない */
   const noteSkills = (reads: CollectResult["reads"]): void => {
-    for (const { containerId, sessionId, skills } of skillsOfReads(reads, allConvs())) readings.sessionSkills.set(keyOf(containerId, sessionId), skills);
+    for (const { containerId, sessionId, listing } of skillsOfReads(reads, allConvs())) readings.sessionSkills.set(keyOf(containerId, sessionId), listing);
     for (const { containerId, sessionId } of compactedOfReads(reads, allConvs())) readings.compactedAt.set(keyOf(containerId, sessionId), now());
   };
   /** status のうち、最後に送った値から変わったもの */
