@@ -1,5 +1,7 @@
+import { versionRestartAsks } from "@nd-factory/contracts/ndf-run";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { exitCodeOf, SCRIPT, type SessionManager, sessionNames, START_MS } from "../session-containers.ts";
+import type { CommandResult } from "../command.ts";
 import type { ManagerDeps, SessionHost } from "./host.ts";
 import type { InstructionQueue } from "./queue.ts";
 
@@ -20,13 +22,26 @@ function standbyAtOf(stdout: string): string | null {
   return at !== undefined && utcDateTime.safeParse(at).success ? at : null;
 }
 
+/** バトラーを立てられない理由が NDF のメジャーバージョンの違いのときの、session.sh の `butler` の終了コードと、2 つのバージョンを出す行の頭 */
+const VERSION_MIXED_CODE = 23;
+const VERSION_MIXED_LINE = /^version_mixed: (\d+) (\d+)$/m;
+/** NDF のメジャーバージョンの違い。running は動いている中継、current は今入っている NDF */
+type MixedVersions = { readonly running: number; readonly current: number };
+/** バトラーの立て直しの失敗が、メジャーバージョンの違いによるものか。ほかの失敗なら null */
+function mixedVersionsOf(result: CommandResult | null): MixedVersions | null {
+  const found = result?.code === VERSION_MIXED_CODE ? VERSION_MIXED_LINE.exec(result.stdout) : null;
+  return found === null ? null : { running: Number(found[1]), current: Number(found[2]) };
+}
+/** バトラーの立て直しが続けて失敗した様子。kind は失敗の種類で、替わったら数え直す。asked は、再起動を聞く手順が済んだか、askFailures はその手順が続けて失敗した数 */
+type ButlerFailures = { readonly kind: string; readonly count: number; readonly asked: boolean; readonly askFailures: number };
+
 /** バトラーと待機モード */
 export function createStandbys(deps: ManagerDeps, { run, isPaused, patrolFailed }: SessionHost, { settled }: InstructionQueue) {
   const { machineId, signal } = deps;
   /** バトラーの立て直しを打っている途中のセッション */
   const keepingButlers = new Set<string>();
-  /** セッションごとの、バトラーの立て直しが続けて失敗した数 */
-  const butlerFailures = new Map<string, number>();
+  /** セッションごとの、バトラーの立て直しの続いた失敗 */
+  const butlerFailures = new Map<string, ButlerFailures>();
   /** 待機モードにいるセッションの、入った時刻（null は入っていない）。手順の出力で確かめたセッションだけを持つ */
   const standbys = new Map<string, string | null>();
   /** 待機モードに入れるか戻す手順を打っている途中のセッション */
@@ -38,22 +53,52 @@ export function createStandbys(deps: ManagerDeps, { run, isPaused, patrolFailed 
 
   // ---- バトラー ----
 
+  /** 再起動するかを持ち主に 1 回だけ聞く。重ねないことは手順（ask-restart）が作業場所の印で見るので、nd ランタイムが起き直した後に打ってもよい */
+  const askRestart = async (sessionId: string, { running, current }: MixedVersions): Promise<void> => {
+    const args = ["exec", "-i", sessionNames(sessionId, machineId).container, ...SCRIPT, "ask-restart", String(running), String(current)];
+    const result = await run(args, START_MS, undefined, undefined, JSON.stringify(versionRestartAsks(running, current))).catch(() => null);
+    const failures = butlerFailures.get(sessionId);
+    if (failures === undefined || signal?.aborted === true) return;
+    if (result?.code === 0) {
+      butlerFailures.set(sessionId, { ...failures, asked: true });
+      return;
+    }
+    const askFailures = failures.askFailures + 1;
+    butlerFailures.set(sessionId, { ...failures, askFailures });
+    if (askFailures === BUTLER_FAILURES_TO_REPORT) deps.onProblem("session_restart_not_asked", { session_id: sessionId, ...exitCodeOf(result) });
+  };
+
+  /** バトラーの立て直しの失敗を数える。続いたら記録に残し、メジャーバージョンの違いなら、依頼を出せるまで再起動を聞く */
+  const butlerFailed = async (sessionId: string, result: CommandResult | null): Promise<void> => {
+    const mixed = mixedVersionsOf(result);
+    const kind = mixed === null ? "other" : `${mixed.running} ${mixed.current}`;
+    const before = butlerFailures.get(sessionId);
+    const failures = before?.kind === kind ? { ...before, count: before.count + 1 } : { kind, count: 1, asked: false, askFailures: 0 };
+    butlerFailures.set(sessionId, failures);
+    if (failures.count === BUTLER_FAILURES_TO_REPORT) {
+      if (mixed === null) deps.onProblem("session_butler_not_started", { session_id: sessionId, ...exitCodeOf(result) });
+      else deps.onProblem("session_butler_version_mixed", { session_id: sessionId, ...exitCodeOf(result), running_major: mixed.running, current_major: mixed.current });
+    }
+    if (mixed !== null && failures.count >= BUTLER_FAILURES_TO_REPORT && !failures.asked) await askRestart(sessionId, mixed);
+  };
+
   const keepButler = async (sessionId: string): Promise<void> => {
     keepingButlers.add(sessionId);
     // 始める・止める途中の手順と重ねない
     await settled(sessionId);
     const result = await run(["exec", sessionNames(sessionId, machineId).container, ...SCRIPT, "butler"], START_MS).catch(() => null);
-    keepingButlers.delete(sessionId);
     if (result?.code === 0) {
+      keepingButlers.delete(sessionId);
       butlerFailures.delete(sessionId);
       // 待機モードの印のあるセッションでは、立て直さずに入った時刻を出す
       if (!standingBy.has(sessionId)) standbys.set(sessionId, standbyAtOf(result.stdout));
       return;
     }
-    if (signal?.aborted === true || (await isPaused(sessionId))) return;
-    const failures = (butlerFailures.get(sessionId) ?? 0) + 1;
-    butlerFailures.set(sessionId, failures);
-    if (failures === BUTLER_FAILURES_TO_REPORT) deps.onProblem("session_butler_not_started", { session_id: sessionId, ...exitCodeOf(result) });
+    try {
+      if (signal?.aborted !== true && !(await isPaused(sessionId))) await butlerFailed(sessionId, result);
+    } finally {
+      keepingButlers.delete(sessionId);
+    }
   };
 
   // ---- 待機モード ----

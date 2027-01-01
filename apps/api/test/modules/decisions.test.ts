@@ -12,6 +12,7 @@ import { materialParts } from "../../src/modules/decisions/material.ts";
 import { readinessOf } from "../../src/modules/notices/deliver.ts";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
 import { connectionCodec, localSessionCodec, type LocalInputRow } from "@nd-factory/contracts/rows/local";
+import { RESTART_ASK_SOURCE } from "@nd-factory/contracts/ndf-run";
 import { TRIAGE_REPEATED_NOTE } from "@nd-factory/contracts/triage";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import { inputsList, moveTo, readInputs } from "../../src/modules/local/inputs.ts";
@@ -1670,6 +1671,98 @@ describe("オーガナイザーが先に捌く（#1385）", () => {
     expect(w.table.rows("notices").map((r) => [r["kind"], r["target_id"]])).toEqual([["question", id]]);
     expect(await toldTo(w, "organizer-1")).toEqual([expect.stringContaining(`- acme/web・期限までに捌かず人へ出た・${ASK.question}`)]);
     expect(await w.triages([triage({ action: "answer", word: "reply" as const, option: "足さない" })])).toEqual([{ result: "refused", status: 409, reason: "triage_closed" }]);
+  });
+
+  describe("捌く者がいなくなったとき（#3869）", () => {
+    const MINUTES = 60_000;
+    /** 会話が今終わったことにする */
+    const ends = (w: World, role: "organizer" | "butler") => w.table.seed("local", { ...conversationRow(w, role), state: { kind: "ended", at: new Date(w.now.ms).toISOString() } });
+    const beat = (w: World) => w.waits([place([DIGEST])]);
+
+    it("バトラーが終わって 2 分たつと、残っていた質問をオーガナイザー待ち（今から 20 分）に替えて頼み、渡っていないバトラーへの文を取り下げる", async () => {
+      const { w, id, counts } = await held(asking(), { butler: true });
+      await beat(w);
+      ends(w, "butler");
+      w.now.ms += 2 * MINUTES - 1;
+      await beat(w);
+      expect(approvalRow(w, id)).toMatchObject({ triage: "butler" });
+      w.now.ms += 1;
+      await beat(w);
+      expect(approvalRow(w, id)).toMatchObject({ triage: "organizer", triage_until: new Date(w.now.ms + 20 * MINUTES).toISOString() });
+      expect(await toldTo(w, "organizer-1")).toEqual([expect.stringContaining("オーガナイザーの権限で済むものは")]);
+      expect((await readInputs(w.db, MCH, w.now.ms)).filter((r) => r.session_id === "butler-1").map((r) => r.state)).toEqual(["withdrawn"]);
+      expect(await counts()).toEqual({ waiting: 0, stopped: 0 });
+      // オーガナイザーも期限までに捌かなければ、期限が過ぎた時点で人へ出る
+      w.now.ms += 20 * MINUTES;
+      expect(await detail(w, id)).toMatchObject({ answerable: true, triage_reason: "timed_out" });
+      await beat(w);
+      expect(w.table.rows("notices").map((r) => [r["kind"], r["target_id"]])).toEqual([["question", id]]);
+    });
+
+    it("バトラーが戻っても、オーガナイザー待ちに替えた質問は戻さない", async () => {
+      const { w, id } = await held(asking(), { butler: true });
+      ends(w, "butler");
+      w.now.ms += 2 * MINUTES;
+      await beat(w);
+      w.table.seed("local", conversationRow(w, "butler"));
+      await beat(w);
+      expect(approvalRow(w, id)).toMatchObject({ triage: "organizer" });
+      expect(await toldTo(w, "butler-1")).toEqual([]);
+    });
+
+    it.each([["バトラー待ち", true], ["オーガナイザー待ち", false]] as const)("%sの質問は、オーガナイザーも終わって 2 分たつと、次のハートビートで人へ出て 1 回だけ知らせる", async (_name, butler) => {
+      const { w, id } = await held(asking(), { butler });
+      ends(w, "organizer");
+      if (butler) ends(w, "butler");
+      w.now.ms += 2 * MINUTES;
+      await beat(w);
+      await beat(w);
+      expect(approvalRow(w, id)).toMatchObject({ triage: "human", triage_reason: "no_organizer" });
+      expect(await detail(w, id)).toMatchObject({ answerable: true, can_answer: true });
+      expect(w.table.rows("notices").map((r) => [r["kind"], r["target_id"]])).toEqual([["question", id]]);
+    });
+
+    it("終わって 2 分たった後に届いた質問は、オーガナイザーがいればオーガナイザー待ち、いなければすぐ人へ出す", async () => {
+      for (const [ended, expected] of [
+        [["butler"], { triage: "organizer" }],
+        [["butler", "organizer"], { triage: "human", triage_reason: "no_organizer" }],
+      ] as const) {
+        const w = sessionWorld();
+        stayConnected(w);
+        for (const role of ["organizer", "butler"] as const) w.table.seed("local", conversationRow(w, role));
+        for (const role of ended) ends(w, role);
+        w.now.ms += 2 * MINUTES;
+        await beat(w);
+        expect(await w.requestApproval(asking())).toBe("recorded");
+        const [row] = await listed(w);
+        expect(approvalRow(w, row?.["approval_id"])).toMatchObject(expected);
+      }
+    });
+
+    it("バトラーが終わっても、先に入った答えと、動いていないセッションの質問は替えない", async () => {
+      const answered = await held(asking(), { butler: true });
+      expect(await answered.w.triages([triage({ action: "answer", word: "reply" as const, option: "足さない" })])).toEqual([{ result: "recorded", question_id: null }]);
+      ends(answered.w, "butler");
+      answered.w.now.ms += 2 * MINUTES;
+      await beat(answered.w);
+      expect(approvalRow(answered.w, answered.id)).toMatchObject({ state: "answered", triage: "butler" });
+
+      const paused = await held(asking(), { butler: true });
+      ends(paused.w, "butler");
+      paused.w.session({ state: "paused" });
+      paused.w.now.ms += 2 * MINUTES;
+      await beat(paused.w);
+      expect(approvalRow(paused.w, paused.id)).toMatchObject({ triage: "butler" });
+    });
+
+    it("セッションの再起動を聞く質問は、オーガナイザーとバトラーがいても人へ直に出し、AI の答えを human_only で断る", async () => {
+      const { w, id, row, asks } = await held(asking({ material: materialOf({ ...ASK, source: RESTART_ASK_SOURCE }) }), { butler: true });
+      expect(row).toMatchObject({ gate: "ask", answerable: true, triaged_by: null });
+      await beat(w);
+      expect(await asks()).toEqual([]);
+      expect(await w.triages([triage({ action: "answer", word: "reply" as const, option: "足さない" })])).toEqual([{ result: "refused", status: 403, reason: "human_only" }]);
+      expect(await detail(w, id)).toMatchObject({ state: "waiting", answerable: true, can_answer: true });
+    });
   });
 
   // PC の接続が切れている間（#3606）。reconnect は、つながり直した最初のハートビートがマシンの行と依頼へ書くもの

@@ -35,6 +35,7 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   "connectors.figma": "recorded",
   "connectors.custom": "recorded",
   "connectors.hubspot": "recorded",
+  "connectors.google_workspace": "recorded",
   // 一覧の受け取りと読み取りは、ひとりでに呼ばれる。使ったことになるのは「テスト開始」と「このテストは要らない」
   acceptance_tests: ["acceptance_tests.start"],
   message_history: "unmeasured",

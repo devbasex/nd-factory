@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "d8b14fe0785177f22ccb133aa09fee076e966364",
-    "tag": "ndf--v13.0.1"
+    "commit": "34de67bd65df9e564693c74adead613533aac436",
+    "tag": "ndf--v13.0.3"
   },
   "sections": [
     {
@@ -189,6 +189,26 @@
       "en": {
         "title": "Answer the design approval",
         "summary": "Look at the design or mockup, answer, and see what happens after you approve"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/skip-design-review.md",
+      "id": "ndf-skip-design-review",
+      "audience": "user",
+      "en": {
+        "title": "Skip the design review and start building",
+        "summary": "Switch to building right away after the design question appears, and check that the old question is gone"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/old-design-question.md",
+      "id": "ndf-old-design-question",
+      "audience": "user",
+      "en": {
+        "title": "When an old design question remains",
+        "summary": "Decide what to do with a design question left over although the design-first setting is off"
       }
     },
     {
@@ -586,6 +606,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/not-started.md",
+      "id": "ndf-not-started",
+      "audience": "user",
+      "en": {
+        "title": "See what work that has not started is waiting for",
+        "summary": "Use the progress table to tell whether to just wait or do something yourself"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/change-order.md",
       "id": "ndf-change-order",
       "audience": "user",
@@ -656,12 +686,62 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/stage-and-approval.md",
+      "id": "ndf-stage-and-approval",
+      "audience": "user",
+      "en": {
+        "title": "How stages and approvals relate",
+        "summary": "Compare the stages, and see when approval questions appear in your project"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/auto-stage.md",
+      "id": "ndf-auto-stage",
+      "audience": "user",
+      "en": {
+        "title": "When the stage is set to initial development automatically",
+        "summary": "Decide whether to keep the stage, change it, or undo it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/setting-choice.md",
       "id": "ndf-setting-choice",
       "audience": "user",
       "en": {
         "title": "Answer a question about a setting",
         "summary": "Choose the value of important settings yourself, such as the phase and when to approve"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setup-answer.md",
+      "id": "ndf-setup-answer",
+      "audience": "user",
+      "en": {
+        "title": "Record whether to set up all settings at once",
+        "summary": "Save your yes or no, with the reason, in the project's records"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-decisions.md",
+      "id": "ndf-setting-decisions",
+      "audience": "user",
+      "en": {
+        "title": "Record and check who decided a setting and why",
+        "summary": "See who chose each setting and why, and record that the current value is right"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-findings.md",
+      "id": "ndf-setting-findings",
+      "audience": "user",
+      "en": {
+        "title": "Find and fix settings that need a check",
+        "summary": "Spot wrong or outdated values in the list, then fix them or keep them"
       }
     },
     {
@@ -801,6 +881,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/kept-design-changes.md",
+      "id": "ndf-kept-design-changes",
+      "audience": "user",
+      "en": {
+        "title": "When an unused draft design was kept",
+        "summary": "Check the draft design kept in the issue, and tell the AI if you want to use any of it"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/connection-wait.md",
       "id": "ndf-connection-wait",
       "audience": "user",
@@ -817,6 +907,16 @@
       "en": {
         "title": "When a settings command shows an error",
         "summary": "Fix the errors for an unknown key, a protected key, a missing change record, or invalid JSON yourself"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-file-unreadable.md",
+      "id": "ndf-setting-file-unreadable",
+      "audience": "user",
+      "en": {
+        "title": "When a settings file cannot be read",
+        "summary": "Find the broken part of a settings file that is not valid JSON or cannot be opened, and fix it"
       }
     },
     {

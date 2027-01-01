@@ -25,7 +25,7 @@ export const FLAG_DEFINITIONS = {
   "self_diagnosis": { descriptionKey: "feature_flag.self_diagnosis", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#2875" },
   "pc_diagnosis_guide": { descriptionKey: "feature_flag.pc_diagnosis_guide", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#3028" },
   "account_groups": { descriptionKey: "feature_flag.account_groups", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#3253" },
-  "stopped_session_reading": { descriptionKey: "feature_flag.stopped_session_reading", defaultValue: false, kind: "release", removeBy: "2027-03-28", issue: "#2820" },
+  "stopped_session_reading": { descriptionKey: "feature_flag.stopped_session_reading", defaultValue: true, kind: "release", removeBy: "2027-03-28", issue: "#2820" },
   "mfa": { descriptionKey: "feature_flag.mfa", defaultValue: false, kind: "release", removeBy: "2027-03-30", issue: "#3499" },
   "change_marks": { descriptionKey: "feature_flag.change_marks", defaultValue: true, kind: "release", removeBy: "2027-03-30", issue: "#3521" },
   "connectors.figma": { descriptionKey: "feature_flag.connectors_figma", defaultValue: true, kind: "ops", removeBy: null, issue: "#2430" },
@@ -34,5 +34,6 @@ export const FLAG_DEFINITIONS = {
   "development_start": { descriptionKey: "feature_flag.development_start", defaultValue: true, requires: "mission_scenarios", kind: "release", removeBy: "2027-03-31", issue: "#3476" },
   "status_panel": { descriptionKey: "feature_flag.status_panel", defaultValue: true, kind: "release", removeBy: "2027-03-31", issue: "#3553" },
   "secret_shares": { descriptionKey: "feature_flag.secret_shares", defaultValue: false, kind: "release", removeBy: "2027-03-31", issue: "#3674" },
+  "connectors.google_workspace": { descriptionKey: "feature_flag.connectors_google_workspace", defaultValue: false, kind: "ops", removeBy: null, issue: "#3119" },
   "session_settings": { descriptionKey: "feature_flag.session_settings", defaultValue: true, kind: "release", removeBy: "2027-04-01", issue: "#3877" },
 } as const;

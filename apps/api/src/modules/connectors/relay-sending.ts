@@ -26,8 +26,11 @@ export function createRelaySending(deps: ConnectorRelayDeps) {
     if (!toolsAreDue(connector, connection, clock)) return connection;
     let next = connection;
     try {
-      const now = await upstream.listTools(connector, connection);
-      next = { ...connection, tools: mergeTools(connection.tools ?? [], now), tools_read_at: clock.iso() };
+      const { tools: now, isComplete } = await upstream.listTools(connector, connection);
+      const tools = mergeTools(connection.tools ?? [], now);
+      // 一部のサーバーから読めなければ、読んだ時刻を進めず、次の呼び出しで読み直す。変わらない一覧を、呼び出しのたびに書かない
+      if (!isComplete && JSON.stringify(tools) === JSON.stringify(connection.tools)) return connection;
+      next = { ...connection, tools, ...(isComplete ? { tools_read_at: clock.iso() } : {}) };
       return (await store.replaceConnection(connection, next)) ?? next;
     } catch (error) {
       if (error instanceof ReauthRequiredError) throw error;

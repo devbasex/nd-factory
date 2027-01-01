@@ -6,10 +6,23 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DockerEngine, EngineContainer } from "../src/docker-engine.ts";
 import { createMachineStatus } from "../src/machine-status.ts";
+import type * as StateModule from "../src/state.ts";
 import { createWorkspaceSizes, sizesCommand } from "../src/workspace-sizes.ts";
 import { MACHINE_ID } from "./support.ts";
 
 // セッションのコンテナの中の大きさ（docs/nd-factory/detail/machine-status.md の「コンテナの中の大きさ」）。「ステータス」パネルの頼みと同じ入口から確かめる
+
+/** 始まった書き込み。中身は本物のまま、終わりをテストが待てるように覚える */
+const writes = vi.hoisted((): Promise<unknown>[] => []);
+vi.mock("../src/state.ts", async (importOriginal) => {
+  const real = await importOriginal<typeof StateModule>();
+  const writeSmall: typeof real.writeSmall = async (path, content) => {
+    const writing = real.writeSmall(path, content);
+    writes.push(writing);
+    return await writing;
+  };
+  return { ...real, writeSmall };
+});
 
 const run = promisify(execFile);
 const SES_A = "ses_01890a5d-ac96-774b-bcce-0000000000a1";
@@ -65,14 +78,23 @@ function pc({ clock = { ms: T0 }, running = [SES_A, SES_B], stopped = [] }: { cl
   };
   return { clock, asked, logs, state, ask, answer, workspaceSizes };
 }
-/** 裏の測定の、ファイルの書き込みと次の始まりを待つ */
-const settled = async () => await new Promise((resolve) => setTimeout(resolve, 50));
+/** 裏の測定の、ファイルの書き込みと次の始まりを待つ。書き込みの長さは PC の混み具合で変わるので、決まった時間でなく、終わりを待つ */
+const settled = async () => {
+  // 書き込みのほかは待ちを挟まないので、1 周で、書き込みの始まりか次の測定の始まりまで進む
+  const turn = async () => await new Promise((resolve) => setImmediate(resolve));
+  await turn();
+  while (writes.length > 0) {
+    await Promise.all(writes.splice(0));
+    await turn();
+  }
+};
 const savedIds = async () => Object.keys(JSON.parse(await readFile(join(root, "workspace-sizes.json"), "utf8")) as object);
 
 describe("コンテナの中の手順", () => {
   const git = async (cwd: string, ...args: string[]) => await run("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd });
   const measured = async (work: string): Promise<unknown> => {
-    const [command, ...args] = sizesCommand(work, join(work, "state"));
+    // 優先度を下げたままだと、PC が混んでいる間は順番が回らず、時間切れになる。下げることは「5 分で止めたセッション」のテストが確かめるので、ここでは手順だけを打つ
+    const [command, ...args] = sizesCommand(work, join(work, "state")).slice(["nice", "-n", "19"].length);
     return JSON.parse((await run(command!, args)).stdout);
   };
 

@@ -1,5 +1,5 @@
 {
-  "order": 340,
+  "order": 350,
   "description": "開発のセッションの AI が、自分のプロジェクトの設定とシークレットの有無を読む（issues/3877/design.md）。`nd-settings show` の応答",
   "descriptionKey": "feature_flag.session_settings",
   "defaultValue": true,

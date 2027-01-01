@@ -4,7 +4,7 @@ import type { ConnectorFlowRow } from "@nd-factory/contracts/rows/connectors";
 import { z } from "zod";
 import type { ConnectorTokens } from "./cipher.ts";
 import type { PeerClient } from "./clients.ts";
-import { endpointOf, hasEndpoint, type PeerDeps, postForm, postJson } from "./endpoints.ts";
+import { endpointOf, type PeerDeps, postForm, postJson } from "./endpoints.ts";
 import { tokenResponse } from "./tokens.ts";
 
 // 相手の許可を受けるまでの、相手とのやり取り（OAuth 2.1 の認可コードと PKCE）: アプリの自動の登録・許可のページの URL・認可コードの交換
@@ -26,8 +26,8 @@ export async function registerClient(deps: PeerDeps, connector: OauthConnector, 
   return (status === 200 || status === 201) && client.success ? client.data.client_id : null;
 }
 
-/** token を使う相手（RFC 8707）。MCP の仕様が求めるもので、REST API の種類には付けない */
-const resourceOf = (connector: OauthConnector): { resource?: string } => (hasEndpoint(connector, "mcp") ? { resource: connector.resource ?? endpointOf(connector, "mcp") } : {});
+/** token を使う相手（RFC 8707）。MCP の仕様が求めるもので、REST API の種類と、1 つの token を複数の MCP サーバーで使う種類には付けない */
+const resourceOf = (connector: OauthConnector): { resource?: string } => (connector.endpoints.filter(({ use }) => use === "mcp").length === 1 ? { resource: connector.resource ?? endpointOf(connector, "mcp") } : {});
 
 type Flow = Pick<ConnectorFlowRow, "state" | "code_verifier" | "access"> & { readonly clientId: string };
 
@@ -38,6 +38,7 @@ export function authorizeUrlOf(connector: OauthConnector, { state, code_verifier
   // 相手が示した許可のページの URL は、問い合わせの文字列を持ちうる
   url.search = new URLSearchParams({
     ...Object.fromEntries(url.searchParams),
+    ...connector.authorize_params,
     response_type: "code",
     client_id: clientId,
     redirect_uri: returnUrlOf(webOrigin),
@@ -53,12 +54,18 @@ export function authorizeUrlOf(connector: OauthConnector, { state, code_verifier
 /** 戻りに付いた発行元（RFC 9207）が、つなぐ相手か。相手が付けなければ照らさない */
 export const isIssuer = (connector: OauthConnector, iss: string | undefined): boolean => iss === undefined || iss === (connector.issuer ?? new URL(endpointOf(connector, "authorize")).origin);
 
-/** 本人が持ち帰った認可コードと、始めたときの PKCE の値 */
-export type ReturnedCode = Pick<ConnectorFlowRow, "code_verifier"> & { readonly code: string };
-export type Exchange = { readonly kind: "issued"; readonly tokens: ConnectorTokens; readonly expiresIn: number | undefined } | { readonly kind: "rejected" } | { readonly kind: "unreachable" };
+/** 本人が持ち帰った認可コードと、始めたときの PKCE の値・求めた範囲 */
+export type ReturnedCode = Pick<ConnectorFlowRow, "code_verifier" | "access"> & { readonly code: string };
+export type Exchange = { readonly kind: "issued"; readonly tokens: ConnectorTokens; readonly expiresIn: number | undefined } | { readonly kind: "insufficient"; readonly missing: string[] } | { readonly kind: "rejected" } | { readonly kind: "unreachable" };
+
+/** 求めた権限のうち、返った scope に無いもの。権限を 1 つずつ外せる相手でだけ見る。scope が返らなければ、どれも許可されたと確かめられない */
+function missingScopes({ partial_grants, scopes }: OauthConnector, access: ConnectorFlowRow["access"], scope = ""): string[] {
+  const granted = new Set(scope.split(" "));
+  return partial_grants === true ? scopes[access].filter((one) => !granted.has(one)) : [];
+}
 
 /** 認可コードを token に交換する。コードは 1 回しか使えないので、冪等でない要求として送る */
-export async function exchangeCode(deps: PeerDeps, connector: OauthConnector, client: PeerClient, { code, code_verifier }: ReturnedCode, webOrigin: string): Promise<Exchange> {
+export async function exchangeCode(deps: PeerDeps, connector: OauthConnector, client: PeerClient, { code, code_verifier, access }: ReturnedCode, webOrigin: string): Promise<Exchange> {
   const { status, body } = await postForm(
     deps,
     connector,
@@ -71,6 +78,8 @@ export async function exchangeCode(deps: PeerDeps, connector: OauthConnector, cl
   if (status === 0 || status === 429 || status >= 500) return { kind: "unreachable" };
   const response = tokenResponse.safeParse(body);
   if (status !== 200 || !response.success) return { kind: "rejected" };
-  const { access_token, refresh_token, expires_in } = response.data;
+  const { access_token, refresh_token, expires_in, scope } = response.data;
+  const missing = missingScopes(connector, access, scope);
+  if (missing.length > 0) return { kind: "insufficient", missing };
   return { kind: "issued", tokens: { access_token, ...(refresh_token === undefined ? {} : { refresh_token }) }, expiresIn: expires_in };
 }
