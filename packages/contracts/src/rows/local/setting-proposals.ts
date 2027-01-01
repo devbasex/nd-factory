@@ -40,7 +40,8 @@ const projectCreate = z.strictObject({
   primary_repository: githubRepo,
   sub_repositories: z.array(githubRepo).max(SETTING_SUB_REPOSITORIES_MAX).optional(),
 });
-const projectRename = z.strictObject({ kind: z.literal("project_rename"), project_id: idOf("prj"), name: settingName });
+/** 名前の変更。取り込みの案と、mode を書いた開発のセッションの要求だけで受ける */
+export const projectRename = z.strictObject({ kind: z.literal("project_rename"), project_id: idOf("prj"), name: settingName });
 const account = z.strictObject({
   kind: z.literal("account"),
   display_name: z.string().min(1).max(32).optional(),
@@ -152,6 +153,9 @@ const proposedEntry = heldColumns.refine((entry) => (entry.held === undefined) =
 // 案の要求で受ける形。どちらのセッションから来たかで書ける種類が違うことは、サーバーが確かめる
 export const proposedSettingChange = z.discriminatedUnion("kind", [projectCreate, ownRepositoryAdd, ownSessionCreate, ...ACCESS_CHANGES, ...DELETE_CHANGES, proposedShare, ...PROPOSED_OWN_CHANGES, proposedEntry, secretMoveChange]);
 export type ProposedSettingChange = z.infer<typeof proposedSettingChange>;
+// mode を書いた要求で受ける形。プロジェクトの名前も変えられる（issues/3877/design.md の「確認なしで変えられる設定の一覧」）
+export const requestedSettingChange = z.discriminatedUnion("kind", [...proposedSettingChange.options, projectRename]);
+export type RequestedSettingChange = z.infer<typeof requestedSettingChange>;
 
 // PC から転送の案（secret-transfer.md の「相談しながら送る」）。書くのは machine.secret_transfer_plans.create だけで、設定の案の経路では受けない。
 // note は AI が書いた理由の文で、人が確定した行には無い

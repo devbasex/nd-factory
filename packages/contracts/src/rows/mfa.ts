@@ -25,6 +25,18 @@ export const MFA_CONTEXT = { purpose: "mfa" } as const;
 // 暗号化と復号で同じ値を渡す文脈。利用者と手段の ID も入れ、別の行へ写した暗号文を復号できなくする。文脈は CloudTrail に平文で載る
 export const mfaContextOf = ({ user_id, method_id }: Pick<MfaMethodRow, "user_id" | "method_id">): Record<string, string> => ({ ...MFA_CONTEXT, user_id, method_id });
 
+const changedMethod = z.strictObject({ kind: mfaMethodKind, name: mfaMethodName });
+// 本人に知らせる変更（docs/nd-factory/mfa.md の「知らせと記録」）。帯と通知の文の材料で、コードとキーは持たない。
+// locked_until は、認証アプリのコードをまた受ける時刻。パスキーか控えのコードで通るまで受けないときは null
+export const mfaChange = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.enum(["method_added", "method_deleted"]), method: changedMethod }),
+  z.strictObject({ kind: z.enum(["recovery_code_used", "recovery_codes_created"]) }),
+  z.strictObject({ kind: z.literal("codes_locked"), locked_until: utcDateTime.nullable() }),
+]);
+export type MfaChange = z.infer<typeof mfaChange>;
+// まとめの行に持つ、直近の変更の数。帯は閉じるまで出すので、次の変更で前の変更を消さない
+export const MFA_RECENT_CHANGES_MAX = 10;
+
 const signIn = { cognito_sub: z.string().min(1), session_id: z.string().min(1) };
 
 // まとめ（USER#<利用者> / MFA）。利用者に 1 行。method_count は手段の数で、最初の登録は 0 を条件にする
@@ -36,8 +48,8 @@ export const mfaSummaryRow = overwriteRow(1, {
   codes_locked_until: utcDateTime.nullable(),
   // まだ使っていない控えのコードの要約値。コードそのものは持たない
   recovery_code_hashes: z.array(sha256Hex).max(MFA_RECOVERY_CODES),
-  // 最後の変更。ほかのブラウザーの帯に出す
-  last_change: z.strictObject({ kind: z.enum(["method_added", "method_deleted", "recovery_code_used", "recovery_codes_created", "codes_locked"]), at: utcDateTime }).nullable(),
+  // 直近の変更（新しい順）。session_id は変えたサインインで、そのほかのサインインの帯に出す。この項目を足す前の行には無い
+  recent_changes: z.array(z.strictObject({ at: utcDateTime, session_id: z.string().min(1), change: mfaChange })).max(MFA_RECENT_CHANGES_MAX).optional(),
 });
 export type MfaSummaryRow = z.infer<typeof mfaSummaryRow>;
 export const mfaSummaryKey = (row: Pick<MfaSummaryRow, "user_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: "MFA" });

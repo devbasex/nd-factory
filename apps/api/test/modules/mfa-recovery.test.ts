@@ -104,7 +104,7 @@ describe("登録し直し", () => {
     expect(ok).toBe(true);
     expect(codesOf(item)).toHaveLength(10);
     expect(await w.list(AGAIN)).toMatchObject({ methods: [{ method_id: item["method_id"] }], recovery_codes_left: 10, confirmed_until: iso(w.now.ms + 120 * MINUTE) });
-    expect(w.summary()).toMatchObject({ method_count: 1, last_change: { kind: "method_added" } });
+    expect(w.summary()).toMatchObject({ method_count: 1, recent_changes: expect.arrayContaining([expect.objectContaining({ change: { kind: "method_added", method: { kind: "passkey", name: "Mac の Chrome" } } })]) });
   });
 
   it("15 分を過ぎると登録できず、前の手段が残る。次のコードでやり直せる", async () => {
@@ -270,7 +270,7 @@ describe("控えのコードの作り直し", () => {
     });
     expect(await w.recreate(ME)).toMatchObject({ reason: "step_up_required" });
     expect(isDone).toBe(true);
-    expect(w.summary()).toMatchObject({ last_change: { kind: "method_added" } });
+    expect(w.summary()).toMatchObject({ recent_changes: expect.arrayContaining([expect.objectContaining({ change: { kind: "method_added", method: { kind: "passkey", name: "Mac の Chrome" } } })]) });
   });
 });
 

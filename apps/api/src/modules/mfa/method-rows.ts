@@ -14,6 +14,6 @@ export const summaryOf = (db: Db, userId: string): Promise<Loaded<MfaSummaryRow>
 /** まとめの行を書き換える件。読んだときに無ければ作る */
 export function summaryWrite(userId: string, read: Loaded<MfaSummaryRow> | null, change: Partial<MfaSummaryRow>, onConflict: ConflictRule): TransactItem {
   if (read !== null) return replaceRead({ table: "users", codec: mfaSummaryCodec, read, next: { ...read.row, ...change }, onConflict });
-  const empty = { user_id: userId, version: 1, method_count: 0, failed_codes: 0, codes_locked_until: null, recovery_code_hashes: [], last_change: null };
+  const empty = { user_id: userId, version: 1, method_count: 0, failed_codes: 0, codes_locked_until: null, recovery_code_hashes: [] };
   return putIfAbsent({ table: "users", item: rowToCreate(mfaSummaryCodec, { ...empty, ...change }), onConflict });
 }

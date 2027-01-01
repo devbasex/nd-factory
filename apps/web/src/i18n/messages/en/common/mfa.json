@@ -1,0 +1,17 @@
+{
+  "mfaBanner": {
+    "line": "{{at}}: {{what}}",
+    "kinds": {
+      "passkey": "Passkey",
+      "totp": "Authenticator app"
+    },
+    "method_added": "{{kind}} \"{{name}}\" was added",
+    "method_deleted": "{{kind}} \"{{name}}\" was deleted",
+    "recovery_code_used": "A recovery code was used",
+    "recovery_codes_created": "Recovery codes were recreated",
+    "codes_locked_until": "After repeated failures, authenticator app codes are not accepted until {{until}}",
+    "codes_locked": "After repeated failures, authenticator app codes are not accepted until you verify with a passkey or a recovery code",
+    "unknown": "If this was not you, change the password of the Google or GitHub account you sign in with, and recreate your registered secrets at the services that issued them.",
+    "open": "Open multi-factor authentication settings"
+  }
+}

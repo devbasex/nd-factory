@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "f34234871d7cc4779f75ce44c3f488d2f3bea75c",
-    "tag": "ndf--v13.0.6"
+    "commit": "880ad1fd5aaa2d4e1350ae602305ce0e361500e4",
+    "tag": "ndf--v13.0.7"
   },
   "sections": [
     {
@@ -773,6 +773,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-value-guide.md",
+      "id": "ndf-setting-value-guide",
+      "audience": "user",
+      "en": {
+        "title": "Decide how to approve, merge, and release",
+        "summary": "Pick an answer to settings questions about approvals, who merges changes, and how versions and changes are released"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/setting-reask.md",
       "id": "ndf-setting-reask",
       "audience": "user",
@@ -1013,6 +1023,16 @@
       "en": {
         "title": "Resume stopped work, or stop it yourself",
         "summary": "Find out why work stopped and continue it, or pause work and resume later"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/rebuild-records.md",
+      "id": "ndf-rebuild-records",
+      "audience": "user",
+      "en": {
+        "title": "Rebuild broken records and continue work",
+        "summary": "When work stops because its progress records are broken, rebuild them and carry on"
       }
     },
     {
@@ -1275,6 +1295,10 @@
     },
     {
       "path": "docs/nd-factory/manual/local-environment.md",
+      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
+    },
+    {
+      "path": "docs/nd-factory/manual/mfa.md",
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {

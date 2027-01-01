@@ -399,6 +399,32 @@ function tablesOf(items: readonly TransactItem[]): string[] {
   return [...new Set(items.map((item) => item.table))];
 }
 
+/** 1 回のトランザクションに入れる件と、その持ち手 */
+export type OwnedItem<Owner> = { readonly item: TransactItem; readonly owner: Owner };
+
+const sameRow = (a: TransactItem, b: TransactItem): boolean => a.table === b.table && a.key.pk === b.key.pk && a.key.sk === b.key.sk;
+
+// 同じ行を指す件は 2 回指せないため 1 件にまとめる。書かない照らし（check）は、同じ行の照らしか書き込みの条件へ AND で足す
+// （要求元の照らしと同じ行を指す logins.delete の書き込み・全部か無かで要素ごとに同じプロジェクトの行を照らす repositories.add）。
+// まとめた件が外れたら、その件のすべての持ち手が外れたとする。書き込みどうしが同じ行を指すのは組み方の誤りで、writeAtomically が断つ
+export function mergeByRow<Owner>(entries: readonly OwnedItem<Owner>[]): { items: TransactItem[]; slots: Owner[][] } {
+  const items: TransactItem[] = [];
+  const slots: Owner[][] = [];
+  for (const { item, owner } of entries) {
+    const at = items.findIndex((existing) => sameRow(existing, item) && (existing.op === "check" || item.op === "check"));
+    const existing = at < 0 ? undefined : items[at];
+    if (existing === undefined) {
+      items.push(item);
+      slots.push([owner]);
+      continue;
+    }
+    const base = existing.op === "check" ? item : existing;
+    items[at] = { ...base, condition: cond.and(base.condition, base === item ? existing.condition : item.condition) };
+    slots[at]?.push(owner);
+  }
+  return { items, slots };
+}
+
 const TRANSACTION_POLICY = RETRY_POLICIES["dynamodb-transaction"];
 
 /** 2 行以上を、全部か無しかで書く */

@@ -1,6 +1,7 @@
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { Operation } from "@nd-factory/contracts/operations";
-import { MFA_METHOD_LIMITS, mfaMethodCodec, mfaMethodKey, type MfaMethodKind, type MfaMethodRow, type MfaSummaryRow } from "@nd-factory/contracts/rows/mfa";
+import { ROW_KEEP_DAYS } from "@nd-factory/contracts/rows/common";
+import { MFA_METHOD_LIMITS, mfaMethodCodec, mfaMethodKey, type MfaChange, type MfaMethodKind, type MfaMethodRow, type MfaSummaryRow } from "@nd-factory/contracts/rows/mfa";
 import { STEP_UP_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
@@ -9,7 +10,7 @@ import { checkStepUp, type StepUpPorts, type StepUpVerdict } from "@nd-factory/c
 import { load, type Loaded } from "../projects/rows.ts";
 import { failedAtLimit } from "../teams/rules.ts";
 import { issueChallenge, openChallenge } from "./challenges.ts";
-import { answerRefused, lastChange, recorded } from "./events.ts";
+import { answerRefused, reported, withChange } from "./events.ts";
 import { methodsOf, summaryOf, summaryWrite } from "./method-rows.ts";
 import type { Passkeys } from "./passkeys.ts";
 import { isRecovering, newRecoveryCodes } from "./recovery.ts";
@@ -18,6 +19,9 @@ import { confirmationWrite, dropRecovery, signInOf } from "./sign-in-rows.ts";
 import { totpMethodIdOf, type TotpVerifier } from "./totp.ts";
 
 // 手段の一覧・追加・名前の変更・削除（docs/nd-factory/mfa.md の「API」）。種類で変わるのは、問いの中身と答えの確かめだけである
+
+// 帯に出す変更の古さの上限
+const CHANGE_SHOWN_MS = ROW_KEEP_DAYS * 86_400_000;
 
 type Item<Name extends Operation["name"]> = ItemOf<Extract<Operation, { name: Name }>>;
 type CreateItem = Item<"mfa_methods.create">;
@@ -88,6 +92,8 @@ export function createMethodHandlers({ stepUp, passkeys, totp }: MethodDeps) {
       methods: methods.map(({ row }) => shown(row)).toSorted((a, b) => a.created_at.localeCompare(b.created_at)),
       recovery_codes_left: summary?.row.recovery_code_hashes.length ?? 0,
       confirmed_until: untilMs > ctx.clock.epochMs() ? new Date(untilMs).toISOString() : null,
+      // 帯は、変えた本人のサインインには出さない。通知と同じ日数を過ぎた変更も出さない
+      recent_changes: (summary?.row.recent_changes ?? []).filter((c) => c.session_id !== me.sessionId && ctx.clock.epochMs() - Date.parse(c.at) < CHANGE_SHOWN_MS).map(({ at, change }) => ({ at, change })),
     };
     return { result: { ok: true, items: [item], next_cursor: null }, writes: [] };
   };
@@ -132,9 +138,10 @@ export function createMethodHandlers({ stepUp, passkeys, totp }: MethodDeps) {
     const fresh = mode.kind === "add" ? null : newRecoveryCodes();
     const at = ctx.clock.iso();
     const columns = { user_id: me.userId, method_id, version: 1, name: item.name, created_at: at, last_used_at: null, credential: checked.credential };
+    const change: MfaChange = { kind: "method_added", method: { kind: item.kind, name: item.name } };
     const writes = [
       // 登録も本人の確かめなので、コードの失敗を数え直す。最初の登録どうしが重なれば 1 つだけを通し、もう 1 つには追加認証を求める。ほかは、読み直して続ける
-      summaryWrite(me.userId, summary, { method_count: methods.length + 1, failed_codes: 0, codes_locked_until: null, last_change: lastChange("method_added", at), ...(fresh === null ? {} : { recovery_code_hashes: fresh.hashes }) }, mode.kind === "first" ? "state_mismatch" : "rebuild"),
+      summaryWrite(me.userId, summary, { method_count: methods.length + 1, failed_codes: 0, codes_locked_until: null, ...withChange(ctx, summary, change), ...(fresh === null ? {} : { recovery_code_hashes: fresh.hashes }) }, mode.kind === "first" ? "state_mismatch" : "rebuild"),
       checked.spend,
       putIfAbsent({ table: "users", item: rowToCreate(mfaMethodCodec, columns), onConflict: "fail" }),
       ...(fresh === null ? [] : [await confirmationWrite(ctx, method_id), dropRecovery(me)]),
@@ -142,8 +149,10 @@ export function createMethodHandlers({ stepUp, passkeys, totp }: MethodDeps) {
       ...replaced.map(deletionOf),
     ];
     const added = { method_id, kind: item.kind, name: item.name, created_at: at, last_used_at: null, usable: true };
-    return recorded(
+    return reported(
+      ctx,
       { event: "method_added", kind: item.kind, method_id },
+      change,
       { result: { ok: true, item: { ...added, recovery_codes: fresh?.codes ?? null } }, writes, conflicts: [refusal("step_up_required"), refusal("code_invalid")] },
     );
   };
@@ -164,13 +173,17 @@ export function createMethodHandlers({ stepUp, passkeys, totp }: MethodDeps) {
     const methods = await methodsOf(ctx.db, userId);
     const read = methods.find(({ row }) => row.method_id === method_id);
     if (read === undefined) return refused("not_found");
-    return recorded(
-      { event: "method_deleted", kind: read.row.credential.kind, method_id: read.row.method_id },
+    const { kind } = read.row.credential;
+    const change: MfaChange = { kind: "method_deleted", method: { kind, name: read.row.name } };
+    return reported(
+      ctx,
+      { event: "method_deleted", kind, method_id: read.row.method_id },
+      change,
       {
         result: { ok: true, item: { method_id } },
         writes: [
           // 手段が無くなれば、前の控えのコードも使えなくする。次の最初の登録で新しく作る
-          summaryWrite(userId, summary, { method_count: methods.length - 1, ...(methods.length === 1 ? { recovery_code_hashes: [] } : {}), last_change: lastChange("method_deleted", ctx.clock.iso()) }, "rebuild"),
+          summaryWrite(userId, summary, { method_count: methods.length - 1, ...(methods.length === 1 ? { recovery_code_hashes: [] } : {}), ...withChange(ctx, summary, change) }, "rebuild"),
           deletionOf(read),
         ],
       },

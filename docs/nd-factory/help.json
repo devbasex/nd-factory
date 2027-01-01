@@ -16,6 +16,7 @@
         "docs/nd-factory/manual/connectors.md",
         "docs/nd-factory/manual/guide-mode.md",
         "docs/nd-factory/manual/local-environment.md",
+        "docs/nd-factory/manual/mfa.md",
         "docs/nd-factory/manual/problem-report.md",
         "docs/nd-factory/manual/status-panel.md",
         "docs/nd-factory/manual/terminal.md",
@@ -914,6 +915,17 @@
       ]
     },
     {
+      "title": "承認・取り込む人・出し方を選ぶ目安",
+      "summary": "承認の取り方・変更を取り込む人・新しいバージョンの出し方・変更の届け方の質問で、どれを選ぶかを決める",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-value-guide.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/ask/setting_choice.py",
+        "plugins/ndf/src/ndf/domains/project/setting_questions.py"
+      ]
+    },
+    {
       "title": "設定の質問を出し直してもらう",
       "summary": "選ぶと何が変わるかを確かめられない設定の質問に、説明を足して出し直してもらう",
       "section": "開発の手順",
@@ -1190,6 +1202,17 @@
         "plugins/ndf/src/ndf/domains/run/stops.py",
         "plugins/ndf/src/ndf/domains/run/stop.py",
         "plugins/ndf/src/ndf/domains/queue/pause.py"
+      ]
+    },
+    {
+      "title": "壊れた記録を作り直して、仕事を続ける",
+      "summary": "進み具合の記録が壊れて仕事が止まったときに、記録を作り直して続きを進める",
+      "section": "うまくいかないとき",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/rebuild-records.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/run/rebuild.py",
+        "plugins/ndf/src/ndf/core/durable_rebuild.py"
       ]
     },
     {

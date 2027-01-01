@@ -4,7 +4,7 @@ import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
 import type { ReasonDef } from "../reasons.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { MFA_RECOVERY_CODES, mfaMethodKind, mfaMethodName } from "../rows/mfa.ts";
+import { MFA_RECENT_CHANGES_MAX, MFA_RECOVERY_CODES, mfaChange, mfaMethodKind, mfaMethodName } from "../rows/mfa.ts";
 import { at } from "./fields.ts";
 import { CLOSED_IN_TAB, IDEMPOTENT, missionClosed, ownedBy, STEP_UP } from "./marks.ts";
 import { list, one, uuid } from "./samples.ts";
@@ -57,6 +57,8 @@ const summary = z.strictObject({
   recovery_codes_left: z.int().min(0).max(MFA_RECOVERY_CODES),
   // 追加認証を求めずに重要な操作を行える期限。確かめていなければ null
   confirmed_until: at.nullable(),
+  // ほかのサインインで起きた直近の変更（新しい順）。フロントの帯に出す
+  recent_changes: z.array(z.strictObject({ at, change: mfaChange })).max(MFA_RECENT_CHANGES_MAX),
 });
 
 // 手段の一覧は、委任には在ることも見せない
@@ -68,7 +70,7 @@ export const MFA_OPERATIONS = [
     item: z.strictObject({}),
     result: okList(summary),
     reasons,
-    examples: { normal: [list([{ methods: [PASSKEY, TOTP], recovery_codes_left: 8, confirmed_until: UNTIL }])], edge: [list([{ methods: [], recovery_codes_left: 0, confirmed_until: null }]), list([{ methods: [{ ...PASSKEY, usable: false }], recovery_codes_left: 3, confirmed_until: null }])] },
+    examples: { normal: [list([{ methods: [PASSKEY, TOTP], recovery_codes_left: 8, confirmed_until: UNTIL, recent_changes: [] }])], edge: [list([{ methods: [], recovery_codes_left: 0, confirmed_until: null, recent_changes: [] }]), list([{ methods: [{ ...PASSKEY, usable: false }], recovery_codes_left: 3, confirmed_until: null, recent_changes: [{ at: "2026-01-02T00:00:00.000Z", change: { kind: "method_added" as const, method: { kind: TOTP.kind, name: TOTP.name } } }, { at: "2026-01-01T12:00:00.000Z", change: { kind: "codes_locked" as const, locked_until: null } }] }])] },
   }),
   // 登録か確認の問いを作る。登録の問いは、手段が 1 つも無い・控えのコードを使った後の登録し直しの途中・確認済みのどれかのときだけ作れる
   human("mfa_challenges.create", ["F1"], "users.get", { ...SELF, ...IDEMPOTENT }, {

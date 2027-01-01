@@ -278,7 +278,7 @@ type Exchange = {
 type CheckedExchange = Omit<Exchange, "auth"> & { readonly auth: MachineAuthChecked };
 // operation は、要求の操作と別の操作を記録するとき（ハートビートを受けて会話へ自動で対処を頼んだ文など）
 // conversationRole と itemIndex は、バトラーかオーガナイザーが捌いた返しの要素ごとの行。system は、サーバーが自分で行ったこと（前の答えの送り直し）の行
-type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly system: MachineAudit["system"]; readonly github: AuditGithub; readonly browser: AuditBrowser; readonly placedPlugins: AuditPlacedPlugins };
+type AuditMore = { readonly reasons: readonly string[]; readonly targetIds: Readonly<Record<string, unknown>>; readonly operation: string; readonly conversationRole: "organizer" | "butler"; readonly itemIndex: number; readonly projectId: Id<"prj">; readonly system: MachineAudit["system"]; readonly github: AuditGithub; readonly browser: AuditBrowser; readonly placedPlugins: AuditPlacedPlugins };
 
 // 要求の照合と記録を writes と 1 回のトランザクションで確定させてから、bodyOf の値に要求の間隔を足して返す。set は、要求の数に重ねてマシンの行に書く列
 async function commitAndReply(
@@ -681,11 +681,15 @@ async function settingPlansCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, runtime, ownAudit, auditOf, log } = exchange;
   const request = settingPlanRequest.safeParse(json);
   if (!request.success) return problem(400, "body_invalid");
-  const { session_id, changes, role = "other" } = request.data;
+  const { session_id, changes, role = "other", mode } = request.data;
   return commitAndReply(exchange, [...ownAudit({ targetIds: { session_id } })], async () => {
     const result = await local.settingPlansCreate(deps.db, deps.clock, auth.row, request.data, auditOf, { detailed: supportsFeature(runtime, "current_settings"), project: supportsFeature(runtime, "session_settings"), held: supportsFeature(runtime, "held_secrets") });
-    const outcome = result.result === "refused" ? { reason: result.reason } : result.result !== "planned" ? {} : { plan_id: result.plan_id };
-    log.info("設定の案を受けた", { machine_id: auth.machineId, session_id, result: result.result, kinds: changes.map((change) => change.kind), role, ...outcome });
+    const outcome = {
+      ...("reason" in result ? { reason: result.reason } : {}),
+      ...("plan_id" in result ? { plan_id: result.plan_id } : {}),
+      ...("changed" in result ? { change_ids: result.changed.map(({ change_id }) => change_id) } : {}),
+    };
+    log.info("設定の案を受けた", { machine_id: auth.machineId, session_id, result: result.result, kinds: changes.map((change) => change.kind), role, ...(mode === undefined ? {} : { mode }), ...outcome });
     return { result };
   });
 }

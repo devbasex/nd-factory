@@ -20,7 +20,7 @@ function setup({ isOn = true, isConfirmed = true } = {}) {
   const w = world();
   const base = { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER } as const;
   w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "mfa", on: isOn, updated_at: iso(T0) }));
-  w.table.seed("users", writeRow(mfaSummaryCodec, { ...base, method_count: 1, failed_codes: 0, codes_locked_until: null, recovery_code_hashes: [], last_change: null }));
+  w.table.seed("users", writeRow(mfaSummaryCodec, { ...base, method_count: 1, failed_codes: 0, codes_locked_until: null, recovery_code_hashes: [] }));
   w.table.seed("users", writeRow(mfaMethodCodec, { ...base, method_id: METHOD, name: "Mac の Chrome", created_at: iso(T0), last_used_at: null, credential: { kind: "passkey", credential_id: "EXAMPLE", public_key: "EXAMPLE", sign_count: 0, host: "app.example.com" } }));
   if (isConfirmed) w.table.seed("users", writeRow(mfaConfirmationCodec, { ...base, ...SIGN_IN, method_id: METHOD, last_critical_at: iso(T0), expire_at: Math.floor((T0 + STEP_UP_LIFETIME_MS) / 1000) }));
   const done: unknown[] = [];

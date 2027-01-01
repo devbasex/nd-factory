@@ -52,7 +52,7 @@ describe("行の種類と番号の対応の表", () => {
   const RECEIVED_BY_OWNER = ["ndf_user_settings", "secret_check", "settings_backup", "acceptance_start", "approval", "answer"];
   const NOT_RECEIVED = [
     "machine_auth", "machine_pulse", "machine_bytes", "machine_proof", "machine_proofs_before", "machine_count", "registration", "retired_key", "connection", "receiving_key", "session_branches", "session_queue",
-    "session_handoff", "local_session", "session_commands", "session_position", "status", "chunk", "talk_chunk", "tail", "setting_plan", "development_confirmation", "consultation_diff", "acceptance_test", "ndf_user_receipt", "ndf_values", "ndf_schema",
+    "session_handoff", "local_session", "session_commands", "session_position", "status", "chunk", "talk_chunk", "tail", "setting_plan", "setting_change", "development_confirmation", "consultation_diff", "acceptance_test", "ndf_user_receipt", "ndf_values", "ndf_schema",
     "auth_states", "dev_containers", "runs", "read_mark", "storage_watch", "front_watch", "storage_record", "sub_patrol_pointer", "purge_mark", "user_purge_mark", "team_purge_mark", "project_purge_mark", "machine_mark", "session_mark",
     "approval_ref", "approval_material", "mission_token", "session_number",
   ];

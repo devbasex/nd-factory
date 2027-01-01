@@ -1,6 +1,7 @@
 import { NOTICE_BODY_MAX, NOTICE_NAME_MAX, NOTICE_TITLE_MAX, noticeLine } from "@nd-factory/contracts/notice-text";
 import { APPROVAL_CATEGORIES, type ApprovalGate } from "@nd-factory/contracts/rows/decisions";
 import { storageNoticeText } from "@nd-factory/contracts/storage-alerts";
+import type { MfaChange, MfaMethodKind } from "@nd-factory/contracts/rows/mfa";
 import type { FrontNoticeKind } from "@nd-factory/contracts/rows/local/front-watches";
 import type { DestinationRow, FrontNoticeFacts, NoticeRow, StorageNoticeFacts } from "@nd-factory/contracts/rows/notices";
 
@@ -30,6 +31,8 @@ export type Message = {
   readonly storage?: StorageNoticeFacts | undefined;
   // 食い違いの通知の、文の材料（front だけが持つ）
   readonly front?: FrontNoticeFacts | undefined;
+  // 多要素認証の変更の通知の、文の材料（mfa だけが持つ）。時刻は利用者の時刻帯で書く
+  readonly mfa?: { readonly change: MfaChange; readonly at: string; readonly timeZone: string } | undefined;
   // まとめた通知の件数（digest だけが持つ）
   readonly count?: number;
 };
@@ -128,7 +131,7 @@ const WORDS: Readonly<Record<Language, Words>> = {
 };
 
 // 依頼でない通知の本文。sprint_ の 2 つと cap_reached は、廃止した通知（#632）で、廃止の前にできてまだ送っていない通知だけが使う
-type PlainKind = Exclude<Message["kind"], "approval" | "question" | "verification" | "storage" | "front">;
+type PlainKind = Exclude<Message["kind"], "approval" | "question" | "verification" | "storage" | "front" | "mfa">;
 const PLAIN: Readonly<Record<Language, Readonly<Record<PlainKind, (issue: string, count: number) => string>>>> = {
   ja: {
     sprint_finished: (issue) => `スプリントが終わりました${issue}`,
@@ -187,6 +190,49 @@ function frontText({ machine_name, kinds }: FrontNoticeFacts, language: Language
   return { title: noticeLine(`${title}: ${noticeLine(machine_name, NOTICE_NAME_MAX)}`, NOTICE_TITLE_MAX), body: noticeLine(`${next}${missing}`, NOTICE_BODY_MAX) };
 }
 
+type MfaWords = {
+  readonly title: string;
+  readonly kinds: Readonly<Record<MfaMethodKind, string>>;
+  readonly method: Readonly<Record<"method_added" | "method_deleted", (kind: string, name: string) => string>>;
+  readonly codes: Readonly<Record<"recovery_code_used" | "recovery_codes_created", string>>;
+  readonly locked: (until: string | null) => string;
+};
+const MFA: Readonly<Record<Language, MfaWords>> = {
+  ja: {
+    title: "多要素認証: 変更がありました",
+    kinds: { passkey: "パスキー", totp: "認証アプリ" },
+    method: { method_added: (kind, name) => `${kind}「${name}」が登録されました。`, method_deleted: (kind, name) => `${kind}「${name}」が削除されました。` },
+    codes: { recovery_code_used: "控えのコードが使われました。", recovery_codes_created: "控えのコードが再作成されました。" },
+    locked: (until) => `コードの失敗が続いたため、認証アプリのコードを${until === null ? "、パスキーか控えのコードで確認するまで" : ` ${until} まで`}受け付けません。`,
+  },
+  en: {
+    title: "Multi-factor authentication changed",
+    kinds: { passkey: "Passkey", totp: "Authenticator app" },
+    method: { method_added: (kind, name) => `${kind} "${name}" was added.`, method_deleted: (kind, name) => `${kind} "${name}" was deleted.` },
+    codes: { recovery_code_used: "A recovery code was used.", recovery_codes_created: "Recovery codes were recreated." },
+    locked: (until) => `After repeated failures, authenticator app codes are not accepted until ${until ?? "you verify with a passkey or a recovery code"}.`,
+  },
+};
+
+/** 多要素認証の変更の題と本文。本文は、いつ・何が起きたかの順 */
+function mfaText({ change, at, timeZone }: NonNullable<Message["mfa"]>, language: Language): NoticeText {
+  const words = MFA[language];
+  const format = new Intl.DateTimeFormat(language, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZoneName: "short", timeZone });
+  const timeOf = (iso: string): string => format.format(new Date(iso));
+  const happened = (): string => {
+    switch (change.kind) {
+      case "method_added":
+      case "method_deleted":
+        return words.method[change.kind](words.kinds[change.method.kind], noticeLine(change.method.name));
+      case "codes_locked":
+        return words.locked(change.locked_until === null ? null : timeOf(change.locked_until));
+      default:
+        return words.codes[change.kind];
+    }
+  };
+  return { title: noticeLine(words.title, NOTICE_TITLE_MAX), body: noticeLine(`${timeOf(at)}: ${happened()}`, NOTICE_BODY_MAX) };
+}
+
 const WIDE: Readonly<Record<string, string>> = { "&": "&amp;", "<": "＜", ">": "＞", "*": "＊", _: "＿", "~": "～", "`": "｀", "@": "＠" };
 
 /** Slack が書式・メンション・リンクとして読まない文にする。記号は幅の広い字に替え、URL とドメインの名前は見えない字で切る */
@@ -231,6 +277,8 @@ export function noticeText(message: Message, language: Language, to: Pick<Destin
       return message.storage === undefined ? { title: null, body: "" } : storageNoticeText(message.storage, language);
     case "front":
       return message.front === undefined ? { title: null, body: "" } : frontText(message.front, language);
+    case "mfa":
+      return message.mfa === undefined ? { title: null, body: "" } : mfaText(message.mfa, language);
     case "approval":
       return requestText(message, message.approval?.gate ?? "other", words, to);
     case "question":

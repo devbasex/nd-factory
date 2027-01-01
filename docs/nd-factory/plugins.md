@@ -264,7 +264,7 @@ PC がつながっていなければ、次につながったときに効く。�
 | 行 | 置き場 | 主な列 |
 | --- | --- | --- |
 | 選択 | 表 `users`。`USER#<利用者>` / `PLUGIN#<ID>` | 名前・種類（`plugin`・`skill`）・元・リポジトリ・パス・SHA・前の SHA・中身の一覧・[一覧の側の中身（`manifest`）](plugin-catalog.md#一覧の側だけに中身の一覧があるプラグイン)・有効か・使う範囲（[形](#委任の範囲) と、外したか選んだプロジェクトの並び）・見つけた新しい SHA と調べた時刻・足した入口・版 |
-| 置けなかったもの | 表 `local` の [マシンの行](detail/machines.md) の `unplaced_plugins` | 名前・SHA・理由の種類・置けなかったセッション。最後のハートビートの分だけ |
+| 置けなかったもの | 表 `local` の [マシンの行](detail/machines.md) の `unplaced_plugins` と `unplaced_plugins_remaining` | 名前・SHA・理由の種類・置けなかったセッションと、上限で切ったときの、セッションごとの残りの数。最後のハートビートの分だけ |
 | コネクタの有効と、使う範囲 | 表 `connectors` の [接続の行](connector-connections.md#行の形) に列を足す | 有効か・使う範囲（選択と同じ形）・使うプロジェクトに選んで入れたもの |
 | 検索の元の写し | 専用の S3 の置き場に、元ごとに 1 つの JSON | 名前・用途・種類・リポジトリ・パス・SHA・[一覧の側の中身（`manifest`）](plugin-catalog.md#一覧の側だけに中身の一覧があるプラグイン)・取得した時刻・最後に取得を始めた時刻。MCP Registry は [別の形](plugin-catalog.md#mcp-registry-の写し) で、つなぐ先の URL も持つ |
 

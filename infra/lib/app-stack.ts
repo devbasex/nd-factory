@@ -618,6 +618,10 @@ export class AppStack extends Stack {
     // 表示している開発コンテナへ、持ち主が見られるプロジェクトの共有文書の置き場を渡す（apps/api/src/modules/local の devContainerDocumentPlaces）。席とプロジェクトを索引で引き、登録したリポジトリを読む
     const [teamsArn, projectsArn] = [props.shared.teams.table.tableArn, props.shared.projects.table.tableArn];
     apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${teamsArn}/index/*`, projectsArn, `${projectsArn}/index/*`] }));
+    // 開発のセッションのオーガナイザーが確認なしで変えられる設定（プロジェクトの名前と文書の場所）を、本人の権限で書く（apps/api/src/modules/local の setting-changes.ts。#3977）。
+    // 行の置き換えなので PutItem。本人がチームの持ち主のままであることを、席の行で照らす
+    apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projectsArn] }));
+    apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:ConditionCheckItem"], resources: [teamsArn] }));
     // 設定の控えに、持ち主の通知の受け取り方を書く。通知先の行を引くだけ（apps/api/src/modules/local の settingsBackupGet。#2119）
     apiFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [props.shared.notices.table.tableArn] }));
     // 始める指示に、持ち主の対話の言語を載せる。利用者の行を 1 つ読むだけ（apps/api/src/modules/local の sessionInstructions。#1265）。

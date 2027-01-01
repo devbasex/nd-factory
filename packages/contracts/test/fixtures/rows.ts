@@ -115,6 +115,7 @@ import { machineStatusLinkKey, machineStatusLinkRow } from "../../src/rows/local
 import { machineStatusReadKey, machineStatusReadRow } from "../../src/rows/local/machine-status-reads.ts";
 import { sessionTerminalKey, sessionTerminalRow } from "../../src/rows/local/session-terminals.ts";
 import { developmentConfirmationKey, developmentConfirmationRow } from "../../src/development/confirmation.ts";
+import { settingChangeKey, settingChangeRow } from "../../src/rows/local/setting-changes.ts";
 import { settingPlanKey, settingPlanRow } from "../../src/rows/local/setting-proposals.ts";
 import { settingsBackupKey, settingsBackupRow } from "../../src/rows/local/settings-backups.ts";
 import { costIdOf, costRecordKey, costRecordRow } from "../../src/rows/usage.ts";
@@ -280,7 +281,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, local_browser_id: id("lbr", 1), state: "ready", seen_at: AT, choice: { machine_id: id("mch", 1), session_id: id("ses", 1), connection_id: id("bcn", 1), chosen_at: AT }, expire_at: 1_800_000_000 },
   },
-  mfa_summary: { schema: mfaSummaryRow, keyOf: mfaSummaryKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, method_count: 1, failed_codes: 0, codes_locked_until: null, recovery_code_hashes: [SHA], last_change: { kind: "method_added", at: AT } } },
+  mfa_summary: { schema: mfaSummaryRow, keyOf: mfaSummaryKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, method_count: 1, failed_codes: 0, codes_locked_until: null, recovery_code_hashes: [SHA], recent_changes: [{ at: AT, session_id: "session-1", change: { kind: "method_added", method: { kind: "passkey", name: "Mac の Chrome" } } }] } },
   mfa_method: { schema: mfaMethodRow, keyOf: mfaMethodKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, method_id: id("mfa", 1), name: "Mac の Chrome", created_at: AT, last_used_at: null, credential: { kind: "passkey", credential_id: "EXAMPLE", public_key: "EXAMPLE", sign_count: 0, host: "app.example.com" } } },
   mfa_challenge: { schema: mfaChallengeRow, keyOf: mfaChallengeKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, user_id: USR, challenge_id: id("mfc", 1), cognito_sub: UUID, session_id: "session-1", use: { purpose: "register_totp", secret_ciphertext: "EXAMPLE" }, expires_at: AT, expire_at: 1797595445 } },
   mfa_confirmation: { schema: mfaConfirmationRow, keyOf: mfaConfirmationKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", user_id: USR, method_id: id("mfa", 1), last_critical_at: AT, expire_at: 1797595445 } },
@@ -1063,6 +1064,24 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
       changes: [{ change: { kind: "team_rename", team_id: id("team", 9), name: "acme-sales" }, before: { name: "acme" }, names: { team: "acme", project: null, machine: null }, state: "open" }],
       created_at: AT,
       updated_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  setting_change: {
+    schema: settingChangeRow,
+    keyOf: settingChangeKey,
+    overwrite: false,
+    sample: {
+      schema_version: 1,
+      incarnation: INC,
+      user_id: id("usr", 9),
+      change_id: id("scg", 9),
+      machine_id: id("mch", 9),
+      session_id: id("ses", 9),
+      changed_by: "organizer",
+      project_id: id("prj", 9),
+      setting: { kind: "project_rename", target_id: id("prj", 9), before: { name: "acme-site" }, after: { name: "acme-shop" } },
+      changed_at: AT,
       expire_at: 1_900_000_000,
     },
   },
