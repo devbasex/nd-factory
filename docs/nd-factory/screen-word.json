@@ -961,6 +961,12 @@
         "other_product"
       ]
     },
+    "docs/nd-factory/mfa-phone.md": {
+      "lines": 4,
+      "reasons": [
+        "physical"
+      ]
+    },
     "docs/nd-factory/mission-mode.md": {
       "lines": 5,
       "reasons": [
