@@ -83,7 +83,7 @@ const log = (kind: string, over: object) => ({ name: "session_log", entry: { kin
 
 /** 頼みと、本体の部品の呼び出しと、結果 */
 const ASKS: readonly (readonly [params: Readonly<Record<string, unknown>> & { name: string }, called: readonly unknown[] | null, result: unknown])[] = [
-  [{ name: "session_start_check" }, null, { machine_stopped: false, containers_allowed: true, starts_stopped: false, features: { mission_scenarios: false, plugins: false, mission_token: false, connectors: false } }],
+  [{ name: "session_start_check" }, null, { machine_stopped: false, containers_allowed: true, starts_stopped: false, features: { mission_scenarios: false, plugins: false, mission_token: false, connectors: false, session_settings: false } }],
   [{ name: "session_report", report: { ...received, kind: "step", step: "image" } }, ["report", { ...received, kind: "step", step: "image" }], null],
   [{ name: "session_report", report: failed(`token=${VALUE}`) }, ["report", failed("token=[redacted]")], null],
   [{ name: "session_stopped", ...session, restart: true }, ["onSessionStopped", OWN, true], { local_env: "web" }],
@@ -156,7 +156,7 @@ it.each(["session_connector_proof_place", "session_settings_deliver", "session_c
 
 it("始めてよいかと、フィーチャートグルの今の値を返す。ミッションの証明の宛先は返さない", async () => {
   const { run } = setup({ parts: { machineStopped: async () => true, containersAllowed: () => false, startsStopped: () => true, usesPlugins: () => true, missionApi: () => "https://nd.example.com" } });
-  expect(await run({ name: "session_start_check" })).toEqual({ machine_stopped: true, containers_allowed: false, starts_stopped: true, features: { mission_scenarios: false, plugins: true, mission_token: true, connectors: false } });
+  expect(await run({ name: "session_start_check" })).toEqual({ machine_stopped: true, containers_allowed: false, starts_stopped: true, features: { mission_scenarios: false, plugins: true, mission_token: true, connectors: false, session_settings: false } });
 });
 
 it("頼まれた知らせは本体の送る列に入り、組み立ての進み具合は待っている人へ、前に進んだときだけ届く", async () => {

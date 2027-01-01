@@ -92,6 +92,11 @@ function createStartStages(deps: InstructionDeps, parts: StartParts) {
       if (removed?.code !== 0 && signal?.aborted !== true) deps.onProblem("managed_settings_not_removed", { session_id: i.session_id, ...exitCodeOf(removed) });
     }
     if (missionBranchOf(i) !== null) await parts.missions.placeMission(i, dockerProblem);
+    // 開発のセッションの会話が読む、設定の口の Skill。トグルが Off なら、前に置いたものを消す。置けなくても始める
+    if (i.consultation === undefined) {
+      const skills = await placeBundle(i.session_id, deps.usesSettingsSkill?.() === true ? "session_skills" : "no_session_skills");
+      if (skills?.code !== 0 && signal?.aborted !== true) deps.onProblem("session_skills_not_placed", { session_id: i.session_id, ...exitCodeOf(skills) });
+    }
     // 会話の案内が、共通のイメージで始めた理由を読む。用意できれば前に置いたものを消す。置けなくても始める
     const noted = await placeFile(i.session_id, "project_image", chosen.problem === undefined ? "" : JSON.stringify(chosen.problem));
     if (noted?.code !== 0 && signal?.aborted !== true) deps.onProblem("project_image_not_noted", { session_id: i.session_id, ...exitCodeOf(noted) });

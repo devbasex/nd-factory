@@ -23,7 +23,7 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
     const oldButler = `${old}\nこの会話はバトラーで、このセッションの承認待ちと問い合わせの依頼を捌く。人とは話さず、画面の会話の一覧にも出ない。`;
     const bash = async (file: string, args: string[]): Promise<string> =>
       await new Promise((resolve, reject) =>
-        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ...scriptPlaces(root), ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_CLAUDE_BIN: join(root, "native", "claude"), ND_LANGUAGE: join(root, "language.json"), ND_MISSION_SCENARIOS: join(root, "mission-scenarios"), ND_PLUGINS: join(root, "plugins") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
+        execFile(file, args, { env: { PATH: `${join(root, "bin")}:${env["PATH"] ?? ""}`, HOME: root, ...scriptPlaces(root), ND_WORK: root, ND_SECRETS: join(root, "none"), ND_SCRIPT: script, ND_CLAUDE_ENTRY: join(root, "bin", "claude"), ND_CLAUDE_REAL: join(root, "claude-real"), ND_CLAUDE_BIN: join(root, "native", "claude"), ND_LANGUAGE: join(root, "language.json"), ND_MISSION_SCENARIOS: join(root, "mission-scenarios"), ND_SESSION_SKILLS: join(root, "session-skills"), ND_PLUGINS: join(root, "plugins") } }, (error, stdout) => (error === null ? resolve(stdout) : reject(error))),
       );
     /** 本物の代わりに引数を返す claude を、イメージと同じくリンクで置き、入口を 2 回置き換えてから `args` で起動する */
     const launched = async (args: string[]): Promise<string[]> => {
@@ -127,6 +127,24 @@ describe("session.sh", SCRIPT_TIMEOUT, () => {
         const args = await launched(given);
         expect(args.slice(0, 2).join(" ") === `--plugin-dir ${join(root, "mission-scenarios")}`).toBe(expected);
         expect(args.filter((arg) => arg === "--plugin-dir")).toHaveLength(expected ? 1 : 0);
+      });
+    });
+
+    describe("設定の口の Skill（#3986）", () => {
+      const talk = ["--append-system-prompt", old, "--resume", "x"];
+      it.each([
+        ["開発のセッションの、人が会話する Claude Code", false, true, talk, true],
+        ["置いていない（トグルが Off）会話", false, false, talk, false],
+        ["ミッションのセッションの会話", true, true, talk, false],
+        ["バトラー", false, true, ["--append-system-prompt", oldButler, "--resume", "x"], false],
+        ["ndf run のワーカー", false, true, ["-p", "--append-system-prompt", "あなたは開発者です。"], false],
+        ["会話でないコマンド", false, true, ["plugin", "list", "--json"], false],
+      ])("--plugin-dir を付けるのは、置いてある開発のセッションの、人が会話する Claude Code だけ: %s", async (_name, mission, placed, given, expected) => {
+        await mkdir(join(root, ".nd"));
+        if (mission) await writeFile(join(root, ".nd", "mission"), `mission/${SES}\n`);
+        if (placed) await mkdir(join(root, "session-skills"));
+        const args = await launched(given);
+        expect(args.flatMap((arg, i) => (arg === "--plugin-dir" ? [args[i + 1]] : []))).toEqual(expected ? [join(root, "session-skills")] : []);
       });
     });
 
