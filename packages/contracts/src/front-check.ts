@@ -145,6 +145,18 @@ export function countFront(target: FrontTarget, before: FrontCandidate | null, s
   };
 }
 
+/** 対象 1 つを読んだ結果。対象を足すときは、これを返す読み手を別のファイルに作る */
+export type FrontView = {
+  readonly target: FrontTarget;
+  /** 今、合わないもの */
+  readonly seen: readonly FrontSeen[];
+  /** 前に見えた候補の今を、この回は読めなかったか。読めた候補が seen に無ければ、一致したとする */
+  readonly isUnread: (held: Pick<FrontCandidate, "session_id" | "ref">) => boolean;
+};
+
+/** PC かセッションが動いていない間の理由か */
+export const isFrontHolding = (target: FrontTarget, reason: string): boolean => ruleOf(target, reason).holds === true;
+
 /** 食い違いと決めたか */
 export const isFrontMismatch = ({ over_rounds }: FrontCandidate): boolean => over_rounds >= OVER_ROUNDS;
 

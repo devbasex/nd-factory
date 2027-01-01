@@ -78,7 +78,7 @@ export async function actionableHoldOf({ db, reads }: AwaitDeps, row: ApprovalRo
 }
 
 /** Issue の Pull Request の今の値。要約値に入れないので、読むたびに GitHub へ聞く。読めなければ github は null */
-export async function pullRequestOf(github: Github, db: Db, projectId: string, name: string, number: number, read = repositoriesOf) {
+export async function pullRequestOf(github: Pick<GithubApp, "pullRequest"> | null, db: Db, projectId: string, name: string, number: number, read = repositoriesOf) {
   const url = `https://github.com/${name}/pull/${number}`;
   const repository = await registeredOf(db, projectId, name, read);
   if (repository === null || github === null) return { url, github: null };
@@ -180,16 +180,23 @@ async function withheldBeforePull(deps: AwaitDeps, row: ApprovalRow, waiting: re
  */
 export const awaitsPerson = async (deps: AwaitDeps, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> => (await withheldBeforePull(deps, row, waiting, nowMs)) === null;
 
-/** 依頼を今、人に出さない理由。今答えられれば null。PR を持つ依頼だけ GitHub を読む。資料は、先頭（asked_head）を持たない前の行でだけ読む。引数は awaitsPerson と同じ */
-export async function withheldReasonNow(deps: AwaitDeps & { readonly github: Github }, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<WithheldReason | null> {
+/**
+ * 依頼を今、人に出さない理由（今答えられれば null）と、読んだ PR の先頭（読まなかったか読めなければ null）。PR を持つ依頼だけ GitHub を読む。
+ * 資料は、先頭（asked_head）を持たない前の行でだけ読む。引数は awaitsPerson と同じ
+ */
+export async function withheldNow(deps: AwaitDeps & { readonly github: Pick<GithubApp, "pullRequest"> | null }, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<{ readonly reason: WithheldReason | null; readonly head: string | null }> {
   const { db, github } = deps;
   const before = await withheldBeforePull(deps, row, waiting, nowMs);
-  if (before !== null || row.pr === undefined) return before;
+  if (before !== null || row.pr === undefined) return { reason: before, head: null };
   const repository = repositoryOf(row);
   const askedHead = async (): Promise<string | null> => (row.asked_head === undefined ? ((await readMaterial(db, row.approval_id)).merge?.head ?? null) : row.asked_head);
   const [asked, pull] = await Promise.all([askedHead(), repository === undefined ? null : pullRequestOf(github, db, row.project_id, repository, row.pr, deps.reads?.repositoriesOf)]);
-  return requestWithheldReason(row, { ...ROW_ONLY, pull: { asked_head: asked, now: pull?.github ?? null } });
+  const now = pull?.github ?? null;
+  return { reason: requestWithheldReason(row, { ...ROW_ONLY, pull: { asked_head: asked, now } }), head: now?.head_sha ?? null };
 }
+
+/** 依頼を今、人に出さない理由。今答えられれば null。引数は awaitsPerson と同じ */
+export const withheldReasonNow = async (...args: Parameters<typeof withheldNow>): Promise<WithheldReason | null> => (await withheldNow(...args)).reason;
 
 /** 待っている依頼を、人が今答えられるか。出さない理由が無いことと同じ。引数は awaitsPerson と同じ */
 export const answerableNow = async (...args: Parameters<typeof withheldReasonNow>): Promise<boolean> => (await withheldReasonNow(...args)) === null;
