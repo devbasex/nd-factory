@@ -16,6 +16,11 @@ import { stateForRuntime } from "../session-pauses.ts";
 import { developmentRefused } from "./starts.ts";
 import { isActive, isMissionRow, seatlessOf, seatlessSessions } from "./rows.ts";
 
+/** 一覧を上限で切り、載せなかった残りの数を添える。切らなければ、残りの数は undefined */
+function cutTo<T>(list: readonly T[], limit: number): { readonly kept: readonly T[]; readonly remaining: number | undefined } {
+  return { kept: list.slice(0, limit), remaining: list.length > limit ? list.length - limit : undefined };
+}
+
 // ハートビートの応答でセッションへ渡す一覧（共有文書の置き場・プラグイン・プロジェクトの設定・短いセッション ID）
 
 /** コンテナの `nd-doc` に渡す、プロジェクトの共有文書の置き場 */
@@ -71,21 +76,24 @@ export async function sessionProjects(db: Db, { machineId, userId }: { readonly 
   const machine = listed.length === 0 ? null : await readMachine(db, userId, machineId);
   return await Promise.all(
     listed.map(async ({ row, name, repositories }) => {
-      const secrets = machine === null ? [] : (await givenSecrets(db, machine, row)).slice(0, SESSION_PROJECT_SECRETS_MAX);
+      const secrets = cutTo(machine === null ? [] : await givenSecrets(db, machine, row), SESSION_PROJECT_SECRETS_MAX);
+      const listedRepositories = cutTo(
+        [...repositories].sort((a, b) => Number(b.primary) - Number(a.primary) || a.added_at.localeCompare(b.added_at)),
+        SESSION_PROJECT_REPOSITORIES_MAX,
+      );
       return {
         session_id: row.session_id,
         project: {
           name,
           // 真なら、nd ランタイムは計画・引継ぎの写し・サブリポジトリの取得をしない
           consultation: machine === null ? row.consultation !== undefined : developmentRefused(row, machine) !== null,
-          repositories: [...repositories]
-            .sort((a, b) => Number(b.primary) - Number(a.primary) || a.added_at.localeCompare(b.added_at))
-            .slice(0, SESSION_PROJECT_REPOSITORIES_MAX)
-            .map(({ github_repo, primary }) => ({ github_repo, primary })),
-          secrets: secrets.map(({ row: secret }) => {
+          repositories: listedRepositories.kept.map(({ github_repo, primary }) => ({ github_repo, primary })),
+          ...(listedRepositories.remaining === undefined ? {} : { repositories_remaining: listedRepositories.remaining }),
+          secrets: secrets.kept.map(({ row: secret }) => {
             const label = toolLabelOf(secret);
             return { name: secret.name, kind: secret.kind, description: secret.description ?? null, ...(label === null ? {} : { label }) };
           }),
+          ...(secrets.remaining === undefined ? {} : { secrets_remaining: secrets.remaining }),
           clouds: row.clouds ?? [],
         },
       };
@@ -126,10 +134,12 @@ export async function sessionNumberLists(db: Db, { machineId, userId }: { readon
   const seatless = await seatlessOf(db, userId, (own.some(({ row }) => isMissionRow(row)) ? all : all.filter((one) => own.includes(one) || isMissionRow(one.row))).map(({ row }) => row));
   return own.flatMap(({ row, shortId }) => {
     if (seatless.has(row.session_id)) return [];
-    const sessions = all
-      .filter((other) => other.row.session_id !== row.session_id && !seatless.has(other.row.session_id) && (isMissionRow(row) || isMissionRow(other.row) || numberGroupOf(other.row) === numberGroupOf(row)))
-      .slice(0, SESSION_NUMBER_ENTRIES_MAX)
-      .map(({ row: { name, repository, branch, state }, shortId: id }) => ({ short_id: id, name: name ?? null, repository, branch, state: stateForRuntime(state, readsPause) }));
-    return [{ session_id: row.session_id, numbers: { short_id: shortId, sessions } }];
+    // 載せてよいものに絞ってから切る。席の無いチームなどの見せないものを、残りの数に入れない
+    const { kept, remaining } = cutTo(
+      all.filter((other) => other.row.session_id !== row.session_id && !seatless.has(other.row.session_id) && (isMissionRow(row) || isMissionRow(other.row) || numberGroupOf(other.row) === numberGroupOf(row))),
+      SESSION_NUMBER_ENTRIES_MAX,
+    );
+    const sessions = kept.map(({ row: { name, repository, branch, state }, shortId: id }) => ({ short_id: id, name: name ?? null, repository, branch, state: stateForRuntime(state, readsPause) }));
+    return [{ session_id: row.session_id, numbers: { short_id: shortId, sessions, ...(remaining === undefined ? {} : { sessions_remaining: remaining }) } }];
   });
 }

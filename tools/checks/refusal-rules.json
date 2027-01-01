@@ -55,7 +55,6 @@
     },
     "cut": {
       "apps/api/src/modules/decisions/session.ts": 2,
-      "apps/api/src/modules/local/browser-connections.ts": 1,
       "apps/api/src/modules/local/editors.ts": 1,
       "apps/api/src/modules/local/github-requests.ts": 1,
       "apps/api/src/modules/local/inputs.ts": 1,
@@ -67,7 +66,7 @@
       "apps/api/src/modules/local/secret-checks.ts": 1,
       "apps/api/src/modules/local/secret-scans.ts": 1,
       "apps/api/src/modules/local/secret-transfers.ts": 1,
-      "apps/api/src/modules/local/session-containers/deliveries.ts": 4,
+      "apps/api/src/modules/local/session-containers/deliveries.ts": 1,
       "apps/api/src/modules/local/session-handoffs.ts": 1,
       "apps/api/src/modules/local/session-secrets.ts": 1,
       "apps/api/src/modules/local/terminal-rows.ts": 1,
@@ -87,7 +86,6 @@
       "apps/nd-runtime/src/run/areas/session-instructions.ts": 1,
       "apps/nd-runtime/src/run/heartbeat.ts": 2,
       "apps/nd-runtime/src/run/inputs.ts": 1,
-      "apps/nd-runtime/src/run/snapshot.ts": 1,
       "apps/nd-runtime/src/runtime-container.ts": 1,
       "apps/nd-runtime/src/session-approvals.ts": 1,
       "apps/nd-runtime/src/session-asks.ts": 1,
@@ -103,6 +101,12 @@
     "premise": {}
   },
   "allowed": [
+    {
+      "rule": "cut",
+      "path": "apps/api/src/modules/local/browser-connections.ts",
+      "count": 1,
+      "reason": "接続のチケットを nd ランタイムへ 1 回に渡す数の上限。減らしたのではなく、分けて送っているだけである。渡さなかった接続の行は未渡し（pending）のまま残り、次の回に渡る（#4026）"
+    },
     {
       "rule": "cut",
       "path": "apps/nd-runtime/src/run/approvals.ts",

@@ -1,7 +1,7 @@
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CurrentSettings } from "@nd-factory/contracts/machine-endpoint";
+import type { CurrentSettings, ProjectSettings } from "@nd-factory/contracts/machine-endpoint";
 import { createCollectorContext } from "../src/collect.ts";
 import { type CommandRunner, createCommandRunner } from "../src/command.ts";
 import { ndSettingsCommand } from "../src/setting-plans.ts";
@@ -24,10 +24,14 @@ const TEAM = "team_01890a5d-ac96-774b-bcce-000000000006";
 let h: Harness;
 let home: string;
 let relayRoot: string;
+// コンテナのメモリの上の置き場（/run/nd-secrets）の代わり
+let secrets: string;
 beforeEach(async () => {
   h = await createHarness();
   home = join(h.root, "session-home");
   relayRoot = join(h.root, "session-relay");
+  secrets = join(h.root, "nd-secrets");
+  await mkdir(secrets);
   await mkdir(join(home, ".config", "nd-relay"), { recursive: true });
   await writeFile(join(home, ".config", "nd-relay", "container-id"), SES);
   await mkdir(join(relayRoot, SES), { recursive: true });
@@ -43,7 +47,7 @@ const docker: CommandRunner = async (args, opts) => {
   if (args[0] === "version") return ok("29.0.0");
   if (args[0] === "ps") return ok(args.some((arg) => arg.includes("consult-branch")) ? "" : `${SES} running`);
   const at = args.indexOf("sh");
-  if (args[0] === "exec" && at > 0 && args.some((arg) => arg.startsWith("/nd-relay/"))) return await shell(args.slice(at + 1).map((arg) => arg.replace(/^\/nd-relay(?=\/)/, relayRoot)), opts);
+  if (args[0] === "exec" && at > 0 && args.some((arg) => /^\/(nd-relay|run\/nd-secrets)\//.test(arg))) return await shell(args.slice(at + 1).map((arg) => arg.replace(/^\/nd-relay(?=\/)/, relayRoot).replace(/^\/run\/nd-secrets(?=\/)/, secrets)), opts);
   return { code: 1, stdout: "", stderr: "" };
 };
 
@@ -51,7 +55,7 @@ const docker: CommandRunner = async (args, opts) => {
 async function command(...args: string[]) {
   const inside = fakeIo({ home });
   let code: number | null = null;
-  void ndSettingsCommand(args, inside.io, { relayRoot, pollMs: 5, waitMs: 60_000 }).then((result) => (code = result));
+  void ndSettingsCommand(args, inside.io, { relayRoot, heldDir: join(secrets, "held"), pollMs: 5, waitMs: 60_000 }).then((result) => (code = result));
   await h.runUntil(() => code !== null, 2_000);
   return { code, out: inside.out.join("\n"), err: inside.err.join("\n") };
 }
@@ -149,9 +153,10 @@ describe("runCommand: 設定の案", () => {
     const { dir } = await makeContainer(relayRoot, SES, { dockerId: "d9" });
     const place = { id: SES, dir, projects: join(dir, "projects") };
     await addContainerSession(place, "w-org", { content: jsonlLine(1), process: { pid: 4100, started: "1" } });
+    await addContainerSession(place, "w-conductor", { role: "conductor", content: jsonlLine(1), process: { pid: 4400, started: "4" } });
     await addContainerSession(place, "w-butler", { role: "butler", content: jsonlLine(1), process: { pid: 4200, started: "2" } });
     const proc = join(h.root, "proc");
-    for (const [one, started] of [[4100, "1"], [4200, "2"], [4300, "3"]] as const) await addFakeProcess(proc, { pid: one, parent: 1, args: ["claude"], started });
+    for (const [one, started] of [[4100, "1"], [4200, "2"], [4300, "3"], [4400, "4"]] as const) await addFakeProcess(proc, { pid: one, parent: 1, args: ["claude"], started });
     await addFakeProcess(proc, { pid: 4900, parent: pid, args: ["node", "nd-runtime.mjs"] }, { dir: `/proc/${process.pid}/fd` });
     h.server.featureFlags = isOn === null ? [] : [{ name: "session_settings", on: isOn }];
     const sessionDocker: CommandRunner = async (args, opts) => {
@@ -195,5 +200,103 @@ describe("runCommand: 設定の案", () => {
     await writeFile(join(relayRoot, SES, "setting-plans", `${id}.request`), JSON.stringify({ request_id: id, changes: [], role: "organizer" }));
     await h.runFor(20_000, 2_000);
     expect(h.server.settingPlans.filter(({ role }) => role === "organizer")).toEqual([]);
+  });
+
+  // ---- 値を預ける（#4071） ----
+
+  const HELD_VALUE = "example-held-signing-key-0001";
+  const ORDER = { transfer_id: "stf_01890a5d-ac96-774b-bcce-0000000000c1", session_id: SES };
+  const OWN: ProjectSettings = {
+    session: { machine_id: MACHINE, conversation_id: "organizer-1" },
+    project: { project_id: PROJECT, name: "acme-web", team: { team_id: TEAM, name: "acme", my_role: "owner" }, repositories: [], shared_documents: null, cloud_federation: { aws: false, gcp: false } },
+    secrets: [],
+    plans: [],
+  };
+  const heldEntry = (held: { readonly held: string; readonly held_bytes: number }) => ({ kind: "secret_entry", place: { holder: "project", project_id: PROJECT }, name: "ACME_SIGNING_KEY", secret_kind: "env", delivery: "ask", description: "署名に使う", ...held });
+  const heldFiles = async (): Promise<string[]> => await readdir(join(secrets, "held")).catch(() => []);
+  /** 値を出し、動いた印を残すコマンド。値は引数に書かず、ファイルから出す */
+  const holdArgs = async (): Promise<string[]> => {
+    await writeFile(join(h.root, "source"), `${HELD_VALUE}\n`);
+    return ["hold", "--name", "ACME_SIGNING_KEY", "--", "sh", "-c", `touch "${join(h.root, "ran")}"; cat "${join(h.root, "source")}"`];
+  };
+  const hasRun = async (): Promise<boolean> => (await readdir(h.root)).includes("ran");
+  /** オーガナイザーが値を預けた所まで進める */
+  async function held() {
+    h.server.settingPlanResult = ({ changes }) => (changes.length === 0 ? { result: "project_settings", settings: OWN } : { result: "planned", plan_id: PLAN });
+    await startUnder(4100, true);
+    const done = await command(...(await holdArgs()));
+    expect(done).toMatchObject({ code: 0, err: "" });
+    return { done, item: JSON.parse(done.out) as { held: string; held_bytes: number } };
+  }
+
+  it("預けた値は、確定するまで PC から送られず、確定すると同じ値が送られ、登録できると消える。値は出力・ログ・ほかの要求に出ない", async () => {
+    const { server, io } = h;
+    const { done, item } = await held();
+    expect(item).toEqual({ held: expect.stringMatching(/^hld_/), held_bytes: HELD_VALUE.length });
+    const planned = await command("plan", "--file", await planFile(heldEntry(item)));
+    expect(planned).toMatchObject({ code: 0, out: expect.stringContaining("確定するよう") });
+    expect(server.settingPlans.at(-1)).toEqual({ session_id: SES, changes: [heldEntry(item)], role: "organizer" });
+    await h.runFor(60_000, 5_000);
+    expect([server.secretDeliveries, await heldFiles()]).toEqual([[], [item.held]]);
+
+    server.heldTransfers = [{ ...ORDER, held: item.held }];
+    await h.runUntil(() => server.secretDeliveries.length > 0);
+    await h.runFor(10_000, 1_000);
+    expect(server.secretDeliveries).toEqual([{ transfer_id: ORDER.transfer_id, values: [{ index: 0, value: HELD_VALUE }] }]);
+    expect(await heldFiles()).toEqual([]);
+    expect(JSON.stringify([done, planned, server.settingPlans, server.heartbeats, io.err, io.out])).not.toContain(HELD_VALUE);
+  });
+
+  it("登録できなければ値は残り、案を出し直して、もう一度送れる", async () => {
+    const { server } = h;
+    const { item } = await held();
+    server.heldDelivered = { result: "recorded", entries: [{ status: "refused", reason: "name_taken", secret_id: null }] };
+    server.heldTransfers = [{ ...ORDER, held: item.held }];
+    await h.runUntil(() => server.secretDeliveries.length > 0);
+    await h.runFor(10_000, 1_000);
+    expect(await heldFiles()).toEqual([item.held]);
+    expect((await command("plan", "--file", await planFile(heldEntry(item)))).code).toBe(0);
+
+    // 初めの応答が届かずに送り直しても、登録できていたと分かれば消す
+    server.heldDelivered = { result: "closed", entries: [{ status: "registered", reason: null, secret_id: null }] };
+    server.heldTransfers = [{ ...ORDER, transfer_id: "stf_01890a5d-ac96-774b-bcce-0000000000c2", held: item.held }];
+    await h.runUntil(() => server.secretDeliveries.length > 1);
+    await h.runFor(10_000, 1_000);
+    expect(server.secretDeliveries.at(-1)?.values).toEqual([{ index: 0, value: HELD_VALUE }]);
+    expect(await heldFiles()).toEqual([]);
+  });
+
+  it("預けた値が無くなっていれば、確定の後は held_value_missing を送り、案は出さずに hold で作り直すよう案内する", async () => {
+    const { server } = h;
+    const { item } = await held();
+    await rm(join(secrets, "held", item.held));
+    const asked = server.settingPlans.length;
+    expect(await command("plan", "--file", await planFile(heldEntry(item)))).toMatchObject({ code: 1, out: "", err: expect.stringMatching(/changes\[0\]: .*nd-settings hold で値を作り直して預け.*出し直して/) });
+    expect(server.settingPlans).toHaveLength(asked);
+    server.heldTransfers = [{ ...ORDER, held: item.held }];
+    await h.runUntil(() => server.secretDeliveries.length > 0);
+    expect(server.secretDeliveries[0]?.values).toEqual([{ index: 0, problem: "held_value_missing" }]);
+  });
+
+  it("バトラーの会話からも預けられる", async () => {
+    h.server.settingPlanResult = () => ({ result: "project_settings", settings: OWN });
+    await startUnder(4200, true);
+    expect((await command(...(await holdArgs()))).code).toBe(0);
+    expect(await heldFiles()).toHaveLength(1);
+  });
+
+  const mission = { result: "settings", settings: now } as const;
+  const own = { result: "project_settings", settings: OWN } as const;
+  const off = { result: "refused", reason: "not_mission", index: null } as const;
+  it.each([
+    ["一覧にある、ほかの役の会話", 4400, true, own, /ndf ask の質問.*オーガナイザー/],
+    ["一覧に無い会話（ワーカーとレフェリー）", 4300, true, own, /ndf ask の質問.*オーガナイザー/],
+    ["ミッションのセッション", 4100, true, mission, /開発のセッションだけ.*secrets\/create/],
+    ["トグルが Off の間", 4100, false, off, /まだ使えません.*フロントの「設定」/],
+  ])("%sの hold は、コマンドを動かさず、値を預けずに、理由と次にすることを返す", async (_name, pid, isOn, outcome, text) => {
+    h.server.settingPlanResult = () => outcome;
+    await startUnder(pid, isOn);
+    expect(await command(...(await holdArgs()))).toMatchObject({ code: 1, out: "", err: expect.stringMatching(text) });
+    expect([await hasRun(), await heldFiles()]).toEqual([false, []]);
   });
 });

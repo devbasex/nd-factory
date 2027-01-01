@@ -82,7 +82,7 @@ const homePath = (home: string, location: string): string => join(home, location
 
 const problem = (index: number, kind: "unreadable" | "value_too_long"): SecretTransferValue => ({ index, problem: kind });
 // 送れる値か。上限を超えた値と、環境変数に入れられない NUL を含む値は送らない
-function checked(index: number, value: string | null): SecretTransferValue {
+export function checkedValue(index: number, value: string | null): SecretTransferValue {
   if (value === null || value === "" || value.includes("\0")) return problem(index, "unreadable");
   return bytesOf(value) > SECRET_VALUE_MAX_BYTES ? problem(index, "value_too_long") : { index, value };
 }
@@ -95,11 +95,11 @@ export async function readTransferValues(home: string, entries: readonly SecretT
   for (const entry of entries) {
     const path = homePath(home, entry.location);
     if (entry.kind === "file") {
-      values.push(checked(entry.index, await readFile(path, "utf8").catch(() => null)));
+      values.push(checkedValue(entry.index, await readFile(path, "utf8").catch(() => null)));
       continue;
     }
     const name = entry.source_name;
-    values.push(checked(entry.index, name === null ? null : (fromShell.get(name) ?? (await literalValue(path, name)))));
+    values.push(checkedValue(entry.index, name === null ? null : (fromShell.get(name) ?? (await literalValue(path, name)))));
   }
   return values;
 }

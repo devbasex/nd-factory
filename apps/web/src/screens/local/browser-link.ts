@@ -33,6 +33,8 @@ export type BrowserLink = {
   readonly connection_id: BrowserConnection["connection_id"];
   /** 拡張機能が範囲を知らせるまでは null */
   readonly scope: { readonly origins: readonly string[]; readonly tabs: number } | null;
+  /** 頼まれたオリジンのうち、上限で切られて拡張機能へ知らせていない残りの数。無いか、数が届いていなければ undefined */
+  readonly originsRemaining?: number | undefined;
   /** 本人が押さずにつないだか */
   readonly isAutomatic: boolean;
   /** 開発者モードの接続か。延ばすたびに API が判定し直す */
@@ -72,7 +74,7 @@ const STOP_LOCK = "nd-browser-stop";
 /** つなぐ先の接続 */
 export type ConnectionPlace = Pick<BrowserConnection, "machine_id" | "session_id" | "connection_id">;
 type EndReason = Extract<BrowserEndReason, Disconnected | "lost">;
-type Live = { link: BrowserLink; tell(origins: readonly string[]): void; end(reason: EndReason): void };
+type Live = { link: BrowserLink; tell(connection: Pick<BrowserConnection, "origins" | "origins_remaining">): void; end(reason: EndReason): void };
 let live: Live | null = null;
 /** このページで切れた接続と、その理由。API の一覧に理由が載る前から、終わりにしたのか途中で切れたのかを見分ける */
 export type BrowserEnd = ConnectionPlace & {
@@ -192,8 +194,8 @@ export async function sendStops(client: Client): Promise<void> {
 export const disconnectBrowser = (reason: Disconnected): void => live?.end(reason);
 
 /** つないだ後に AI の頼みに増えたオリジンを、帯に出すために拡張機能へ知らせる。開けるサイトは変わらない */
-export function followRequest({ connection_id, origins }: BrowserConnection): void {
-  if (live?.link.connection_id === connection_id && live.link.scope !== null) live.tell(origins);
+export function followRequest(connection: BrowserConnection): void {
+  if (live?.link.connection_id === connection.connection_id && live.link.scope !== null) live.tell(connection);
 }
 
 /** 読む・書くを 1 件呼び、確定した結果を返す。断られたら ConnectError を投げる */
@@ -607,10 +609,14 @@ function start(client: Client, { local_browser_id, ...place }: ConnectionPlace &
   });
   const mine: Live = {
     link: { session_id, connection_id, scope: null, isAutomatic, isDeveloper: opened.developer_mode },
-    tell(origins) {
+    tell({ origins, origins_remaining = 0 }) {
       const added = origins.filter((origin) => !told.has(origin));
-      if (added.length === 0) return;
       for (const origin of added) told.add(origin);
+      // 拡張機能は、つないだ後に API が古いものとして外したオリジンも帯に出し続けるので、出しているものを全部の数から引く
+      const rest = origins.length + origins_remaining - told.size;
+      const originsRemaining = rest > 0 ? rest : undefined;
+      if (originsRemaining !== mine.link.originsRemaining) update(mine, { originsRemaining });
+      if (added.length === 0) return;
       extension.send({ type: "nd-extension:connect", origins: added });
     },
     end(reason) {

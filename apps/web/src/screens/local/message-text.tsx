@@ -1,6 +1,7 @@
 import type { Nodes } from "mdast";
 import { Fragment, useContext } from "react";
-import { DocumentBody, parseMarkdown } from "../../ui/document-body.tsx";
+import { DocumentBody } from "../../ui/document-body.tsx";
+import { parseMarkdown } from "../../ui/parse-markdown.ts";
 import { RefLink, refParts, RefRepoContext, RefText } from "../../ui/github-ref.tsx";
 
 // 会話の発言の文（#1969）。番号をリンクにするのは AI の責務で、ここは AI の付け忘れと、人が書いた番号を補う。

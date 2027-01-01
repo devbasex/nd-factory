@@ -129,6 +129,7 @@ export const RUNTIME_FEATURES = [
   "handoff",
   "handoff_refusals",
   "handover",
+  "held_secrets",
   "images",
   "local_environment",
   "machine_detach",
@@ -163,5 +164,4 @@ export const RUNTIME_FEATURES = [
 /** API が見る機能の名前。今の nd ランタイムが知らせない名前も入る */
 export type RuntimeFeature =
   | (typeof RUNTIME_FEATURES)[number]
-  | "github_check"
-  | "held_secrets";
+  | "github_check";

@@ -623,6 +623,12 @@ describe("hook: 短いセッション ID（#989）", () => {
     }
   });
 
+  it("一覧が上限で切られていれば、残りの数と全部を見る方法を足す。数の無い一覧には足さない（#4026）", async () => {
+    expect((await contextOf(input()))?.text).not.toContain("ほかに");
+    await writeFile(numbersFile, JSON.stringify({ ...NUMBERS, sessions_remaining: 7 }));
+    expect((await contextOf(input()))?.text).toContain("[stopped]\n- ほかに 7 件ある（ここには載せていない）。全部は、nd-factory のフロントのセッションの一覧で見られる");
+  });
+
   it("利用者の発言の S<番号> が一覧にあれば、どのセッションかを文脈として渡す。無ければ何も出さない", async () => {
     expect(await contextOf(prompt("S3 の件と s12 の続きを見て"))).toEqual({
       event: "UserPromptSubmit",
@@ -721,7 +727,16 @@ describe("hook: プロジェクトの設定の写し（#1143）", () => {
         "クラウドの連携: AWS",
       ])
         expect(given?.text).toContain(part);
+      // 残りの数の無い写し（切っていないか、前の版の API が送ったもの）
+      expect(given?.text).not.toContain("ほかに");
     }
+  });
+
+  it("リポジトリとシークレットが上限で切られていれば、それぞれに残りの数と全部を見る方法を足す（#4026）", async () => {
+    await writeFile(projectFile, JSON.stringify({ ...PROJECT, repositories_remaining: 3, secrets_remaining: 2 }));
+    const text = (await contextOf(input()))?.text;
+    expect(text).toContain("/work/plugins）\n- ほかに 3 件ある（ここには載せていない）。全部は、nd-factory のフロントのプロジェクトの設定の「リポジトリ」で見られる");
+    expect(text).toContain("環境変数にファイルのパス）\n- ほかに 2 件ある（ここには載せていない）。渡したシークレットの全部の名前は、環境変数 ND_SECRET_NAMES で見られる");
   });
 
   it.each([
@@ -1112,6 +1127,7 @@ describe("hook-install・hook-uninstall", () => {
       expect(JSON.parse(once)).toEqual({
         ...original,
         hooks: { ...original.hooks, SessionStart: [...(original.hooks?.SessionStart ?? []), own, wait], SessionEnd: [own], PermissionRequest: [{ ...question, hooks: [{ ...own.hooks[0], timeout: 86_400 }] }], PostToolUse: [question],
+          PreToolUse: [...(original.hooks?.PreToolUse ?? []), { matcher: "Write|Edit|MultiEdit|NotebookEdit", ...own }, { matcher: "Bash", hooks: [{ ...own.hooks[0], if: "Bash(git *)" }] }], PostToolUseFailure: [{ matcher: "Bash", ...own }],
           PostToolBatch: [own], UserPromptSubmit: [own, wait], Stop: [wait], Interrupt: [own], StopFailure: [own] },
         statusLine: { type: "command", command: `/usr/bin/node ${join(state, "nd-runtime.mjs")} statusline` },
       });
@@ -1165,7 +1181,9 @@ describe("hook-install・hook-uninstall", () => {
         SessionStart: [...own, ...wait],
         SessionEnd: own,
         PermissionRequest: [{ matcher, hooks: [{ ...hook, timeout: 86_400 }] }],
+        PreToolUse: [{ matcher: "Write|Edit|MultiEdit|NotebookEdit", hooks: [hook] }, { matcher: "Bash", hooks: [{ ...hook, if: "Bash(git *)" }] }],
         PostToolUse: [{ matcher, hooks: [hook] }],
+        PostToolUseFailure: [{ matcher: "Bash", hooks: [hook] }],
         PostToolBatch: own,
         UserPromptSubmit: [...own, ...wait],
         Stop: wait,

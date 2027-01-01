@@ -1,9 +1,9 @@
 import { connectionSignatureText } from "@nd-factory/contracts/browser-extension";
-import { browserConnectionsCreateRequest, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import { BROWSER_CONNECTIONS_MAX, browserConnectionsCreateRequest, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { localSessionCodec, type LocalSessionRow, type MachineRow, sessionContainerCodec, type SessionContainerRow } from "@nd-factory/contracts/rows/local";
-import { BROWSER_CONNECTION_PREFIX } from "@nd-factory/contracts/rows/local/browser-connections";
+import { BROWSER_CONNECTION_PREFIX, browserConnectionCodec, type BrowserConnectionRow } from "@nd-factory/contracts/rows/local/browser-connections";
 import { developerModeCodec, developerModeKey, globalFlagCodec, saasOwnerCodec, saasOwnerKey, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
 import { mfaConfirmationCodec, mfaConfirmationKey, mfaMethodCodec } from "@nd-factory/contracts/rows/mfa";
@@ -744,6 +744,36 @@ describe("AI の頼み", () => {
     expect(await at.asked([ORIGIN])).toBe(connection_id);
     expect((await at.shown(connection_id))?.["origins"]).toEqual([...many.slice(1), ORIGIN]);
   });
+
+  it("上限で外したオリジンの数を返す。外したものをもう一度頼まれたら、二重に数えない（#4026）", async () => {
+    const at = await setup();
+    const many = Array.from({ length: 100 }, (_, n) => `https://a${String(n)}.example.com`);
+    const connection_id = await at.asked(many);
+    expect(await at.shown(connection_id)).not.toHaveProperty("origins_remaining");
+    await at.asked([ORIGIN, "https://docs.example.com"]);
+    expect(await at.shown(connection_id)).toMatchObject({ origins_remaining: 2 });
+    // a0 が戻り、代わりに a2 が外れる。全部で 102 のまま
+    await at.asked([many[0]!]);
+    const row = await at.shown(connection_id);
+    expect(row?.["origins"]).toEqual([...many.slice(3), ORIGIN, "https://docs.example.com", many[0]]);
+    expect(row).toMatchObject({ origins_remaining: 2 });
+  });
+
+  it("1 回に渡すチケットの上限を超えた接続は、失わずに次の回に渡す（#4026）", async () => {
+    const at = await setup();
+    await at.open(await at.asked());
+    const [first] = at.table.rows("local").filter((row) => String(row["sk"]).startsWith(BROWSER_CONNECTION_PREFIX)) as unknown as BrowserConnectionRow[];
+    // 1 つのセッションに開いた接続は 1 つなので、上限を超える分は行を写して作る
+    const more = Array.from({ length: BROWSER_CONNECTIONS_MAX + 1 }, (_, n) => ({ ...first!, connection_id: `bcn_${uuid(0xc000 + n)}`, link: { ...first!.link!, editor_id: `edt_${uuid(0xc000 + n)}` } }));
+    for (const row of more) {
+      at.table.seed("local", writeRow(browserConnectionCodec, row));
+      const until = at.now.ms + EDITOR_LINK_TTL_MS;
+      await at.store.create({ editorId: row.link.editor_id as Id<"edt">, hashes: {}, ticketExpiresAtMs: until, linkExpiresAtMs: until });
+    }
+    const turns = [await at.deliver(), await at.deliver(), await at.deliver()];
+    expect(turns.map((turn) => turn.length)).toEqual([BROWSER_CONNECTIONS_MAX, 2, 0]);
+    expect(turns.flat().map(({ connection_id }) => connection_id).sort()).toEqual([first!, ...more].map(({ connection_id }) => connection_id).sort());
+  });
 });
 
 describe("切る", () => {
@@ -1157,7 +1187,7 @@ describe("追加認証（docs/nd-factory/mfa.md の「AI からは通せない�
     expect(await at.act()).toBe(PASSED);
   });
 
-  it("つながっている間は、同じサインインの印の無い要求から、手段の追加と追加認証を断り、別のサインインでは断らない", async () => {
+  it("つながっている間は、同じサインインの印の無い要求から、手段の追加・追加認証・控えのコードの使用を断り、別のサインインでは断らない", async () => {
     const at = await confirmed();
     const connection_id = await at.linked();
     const challenge_id = `mfc_${uuid(0xa2)}`;
@@ -1167,6 +1197,7 @@ describe("追加認証（docs/nd-factory/mfa.md の「AI からは通せない�
       ["mfa_challenges.create", { purpose: "confirm_passkey" }],
       ["mfa_methods.create", { ...answer, name: "Mac の Chrome" }],
       ["mfa_confirmations.create", answer],
+      ["mfa_recoveries.create", { code: "EXAMPLECODE00000" }],
     ] as const;
     const reasonsOf = async (who: Who) => {
       const reasons = [];
@@ -1176,7 +1207,7 @@ describe("追加認証（docs/nd-factory/mfa.md の「AI からは通せない�
     expect(await reasonsOf(human(OWNER))).toEqual(requests.map(() => "browser_connected"));
     expect(await at.call(human(OWNER), "mfa_confirmations.create", answer)).toMatchObject({ status: 403 });
     // 登録の問いは作れる。パスキーは持たず、問いも無いので、残りは中身で断る
-    expect(await reasonsOf(OTHER_SIGN_IN)).toEqual([undefined, "not_found", "code_invalid", "code_invalid"]);
+    expect(await reasonsOf(OTHER_SIGN_IN)).toEqual([undefined, "not_found", "code_invalid", "code_invalid", "code_invalid"]);
     await at.close(connection_id);
     expect(await reasonsOf(human(OWNER))).not.toContain("browser_connected");
   });

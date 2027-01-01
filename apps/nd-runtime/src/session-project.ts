@@ -30,6 +30,11 @@ export async function inMissionSession(work: string = WORK): Promise<boolean> {
   return await stat(join(work, ".nd", "mission")).then((file) => file.size > 0, () => false);
 }
 
+/** 開発のセッションか。ミッションのセッションと、テーマの相談（session.sh の `consultation`）では偽 */
+export async function inDevelopmentSession(work: string = WORK): Promise<boolean> {
+  return !(await inMissionSession(work)) && (await stat(join(work, ".nd", "consultation")).then(() => false, () => true));
+}
+
 const CLOUD_LINES: Readonly<Record<CloudName, string>> = {
   aws: "AWS（nd-factory が 1 時間の証明を渡す。--profile を付けなければ、そのまま使える）",
   gcp: "Google Cloud（nd-factory が 1 時間の証明を渡す。gcloud と SDK の両方が、そのまま使える）",
@@ -49,6 +54,9 @@ function secretLine({ name, kind, description, label }: SessionProject["secrets"
 
 const PLAN_RULE =
   "計画が回っていれば、開始と再開のときに nd-factory が主リポジトリと、加えてよいサブリポジトリを計画へ加える。人が計画から外したサブリポジトリ（その clone で ndf supervisor --leave を打ったもの）は加え直さない。あなたも、利用者が戻すよう求めるまで加えない。戻すときは、その clone で ndf supervisor --detach を打つ。";
+
+/** 上限で切った一覧の下に足す、残りの数と、全部を見る方法の行。切っていないか、残りの数が届いていなければ空 */
+export const remainingLines = (remaining: number | undefined, all: string): string[] => (remaining === undefined ? [] : [`- ほかに ${String(remaining)} 件ある（ここには載せていない）。${all}`]);
 
 /** サブリポジトリの扱い。サブリポジトリが無ければ null */
 function planText(project: SessionProject, patrols: SubPatrols): string | null {
@@ -72,8 +80,9 @@ function projectContext(project: SessionProject, patrols: SubPatrols | null, mis
     `nd-factory: このセッションのプロジェクト「${project.name}」の設定（nd-factory のフロントで設定したもの。写しは ${SESSION_PROJECT_FILE}）:`,
     "リポジトリ:",
     ...project.repositories.map(repositoryLine),
+    ...remainingLines(project.repositories_remaining, "全部は、nd-factory のフロントのプロジェクトの設定の「リポジトリ」で見られる"),
     ...(plan === null ? [] : [plan]),
-    ...(project.secrets.length === 0 ? ["このセッションに渡したシークレットは無い。"] : [`このセッションに渡したシークレット${mission ? "" : "（値を会話・ファイル・コミットに書かない）"}:`, ...project.secrets.map(secretLine)]),
+    ...(project.secrets.length === 0 ? ["このセッションに渡したシークレットは無い。"] : [`このセッションに渡したシークレット${mission ? "" : "（値を会話・ファイル・コミットに書かない）"}:`, ...project.secrets.map(secretLine), ...remainingLines(project.secrets_remaining, "渡したシークレットの全部の名前は、環境変数 ND_SECRET_NAMES で見られる")]),
     project.clouds.length === 0 ? "クラウドの連携: 無い。" : `クラウドの連携: ${project.clouds.map((cloud) => CLOUD_LINES[cloud]).join("、")}。`,
   ].join("\n");
 }

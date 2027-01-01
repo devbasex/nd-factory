@@ -212,6 +212,16 @@ describe("アカウントのシークレットをすべて渡す", () => {
     // 会話の始まりに AI が読む写しにも、全部の名前が載る
     const [project] = await sessionProjects(at.db, { machineId: MCH, userId: OWNER });
     expect(project?.project.secrets.map(({ name }) => name).sort()).toEqual([...all].sort());
+    expect(project?.project).not.toHaveProperty("secrets_remaining");
+  });
+
+  it("写しに載る数（200 件）を超えたシークレットは、載せなかった残りの数を写しに付ける（#4026）", async () => {
+    const at = secretsSetup();
+    for (let k = 0; k < 202; k += 1) await at.register(`ACME_KEY_${k}`, `value-${k}`);
+    await at.begin();
+    const [project] = await sessionProjects(at.db, { machineId: MCH, userId: OWNER });
+    expect(project?.project.secrets).toHaveLength(200);
+    expect(project?.project.secrets_remaining).toBe(2);
   });
 
   it("1 回に届ける量（256 KiB）を超えても、どの回も上限に収めて分け、重なりも抜けも無く全部が渡る", async () => {

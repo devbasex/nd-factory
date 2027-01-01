@@ -48,7 +48,7 @@ nd-settings plan --file /tmp/settings-plan.json
 
 | 頼まれたこと | 種類（`kind`） |
 | --- | --- |
-| シークレットの登録・値の入れ直し | `secret_entry`。値は利用者がカードに入れる。案・会話・ファイルに値を書かない |
+| シークレットの登録・値の入れ直し | `secret_entry`。値は利用者がカードに入れる。案・会話・ファイルに値を書かない。値を AI かコマンドが作るなら「値を出さずに登録の案へ渡す」にする |
 | シークレットの用途・渡し方の変更、削除 | `secret_update`・`secret_delete` |
 | シークレットをほかのプロジェクトでも使う | `secret_share`。渡し先は、利用者が言った名前を `to_project` に書く。渡せるかは、カードにだけ出る |
 | リポジトリの追加・削除、文書の場所の変更 | `repository_add`・`repository_remove`・`repository_documents` |
@@ -69,6 +69,45 @@ nd-settings plan --file /tmp/settings-plan.json
 | `received_secret` | ほかのプロジェクトから渡されたシークレットである。元のプロジェクトで変えるよう伝える |
 | `state_mismatch` | 「読む」で読み直し、出し直す |
 | `feature_disabled`・`not_in_development` | まだ使えない種類である。利用者に、フロントの「設定」で変えるよう、変える項目を添えて頼む |
+
+## 値を出さずに登録の案へ渡す
+
+署名用の鍵を作るときや、コマンドの出力をシークレットにするときは、値を会話に出さず、このセッションのメモリに預けてから案を出す。値は、利用者がカードで確定するまで、この PC の外へ出ない。
+
+まず値を預ける。値を標準出力に出すコマンドか、値の入ったファイルを渡す。出るのは、預けた ID（`held`）と大きさ（`held_bytes`）だけである。
+
+```bash
+nd-settings hold --name ACME_SIGNING_KEY -- openssl rand -hex 32
+nd-settings hold --name ACME_SERVICE_ACCOUNT --from /tmp/acme/service-account.json
+```
+
+次に、出た `held` と `held_bytes` を `secret_entry` に足して案を出す。値は書かない。
+
+```bash
+nd-settings plan --file /tmp/settings-plan.json
+```
+
+```json
+{"changes": [{"kind": "secret_entry", "place": {"holder": "project", "project_id": "<プロジェクトの ID>"}, "name": "ACME_SIGNING_KEY", "secret_kind": "env", "delivery": "ask", "description": "<用途>", "held": "<預けた ID>", "held_bytes": 64}]}
+```
+
+最後に、利用者に、この会話のカードを読んで確定するよう頼む。登録の結果はこの会話に届く。届くまで、登録されたと言わない。
+
+- 値を確かめるために、コマンドだけを先に打って出力を見ない。会話に値が残る
+- 値を引数に書かない。`echo`・`printf` も受けない。環境変数の値は `-- printenv <変数の名前>` で渡す。パイプが要るなら `-- bash -o pipefail -c '<パイプ>'` にし、その中にも値を書かない
+- コマンドの出力は末尾の改行を 1 つ落とす。ファイルは、末尾の改行も含めてそのまま預ける
+- 1 件 32,768 バイトまでの UTF-8 の文字だけを預けられる
+- 預けた値は、登録できると消える。登録できなければ、案の期限（1 日）かセッションの停止まで残る
+- `--from` に渡したファイルは消えない。預けるために作ったファイルなら、登録の結果が届いた後に消す
+
+| 断る理由 | 次にすること |
+| --- | --- |
+| `role_read_only`（この会話からは預けられないと出る） | 要るシークレットと理由を、`ndf ask` の質問で出し、オーガナイザーへ頼む |
+| `held_value_missing`（預けた値がもう残っていないと出る） | 上の hold で値を作り直し、新しい ID で案を出し直す |
+| `runtime_outdated`（nd ランタイムがまだ扱えないと出る） | 利用者に、フロントの「設定 > アカウント > PC」で nd ランタイムを更新するよう頼む |
+| このセッションではまだ使えないと出る | 利用者に、フロントの「設定」の「シークレット」で登録するよう頼む |
+| コマンドが失敗した | 終了コードだけが出る。値を会話に出さない形で原因を調べ、コマンドを直して打ち直す |
+| 値が空・大きすぎる・文字でない | 出た文のとおりに、コマンドかファイルを直して打ち直す |
 
 ## できないこと
 

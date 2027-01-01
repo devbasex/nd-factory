@@ -1,8 +1,6 @@
-import type { RootContent } from "hast";
-import { ID_PREFIX } from "../documents/links.ts";
-import { markdownTree, textOf } from "../documents/markdown.ts";
 import { fold, wordsOf } from "../frame/search-candidates.ts";
 import type { HelpEntry } from "./catalog.ts";
+import type { HelpText } from "./texts.ts";
 
 // ヘルプの検索（docs/nd-factory/help.md の「検索」）。文字列が含まれるかだけを見る
 
@@ -11,25 +9,14 @@ type Searched = { text: string; folded: string };
 export type HelpPart = { slug: string | undefined; heading: Searched; body: Searched };
 export type HelpHit = { entry: HelpEntry; part: HelpPart | undefined };
 
-function searched(text: string): Searched {
-  const line = text.replace(/\s+/g, " ").trim();
-  return { text: line, folded: fold(line) };
-}
+const searched = (text: string): Searched => ({ text, folded: fold(text) });
 
-/** 本文を見出しで区切る。見出しの行き先を文書の表示とそろえるため、同じ構文木から作る */
-export function helpParts(markdown: string): readonly HelpPart[] {
-  const tree = markdownTree(markdown, "", true);
-  if (tree === null) return [{ slug: undefined, heading: searched(""), body: searched(markdown) }];
-  const headings = new Map(tree.headings.map((heading) => [`${ID_PREFIX}${heading.slug}`, heading]));
-  const headingOf = (node: RootContent) => (node.type === "element" ? headings.get(String(node.properties["id"])) : undefined);
-  const parts: { slug: string | undefined; heading: string; body: string }[] = [{ slug: undefined, heading: "", body: "" }];
-  for (const node of tree.root.children) {
-    const heading = headingOf(node);
-    if (heading === undefined) parts.at(-1)!.body += textOf(node);
-    else parts.push({ slug: heading.slug, heading: heading.text, body: "" });
-  }
-  return parts.map(({ slug, heading, body }) => ({ slug, heading: searched(heading), body: searched(body) }));
-}
+/** 組み立てで区切った文字を、比べられるようにそろえる */
+export const helpParts = (texts: readonly HelpText[]): readonly HelpPart[] =>
+  texts.map(({ slug, text }) => {
+    const [heading = "", body = ""] = text.split("\n");
+    return { slug, heading: searched(heading), body: searched(body) };
+  });
 
 /** すべての語を含む文書。題に当たったもの、使う人の文書、見出しに当たったものの順に先に出す。part は、語がいちばん多く当たった所 */
 export function findHelp(entries: readonly HelpEntry[], partsOf: (id: string) => readonly HelpPart[], query: string): readonly HelpHit[] {

@@ -8,9 +8,6 @@ export type OpenDocument = { repository: string; commit: string; path: string; p
 
 export type DocumentLink = ResolvedLink | { kind: "anchor"; hash: string } | { kind: "document"; path: string; hash: string };
 
-/** 文書の中の id の頭。見出しも、文書が書いた id も、フロントの id と重ならないようにする */
-export const ID_PREFIX = "user-content-";
-
 /** GitHub の、同じコミットのファイル */
 export function githubFileUrl(open: Pick<OpenDocument, "repository" | "commit">, path: string): string {
   return `https://github.com/${open.repository}/blob/${open.commit}/${path.split("/").map(encodeURIComponent).join("/")}`;

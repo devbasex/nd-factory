@@ -1,8 +1,8 @@
 # ローカル検証環境: 所有PC でアプリを動かし、PC とスマートフォンから開く
 
-クラウドを使う許可が下りる前でも、開発中のアプリを所有PC の中で動かし、本人と AI が開いて試せるようにする設計である。アプリは、セッションの中ではなく、nd ランタイムが PC の Docker に立てる。動くのは必要なときだけで、同じプロジェクトの最後のセッションが止まるか、1 時間使わなければ止まり、データは残る。同じ PC からはそのまま開く。別の PC とスマートフォンからは、手元にあるもので済む道から順に試す。PC では SSH のポートフォワードが最初で、すでに入っている Tailscale が次になる。コマンドを打ちたくない人は、SSH を張る[補助プログラム](local-environment-routes.md#ssh-を張る補助プログラム)を足せる。開く道と補助プログラム（[#2857](https://github.com/devbasex/nd-factory/issues/2857)）は設計の承認を待つ。ほか（#2791 の分）は [PR #2850](https://github.com/devbasex/nd-factory/pull/2850) で承認済みである。
+クラウドを使う許可が下りる前でも、開発中のアプリを所有PC の中で動かし、本人と AI が開いて試せるようにする設計である。アプリは、セッションの中ではなく、nd ランタイムが PC の Docker に立てる。動くのは必要なときだけで、同じプロジェクトの最後のセッションが止まるか、1 時間使わなければ止まり、データは残る。同じ PC からはそのまま開く。別の PC とスマートフォンからは、手元にあるもので済む道から順に試す。PC では SSH のポートフォワードが最初で、すでに入っている Tailscale が次になる。コマンドを打ちたくない人は、SSH を張る[補助プログラム](local-environment-routes.md#ssh-を張る補助プログラム)を足せる。開く道と補助プログラム（[#2857](https://github.com/devbasex/nd-factory/issues/2857)）は [PR #2873](https://github.com/devbasex/nd-factory/pull/2873) で、ほか（#2791 の分）は [PR #2850](https://github.com/devbasex/nd-factory/pull/2850) で承認済みである。
 
-nd-factory が回す開発（B）のための機能である。Issue は [#2791](https://github.com/devbasex/nd-factory/issues/2791)、要望の原文は [#2790](https://github.com/devbasex/nd-factory/issues/2790)、見た目は [モック](mock/local-environment/README.md) にある。フィーチャートグル `local_environment` で隠して、[API とフロント](detail/local-environments.md)と、`nd-app` と API の頼みで検証環境を動かし、決まりのとおりに止める [nd ランタイムの側](detail/local-environments.md#つなぐ所)と、始める前の空きの確認と[片付け](detail/local-environments.md#ストレージの部品)を作ってある。[PC のストレージの内訳](detail/storage-measurement.md)には、検証環境の行が出る。検証環境のカードにストレージの量を出すことと、止まっている検証環境のデータを片付けの候補に出すことと、ほかの端末から開く道は、まだ作っていない。
+nd-factory が回す開発（B）のための機能である。Issue は [#2791](https://github.com/devbasex/nd-factory/issues/2791)、要望の原文は [#2790](https://github.com/devbasex/nd-factory/issues/2790)、見た目は [モック](mock/local-environment/README.md) にある。フィーチャートグル `local_environment` で隠して、[API とフロント](detail/local-environments.md)と、`nd-app` と API の頼みで検証環境を動かし、決まりのとおりに止める [nd ランタイムの側](detail/local-environments.md#つなぐ所)と、始める前の空きの確認と[片付け](detail/local-environments.md#ストレージの部品)を作ってある。[PC のストレージの内訳](detail/storage-measurement.md)には、検証環境の行が出る。検証環境のカードにストレージの量を出すことと、止まっている検証環境のデータを片付けの候補に出すことは、まだ作っていない。ほかの端末から開く道は、[`nd-app open` が出す案内](detail/local-environments.md#ほかの端末への案内)だけを作ってある。
 
 ## 今の姿
 
@@ -351,7 +351,7 @@ NDF の Skill が、同じ環境定義から compose のファイルを作り、
 | セッションの AI が Docker を通して PC に届く | ソケットを渡さない。決まった項目だけを受ける | ソケットも Docker の API も無い。ホストのフォルダ・ソケット・特権・ホストのネットワーク・知らない引数は、立てる前に拒否した | nd ランタイムの検査の不具合。項目ごとのテストで防ぐ |
 | アプリの中のコードが、セッションやほかの検証環境に届く | 環境ごとのネットワーク | どちらも届かない | — |
 | 別の検証環境のアプリが、合言葉を手に入れる | 受付が `nd_gate_` の Cookie をすべて取り除く | アプリには届かなかった | Tailscale では名前が同じなので、**アプリどうしのほかの Cookie は混ざる**。本人のアプリどうしなので受け入れる |
-| SSH の転送に、同じネットワークの人が届く | 両端とも `127.0.0.1` と `::1` だけで待つ | LAN に置いた 3 台目から、所有PC と別の PC のどちらのポートにも、つながらなかった | 本人が、コマンドの `127.0.0.1` を消して打つこと |
+| SSH の転送に、同じネットワークの人が届く | 所有PC は `127.0.0.1` だけ、別の PC は `127.0.0.1` と `::1` だけで待つ | LAN に置いた 3 台目から、所有PC と別の PC のどちらのポートにも、つながらなかった | 本人が、コマンドの `127.0.0.1` を消して打つこと |
 | 手元の同じポートで待つほかのプログラムに、合言葉が渡る | `127.0.0.1` と `::1` の両方を取れなければ転送しない | 片方だけを取る形では渡り、両方を取る形では転送が始まらなかった | エラーを読まずに「開く」を押すこと。渡る先は本人の PC のプログラムに限られる |
 | WSL を通す転送で、Windows の側の同じ番号で待つプログラムに合言葉が渡る | 起こす前に、Windows の側で番号が空いているかを調べる | Windows では試していない。WSL のコードから分かった | 調べた直後に、別のプログラムが同じ番号で待ち始めること。渡る先は本人の PC のプログラムに限られる |
 | SSH を新しく有効にした所有PC に、LAN や VPN の人がログインを試みる | 本人が選んだときだけ進む。自分だけに絞り、鍵だけにし、使い終わったら切る手順を出す | — | 切り忘れ。nd-factory からは、切ったかを調べない |
@@ -457,7 +457,7 @@ SSH の転送と補助プログラムの試作の結果は、[ほかの端末か
 | --- | --- | --- | --- |
 | 1 | devbasex/ai-plugins#7356 | 環境定義の Schema と見本（`caches` を含む）・Skill・テンプレート・compose からの移し方・GAS の手順 | 無し（[PR #2850](https://github.com/devbasex/nd-factory/pull/2850) で承認済み） |
 | 1 | [#2792](https://github.com/devbasex/nd-factory/issues/2792) | nd ランタイム・受付・`nd-app`・API・フロント。同じ PC から開き、必要なときだけ動き、ストレージの片付けに入るまで | 無し（同じ） |
-| 2 | 新しい Issue A | ほかの端末から開く道。試す順・SSH のコマンド・Tailscale の `serve`・覚える道 | この道の設計の承認（#2857）・#2792 |
+| 2 | 新しい Issue A | ほかの端末から開く道。試す順・SSH のコマンド・Tailscale の `serve`・覚える道 | #2792（この道の設計は [PR #2873](https://github.com/devbasex/nd-factory/pull/2873) で承認済み） |
 | 3 | 新しい Issue B | SSH を張る補助プログラムと、拡張機能の権限 | 新しい Issue A |
 | 3 | [#2793](https://github.com/devbasex/nd-factory/issues/2793) | ミッションシナリオと、AI への案内 | 7356・#2792 |
 | 3 | [#2794](https://github.com/devbasex/nd-factory/issues/2794) | nd-factory 自身を手元で動かす | 7356・#2792 |
@@ -466,7 +466,7 @@ SSH の転送と補助プログラムの試作の結果は、[ほかの端末か
 
 ### Issue の直し方
 
-ほかの端末から開く道の設計の承認（#2857）の後に、オーガナイザーが次のとおり本文を直す。
+ほかの端末から開く道の設計（#2857）は [PR #2873](https://github.com/devbasex/nd-factory/pull/2873) で承認済みで、オーガナイザーが次のとおり本文を直す。
 
 | Issue | 直す所 |
 | --- | --- |

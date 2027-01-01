@@ -3,8 +3,8 @@ import type { Element, Nodes, Root } from "hast";
 import { raw } from "hast-util-raw";
 import { defaultSchema, sanitize } from "hast-util-sanitize";
 import { toHast } from "mdast-util-to-hast";
-import { parseMarkdown } from "../../ui/document-body.tsx";
-import { ID_PREFIX } from "./links.ts";
+import { parseMarkdown } from "../../ui/parse-markdown.ts";
+import { ID_PREFIX } from "./id-prefix.ts";
 
 // 信頼しない Markdown を、無害化した構文木にする。HTML の文字列は作らない
 

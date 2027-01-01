@@ -14,6 +14,7 @@ import { cut } from "./approvals.ts";
 import { heldTriageText, UNREGISTERED } from "./approvals-status.ts";
 import { RELAY_ROOT } from "./collect.ts";
 import { receiveFile } from "./command.ts";
+import { heldSweepScript } from "./held-secrets.ts";
 import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { failureOf, WAITING_MARK_SCRIPT } from "./ndf-runs.ts";
@@ -292,7 +293,8 @@ export async function relayAndWait<T>(dir: string, item: { readonly request_id: 
 /** 印の行の名前。依頼の行の名前は `<置き場>/<ID>.request` なので重ならない */
 const MARK_NAME = "mark";
 // どの置き場の依頼も、結果の無いものを 1 行ずつ `<置き場>/<名前>\t<中身>` で出し、最後に待っている質問と承認の印の行を出す。中身は 1 行の JSON で、改行を含むものは読まない
-const READ_SCRIPT = `if cd "$1" 2>/dev/null; then
+const READ_SCRIPT = `${heldSweepScript()}
+if cd "$1" 2>/dev/null; then
   for f in */*.request; do
     [ -f "$f" ] || continue
     [ -e "\${f%.request}.result" ] && continue
@@ -315,7 +317,7 @@ export type RelayReading = {
   readonly mark: string | null;
 };
 
-/** コンテナの中の、どの置き場の依頼と、待っている質問と承認の印も 1 回の `docker exec` で読む。読めなければ、依頼は空・印は null */
+/** コンテナの中の、どの置き場の依頼と、待っている質問と承認の印も 1 回の `docker exec` で読む。期限を過ぎた預けた値も、同じ 1 回で消す。読めなければ、依頼は空・印は null */
 export async function readRelay(place: SessionPlace, signal?: AbortSignal): Promise<RelayReading> {
   const result = await place.run("sh")(["-c", READ_SCRIPT, "sh", `${RELAY_ROOT}/${place.container_id}`], { timeoutMs: 30_000, ...(signal === undefined ? {} : { signal }) }).catch(() => null);
   signal?.throwIfAborted();
