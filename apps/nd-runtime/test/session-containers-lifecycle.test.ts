@@ -1,11 +1,12 @@
 import type { SessionInstruction } from "@nd-factory/contracts/machine-endpoint";
+import { SESSION_CONTAINERS_MAX } from "@nd-factory/contracts/rows/local";
 import { describe, expect, it } from "vitest";
 import type { CommandResult, CommandRunner } from "../src/command.ts";
 import { guardDocker } from "../src/storage-recovery.ts";
 import { sessionNames, type SessionManager } from "../src/session-containers.ts";
 import { COLLECTOR_IMAGE } from "../src/session-image.ts";
 import { MACHINE_ID } from "./support.ts";
-import { bad, fakeDocker, type FakeDocker, type Made, NAMES, ok, SES, SES2 } from "./fixtures/fake-docker.ts";
+import { bad, fakeDocker, type FakeDocker, type Made, NAMES, ok, seedSessions, SES, SES2 } from "./fixtures/fake-docker.ts";
 import { DONE, instruction, manager, process, sessionCreates, TEAM } from "./fixtures/session-containers.ts";
 import { useSessionRoot } from "./fixtures/session-root.ts";
 
@@ -369,6 +370,17 @@ describe("始める・停止・再開・削除", () => {
     m.accept([instruction({ kind: "stop", generation: 2 })], []);
     await m.idle();
     expect(m.reports()).toEqual([{ ...DONE, generation: 2, kind: "stopped" }]);
+  });
+
+  it.each([
+    ["上限ちょうど", 0, {}],
+    ["上限より 3 件多い", 3, { sessions_remaining: 3 }],
+  ])("コンテナの一覧を上限で切ったときだけ、残りの数を返す: %s（#3932）", async (_name, over, expected) => {
+    const docker = fakeDocker();
+    seedSessions(docker, SESSION_CONTAINERS_MAX + over);
+    const { sessions, ...rest } = await manager(docker).state();
+    expect(sessions).toHaveLength(SESSION_CONTAINERS_MAX);
+    expect(rest).toEqual({ state: "ready", free_memory_bytes: 4096, ...expected });
   });
 
   it("Docker が無い・古いときは、始めずに理由を知らせる", async () => {

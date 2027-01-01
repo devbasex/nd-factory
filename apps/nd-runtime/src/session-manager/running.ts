@@ -34,7 +34,8 @@ export function createRunning(deps: ManagerDeps, { run, version, inspectContaine
       const standby = standbyAt(session_id);
       return [{ session_id, state: status, ...(standby === undefined ? {} : { standby_at: standby }) }];
     });
-    return { state, sessions: sessions.slice(0, SESSION_CONTAINERS_MAX), free_memory_bytes: free };
+    const remaining = Math.max(0, sessions.length - SESSION_CONTAINERS_MAX);
+    return { state, sessions: sessions.slice(0, SESSION_CONTAINERS_MAX), ...(remaining === 0 ? {} : { sessions_remaining: remaining }), free_memory_bytes: free };
   };
 
   const missions = async (): Promise<string[]> => {

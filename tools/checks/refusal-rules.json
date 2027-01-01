@@ -94,7 +94,6 @@
       "apps/nd-runtime/src/session-asks.ts": 1,
       "apps/nd-runtime/src/session-handoffs.ts": 1,
       "apps/nd-runtime/src/session-manager/placed-plugins.ts": 3,
-      "apps/nd-runtime/src/session-manager/running.ts": 1,
       "apps/nd-runtime/src/session-manager/start.ts": 1,
       "apps/nd-runtime/src/session-terminals.ts": 1,
       "apps/nd-runtime/src/storage-asks.ts": 1,
