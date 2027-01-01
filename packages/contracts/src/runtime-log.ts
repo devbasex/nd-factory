@@ -150,6 +150,8 @@ export const RUNTIME_LOG_LINES = {
   session_start_trouble: { kind: "session", scope: "session", shown: ["session_id", "step", "problem", "text", "relaunched"] },
   // 止める・削除・続きを流す指示の失敗。instruction は指示の種類で、ほかの項目は session_start_trouble と同じ
   session_instruction_failed: { kind: "session", scope: "session", shown: ["session_id", "instruction", "step", "problem", "text", "relaunched"] },
+  // 止める指示の進み（server-diagnosis.md の「時刻で並べて追う」）。phase は、指示を受けた（received）か、コンテナを止めた（stopped）
+  session_stop_progress: { kind: "session", scope: "session", shown: ["session_id", "phase"] },
   // exit_code は失敗したコマンドの終了コード。running_major と current_major は、動いている中継と今入っている NDF のメジャーバージョン（session_butler_version_mixed だけ）
   session_container_problem: { kind: "session", scope: "session", sessionOptional: true, shown: ["session_id", "reason", "exit_code", "running_major", "current_major"] },
   session_out_of_memory: { kind: "session", scope: "session", shown: ["session_id", "killed", "total"] },

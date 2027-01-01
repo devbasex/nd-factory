@@ -63,6 +63,7 @@ export function createStops(deps: InstructionDeps, { operate, mustOperate, findP
   const stop = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     step("stop");
     const left = await halt(i, step);
+    deps.onStopProgress?.(i.session_id, "stopped");
     const container = await findPart(i.session_id, "session");
     // 一覧で、作業の残るセッションを見分ける。数えられなくても止まっているので、失敗にしない
     const unsaved = container === null ? null : await countUnsaved(i.session_id).catch(() => UNCOUNTED);

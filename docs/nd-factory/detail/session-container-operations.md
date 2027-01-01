@@ -55,7 +55,7 @@ covers:
 | --- | --- |
 | `session_start_check` | PC を休ませているか・通常のコンテナを動かしてよいか・ストレージが停止の段階にあるかと、始める手順を分けるフィーチャートグルの今の値を返す |
 | `session_report`・`session_stopped` | 段階と結果の知らせを、サービスへ送る列に入れる・止めたか消したことを受け、連れて止めた検証環境の名前を返す |
-| `session_log` | 続けられる失敗などを、決まった種類だけログに残す。行の名前とレベルは本体が決める |
+| `session_log` | 続けられる失敗や、止める指示の進みなどを、決まった種類だけログに残す。行の名前とレベルは本体が決める |
 | `session_image_progress` | イメージの組み立ての段の数と、終わったことを、待っている人へ渡す。途中の進みは、`session_image_build` に `steps`（前の段の数と全体の段の数）を付けると、本体が出力から読んで渡す。組み立ての出力は通り道に流さない |
 | `session_proof_hold`・`session_connector_proof_place` | クラウド・ミッション・コネクタの証明の入れ替えを止め、クラウドのほかは置いた分も消す・コネクタの証明を受け取って置く。クラウドの証明は `session_cloud_tokens_place` が受け取って置く |
 | `session_carry_receive`・`session_carry_restore`・`session_carry_claim`・`session_carry_release`・`session_carry_forget` | 再開用のコピーを受け取り始める・戻す・起こしてよいかをサービスに尋ねる・途中のものをやめて作業場所を空ける・残りを捨てる |

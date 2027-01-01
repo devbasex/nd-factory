@@ -131,6 +131,7 @@ export function createInstructions(deps: InstructionDeps, { findPart, runStep }:
     queue.enableTeams(enabledTeams);
     for (const i of instructions) {
       if (!queue.admit(i)) continue;
+      if (i.kind === "stop") deps.onStopProgress?.(i.session_id, "received");
       interrupt(i);
       // 前の指示の後に並んでいる間も、始める途中と数える
       noteStart(i, firstStepOf(i.kind), true);

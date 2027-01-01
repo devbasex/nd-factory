@@ -22,6 +22,7 @@ const logEntry = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("problem"), reason: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/), session_id: idOf("ses").optional(), exit_code: z.int().optional() }),
   z.strictObject({ kind: z.literal("start_trouble"), ...session, ...trouble }),
   z.strictObject({ kind: z.literal("instruction_failed"), ...session, instruction: z.enum(["stop", "delete", "run"]), ...trouble }),
+  z.strictObject({ kind: z.literal("stop_progress"), ...session, phase: z.enum(["received", "stopped"]) }),
   z.strictObject({ kind: z.literal("project_dockerfile"), repository: githubRepo, commit: commitSha, digest: z.string().regex(/^[0-9a-f]{12,64}$/) }),
   z.strictObject({ kind: z.literal("out_of_memory"), ...session, killed: z.int().min(1), total: z.int().min(1) }),
   z.strictObject({ kind: z.literal("tmp_not_cleared"), ...session, left: z.int().min(1), kilobytes: z.int().min(0) }),
