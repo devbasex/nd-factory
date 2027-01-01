@@ -71,7 +71,7 @@ export const sessionStartCheck = z.strictObject({
   machine_stopped: z.boolean(),
   containers_allowed: z.boolean(),
   starts_stopped: z.boolean(),
-  features: z.strictObject({ mission_scenarios: z.boolean(), plugins: z.boolean(), mission_token: z.boolean(), connectors: z.boolean() }),
+  features: z.strictObject({ mission_scenarios: z.boolean(), plugins: z.boolean(), mission_token: z.boolean(), connectors: z.boolean(), session_settings: z.boolean() }),
 });
 export type SessionStartCheck = z.infer<typeof sessionStartCheck>;
 export const sessionStopped = z.strictObject({ local_env: localEnvName.nullable() });

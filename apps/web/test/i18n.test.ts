@@ -134,11 +134,11 @@ describe("ja の文言の言葉（#690）", () => {
     expect(texts(en).filter((text) => /delegat/i.test(text))).toEqual([]);
   });
 
-  it("サイドバーのパネルは「リポジトリ」の名前で出し、前の名前の「作業場所」と workspace をどの文にも残さない。Slack のワークスペースは除く（#2821）", () => {
+  it("サイドバーのパネルは「リポジトリ」の名前で出し、前の名前の「作業場所」と workspace をどの文にも残さない。Slack のワークスペースと、製品の名前の Google Workspace は除く（#2821）", () => {
     expect([t("frame.panels.workspace"), en.frame.panels.workspace]).toEqual(["リポジトリ", "Repositories"]);
     const texts = (value: unknown): string[] => (typeof value === "string" ? [value] : Object.values(value as object).flatMap(texts));
     expect(texts(ja).filter((text) => text.includes("作業場所"))).toEqual([]);
-    expect(texts(en).filter((text) => /workspace/i.test(text) && !/slack/i.test(text))).toEqual([]);
+    expect(texts(en).filter((text) => /workspace/i.test(text.replaceAll("Google Workspace", "")) && !/slack/i.test(text))).toEqual([]);
   });
 
   it("「捨てる」を使わず「破棄」で出す（#1066）", () => {

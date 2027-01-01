@@ -42,7 +42,7 @@ async function setup({ on = true } = {}) {
   const flags = featureFlagsOf(db, w.clock, createLogger({ request_id: "req-1", fn: "test", endpoint: "machine" }, logSink));
   const operate = createOperate({ scope: createApiScope(db), handlers: () => createShareHandlers({ flags, visibleProjects: async () => [PRJ, OTHER_PRJ, THIRD_PRJ] }) });
   const audit = (more: object) => machineAuditItem({ clock: w.clock }, { userId: OWNER, machineId: MCH, requestId: "req-1", operation: "machine.setting_plans.create", status: 200, reasons: [], outcome: "ok", targetIds: {}, ...more });
-  const plan = (over: object = {}) => settingPlansCreate({ operate, flags }, db, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes: [{ ...SHARE, ...over } as SessionSettingChange] }, audit, false);
+  const plan = (over: object = {}) => settingPlansCreate({ operate, flags }, db, w.clock, { machine_id: MCH, user_id: OWNER }, { session_id: SES, changes: [{ ...SHARE, ...over } as SessionSettingChange] }, audit, { detailed: false, project: false });
   const planned = async (): Promise<string> => {
     const result = await plan();
     if (result.result !== "planned") throw new Error(JSON.stringify(result));

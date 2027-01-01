@@ -1,12 +1,11 @@
 import { join } from "node:path";
 import { rm } from "node:fs/promises";
-import { newId } from "@nd-factory/core/ids";
 import { createClock } from "@nd-factory/core/clock";
 import { INTAKE_REASONS } from "./approvals-status.ts";
 import { OUTDATED_FILE, readOutdated, readSendTimes, REREGISTER_FLAG_FILE, SEND_WINDOW_MS } from "./client.ts";
-import { type CollectorContext, createCollectorContext, createDockerRunner, messageOnce } from "./collect.ts";
-import { type CommandRunner, createStreamRunner } from "./command.ts";
-import { createIsolatedDockerExec, createIsolatedDockerRunner } from "./docker-config.ts";
+import { type CollectorContext, createCollectorContext, createDockerRunner } from "./collect.ts";
+import type { CommandRunner } from "./command.ts";
+import { createIsolatedDockerRunner } from "./docker-config.ts";
 import { createFeatureFlagHolder } from "./feature-flags.ts";
 import type { Io } from "./io.ts";
 import { stopDeletedMachine } from "./deleted-machine.ts";
@@ -14,8 +13,7 @@ import { spawnRemoval } from "./detach.ts";
 import { readDetachRecord } from "./detach-record.ts";
 import { failureNameOf, openLog } from "./logs.ts";
 import { SigningError } from "./keystore.ts";
-import { RUNNING_NODE } from "./node-switch.ts";
-import { isMachineStopped, spawnQuit } from "./pc-stops.ts";
+import { spawnQuit } from "./pc-stops.ts";
 import { createRefusalNotices } from "./refusal-notices.ts";
 import { SUB_PROBLEM_REASONS } from "./sub-problems.ts";
 import { type RunArea, stepsOf } from "./run/area.ts";
@@ -32,27 +30,26 @@ import { createLink, EXIT_OUTDATED } from "./run/link.ts";
 import { createRefusedRequests } from "./run/refused-requests.ts";
 import { createLocalEnvKeeper } from "./run/local-envs.ts";
 import { createNotices } from "./run/notices.ts";
+import { createOrganizerSender } from "./run/organizer-sender.ts";
 import { createPauses } from "./run/pauses.ts";
 import { createPolls } from "./run/polls.ts";
 import { createQueues } from "./run/queues.ts";
 import { createReadings } from "./run/readings.ts";
+import { createRunContainer } from "./run/run-container.ts";
+import { createRunUpdater } from "./run/run-updater.ts";
 import { createSessions } from "./run/sessions.ts";
-import { PUBLISHED_SESSION_IMAGE, readSessionFiles } from "./session-image.ts";
 import { createSnapshot, takePreviousRun } from "./run/snapshot.ts";
 import { createStops } from "./run/stops.ts";
 import { createStorage } from "./run/storage.ts";
 import { createUpdates } from "./run/updates.ts";
 import { createWakeSocket } from "./run/wake-socket.ts";
-import { createWaker } from "./run/waker.ts";
-import { createRuntimeContainer } from "./runtime-container.ts";
-import { compareVersions, createRuntimeUpdater, isStartingAfterUpdate } from "./runtime-update.ts";
+import { compareVersions, isStartingAfterUpdate } from "./runtime-update.ts";
 import { DISCONNECTED_INTERVAL_MS, type DueFlags, nextSend, REQUEST_SPACING_MS, type SendView } from "./schedule.ts";
 import { acquireLock, readState, sleep as sleepReal, updateState, withoutHostRecords } from "./state.ts";
 import { PAUSE_LOG_FILE, PAUSED_FILE } from "./status.ts";
-import { type ReserveKeeper, guardDocker, guardStream } from "./storage-recovery.ts";
+import { type ReserveKeeper, guardDocker } from "./storage-recovery.ts";
 import { startsStopped } from "./storage-cleanup.ts";
 import { watchFiles } from "./tail.ts";
-import { openTerminalShell } from "./terminal-shell.ts";
 
 // `run`: 常駐して、コンテナの中の会話ログを読み、変化があったときだけ、複数の会話のチャンクを 1 本の要求にまとめて送る。
 // 何を送るかの選び方は schedule.ts、会話ごとの送信の記録は conversations.ts にある。
@@ -200,7 +197,7 @@ type Run = Awaited<ReturnType<typeof assemble>>;
 /** 領域を作り、つなぐ。前の領域は後の領域を関数で受け、呼ばれたときに引く */
 async function assemble(base: RunBase, enter: EnterStep) {
   enter("container");
-  const { ctx, deps, dir, io, log, logger, machineId, now, signal, sleep, waker } = base;
+  const { deps, dir, io, logger, now, waker } = base;
   /** 予備タンクを確かめるまで通常のコンテナを起こさない判定（disk-space.md の「予備タンクが無い間」）。コンテナを起こす `docker` はすべてこれを通す */
   const reserve: { keeper: ReserveKeeper | null } = { keeper: typeof deps.reserveKeeper === "object" ? deps.reserveKeeper : null };
   const containersAllowed = (): boolean => reserve.keeper?.allowed() === true;
@@ -209,53 +206,9 @@ async function assemble(base: RunBase, enter: EnterStep) {
   const sessionDocker = guardDocker(rawSessionDocker, containersAllowed);
   const startedAtIso = new Date(now()).toISOString();
   logger.info("run_started", { version: deps.version, ...(await takePreviousRun(base)) });
-  /** 会話の収集を受け持つ nd ランタイムのコンテナ（runtime-container.ts）。動かない間は、収集コンテナへ `docker exec` を打つ */
-  const runtimeContainer = await createRuntimeContainer({
-    dir,
-    machineId,
-    version: deps.version,
-    image: (deps.node ?? RUNNING_NODE).dist?.image,
-    docker: sessionDocker,
-    exec: deps.editorExec ?? createIsolatedDockerExec(dir, io.env, io.home),
-    maskOf: async (sessionId) => await sessions.manager.maskOf(sessionId),
-    stream: guardStream(deps.dockerStream ?? createStreamRunner("docker"), containersAllowed),
-    loginContainers: {
-      authArgs: async (...args) => await sessions.manager.authArgs(...args),
-      authHoldArgs: async (...args) => await sessions.manager.authHoldArgs(...args),
-      authExecArgs: (...args) => sessions.manager.authExecArgs(...args),
-      authHolds: async () => await sessions.manager.authHolds(),
-    },
-    devContainers: { scan: async () => await dev.scan(), run: async (id, command) => await dev.run(id, command) },
-    sessionParts: { containersAllowed, dir, bundlePath: baseCollector.bundlePath, collectorName: baseCollector.name, files: readSessionFiles, published: PUBLISHED_SESSION_IMAGE, values: () => sessions.manager.values, instructionParts: () => sessions.manager.instructionParts },
-    openShell: openTerminalShell,
-    inUse: () => areas.some((area) => area.usesPart?.() === true),
-    startable: async () => containersAllowed() && !(await isMachineStopped(dir)),
-    removeCollector: async () => await sessions.manager.removeCollector(),
-    restoreCollector: async () => await sessions.manager.restoreCollector(),
-    now,
-    log,
-  });
+  const runtimeContainer = await createRunContainer(base, { docker: sessionDocker, collector: baseCollector, containersAllowed, sessions: () => sessions, dev: () => dev, areas: () => areas });
   const collector: CollectorContext = { ...baseCollector, docker: guardDocker(baseCollector.docker, containersAllowed), part: runtimeContainer };
-  // ファイルの変化では切り上げず、止める合図だけで切り上げる待ち
-  const updateWaker = createWaker(sleep);
-  signal?.addEventListener("abort", () => updateWaker.wake(), { once: true });
-  const updater = createRuntimeUpdater({
-    dir,
-    io,
-    ctx,
-    busy: () => sessions.manager.busy() || areas.some((area) => area.busy?.() === true),
-    now,
-    // 版が足りず更新を待つ間は回が回らないので、待つたびに、動いている時刻を写しに残す
-    sleep: async (ms) => {
-      await saveSnapshot();
-      await updateWaker.wait(ms);
-    },
-    signal,
-    watch: deps.updateWatch,
-    node: deps.node,
-    container: runtimeContainer,
-    log,
-  });
+  const updater = createRunUpdater(base, { container: runtimeContainer, sessions: () => sessions, areas: () => areas, saveSnapshot: () => saveSnapshot() });
   enter("update");
   const updateDue = await updater.begin();
   enter("areas");
@@ -278,15 +231,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
   });
   const polls = createPolls(base, { sessions, approvals: () => approvals, queues: () => queues, areas: () => areas });
   const notices = createNotices(base, { collector, readings, dev, jobs: sessions.jobs, isPaused: sessions.manager.isPaused, placeApprovals: () => approvals.waiting() });
-  const ids = createClock();
-  /** セッションのオーガナイザーの会話へ文を置く。置けなければ偽。置いた文の ID はサーバーの入力に無いので、フロントの文の受け渡しに混ざらない */
-  const sendToOrganizer = async (sessionId: string, text: string): Promise<boolean> => {
-    const organizer = notices.lastOrganizerOf(sessionId);
-    if (organizer === undefined) return false;
-    const inputId = newId("inp", ids);
-    const state = await messageOnce(collector, { container_id: sessionId, session_id: organizer.session.session_id }, { input_id: inputId, text });
-    return state !== null && (state.message === inputId || state.handed === inputId);
-  };
+  const sendToOrganizer = createOrganizerSender(collector, notices);
   const refusalNotices = createRefusalNotices({ dir, reasons: [...INTAKE_REASONS, ...SUB_PROBLEM_REASONS], sendToOrganizer, now: base.now, logger: base.logger });
   await refusalNotices.load();
   const refusedRequests = createRefusedRequests(base, refusalNotices);

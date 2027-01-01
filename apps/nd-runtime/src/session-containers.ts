@@ -140,6 +140,8 @@ export type SessionManagerDeps = {
   usesMissionScenarios?: () => boolean;
   /** 手順書ごとのフィーチャートグルが On か。On でない手順書は置かない。始めるたびに引く。省くとどれも偽 */
   isScenarioFeatureOn?: (name: string) => boolean;
+  /** 開発のセッションに、設定の口の Skill を置くか（フィーチャートグル session_settings）。始めるたびに引く。省くと置かない */
+  usesSettingsSkill?: () => boolean;
   /** 本人が入れたプラグインを置くか（フィーチャートグル plugins）。始めるたびと、一覧を受けるたびに引く。省くと置かない */
   usesPlugins?: () => boolean;
   /** 指示でセッションを止めたか消した。再起動の途中なら `isRestarting`。連れて止めた検証環境の名前を返し、無ければ null。投げない */
@@ -177,7 +179,7 @@ export type SessionManagerDeps = {
 /** 指示の手順が本体に頼むもの（docker-operations/session-instructions.ts）。サービス・状態ディレクトリ・証明・フィーチャートグルに触れるので、指示をどこで処理しても本体が行う */
 export type SessionInstructionParts = Pick<
   SessionManagerDeps,
-  | "machineStopped" | "containersAllowed" | "startsStopped" | "usesMissionScenarios" | "isScenarioFeatureOn" | "usesPlugins" | "missionApi" | "usesConnectors"
+  | "machineStopped" | "containersAllowed" | "startsStopped" | "usesMissionScenarios" | "isScenarioFeatureOn" | "usesSettingsSkill" | "usesPlugins" | "missionApi" | "usesConnectors"
   | "onSessionStopped" | "onProblem" | "onStartTrouble" | "onInstructionFailed" | "onProjectDockerfile" | "onOutOfMemory" | "onTmpNotCleared"
   | "forgetCloudTokens" | "holdMissionToken" | "holdConnectorProof" | "takeConnectorProof"
   | "releaseCarry" | "forgetLeft" | "carryIn" | "receiveHandoff" | "deliverSettings" | "beforeSidecar"

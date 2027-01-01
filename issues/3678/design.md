@@ -2,7 +2,7 @@
 
 通知の文は決まり文句が多く、何を決めるのか、答えないと何が止まるのかが読み取れない。この設計では、題に「決めること」を、本文の最初の 1 文に「すること」と「止まること」を書く。押したときは、読み込み直した後でも、通知を出したタブかアプリを前に出す。採らなかった案は[決定の記録](#決定の記録)にある。
 
-変えるのは nd-factory 自体のコードと、依頼に 1 文の要約を付ける NDF（devbasex/ai-plugins）である。コードはまだ作っていない。要求と受け入れ条件は [#3678](https://github.com/devbasex/nd-factory/issues/3678) にある。
+変えるのは nd-factory 自体のコードと、依頼に 1 文の要約を付ける NDF（devbasex/ai-plugins）である。押したときの動きは作ってあり、通知の文はまだ作っていない。要求と受け入れ条件は [#3678](https://github.com/devbasex/nd-factory/issues/3678) にある。
 
 ## 今の姿
 
@@ -11,7 +11,7 @@
 | 題 | 「承認: 依頼の題」。依頼の題が無ければ「承認: 設計の承認」 | 依頼の題は Issue の題のままのことが多く、何を決めるかが分からない |
 | 本文 | 「設計の承認（#214）。CI は通過し、今承認できます」 | 通知は今答えられる依頼にしか送らないので、後ろの文は何も伝えない。止まるものも書いていない |
 | Slack | 本文だけで、題が無い | 「詳しい内容を表示する」が切だと、種類と番号しか分からない |
-| 押したとき | 通知を出したページを、ブラウザーが付ける ID（`Client.id`）で覚える | ID はページを読み込むたびに替わる |
+| 押したとき（直す前） | 通知を出したページを、ブラウザーが付ける ID（`Client.id`）で覚えていた | ID はページを読み込むたびに替わる |
 
 文は `apps/api/src/modules/notices/text.ts`、押したときの動きは `apps/web/src/sw/service-worker.ts` の `openNotice` が決める。
 
@@ -215,9 +215,9 @@ flowchart TD
 
 ### 出したページを見分ける
 
-| 原因の候補 | コードから分かること | 直し方 |
+| 原因の候補 | 直す前のコードから分かったこと | 直し方 |
 | --- | --- | --- |
-| 読み込み直すと ID が替わる | 覚えた ID が見つからず、見えている別のページへ移る。今のテスト（`service-worker.test.ts` の「出したページが閉じていれば…」）が、この選び方を固定している | タブの印を `sessionStorage` に置く。読み込み直しても残る |
+| 読み込み直すと ID が替わる | 覚えた ID が見つからず、見えている別のページへ移る。`service-worker.test.ts` の「出したページが閉じていれば…」のテストは、ページが本当に閉じたときの選び方として残す | タブの印を `sessionStorage` に置く。読み込み直しても残る |
 | 返事が 5 秒に間に合わない | 出したページが空のまま通知が出る | 返事を待たず、通知を出す時点のページを Service Worker が選んで覚える |
 | 前に出せない | 1 つ目で失敗すると、ほかのページを試さずに新しく開く | 次のページを順に試す |
 
@@ -236,9 +236,9 @@ flowchart TD
 - 会話と答えの欄の書きかけは、今と同じくタブに残る。移ると消えるページでは、すぐには移らず「依頼へ移る」を出す
 - 答え済みなら答えた結果を、取り下げなら取り消し済みであることを、依頼の詳細に出す。今の表示を使う
 
-### 実装の前に確かめること
+### 実機で確かめること
 
-原因は、まだ実機で確かめていない。上の表は、コードを読んで分かったことである。直す前に、次の 3 つの場面で押した結果を、OS とブラウザーの名前と一緒に Issue に書く。ほかの原因が見つかったら、この節を直してから作る。
+原因は、まだ実機で確かめていない。上の表は、コードを読んで分かったことで、そこで挙げた候補は直してある。次の 3 つの場面で押した結果を、OS とブラウザーの名前と一緒に Issue に書く。ほかの原因が見つかったら、この節とコードを直す。
 
 1. タブを 2 つ開き、通知を受けたほうを読み込み直してから押す
 2. タブとインストールしたアプリの両方を開いて押す
@@ -342,7 +342,7 @@ flowchart TD
 
 | 課題 | 扱い | 統合先 | 触るファイル |
 | --- | --- | --- | --- |
-| #3678（押したときの動き） | 実装する | — | `apps/web/src/sw/service-worker.ts`、`apps/web/src/sw/notice-messages.ts`、`apps/web/src/sw/notice-requests.ts`、`apps/web/src/app/notice-page.tsx`、`apps/web/test/sw/service-worker.test.ts`、`apps/web/test/sw/notice-requests.test.tsx`、`apps/web/test/waiting-app.test.tsx` |
+| #3678（押したときの動き） | 実装する | — | `apps/web/src/sw/service-worker.ts`、`apps/web/src/sw/notice-messages.ts`、`apps/web/src/sw/notice-requests.ts`、`apps/web/src/app/notice-page.tsx`、`apps/web/test/sw/service-worker.test.ts`、`apps/web/test/sw/notice-requests.test.tsx`、`apps/web/test/waiting-app.test.tsx`、`apps/web/e2e/notice-open.spec.ts`（前からあるテストの、開く所の期待を直す） |
 | #3678（通知の文） | 実装する | — | `apps/api/src/modules/notices/text.ts`、`apps/api/src/modules/notices/send.ts`、`apps/api/src/modules/notices/deliver.ts`、`apps/api/src/modules/decisions/items.ts`、`apps/api/src/modules/decisions/material.ts`、`apps/api/src/modules/decisions/triage.ts`、`packages/contracts/src/rows/decisions.ts`（`headline`）、`packages/contracts/src/storage-alerts.ts`、`apps/nd-runtime/src/approvals.ts`、`apps/nd-runtime/src/session-asks.ts`、`apps/web/src/i18n/messages/ja/screens/me.json`、`apps/web/src/i18n/messages/en/screens/me.json`、`apps/api/test/modules/notices.test.ts`、`packages/contracts/test/storage-alerts.test.ts`、`apps/web/test/me-screen.test.tsx` |
 
 NDF の側（`headline` を付けることと、書き方の決まり）は、設計の承認の後に devbasex/ai-plugins へ Issue を作る。nd-factory の実装は、それを待たない。

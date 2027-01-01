@@ -50,6 +50,7 @@
 | `connectors.figma` | `recorded`: Figma の道具を呼び、相手が答えた |
 | `connectors.custom` | `recorded`: 自分で足したコネクタの道具を呼び、相手が答えた |
 | `connectors.hubspot` | `recorded`: HubSpot の道具を呼び、相手が答えた |
+| `connectors.google_workspace` | `recorded`: Google Workspace の道具を呼び、相手が答えた |
 | `acceptance_tests` | `acceptance_tests.start`（「テスト開始」と「このテストは要らない」）。一覧の受け取りと読み取りは、ひとりでに呼ばれるので数えない |
 | `message_history` | `unmeasured`: 履歴は端末から読むだけで、開いても API に何も送らない |
 | `terminal_panel` | `session_terminals.open` |
@@ -68,13 +69,14 @@
 | `mfa` | `mfa_methods.create` |
 | `secret_shares` | `secret_shares.create`。渡す入口の [会話のカード](mission-setting-plans.md#シークレットを別のプロジェクトへ渡す案) は `setting_plans.apply` で確定し、操作の記録にもその名前で残るので、**カードで渡した分はまだ数えられない**。トグルは既定で Off なので、On にするまで `recent` になる。On にした後の 0 回と `low` は、使われていないことを表さない |
 | `development_start` | `unmeasured`: 移行を進めるコマンドはコンテナの中で動く。[渡してよい印](detail/development-start.md#渡してよい印) を付ける操作は、オンボーディングの「作り始める」も使うので、どちらの分かを見分けられない |
+| `session_settings` | `unmeasured`: [読む口](mission-setting-plans.md#開発のセッションから読む設定) は、ミッションのセッションの読み取りと案の受け取りと同じ操作を使うので、どちらの分かを見分けられない |
 | `status_panel` | `unmeasured`: 中継を開く操作は、パネルが見えている間フロントがひとりでにくり返すので、数が使われ方を表さない |
 
 - [理解の記録](beginner-mode.md#理解の記録の操作) の操作（`understandings.*`）は、操作ごとの数にも入れない。答えた回数を、件数でも本人のほかの人に見せないためである
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる
 - `feature` に残すのは、トグルの名前だけである。もともと書く行に列を 1 つ足すだけなので、書き込みの回数は増えない
 - `feature` を残すのは、1 回の使用につき 1 行だけである。成功した要素の行に残し、その要求の要約の行には残さないので、二重に数えない
-- `connectors.notion`・`connectors.figma`・`connectors.custom`・`connectors.hubspot` は、コネクタの中継が渡す記録（`ConnectorCallRecord` の `feature`）から数える。操作の記録には中継の起点（`apps/api/src/entries/connector-fn.ts`）が書く。トグル `connectors` が既定で Off の間、中継はどの呼び出しも断って記録を書かないので、On にするまで `recent` になる
+- `connectors.notion`・`connectors.figma`・`connectors.custom`・`connectors.hubspot`・`connectors.google_workspace` は、コネクタの中継が渡す記録（`ConnectorCallRecord` の `feature`）から数える。操作の記録には中継の起点（`apps/api/src/entries/connector-fn.ts`）が書く。トグル `connectors` が既定で Off の間、中継はどの呼び出しも断って記録を書かないので、On にするまで `recent` になる
 
 ## 使われ方の少ない機能
 

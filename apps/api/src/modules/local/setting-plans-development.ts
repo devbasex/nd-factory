@@ -8,7 +8,9 @@ import { createProjectsOfTeams, repositoriesOf } from "../projects/rows.ts";
 // セッションの種類ごとに書ける設定の案（#3673。docs/nd-factory/mission-setting-plans.md の「開発のセッションから出す案」）。
 // 開発のセッションの AI が書けるのは、プロジェクトの作成と、自分のプロジェクトに関わるリポジトリの追加とセッションの開始だけである
 
-type PlacedChange = { readonly change: SessionSettingChange | z.infer<typeof sessionCreateChange> } | { readonly reason: "starts_directly" | "item_invalid" | "not_in_development" | "not_own_project" };
+/** セッションの種類で書けると決めた変更 */
+export type WritableChange = SessionSettingChange | z.infer<typeof sessionCreateChange>;
+type PlacedChange = { readonly change: WritableChange } | { readonly reason: "starts_directly" | "item_invalid" | "not_in_development" | "not_own_project" };
 
 /** ミッションのセッションの変更。セッションの開始は、案にせず直に呼べる */
 export function missionChange(change: ProposedSettingChange): PlacedChange {

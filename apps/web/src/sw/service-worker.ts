@@ -1,4 +1,5 @@
 import { webConfigSchema } from "@nd-factory/contracts/web-config";
+import { type IDBPDatabase, openDB } from "idb";
 import { CACHE_PREFIX, classifyRequest, nextConfigSeq, pickNewestConfig, saveConfig } from "./cache-rules.ts";
 import type { NoticeReply, NoticeRequest } from "./notice-messages.ts";
 
@@ -19,6 +20,7 @@ type OpenWindow = {
   id: string;
   frameType: string;
   visibilityState: DocumentVisibilityState;
+  focused: boolean;
   postMessage(message: NoticeRequest, transfer?: Transferable[]): void;
   focus(): Promise<unknown>;
 };
@@ -42,7 +44,7 @@ type Scope = {
   addEventListener(type: "notificationclick", listener: (event: Waitable & { notification: { data: unknown; close(): void } }) => void): void;
   addEventListener(
     type: "message",
-    listener: (event: Waitable & { data: unknown; ports: readonly { postMessage(m: unknown): void }[] }) => void,
+    listener: (event: Waitable & { data: unknown; source: { id: string } | null; ports: readonly { postMessage(m: unknown): void }[] }) => void,
   ): void;
 };
 
@@ -128,9 +130,32 @@ const ASKING_KINDS: ReadonlySet<string | undefined> = new Set(["approval", "ques
 // 開いているタブとアプリの窓。最近前に出した順に並ぶ。ページの中の枠は除く
 const openWindows = async (): Promise<OpenWindow[]> => (await sw.clients.matchAll({ type: "window", includeUncontrolled: true })).filter((w) => w.frameType !== "nested");
 
+// 開いているページ（Client の ID）ごとの、タブの印。ID はページを読み込むたびに替わり、印は替わらない。Service Worker は止まるので端末に置く
+const TABS_DB = "nd-notice-tabs";
+async function withTabs<T>(use: (db: IDBPDatabase) => Promise<T>): Promise<T> {
+  const db = await openDB(TABS_DB, 1, { upgrade: (made) => void made.createObjectStore("tabs") });
+  try {
+    return await use(db);
+  } finally {
+    db.close();
+  }
+}
+
+// ページの印を残し、閉じたページの組を消す。開いたばかりのページの組を消さないよう、窓の一覧より先に組を読む
+const keepTab = (client: string, tab: string): Promise<void> =>
+  withTabs(async (db) => {
+    await db.put("tabs", tab, client);
+    const kept = await db.getAllKeys("tabs");
+    const open = new Set((await openWindows()).map((w) => w.id));
+    for (const id of kept) if (id !== client && !open.has(String(id))) await db.delete("tabs", id);
+  });
+
+// 印を読めなくても、通知は出し、押されたら開く
+const tabOf = (client: string): Promise<string | undefined> => withTabs((db) => db.get("tabs", client) as Promise<string | undefined>).catch(() => undefined);
+
 // 開いているページのすべてに一覧の読み直しを頼み、行が出た返事を待つ。見えているページがあれば、行が出たかはその返事だけで決める。
 // 依頼がもう答えを待っていないことは、どのページの返事でも分かる。開いているページが無いか、上限を過ぎたら null
-async function askListed(tag: string): Promise<{ client: string; reply: NoticeReply } | null> {
+async function askListed(tag: string): Promise<NoticeReply | null> {
   const windows = await openWindows();
   const visible = windows.filter((w) => w.visibilityState === "visible");
   const awaited = visible.length > 0 ? visible : windows;
@@ -143,15 +168,15 @@ async function askListed(tag: string): Promise<{ client: string; reply: NoticeRe
         port1.close();
         if (data !== "closed" && !awaited.includes(page)) return;
         clearTimeout(timer);
-        resolve({ client: page.id, reply: data });
+        resolve(data);
       };
       page.postMessage({ type: "notice-listed", tag }, [port2]);
     }
   });
 }
 
-// 押したときに開く所と、通知を出したページ（Client の ID）
-type NoticeData = { url?: string | undefined; client?: string | undefined };
+// 押したときに開く所と、通知を出したページ（Client の ID）と、そのタブの印
+type NoticeData = { url?: string | undefined; client?: string | undefined; tab?: string | undefined };
 type Pushed = { title?: string; body?: string; url?: string; tag?: string; kind?: string };
 
 // 届いたら必ず 1 つ出す（出さないと、ブラウザーが購読を取り消す）。題は送る側が決めた依頼の題（「承認: …」）で、前の版の送り手は持たない。
@@ -160,25 +185,30 @@ type Pushed = { title?: string; body?: string; url?: string; tag?: string; kind?
 async function showNotice({ title, body, url, tag, kind }: Pushed): Promise<void> {
   const asking = ASKING_KINDS.has(kind);
   const listed = asking && tag !== undefined ? await askListed(tag) : null;
-  const data: NoticeData = { url, client: listed?.client };
+  // 返事の有無によらず、出す時点で人が見ているページを、出したページとして覚える
+  const windows = await openWindows();
+  const client = (windows.find((w) => w.focused) ?? windows.find((w) => w.visibilityState === "visible") ?? windows[0])?.id;
+  const data: NoticeData = { url, client, tab: client === undefined ? undefined : await tabOf(client) };
   await sw.registration.showNotification(title ?? "nd-factory", { body, tag, data, icon: "/icon.svg", ...(asking ? { requireInteraction: true } : {}) });
-  if (listed?.reply === "closed" && tag !== undefined) for (const shown of await sw.registration.getNotifications({ tag })) shown.close();
+  if (listed === "closed" && tag !== undefined) for (const shown of await sw.registration.getNotifications({ tag })) shown.close();
 }
 
 sw.addEventListener("push", (event) => event.waitUntil(showNotice((event.data?.json() ?? {}) as Pushed)));
 
-// 通知を出したページ、無ければ見えているページ、それも無ければ最近前に出したページを前に出し、フロントの中の移動で開かせる
-// （読み込み直すと、書きかけの入力を失う）。1 つも無いか、前に出せないときだけ新しく開く
-async function openNotice(url: string, client: string | undefined): Promise<void> {
+// 通知を出したページ、読み込み直した同じタブ、見えているページ、最近前に出したページの順に前に出してみて、フロントの中の移動で開かせる
+// （読み込み直すと、書きかけの入力を失う）。1 つも無いか、どれも前に出せないときだけ新しく開く
+async function openNotice(url: string, { client, tab }: NoticeData): Promise<void> {
   const windows = await openWindows();
-  const page = windows.find((w) => w.id === client) ?? windows.find((w) => w.visibilityState === "visible") ?? windows[0];
-  try {
-    if (page !== undefined) {
+  const tabs = tab === undefined ? [] : await Promise.all(windows.map((w) => tabOf(w.id)));
+  const ordered = [windows.filter((w) => w.id === client), windows.filter((_, i) => tab !== undefined && tabs[i] === tab), windows.filter((w) => w.visibilityState === "visible"), windows];
+  for (const page of new Set(ordered.flat())) {
+    try {
       await page.focus();
-      return page.postMessage({ type: "notice-open", url });
+    } catch {
+      // 探してから前に出すまでに閉じられた
+      continue;
     }
-  } catch {
-    // 探してから前に出すまでに閉じられた
+    return page.postMessage({ type: "notice-open", url });
   }
   await sw.clients.openWindow(url);
 }
@@ -189,15 +219,16 @@ sw.addEventListener("notificationclick", (event) => {
   // 前の版が出した通知は、開く所の文字列だけを持つ
   const data: NoticeData = typeof notification.data === "string" ? { url: notification.data } : ((notification.data ?? {}) as NoticeData);
   const url = new URL(data.url ?? "/", sw.location.origin);
-  if (url.origin === sw.location.origin) event.waitUntil(openNotice(url.href, data.client));
+  if (url.origin === sw.location.origin) event.waitUntil(openNotice(url.href, data));
 });
 
 sw.addEventListener("message", (event) => {
-  const data = event.data as { type?: unknown; value?: unknown } | null;
+  const data = event.data as { type?: unknown; value?: unknown; tab?: unknown } | null;
   if (data?.type === "activate") {
     asked = true;
     return event.waitUntil(sw.skipWaiting());
   }
+  if (data?.type === "notice-tab" && typeof data.tab === "string" && event.source !== null) return event.waitUntil(keepTab(event.source.id, data.tab));
   const [port] = event.ports;
   if (data?.type !== "config" || port === undefined) return;
   event.waitUntil(

@@ -46,12 +46,12 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
-type Options = { rows?: Item[]; answers?: Record<string, (item: Item) => Answer>; custom?: boolean; ready?: boolean; selected?: "default" | typeof B; canList?: () => boolean; plugins?: Item[]; online?: boolean; noConnectors?: boolean; off?: readonly string[]; locale?: "ja" | "en"; at?: string; projects?: ReadonlyMap<string, string> | null; teams?: ConnectorTeams };
+type Options = { rows?: Item[]; answers?: Record<string, (item: Item) => Answer>; custom?: boolean; ready?: boolean; selected?: "default" | typeof B; canList?: () => boolean; plugins?: Item[]; online?: boolean; noConnectors?: boolean; off?: readonly string[]; on?: readonly string[]; locale?: "ja" | "en"; at?: string; projects?: ReadonlyMap<string, string> | null; teams?: ConnectorTeams };
 
 const [WEB, API] = ["prj_01935b4e-7c2a-7d10-8f3e-00000000a011", "prj_01935b4e-7c2a-7d10-8f3e-00000000a012"];
 const PROJECTS: ReadonlyMap<string, string> = new Map([[WEB, "acme-web"], [API, "acme-api"]]);
 
-function open({ rows = [], answers = {}, ready = true, selected, canList = () => true, plugins = [], online = true, noConnectors = false, off = [], custom = false, locale = "ja", at, projects = PROJECTS, teams = [] }: Options = {}) {
+function open({ rows = [], answers = {}, ready = true, selected, canList = () => true, plugins = [], online = true, noConnectors = false, off = [], on = [], custom = false, locale = "ja", at, projects = PROJECTS, teams = [] }: Options = {}) {
   const sent: { name: string; item: Item }[] = [];
   const counts: unknown[] = [];
   let isOnline = online;
@@ -70,7 +70,7 @@ function open({ rows = [], answers = {}, ready = true, selected, canList = () =>
     auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
     clock: { epochMs: () => NOW },
   } as unknown as ScreenIo;
-  const flags = new Map(noConnectors ? [] : [["connectors", true], ["connectors.notion", true], ["connectors.figma", true], ["connectors.hubspot", true], ["connectors.custom", custom]].filter(([name]) => !off.includes(name as string)) as [string, boolean][]);
+  const flags = new Map(noConnectors ? [] : [["connectors", true], ["connectors.notion", true], ["connectors.figma", true], ["connectors.hubspot", true], ["connectors.custom", custom], ...on.map((name) => [name, true])].filter(([name]) => !off.includes(name as string)) as [string, boolean][]);
   const groupOf = (one: Options["selected"]) => (one === undefined ? undefined : { selected: one, name: "取引先 B", places: [] });
   const view = (isReady: boolean, group = groupOf(selected)) => (
     <FeatureFlagsContext value={flags}>
@@ -237,6 +237,25 @@ describe("チームのアプリでつなぐ種類", () => {
     expect(page.host.querySelector('[data-part="access"]')).toBeNull();
     click(page.host.querySelector('[aria-label="Figma に接続し直す"]'));
     await until(() => expect(page.calls("connections.create")).toEqual([{ connector: "figma", connection_id: connection(1)["connection_id"], idempotency_key: expect.any(String) }]));
+  });
+});
+
+describe("Google Workspace", () => {
+  const row = connection(1, { connector: "google_workspace" });
+
+  it("取り消しが届かなければ、Google アカウントで取り消す手順を出す", async () => {
+    const rows = [row];
+    const page = open({ rows, on: ["connectors.google_workspace"], answers: { "connections.delete": (): Answer => (rows.pop(), { ok: true, item: { connection_id: row["connection_id"], connector: "google_workspace", revoked: false } }) } });
+    await until(() => expect(page.host.querySelector('[data-connector="google_workspace"]')).not.toBeNull());
+    click(page.host.querySelector('[aria-label="Google Workspace のほかの操作"]'));
+    click(buttonNamed(page.host, "切断する"));
+    await until(() => expect(page.note()).toContain("myaccount.google.com/connections"));
+  });
+
+  it("トグルが Off なら、つないだ行があっても出さない", async () => {
+    const page = open({ rows: [row, connection(2, { connector: "figma" })] });
+    await until(() => expect(page.host.textContent).toContain("Figma"));
+    expect(page.host.textContent).not.toContain("Google Workspace");
   });
 });
 

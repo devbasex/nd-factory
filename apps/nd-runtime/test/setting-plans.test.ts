@@ -68,6 +68,34 @@ describe("コンテナの中の nd-settings", () => {
     expect(shown.seen).toEqual([{ request_id: expect.any(String), changes: [] }]);
   });
 
+  it("開発のセッションの show は、自分のプロジェクトの設定を JSON で出す。add-pc は断る（#3877）", async () => {
+    const settings = {
+      session: { machine_id: MACHINE, conversation_id: "organizer-1" },
+      project: { project_id: "prj_01890a5d-ac96-774b-bcce-000000000007", name: "acme-web", team: { team_id: TEAM, name: "acme", my_role: "member" }, repositories: [{ github_repo: "acme/web", primary: true, doc_branch: null, doc_paths: ["docs"] }], shared_documents: null, cloud_federation: { aws: false, gcp: false } },
+      secrets: [{ holder: "project", name: "ACME_API_KEY", kind: "env", delivery: "ask", has_value: true }],
+      plans: [],
+    };
+    const shown = await command(["show"], { result: "project_settings", settings });
+    expect([shown.code, JSON.parse(shown.out)]).toEqual([0, settings]);
+    const added = await command(["add-pc", "--os", "macos"], { result: "project_settings", settings });
+    expect([added.code, added.out, added.err]).toEqual([1, "", expect.stringContaining("ミッションのセッションだけで使えます")]);
+  });
+
+  it.each([
+    ["承認への回答", ["approve", "answer", "reject"], ["approval_answer", "approve"], /人だけ.*フロントで利用者に開いて.*nd-approvals/],
+    ["シークレットの値を読む", ["get-secret", "read-secret", "secret-value"], ["secret_value", "secret_read"], /値は、nd-settings では読めません.*nd-settings show.*環境変数/],
+  ])("%sは、下位の名前で頼んでも案の種類で頼んでも、理由と別の道を出して断り、依頼を出さない（#3877）", async (_name, actions, kinds, text) => {
+    for (const action of actions) {
+      const refused = await command([action, "ACME_API_KEY"], { result: "planned", plan_id: PLAN });
+      expect([refused.code, refused.out, refused.err, refused.seen], action).toEqual([1, "", expect.stringMatching(text), []]);
+    }
+    for (const kind of kinds) {
+      const refused = await command(["plan", "--file", await planFile({ changes: [CHANGE, { kind }] })], { result: "planned", plan_id: PLAN });
+      expect([refused.code, refused.err, refused.seen], kind).toEqual([1, expect.stringMatching(text), []]);
+      expect(refused.err).toContain("changes[1]");
+    }
+  });
+
   it("plan は案を出し、確定を待つことを伝える。確定する下位のコマンドは無い", async () => {
     const file = await planFile({ changes: [CHANGE] });
     const planned = await command(["plan", "--file", file], { result: "planned", plan_id: PLAN });

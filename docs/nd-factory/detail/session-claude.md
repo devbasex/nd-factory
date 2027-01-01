@@ -157,7 +157,7 @@ nd ランタイムがハートビートの要求 `session_members` で求め、A
 
 ミッションのセッションと開発のセッションに、フロントの「問題を伝える」から届いた文の扱い（`tell_problem_report`）も足す。中身と、起票の前に検査するコマンド `nd-report-issue` は [問題を伝える](../problem-report.md#伝わった後) にある。見分ける 1 行目と状態の行の頭は `packages/contracts/src/problem-report.ts` が持ち、案内の文と同じことをテストで見る。
 
-nd ランタイムのログと状態を読む `nd-diagnose` の案内（`tell_diagnose`）も、同じ 2 つのセッションに足す。打ち方と、nd ランタイムが原因かもしれない問題では頼まれなくても使うことを伝える。中身は [nd ランタイムのログと状態](../runtime-log-reading.md#コマンド) にある。
+nd ランタイムのログと状態を読む `nd-diagnose` の案内（`tell_diagnose`）も、同じ 2 つのセッションに足す。打ち方と、nd ランタイムが原因かもしれない問題では頼まれなくても使うことを伝える。会話の開かないほかのセッションを調べるときは `nd-diagnose session` を使うことと、読んだ表示の文を公開の場に写さないことも伝える。中身は [nd ランタイムのログと状態](../runtime-log-reading.md#コマンド) と [会話が始まる前に止まったセッション](../stopped-session-reading.md#コマンド) にある。
 
 相談では [相談の進め方](work-repository.md#渡すものと渡さないもの)（`consult_guide`）を、ミッションのセッションでは [ミッションのセッションの案内](work-repository.md#ミッションのセッション)（同じ `consult_guide` の別の文）と [オンボーディングの進め方](../onboarding.md#ndf-との分担)（`onboarding_guide`）を足す。
 
@@ -173,6 +173,7 @@ nd ランタイムのログと状態を読む `nd-diagnose` の案内（`tell_di
 - nd ランタイムは、始める・再開するときと起動の後に、動くコンテナの `session.sh` と入口（`ndf`・`claude`・シークレットの読み込み）を、会話を止めずに 1 回入れ替える。できなければ記録に `session_guide_not_refreshed` を残し、次のハートビートで試し直す。前から続くセッションにも、次に会話が切り替わったときから新しい案内が届く
 - テーマの ID と、`theme.md` の案を置くフォルダは、`start` が控える。テーマの相談では `/work/.nd/consultation` に、ミッションのセッションではブランチと一緒に `/work/.nd/mission` に置く。差し替えるときに、相談の決まりも作り直すためである。控えの無い、前の版で始めた相談は、相談の決まりを落とさないよう、次に再開するまで渡された案内のままにする。`mission` にブランチだけがある、前の版で始めたミッションのセッションは、次に再開するまでテーマの相談と同じに扱う
 - ミッションのセッションの会話には、同じ入口で `--plugin-dir` を付け、[ミッションシナリオ](../mission-scenarios.md#配り方) の手順書を渡す。理由は案内と同じで、起動の引数に書くと、中継が古い引数を使い回す
+- 開発のセッションの、人が会話する Claude Code には、同じ入口で [設定の口の Skill](../mission-setting-plans.md#設定の口の-skill) を `--plugin-dir` で渡す
 - 人が会話する Claude Code には、同じ入口で、本人が入れた [プラグインと Skill](../plugins.md#届け方) のフォルダ（`/opt/nd-session/plugins`）も `--plugin-dir` で渡す。バトラーと、会話の案内を持たない `ndf run` のワーカーには渡さない。nd ランタイムは、フィーチャートグル `plugins` が On の間だけフォルダを置く
 - 同じ会話を `--resume` で開き直したときは、Claude Code が最初に記録したシステムプロンプトを、会話を圧縮するまで使い続ける（`--system-prompt-snapshot` の既定）ので、新しい案内が効くのは新しい会話からになる
 

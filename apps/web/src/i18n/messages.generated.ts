@@ -56,6 +56,7 @@ import enScreensApprovalDetail from "./messages/en/screens/approval-detail.json"
 import enScreensApprovals from "./messages/en/screens/approvals.json";
 import enScreensAudit from "./messages/en/screens/audit.json";
 import enScreensCloudFederation from "./messages/en/screens/cloud-federation.json";
+import enScreensConnectGoogle from "./messages/en/screens/connect-google.json";
 import enScreensConnectors from "./messages/en/screens/connectors.json";
 import enScreensDecision from "./messages/en/screens/decision.json";
 import enScreensDocumentPlaces from "./messages/en/screens/document-places.json";
@@ -140,6 +141,7 @@ import jaScreensApprovalDetail from "./messages/ja/screens/approval-detail.json"
 import jaScreensApprovals from "./messages/ja/screens/approvals.json";
 import jaScreensAudit from "./messages/ja/screens/audit.json";
 import jaScreensCloudFederation from "./messages/ja/screens/cloud-federation.json";
+import jaScreensConnectGoogle from "./messages/ja/screens/connect-google.json";
 import jaScreensConnectors from "./messages/ja/screens/connectors.json";
 import jaScreensDecision from "./messages/ja/screens/decision.json";
 import jaScreensDocumentPlaces from "./messages/ja/screens/document-places.json";
@@ -226,6 +228,7 @@ export const en = {
   ...enScreensApprovals,
   ...enScreensAudit,
   ...enScreensCloudFederation,
+  ...enScreensConnectGoogle,
   ...enScreensConnectors,
   ...enScreensDecision,
   ...enScreensDocumentPlaces,
@@ -345,6 +348,7 @@ export const en = {
     ...enScreensApprovals["screens"],
     ...enScreensAudit["screens"],
     ...enScreensCloudFederation["screens"],
+    ...enScreensConnectGoogle["screens"],
     ...enScreensConnectors["screens"],
     ...enScreensDecision["screens"],
     ...enScreensDocumentPlaces["screens"],
@@ -434,6 +438,7 @@ export const ja = {
   ...jaScreensApprovals,
   ...jaScreensAudit,
   ...jaScreensCloudFederation,
+  ...jaScreensConnectGoogle,
   ...jaScreensConnectors,
   ...jaScreensDecision,
   ...jaScreensDocumentPlaces,
@@ -553,6 +558,7 @@ export const ja = {
     ...jaScreensApprovals["screens"],
     ...jaScreensAudit["screens"],
     ...jaScreensCloudFederation["screens"],
+    ...jaScreensConnectGoogle["screens"],
     ...jaScreensConnectors["screens"],
     ...jaScreensDecision["screens"],
     ...jaScreensDocumentPlaces["screens"],

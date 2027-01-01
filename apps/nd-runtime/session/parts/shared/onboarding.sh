@@ -3,6 +3,8 @@ onboarding=${ND_ONBOARDING:-/opt/nd-session/onboarding.json}
 # ミッションシナリオ（設定の手順書）のプラグイン（docs/nd-factory/mission-scenarios.md の「配り方」）。下の mission-scenarios の手順がミッションのセッションにだけ
 # root で置き、`claude` の手順が --plugin-dir で渡す。中の利用者は読むだけ
 scenarios=${ND_MISSION_SCENARIOS:-/opt/nd-session/mission-scenarios}
+# 設定の口の Skill のプラグイン（docs/nd-factory/mission-setting-plans.md の「設定の口の Skill」）。session-skills の手順が開発のセッションにだけ root で置く
+session_skills=${ND_SESSION_SKILLS:-/opt/nd-session/session-skills}
 # 開発へ移る手順の入口。手順書は、フィーチャートグル development_start が On のときだけ置いてある（docs/nd-factory/detail/development-start.md の「会話からの始め方」）
 development_guide() {
   [ -d "$scenarios/skills/start-development" ] || return 0

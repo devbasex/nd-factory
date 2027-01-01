@@ -115,9 +115,10 @@ export const CONNECTION_OPERATIONS = [
   // つなぐときに account_group を省けるのは、アカウントグループが 1 つの人だけ。
   // チームのアプリでつなぐ種類は、つなぐときに team_id（アプリを登録したチーム）を指す。つなぎ直すときは指さず、前と同じチームのアプリを使う。
   // 自分で足したコネクタは、足すときに connector の代わりに url を指す（つなぎ直すときは connector と connection_id）。project_ids は使うプロジェクトで、本人のログインだけが、url と一緒に選べる。
-  // 省けば、ほかの種類と同じく、公開のリポジトリを含まないプロジェクトで使う。フィーチャートグル connectors.custom が Off の間は断る
+  // 省けば、ほかの種類と同じく、公開のリポジトリを含まないプロジェクトで使う。フィーチャートグル connectors.custom が Off の間は断る。
+  // access は、新しい接続の書く範囲で、本人のログインだけが選べる。省けば read。つなぎ直しは今の範囲のままなので指さない
   write("connections.create", ["F2"], "manage", { ...IDEMPOTENT, ...AUDITED }, {
-    item: z.strictObject({ connector: connectorId.optional(), url: customConnectorUrl.optional(), account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), team_id: idOf("team").optional(), project_ids: projectIds.optional(), idempotency_key: uuidValue }),
+    item: z.strictObject({ connector: connectorId.optional(), url: customConnectorUrl.optional(), account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), team_id: idOf("team").optional(), project_ids: projectIds.optional(), access: access.optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
     reasons: [FEATURE_DISABLED, SCOPE, GROUP_REQUIRED, TAKEN, APP_MISSING, URL_UNSUPPORTED, UNREACHABLE],
     // state は、相手がブラウザーを戻すときに付けて返す値。expires_at を過ぎた戻りは受け取らない
@@ -133,9 +134,9 @@ export const CONNECTION_OPERATIONS = [
       edge: [],
     },
   }),
-  // 相手の許可のページからの戻りを受け取る。始めた本人のログインだけが、1 回だけ終えられる。iss は、相手が付けたときにそのまま渡す
+  // 相手の許可のページからの戻りを受け取る。始めた本人のログインだけが、1 回だけ終えられる。許可しなかった戻りは、code の代わりに相手の付けた error を渡す。iss は、相手が付けたときにそのまま渡す
   human("connections.complete", ["F2"], "connections.list", { ...IDEMPOTENT, ...SYNC_OUTBOUND, secretInput: true }, {
-    item: z.strictObject({ state: uuidValue, code: z.string().min(1).max(4_096), iss: z.string().min(1).max(2_048).optional(), idempotency_key: uuidValue }),
+    item: z.strictObject({ state: uuidValue, code: z.string().min(1).max(4_096).optional(), error: z.string().min(1).max(200).optional(), iss: z.string().min(1).max(2_048).optional(), idempotency_key: uuidValue }),
     sameTarget: ["state"],
     secretFields: ["code"],
     reasons: [
@@ -144,6 +145,10 @@ export const CONNECTION_OPERATIONS = [
       { code: "connection_flow_invalid", status: 409, when: "always", ground: "corruption" },
       // 相手が認可コードを断ったか、戻りの相手（iss）が違う
       { code: "connection_code_rejected", status: 409, when: "always", ground: "identity" },
+      // 本人が相手のページで許可しなかったか、相手が許可を出さなかった
+      { code: "connection_denied", status: 409, when: "always", ground: "identity" },
+      // 本人が一部の権限を外して許可した。足りない権限を missing_scopes で返す
+      { code: "connection_scope_missing", status: 409, when: "always", ground: "identity" },
       TAKEN,
       UNREACHABLE,
     ],

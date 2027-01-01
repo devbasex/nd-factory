@@ -1,4 +1,4 @@
-import { isAnswerable } from "@nd-factory/contracts/answerable";
+import { type WithheldReason, withheldReasonOf } from "@nd-factory/contracts/answerable";
 import { type ApprovalMaterial, type ApprovalRow, isHeld, PULL_TITLE_MAX } from "@nd-factory/contracts/rows/decisions";
 import { REPOSITORY_UNREGISTERED } from "@nd-factory/contracts/reasons";
 import type { RefusalCause } from "@nd-factory/contracts/refusal";
@@ -13,7 +13,7 @@ import { readMaterial } from "./material.ts";
 import { disconnectionsOfRow, isOpenToAnswer, isQuestion, isWaitOf, openRows, sessionWaits, startOf, stateOf } from "./waiting.ts";
 
 // 依頼を人が今答えられるか（docs/nd-factory/detail/decisions.md の「人が今答えられるものだけを出す」）。
-// 一覧（approvals.list）・待つ数・詳細・通知が、どれもここを通って同じ判定（contracts の isAnswerable）を使う
+// 一覧（approvals.list）・待つ数・詳細・通知が、どれもここを通って同じ判定（contracts の withheldReasonOf）を使う
 
 type Github = GithubApp | null;
 /** 依頼が人を待っているかを決めるのに要る部品。flags の無い関数では、どのトグルも Off とする */
@@ -106,12 +106,28 @@ export async function pullTitlesOf(github: Github, db: Db, projectId: string, na
   }
 }
 
-/**
- * 資料の先頭（askedHead。資料に無ければ null）と PR の今の値と、依頼を出した実行が待っているかと、ほかの所で受け持っているか（held。isHandledElsewhere）から決める。
- * PR を持たない依頼は先頭によらず決まる
- */
-export const requestAnswerable = (waited: boolean, pr: number | undefined | null, askedHead: string | null, now: PullRequestNow | null, held = false): boolean =>
-  isAnswerable({ kind: "request", waited, held, pull: pr === undefined || pr === null ? null : { asked_head: askedHead, now } });
+/** 依頼の行のほかから読む、判定の材料。elsewhere は handledElsewhereOf の結果、pull は PR を持つ依頼の資料の先頭（無ければ null）と PR の今の値（読めなければ null） */
+type RequestFacts = {
+  readonly hold: Hold | null;
+  readonly waited: boolean;
+  readonly elsewhere: Elsewhere | null;
+  readonly pull: { readonly asked_head: string | null; readonly now: PullRequestNow | null } | null;
+};
+/** 行だけで決まる理由を見るときの材料。まだ読んでいないものは、どれも妨げないとする */
+const ROW_ONLY: RequestFacts = { hold: null, waited: true, elsewhere: null, pull: null };
+
+/** 依頼を人に出さない理由。今答えられれば null */
+export const requestWithheldReason = (row: ApprovalRow, { hold, waited, elsewhere, pull }: RequestFacts): WithheldReason | null =>
+  withheldReasonOf({
+    kind: "request",
+    settled: stateOf(row) !== "waiting",
+    unconfirmed: row.unconfirmed !== undefined,
+    unregistered: hold !== null,
+    waited,
+    held: elsewhere === "held",
+    in_acceptance_test: elsewhere === "in_acceptance_test",
+    pull,
+  });
 
 /**
  * 同じセッションが出した同じ承認か。別のセッションの依頼は、同じ PR でもそれぞれが答えを待つので、違う承認とする（#3558）。PR を持つ依頼は同じリポジトリの同じ PR の同じ区分、PR を持たない依頼は同じ区分の同じ資料（要約値）。
@@ -136,33 +152,44 @@ export async function notWaitedOf(db: Db, row: ApprovalRow, waiting: readonly Ap
   return waits.some((open) => open !== null) ? "replaced" : null;
 }
 
+type Elsewhere = Extract<WithheldReason, "held" | "in_acceptance_test">;
 /**
- * ここに出さずに、ほかの所で受け持っている依頼か。バトラーかオーガナイザーが捌いているものと、人が始めた受け入れテストの検証依頼
+ * ここに出さずに、ほかの所で受け持っている依頼なら、その理由。held はバトラーかオーガナイザーが捌いているもの、in_acceptance_test は人が始めた受け入れテストの検証依頼
  * （受け入れテストの詳細で答える。docs/nd-factory/human-checks.md の「人の番」）。トグルが Off の間はその詳細が無いので、始めた記録があっても外さない
  */
-export async function isHandledElsewhere({ db, flags, reads }: AwaitDeps, row: ApprovalRow, nowMs: number): Promise<boolean> {
-  if (isHeld(row, nowMs, await (reads?.disconnectionsOfRow ?? disconnectionsOfRow)(db, row, nowMs))) return true;
-  if ((await startOf(db, row, nowMs)) === null || row.origin === undefined) return false;
-  return (await flags?.isOn("acceptance_tests", row.origin.owner_id)) === true;
+export async function handledElsewhereOf({ db, flags, reads }: AwaitDeps, row: ApprovalRow, nowMs: number): Promise<Elsewhere | null> {
+  if (isHeld(row, nowMs, await (reads?.disconnectionsOfRow ?? disconnectionsOfRow)(db, row, nowMs))) return "held";
+  if ((await startOf(db, row, nowMs)) === null || row.origin === undefined) return null;
+  return (await flags?.isOn("acceptance_tests", row.origin.owner_id)) === true ? "in_acceptance_test" : null;
+}
+
+/** GitHub を読まずに分かる分だけの、依頼を人に出さない理由。引数は awaitsPerson と同じ。先の理由で決まれば、後の材料を読まない */
+async function withheldBeforePull(deps: AwaitDeps, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<WithheldReason | null> {
+  const byRow = requestWithheldReason(row, ROW_ONLY);
+  if (byRow !== null) return byRow;
+  const hold = await holdOf(deps.db, row, deps.reads?.repositoriesOf);
+  if (hold !== null) return requestWithheldReason(row, { ...ROW_ONLY, hold });
+  const waited = (await notWaitedOf(deps.db, row, waiting, deps.reads?.sessionWaits)) === null;
+  return requestWithheldReason(row, { ...ROW_ONLY, waited, elsewhere: await handledElsewhereOf(deps, row, nowMs) });
 }
 
 /**
- * GitHub を読まずに分かる分だけで、依頼が人の答えを待っているか。待っていない依頼と、確かめられない依頼と、リポジトリの登録を待たせている依頼（holdOf）と、ほかの所で受け持っている依頼（isHandledElsewhere）は偽。
+ * GitHub を読まずに分かる分だけで、依頼が人の答えを待っているか。待っていない依頼と、確かめられない依頼と、リポジトリの登録を待たせている依頼（holdOf）と、ほかの所で受け持っている依頼（handledElsewhereOf）は偽。
  * PR を持つ依頼が今答えられるか（先頭と CI）は answerableNow が決める。waiting は notWaitedOf と同じ。
  * nowMs は今の時刻で、捌く者を待つ期限と比べる（読むたびに比べるので、期限を過ぎた依頼は見張りなしに人へ出る）
  */
-export async function awaitsPerson(deps: AwaitDeps, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
-  if (!isOpenToAnswer(row) || (await holdOf(deps.db, row, deps.reads?.repositoriesOf)) !== null) return false;
-  return requestAnswerable((await notWaitedOf(deps.db, row, waiting, deps.reads?.sessionWaits)) === null, null, null, null, await isHandledElsewhere(deps, row, nowMs));
-}
+export const awaitsPerson = async (deps: AwaitDeps, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> => (await withheldBeforePull(deps, row, waiting, nowMs)) === null;
 
-/** 待っている依頼を、人が今答えられるか。PR を持つ依頼だけ GitHub を読む。資料は、先頭（asked_head）を持たない前の行でだけ読む。引数は awaitsPerson と同じ */
-export async function answerableNow(deps: AwaitDeps & { readonly github: Github }, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<boolean> {
+/** 依頼を今、人に出さない理由。今答えられれば null。PR を持つ依頼だけ GitHub を読む。資料は、先頭（asked_head）を持たない前の行でだけ読む。引数は awaitsPerson と同じ */
+export async function withheldReasonNow(deps: AwaitDeps & { readonly github: Github }, row: ApprovalRow, waiting: readonly ApprovalRow[], nowMs: number): Promise<WithheldReason | null> {
   const { db, github } = deps;
-  if (!(await awaitsPerson(deps, row, waiting, nowMs))) return false;
-  if (row.pr === undefined) return true;
+  const before = await withheldBeforePull(deps, row, waiting, nowMs);
+  if (before !== null || row.pr === undefined) return before;
   const repository = repositoryOf(row);
   const askedHead = async (): Promise<string | null> => (row.asked_head === undefined ? ((await readMaterial(db, row.approval_id)).merge?.head ?? null) : row.asked_head);
   const [asked, pull] = await Promise.all([askedHead(), repository === undefined ? null : pullRequestOf(github, db, row.project_id, repository, row.pr, deps.reads?.repositoriesOf)]);
-  return requestAnswerable(true, row.pr, asked, pull?.github ?? null);
+  return requestWithheldReason(row, { ...ROW_ONLY, pull: { asked_head: asked, now: pull?.github ?? null } });
 }
+
+/** 待っている依頼を、人が今答えられるか。出さない理由が無いことと同じ。引数は awaitsPerson と同じ */
+export const answerableNow = async (...args: Parameters<typeof withheldReasonNow>): Promise<boolean> => (await withheldReasonNow(...args)) === null;

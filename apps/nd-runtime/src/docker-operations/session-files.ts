@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import missionScenarioFiles from "@nd-factory/contracts/generated/mission-scenario-files.json" with { type: "json" };
 import missionScenarioList from "@nd-factory/contracts/generated/mission-scenarios.json" with { type: "json" };
+import sessionSkillFiles from "@nd-factory/contracts/generated/session-skill-files.json" with { type: "json" };
 import { APPROVAL_EVIDENCE_MODE, type ApprovalEvidence, approvalEvidenceFile } from "@nd-factory/contracts/approval-evidence";
 import type { SessionPlugin, SharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import { PLUGIN_BYTES_MAX } from "@nd-factory/contracts/plugins";
@@ -48,7 +49,8 @@ const PLACED_FILES: Readonly<Record<PlacedFile, string>> = {
 
 type Placement = { readonly command: readonly string[]; readonly input: string };
 const fileOf = (path: string, text: string): Placement => ({ command: fileCommand(path, text), input: text });
-const missionScenarios = (files: object): Placement => ({ command: [...SCRIPT, "mission-scenarios"], input: JSON.stringify(files) });
+/** 手順書のプラグインを置き直す session.sh の手順。中身が空なら、前に置いたものを消すだけ */
+const guidePlugin = (step: "mission-scenarios" | "session-skills", files: object): Placement => ({ command: [...SCRIPT, step], input: JSON.stringify(files) });
 /** 置く手順書のファイル。フィーチャートグルで絞る手順書は、そのトグルが On のときだけ入れる */
 const scenarioFilesFor = (isFeatureOn: (name: string) => boolean): Record<string, string> => {
   const hidden = missionScenarioList.flatMap(({ id, feature }) => (feature === null || isFeatureOn(feature) ? [] : [`skills/${id}/`]));
@@ -64,8 +66,10 @@ const BUNDLES: Readonly<Record<BundledFile, (parts: SessionOperationParts) => Pl
   runtime: async ({ bundlePath }) => fileOf(IMAGE_RUNTIME, await readFile(bundlePath, "utf8")),
   onboarding: () => fileOf(ONBOARDING_FILE, onboardingDefinitions()),
   approval_mode: () => ({ command: approvalFileCommand(APPROVAL_EVIDENCE_MODE.file, APPROVAL_EVIDENCE_MODE.text), input: APPROVAL_EVIDENCE_MODE.text }),
-  mission_scenarios: ({ instructionParts }) => missionScenarios(scenarioFilesFor((name) => instructionParts().isScenarioFeatureOn?.(name) === true)),
-  no_mission_scenarios: () => missionScenarios({}),
+  mission_scenarios: ({ instructionParts }) => guidePlugin("mission-scenarios", scenarioFilesFor((name) => instructionParts().isScenarioFeatureOn?.(name) === true)),
+  no_mission_scenarios: () => guidePlugin("mission-scenarios", {}),
+  session_skills: () => guidePlugin("session-skills", sessionSkillFiles),
+  no_session_skills: () => guidePlugin("session-skills", {}),
   no_managed_settings: () => fileOf(OLD_MANAGED_SETTINGS_FILE, ""),
 };
 

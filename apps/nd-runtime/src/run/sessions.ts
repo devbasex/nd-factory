@@ -220,6 +220,7 @@ export function createSessions(base: RunBase, deps: SessionsDeps) {
     containersAllowed,
     usesMissionScenarios: () => featureFlags.isOn("mission_scenarios"),
     isScenarioFeatureOn: (name) => isFeatureFlagName(name) && featureFlags.isOn(name),
+    usesSettingsSkill: () => featureFlags.isOn("session_settings"),
     usesPlugins: () => featureFlags.isOn("plugins"),
     missionApi: () => (featureFlags.isOn("mission_token") ? initial.api : null),
     holdMissionToken: missionTokenKeeper.hold,

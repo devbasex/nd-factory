@@ -24,6 +24,22 @@ type CreateItem = { readonly project_id: string; readonly machine_id: string; re
 // 始めたミッションのセッション。本人が始めたか、どのセッションの AI か分からなければ、残さない
 const originMission = (principal: Principal): Pick<SessionContainerRow, "mission_session_id"> => (principal.kind === "mission" && principal.sessionId !== null ? { mission_session_id: principal.sessionId } : {});
 
+// 頼みのうち、決めたものだけを持つ列。渡すシークレットとクラウドは、確かめた後のもの
+const chosenColumns = ({ name, continue_from }: CreateItem, secretIds: readonly string[], clouds: readonly CloudName[]): Pick<SessionContainerRow, "name" | "secret_ids" | "clouds" | "continue_from"> => ({
+  ...(name === undefined ? {} : { name }),
+  ...(secretIds.length === 0 ? {} : { secret_ids: [...secretIds] }),
+  ...(clouds.length === 0 ? {} : { clouds: [...clouds] }),
+  ...(continue_from === undefined ? {} : { continue_from }),
+});
+
+// 最初の文の列。送り元の分からない AI の文は残さず、null を返す。文が無ければ、送り元が分からなくても始められる
+async function firstMessageColumns(ctx: HandlerContext, text: string | undefined): Promise<Pick<SessionContainerRow, "first_message" | "first_message_from"> | null> {
+  if (text === undefined) return {};
+  const sender = await missionSender(ctx);
+  if (sender === null) return null;
+  return { first_message: text, ...(sender.from_session === undefined ? {} : { first_message_from: sender.from_session }) };
+}
+
 const createHandler = (given: LocalDeps): Handler => async (raw, ctx) => {
   // 設定の案を受けるときは、非公開かを GitHub に聞かない。渡すシークレットとクラウドは、確定のときに決まる
   const { isPrivateRepository: _, ...unasked } = given;
@@ -41,10 +57,9 @@ const createHandler = (given: LocalDeps): Handler => async (raw, ctx) => {
   if (!clouds.ok) return refuse(409, clouds.reason);
   const continued = item.continue_from === undefined ? null : await continueWrites(ctx, machine, can, item.project_id, item.continue_from);
   if (continued !== null && "result" in continued) return continued;
-  // 送り元の分からない AI の文は残さない。文が無ければ、送り元が分からなくても始められる
-  const sender = item.first_message === undefined ? {} : await missionSender(ctx);
-  if (sender === null) return NOT_FOUND;
-  const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...grouped, ...originMission(ctx.principal), ...(item.name === undefined ? {} : { name: item.name }), ...(secrets.ids.length === 0 ? {} : { secret_ids: secrets.ids }), ...(clouds.clouds.length === 0 ? {} : { clouds: clouds.clouds }), ...(item.continue_from === undefined ? {} : { continue_from: item.continue_from }), ...(item.first_message === undefined ? {} : { first_message: item.first_message, ...(sender.from_session === undefined ? {} : { first_message_from: sender.from_session }) }) });
+  const message = await firstMessageColumns(ctx, item.first_message);
+  if (message === null) return NOT_FOUND;
+  const added = await addContainer(ctx, machine, can, { project_id: item.project_id, branch: item.branch ?? null, ...grouped, ...originMission(ctx.principal), ...chosenColumns(item, secrets.ids, clouds.clouds), ...message });
   return added.result.ok && continued !== null ? { ...added, writes: [...added.writes, ...continued] } : added;
 };
 

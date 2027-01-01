@@ -2,6 +2,8 @@
   "errors": {
     "reason": {
       "connection_code_rejected": "The service didn't accept the permission. Connect again",
+      "connection_denied": "Not connected, because access wasn't allowed. To use it, connect again",
+      "connection_scope_missing": "Not connected, because some permissions weren't allowed. Connect again and select every permission on the permission page",
       "connection_flow_invalid": "Couldn't continue. It took too long, or it was already done. If it isn't connected, connect again",
       "connection_reauth_required": "The connection to the service has expired. Connect again",
       "connection_taken": "A connector of this type is already connected. Reload the page",

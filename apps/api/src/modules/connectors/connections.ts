@@ -15,7 +15,7 @@ import { load, loadAll, type Loaded } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/index.ts";
 import { groupToEnter, groupToList, refOf, visibleToCaller, whenGroupsOn } from "../secrets/account-group-choices.ts";
 import { isOpenProject, type PrivateRepositoryCheck } from "../secrets/delivery.ts";
-import { pageOf } from "../teams/rules.ts";
+import { failed, pageOf } from "../teams/rules.ts";
 import { readTeam } from "../teams/teams.ts";
 import { readApp } from "./apps.ts";
 import { authorizeUrlOf, type Exchange, exchangeCode, isIssuer, registerClient, type ReturnedCode } from "./authorization.ts";
@@ -63,6 +63,8 @@ const URL_UNSUPPORTED = refused(409, "connector_url_unsupported");
 const UNREACHABLE = refused(503, "connector_unreachable");
 const FLOW_INVALID = refused(409, "connection_flow_invalid");
 const CODE_REJECTED = refused(409, "connection_code_rejected");
+const DENIED = refused(409, "connection_denied");
+const scopeMissing = (missing_scopes: readonly string[]): HandlerOutput => ({ result: { ...failed(409, "connection_scope_missing"), missing_scopes }, writes: [] });
 
 type Read = Loaded<ConnectorConnectionRow>;
 export const connectionsOf = (db: Db, userId: string): Promise<Read[]> => loadAll(db, connectorConnectionCodec, connectorConnectionKey({ holder_id: userId, connection_id: "" }).pk, "CONNECTION#", TABLE);
@@ -143,7 +145,7 @@ async function enter(ctx: HandlerContext, userId: string, connector: string, wan
   return { ok: true, column: group.column, guards: [serial, ...group.guards] };
 }
 
-type Create = { readonly connector?: string; readonly url?: string; readonly account_group?: HeldAccountGroupRef; readonly connection_id?: string; readonly team_id?: Id<"team">; readonly project_ids?: readonly Id<"prj">[] };
+type Create = { readonly connector?: string; readonly url?: string; readonly account_group?: HeldAccountGroupRef; readonly connection_id?: string; readonly team_id?: Id<"team">; readonly project_ids?: readonly Id<"prj">[]; readonly access?: ConnectorConnectionRow["access"] };
 
 type Client = { readonly ok: true; readonly app: ConnectorFlowRow["app"]; readonly clientId: string } | { readonly ok: false; readonly refusal: HandlerOutput };
 
@@ -169,8 +171,10 @@ async function connectorToAsk(deps: ConnectionModuleDeps, on: Offer, id: string,
 }
 
 /** 要求の項目の組が、つなぎ方に合わないときの答え。合えば null */
-function refusalToCreate({ connector: given, url, connection_id, team_id, project_ids }: Create, id: string, on: Offer): HandlerOutput | null {
+function refusalToCreate({ connector: given, url, connection_id, team_id, project_ids, access }: Create, id: string, on: Offer): HandlerOutput | null {
   if ((given === undefined) === (url === undefined)) return ITEM_INVALID;
+  // つなぎ直しは、使う範囲を変えない
+  if (access !== undefined && connection_id !== undefined) return ITEM_INVALID;
   if (!isOffered(on, id)) return OFF;
   const type = on.types.find((one) => one.id === id);
   // 自分で足したコネクタは、足すなら URL を、つなぎ直すなら接続を指す
@@ -211,13 +215,13 @@ function destinationToReconnect({ account_group, connection_id, team_id }: Creat
 }
 
 /** 新しく足す接続 */
-async function destinationToAdd(deps: ConnectionModuleDeps, ctx: HandlerContext, { account_group, team_id, project_ids }: Create, id: string, customUrl: string | undefined, caller: Caller): Promise<Destination> {
+async function destinationToAdd(deps: ConnectionModuleDeps, ctx: HandlerContext, { account_group, team_id, project_ids, access = "read" }: Create, id: string, customUrl: string | undefined, caller: Caller): Promise<Destination> {
   if (caller.isDelegated && caller.shown.size === 0) return { ok: false, refusal: SCOPE_INSUFFICIENT };
   const entering = await enter(ctx, caller.userId, id, account_group);
   if (!entering.ok) return entering;
   const usage = await usageOfNew(deps, ctx.db, caller, project_ids);
   if (usage === null) return { ok: false, refusal: SCOPE_INSUFFICIENT };
-  const target = { connection_id: newId("cnn", ctx.clock), reconnects: false, access: "read" as const, ...usage, ...groupColumn(entering.column) };
+  const target = { connection_id: newId("cnn", ctx.clock), reconnects: false, access, ...usage, ...groupColumn(entering.column) };
   return { ok: true, target, teamId: team_id, customUrl };
 }
 
@@ -242,13 +246,13 @@ function startFlow({ webOrigin }: ConnectionModuleDeps, ctx: HandlerContext, { c
 
 const create = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on) => {
   const item = raw as Create;
-  const { connection_id, project_ids } = item;
+  const { connection_id, project_ids, access } = item;
   const givenUrl = item.url === undefined ? undefined : customUrlOf(item.url);
   const id = givenUrl === undefined ? (item.connector ?? "") : customIdOf(givenUrl);
   const refusal = refusalToCreate(item, id, on);
   if (refusal !== null) return refusal;
-  // 審査していない相手を使うプロジェクトは、本人のログインだけが選ぶ
-  if (project_ids !== undefined && ctx.principal.kind !== "human") return SCOPE_INSUFFICIENT;
+  // 審査していない相手を使うプロジェクトと、書く範囲は、本人のログインだけが選ぶ
+  if ((project_ids !== undefined || access !== undefined) && ctx.principal.kind !== "human") return SCOPE_INSUFFICIENT;
   const { caller, shown } = await readVisible(ctx);
   if (pointsAtUnseen(item, caller)) return NOT_FOUND;
 
@@ -272,9 +276,9 @@ function grantedOf({ requestScope }: HandlerContext): Map<string, Granted> {
   return found;
 }
 
-/** 保存しない token の取り消しを求める。取り消しの URL を持たない種類（Figma）では送らない。チームのアプリの秘密はこの関数では復号できないので、中継の関数に頼む */
+/** 保存しない token の取り消しを求める。取り消しの URL を持たない種類（Figma）と、取り消すと今つながっている接続まで無効になる種類（Google Workspace）では送らない。チームのアプリの秘密はこの関数では復号できないので、中継の関数に頼む */
 async function discard(deps: ConnectionModuleDeps, { flow: { app }, connector, tokens }: Granted): Promise<void> {
-  if (!hasEndpoint(connector, "revoke")) return;
+  if (!hasEndpoint(connector, "revoke") || connector.revokes_all === true) return;
   const revoking = app.kind === "team" ? deps.revokeTeamTokens({ connector: connector.id, app, tokens }) : revokeTokens({ ...deps, policy: "http-connector-connect" }, connector, { client_id: app.client_id }, tokens);
   await revoking.catch((error: unknown) => deps.log.warn("保存しないコネクタの token を取り消せない", { error: errorNameOf(error), connector: connector.id }));
 }
@@ -350,13 +354,30 @@ async function loginWrite(ctx: HandlerContext, { holder_id, connection_id }: Pla
     : replaceRead({ table: TABLE, codec: connectorLoginCodec, read, next: { ...read.row, ciphertext, updated_at: now }, onConflict: "rebuild" });
 }
 
-type Complete = { readonly state: string; readonly code: string; readonly iss?: string };
+type Complete = { readonly state: string; readonly code?: string; readonly error?: string; readonly iss?: string };
+type Returned = Complete & { readonly code: string };
+
+/** 本人が始め、期限の内にある途中の行。無ければ null */
+async function flowOf({ db, clock }: HandlerContext, userId: Id<"usr">, state: string): Promise<Loaded<ConnectorFlowRow> | null> {
+  const read = await load(db, connectorFlowCodec, connectorFlowKey({ holder_id: userId, state }), TABLE);
+  // TTL の削除は遅れるので、期限はこの列で照らす
+  return read === null || Date.parse(read.row.expires_at) <= clock.epochMs() ? null : read;
+}
+
+const endFlow = ({ row, stored }: Loaded<ConnectorFlowRow>): TransactItem => deleteIfVersion({ table: TABLE, key: connectorFlowKey(row), expect: stored, onConflict: "state_mismatch" });
+
+/** 許可しなかった戻り。途中の行を消し、同じ state の戻りをもう受け取らない */
+async function deny(ctx: HandlerContext, userId: Id<"usr">, state: string): Promise<HandlerOutput> {
+  const read = await flowOf(ctx, userId, state);
+  if (read === null) return FLOW_INVALID;
+  const ended = await ctx.checkRequester([endFlow(read)]);
+  return ended.kind === "committed" ? DENIED : FLOW_INVALID;
+}
 
 /** 途中の行を消してから、認可コードを token に交換する。戻りは 1 回しか使えない */
-async function exchange(deps: ConnectionModuleDeps, ctx: HandlerContext, on: Offer, { state, code, iss }: Complete, userId: Id<"usr">): Promise<Granted | HandlerOutput> {
-  const read = await load(ctx.db, connectorFlowCodec, connectorFlowKey({ holder_id: userId, state }), TABLE);
-  // TTL の削除は遅れるので、期限はこの列で照らす
-  if (read === null || Date.parse(read.row.expires_at) <= ctx.clock.epochMs()) return FLOW_INVALID;
+async function exchange(deps: ConnectionModuleDeps, ctx: HandlerContext, on: Offer, { state, code, iss }: Returned, userId: Id<"usr">): Promise<Granted | HandlerOutput> {
+  const read = await flowOf(ctx, userId, state);
+  if (read === null) return FLOW_INVALID;
   const flow = read.row;
   const connector = isOffered(on, flow.connector) ? (customConnectorOf(flow) ?? on.types.find(({ id }) => id === flow.connector)) : undefined;
   if (connector?.type !== "oauth") return OFF;
@@ -364,11 +385,12 @@ async function exchange(deps: ConnectionModuleDeps, ctx: HandlerContext, on: Off
   const place = await placeOf(ctx, flow);
   if (!place.ok) return place.refusal;
 
-  const taken = await ctx.checkRequester([deleteIfVersion({ table: TABLE, key: connectorFlowKey(flow), expect: read.stored, onConflict: "state_mismatch" })]);
+  const taken = await ctx.checkRequester([endFlow(read)]);
   if (taken.kind !== "committed") return FLOW_INVALID;
   if (!isIssuer(connector, iss)) return CODE_REJECTED;
-  const answer = await exchangeWith(deps, connector, flow.app, { code, code_verifier: flow.code_verifier });
+  const answer = await exchangeWith(deps, connector, flow.app, { code, code_verifier: flow.code_verifier, access: flow.access });
   if (answer.kind === "rejected") return CODE_REJECTED;
+  if (answer.kind === "insufficient") return scopeMissing(answer.missing);
   // 届かなかっただけなら、同じ戻りでもう一度試せるよう、途中の行を戻す
   if (answer.kind === "unreachable") return { ...UNREACHABLE, writes: [putIfAbsent({ table: TABLE, item: rowToCreate(connectorFlowCodec, flow), onConflict: "fail" })] };
   const { tokens, expiresIn } = answer;
@@ -377,10 +399,12 @@ async function exchange(deps: ConnectionModuleDeps, ctx: HandlerContext, on: Off
 }
 
 const complete = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on) => {
-  const item = raw as Complete;
+  const { code, ...item } = raw as Complete;
+  if ((code === undefined) === (item.error === undefined)) return ITEM_INVALID;
   const { userId, isDelegated } = await callerOf(ctx);
+  if (code === undefined) return deny(ctx, userId, item.state);
   const grants = grantedOf(ctx);
-  const granted = grants.get(item.state) ?? (await exchange(deps, ctx, on, item, userId));
+  const granted = grants.get(item.state) ?? (await exchange(deps, ctx, on, { ...item, code }, userId));
   if ("result" in granted) return granted;
   grants.set(item.state, granted);
   const place = await placeOf(ctx, granted.flow);

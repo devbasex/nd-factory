@@ -13130,6 +13130,13 @@
 "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 }
 },
+"access": {
+"type": "string",
+"enum": [
+"read",
+"write"
+]
+},
 "idempotency_key": {
 "type": "string",
 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -13153,6 +13160,11 @@
 "minLength": 1,
 "maxLength": 4096
 },
+"error": {
+"type": "string",
+"minLength": 1,
+"maxLength": 200
+},
 "iss": {
 "type": "string",
 "minLength": 1,
@@ -13165,7 +13177,6 @@
 },
 "required": [
 "state",
-"code",
 "idempotency_key"
 ],
 "additionalProperties": false
@@ -32703,6 +32714,70 @@
 "const": "connection_code_rejected"
 },
 "fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "connection_denied"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "connection_scope_missing"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+},
+"missing_scopes": {
 "type": "array",
 "items": {
 "type": "string"

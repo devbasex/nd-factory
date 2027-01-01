@@ -1,0 +1,4 @@
+{
+  "announced": true,
+  "description": "開発のセッションの `nd-settings show` の応答の読み取り（#3877。知らせない版は応答の形を読めないので、今までどおり `not_mission` で断る）"
+}
