@@ -1,7 +1,7 @@
 import type { DevelopmentRecord } from "@nd-factory/contracts/development/record";
 import type { ScenarioDefinition } from "@nd-factory/contracts/onboarding";
 import { githubVisibility } from "@nd-factory/contracts/rows/local";
-import { githubRepo } from "@nd-factory/contracts/values";
+import { FIRST_REPOSITORY_NAME, githubRepo } from "@nd-factory/contracts/values";
 import { contentsOf, type RepositoryContents } from "@nd-factory/core/development/next-step";
 import { z } from "zod";
 import type { CommandRunner } from "./command.ts";
@@ -54,12 +54,17 @@ async function freeName(gh: CommandRunner, wanted: string): Promise<string[]> {
   return [];
 }
 
-/** 本人と、本人が入っている組織。組織を読めなければ本人だけ */
-async function ownersOf(gh: CommandRunner): Promise<string[]> {
+async function loginOf(gh: CommandRunner): Promise<string> {
   const me = await runGh(gh, ["api", "user", "--jq", ".login"]);
   if (me.code !== 0) throw new DevelopmentError(`GitHub のログインを確かめられない: ${firstLine(me.stderr)}`);
+  return me.stdout.trim();
+}
+
+/** 本人と、本人が入っている組織。組織を読めなければ本人だけ */
+async function ownersOf(gh: CommandRunner): Promise<string[]> {
+  const me = await loginOf(gh);
   const orgs = await runGh(gh, ["api", "user/memberships/orgs?state=active", "--jq", ".[].organization.login"]);
-  return [me.stdout.trim(), ...(orgs.code === 0 ? orgs.stdout.split("\n").filter((line) => line !== "") : [])].slice(0, OWNERS_MAX);
+  return [me, ...(orgs.code === 0 ? orgs.stdout.split("\n").filter((line) => line !== "") : [])].slice(0, OWNERS_MAX);
 }
 
 /** 今の状態。まだ作っていなければ、持ち主ごとに空いている名前と「あとで作る」を出す */
@@ -67,6 +72,20 @@ export async function repositoryStatus(current: RecordedRepository | undefined, 
   if (current !== undefined) return { state: current.id === undefined ? "pending" : "created", repository: current.name };
   const names = await Promise.all((await ownersOf(gh)).map(async (owner) => await freeName(gh, `${owner}/${scenario.repository.name}`)));
   return { state: isLater ? LATER : "undecided", options: [...names.flat(), LATER_LABEL] };
+}
+
+/**
+ * セットアップで本人が作ったリポジトリ（本人の my-first-app）を、そのまま使う。無いか、公開か、もうコードがあるか、ほかの作品が使っていれば null。
+ * save は、使うと決めた後に 1 回呼ぶ
+ */
+export async function useFirstRepository(gh: CommandRunner, isUsed: (id: number) => Promise<boolean>, save: (repository: RecordedRepository) => Promise<void>): Promise<RepositoryState | null> {
+  const found = await findRepository(gh, `repos/${await loginOf(gh)}/${FIRST_REPOSITORY_NAME}`);
+  if (found === null || found.visibility === "public" || !found.can_push || (await isUsed(found.id))) return null;
+  const contents = contentsIn(await readTree(gh, found.name));
+  if (contents === "code") return null;
+  if (contents === "no_commits") await addReadme(gh, found.name);
+  await save({ name: found.name, id: found.id });
+  return { state: "created", repository: found.name };
 }
 
 /**

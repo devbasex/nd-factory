@@ -132,6 +132,7 @@
       },
       "failed": "最後の操作を終えられませんでした。PC で Docker が動いているかを確認してから、やり直してください",
       "left": "止まらなかったコンテナがあります: {{names}}",
+      "sessionsRemaining": "PC が止まる前に動いていたセッションのうち、まだ再開を始めていない数です。先の分に続けて、残りも順に再開します。セッションのコンテナの全部は、PC のターミナルで `docker ps --all --filter label=dev.nd-factory.role=session` を実行すると確認できます。",
       "backSessions": "「戻す」を押すと、止める前に動いていた {{names}} だけを再開します",
       "backNone": "止める前に動いていたセッションはありません。「戻す」を押すと、新しいセッションを始められます",
       "backCommand": "PC で `node nd-runtime.mjs start` を実行しても戻せます",

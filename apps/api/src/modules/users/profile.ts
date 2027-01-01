@@ -8,6 +8,7 @@ import type { Handler } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { type ColorTheme, CONVERSATION_LANGUAGES, type ConversationLanguage, type GuideMode } from "@nd-factory/contracts/values";
 import { FEATURE_DISABLED } from "@nd-factory/contracts/feature-flags";
+import { ownerAsks } from "../local/owner-asks.ts";
 import { isPlanning } from "../operate.ts";
 import { load, personOf, workProjectOf } from "../projects/rows.ts";
 import type { UserModuleDeps } from "./index.ts";
@@ -190,9 +191,11 @@ export const usersUpdateHandler =
     if (!isPlanning(ctx)) deps.log?.info("設定を更新した", { result: "updated" });
     // ビギナーモードを選んだことを、機能の使われ方に数える（docs/nd-factory/feature-usage.md）
     const used = input.guide_mode === "beginner" ? ({ auditFeature: "guide.beginner_mode" } as const) : {};
-    // 進め方が変わったら、次のハートビートを待たせずに持ち主のマシンへ知らせ、次の発言から AI の文に効かせる
+    // 進め方が変わったら、次のハートビートを待たせずに持ち主のマシンへ知らせ、次の発言から AI の文に効かせる。
+    // 知らせで起きた回も短い道なら前の値を返すので、PC の印の asks も進めて全部を読ませる
     const { wakeOwner } = deps;
     const isGuideChanged = (next.guide_mode ?? DEFAULT_GUIDE_MODE) !== (user.guide_mode ?? DEFAULT_GUIDE_MODE);
+    const marks = isGuideChanged ? await ownerAsks(ctx.db, userId) : [];
     const waking = isGuideChanged && wakeOwner !== undefined ? { afterCommit: async () => await wakeOwner(ctx.db, userId) } : {};
-    return { result: { ok: true, item: { version: user.version + 1 } }, writes: [write], ...used, ...waking };
+    return { result: { ok: true, item: { version: user.version + 1 } }, writes: [{ ...write, marks }], ...used, ...waking };
   };

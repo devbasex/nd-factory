@@ -162,6 +162,21 @@ export const requirementsDraft = z.object({
 });
 export type RequirementsDraft = z.infer<typeof requirementsDraft>;
 
+/**
+ * 要件の案が出た所で 1 つだけ出す、学ぶ問い（docs/nd-factory/beginner-mode.md の「オンボーディング」）。nd ランタイムの onboarding learn が 1 行の JSON で出し、会話のページが学ぶ問いのカードにする。
+ * NDF の学ぶ問いは Issue の番号が要り、Issue がまだ無いこの段では使えない。観点は「要件の整理」で主に出す、機能の抜け漏れに決まっている
+ */
+const filled = z.string().regex(/\S/);
+export const onboardingLearnInput = z.strictObject({
+  question: filled,
+  options: z
+    .array(z.strictObject({ label: filled, changes: filled, reason: filled }))
+    .min(2)
+    .max(3),
+});
+export const onboardingLearn = onboardingLearnInput.extend({ card: z.literal("onboarding_learn") });
+export type OnboardingLearn = z.infer<typeof onboardingLearn>;
+
 /** どこまで進んだか。ask は次に問う定義の問い（number は 1 から）、probe は掘り下げの残り、review は要件の案 */
 export type OnboardingStep =
   | { step: "ask"; question: ScenarioQuestion; number: number; total: number }

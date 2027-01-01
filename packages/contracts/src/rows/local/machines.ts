@@ -153,7 +153,8 @@ const machineColumns = {
   // 最後のハートビートの値。ターミナルパネルのシェルの数。知らせない前の版では null
   terminals: machineTerminals.nullable().optional(),
   // PC から最後に届いた、休ませた印の写しと止める途中の進み・届いた時刻（pc-stop.md の「止めた印」）。正本は PC で、印の無いハートビートが届いたら消す
-  stop: z.strictObject({ mark: machineStopMark, progress: machineStopProgress.nullable(), received_at: utcDateTime }).optional(),
+  // sessions_remaining は、写しの sessions を上限で切って載せなかった残りの数（#4047）。切っていなければ無い
+  stop: z.strictObject({ mark: machineStopMark, progress: machineStopProgress.nullable(), received_at: utcDateTime, sessions_remaining: z.int().min(1).optional() }).optional(),
   // フロントから受けて、まだ PC が受けていない休ませる・戻す操作と、受けた時刻
   stop_wanted: z.strictObject({ order: machineStopOrder, at: utcDateTime }).optional(),
   // つながっている PC の切り離しの進み。切り離していなければ無い。変更の一覧と答えは detachChangesRow が持つ

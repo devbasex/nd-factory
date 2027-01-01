@@ -22,14 +22,15 @@ export const isResting = ({ stop, stop_wanted, detach }: Stops & Pick<MachineRow
 /** 受けられない版に戻った PC への、終了する指示か。渡すと応答ごと読めなくなるので、渡さずに取り消す */
 const isUndeliverable = (order: MachineStopOrder, canQuit: boolean): boolean => order.kind === "quit" && !canQuit;
 
-/** ハートビートのうち、印の写しと受けた指示。残りの数（起こすセッションと壊れたリポジトリ）はまだ行に書かない（#4046・#4047） */
-type StopReport = Pick<HeartbeatRequest, "stop" | "stop_progress" | "stop_taken" | "stop_sessions_remaining" | "broken_repositories_remaining">;
+/** ハートビートのうち、印の写しと受けた指示 */
+type StopReport = Pick<HeartbeatRequest, "stop" | "stop_progress" | "stop_taken" | "stop_sessions_remaining">;
 
 /** ハートビートが届けた写しと受けた指示を、マシンの行に当てる列。印の無いハートビートは、休ませていないこと */
 export function stopColumns(row: Stops, request: StopReport, nowIso: string, canQuit: boolean): { readonly set: Record<string, unknown>; readonly remove: readonly string[] } {
   const taken = row.stop_wanted !== undefined && (row.stop_wanted.order.order_id === request.stop_taken || isUndeliverable(row.stop_wanted.order, canQuit));
+  const remaining = request.stop_sessions_remaining ?? 0;
   return {
-    set: request.stop === undefined ? {} : { stop: { mark: request.stop, progress: request.stop_progress ?? null, received_at: nowIso } },
+    set: request.stop === undefined ? {} : { stop: { mark: request.stop, progress: request.stop_progress ?? null, received_at: nowIso, ...(remaining > 0 ? { sessions_remaining: remaining } : {}) } },
     remove: [...(request.stop === undefined && row.stop !== undefined ? ["stop"] : []), ...(taken ? ["stop_wanted"] : [])],
   };
 }
@@ -47,14 +48,22 @@ export const stopView = (row: MachineRow): StopView => ({
   wanted: row.stop_wanted === undefined ? null : { kind: row.stop_wanted.order.kind, force: row.stop_wanted.order.kind !== "start" && row.stop_wanted.order.force, at: row.stop_wanted.at },
 });
 
+/** 起こすセッションの残りの数を除く。切った分はどのプロジェクトのものか分からないので、見えないプロジェクトの分を含みうる委任に出さない */
+export function withoutRemaining(view: StopView): StopView {
+  if (view.reported === null) return view;
+  const { sessions_remaining: _unknown, ...reported } = view.reported;
+  return { ...view, reported };
+}
+
 /** 委任に見せないセッションを除く。止まらなかったコンテナの名前は、セッションの ID を含む */
 export function withoutHidden(view: StopView, hidden: ReadonlySet<string>): StopView {
   if (view.reported === null || hidden.size === 0) return view;
-  const { mark, progress, received_at } = view.reported;
+  const { mark, progress } = view.reported;
   const isShown = ({ session_id }: { readonly session_id: string }): boolean => !hidden.has(session_id);
   return {
     ...view,
     reported: {
+      ...view.reported,
       mark: {
         ...mark,
         sessions: mark.sessions.filter((session_id) => isShown({ session_id })),
@@ -62,7 +71,6 @@ export function withoutHidden(view: StopView, hidden: ReadonlySet<string>): Stop
         ...(mark.broken === undefined ? {} : { broken: mark.broken.filter(isShown) }),
       },
       progress: progress === null ? null : { ...progress, sessions: progress.sessions.filter(isShown) },
-      received_at,
     },
   };
 }

@@ -77,7 +77,6 @@
       "apps/nd-runtime/src/consultation-diffs.ts": 1,
       "apps/nd-runtime/src/development-repository.ts": 1,
       "apps/nd-runtime/src/editor-files.ts": 1,
-      "apps/nd-runtime/src/interruptions.ts": 2,
       "apps/nd-runtime/src/ndf-auth-outputs.ts": 1,
       "apps/nd-runtime/src/ndf-setting-pulls.ts": 1,
       "apps/nd-runtime/src/relay-contents.ts": 2,

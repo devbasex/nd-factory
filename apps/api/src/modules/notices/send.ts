@@ -30,17 +30,17 @@ export type Sender = (to: DestinationRow, message: Message, language: string | u
 // 通知から開くページの URL。ID だけを持ち、notice は開いたページが既読にする通知。
 // 依頼は「承認待ち・問い合わせ」（R16）のその行の詳細を開く。行の鍵はフロントの approvalKey（apps/web の bell-items.ts）と同じ形にする
 export function noticeUrl(webOrigin: string, row: Pick<NoticeRow, "target_id" | "notice_id">): string {
-  // ストレージの通知は、そのマシンの所有PC を開く
+  // 所有PC の知らせは、そのマシンの所有PC を開く
   if (row.target_id.startsWith("mch_")) return `${webOrigin}/me/machines?${new URLSearchParams({ machine: row.target_id, notice: row.notice_id })}`;
   // 廃止したスプリントの通知（#632）は、開くページがもう無いので最初のページを開く
   if (!row.target_id.startsWith("apr_")) return `${webOrigin}/?notice=${row.notice_id}`;
   return `${webOrigin}/approvals?${new URLSearchParams({ item: `approval:${row.target_id}`, notice: row.notice_id })}`;
 }
 
-// 開いたページが、どの種類の通知から来たかを既読の要求に添えられるよう、URL に種類を足す。開いたページが既読にしない URL（まとめ・試し・ストレージの通知）は変えない
-function openedFrom({ url, storage }: Message, kind: DestinationRow["kind"]): string {
+// 開いたページが、どの種類の通知から来たかを既読の要求に添えられるよう、URL に種類を足す。開いたページが既読にしない URL（まとめ・試し・所有PC の知らせ）は変えない
+function openedFrom({ url, kind: noticed }: Message, kind: DestinationRow["kind"]): string {
   const opened = new URL(url);
-  if (storage !== undefined || !opened.searchParams.has("notice")) return url;
+  if (noticed === "storage" || noticed === "front" || !opened.searchParams.has("notice")) return url;
   opened.searchParams.set("via", kind);
   return opened.href;
 }

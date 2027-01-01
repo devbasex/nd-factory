@@ -8,9 +8,12 @@ import machinesDummy from "@nd-factory/contracts/generated/dummy/machines.list.j
 import secretsDummy from "@nd-factory/contracts/generated/dummy/secrets.list.json" with { type: "json" };
 import sessionsDummy from "@nd-factory/contracts/generated/dummy/session_containers.list.json" with { type: "json" };
 import queuesDummy from "@nd-factory/contracts/generated/dummy/session_queues.list.json" with { type: "json" };
+import type { GuideMode } from "@nd-factory/contracts/values";
 import { type CommandRunner, createCommandRunner } from "../src/command.ts";
 import { developmentCommand } from "../src/development-command.ts";
 import { blobSha } from "../src/development-records.ts";
+import { createGuideModeHolder } from "../src/guide-mode.ts";
+import { pcSettingsPath } from "../src/ndf-settings.ts";
 import { onboardingCommand } from "../src/onboarding-command.ts";
 import { gitConfigEnv } from "./support.ts";
 
@@ -264,7 +267,7 @@ export async function createHome() {
       onSleep();
       return await Promise.resolve();
     };
-    const io = { out: (line: string) => void out.push(line), err: (line: string) => void err.push(line), stdin: Readable.from([input]), env: { ...ENV, ND_SECRETS: join(root, "secrets") } };
+    const io = { out: (line: string) => void out.push(line), err: (line: string) => void err.push(line), stdin: Readable.from([input]), env: { ...ENV, ND_SECRETS: join(root, "secrets") }, home: join(root, "user") };
     const before = nowMs;
     const code = await run(io, { gh, doFetch, clock, sleep, home: async () => await Promise.resolve({ repository: HOME, dir: join(root, "home"), hasSecrets, session: MISSION_NUMBER }) });
     const lines = out.map((line) => JSON.parse(line) as Row);
@@ -301,6 +304,14 @@ export async function createHome() {
       await git("home", "add", "-A");
       await git("home", "commit", "-q", "-m", "渡す文書");
       await git("home", "push", "-q", "origin", "HEAD:main");
+    },
+    /** 進め方を替える。コンテナの NDF のユーザーの設定に、nd ランタイムが渡す形で置く */
+    guide: async (mode: GuideMode) => {
+      const path = pcSettingsPath(ENV, join(root, "user"), "user");
+      const holder = createGuideModeHolder();
+      holder.accept(mode);
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, holder.settingsFor({}).user ?? "{}");
     },
     secrets: async (values: readonly string[]) => await writeFile(join(root, "secrets", "secrets.json"), JSON.stringify(values.map((value, i) => ({ name: `ACME_${i}`, kind: "env", value })))),
     remove: async () => await rm(root, { recursive: true, force: true }),

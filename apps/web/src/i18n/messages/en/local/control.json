@@ -1,6 +1,7 @@
 {
   "local": {
     "control": {
+      "brokenRemaining": "To see all of them, press \"Resume\", then run `{{command}}` in the session's terminal. A repository may be damaged if an error or index.lock appears under its path.",
       "projectImage": {
         "title": "The project image could not be built, so the session started from the common image. Tools added in the Dockerfile are not installed",
         "reason": {
@@ -50,6 +51,20 @@
           "register": "Next: register or connect what is needed",
           "reduce": "Next: ask in the conversation to send it again with a smaller number or size",
           "none": "Next: there is nothing you can do"
+        }
+      },
+      "frontNotices": {
+        "at": "{{time}}: {{what}}",
+        "what": {
+          "offline": "The PC is not connected. This session waits until it reconnects",
+          "request": "A request this session is waiting for you to answer is not shown here",
+          "talk": "The result of a message or answer sent to this session is not shown here",
+          "settled_request": "A finished request of this session is still listed here",
+          "other": "The latest state of this session is not shown here"
+        },
+        "next": {
+          "offline": "Next: check the power, the network, and the nd runtime of the PC",
+          "ask": "Next: ask in this session's conversation what it is waiting for"
         }
       },
       "menuOf": "Actions for {{name}}",

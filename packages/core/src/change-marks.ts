@@ -101,7 +101,7 @@ export const MARK_RULES: Readonly<Record<string, MarkRule>> = {
   runs: { none: "書く所がもう無い" },
   // 記録と片付け
   read_mark: { none: "ページを見た時刻" },
-  front_watch: { none: "照らす側だけが読む" },
+  front_watch: { writer: "持ち主への知らせが増えるか消えたときだけ、セッションの一覧が変わる" },
   storage_watch: { none: "途絶えを見張る索引" },
   storage_record: { none: NOT_LISTED },
   sub_patrol_pointer: { none: "プロジェクトの区切りにあり、PC に渡さない" },
@@ -166,7 +166,6 @@ function isStopped(item: TransactItem): boolean {
 }
 
 function changesOf(item: TransactItem, kind: string): readonly MarkChange[] {
-  if (item.marks !== undefined) return item.marks;
   const machine_id = machineOf(item);
   const rule = MARK_RULES[kind];
   if (rule === undefined || machine_id === undefined || isQuiet(item)) return [];
@@ -277,8 +276,10 @@ export function withMarks(items: readonly TransactItem[]): readonly TransactItem
   };
   for (const item of items) {
     const kind = kindOf(item);
+    // 書き手が指定した番号は、行の種類の表に無い表の行（利用者の行など）でも進める
+    const changes = item.marks ?? (kind === undefined ? [] : changesOf(item, kind));
+    for (const change of changes) addChange(planOf(change.machine_id), change, kind === undefined ? undefined : expireAtOf(item, kind));
     if (kind === undefined) continue;
-    for (const change of changesOf(item, kind)) addChange(planOf(change.machine_id), change, expireAtOf(item, kind));
     const machineId = machineOf(item);
     if (machineId !== undefined) addFacts(() => planOf(machineId), item, kind);
   }

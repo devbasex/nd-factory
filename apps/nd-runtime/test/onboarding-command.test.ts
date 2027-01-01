@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { GuideMode } from "@nd-factory/contracts/values";
 import { readRequirementsFile } from "@nd-factory/core/requirements-file";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
@@ -55,6 +56,8 @@ describe("onboarding のコマンド", () => {
     [["finish", "a", "limit", "b"]],
     [["repository", "a", "later", "b"]],
     [["draft", "a", "b"]],
+    [["learn", "a", "b"]],
+    [["next", "a", "--mode", "beginner"]],
     [["begin", "a", "b"]],
     [["begin", "a", "--project", "b"]],
     [["begin", "a", "--machine"]],
@@ -103,6 +106,56 @@ describe("onboarding のコマンド", () => {
     expect(JSON.stringify([answered.out, answered.err])).not.toContain(secret);
   });
 
+  it("途中でビギナーモードに替えると、次の問いから文と問いの数と例の出し方が替わり、答えは残り、戻すと元の問いに戻る（#1712）", async () => {
+    const path = join(root, "requirements.md");
+    type Asked = { id: string; text: string; options: { example: string }[] }[];
+    const asked = (last: Record<string, unknown> | null) => (last?.["questions"] as Asked).map(({ id, text, options }) => [id, text, options[0]?.example]);
+    await cmd(["start", root, "browser-game"]);
+    await cmd(["answer", path], answers(["play", "look"]));
+    await home.guide("beginner");
+    const easy = (await cmd(["next", path])).last;
+    expect(easy).toMatchObject({ step: "ask", number: 3, total: 4 });
+    expect(asked(easy)).toEqual([
+      ["goal", "どうなったら終わりにしますか", "例: 1 回 1 分くらい"],
+      ["share", "だれに遊んでもらいますか", "例: 友だちに送る"],
+    ]);
+    await home.guide("standard");
+    const back = (await cmd(["next", path])).last;
+    expect(back).toMatchObject({ step: "ask", number: 3, total: 6 });
+    expect(asked(back)[1]).toEqual(["goal", "1 回の遊びはどう終わりますか", "1 回 1 分くらい"]);
+    expect(Object.keys(readRequirementsFile(await readFile(path, "utf8")).meta.answers)).toEqual(["play", "look"]);
+  });
+
+  it("ビギナーモードの掘り下げは 3 問までで、気づきと例を添え、聞かなかった問いを AI が決めたこととして残す（#1712）", async () => {
+    const path = join(root, "requirements.md");
+    await home.guide("beginner");
+    await cmd(["start", root, "browser-game"]);
+    const { last } = await cmd(["answer", path], answers(["play", "look", "goal", "share"]));
+    expect(last).toMatchObject({ step: "probe", limit: 3, why_lead: "気づき: " });
+    expect((last?.["viewpoints"] as unknown[])[0]).toMatchObject({ example: { text: "負けたあとは、どうしますか", why: expect.stringMatching(/^気づき: /) } });
+    expect((last?.["undecided"] as { id: string }[]).map(({ id }) => id)).toEqual(["control", "save"]);
+    expect((await cmd(["finish", path, "none"], "{}")).err.join()).toMatch(/control・save/);
+    const decided = { control: { text: "両方" }, save: { text: "端末に残す" } };
+    expect((await cmd(["finish", path, "none"], JSON.stringify({ decided: { answers: decided } }))).last).toEqual({ step: "review" });
+    const { meta } = readRequirementsFile(await readFile(path, "utf8"));
+    expect(Object.entries(meta.answers).filter(([, { ai }]) => ai).map(([id]) => id).toSorted()).toEqual(["control", "save"]);
+  });
+
+  it("learn は、ビギナーモードで要件の案を見ている間だけ、学ぶ問いをカードの形で出す（#1712）", async () => {
+    const path = join(root, "requirements.md");
+    const option = (label: string) => ({ label, changes: `${label}と早く遊べる`, reason: "作る量が変わるため" });
+    const learn = { question: "音を最初の版に入れると、どうなる？", options: [option("入れる"), option("後にする")] };
+    await home.guide("beginner");
+    await cmd(["start", root, "browser-game"]);
+    expect((await cmd(["learn", path], JSON.stringify(learn))).code).toBe(1);
+    await cmd(["answer", path], answers(["play", "look", "control", "goal", "save", "share"]));
+    await cmd(["finish", path, "none"], "{}");
+    expect((await cmd(["learn", path], JSON.stringify(learn))).last).toEqual({ card: "onboarding_learn", ...learn });
+    expect((await cmd(["learn", path], JSON.stringify({ ...learn, options: [option("入れる")] }))).code).toBe(1);
+    await home.guide("standard");
+    expect(await cmd(["learn", path], JSON.stringify(learn))).toMatchObject({ code: 1, out: [] });
+  });
+
   it("形の違う入力と、知らないシナリオは書かない", async () => {
     expect((await cmd(["start", root, "racing"])).code).toBe(1);
     await cmd(["start", root, "browser-game"]);
@@ -114,7 +167,7 @@ describe("onboarding のコマンド", () => {
 
 describe("onboarding repository", () => {
   /** GitHub の代わり。リポジトリの名前から、非公開かどうか */
-  const github = (repos: Record<string, boolean>, over: { orgs?: string[]; create?: (name: string) => { code: number; stderr: string } | null } = {}) => {
+  const github = (repos: Record<string, boolean>, over: { orgs?: string[]; files?: string[]; create?: (name: string) => { code: number; stderr: string } | null } = {}) => {
     const made: string[][] = [];
     const reply = (code: number, stdout = "", stderr = "") => ({ code, stdout, stderr });
     const gh: CommandRunner = async (args) => {
@@ -128,7 +181,7 @@ describe("onboarding repository", () => {
       }
       if (args[1] === "user") return reply(0, "acme-user\n");
       if (args[1]?.startsWith("user/memberships")) return reply(0, (over.orgs ?? []).map((org) => `${org}\n`).join(""));
-      if (args[1]?.includes("/git/trees/")) return reply(0, JSON.stringify({ truncated: false, files: [{ path: "README.md", sha: "0" }] }));
+      if (args[1]?.includes("/git/trees/")) return reply(0, JSON.stringify({ truncated: false, files: (over.files ?? ["README.md"]).map((path) => ({ path, sha: "0" })) }));
       const name = (args[1] ?? "").replace("repos/", "");
       const found = repos[name];
       return found === undefined ? reply(1, "", "gh: Not Found (HTTP 404)") : reply(0, JSON.stringify({ id: 7, name, visibility: found ? "private" : "public", can_push: true, default_branch: "main", created_at: "2026-01-02T00:00:00Z" }));
@@ -155,6 +208,40 @@ describe("onboarding repository", () => {
     expect((await cmd(["next", path()])).last).toMatchObject({ step: "ask", number: 1 });
     expect((await repository(gh)).last).toMatchObject({ state: "later", options: ["acme-user/my-game", "あとで作る"] });
     expect((await repository(gh, "acme-user/my-game")).last).toEqual({ state: "created", repository: "acme-user/my-game" });
+  });
+
+  const FIRST = "acme-user/my-first-app";
+
+  it("ビギナーモードでは、セットアップで作ったリポジトリを、名前を聞かずに使い、新しく作らない（#1712）", async () => {
+    const { gh, made } = github({ [FIRST]: true });
+    await home.guide("beginner");
+    expect((await repository(gh)).last).toEqual({ state: "created", repository: FIRST });
+    expect((await repository(gh)).last).toEqual({ state: "created", repository: FIRST });
+    expect(made).toEqual([]);
+    expect(await kept()).toEqual({ name: FIRST, id: 7 });
+  });
+
+  it.each<[string, GuideMode, Record<string, boolean>, string[], string[]]>([
+    ["通常モード", "standard", { [FIRST]: true }, ["README.md"], []],
+    ["セットアップで作っていない", "beginner", {}, ["README.md"], []],
+    ["公開になっている", "beginner", { [FIRST]: false }, ["README.md"], []],
+    ["もうコードがある", "beginner", { [FIRST]: true }, ["README.md", "index.html"], []],
+    ["「あとで作る」を選んだ後", "beginner", { [FIRST]: true }, ["README.md"], ["later"]],
+  ])("%sなら、セットアップのリポジトリに決めず、名前の候補を出す（#1712）", async (_, mode, repos, files, before) => {
+    const { gh } = github(repos, { files });
+    await home.guide(mode);
+    for (const value of before) await repository(gh, value);
+    expect((await repository(gh)).last).toMatchObject({ options: ["acme-user/my-game", "あとで作る"] });
+  });
+
+  it("セットアップのリポジトリを前の作品が使っていれば、名前の候補を出す（#1712）", async () => {
+    const { gh } = github({ [FIRST]: true });
+    await home.guide("beginner");
+    await repository(gh);
+    const second = join(root, "..", "2026-01-03-game");
+    await mkdir(second);
+    await cmd(["start", second, "browser-game"]);
+    expect((await cmd(["repository", join(second, "requirements.md")], "", gh)).last).toMatchObject({ state: "undecided" });
   });
 
   it("README を入れた private のリポジトリを、空いている番号を付けて作り、もう一度打っても 2 つ目を作らない", async () => {

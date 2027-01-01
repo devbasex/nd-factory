@@ -3,7 +3,6 @@
     "settingPlans": {
       "title": "Proposed settings",
       "lead": "Claude wrote this proposal. Nothing changes until you confirm it.",
-      "notYet": "These changes can’t be confirmed here yet. Make them on the settings page.",
       "changes": {
         "team_create": "Create the team “{{name}}”",
         "team_rename": "Rename the team “{{team}}” to “{{name}}”",

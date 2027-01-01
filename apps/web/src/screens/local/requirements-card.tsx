@@ -11,6 +11,7 @@ import { type LatestDraft, requirementsDraftOf } from "../../transcript/requirem
 import type { AssistantBlock } from "../../transcript/types.ts";
 import { Button } from "../../ui/button.tsx";
 import { useDraft } from "../../ui/draft.ts";
+import { GuideText } from "../../ui/guide-text.tsx";
 import { TextField } from "../../ui/text-field.tsx";
 import { type ConfirmationAccess, DevelopmentConfirmationContext } from "./development-confirmation-card.tsx";
 import type { KeptDrafts } from "./kept-draft.ts";
@@ -188,12 +189,12 @@ function DraftForm({ draft, answers, name }: { draft: RequirementsDraft; answers
 
 /** 要件の案に添える知らせ */
 function DraftNotes({ draft, firstCount }: { draft: RequirementsDraft; firstCount: number }) {
-  const { t } = useI18n();
+  const { t, guideMode } = useI18n();
   return (
     <>
       {firstCount > ONBOARDING_LIMITS.first_scope ? <p className="nd-note" data-part="many">{t("local.requirements.many", { count: firstCount, limit: ONBOARDING_LIMITS.first_scope })}</p> : null}
       {draft.ai_decided.length === 0 ? null : (
-        <details open data-part="ai-decided">
+        <details open={guideMode !== "beginner"} data-part="ai-decided">
           <summary>{t("local.requirements.aiDecided", { count: draft.ai_decided.length })}</summary>
           <p className="nd-note">{t("local.requirements.aiDecidedNote")}</p>
           <ul>
@@ -203,8 +204,8 @@ function DraftNotes({ draft, firstCount }: { draft: RequirementsDraft; firstCoun
           </ul>
         </details>
       )}
-      {draft.repository === null ? <p className="nd-note">{t("local.requirements.noRepository")}</p> : null}
-      {draft.destination?.visibility === "public" ? <p className="nd-note" data-part="public">{t("local.requirements.public")}</p> : null}
+      {draft.repository === null ? <p className="nd-note"><GuideText text={t("local.requirements.noRepository")} /></p> : null}
+      {draft.destination?.visibility === "public" ? <p className="nd-note" data-part="public"><GuideText text={t("local.requirements.public")} /></p> : null}
     </>
   );
 }

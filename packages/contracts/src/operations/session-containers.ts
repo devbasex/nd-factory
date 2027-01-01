@@ -5,7 +5,8 @@ import { idOf } from "../ids.ts";
 import { AFTER_ROWS, itemWith, okItem, okList } from "../operation.ts";
 import { accountGroupRef, sessionAccountGroupRef } from "../rows/account-groups.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, SESSION_HANDOFFS_MAX, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, dockerProblem, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesAuthored, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, sessionProblem, sessionRefusals, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
+import { branchName, consultation, consultationDiff, consultationHandover, handoverTexts, CONSULTATION_MATERIALS_MAX, continueFrom, handoffFacts, SESSION_HANDOFFS_MAX, consultationPush, continuedRun, DISMISSED_RUNS_MAX, dismissedItem, dismissedRun, dockerProblem, escalatedFailure, FAILURE_ASKS_MAX, failureAsk, firstMessage, projectImageProblem, ownIssuesAuthored, ownIssuesFound, QUEUE_ADDS_MAX, queueAdd, queueOrder, repositoryFacts, SESSION_CARRY_RECIPIENTS_MAX, SESSION_SECRETS_MAX, sessionContainerState, sessionName, sessionNumber, containerProblem, sessionRefusals, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueRunTarget, sessionQueue, type SessionQueue, sessionStep, stopLeft, talkId, unsavedWork } from "../rows/local.ts";
+import { frontNotice } from "../rows/local/front-watches.ts";
 import { contextExtensionAnswer, contextExtensionResult, contextExtensionWait } from "../rows/local/context-extension.ts";
 import { localEnvName } from "../rows/local/local-envs.ts";
 import { disconnection } from "../rows/local/machines.ts";
@@ -101,12 +102,14 @@ const sessionContainer = z.strictObject({
   handoffs_unregistered: z.int().min(1).max(SESSION_HANDOFFS_MAX).optional(),
   // 会話へ知らせた、API が断ったことの理由と次にすること（#3830）。人のログインで読んだときだけ持つ。無ければ無い
   refusals: sessionRefusals.optional(),
+  // このセッションの、フロントとの食い違いか PC の途絶えを持ち主へ知らせたこと（#3991）。人のログインで読んだときだけ持つ。無ければ無い
+  front_notices: z.array(frontNotice).min(1).optional(),
   // 「前のセッションから続ける」で選んだ引継ぎ文書。選ばずに始めたら無い
   continue_from: continueFrom.optional(),
   // 今進めている段階か、失敗した段階
   step: sessionStep.nullable(),
-  // 失敗の種類と、コマンドの出力の末尾
-  problem: sessionProblem.nullable(),
+  // 失敗の種類と、コマンドの出力の末尾。repository_broken なら、壊れたリポジトリと、載せなかった残りの数
+  problem: containerProblem.nullable(),
   // 停止したときに残っていたか、確認の無い削除を止めたときの、失われるもの。この値を confirmed に渡すと削除できる
   unsaved: unsavedWork.nullable(),
   // 最後に止めたときに、止める前の支度で済まなかったもの（push できなかったブランチ・区切れなかった実行）。無ければ無い

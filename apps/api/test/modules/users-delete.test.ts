@@ -123,6 +123,7 @@ function scheduledDeps(table: FakeTable): ScheduledDeps {
     buildRetire: () => [],
     closeApprovals: async () => {},
     noticeSilentMachines: async () => {},
+    noticeSilentFronts: async () => {},
     settleTransfers: async () => {},
     purgeMovedSecrets: async () => {},
     closeConnection: async () => {},

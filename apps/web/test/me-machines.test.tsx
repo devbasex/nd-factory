@@ -1841,6 +1841,17 @@ describe("PC を休ませる・戻す（#1924）", () => {
     await until(() => expect(sent()).toEqual([["machine_stops.create", false]]));
   });
 
+  it.each([["os", "動いています"], ["pc", "戻しています"]] as const)("起こすセッションを載せきれなかったら、残りの数と全部を見る方法を出す。数が届かなければ出さない: %s（#4047）", async (from, state) => {
+    const open = async (over: object) => {
+      const { stop } = { stop: stopOf({ mark: { phase: "starting", from } }) };
+      const { part } = await opened({ stop: { ...stop, reported: { ...stop.reported, ...over } } });
+      expect(part.textContent).toContain(state);
+      return part.querySelector('[data-part="remaining"]')?.textContent;
+    };
+    expect(await open({ sessions_remaining: 2 })).toMatch(/ほかに 2 件.*docker ps --all --filter label=dev\.nd-factory\.role=session/);
+    expect(await open({})).toBeUndefined();
+  });
+
   it("止めている間は、段階・待っている Git の書き込み・残りの見込みと、失われうるものを出し、今すぐ止められる", async () => {
     const { part, sent } = await opened(stopping({ progress: { sessions: [{ session_id: RESTED_SESSION, step: "stop", git: "git push", commits: null }], failed: false } }));
     expect(part.querySelector('[aria-current="step"]')!.getAttribute("data-step")).toBe("stop");

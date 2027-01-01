@@ -33,9 +33,9 @@ describe("secret_entry の形", () => {
     for (const more of [{ value: VALUE }, { secret: VALUE }, { place: { ...entry.place, value: VALUE } }]) expect(shape.safeParse({ ...entry, ...more }).success, JSON.stringify(more)).toBe(false);
   });
 
-  it("登録したシークレットの ID は確定だけが持ち、確定では要る", () => {
+  it("登録したシークレットの ID は確定だけが持つ（無い確定は API が断る。apps/api の setting-plans-held.test.ts）", () => {
     expect(sessionSettingChange.safeParse({ ...ENTRY, secret_id: SECRET_ID }).success).toBe(false);
     expect(settingChange.safeParse({ ...ENTRY, secret_id: SECRET_ID }).success).toBe(false);
-    expect(appliedSettingChange.safeParse(ENTRY).success).toBe(false);
+    expect(appliedSettingChange.safeParse({ ...ENTRY, secret_id: SECRET_ID }).success).toBe(true);
   });
 });

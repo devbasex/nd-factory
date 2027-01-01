@@ -7,7 +7,7 @@ import { shortSessionId } from "@nd-factory/contracts/rows/local";
 import { REDACTED } from "@nd-factory/contracts/secret-shapes";
 import { CONVERSATION_LANGUAGES, type ConversationLanguage } from "@nd-factory/contracts/values";
 import { decodeEntities, formatOf, frontMatterOf, sectionOf } from "../document-title.ts";
-import { escapeRegExp, REVIEW } from "../handover-check.ts";
+import { escapeRegExp, honorificTextOf, REVIEW } from "../handover-check.ts";
 import { secretShapeIn } from "../redact.ts";
 
 // 渡す文書を本人に見せる前の検査（issues/3476/design.md の「渡し方の 3 つの分け方」）。
@@ -120,8 +120,6 @@ const PHONES: readonly RegExp[] = [
 const MORE_AMOUNTS = /\d\s?[€£¥₩]|₩\s?\d|\b(?:USD|EUR|GBP|JPY|CNY|KRW|TWD)\s?\d|\d\s?(?:元|원|(?:GBP|CNY|KRW|TWD|dollars?|euros?|yen)\b)/iu;
 // 同じく、日本語と英語のほかの敬称
 const MORE_HONORIFICS = /\b(?:Sra?|Srta|Mme|Mlle|Herrn?|Frau|Señora?)\.?\s+\p{Lu}\p{Ll}+|\p{Script=Han}{1,4}(?:先生|女士|小姐)|\p{Script=Hangul}{2,4}\s?(?:씨|님)/u;
-/** 敬称と同じ字を含む、名前でない語 */
-const NOT_HONORIFIC = /仕様|同様|多様|模様|一様|様々|様子|様式|様相|様態|氏名|お客様|お客さん|皆様|皆さん|たくさん|ちゃんと/gu;
 
 const URLS = /\b[a-z][a-z\d+.-]*:\/\/[^\s"'<>)\]]*|(?<=["'(=])\/\/[\w-]+\.[^\s"'<>)\]]*|(?<![\w/.@-])www\.[\w-]+\.[^\s"'<>)\]]*/giu;
 /** 外へつながらない URL。自分の PC と、SVG・HTML の名前空間 */
@@ -162,7 +160,7 @@ function reviewRules({ projectRepositories, missionTitles }: DocumentCheckContex
     {
       kind: "honorific",
       isIn: (text) => {
-        const names = text.replace(NOT_HONORIFIC, " ");
+        const names = honorificTextOf(text);
         return isShared("honorific", names) || has(names, MORE_HONORIFICS);
       },
     },
