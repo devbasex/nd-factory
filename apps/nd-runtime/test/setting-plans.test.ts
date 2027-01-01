@@ -165,7 +165,7 @@ describe("コンテナの中の nd-settings", () => {
     const planned = await command(["plan", "--file", file], { result: "planned", plan_id: PLAN });
     expect([planned.code, planned.err, planned.seen]).toEqual([0, "", [{ request_id: expect.any(String), changes }]]);
     expect(planned.out).toContain("確定するまで何も変わりません");
-    for (const [reason, next] of [["not_in_development", "フロントの「設定」を案内"], ["not_own_project", "利用者が作成を確定した後に案を出し直して"], ["starts_directly", "直に始めてください"], ["repo_not_in_project", "先に repository_add の案"]] as const) {
+    for (const [reason, next] of [["not_in_development", "フロントの「設定」を案内"], ["not_own_project", "利用者が作成を確定した後に案を出し直して"], ["starts_directly", "直に始めてください"], ["repo_not_in_project", "先に repository_add の案"], ["role_read_only", "ndf ask の質問"], ["outside_project", "フロントの「設定」"]] as const) {
       await rm(plansDir(), { recursive: true });
       const refused = await command(["plan", "--file", file], { result: "refused", reason, index: 1 });
       expect([refused.code, refused.out, refused.err], reason).toEqual([1, "", expect.stringMatching(new RegExp(`^changes\\[1\\]: .*${next}`))]);

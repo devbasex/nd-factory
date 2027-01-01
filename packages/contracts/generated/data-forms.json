@@ -1,5 +1,5 @@
 {
-  "digest": "d2bf152354240317",
+  "digest": "1f006cca363e7ea8",
   "forms": {
     "db-audit/audit": {"written":"9280b178f226008a","readable":["9280b178f226008a"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -78,7 +78,7 @@
     "db-local/session_position": {"written":"0a8f6558f290dc60","readable":["0a8f6558f290dc60"]},
     "db-local/session_queue": {"written":"d257d6253f52e544","readable":["d257d6253f52e544"]},
     "db-local/session_terminal": {"written":"77780cfb08a61670","readable":["77780cfb08a61670"]},
-    "db-local/setting_plan": {"written":"519e18427febf472","readable":["519e18427febf472"]},
+    "db-local/setting_plan": {"written":"358c5356e60340b3","readable":["358c5356e60340b3"]},
     "db-local/settings_backup": {"written":"83a1ddc2b13fcf2e","readable":["83a1ddc2b13fcf2e"]},
     "db-local/status": {"written":"a6fc83f6f6ee8e3b","readable":["a6fc83f6f6ee8e3b"]},
     "db-local/storage_record": {"written":"b96353a6e3e8dddd","readable":["b96353a6e3e8dddd"]},
