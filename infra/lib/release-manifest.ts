@@ -53,7 +53,7 @@ export async function releaseManifest(config: GuardConfig, template: unknown, cl
   const pointer = (sequence: string, runtime: string): ReleasePointer => ({ sequence, runtime: parameters[CHANNEL_RUNTIME_PARAMETER] === undefined ? "" : runtime });
   try {
     const sequence = Number(claimed);
-    if (!(sequence > 0)) throw new Error("準備が通し番号を取れていない");
+    if (!(sequence > 0)) throw new Error("準備が番号を取れていない");
     if (sequence <= Number(current)) throw new Error(`通し番号 ${sequence} が、今の指し先 ${current} より新しくない`);
     if (!bucket || !distributionKey) throw new Error("置き場か配布キーがまだ無い。次の反映から作る");
     await checkProtectedBranch(config, io);

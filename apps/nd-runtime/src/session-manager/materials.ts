@@ -57,7 +57,7 @@ export function createMaterials(deps: InstructionDeps, { operate, mustOperate, r
   const noteMaterials = async (i: SessionInstruction, unread: readonly string[]): Promise<void> => {
     const materials = i.materials ?? [];
     if (materials.length === 0) return;
-    const projects = materials.map(({ project_id, name, repositories, progress }) => ({ project_id, name, repositories: repositories.map((r) => r.github_repo), progress, unread: repositories.map((r) => r.github_repo).filter((repo) => unread.includes(`${project_id}/${repo}`)) }));
+    const projects = materials.map(({ project_id, name, repositories, repositories_rest = 0, progress }) => ({ project_id, name, repositories: repositories.map((r) => r.github_repo), repositories_rest, progress, unread: repositories.map((r) => r.github_repo).filter((repo) => unread.includes(`${project_id}/${repo}`)) }));
     const text = JSON.stringify({ read_at: new Date(now()).toISOString(), projects });
     const noted = await runStep(i.session_id, { kind: "consult_notes", text }).catch(() => null);
     if (signal?.aborted === true) throw new Superseded();

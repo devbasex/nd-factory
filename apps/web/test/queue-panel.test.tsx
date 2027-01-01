@@ -1768,3 +1768,34 @@ describe("始めたリリースと、動いていない理由（#1968）", () =>
     expect(part(host, "release-progress")).toBeUndefined();
   });
 });
+
+describe("上限で切った一覧の、残りの数と全部を見る方法（#3687）", () => {
+  const panel = (queue: SessionQueue) => <QueuePanelBody queue={queue} receivedAt={null} halted={false} search="" now={NOW} />;
+  const notesIn = (host: HTMLElement) => [...host.querySelectorAll('[data-part="remaining"]')].map((note) => note.textContent);
+
+  it("項目・実行・リポジトリ・巡回の時期の残りを出す。項目は、内訳に入らない分も足す", () => {
+    const queue = queueOf({ items: [item("#1", "running")], omitted: [{ repo: "acme-app", result: "queued", count: 31 }], rest: { items: 2, runs: 5, repositories: 3, sub_patrols: 4 } });
+    const { host } = render(panel(queue));
+    expect(notesIn(host)).toEqual([
+      expect.stringMatching(/ほかに 33 件.*計画の項目.*ndf supervisor --status/),
+      expect.stringMatching(/ほかに 5 件.*実行の残り.*ndf run --status/),
+      expect.stringMatching(/ほかに 3 件.*リポジトリ.*ndf run --status/),
+      expect.stringMatching(/ほかに 4 件.*巡回の時期.*ndf supervisor --status/),
+    ]);
+  });
+
+  it("残りの数を送らない前の版の nd ランタイムのキューは、今までどおりに出す", () => {
+    const { host } = render(panel(queueOf({ items: [item("#1", "running")], runs: [run(1, "running")] })));
+    expect(groupOf(host, "acme-app/#1")).toBe("running");
+    expect(notesIn(host)).toEqual([]);
+  });
+
+  it("実行の詳細に、待つ理由・待つ相手・確かめる元・続けて行う手順・工程の残りを出す", () => {
+    const step = { id: "build", label: "作る", state: "done", seconds: null, retries: 0, output: null };
+    const cut = item("#1", "running", { waits: [{ kind: "blocked_by", issues: [{ repo: "acme/app", number: 2 }], issues_rest: 6 }], rest: { verifies: 7, waits: 8, together: 9 } });
+    const queue = queueOf({ items: [cut], runs: [run(1, "running", { steps: [step], steps_rest: 10 })] });
+    const { host } = render(<RunDetailBody queue={queue} halted={false} repo="acme-app" name="#1" search="" now={NOW} triage={{}} />);
+    expect(notesIn(host)).toEqual([7, 8, 6, 9, 10].map((count) => expect.stringContaining(`ほかに ${count} 件`)));
+    expect(notesIn(host).every((note) => note?.includes("全部は、"))).toBe(true);
+  });
+});

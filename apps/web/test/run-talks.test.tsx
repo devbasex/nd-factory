@@ -24,7 +24,7 @@ const queueOf = (talk: QueueTalk) => ({ runs: [], talks: [talk] }) as unknown as
 const PLACE = { machine_id: "mch_00000000-0000-4000-8000-000000000001", session_id: "ses-1" };
 
 describe("実行の会話を読めない理由（#1458）", () => {
-  const rows = (talks: QueueTalk[] | null, steps: string[] = []) => render(<RunTalkRows talks={talks} steps={steps} repo="web" issue={7} search="" />).host;
+  const rows = (talks: QueueTalk[] | null, steps: string[] = [], rest?: number) => render(<RunTalkRows talks={talks} rest={rest} steps={steps} repo="web" issue={7} search="" />).host;
 
   it("会話の対応を返さない NDF のバージョンでは、そう出す", () => {
     expect(rows(null).querySelector('[data-part="talk-reason"]')?.textContent).toContain("このバージョンの NDF は会話の履歴を返しません");
@@ -35,6 +35,13 @@ describe("実行の会話を読めない理由（#1458）", () => {
     expect(fresh).toContain("会話を残さない形で呼んだ");
     expect(fresh).toContain("build");
     expect(fresh).not.toContain("design");
+  });
+
+  it("会話と工程の残りの数と全部を見る方法を出し、会話の無い工程だとは言い切らない（#3687）", () => {
+    const host = rows([talkOf({ steps: ["design"], steps_rest: 2 })], ["design", "build"], 3);
+    const notes = [...host.querySelectorAll('[data-part="remaining"]')].map((note) => note.textContent);
+    expect(notes).toEqual([expect.stringMatching(/ほかに 2 件.*「会話を読む」/), expect.stringMatching(/ほかに 3 件.*ndf run --status 7/)]);
+    expect(host.querySelector('[data-part="talk-fresh"]')).toBeNull();
   });
 
   it.each<[string, Partial<QueueTalk>, string, string]>([
@@ -73,13 +80,18 @@ describe("実行の会話の発言（#3337）", () => {
 
 describe("計画の判断の会話のカード（#1458）", () => {
   it("閉じて始まり、見出しに件数を出し、会話を開くリンクは Issue の実行を指さない", () => {
-    const card = render(<JudgeTalksCard talks={[talkOf({ steps: ["judge"] })]} search="?panel=queue" />).host.querySelector('[data-card="judge-talks"]')!;
+    const card = render(<JudgeTalksCard talks={[talkOf({ steps: ["judge"] })]} rest={undefined} command="supervisor" search="?panel=queue" />).host.querySelector('[data-card="judge-talks"]')!;
     expect(card.querySelector("details")!.open).toBe(false);
     expect(card.querySelector("summary")!.textContent).toContain("計画の判断の会話 1");
     expect(card.querySelector('[data-part="talk-open"]')!.getAttribute("href")).toBe(`/?panel=talk&talk=${TALK}`);
   });
 
+  it("届かなかった会話の数と全部を見る方法を出す（#3687）", () => {
+    const { host } = render(<JudgeTalksCard talks={[talkOf()]} rest={4} command="supervisor" search="" />);
+    expect(host.querySelector('[data-part="remaining"]')?.textContent).toMatch(/ほかに 4 件.*ndf supervisor --status/);
+  });
+
   it("会話が無ければ出さない", () => {
-    expect(render(<JudgeTalksCard talks={[]} search="" />).host.querySelector("section")).toBeNull();
+    expect(render(<JudgeTalksCard talks={[]} rest={undefined} command="supervisor" search="" />).host.querySelector("section")).toBeNull();
   });
 });

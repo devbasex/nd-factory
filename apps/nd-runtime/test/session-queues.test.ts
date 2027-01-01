@@ -1341,3 +1341,61 @@ describe("readSessionQueue", () => {
     });
   });
 });
+
+describe("上限で切った一覧の、残りの数（#3687）", () => {
+  const range = (count: number, from = 1) => Array.from({ length: count }, (_, i) => from + i);
+  const readWith = async (items: readonly object[], metrics: object = {}, runs: readonly object[] = [], detail: object | null = null) => {
+    const { docker } = fakeDocker((_c, command) => {
+      if (command.some((part) => part.includes("remote get-url origin"))) return { code: 0, stdout: command.slice(4).map((path) => `https://github.com/acme/${path.split("/").at(-1)}.git`).join("\n"), stderr: "" };
+      if (isQueue(command)) return ok({ ...OLD_QUEUE, items, metrics: { ...OLD_QUEUE.metrics, ...metrics } });
+      return detail !== null && detailOf(command) !== null ? ok({ items: [detail] }) : ok({ items: runs });
+    });
+    return (await readQueueIn(docker, "nd-ses_a", NOW, newIssueFacts(), AS_IS, ignore))!;
+  };
+  const issueRow = (over: object = {}) => ({ kind: "issue", name: "#1", repo: "/work/acme-app", result: "queued", reason: null, ...over });
+  const runRow = (issue: number, over: object = {}) => ({ ...RUNS.items[0], name: `#${issue}`, ...over });
+  const talk = (over: object = {}) => ({ key: "supervisor:acme-app:judge", form: "resume", started_at: "2026-12-14T09:00:00+00:00", calls: [], ...over });
+
+  it("項目 1 件の、確かめる元の Issue・待つ理由と相手・続けて行う手順の残りを数える", async () => {
+    const waits = [{ kind: "blocked_by", issues: range(13).map((number) => ({ repo: "acme/app", number })) }, ...range(9).map(() => ({ kind: "slot" }))];
+    const operation = { step: null, together: range(53) };
+    const { items } = await readWith([issueRow({ verifies: range(54), waits, operation })]);
+    expect(items[0]?.rest).toEqual({ verifies: 4, waits: 2, together: 3 });
+    expect(items[0]?.waits?.[0]).toMatchObject({ issues: { length: 10 }, issues_rest: 3 });
+  });
+
+  it("実行と計画の判断の会話と、会話の工程の残りを数える", async () => {
+    const talks = [talk({ calls: range(32).map((n) => ({ step: `s${n}` })) }), ...range(17).map(() => talk())];
+    const queue = await readWith([issueRow()], { talks }, range(QUEUE_RUNS_MAX + 5).map((n) => runRow(n)));
+    expect(queue.runs).toHaveLength(QUEUE_RUNS_MAX);
+    expect(queue.rest).toEqual({ runs: 5, talks: 2 });
+    expect(queue.talks?.[0]?.steps_rest).toBe(2);
+  });
+
+  it("実行 1 件の、工程と会話の残りを数える", async () => {
+    const step_progress = range(33).map((n) => ({ id: `s${n}`, state: "done" }));
+    const detail = runRow(11, { step_progress, talks: range(18).map(() => talk({ key: "run:acme-app:11" })) });
+    const { runs } = await readWith([issueRow()], {}, [runRow(11)], detail);
+    expect(runs[0]).toMatchObject({ steps: { length: 30 }, steps_rest: 3, talks: { length: 16 }, talks_rest: 2 });
+  });
+
+  it("実行を読まないリポジトリと、サブリポジトリの次の巡回の時期の残りを数える", async () => {
+    const time = { trigger: "days", every: 1, at: null, left: null };
+    const patrols = [{ kind: "docs", triggers: range(34).map(() => time) }, ...range(16).map((n) => ({ kind: `k${n}`, triggers: [time] }))];
+    const repos = [{ repo: "/work/acme-app" }, ...range(33).map((n) => ({ repo: `/work/sub-${n}`, sub_patrols: { error: null, patrols: n === 1 ? patrols : [{ kind: "docs", triggers: [time, time] }] } }))];
+    const queue = await readWith([issueRow()], { repos });
+    expect(queue.sub_patrols).toHaveLength(32);
+    // 34 リポジトリのうち 4 つを読む。時期は、1 つめの契機 2 件と種類 1 つ、送らない 33 番目の 2 件
+    expect(queue.rest).toEqual({ repositories: 30, sub_patrols: 5 });
+  });
+
+  it("絞った項目の内訳も上限を超えれば、内訳に入らない項目を数える", async () => {
+    const queue = await readWith(range(125).map((n) => issueRow({ name: `#${n}`, repo: `/work/r${n}`, result: "blocked" })));
+    expect([queue.items.length, queue.omitted?.length, queue.rest?.items]).toEqual([60, 60, 5]);
+  });
+
+  it("どれも切っていなければ、残りの数の項目を付けない", async () => {
+    const queue = await readWith([issueRow({ verifies: [2], waits: [{ kind: "slot" }] })], { talks: [talk()] }, [runRow(11)]);
+    expect(JSON.stringify(queue)).not.toMatch(/rest"/);
+  });
+});

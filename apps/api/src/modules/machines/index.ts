@@ -50,7 +50,7 @@ export function machineDepsOf(env: Readonly<Record<string, string | undefined>>)
   const setupUrl = nonEmpty("ND_SETUP_URL");
   const setupSha256 = nonEmpty("ND_SETUP_SHA256");
   const setup = setupUrl === null || setupSha256 === null ? {} : { setup: { url: setupUrl, sha256: setupSha256 } };
-  return { limits: localLimitsOf(env), downloads: url === null || sha256 === null ? null : { url, sha256, ...setup }, release: releaseOf(nonEmpty("ND_RUNTIME_RELEASE")), pointedRelease: pointedReleaseOf(nonEmpty(API_ENV_NAMES.releaseChannelDev), url), apiUrl: nonEmpty("API_URL"), responseChain: nonEmpty("RESPONSE_KEY_CHAIN") };
+  return { limits: localLimitsOf(env), downloads: url === null || sha256 === null ? null : { url, sha256, ...setup }, release: releaseOf(nonEmpty("ND_RUNTIME_RELEASE"), url), pointedRelease: pointedReleaseOf(nonEmpty(API_ENV_NAMES.releaseChannelDev), url), apiUrl: nonEmpty("API_URL"), responseChain: nonEmpty("RESPONSE_KEY_CHAIN") };
 }
 
 export function createMachineHandlers(deps: MachineDeps): Readonly<Record<string, Handler>> {

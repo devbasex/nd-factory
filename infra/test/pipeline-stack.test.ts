@@ -368,13 +368,14 @@ describe("prepareBuildSpec", () => {
     expect(sha).toBe(createHash("sha256").update(value, "utf8").digest("hex"));
   });
 
-  it("合成の後に Release Manifest の通し番号を取り、取れなくても 0 を渡して続ける", () => {
+  it("束ねる前に通し番号と dev の番号を取って渡し、取れなければ 0 と空（年月日の番号）で続ける", () => {
     const claim = indexOf("release-claim.ts");
-    expect(claim).toBeGreaterThan(indexOf("cdk synth"));
+    expect(claim).toBeGreaterThan(indexOf("npm ci"));
+    expect(claim + 1).toBeLessThan(indexOf("npm run build:web"));
     const run = (node: string) =>
-      execFileSync("bash", ["-c", `set -e; node() { ${node}; }; ${commands[claim]}; printf %s "$RELEASE_SEQUENCE"`], { encoding: "utf8", env: { ...process.env, CODEBUILD_SRC_DIR: join(import.meta.dirname, "../..") } });
-    expect(run("printf 7")).toBe("7");
-    expect(run("return 1").trim()).toBe("0");
+      execFileSync("bash", ["-c", `set -e; node() { ${node}; }; ${commands[claim]}; ${commands[claim + 1]}; command node -p '[process.env.RELEASE_SEQUENCE, process.env.ND_RELEASE_NUMBER].join()'`], { encoding: "utf8" }).trim();
+    expect(run("printf 7,13.0.1-dev.2")).toBe("7,13.0.1-dev.2");
+    expect(run("return 1")).toBe("0,");
     expect((JSON.parse(spec) as { env: { "exported-variables": string[] } }).env["exported-variables"]).toContain("RELEASE_SEQUENCE");
   });
 
@@ -590,6 +591,7 @@ describe("PipelineStack の準備と反映のプロジェクトとその権限",
   it("準備は通し番号を取った印だけを、反映は Release Manifest だけを、新しく置ける", () => {
     expect(releaseStatements("PrepareProjectRoleDefaultPolicy9F6A3CC8")).toEqual([
       { ...allow("s3:ListBucket", webBucket()), Condition: { StringEquals: { "s3:prefix": "releases/claims/" } } },
+      allow("s3:GetObject", webBucket("/releases/claims/*")),
       createOnly("/releases/claims/*"),
     ]);
     const deploy = Object.keys(resources(built.template)).find((id) => id.startsWith("DeployProjectRoleDefaultPolicy"))!;

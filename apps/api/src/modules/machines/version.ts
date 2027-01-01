@@ -39,6 +39,6 @@ export type RuntimeVersionCheck = { readonly ok: true; readonly version: string 
 // ヘッダの版が最小の版以上なら通す。ヘッダが無い・読めない・下回るとき、マシンの行の runtime_version に書けない長さのときは最小の版を返す。行を読み書きしない
 export function checkRuntimeVersion(header: string | undefined, minVersion: string): RuntimeVersionCheck {
   if (header === undefined || header.length > RUNTIME_VERSION_MAX || !RUNTIME_VERSION_PATTERN.test(header)) return { ok: false, minVersion };
-  const against = compareVersions(header, minVersion);
-  return against !== null && against >= 0 ? { ok: true, version: header } : { ok: false, minVersion };
+  // 最小の版が年月日の番号でも、dev の番号の版を下回ると読まないよう、世代から比べる
+  return valid(header) !== null && !isOlder(header, minVersion) ? { ok: true, version: header } : { ok: false, minVersion };
 }

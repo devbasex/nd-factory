@@ -8,7 +8,7 @@ import { canonical, cut } from "./approvals.ts";
 import { OUTPUT_BROKEN } from "./ndf-runs.ts";
 import { cloneOf, type SessionPlace } from "./session-approvals.ts";
 import { readAsks } from "./session-asks.ts";
-import { safeText } from "./session-queue-items.ts";
+import { limited, safeText } from "./session-queue-items.ts";
 
 // 受け入れテストの行（`ndf supervisor --status` の `metrics.acceptance_tests`）を、リポジトリごとの一覧にして送る形にする
 // （docs/nd-factory/detail/acceptance-tests.md の「nd ランタイムの読み取り」）。文は伏せてから切る
@@ -80,12 +80,29 @@ function testOf({ id, issue, url, title, text, place, os, detail, steps, procedu
 /** 行から一覧を作る。待っているものがある行は後ろに並べ、上限で切る */
 function listOf(github: string, all: readonly AcceptanceTest[], readAt: string): AcceptanceList[] {
   const ready = all.filter(({ waiting }) => waiting === null);
-  const tests = [...ready, ...all.filter(({ waiting }) => waiting !== null)].slice(0, ACCEPTANCE_TESTS_MAX);
+  const waiting = all.length - ready.length;
+  const { kept: tests } = limited([...ready, ...all.filter((test) => test.waiting !== null)], ACCEPTANCE_TESTS_MAX);
+  const waitingRest = waiting - tests.filter((test) => test.waiting !== null).length;
   const [first] = tests;
   if (first === undefined) return [];
   // 全部を読む先は、行の Issue の URL から番号を除いた、管理先の Issue の一覧
-  const content = { total: ready.length, url: first.url.replace(/\/\d+$/, ""), tests };
-  return [{ github, digest: createHash("sha256").update(canonical(content)).digest("hex"), read_at: readAt, ...content }];
+  return [withDigest({ github, read_at: readAt, total: ready.length, url: first.url.replace(/\/\d+$/, ""), ...(waitingRest === 0 ? {} : { waiting_rest: waitingRest }), tests })];
+}
+
+/** 一覧に要約値を付ける。サーバーは、要約値が変わった一覧だけを送ってほしいと返す */
+function withDigest(list: Omit<AcceptanceList, "digest">): AcceptanceList {
+  const { github: _github, read_at: _readAt, ...content } = list;
+  return { ...list, digest: createHash("sha256").update(canonical(content)).digest("hex") };
+}
+
+/** リポジトリの上限まで切り、切ったリポジトリの数を最後の一覧に付ける。前の回に付けた数は外す */
+function withinLimit(all: readonly AcceptanceList[]): AcceptanceList[] {
+  const { kept, rest } = limited(all, ACCEPTANCE_REPOSITORIES_MAX);
+  return kept.map((list, index) => {
+    const { digest: _digest, repositories_rest: before, ...content } = list;
+    const now = index === kept.length - 1 && rest > 0 ? rest : undefined;
+    return before === now ? list : withDigest({ ...content, ...(now === undefined ? {} : { repositories_rest: now }) });
+  });
 }
 
 export type ListsRead = {
@@ -135,7 +152,7 @@ export async function acceptanceListsOf({ rows, readAt, previous, githubOf, read
     found.set(github.toLowerCase(), { ...list, tests: new Map([[test.test_id, test], ...list.tests]) });
   }
   const built = [...found].filter(([key]) => !unnamed.has(key)).flatMap(([, { github, tests }]) => listOf(github, [...tests.values()], readAt));
-  return { lists: [...unread, ...built].slice(0, ACCEPTANCE_REPOSITORIES_MAX), dropped };
+  return { lists: withinLimit([...unread, ...built]), dropped };
 }
 
 /** 回答を待つ検証依頼の行の ID。読めなければ null */

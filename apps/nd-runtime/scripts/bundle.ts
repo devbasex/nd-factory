@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CHANNEL_PROTOCOL } from "@nd-factory/contracts/runtime-channel";
-import { commitVersions } from "@nd-factory/contracts/git-version";
+import { commitVersions, RELEASE_NUMBER_ENV } from "@nd-factory/contracts/git-version";
 import { build } from "esbuild";
 import pRetry from "p-retry";
 import { NODE_DIST_ORIGIN, NODE_PLATFORMS, type NodeDist, nodeArchiveName } from "../src/bundled-node.ts";
@@ -14,7 +14,8 @@ import { readAreaNames } from "../src/run/area-files.ts";
 import { contentTag, parsePublishedImage, readSessionFiles, type SessionFiles, sessionImageTags } from "../src/session-image.ts";
 
 // `src/main.ts` を Node.js 24 の ESM の 1 ファイル（`dist/nd-runtime.mjs`）に束ねる。
-// バージョンは、束ねた中身が最後に変わったコミットの時刻から決め、定数と、ファイルの 1 行目のコメントに入れる
+// バージョンは、反映の準備の段が取った dev の番号（環境変数 ND_RELEASE_NUMBER）にし、無ければ、束ねた中身が最後に変わったコミットの時刻から決める。
+// 定数と、ファイルの 1 行目のコメントに入れる
 // （ヘッダ `ND-Runtime-Version` と `--version` の値。1 行目は、合成（infra/lib/app-stack.ts）が署名する値として読む）
 
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -158,11 +159,8 @@ async function render(repo: string, part: Part, version: string, node: NodeDist,
 /** lock のキー（`node_modules/zod` など）。リポジトリの中のファイルなら null */
 const packageOf = (input: string): string | null => /(?:(?:apps|packages)\/[^/]+\/)?node_modules\/(?:.*node_modules\/)?(?:@[^/]+\/)?[^/]+(?=\/)/.exec(input)?.[0] ?? null;
 
-/**
- * コミットの木から束ねた中身。バージョンの値を除いて比べられる形にし、依存のバージョンと束ね方（この scripts）を添える。
- * 依存の中身は今の node_modules から読むので、変わったかは lock で見分ける
- */
-async function contentAt(repo: string, part: Part, commit: string): Promise<string> {
+/** コミットの木を取り出して使い、終わったら消す。依存は今の node_modules を指す */
+async function withTreeAt<T>(repo: string, commit: string, use: (dir: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), "nd-runtime-source-"));
   try {
     const tar = execFileSync("git", ["archive", commit, "--", ...SOURCES], { cwd: repo, maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
@@ -176,14 +174,27 @@ async function contentAt(repo: string, part: Part, commit: string): Promise<stri
       const own = join(repo, place, "node_modules");
       if (existsSync(own)) await symlink(own, join(dir, place, "node_modules"));
     }
+    return await use(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** コミットの木から束ねた本体。踏み台の版の通しのテストが使う */
+export const hostAt = (commit: string, version: string, node: NodeDist): Promise<string> => withTreeAt(REPO, commit, async (dir) => (await render(dir, "host", version, node)).text);
+
+/**
+ * コミットの木から束ねた中身。バージョンの値を除いて比べられる形にし、依存のバージョンと束ね方（この scripts）を添える。
+ * 依存の中身は今の node_modules から読むので、変わったかは lock で見分ける
+ */
+function contentAt(repo: string, part: Part, commit: string): Promise<string> {
+  return withTreeAt(repo, commit, async (dir) => {
     // SHA-256 は版から決まるので、比べるときは版だけを入れ、取得の元を読まない
     const { text, inputs } = await render(dir, part, "", { image: "", version: await nodeVersionAt(dir).catch(() => ""), sha256: Object.fromEntries(NODE_PLATFORMS.map((p) => [p, ""])) as NodeDist["sha256"] });
     const { packages } = JSON.parse(await readFile(join(dir, "package-lock.json"), "utf8")) as { packages: Record<string, { version?: string }> };
     const used = [...new Set(["node_modules/esbuild", ...inputs.map(packageOf).filter((name) => name !== null)])].sort();
     return JSON.stringify([text, used.map((name) => [name, packages[name]?.version]), await readFile(join(dir, PACKAGE, "scripts", "bundle.ts"), "utf8")]);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
+  });
 }
 
 /** 束ねた中身が最後に変わったコミットのバージョン。前のコミットを束ねられなければ、そこで変わったとみなす */
@@ -202,11 +213,13 @@ export async function runtimeVersion(repo: string, part: Part = "host"): Promise
 
 /**
  * `nd-runtime.mjs` と、その隣に nd ランタイムのコンテナの部分 `nd-runtime-container.mjs` と、登録のコマンドが取る `nd-setup.sh` を書く。
- * `nodeDist` は同梱の Node.js の版と SHA-256 で、省くと `.node-version` の版を公式の SHASUMS256.txt から読む（テストは作り物を渡す）
+ * `nodeDist` は同梱の Node.js の版と SHA-256 で、省くと `.node-version` の版を公式の SHASUMS256.txt から読む（テストは作り物を渡す）。
+ * `number` は取った dev の番号。中身が変わらなくてもこの番号で束ね、前の版を引き継ぐかは反映のステージが決める（infra/lib/release-manifest.ts）
  */
-export async function bundle(opts: { outfile?: string; nodeDist?: NodeDist } = {}): Promise<string> {
+export async function bundle(opts: { outfile?: string; nodeDist?: NodeDist; number?: string | undefined } = {}): Promise<string> {
   const outfile = opts.outfile ?? join(REPO, PACKAGE, "dist", "nd-runtime.mjs");
-  const [version, containerVersion] = await Promise.all([runtimeVersion(REPO), runtimeVersion(REPO, "container")]);
+  const number = opts.number ?? process.env[RELEASE_NUMBER_ENV];
+  const [version, containerVersion] = number ? [number, number] : await Promise.all([runtimeVersion(REPO), runtimeVersion(REPO, "container")]);
   const image = publishedImage(process.env["ND_SESSION_IMAGE"], await readSessionFiles(join(REPO, PACKAGE)));
   const node = opts.nodeDist ?? (await nodeDistOf(await nodeVersionAt(REPO)));
   const { text } = await render(REPO, "host", version, node, image);

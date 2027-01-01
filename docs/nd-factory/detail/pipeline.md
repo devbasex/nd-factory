@@ -50,7 +50,7 @@ covers:
 | 設置の段階 | `lib/confirmation-stage.ts` | 人の確定に限るか、商用の本番かを決める |
 | 確認のロール | `lib/check-role.ts` | オーガナイザーのセッションが、反映の結果とシークレットの鍵を確かめるためのロール |
 | 診断の関数 | `lib/diagnosis-function.ts`・`lib/diagnosis/` | 検証環境のサーバーの失敗と量を、決まった集計だけで返す（[設計](../server-diagnosis.md)） |
-| Release Manifest | `lib/release-claim.ts`・`release-draft.ts`・`release-manifest.ts`・`release-store.ts` | 準備が通し番号を取り、反映のステージが署名して置き場に置く（[Release Manifest を作る](#release-manifest-を作る)） |
+| Release Manifest | `lib/release-claim.ts`・`release-draft.ts`・`release-manifest.ts`・`release-store.ts` | 準備が通し番号と [dev の番号](repository.md#dev-の番号) を取り、反映のステージが署名して置き場に置く（[Release Manifest を作る](#release-manifest-を作る)） |
 | データの形の番号 | `bin/ndf-record-format.ts`・`lib/ndf-record-format.ts`・`lib/stable-reads.ts` | NDF の記録の番号を組み立てのときに取り、今の stable が読める番号の口を関数へ渡す（[Release Manifest を作る](#release-manifest-を作る)） |
 | 専用の bootstrap | `bin/app-bootstrap.ts`・`lib/app-bootstrap-template.ts`・`lib/bootstrap-collision.ts` | アプリの反映に使うロールを、この設置の資源だけに絞る |
 
@@ -121,18 +121,20 @@ covers:
 
 ### Release Manifest を作る
 
-部品の版をまとめた [Release Manifest](../release-channels.md#release-manifest) を、反映のたびに 1 つ作る。指し先は、通し番号（パラメーター `ReleaseChannelDev`）とその nd ランタイムの版（`ReleaseChannelDevRuntime`）を、環境変数 `RELEASE_CHANNEL_DEV` で API の関数へ渡す。**版が年月日の番号の間は、まだどの PC にも渡さない**（[登録済みの PC を切り替える手順](../release-channels.md#登録済みの-pc-を切り替える手順) の段 2）。
+部品の版をまとめた [Release Manifest](../release-channels.md#release-manifest) を、反映のたびに 1 つ作る。指し先は、通し番号（パラメーター `ReleaseChannelDev`）とその nd ランタイムの版（`ReleaseChannelDevRuntime`）を、環境変数 `RELEASE_CHANNEL_DEV` で API の関数へ渡す。**版が年月日の番号の間は、どの PC にも渡さない**。dev の番号に替わると、`release_manifest` を知らせる PC に渡す（[登録済みの PC を切り替える手順](../release-channels.md#登録済みの-pc-を切り替える手順) の段 3）。
 
 | 起きたこと | 扱い |
 | --- | --- |
 | 今の指し先を読めない | 反映を止める。分からないまま反映すると、指し先が消える |
+| 準備が番号を取れない | 年月日の番号のまま反映を続け、Release Manifest を作らず、指し先を変えない |
+| パイプラインのスタックを反映する前の、古い準備の手順で動いた | 年月日の番号のまま続く。準備は合成の後に通し番号だけを取り、年月日の番号の Release Manifest を作る |
 | 前の Release Manifest の署名が配布キーと合わない | 部品の版を引き継がずに作る。置き場を書き換えられても、別の SHA-256 に署名しない |
 
 `data` には [データの形の番号](ci.md#データの形の番号を上げる) を載せる。`npm run build:web` が、固定の点の NDF の配布物から記録の番号（`plugins/ndf/contracts/record-format.json`）を取り、合成が `data-form.json` の `ndf` と照らす。違えば合成を止める。NDF の番号を足し合わせず分けて照らすのは、片方だけが先に読めるようになった版で、読めない形を「読める」と誤るためである。
 
 今の stable の `data.reads.to` は、パラメーター `StableDataReadsTo` から環境変数 `STABLE_DATA_READS_TO` で関数へ渡し、`packages/core/src/stable-reads.ts` が読む。stable のチャンネルはまだ無いので、反映のステージは値を渡さず、空（制限なし）のままである。この値で書く形を選ぶ部品は [新しい形で書く前に選ぶ](database.md#新しい形で書く前に選ぶ) にある。いま使うのは、[マシンの行を分けた形へ移す書き込み](machine-security.md#マシンの行の-2-つの形) と、[セッションのコンテナの行からブランチの一覧を分ける書き込み](database.md#手元の会話のテーブル) である。[移行の関数](database.md#行の版を上げる) は、この値を起動のときに確かめる。
 
-準備と反映の役割に許す置き場への書き込みは、「同じ名前が無いときだけの書き込み」だけにする。条件の無い書き込みは IAM が拒むので、作った Release Manifest と番号の印は書き換えられない。`releases/` のファイルは、[古い版のファイルを消す](app-stack.md#フロントの古い版のファイルを消す) 決まりから外す。消すと、最後の通し番号が分からなくなる。
+準備と反映の役割に許す置き場への書き込みは、「同じ名前が無いときだけの書き込み」だけにする。条件の無い書き込みは IAM が拒むので、作った Release Manifest と番号の印は書き換えられない。準備は、次の dev の番号を決めるために、番号の印（`releases/claims/`）だけを読める。`releases/` のファイルは、[古い版のファイルを消す](app-stack.md#フロントの古い版のファイルを消す) 決まりから外す。消すと、最後の通し番号が分からなくなる。
 
 ### 専用の bootstrap の限り方
 

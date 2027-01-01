@@ -170,6 +170,13 @@ describe("相談の材料の写し", () => {
     expect(await readdir(join(root, "work/.nd/materials"))).toEqual([]);
   });
 
+  it("上限のために入れなかった進みとリポジトリは、残りの数と全部を見る方法を案内に書く（#3687）", async () => {
+    await replace(PRJ);
+    await notes([{ project_id: PRJ, name: "acme-web", repositories: [REPO], repositories_rest: 4, progress: { ...progress, rest: { items: 7, runs: 2 } }, unread: [] }]);
+    const readme = await copied(`${PRJ}/README.md`);
+    for (const text of ["計画の項目: 7 件。全部は", "実行: 2 件。全部は", "写しに入れなかったリポジトリ: 4 件。全部は"]) expect(readme).toContain(text);
+  });
+
   it("読めなかったリポジトリは、案内にそう書く", async () => {
     await replace(PRJ);
     await notes([{ project_id: PRJ, name: "acme-web", repositories: [REPO], progress, unread: [REPO] }]);
