@@ -20,37 +20,51 @@ export const ONBOARDING_CONFIRM_NEXT = "要件の案のカードの「作り始�
 /** 文書のフォルダとブランチに使う短い名前（記録のフォルダから日付を除いたもの） */
 const shortNameOf = (folder: string): string => folder.replace(/^\d{4}-\d{2}-\d{2}-/, "");
 
+/** リポジトリを決めるか、作りかけのものを済ませるまで止まる */
+function stopAtRepository({ asked: { folder } }: Flow, { record }: Seen, by: DevelopmentStep["by"]): Outcome {
+  const name = record.repository?.name;
+  if (by === "person") return { by, state: "missing", repository: name, reason: "GitHub で見つからない（消えたか、見る権限が無い）。作り直さずに止める" };
+  const stopped = name === undefined ? { by, state: "undecided" } : { by, state: "pending", repository: name };
+  if (isOnboarding(record)) return { ...stopped, next: "onboarding repository <ファイル> で、名前を選んでもらうか、作りかけのものを済ませてから、もう一度実行する" };
+  return { ...stopped, next: name === undefined ? `名前を利用者に選んでもらい、development repository ${folder} <持ち主>/<名前> を実行する` : `development repository ${folder} ${name} を実行して、続きを済ませる` };
+}
+
+/** プロジェクトを利用者が作るか確かめるまで止まる */
+function stopAtProject({ record, repository }: Seen, by: DevelopmentStep["by"]): Outcome {
+  const { name } = repository!;
+  if (record.project_id === undefined) return { by, state: "undecided", repository: name, next: "このリポジトリをメインにしたプロジェクトを作る案（nd-settings plan の project_create）を出し、利用者がカードでチームを選んで確定したら、同じコマンドをもう一度実行する" };
+  return { by, state: "missing", repository: name, next: "記録したプロジェクトが見えないか、このリポジトリがメインでなくなっている。作り直さずに、利用者に確かめてもらう" };
+}
+
+/** 文書を入れる。Pull Request にしたものは、本人がマージするまで止まる */
+async function putDocuments(flow: Flow, { record, repository, handed, closedDocuments }: Seen, by: DevelopmentStep["by"]): Promise<Outcome> {
+  const { gh, asked: { folder } } = flow;
+  const { name, default_branch: branch } = repository!;
+  if (record.documents !== undefined && "pull" in record.documents) {
+    const url = pullUrl(name, record.documents.pull);
+    if (closedDocuments) return { by, state: "closed", url, reason: "文書の Pull Request がマージされずに閉じられた。開き直してマージしてもらうか、文書を直して確かめ直してもらう" };
+    return { by, state: "merge", url, reason: "文書は、本人にマージしてもらう" };
+  }
+  const pullBranch = `nd-factory/development-${record.key}-${handed.digest.slice(0, 12)}`;
+  await saveRecord(flow, record, { documents: await enterDocuments(gh, { repository: name, branch, name: shortNameOf(folder), pullBranch, key: record.key }, handed.documents) });
+  return "advanced";
+}
+
 /** 1 つの段を行う */
 async function act(flow: Flow, { step, by }: DevelopmentStep, seen: Seen): Promise<Outcome> {
-  const { gh, api, asked: { folder } } = flow;
-  const { record, repository, destination, machineId, handed } = seen;
+  const { record, destination, machineId } = seen;
   switch (step) {
     case "repository":
-      if (by === "person") return { by, state: "missing", repository: record.repository?.name, reason: "GitHub で見つからない（消えたか、見る権限が無い）。作り直さずに止める" };
-      if (isOnboarding(record)) return { by, state: record.repository === undefined ? "undecided" : "pending", ...(record.repository === undefined ? {} : { repository: record.repository.name }), next: "onboarding repository <ファイル> で、名前を選んでもらうか、作りかけのものを済ませてから、もう一度実行する" };
-      return record.repository === undefined
-        ? { by, state: "undecided", next: `名前を利用者に選んでもらい、development repository ${folder} <持ち主>/<名前> を実行する` }
-        : { by, state: "pending", repository: record.repository.name, next: `development repository ${folder} ${record.repository.name} を実行して、続きを済ませる` };
+      return stopAtRepository(flow, seen, by);
     case "project":
-      return {
-        by,
-        state: record.project_id === undefined ? "undecided" : "missing",
-        repository: repository!.name,
-        next: record.project_id === undefined ? "このリポジトリをメインにしたプロジェクトを作る案（nd-settings plan の project_create）を出し、利用者がカードでチームを選んで確定したら、同じコマンドをもう一度実行する" : "記録したプロジェクトが見えないか、このリポジトリがメインでなくなっている。作り直さずに、利用者に確かめてもらう",
-      };
+      return stopAtProject(seen, by);
     case "confirm":
       return isOnboarding(record) ? { by, state: "unconfirmed", next: ONBOARDING_CONFIRM_NEXT } : await askConfirmation(flow, seen);
     case "machine":
-      await enableTeam(api, machineId!, destination!.team.team_id);
+      await enableTeam(flow.api, machineId!, destination!.team.team_id);
       return "advanced";
-    case "documents": {
-      if (record.documents !== undefined && "pull" in record.documents) {
-        return { by, state: seen.closedDocuments ? "closed" : "merge", url: pullUrl(repository!.name, record.documents.pull), reason: seen.closedDocuments ? "文書の Pull Request がマージされずに閉じられた。開き直してマージしてもらうか、文書を直して確かめ直してもらう" : "文書は、本人にマージしてもらう" };
-      }
-      const pullBranch = `nd-factory/development-${record.key}-${handed.digest.slice(0, 12)}`;
-      await saveRecord(flow, record, { documents: await enterDocuments(gh, { repository: repository!.name, branch: repository!.default_branch, name: shortNameOf(folder), pullBranch, key: record.key }, handed.documents) });
-      return "advanced";
-    }
+    case "documents":
+      return await putDocuments(flow, seen, by);
     case "ndf":
       return await settleNdf(flow, seen, by);
     case "issues":

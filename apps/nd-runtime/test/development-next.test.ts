@@ -126,6 +126,41 @@ describe("通しで進む", () => {
   });
 });
 
+// 現状固定テスト（#3930）: 人へ戻す段が返すものの全部。文はフロントと会話が使うので、字面まで固定する
+describe("人へ戻して止まる段が返すもの", () => {
+  it("リポジトリを決めていなければ、選んでもらってから決めるコマンドを示す", async () => {
+    github = createGithub([repo()]);
+    folder = await home.start("--theme", THEME);
+    expect((await next()).last).toEqual({ step: "repository", by: "ai", state: "undecided", next: `名前を利用者に選んでもらい、development repository ${folder} <持ち主>/<名前> を実行する` });
+  });
+
+  it("空のリポジトリのまま止まっていれば、同じ名前で続けるコマンドを示す", async () => {
+    await prepared();
+    target().files = null;
+    expect((await next()).last).toEqual({ step: "repository", by: "ai", state: "pending", repository: NAME, next: `development repository ${folder} ${NAME} を実行して、続きを済ませる` });
+  });
+
+  it("決めたリポジトリが見えなければ、作り直さずに止まる", async () => {
+    await prepared();
+    github.repos.pop();
+    expect((await next()).last).toEqual({ step: "repository", by: "person", state: "missing", repository: NAME, reason: "GitHub で見つからない（消えたか、見る権限が無い）。作り直さずに止める" });
+  });
+
+  it("記録したプロジェクトが見えなくなっていれば、確かめてもらう", async () => {
+    await prepared();
+    await next();
+    api.world.projects.pop();
+    expect((await next()).last).toMatchObject({ step: "project", by: "person", state: "missing", repository: NAME, next: "記録したプロジェクトが見えないか、このリポジトリがメインでなくなっている。作り直さずに、利用者に確かめてもらう" });
+  });
+
+  it("文書の Pull Request が閉じられていれば、開き直しを頼む", async () => {
+    await confirmed(repo({ paths: ["README.md", "src/index.ts"] }));
+    expect((await next()).last).toMatchObject({ step: "documents", by: "person", state: "merge", reason: "文書は、本人にマージしてもらう" });
+    target().pulls[0]!.state = "closed";
+    expect((await next()).last).toMatchObject({ step: "documents", by: "person", state: "closed", url: `https://github.com/${NAME}/pull/100`, reason: "文書の Pull Request がマージされずに閉じられた。開き直してマージしてもらうか、文書を直して確かめ直してもらう" });
+  });
+});
+
 describe("渡すものの確認", () => {
   it("印が無ければ、何度実行しても、外へ何も書かない", async () => {
     await prepared();

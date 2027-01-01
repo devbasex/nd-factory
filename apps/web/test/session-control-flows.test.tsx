@@ -262,6 +262,27 @@ describe("Docker の無いまま始めたセッション（#2837）", () => {
   });
 });
 
+// 現状固定テスト（#3930）
+describe("セッションの知らせの並び", () => {
+  const all = {
+    unsaved: { changes: 2, commits: 1, stashes: 0, unknown: false },
+    stop_left: { unpushed: [], runs: [12] },
+    project_image: { code: "invalid", text: "" },
+    docker_problem: "newuidmap: Operation not permitted",
+    handoffs_unregistered: 1,
+    refusals: [{ reason: "body_invalid", next: "fix", told_at: new Date(NOW).toISOString() }],
+  };
+  const partsOf = (head: Shown) => [...head.host.querySelectorAll('[role="status"][data-part^="control-"]')].map((one) => one.getAttribute("data-part"));
+
+  it("重なったものは、決まった順にすべて出し、無くなれば 1 つも残さない", () => {
+    const head = show({ state: "paused" });
+    head.become({ ...all, state: "paused" }, { sub_problems: [{ repository: "acme/docs", code: "clone_failed", at: new Date(NOW).toISOString() }] });
+    expect(partsOf(head)).toEqual(["control-paused", "control-unsaved", "control-left-runs", "control-project-image", "control-docker-problem", "control-unregistered-handoffs", "control-refusals", "control-sub-problems"]);
+    head.become({});
+    expect(partsOf(head)).toEqual([]);
+  });
+});
+
 describe("登録の無いリポジトリの引継ぎ文書（#3655）", () => {
   it("写しを残さなかった数と理由と登録の案内を 1 回だけ出し、無くなれば消す", () => {
     const head = show({ handoffs_unregistered: 2 });

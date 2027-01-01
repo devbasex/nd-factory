@@ -555,17 +555,12 @@ function PausedNotes({ container, isRunning }: { container: ContainerRow; isRunn
   );
 }
 
-/** ProgressNotices と、残っている変更の数・支度で済まなかったもの・操作の結果と、確かめのダイアログ。docked は、ProgressNotices を別の場所に出しているか。queue は、読んでいるページだけが渡す */
-export function ControlNotices({ control, docked = false, queue = null }: { control: SessionControl; docked?: boolean; queue?: SessionQueue | null }) {
+/** セッションの行が持つ知らせ: 残っている変更の数・一緒に止めた手元の環境・止めたときに残したもの・支度で済まなかったもの・断ったこと */
+function ContainerNotes({ container }: { container: ContainerRow }) {
   const { t } = useI18n();
-  const { container, asking, action } = control;
-  const held = useContext(SessionFeedContext);
   const hasLocalEnvs = useContext(FeatureFlagsContext).get("local_environment") === true;
-  const title = asking === null ? null : CONFIRMS[asking.force ? 1 : 0][asking.unsaved === null ? 0 : 1];
   return (
     <>
-      {docked ? null : <ProgressNotices control={control} />}
-      {isFrozen(container) ? <PausedNotes container={container} isRunning={hasQueueRunning(held, container)} /> : null}
       {container.unsaved === null ? null : (
         <p role="status" data-part="control-unsaved">
           {t("local.control.unsaved.kept")} <UnsavedCounts unsaved={container.unsaved} />
@@ -581,21 +576,41 @@ export function ControlNotices({ control, docked = false, queue = null }: { cont
       {container.docker_problem === undefined ? null : <DockerProblemNote text={container.docker_problem} />}
       {container.handoffs_unregistered === undefined ? null : <UnregisteredHandoffsNote count={container.handoffs_unregistered} projectId={container.project_id} />}
       {container.refusals === undefined ? null : <SessionRefusalsNote refusals={container.refusals} />}
+    </>
+  );
+}
+
+/** 失うもののある操作の前の確かめ。残っている変更があれば、その数を添える */
+function ControlConfirm({ asking, onConfirm, onClose }: { asking: NonNullable<SessionControl["asking"]>; onConfirm: () => void; onClose: () => void }) {
+  const { t } = useI18n();
+  const title = CONFIRMS[asking.force ? 1 : 0][asking.unsaved === null ? 0 : 1];
+  return (
+    <ConfirmDialog reason="lost" open title={t(`local.control.confirm.${title}.title`)} body={t(`local.control.confirm.${title}.body`)} confirmLabel={t(`local.control.confirm.${title}.action`)} danger onConfirm={onConfirm} onClose={onClose}>
+      {asking.unsaved === null ? null : (
+        <p data-part="confirm-unsaved">
+          <strong>
+            <UnsavedCounts unsaved={asking.unsaved} />
+          </strong>
+        </p>
+      )}
+    </ConfirmDialog>
+  );
+}
+
+/** ProgressNotices と、セッションの行が持つ知らせ・操作の結果と、確かめのダイアログ。docked は、ProgressNotices を別の場所に出しているか。queue は、読んでいるページだけが渡す */
+export function ControlNotices({ control, docked = false, queue = null }: { control: SessionControl; docked?: boolean; queue?: SessionQueue | null }) {
+  const { container, asking, action } = control;
+  const held = useContext(SessionFeedContext);
+  return (
+    <>
+      {docked ? null : <ProgressNotices control={control} />}
+      {isFrozen(container) ? <PausedNotes container={container} isRunning={hasQueueRunning(held, container)} /> : null}
+      <ContainerNotes container={container} />
       {/* 止まったセッションのキューは止まる前の値なので、動いているか一時停止中だけ出す */}
       {queue?.sub_problems === undefined || (container.state !== "running" && !isFrozen(container)) ? null : <SubProblemsNote problems={queue.sub_problems} />}
       <ActionNotes action={control.moved && action.note?.alert === false ? { ...action, note: null } : action} online={control.online} />
       {container.state === "deleting" ? <LeftKept feed={held} left={leftBehind(held, container)} /> : null}
-      {title === null ? null : (
-        <ConfirmDialog reason="lost" open title={t(`local.control.confirm.${title}.title`)} body={t(`local.control.confirm.${title}.body`)} confirmLabel={t(`local.control.confirm.${title}.action`)} danger onConfirm={control.confirm} onClose={control.close}>
-          {asking === null || asking.unsaved === null ? null : (
-            <p data-part="confirm-unsaved">
-              <strong>
-                <UnsavedCounts unsaved={asking.unsaved} />
-              </strong>
-            </p>
-          )}
-        </ConfirmDialog>
-      )}
+      {asking === null ? null : <ControlConfirm asking={asking} onConfirm={control.confirm} onClose={control.close} />}
       {control.resumeDialog}
       {control.giveDialog}
       {control.move?.handoffDialog}

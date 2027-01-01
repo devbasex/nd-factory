@@ -379,8 +379,51 @@ function originalOutline(
   };
 }
 
+/** 取り次ぎの資料から組む並び。前の版の資料（決めることと要点が無い）はタイトルと要約で埋める */
+function relayOutline(
+  relay: NonNullable<Approval["relay"]>,
+  t: Translator,
+  repo: RefRepo,
+): Omit<Outline, "heading"> {
+  return {
+    decide: relay.decide ?? relay.title,
+    recommendation: relay.recommendation,
+    points:
+      relay.points ?? (relay.summary === undefined ? [] : [relay.summary]),
+    options: relay.options,
+    documents: relayDocuments(relay, t, repo),
+  };
+}
+
+/** 見出しを除く並び。取り次ぎの資料があればそれから、無ければ元の資料から組む */
+function bodyOf(approval: Approval, t: Translator): Omit<Outline, "heading"> {
+  const repo = refRepoOf(approval);
+  return approval.relay === null
+    ? originalOutline(approval, t, repo)
+    : relayOutline(approval.relay, t, repo);
+}
+
+/** 出す見出し。shown は、決めることや枠がもう出した文で、同じ文なら出さない（同じ文を 1 つのページに 2 回出さない） */
+function newTitleOf(
+  { relay, title }: Approval,
+  titled: boolean,
+  shown: readonly string[],
+): string | null {
+  const plain = shown.map(plainText);
+  const candidates = [relay?.title, titled ? undefined : title];
+  return (
+    candidates.find(
+      (text) => text !== undefined && !plain.includes(plainText(text)),
+    ) ?? null
+  );
+}
+
+/** 出ているタイトルの隣に置く決めること。同じ文なら省く */
+const decideBeside = (title: string, decide: string | null): string | null =>
+  decide !== null && plainText(decide) === plainText(title) ? null : decide;
+
 /**
- * 依頼 1 件の 5 つの並び。取り次ぎの資料があればそれから組み、前の版の資料（決めることと要点が無い）はタイトルと要約で埋める。
+ * 依頼 1 件の 5 つの並び。
  * titled は、フロントの枠が依頼のタイトルをもう出しているか（「承認待ち・問い合わせ」の詳細）。出していれば、見出しに依頼のタイトルを繰り返さない @internal
  */
 export function outlineOf(
@@ -388,44 +431,23 @@ export function outlineOf(
   t: Translator,
   titled = false,
 ): Outline {
-  const repo = refRepoOf(approval);
-  const { relay } = approval;
-  const body: Omit<Outline, "heading"> =
-    relay === null
-      ? originalOutline(approval, t, repo)
-      : {
-          decide: relay.decide ?? relay.title,
-          recommendation: relay.recommendation,
-          points:
-            relay.points ??
-            (relay.summary === undefined ? [] : [relay.summary]),
-          options: relay.options,
-          documents: relayDocuments(relay, t, repo),
-        };
+  const { relay, title } = approval;
+  const body = bodyOf(approval, t);
   // 前置きを持つ依頼では、題の下に小さな欄を置くので、題をいつも先頭に出し、決めたいことを省かない
   const head = headOf(approval);
-  // 見出しは、決めることや枠が出したタイトルと同じ文なら出さない（同じ文を 1 つのページに 2 回出さない）
-  const shown = [
+  const found = newTitleOf(approval, titled, [
     ...(head === null ? [body.decide ?? ""] : []),
-    ...(titled ? [approval.title] : []),
-  ].map(plainText);
-  const found =
-    [relay?.title, titled ? undefined : approval.title].find(
-      (text) => text !== undefined && !shown.includes(plainText(text)),
-    ) ?? null;
+    ...(titled ? [title] : []),
+  ]);
   // 承認を取り直す依頼は、枠がタイトルを出していなければ、見出しをいつも出して頭に印を付ける
   const marked = !titled && approval.reasked === true;
   const heading = marked
-    ? approvalTitle({ title: found ?? approval.title, reasked: true }, t)
+    ? approvalTitle({ title: found ?? title, reasked: true }, t)
     : found;
   if (head !== null) return { ...body, decide: head.toDecide ?? body.decide, points: relay === null ? pointsAfter(head, body.points) : body.points, heading };
-  const decide =
-    (titled || (marked && found === null)) &&
-    body.decide !== null &&
-    plainText(body.decide) === plainText(approval.title)
-      ? null
-      : body.decide;
-  return { ...body, decide, heading };
+  // 決めることと同じ文のタイトルを、枠か見出しがもう出している
+  const isTitleShown = titled || (marked && found === null);
+  return { ...body, decide: isTitleShown ? decideBeside(title, body.decide) : body.decide, heading };
 }
 
 /** 読む資料 1 行。リンクは文中のリンクと違い、押せる大きさにする（並んだリンクを押し分けられるように） */
