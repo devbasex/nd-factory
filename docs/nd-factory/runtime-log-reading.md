@@ -88,6 +88,7 @@ sequenceDiagram
 | `service` | nd ランタイムの起動・停止・動いていなかった間 | `run_started`・`run_stopped`・`clock_jumped` |
 | `storage` | PC 本体の空きの見張りと段階 | `storage_unmeasured`・`storage_measured`・`storage_stage_changed` |
 | `session` | 自分のセッションの開始・停止・受け渡しの失敗と、使ったことの記録 | `session_start_trouble`・`message_not_delivered`・`diagnosis_read` |
+| `front` | nd ランタイムとフロントの食い違いを、見つけた・直した・頼んだ・知らせた数と、理由の種類。行の形だけを決めてあり、まだ書かれない | `front_checked` |
 
 | 出す範囲 | 決まり |
 | --- | --- |
