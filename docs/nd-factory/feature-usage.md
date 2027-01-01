@@ -50,6 +50,7 @@
 | `connectors.figma` | `recorded`: Figma の道具を呼び、相手が答えた |
 | `connectors.custom` | `recorded`: 自分で足したコネクタの道具を呼び、相手が答えた |
 | `connectors.hubspot` | `recorded`: HubSpot の道具を呼び、相手が答えた |
+| `connectors.google_workspace` | `recorded`: Google Workspace の道具を呼び、相手が答えた |
 | `acceptance_tests` | `acceptance_tests.start`（「テスト開始」と「このテストは要らない」）。一覧の受け取りと読み取りは、ひとりでに呼ばれるので数えない |
 | `message_history` | `unmeasured`: 履歴は端末から読むだけで、開いても API に何も送らない |
 | `terminal_panel` | `session_terminals.open` |
@@ -74,7 +75,7 @@
 - ひとりでに呼ばれる操作は、書かない。例えば `browser_connections.open` は途切れた接続をつなぎ直すときにも呼ばれ、`machine.session_carries.create` はセッションを止めるたびに呼ばれる
 - `feature` に残すのは、トグルの名前だけである。もともと書く行に列を 1 つ足すだけなので、書き込みの回数は増えない
 - `feature` を残すのは、1 回の使用につき 1 行だけである。成功した要素の行に残し、その要求の要約の行には残さないので、二重に数えない
-- `connectors.notion`・`connectors.figma`・`connectors.custom`・`connectors.hubspot` は、コネクタの中継が渡す記録（`ConnectorCallRecord` の `feature`）から数える。操作の記録には中継の起点（`apps/api/src/entries/connector-fn.ts`）が書く。トグル `connectors` が既定で Off の間、中継はどの呼び出しも断って記録を書かないので、On にするまで `recent` になる
+- `connectors.notion`・`connectors.figma`・`connectors.custom`・`connectors.hubspot`・`connectors.google_workspace` は、コネクタの中継が渡す記録（`ConnectorCallRecord` の `feature`）から数える。操作の記録には中継の起点（`apps/api/src/entries/connector-fn.ts`）が書く。トグル `connectors` が既定で Off の間、中継はどの呼び出しも断って記録を書かないので、On にするまで `recent` になる
 
 ## 使われ方の少ない機能
 

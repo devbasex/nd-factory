@@ -11,9 +11,9 @@ type EndpointUse = OauthConnector["endpoints"][number]["use"];
 
 export const hasEndpoint = ({ endpoints }: Pick<OauthConnector, "endpoints">, use: EndpointUse): boolean => endpoints.some((one) => one.use === use);
 
-/** 宣言にある、その用途の URL */
-export function endpointOf({ id, endpoints }: OauthConnector, use: EndpointUse): string {
-  const endpoint = endpoints.find((one) => one.use === use);
+/** 宣言にある、その用途の URL。server は、MCP サーバーが道具ごとに違う種類の、送る先の名前 */
+export function endpointOf({ id, endpoints }: OauthConnector, use: EndpointUse, server?: string): string {
+  const endpoint = endpoints.find((one) => one.use === use && one.server === server);
   if (endpoint === undefined) throw new Error(`宣言に ${use} の URL が無い: ${id}`);
   return endpoint.url;
 }
