@@ -517,6 +517,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/container-list.md",
+      "id": "container-list",
+      "audience": "user",
+      "en": {
+        "title": "See the containers on your PC and how many more there are",
+        "summary": "See the container lists and how many are not shown, then see all of them on your PC"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/help.md",
       "id": "help",
       "audience": "user",

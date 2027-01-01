@@ -618,6 +618,16 @@
       ]
     },
     {
+      "title": "PC のコンテナの一覧と、残りの件数を見るマニュアル",
+      "summary": "所有PC のコンテナの一覧と、並べきれない残りの件数をページで見て、全部を PC で見る",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/container-list.md",
+      "covers": [
+        "apps/web/src/screens/me-dev-containers.tsx",
+        "apps/nd-runtime/src/dev-containers.ts"
+      ]
+    },
+    {
       "title": "ヘルプの使い方",
       "summary": "使い方の文書をヘルプで開いて読み、元の会話へ戻る",
       "section": "使い方",
