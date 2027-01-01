@@ -194,12 +194,12 @@ flowchart TB
 | 場面 | PC | スマートフォン |
 | --- | --- | --- |
 | セットアップの初め | ![セットアップの初め・PC](../../docs/nd-factory/mock/first-guide/issue-3953-setup-pc.webp) | ![セットアップの初め・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-setup-phone.webp) |
-| 「新しく作成」を選んだ後 | ![新しく作成・PC](../../docs/nd-factory/mock/first-guide/issue-3953-setup-new-pc.webp) | ![新しく作成・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-setup-new-phone.webp) |
+| 「新しく作成」を選んだ後 | ![新しく作成・PC](../../docs/nd-factory/manual/images/start-choice-new.webp) | ![新しく作成・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-setup-new-phone.webp) |
 | 招待リンクを開いた人 | ![招待された人・PC](../../docs/nd-factory/mock/first-guide/issue-3953-setup-invited-pc.webp) | ![招待された人・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-setup-invited-phone.webp) |
-| 招待されたチームに参加した人 | ![参加した人・PC](../../docs/nd-factory/mock/first-guide/issue-3953-setup-joined-pc.webp) | ![参加した人・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-setup-joined-phone.webp) |
-| 準備が済み、セッションが無い | ![準備が済んだ後・PC](../../docs/nd-factory/mock/first-guide/issue-3953-ready-pc.webp) | ![準備が済んだ後・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-ready-phone.webp) |
-| 準備の後、会話で作れないとき | ![GitHub の作成ページで作る欄・PC](../../docs/nd-factory/mock/first-guide/issue-3953-ready-github-pc.webp) | ![GitHub の作成ページで作る欄・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-ready-github-phone.webp) |
-| トップ | ![トップ・PC](../../docs/nd-factory/mock/first-guide/issue-3953-home-pc.webp) | ![トップ・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-home-phone.webp) |
+| 招待されたチームに参加した人 | ![参加した人・PC](../../docs/nd-factory/manual/images/start-choice-joined.webp) | ![参加した人・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-setup-joined-phone.webp) |
+| 準備が済み、セッションが無い | ![準備が済んだ後・PC](../../docs/nd-factory/manual/images/start-choice-ready.webp) | ![準備が済んだ後・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-ready-phone.webp) |
+| 準備の後、会話で作れないとき | ![GitHub の作成ページで作る欄・PC](../../docs/nd-factory/manual/images/start-choice-github.webp) | ![GitHub の作成ページで作る欄・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-ready-github-phone.webp) |
+| トップ | ![トップ・PC](../../docs/nd-factory/mock/first-guide/issue-3953-home-pc.webp) | ![トップ・スマートフォン](../../docs/nd-factory/manual/images/start-choice-sessions-phone.webp) |
 | 「新しく作成」の会話 | ![新しく作成の会話・PC](../../docs/nd-factory/mock/first-guide/issue-3953-new-talk-pc.webp) | ![新しく作成の会話・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-new-talk-phone.webp) |
 | 1 設定を入れる | ![設定を入れる・PC](../../docs/nd-factory/mock/first-guide/issue-3953-guide-settings-pc.webp) | ![設定を入れる・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-guide-settings-phone.webp) |
 | 2 承認の範囲を決める | ![承認の範囲・PC](../../docs/nd-factory/mock/first-guide/issue-3953-guide-phase-pc.webp) | ![承認の範囲・スマートフォン](../../docs/nd-factory/mock/first-guide/issue-3953-guide-phase-phone.webp) |
