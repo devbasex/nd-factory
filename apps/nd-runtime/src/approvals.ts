@@ -24,9 +24,10 @@ export function canonical(value: unknown): string {
   return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
 }
 
-/** 要約値。`approval` の全体が入るので、知らない項目が変わっても変わる。費用は `approval` の外にある。CI の結果は読んでいる間に変わるので外す */
-function digestOf(issue: number | null, step: string, raw: object): string {
-  const { verification } = raw as { verification?: unknown };
+/** 要約値。`approval` の全体が入るので、知らない項目が変わっても変わる。費用は `approval` の外にある。CI の結果は読んでいる間に変わるので外す。通知の題にだけ使う 1 文の要約（`headline`）も外し、要約だけが違う依頼を別の依頼と数えない */
+function digestOf(issue: number | null, step: string, given: object): string {
+  const { headline: _headline, ...raw } = given as { headline?: unknown; verification?: unknown };
+  const { verification } = raw;
   const { ci: _ci, ...checked } = z.looseObject({}).safeParse(verification).data ?? {};
   const approval = verification === undefined ? raw : { ...raw, verification: checked };
   return createHash("sha256").update(canonical({ issue, step, approval })).digest("hex");
@@ -135,12 +136,13 @@ const briefFields = z.looseObject({
   to_decide: briefText,
   background: briefText,
   happens_next: briefText,
+  headline: briefText,
   short_id: requestBrief.shape.short_id.nullish().catch(null),
 });
 
-/** NDF が依頼に足した項目（伏せ字を通したもの）から作る前置き。文の項目も短い ID も無ければ、項目を持たない前の版の依頼なので null */
+/** NDF が依頼に足した項目（伏せ字を通したもの）から作る前置き。文の項目も短い ID も要約も無ければ、項目を持たない前の版の依頼なので null */
 export function briefOf(given: Partial<Record<keyof z.infer<typeof briefFields>, unknown>>): RequestBrief | null {
-  const { asks_for, target, short_id, ...read } = briefFields.parse(given);
+  const { asks_for, target, short_id, headline, ...read } = briefFields.parse(given);
   const truncated = new Set<string>();
   const clip = (name: string, value: string): string => {
     const out = cut(value, LINE_MAX);
@@ -148,7 +150,7 @@ export function briefOf(given: Partial<Record<keyof z.infer<typeof briefFields>,
     return out;
   };
   const texts = BRIEF_TEXTS.flatMap((name) => (read[name] == null ? [] : [[name, clip(name, read[name])] as const]));
-  if (texts.length === 0 && short_id == null) return null;
+  if (texts.length === 0 && short_id == null && headline == null) return null;
   // 手元のファイルなど、開く URL の無い対象もある。長すぎる URL は、途中で切ると別の所を指すので載せない
   const url = [target?.url, target?.place].find((place) => /^https?:\/\//i.test(place ?? ""));
   if (url != null && url.length > ASK_URL_MAX) truncated.add("target");
@@ -158,6 +160,8 @@ export function briefOf(given: Partial<Record<keyof z.infer<typeof briefFields>,
       ? {}
       : { target: { title: clip("target", target.title), ...(target.version == null ? {} : { version: clip("target", target.version) }), ...(url == null || url.length > ASK_URL_MAX ? {} : { url }) } }),
     ...Object.fromEntries(texts),
+    // フロントに出さない項目なので、切っても truncated に入れない
+    ...(headline == null ? {} : { headline: cut(headline, LINE_MAX) }),
     ...(short_id == null ? {} : { short_id }),
     ...(truncated.size === 0 ? {} : { truncated: [...truncated] }),
   };
@@ -273,7 +277,10 @@ export function approvalOf(issue: number | null, step: string, raw: unknown): Ap
     }),
     approved_criteria: list("approved_criteria", MATERIAL_ITEMS_MAX),
   };
-  const brief = read("brief", briefRows, briefOfRows);
+  // NDF は 1 文の要約を、見出しの並び（brief）の外に持つ
+  const headline = read("headline", text, (value) => briefOf({ headline: inScreenWords(value) }));
+  const rows = read("brief", briefRows, briefOfRows);
+  const brief = rows === null && headline === null ? null : { ...rows, ...headline };
   const isMerge = [pulls, head, into, deploys, risks, reask].some((value) => value !== null);
 
   const material = approvalMaterial.safeParse({
@@ -349,8 +356,8 @@ function releaseOf(item: unknown): SupervisorApproval | null {
   // 材料を持たない前の版でも、含む PR の番号と題は出している
   const included_pulls = read["included_pulls"] ?? (pulls == null || pulls.length === 0 ? undefined : { state: "known", items: pulls });
   const told = Object.fromEntries(Object.entries({ user_impact, level_reason, included_pulls, rollback, designs }).filter(([, value]) => value !== undefined));
-  // 前置きはほかの項目から組んだ文なので、要約値には入れない
-  const approval = approvalOf(null, RELEASE_STEP, { what: inScreenWords(reason), ...told, ...(read["brief"] == null ? {} : { brief: read["brief"] }) });
+  // 前置きはほかの項目から組んだ文で、1 文の要約は通知の題にだけ使うので、要約値には入れない
+  const approval = approvalOf(null, RELEASE_STEP, { what: inScreenWords(reason), ...told, ...Object.fromEntries(["brief", "headline"].flatMap((name) => (read[name] == null ? [] : [[name, read[name]]]))) });
   if (approval === null) return null;
   return { ...approval, pr: null, digest: digestOf(null, RELEASE_STEP, { what: reason, level: name, ...told }), reply: releaseReply(name, reason, version), target: null };
 }

@@ -49,6 +49,7 @@
     "./answerable": "./src/answerable.ts",
     "./pull-ci": "./src/pull-ci.ts",
     "./queue-failures": "./src/queue-failures.ts",
+    "./notice-text": "./src/notice-text.ts",
     "./storage-alerts": "./src/storage-alerts.ts",
     "./pc-requirements": "./src/pc-requirements.ts",
     "./queue-order": "./src/queue-order.ts",

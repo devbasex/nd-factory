@@ -164,7 +164,9 @@ function verificationOf(raw: unknown, onMalformed: OnMalformed): AskApproval | n
   const read = parsed.data;
   if (read === undefined || read.state !== "waiting") return null;
   const { request } = read;
-  const digest = createHash("sha256").update(canonical({ step: VERIFY_STEP, question: { id: read.id, request, asked_at: read.asked_at, ...revisedOf(read.revision) } })).digest("hex");
+  // 通知の題にだけ使う要約は、要約値に入れない
+  const { headline: _headline, ...asked } = request as typeof request & { headline?: unknown };
+  const digest = createHash("sha256").update(canonical({ step: VERIFY_STEP, question: { id: read.id, request: asked, asked_at: read.asked_at, ...revisedOf(read.revision) } })).digest("hex");
   // 切ってから伏せると、秘密の形が崩れて伏せ字に当たらない
   const r = redact(request) as typeof request;
   const { line, told } = cutter();
