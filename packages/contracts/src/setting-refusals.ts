@@ -1,0 +1,87 @@
+// `nd-settings` が断るときの文の表（issues/3877/design.md の「断る文に必ず入れるもの」）。理由のコードは API が返し、文は nd ランタイムのコマンドが出す。
+// reason は断った理由、next は次に打つものか開く場所。別の道の無い断りを作らないよう、どの行も両方を持つ
+
+export type SettingRefusal = { readonly reason: string; readonly next: string };
+
+const SETTING_REFUSALS = {
+  // ---- どの役でも、この口からはしないこと ----
+  approval_human_only: {
+    reason: "承認への回答は、nd-settings ではできません。承認を確定できるのは人だけです",
+    next: "承認の依頼を、この会話かフロントで利用者に開いてもらってください。ワーカーの依頼への回答には nd-approvals を使います",
+  },
+  secret_value_unreadable: {
+    reason: "シークレットの値は、nd-settings では読めません",
+    next: "名前と値の有無は nd-settings show で読めます。このセッションに渡っているシークレットは、環境変数かファイルを使うコマンドをそのまま打てば使えます。渡っていなければ、利用者にフロントの「設定」の「シークレット」で、登録するかこのプロジェクトへ渡すよう頼んでください",
+  },
+
+  // ---- セッションの種類と対象 ----
+  not_mission: {
+    reason: "このコマンドは、ミッションのセッションだけで使えます",
+    next: "開発のセッションで使えるのは、nd-settings plan の project_create・repository_add・session_create と、使えるようになっていれば nd-settings show だけです。ほかは、利用者にフロントの「設定」を案内するか、ミッションのセッションで頼むよう伝えてください",
+  },
+  not_in_development: {
+    reason: "開発のセッションから出せる案は、project_create・repository_add・session_create だけです",
+    next: "この変更は、利用者にフロントの「設定」を案内するか、ミッションのセッションで頼むよう伝えてください",
+  },
+  not_own_project: {
+    reason: "このセッションのプロジェクトに関わらない案です。リポジトリを足せるのはこのセッションのプロジェクトだけで、セッションを始められるのは、このセッションのプロジェクトか、この会話の案で利用者が 1 日以内に作ったプロジェクトに登録したリポジトリだけです",
+    next: "作るプロジェクトのセッションは、利用者が作成を確定した後に案を出し直してください。ほかのプロジェクトは、利用者にフロントで行うか、ミッションのセッションで頼むよう伝えてください",
+  },
+  starts_directly: { reason: "ミッションのセッションからのセッションの開始は、案にしません", next: "nd-settings --help の「API で直に変える設定」のとおりに、直に始めてください" },
+  not_found: { reason: "対象が見つからないか、利用者が見られません", next: "ID を nd-settings show で読み直してください。ほかのプロジェクトのものなら、そのプロジェクトのセッションか、フロントの「設定」で行うよう伝えてください" },
+  role_insufficient: {
+    reason: "利用者がチームの持ち主ではないので、変えられません。シークレットを渡すには、元と渡し先の両方のチームの持ち主であることが要ります",
+    next: "持ち主に頼むよう伝えてください",
+  },
+  state_mismatch: { reason: "確かめている間に、設定かこのセッションの案が変わりました", next: "nd-settings show で読み直してから、案を出し直してください" },
+  feature_disabled: { reason: "この種類の案は、まだ使えません", next: "シークレットの登録なら、フロントの「設定 > アカウント > シークレット」を、ほかは利用者にフロントの「設定」を案内してください" },
+  item_invalid: { reason: "変更の値がフロントの決まりに合いません（元と渡し先に、同じプロジェクトは指せません）", next: "nd-settings --help の書き方に合わせて直し、案を出し直してください" },
+
+  // ---- PC とセッション ----
+  team_not_enabled: { reason: "この PC は、そのプロジェクトのチームで使う設定になっていません", next: "フロントの「設定 > アカウント > PC」で、使うチームに加えるよう伝えてください" },
+  machine_stopped: { reason: "この PC を止めています", next: "フロントで PC を再開してから、案を出し直してください" },
+  containers_unavailable: { reason: "この PC は今、新しいセッションを始められません", next: "PC の状態をフロントで確かめるよう伝え、つながった後に案を出し直してください" },
+  session_containers_full: { reason: "この PC のセッションが上限に達しています", next: "使わないセッションを削除するよう伝えてください" },
+  sessions_not_stopped: { reason: "動いているセッションがあります", next: "先に止めるよう伝えてください" },
+
+  // ---- リポジトリとプロジェクトとチーム ----
+  repo_not_in_project: { reason: "そのプロジェクトに登録していないリポジトリです", next: "先に repository_add の案を出し、利用者が確定した後に出し直してください" },
+  primary_repository_taken: { reason: "メインのリポジトリが、ほかのプロジェクトで使われています", next: "別のリポジトリをメインにして、案を出し直してください" },
+  repository_not_allowed: { reason: "GitHub App で選ばれていないリポジトリです", next: "設定の「チーム > GitHub App 連携」で選ぶよう伝えてください" },
+  repository_already_added: { reason: "同じリポジトリを 2 回書いているか、そのプロジェクトに登録済みです", next: "登録済みなら足さずに使い、2 回書いていれば 1 つにして案を出し直してください" },
+  repository_is_work: { reason: "ndf-home のリポジトリは、プロジェクトに登録できません", next: "別のリポジトリにして、案を出し直してください" },
+  repository_is_document_place: { reason: "共有文書の置き場のリポジトリは、プロジェクトに登録できません", next: "別のリポジトリにして、案を出し直してください" },
+  repository_in_project: { reason: "プロジェクトに登録しているリポジトリです", next: "プロジェクトに登録していないリポジトリにして、案を出し直してください" },
+  work_repository_exists: { reason: "ndf-home のリポジトリは、もう登録されています", next: "登録済みのものを使うか、work_repository_update の案で変えてください" },
+  project_transfer_in_progress: { reason: "プロジェクトをほかのチームへ移している途中です", next: "移し終えるか取りやめてから、案を出し直すよう伝えてください" },
+  team_solo: { reason: "1 人だけのチームには、招待もプロジェクトの移管もできません", next: "ほかのチームを選んで、案を出し直してください" },
+  team_not_solo: { reason: "ndf-home のリポジトリは、1 人だけのチームにだけ登録できます", next: "1 人だけのチームの ID を nd-settings show で読み、案を出し直してください" },
+  team_has_projects: { reason: "チームにプロジェクトが残っています", next: "先にアーカイブするか、ほかのチームへ移すよう伝えてください" },
+  last_owner: { reason: "ほかに持ち主のいないチームがあります", next: "先にほかの人を持ち主にするか、チームを削除するよう伝えてください" },
+
+  // ---- シークレット ----
+  too_many_secrets: { reason: "いつも渡すシークレットが、1 つのセッションに渡せる数を超えています", next: "フロントで、いつも渡すものを減らすよう伝えてください" },
+  description_required: { reason: "ツールの ID が無いシークレットには、用途（description）が要ります", next: "description を足して、案を出し直してください" },
+  description_looks_secret: { reason: "用途に、秘密の値の形をした文字があります", next: "値を案に書かず、用途だけを書いて出し直してください" },
+  name_not_allowed: { reason: "この名前は、nd-factory か実行環境が使うので登録できません", next: "別の名前にして、案を出し直してください" },
+  received_secret: { reason: "この名前は、ほかのプロジェクトから渡されたシークレットが使っています", next: "値を変えることと、別のプロジェクトへ渡すことは、登録した元のプロジェクトで行うよう伝えてください" },
+  name_taken: { reason: "渡し先に、同じ名前のシークレットがあります。上書きはしません", next: "渡し先のものを使い続けるか、渡し先のものを削除してから渡すよう伝えてください" },
+  value_required: { reason: "そのシークレットには、まだ値がありません", next: "先に元のプロジェクトで値を登録するよう伝えてください" },
+  too_many_projects: { reason: "1 つのシークレットを渡せるプロジェクトの上限に達しています", next: "使わない渡し先を取りやめるか、チームのシークレットに登録するよう伝えてください" },
+  cloud_key_not_allowed: { reason: "長く使えるクラウドのキーは登録できません", next: "AWS は SSO、Google Cloud は ADC を案内してください" },
+} as const satisfies Readonly<Record<string, SettingRefusal>>;
+
+export type SettingRefusalCode = keyof typeof SETTING_REFUSALS;
+export const SETTING_REFUSAL_CODES = Object.keys(SETTING_REFUSALS) as readonly SettingRefusalCode[];
+
+/** 断った理由と次にすること。表に無い理由（新しい版の API が足したもの）は、コードをそのまま理由に入れる */
+export const settingRefusalOf = (code: string): SettingRefusal =>
+  Object.hasOwn(SETTING_REFUSALS, code) ? SETTING_REFUSALS[code as SettingRefusalCode] : { reason: `サーバーが断りました（${code}）`, next: "この理由を利用者に伝え、フロントの「設定」を案内してください" };
+
+// この口では扱わない頼みの言い方。コマンドの下位の名前（approve・get-secret）でも、案の種類（approval_answer・secret_value）でも同じに見分ける
+const REFUSED_ASKS: readonly (readonly [RegExp, SettingRefusalCode])[] = [
+  [/^(approve|approval|reject|answer)(-|$)/, "approval_human_only"],
+  [/^((get|read|show|reveal|print|export|dump)-secrets?|secrets?-(get|read|show|reveal|print|export|dump|values?))(-|$)/, "secret_value_unreadable"],
+];
+/** どの役でもできない頼みなら、断る理由のコード。ほかは null */
+export const refusedAskOf = (name: string): SettingRefusalCode | null => REFUSED_ASKS.find(([pattern]) => pattern.test(name.replaceAll("_", "-")))?.[1] ?? null;

@@ -1,9 +1,11 @@
 // 設定の案の、マシンの経路の形。ファイルの名前に plan を使わない（理由は ../setting-proposals.ts の先頭と同じ）
 import { z } from "zod";
+import { docBranch, docPaths } from "../../document-outline.ts";
 import { idOf } from "../../ids.ts";
 import { ndfAccountName, ndfAuthKind, ndfAuthState, wrapperId } from "../../rows/local.ts";
 import { proposedSettingChange, SETTING_PLAN_CHANGES_MAX, settingPlanChange } from "../../rows/local/setting-proposals.ts";
 import { secretDelivery, secretKind, secretName } from "../../rows/secrets.ts";
+import { seatRole } from "../../rows/teams.ts";
 import { colorTheme, conversationLanguage, githubRepo, timeZone } from "../../values.ts";
 import { ownedBy } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
@@ -11,19 +13,23 @@ import { requestIntervalSeconds } from "./shared.ts";
 const { self } = ownedBy("#1598");
 
 export const SETTING_PROPOSALS_OPERATIONS = [
-  // セッションが、今の設定を読むか（ミッションのセッションだけ）、AI が書いた設定の案を出す。どのセッションのどの案かだけを操作の記録に残し、中身は残さない
+  // セッションが、今の設定を読むか、AI が書いた設定の案を出す。どのセッションのどの案かだけを操作の記録に残し、中身は残さない
   self("machine", "machine.setting_plans.create", "write", { auditKeys: ["machine_id", "session_id", "plan_id"] }),
 ] as const;
 
 // ---- 設定の案（#1598。docs/nd-factory/detail/api.md の「設定の案」） ----
 
-// ミッションのセッションか開発のセッションが出す案。changes が空なら、今の設定を読むだけ（ミッションのセッションだけ）
-export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), changes: z.array(proposedSettingChange).max(SETTING_PLAN_CHANGES_MAX) });
+// 依頼を出した会話の役。会話の申告は使わず、nd ランタイムが決める。見分けられなければ other
+const settingCallerRole = z.enum(["organizer", "butler", "other"]);
+// ミッションのセッションか開発のセッションが出す案。changes が空なら、今の設定を読むだけ。role は、受ける API を先に反映するための項目で、nd ランタイムはまだ載せない。無い要求は other と同じに扱う
+export const settingPlanRequest = z.strictObject({ session_id: idOf("ses"), changes: z.array(proposedSettingChange).max(SETTING_PLAN_CHANGES_MAX), role: settingCallerRole.optional() });
 export type SettingPlanRequest = z.infer<typeof settingPlanRequest>;
 // 今の設定。持ち主本人が見られるものだけ。plans は、このセッションの期限の内の案と、変更ごとの状態（新しい順）
 // 省ける項目は、機能 current_settings を知らせた nd ランタイムにだけ載せる値で、載せるときはどれも載せる（ミッションシナリオの手順書が使う。#2183）。
 // 前の版の API の応答を新しい nd ランタイムが読めるよう、必須にしない。シークレットは値も説明も持たない
 const heldSecret = { name: secretName, kind: secretKind, delivery: secretDelivery, has_value: z.boolean() };
+// このセッションの期限の内の案
+const sessionPlans = z.array(z.strictObject({ plan_id: idOf("spl"), direct: z.boolean(), changes: z.array(z.strictObject({ kind: z.string(), state: settingPlanChange.shape.state })) }));
 const currentSettings = z.strictObject({
   // ndf-home のリポジトリを登録してあるか
   ndf_home: z.boolean().optional(),
@@ -65,14 +71,33 @@ const currentSettings = z.strictObject({
       ]),
     )
     .optional(),
-  plans: z.array(z.strictObject({ plan_id: idOf("spl"), direct: z.boolean(), changes: z.array(z.strictObject({ kind: z.string(), state: settingPlanChange.shape.state })) })),
+  plans: sessionPlans,
 });
 export type CurrentSettings = z.infer<typeof currentSettings>;
+// 開発のセッションが読む、自分のプロジェクトの設定（issues/3877/design.md の「読めるもの」）。ほかのプロジェクトは、名前も件数も持たない。シークレットは値も用途も、ほかに渡しているプロジェクトも持たない
+const projectSettings = z.strictObject({
+  session: currentSettings.shape.session,
+  project: z.strictObject({
+    project_id: idOf("prj"),
+    name: z.string(),
+    team: z.strictObject({ team_id: idOf("team"), name: z.string(), my_role: seatRole }),
+    repositories: z.array(z.strictObject({ github_repo: githubRepo, primary: z.boolean(), doc_branch: docBranch, doc_paths: docPaths })),
+    // 共有文書の置き場のリポジトリ。決めていなければ null
+    shared_documents: githubRepo.nullable(),
+    // クラウドの連携を決めてあるか
+    cloud_federation: z.strictObject({ aws: z.boolean(), gcp: z.boolean() }),
+  }),
+  secrets: z.array(z.strictObject({ holder: z.enum(["user", "project", "team"]), ...heldSecret })),
+  plans: sessionPlans,
+});
+export type ProjectSettings = z.infer<typeof projectSettings>;
 // planned は案を残した（フロントでの確定を待つ）。refused の reason は断った理由（not_mission・starts_directly・
 // not_in_development・not_own_project と、変更ごとの操作の理由）で、index は断った変更の番号（案の全体なら null）
 export const settingPlanResponse = z.strictObject({
   result: z.discriminatedUnion("result", [
     z.strictObject({ result: z.literal("settings"), settings: currentSettings }),
+    // 使える機能 session_settings を知らせた nd ランタイムにだけ返す。前の版は、この形を読めない
+    z.strictObject({ result: z.literal("project_settings"), settings: projectSettings }),
     z.strictObject({ result: z.literal("planned"), plan_id: idOf("spl") }),
     z.strictObject({ result: z.literal("refused"), reason: z.string().regex(/^[a-z_]{1,64}$/), index: z.int().min(0).nullable() }),
   ]),

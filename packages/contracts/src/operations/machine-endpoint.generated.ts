@@ -151,6 +151,7 @@ export const RUNTIME_FEATURES = [
   "secret_transfer",
   "session_dockerfile",
   "session_move",
+  "session_settings",
   "stopped_session_reading",
   "sub_patrols",
   "terminal",
