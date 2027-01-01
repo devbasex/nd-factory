@@ -7,8 +7,9 @@ import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./
 
 const network = vi.hoisted(() => ({ down: false }));
 
-vi.mock("virtual:nd-help", () => {
-  const body = (text: string) => () => (network.down ? Promise.reject(new Error("offline")) : Promise.resolve({ default: text }));
+vi.mock("virtual:nd-help", async () => {
+  const { helpTexts } = await import("../src/screens/help/texts.ts");
+  const body = (text: string) => () => (network.down ? Promise.reject(new Error("offline")) : Promise.resolve({ default: text, texts: helpTexts(text) }));
   const rows = ["a", "b"].map((id) => ({ id, path: `docs/${id}.md` }));
   return {
     catalog: { version: 1, include: [], documents: rows.map(({ id, path }) => ({ title: `文書 ${id}`, summary: "説明", section: "使い方", path, covers: ["src/**"] })) },
