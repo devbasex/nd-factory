@@ -8,12 +8,12 @@ import { OPERATIONS } from "../src/operations/index.ts";
 // まとめの文書は次の版上げまで古いことがあるので、断片から読む
 const DOCS = fileURLToPath(new URL("../../../docs/nd-factory", import.meta.url));
 
-// フロントが受け持つ機能（web-routes.md のページ一覧の F1〜F20・F27・F28・F30・F31・F33・F34・F35・F38・F39・F40・F43・F44・F46・F47・F49。F27・F28 は R17 の手元の会話、F30 は R2 と R17 の新しいセッション、
-// F31 は R17 のセッションのキュー、F33 は R20 のコマンド 1 つの登録、F34 は R19 の NDF の認証、F35 は R19 の使用するチーム、F38 は R22 の文書ビューア、F39 は R23 の ndf設定、F40 は R19 の開発コンテナの一覧、F43 は R14 と R24 の ndf-home のリポジトリとテーマと、R2 のミッションモードのテーマの続き、F44 は R9 と R14 のシークレット、F46 は R2 の枠が読むフィーチャートグル、F47 は R26 の SaaS 管理、F49 は R17・R19・R28 のローカル検証環境）
+// フロントが受け持つ機能（web-routes.md のページ一覧の F1〜F20・F27・F28・F30・F31・F33・F34・F35・F37・F38・F39・F40・F43・F44・F46・F47・F49。F27・F28 は R17 の手元の会話、F30 は R2 と R17 の新しいセッション、
+// F31 は R17 のセッションのキュー、F33 は R20 のコマンド 1 つの登録、F34 は R19 の NDF の認証、F35 は R19 の使用するチーム、F37 は R17 の最初の 1 件の案内、F38 は R22 の文書ビューア、F39 は R23 の ndf設定、F40 は R19 の開発コンテナの一覧、F43 は R14 と R24 の ndf-home のリポジトリとテーマと、R2 のミッションモードのテーマの続き、F44 は R9 と R14 のシークレット、F46 は R2 の枠が読むフィーチャートグル、F47 は R26 の SaaS 管理、F49 は R17・R19・R28 のローカル検証環境）
 // スプリントとレーンと一緒にやめた機能（#632）と、推論の手段と一緒に廃した F17（#1226）
 const RETIRED = ["F9", "F10", "F13", "F17"];
 // F24（オーガナイザー）は、API を作る #10 までページを持たない
-const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`).filter((f) => !RETIRED.includes(f)), "F27", "F28", "F30", "F31", "F33", "F34", "F35", "F38", "F39", "F40", "F43", "F44", "F46", "F47", "F49"];
+const SCREEN_FEATURES = [...Array.from({ length: 20 }, (_, i) => `F${i + 1}`).filter((f) => !RETIRED.includes(f)), "F27", "F28", "F30", "F31", "F33", "F34", "F35", "F37", "F38", "F39", "F40", "F43", "F44", "F46", "F47", "F49"];
 
 type ScreenRow = { route: string; features: string[]; operations: string[] };
 
@@ -69,7 +69,7 @@ describe("ページ一覧の表とスキーマの正本の操作の対応", () =
     expect(unknownOperations(row)).toEqual(unknown);
   });
 
-  it("やめた機能を除く F1〜F20・F27・F28・F30・F31・F33・F34・F35・F38・F39・F40・F43・F44・F46・F47・F49 のそれぞれが、1 つ以上のルートに挙がる", () => {
+  it("やめた機能を除く F1〜F20・F27・F28・F30・F31・F33・F34・F35・F37・F38・F39・F40・F43・F44・F46・F47・F49 のそれぞれが、1 つ以上のルートに挙がる", () => {
     const listed = new Set(ROWS.flatMap((r) => r.features));
     expect(SCREEN_FEATURES.filter((f) => !listed.has(f))).toEqual([]);
     expect([...listed].filter((f) => !SCREEN_FEATURES.includes(f))).toEqual([]);

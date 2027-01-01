@@ -18,7 +18,7 @@ import { StartMission } from "./setup-continue.tsx";
 import type { SetupState } from "./setup-feed.ts";
 import { isInvited, type SetupProgress, type StartKind } from "./setup-steps.ts";
 
-// 始まりの選択（issues/3953/design.md の「始まりの選択」）。「今あるリポジトリを任せる」か「新しく作る」を選ぶ所で、セットアップの初め・
+// 始まりの選択（docs/nd-factory/first-guide.md の「始まりの選択」）。「今あるリポジトリを任せる」か「新しく作る」を選ぶ所で、セットアップの初め・
 // 準備が済んだ後の最後のステップ・セッションが無いトップ（R2）に、同じ並びで出す。トグル first_guide が On のときだけ、呼び手が出す
 
 type Teams = FrameState["teams"];

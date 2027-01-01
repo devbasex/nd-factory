@@ -50,6 +50,8 @@ const queue = { status_version: "1", state: "idle", concurrency: 1, running: 0, 
 /** 中身の変わらない API。だれもトグルを切り替えていないので、トグルは定義の既定値を返す */
 const ANSWERS: Readonly<Record<string, (item: Row) => unknown>> = {
   "feature_flags.get": () => ({ ok: true, item: { flags: Object.keys(FEATURE_FLAGS).map((name) => ({ name, on: FEATURE_FLAGS[name as FeatureFlagName].defaultValue })) } }),
+  // 前からセッションのある人には、案内の行が無い
+  "first_guides.get": () => ({ ok: true, item: { guide: null, reads_default_branch: true } }),
   "change_marks.get": (item) => ({ ok: true, item: mark(item) }),
   "teams.list": () => listOf(TEAMS.map((team_id) => ({ team_id, name: "acme", my_role: "owner" }))),
   "projects.list": () => listOf(PROJECTS.map((project_id, n) => ({ project_id, team_id: TEAMS[n === 0 ? 0 : (n - 1) % TEAMS.length], name: `acme-${n}` }))),

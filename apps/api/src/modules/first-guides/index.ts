@@ -10,7 +10,7 @@ import { readsOwnLocal } from "../local/visibility.ts";
 import { personOf } from "../projects/rows.ts";
 import { loadGuide } from "./rows.ts";
 
-// 最初の 1 件の案内（issues/3953/design.md の「データ構造」と「入出力のコントラクト」）。利用者ごとの 1 行を、呼んだ本人の分だけ読み書きする
+// 最初の 1 件の案内（docs/nd-factory/first-guide.md と docs/nd-factory/detail/users-and-teams.md の「最初の 1 件の案内の行」）。利用者ごとの 1 行を、呼んだ本人の分だけ読み書きする
 
 type Update = { readonly closed: boolean } | { readonly seen: true };
 

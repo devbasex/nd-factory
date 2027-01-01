@@ -54,6 +54,24 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/start-choice.md",
+      "id": "start-choice",
+      "audience": "user",
+      "en": {
+        "title": "Choose how to start your first session",
+        "summary": "Use an existing repository or create one, then start your first conversation"
+      }
+    },
+    {
+      "path": "docs/nd-factory/manual/first-guide.md",
+      "id": "first-guide",
+      "audience": "user",
+      "en": {
+        "title": "Finish your first task",
+        "summary": "Follow the guide in the conversation from setup to the result of your first task"
+      }
+    },
+    {
       "path": "docs/operations/browser-extension.md",
       "id": "browser-extension",
       "audience": "user",
@@ -1261,10 +1279,6 @@
     },
     {
       "path": "docs/nd-factory/manual/problem-report.md",
-      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
-    },
-    {
-      "path": "docs/nd-factory/manual/start-choice.md",
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {

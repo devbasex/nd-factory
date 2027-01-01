@@ -1,3 +1,4 @@
+import { FEATURE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { firstSetupState, PROJECT, TEAM } from "../e2e/support/first-setup.ts";
@@ -8,7 +9,7 @@ import { at, url, widen } from "./support/panels-dom.ts";
 import { until } from "./support/render.tsx";
 import { closeApp, openWorld, received, settle } from "./support/whole-app.tsx";
 
-// 始まりの選択（#3953。issues/3953/design.md の「始まりの選択」）を、フロントの全体を描いて確かめる。
+// 始まりの選択（#3953。docs/nd-factory/first-guide.md の「始まりの選択」）を、フロントの全体を描いて確かめる。
 // 並びとステップの状態の分かれ道は setup-steps のテスト、トップ（R2）は home のテスト、選ばずに進む通しの操作の数は e2e の budget.spec.ts の F1 が見る
 
 const [SOLO, WORK, MISSION] = ["team_01935b4e-7c2a-7d10-8f3e-00000000a002", "prj_01935b4e-7c2a-7d10-8f3e-00000000a102", "ses_01935b4e-7c2a-7d10-8f3e-00000000e431"];
@@ -27,9 +28,9 @@ const startsAre = (...ids: string[]) => settle(() => expect(starts()).toEqual(id
 const pressed = () => all('[data-start][aria-pressed="true"]').map((e) => e.dataset["start"]);
 
 const flagsOf = (flags: Record<string, boolean>) => ({ ok: true, item: { flags: Object.entries(flags).map(([name, isOn]) => ({ name, on: isOn })) } });
-/** トグルを On にする。onboarding は、会話で新しく作るシナリオのトグル */
+/** 個別に設定していない環境の値（定義の既定値）にする。onboarding は、会話で新しく作るシナリオのトグル */
 const turnOn = <W extends LocalWorld>(world: W, { onboarding = true } = {}): W => {
-  world.replies["feature_flags.get"] = flagsOf({ first_guide: true, onboarding });
+  world.replies["feature_flags.get"] = flagsOf({ first_guide: FEATURE_FLAGS.first_guide.defaultValue, onboarding });
   return world;
 };
 const AUTHS = (machine_id: unknown) => ({

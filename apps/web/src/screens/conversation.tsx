@@ -1,4 +1,4 @@
-import { Component, Fragment, type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { onTouched } from "../sw/kept-scroll.ts";
 import { keepOnSwitch, keptView } from "../sw/kept-view.ts";
@@ -128,6 +128,7 @@ function useFollowTail(
   run: RunFrames,
   hold: Hold,
   atEndRef: RefObject<boolean>,
+  headFirst: boolean,
 ): { atEnd: boolean; unseen: number; jumpToEnd(): void } {
   const [atEnd, setAtEnd] = useState(true);
   // 渡された ref は、前に描いた流れの値を持っていることがある
@@ -137,12 +138,15 @@ function useFollowTail(
   const dockHeight = useRef<number | null>(null);
   // なめらかに送っている間は真。送っている途中の位置で、末尾から離れたとみなさない
   const gliding = useRef(false);
+  // 発言がまだ無く、流れの上に読むものがある間は真。末尾へ送らず、末尾から離れたともみなさない（最初の発言が届いたら末尾へ送る）
+  const headHeld = useRef(false);
+  useLayoutEffect(() => void (headHeld.current = headFirst && followKey === null), [headFirst, followKey]);
 
   useEffect(() => {
     const element = flow.current;
     if (element === null) return;
     const update = () => {
-      if (gliding.current) return;
+      if (gliding.current || headHeld.current) return;
       // 固定の領域の高さが変わった直後は、利用者が送ったのではない。末尾から離れたとみなさず、下の送り直しに任せる
       if (dockHeight.current !== null && dockHeight.current !== dock.current?.offsetHeight) return;
       const scroller = scrollerOf(element);
@@ -222,7 +226,7 @@ function useFollowTail(
     const observer = new ResizeObserver(() => {
       dockHeight.current = element.offsetHeight;
       // なめらかに送っている間は、送る先を毎フレーム測り直すので任せる
-      if (atEndRef.current && !gliding.current) jumpToEnd();
+      if (atEndRef.current && !gliding.current && !headHeld.current) jumpToEnd();
     });
     observer.observe(element, { box: "border-box" });
     return () => observer.disconnect();
@@ -249,6 +253,8 @@ export type ConversationFlowProps = {
   unseenLabel?: (count: number) => string;
   // 末尾へ戻るボタンの読み上げの名前
   toEndLabel: string;
+  // 発言がまだ無い間、末尾へ送らずに、流れの上に置いたもの（最初の 1 件の案内など）を先頭から見せる
+  headFirst?: boolean;
   // 末尾に付いているか。流れの外の読み出しが見るときに渡す
   atEndRef?: RefObject<boolean>;
   // 流れの末尾より新しい分を読んでいない間に、流れの下端に出すボタン。押すと末尾へ送り、onLatest を呼ぶ
@@ -389,7 +395,7 @@ function useKeptPlace(flow: RefObject<HTMLElement | null>, atEndRef: RefObject<b
 }
 
 /** 会話の流れの入れ物。末尾に付いているかを見て送り、「新しい発言 N 件」と「古い分を読む」を出し、前に足したとき位置を保つ */
-export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLabel, dataState, unseenLabel, toEndLabel, atEndRef: sharedAtEnd, behind = null, layoutKey = null, children, dock }: ConversationFlowProps) {
+export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLabel, dataState, unseenLabel, toEndLabel, atEndRef: sharedAtEnd, headFirst = false, behind = null, layoutKey = null, children, dock }: ConversationFlowProps) {
   const flowRef = useRef<HTMLOListElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   useEffect(() => (dockRef.current === null ? undefined : keepClearOfToasts(dockRef.current)), []);
@@ -398,7 +404,7 @@ export function ConversationFlow({ label, items, onLoadOlder, followKey, olderLa
   const keys = useMemo(() => items.map((item) => item.key), [items]);
   const ownAtEnd = useRef(true);
   const atEndRef = sharedAtEnd ?? ownAtEnd;
-  const { atEnd, unseen, jumpToEnd } = useFollowTail(flowRef, dockRef, followKey, items, run, hold, atEndRef);
+  const { atEnd, unseen, jumpToEnd } = useFollowTail(flowRef, dockRef, followKey, items, run, hold, atEndRef, headFirst);
   const firstKey = keys[0] ?? null;
   // 古い分を前に足すと決めたか。足した分を描き直す直前に、見えていた最初の単位（末尾から数えた位置）と、その単位の画面の上端からの距離を測り、
   // 描き直した直後に、その単位が同じ距離に戻るようにスクロールを直す（overflow-anchor と、画面の外の単位の高さの見積もりに頼らない）。

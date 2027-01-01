@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type FirstGuideInput, firstGuideProgress } from "../src/first-guide.ts";
 
-// 最初の 1 件の案内の段の判定（#4013。issues/3953/design.md の「段の決め方」）
+// 最初の 1 件の案内の段の判定（#4013。docs/nd-factory/first-guide.md の「段の決め方」）
 
 const AT = "2027-01-01T00:00:00.000Z";
 const DECIDED = { ndf: true, phase: "initial", approval_elsewhere: false } as const;
@@ -67,9 +67,21 @@ describe("次の段", () => {
     expect(progress({ facts: { ndf: true, approval_elsewhere: false }, taskFinishedAt: AT }).next).toBe("approval");
   });
 
-  it("分からない段は、済んでいない段として選ばない", () => {
-    expect(progress({ facts: { ndf: true } }).next).toBe("task");
-    expect(progress({ facts: null }).next).toBe("task");
+  it("承認の範囲が分からなければ、飛ばして 1 件を任せる段を選ぶ", () => {
+    expect(progress({ facts: { ndf: true }, readsDefaultBranch: false }).next).toBe("task");
+  });
+
+  it("設定を入れる段が分からなければ、1 件を任せる段を勧めない。終わった 1 件の結果は見られる", () => {
+    expect(progress({ facts: { ndf: true } }).next).toBeNull();
+    expect(progress({ facts: null }).next).toBeNull();
+    expect(progress({ facts: null, taskFinishedAt: AT }).next).toBe("result");
+  });
+
+  it("「あとで決める」で飛ばした承認の範囲は、ほかの段が残る間は選ばず、最後に残れば選ぶ。済みにはしない", () => {
+    const facts = { ndf: true, approval_elsewhere: false } as const;
+    expect(progress({ facts, approvalLater: true })).toMatchObject({ states: { approval: "todo" }, next: "task" });
+    expect(progress({ facts, approvalLater: true, taskFinishedAt: AT }).next).toBe("result");
+    expect(progress({ facts, approvalLater: true, taskFinishedAt: AT, resultSeenAt: AT }).next).toBe("approval");
   });
 
   it("4 つの段がすべて済むと、無しになる", () => {
