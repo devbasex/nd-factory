@@ -100,6 +100,12 @@
 | `project_transfers.delete` | `/v1/project_transfers/delete` | F6 | 依頼と材料の読み出しだけ（`project_transfers.list`） | `human_only` | 書く |
 | `projects.archive` | `/v1/projects/archive` | F6 | 依頼と材料の読み出しだけ（`projects.get`） | `human_only` | 書く |
 | `issue_candidates.list` | `/v1/issue_candidates/list` | F8 | ツール | — | 読む（read） |
+| `cloud_setups.get` | `/v1/cloud_setups/get` | F44 | ツール | — | 読む（read） |
+| `cloud_setups.create` | `/v1/cloud_setups/create` | F44 | 依頼と材料の読み出しだけ（`cloud_setups.get`） | `human_only` | 書く |
+| `cloud_setups.code` | `/v1/cloud_setups/code` | F44 | 依頼と材料の読み出しだけ（`cloud_setups.get`） | `human_only` | 書く |
+| `cloud_setups.target` | `/v1/cloud_setups/target` | F44 | 依頼と材料の読み出しだけ（`cloud_setups.get`） | `human_only` | 書く |
+| `cloud_setups.confirm` | `/v1/cloud_setups/confirm` | F44 | 依頼と材料の読み出しだけ（`cloud_setups.get`） | `human_only` | 書く |
+| `cloud_setups.cancel` | `/v1/cloud_setups/cancel` | F44 | 依頼と材料の読み出しだけ（`cloud_setups.get`） | `human_only` | 書く |
 | `documents.list` | `/v1/documents/list` | F38 | ツール | — | 読む（read） |
 | `documents.get` | `/v1/documents/get` | F38 | ツール | — | 読む（read） |
 | `documents.image` | `/v1/documents/image` | F38 | ツール | — | 読む（read） |
@@ -343,6 +349,11 @@
 | `setting_plans.import` | 閉じる | `/me?item=work` |
 | `setting_changes.revert` | 閉じる | `/` |
 | `development_confirmations.create` | 閉じる | `/` |
+| `cloud_setups.create` | 閉じる | `/p/{project_id}/settings?item=cloud-federation` |
+| `cloud_setups.code` | 閉じる | `/p/{project_id}/settings?item=cloud-federation` |
+| `cloud_setups.target` | 閉じる | `/p/{project_id}/settings?item=cloud-federation` |
+| `cloud_setups.confirm` | 閉じる | `/p/{project_id}/settings?item=cloud-federation` |
+| `cloud_setups.cancel` | 閉じる | `/p/{project_id}/settings?item=cloud-federation` |
 
 ## 自分向けのルート
 
@@ -473,6 +484,7 @@
 | F43 の確認なしで変えた設定の変更の記録と「元に戻す」（`setting_changes.*`） | #4119 |
 | F43 の渡してよい印（`development_confirmations.*`） | #3763 |
 | F44 のクラウドの連携（`cloud_federations.*`）と、1 時間の証明を渡すルート `/v1/machine/cloud_tokens/list` | #1019 |
+| F44 のクラウドの自動設定（`cloud_setups.*`） | #4208 |
 | F30 の [ミッションの証明](../../../../docs/nd-factory/mission-freedom.md#証明の発行) を発行するルート `/v1/machine/mission_tokens/create` | #2498 |
 | F30 の [コネクタの証明](../../../../docs/nd-factory/connectors.md#コネクタの証明) を発行するルート `/v1/machine/connector_proofs/create` | #2537 |
 | 前のセッションから続ける（`session_handoffs.*`）と、引継ぎ文書の写しを受け渡す 2 つのルート（`/v1/machine/session_handoffs/create`・`/v1/machine/session_handoffs/get`） | #1162 |
