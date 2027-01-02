@@ -11,6 +11,7 @@ import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { refusesStart } from "../local/machine-rest.ts";
 import { useRememberedFlag } from "../local/remembered-flag.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
+import { CapacityNote } from "./capacity-note.tsx";
 import { usePollWhile } from "./poll.ts";
 import { type ReadSpec, type ScreenReadView, useScreenRead } from "./read.ts";
 import { ReasonStep } from "./refusal-next-step.tsx";
@@ -68,6 +69,13 @@ const REASONS: Record<NonNullable<LocalEnv["reason"]>, MessageKey> = {
   idle: "local.env.reason.idle",
   machine: "local.env.reason.machine",
   storage: "local.env.reason.storage",
+};
+
+// too_many は、そのままキーにすると複数形の接尾辞と読まれる
+const WAITING: Record<NonNullable<LocalEnv["waiting"]>["code"], MessageKey> = {
+  storage_reserving: "local.env.waiting.storage_reserving",
+  storage_recovering: "local.env.waiting.storage_recovering",
+  too_many: "local.env.waiting.running_full",
 };
 
 type Unreachable = "machine_offline" | "machine_stopped";
@@ -202,20 +210,26 @@ function EnvDetails({ env, opening, machineName }: { env: LocalEnv; opening: Ope
   );
 }
 
-/** 起動できなかった理由と次の一手。空きが足りないときだけ、あとどれだけ要るかと、その PC のストレージの内訳へ進む道を出す */
-function FailedHelp({ env: { machine_id: machineId, storage_shortage_mb: shortage } }: { env: LocalEnv }) {
+/** 起動できなかった理由と次の一手。上限で始められなければ今の値・上限・減らし方を、空きが足りなければ、あとどれだけ要るかと、その PC のストレージの内訳へ進む道も出す */
+function FailedHelp({ env: { machine_id: machineId, storage_shortage_mb: shortage, refused } }: { env: LocalEnv }) {
   const { t } = useI18n();
   const size = useMegabytes();
-  if (shortage === undefined) return <p data-part="env-reason">{t("local.env.failedHelp")}</p>;
+  const reason = () => {
+    // 0 は、空きは見込みに足りたが、段階がまだ「停止」のとき
+    if (shortage !== undefined) return shortage === 0 ? t("local.env.shortage.waiting") : t("local.env.shortage.more", { size: size(shortage) });
+    return t(refused === undefined ? "local.env.failedHelp" : `local.env.refused.${refused.code}`);
+  };
   return (
     <>
-      {/* 0 は、空きは見込みに足りたが、段階がまだ「停止」のとき */}
-      <p data-part="env-reason">{shortage === 0 ? t("local.env.shortage.waiting") : t("local.env.shortage.more", { size: size(shortage) })}</p>
-      <p data-part="env-breakdown">
-        <Link className="nd-link-block" to={`${routePath("R19")}?${new URLSearchParams({ machine: machineId, item: "environment" })}`}>
-          {t("local.env.shortage.breakdown")}
-        </Link>
-      </p>
+      <p data-part="env-reason">{reason()}</p>
+      {refused === undefined ? null : <CapacityNote capacity={refused.capacity} />}
+      {shortage === undefined ? null : (
+        <p data-part="env-breakdown">
+          <Link className="nd-link-block" to={`${routePath("R19")}?${new URLSearchParams({ machine: machineId, item: "environment" })}`}>
+            {t("local.env.shortage.breakdown")}
+          </Link>
+        </p>
+      )}
     </>
   );
 }
@@ -234,8 +248,13 @@ function EnvFacts({ env, title, machineName, unreachable }: { env: LocalEnv; tit
       <p data-part="env-state">
         {t(`local.env.state.${shown}`)}
       </p>
-      {shown === "stopped" && env.reason !== null ? <p data-part="env-reason">{t(REASONS[env.reason])}</p> : null}
+      {shown === "stopped" && env.reason !== null && env.waiting === undefined ? <p data-part="env-reason">{t(REASONS[env.reason])}</p> : null}
       {shown === "failed" ? <FailedHelp env={env} /> : null}
+      {env.waiting !== undefined && env.requested === null ? (
+        <p role="status" data-part="env-waiting">
+          {t(WAITING[env.waiting.code])} {t(env.waiting.resumes ? "local.env.waiting.resumes" : "local.env.waiting.again")}
+        </p>
+      ) : null}
       {title === machineName ? null : <p className="nd-note">{t("local.env.machine", { machine: machineName })}</p>}
       {env.code_at === null ? null : <p className="nd-note">{t("local.env.code", { at: at(env.code_at) })}</p>}
       {unreachable !== null ? (

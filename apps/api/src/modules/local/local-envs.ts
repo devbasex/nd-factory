@@ -141,7 +141,7 @@ const isUsable = async (db: Db, machine: EnvMachine, projectId: string): Promise
 function reportWrite(machine: EnvMachine, row: LocalEnvRow | undefined, project_id: LocalEnvRow["project_id"], env: NonNullable<LocalEnvReport["env"]>, now: string): TransactItem {
   const shown = { ...env, gate_key: env.state === "running" ? env.gate_key : null, reported_at: now };
   // 省ける項目は、届かなければ前の値を残さない
-  const omitted = (["last_used_at", "storage_shortage_mb", "opened_number", "tailnet_unavailable"] as const).filter((path) => row?.[path] !== undefined && env[path] === undefined);
+  const omitted = (["last_used_at", "storage_shortage_mb", "refused", "waiting", "opened_number", "tailnet_unavailable"] as const).filter((path) => row?.[path] !== undefined && env[path] === undefined);
   if (row === undefined) return putIfAbsent({ table: "local", item: rowToCreate(localEnvCodec, { version: 1, machine_id: machine.machine_id, project_id, ...shown, request: null }), onConflict: "fail" });
   return {
     table: "local",

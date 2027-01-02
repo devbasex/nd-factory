@@ -89,7 +89,7 @@ export async function checkImageSize(docker: CommandRunner, images: readonly str
   // 層の重なりを数えない合計で収まれば、重いボリュームの測定を待たせない
   if ([...sizes.values()].reduce((sum, size) => sum + Number(size), 0) <= IMAGES_BYTES_MAX) return;
   const total = imageTotalBytes(await readUsage(docker), new Set(sizes.keys()));
-  if (total > IMAGES_BYTES_MAX) throw new LocalEnvFailure("images_too_large", [`${(total / 1e9).toFixed(1)} GB > ${IMAGES_BYTES_MAX / 1e9} GB`]);
+  if (total > IMAGES_BYTES_MAX) throw new LocalEnvFailure("images_too_large", [], { now: Math.ceil(total / 1e8) / 10, limit: IMAGES_BYTES_MAX / 1e9, unit: "GB", reduce: "shrink" });
 }
 
 const imageConfig = z.object({ Volumes: z.record(z.string(), z.unknown()).nullish(), User: z.string().nullish() });

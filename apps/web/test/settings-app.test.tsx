@@ -560,6 +560,28 @@ describe("ローカル検証環境（#2905）", () => {
     await shows(dialog, "検証用のデータを消します");
   });
 
+  it.each([
+    ["memory_limit", { now: 4608, limit: 2048, unit: "MB", reduce: "shrink" }, "memory_mb", ["4,608 MB", "2,048 MB"], "内容を減らして"],
+    ["images_too_large", { now: 12.3, limit: 10, unit: "GB", reduce: "shrink" }, "イメージ", ["12.3 GB", "10 GB"], "内容を減らして"],
+    ["code_too_large", { now: 2049, limit: 2048, unit: "MB", reduce: "shrink" }, "コード", ["2,049 MB", "2,048 MB"], "内容を減らして"],
+    ["storage_short", { now: 983, limit: 980, unit: "GB", reduce: "remove" }, "ストレージ", ["983 GB", "980 GB"], "使わないものを削除"],
+  ])("待っても通らない上限（%s）で始められなければ、理由と今の値・上限・減らし方を出す", async (code, capacity, reason, amounts, reduce) => {
+    await openEnv(PLACES.プロジェクト, { envs: [envRow({ state: "failed", refused: { code, capacity } })] });
+    await settle(() => expect(textOf(part("env-reason")())).toContain(reason));
+    for (const text of [...amounts, reduce]) expect(textOf(part("refusal-capacity")())).toContain(text);
+  });
+
+  it("上限が空くのを待つ間は待てばよいことを出す。人が押したものはもう一度押せ、AI が頼んだものは止めてやめられる", async () => {
+    const world = await openEnv(PLACES.プロジェクト, { envs: [stopped("user", { waiting: { code: "storage_reserving", resumes: false } })] });
+    await settle(() => expect(textOf(part("env-waiting")())).toMatch(/確保している.*もう一度「動かす」/));
+    expect(enabledButtons()).toContain("動かす");
+    await tapEnv("動かす");
+    await partIs("env-state", "準備中");
+    become(world, [envRow({ state: "preparing", waiting: { code: "too_many", resumes: true } })]);
+    await received(() => expect(textOf(part("env-waiting")())).toMatch(/2 つまで.*自動で始めます/));
+    expect(enabledButtons()).toContain("止める");
+  });
+
   it("PC が一覧に無ければ、検証環境の名前と、分からない PC として出し、どのボタンも押せない", async () => {
     await openEnv(PLACES.プロジェクト, { envs: [envRow({ machine_id: "mch_01935b4e-7c2a-7d10-8f3e-00000000e2ff" })] });
     await partIs("env-title", "shop");
@@ -651,6 +673,13 @@ describe("ローカル検証環境（#2905）", () => {
     await on(() => breakdownLinks()[0]!).click();
     await settle(() => expect(textOf(one('[data-part="machine-storage"]'))).toContain("ストレージ"));
     expect(one('[data-part="local-machines"]').getAttribute("data-machine")).toBe(MACHINE);
+  });
+
+  it("空きが足りずに始められなければ、足りない量と一緒に、今の値・上限・減らし方も出す", async () => {
+    await openEnv(PLACES.プロジェクト, { envs: [envRow({ state: "failed", storage_shortage_mb: 3200, refused: { code: "storage_short", capacity: { now: 983, limit: 980, unit: "GB", reduce: "remove" } } })] });
+    await partIs("env-reason", "PC のストレージの空きが足りないので、始められませんでした。あと約 3.1 GB 必要です。");
+    for (const text of ["983 GB", "980 GB", "使わないものを削除"]) expect(textOf(part("refusal-capacity")())).toContain(text);
+    expect(breakdownLinks()).toHaveLength(1);
   });
 
   it("ほかの理由で始められなければ、足りない量も内訳へ進む道も出さない", async () => {

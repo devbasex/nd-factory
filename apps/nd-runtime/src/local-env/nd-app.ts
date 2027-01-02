@@ -1,8 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { capacity } from "@nd-factory/contracts/capacity";
 import { LOCAL_ENV_ROUTES, type LocalEnvDevice, type LocalEnvRoute, sshForwardCommand, wslForwardCommand } from "@nd-factory/contracts/local-env-routes";
-import { localEnvStatus } from "@nd-factory/contracts/rows/local/local-envs";
+import { type LOCAL_ENV_CAPACITY_CODES, localEnvStatus } from "@nd-factory/contracts/rows/local/local-envs";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
@@ -23,8 +24,11 @@ const REQUESTS_DIR = "local-envs";
 const DEFINITION_FILE = join(".ndf", "local-env.json");
 /** 頼みの大きさの上限。共有の場所から読む長さ（approval-triages.ts）に収める */
 const DEFINITION_BYTES_MAX = 200_000;
-/** 起こすのを待つ長さ。イメージの組み立て（30 分）と、サービスが応えるまで（15 分）が収まる */
-const UP_WAIT_MS = 60 * 60_000;
+/** 起こすのを待つ長さ。上限が空くまでの 2 時間と、イメージの組み立て（30 分）・サービスが応えるまで（15 分）が収まる */
+const UP_WAIT_HOURS = 3;
+const UP_WAIT_MS = UP_WAIT_HOURS * 60 * 60_000;
+/** 起こすのを待つ間に、上限が空くのを待っているかを見る間隔 */
+const WAITING_CHECK_MS = 10_000;
 /** 止める・消すのを待つ長さ。起こしている途中なら、起き終わってから行う */
 const CHANGE_WAIT_MS = 60 * 60_000;
 
@@ -35,18 +39,18 @@ const requestFile = z.discriminatedUnion("op", [
 ]);
 export type NdAppAsk = z.infer<typeof requestFile>;
 
-const refusal = z.enum([...LOCAL_ENV_FAILURE_CODES, "feature_off", "no_project", "machine_stopped", "storage_reserving", "error"]);
+const refusal = z.enum([...LOCAL_ENV_FAILURE_CODES, "feature_off", "no_project", "machine_stopped", "storage_reserving", "wait_ended", "error"]);
 const resultFile = z.discriminatedUnion("result", [
-  z.strictObject({ result: z.literal("status"), env: localEnvStatus }),
+  z.strictObject({ result: z.literal("status"), env: localEnvStatus, running: z.array(z.string()).optional() }),
   z.strictObject({ result: z.literal("removed") }),
-  z.strictObject({ result: z.literal("refused"), code: refusal, details: z.array(z.string()) }),
+  z.strictObject({ result: z.literal("refused"), code: refusal, details: z.array(z.string()), capacity: capacity.optional() }),
 ]);
 export type NdAppOutcome = z.infer<typeof resultFile>;
 
 // ---- コンテナの中のコマンド ----
 
 const USAGE = `使い方:
-  nd-app up             リポジトリの ${DEFINITION_FILE} で検証環境を立ち上げ、今のコードを写す。終わるまで待つ
+  nd-app up             リポジトリの ${DEFINITION_FILE} で検証環境を立ち上げ、今のコードを写す。終わるまで待つ。上限が空くのを待つときは、空いたら自動で続ける
   nd-app status [--json] 状態を出す
   nd-app open           同じ PC から開く URL と、ほかの端末から開く道を試す順に出す
   nd-app stop           止める（データは残る）
@@ -59,13 +63,14 @@ const REFUSALS: Readonly<Record<z.infer<typeof refusal>, string>> = {
   dockerfile: "Dockerfile を使えません",
   image_failed: "イメージを用意できませんでした",
   copy_failed: "コードを写せませんでした",
-  code_too_large: "コードが大きすぎます（上限のバイト数）",
+  code_too_large: "コードの大きさが上限を超えています",
   port_taken: "前に使っていたポートを、PC のほかのプログラムが使っています",
   start_failed: "起動できませんでした",
   memory_limit: "memory_mb の合計が上限を超えています",
   too_many: "同時に動かせる検証環境は 2 つまでです。動いているもの",
   images_too_large: "イメージの合計が上限を超えています",
   storage_short: "PC のストレージの空きが足りないので、立ち上げられません",
+  storage_recovering: "PC のストレージの空きは足りましたが、段階が戻るのを待っています",
   code_missing: "写したコードがありません。nd-app up で、今のコードを写してください",
   docker_failed: "PC の Docker の操作に失敗しました",
   serve_left: "検証環境に張った Tailscale の serve を外せませんでした。PC の Tailscale を動かしてから、もう一度実行してください",
@@ -73,8 +78,26 @@ const REFUSALS: Readonly<Record<z.infer<typeof refusal>, string>> = {
   no_project: "このセッションのプロジェクトがまだ分かりません。始めた直後なら、1 分ほど待ってもう一度実行してください",
   machine_stopped: "PC を休ませているので、立ち上げられません",
   storage_reserving: "PC のディスクの空き容量を確保している途中なので、立ち上げられません",
+  wait_ended: "止める操作かセッションの停止で、待っていた頼みを取り下げました",
   error: "nd ランタイムで想定外の失敗が起きました",
 };
+/** 上限ごとの減らし方 */
+const REDUCES: Readonly<Record<(typeof LOCAL_ENV_CAPACITY_CODES)[number], string>> = {
+  memory_limit: `${DEFINITION_FILE} の services の memory_mb を減らしてください`,
+  images_too_large: "小さいイメージに替えるか、サービスを減らしてください",
+  code_too_large: "使わない大きなファイルを消すか、.gitignore に足してください",
+  storage_short: "PC の使わないファイルやイメージを消して、空きを増やしてください",
+};
+const isReducible = (code: string): code is keyof typeof REDUCES => Object.hasOwn(REDUCES, code);
+const capacityLines = ({ code, capacity: reached }: Extract<NdAppOutcome, { result: "refused" }>): string[] =>
+  reached === undefined || !isReducible(code) ? [] : [`今の値: ${reached.now} ${reached.unit}、上限: ${reached.limit} ${reached.unit}`, `減らし方: ${REDUCES[code]}`];
+const WAITS: Readonly<Record<NonNullable<LocalEnvStatus["waiting"]>["code"], string>> = {
+  storage_reserving: "PC のディスクの空き容量を確保しているので、終わるのを待っています",
+  storage_recovering: "PC のストレージの空きは足りたので、段階が戻るのを待っています",
+  too_many: "同時に動かせる検証環境は 2 つまでなので、どれかが止まるのを待っています",
+};
+const waitingLine = ({ env: { waiting }, running = [] }: Extract<NdAppOutcome, { result: "status" }>): string | null =>
+  waiting === undefined ? null : `${WAITS[waiting.code]}${running.length === 0 ? "" : `（動いているもの: ${running.join("・")}）`}。${waiting.resumes ? "空いたら自動で続けるので、頼み直さずに待ってください" : "空いたら、もう一度頼むと動きます"}`;
 const STATES: Readonly<Record<LocalEnvStatus["state"], string>> = { preparing: "準備中", running: "動作中", stopped: "停止中", failed: "起動できません" };
 const REASONS: Readonly<Record<NonNullable<LocalEnvStatus["reason"]>, string>> = {
   user: "止める操作",
@@ -142,7 +165,7 @@ async function readRepository(git: CommandRunner, read: (path: string) => Promis
 /** 結果を出し、終了コードを返す */
 function show(operation: Operation, outcome: NdAppOutcome | null, isJson: boolean, io: Io): number {
   if (outcome === null) io.err(NOT_DELIVERED);
-  else if (outcome.result === "refused") io.err([`${REFUSALS[outcome.code]}${outcome.details.length === 0 ? "" : ":"}`, ...outcome.details].join("\n"));
+  else if (outcome.result === "refused") io.err([`${REFUSALS[outcome.code]}${outcome.details.length === 0 ? "" : ":"}`, ...outcome.details, ...capacityLines(outcome)].join("\n"));
   if (outcome === null || outcome.result === "refused") return 1;
   if (outcome.result === "removed") {
     io.out("検証環境を、データも含めて消しました");
@@ -150,7 +173,8 @@ function show(operation: Operation, outcome: NdAppOutcome | null, isJson: boolea
   }
   const { env } = outcome;
   if (operation !== "open") {
-    for (const line of isJson ? [JSON.stringify(env)] : statusLines(env)) io.out(line);
+    const waiting = waitingLine(outcome);
+    for (const line of isJson ? [JSON.stringify(env)] : [...statusLines(env), ...(waiting === null ? [] : [waiting])]) io.out(line);
     return 0;
   }
   if (env.state !== "running" || env.urls.local === null) {
@@ -181,8 +205,26 @@ export async function ndAppCommand(args: readonly string[], io: Io, deps: RelayW
     io.err("nd-app は、セッションのコンテナの中で実行します");
     return 1;
   }
-  const ask = async (item: NdAppAsk, waitMs?: number): Promise<NdAppOutcome | null> => await relayAndWait(join(place.dir, REQUESTS_DIR), item, resultFile, { ...(waitMs === undefined ? {} : { waitMs }), ...deps });
+  const ask = async (item: NdAppAsk, waitMs?: number, whileWaiting?: RelayWait["whileWaiting"]): Promise<NdAppOutcome | null> => await relayAndWait(join(place.dir, REQUESTS_DIR), item, resultFile, { ...(waitMs === undefined ? {} : { waitMs }), ...(whileWaiting === undefined ? {} : { whileWaiting }), ...deps });
   const newId = (): string => newIdempotencyKey(createClock());
+
+  /** 起こす。上限が空くのを待っている間は、そのことを出す。待ち切れなければ、頼みを取り下げて "waited" を返す */
+  const up = async (given: { readonly path: string; readonly definition: unknown }): Promise<NdAppOutcome | null | "waited"> => {
+    let shown: string | null = null;
+    const whileWaiting = async (waitedMs: number): Promise<void> => {
+      if (waitedMs === 0 || waitedMs % WAITING_CHECK_MS !== 0) return;
+      const now = await ask({ request_id: newId(), op: "status" });
+      // 読めなければ、前に出したままにする
+      if (now?.result !== "status") return;
+      const line = waitingLine(now);
+      if (line !== null && line !== shown) io.err(line);
+      shown = line;
+    };
+    const outcome = await ask({ request_id: newId(), op: "up", ...given }, UP_WAIT_MS, whileWaiting);
+    if (outcome !== null || shown === null) return outcome;
+    io.err(`${UP_WAIT_HOURS} 時間待っても空かなかったので、頼みを取り下げました。空いてから、もう一度実行してください`);
+    return "waited";
+  };
 
   const repository = operation === "up" ? await readRepository(deps.git ?? createCommandRunner("git", io.env), deps.read ?? (async (path) => await readFile(path, "utf8"))) : null;
   if (typeof repository === "string") {
@@ -192,8 +234,8 @@ export async function ndAppCommand(args: readonly string[], io: Io, deps: RelayW
   // 長く待つ操作の前に、nd ランタイムが答えるかを短い待ちで確かめる
   const now = await ask({ request_id: newId(), op: "status" });
   if (operation === "status" || operation === "open" || now?.result !== "status") return show(operation, now, isJson, io);
-  const done = repository === null ? await ask({ request_id: newId(), op: operation as "stop" | "remove" }, CHANGE_WAIT_MS) : await ask({ request_id: newId(), op: "up", ...repository }, UP_WAIT_MS);
-  return show(operation, done, isJson, io);
+  const done = repository === null ? await ask({ request_id: newId(), op: operation as "stop" | "remove" }, CHANGE_WAIT_MS) : await up(repository);
+  return done === "waited" ? 1 : show(operation, done, isJson, io);
 }
 
 // ---- nd ランタイムの側 ----

@@ -35,6 +35,7 @@ type State = "running" | "paused" | "stopped";
 let dir: string;
 let clock: number;
 let stage: StorageStage;
+let freeBytes: number;
 let fake: ReturnType<typeof fakeEnvDocker>;
 /** セッションのコンテナ。消したものは無い */
 let containers: Map<string, State>;
@@ -65,6 +66,7 @@ beforeEach(async () => {
   logged = [];
   isAllowed = true;
   stage = "normal";
+  freeBytes = 500e9;
   nextId = 0;
 });
 afterEach(async () => await rm(dir, { recursive: true, force: true }));
@@ -95,7 +97,7 @@ async function boot() {
     tailscale: tailscale.run,
     containersAllowed: () => isAllowed,
     featureFlags,
-    space: { stage: () => stage, measure: async () => ({ freeBytes: 500e9, totalBytes: 1000e9 }) },
+    space: { stage: () => stage, measure: async () => ({ freeBytes, totalBytes: 1000e9 }) },
     freeHosts: async () => ["127.0.0.1"],
     sessions: {
       manager: { state: async () => ({ state: "ready", sessions: listed(), free_memory_bytes: 0 }), reports: () => [], underway: () => [...underway] },
@@ -131,12 +133,17 @@ async function boot() {
       await settle();
     }
   };
+  const pending = new Map<string, ReadonlyMap<string, string>>();
   /** セッションの中で nd-app を打つ */
   const app = async (op: NdAppAsk["op"], sessionId: string = SES): Promise<NdAppOutcome | undefined> => {
     nextId += 1;
     const request_id = `01890a5d-ac96-474b-8cce-${String(nextId).padStart(12, "0")}`;
     const ask = { request_id, op, ...(op === "up" ? { definition: DEFINITION, path: "/work/Shop" } : {}) };
-    const reading = { container_id: sessionId as typeof SES, requests: new Map([["local-envs", new Map([[request_id, JSON.stringify(ask)]])]]), mark: null };
+    // まだ結果の無い頼みは、共有の場所に残っている
+    const left = [...(pending.get(sessionId) ?? [])].filter(([id]) => !outcomes.has(id));
+    const requests = new Map([...left, [request_id, JSON.stringify(ask)] as const]);
+    pending.set(sessionId, requests);
+    const reading = { container_id: sessionId as typeof SES, requests: new Map([["local-envs", requests]]), mark: null };
     await area.readRequests?.(reading, { container_id: sessionId as typeof SES, run: () => fake.docker });
     await settle();
     // 結果を書き戻した後に、古い読み取りが届いても、もう一度行わない
@@ -174,9 +181,120 @@ describe("ストレージの段階が「停止」に入ったとき", () => {
     expect((await at.beat()).local_envs).toMatchObject([{ project_id: SHOP, env: { state: "stopped", reason: "storage", gate_key: null } }]);
   });
 
-  it("nd-app up は、足りないことを返す", async () => {
+  it("空きが足りなければ待たせずに、今の値・上限・減らし方を返し、検証環境の写しにも出す", async () => {
     stage = "stop";
-    expect(await (await boot()).app("up")).toMatchObject({ result: "refused", code: "storage_short" });
+    freeBytes = 10e9;
+    const at = await boot();
+    const capacity = { now: 1006, limit: 975, unit: "GB", reduce: "remove" };
+    expect(await at.app("up")).toMatchObject({ result: "refused", code: "storage_short", capacity });
+    expect((await at.beat()).local_envs).toMatchObject([{ env: { state: "failed", refused: { code: "storage_short", capacity } } }]);
+  });
+});
+
+describe("待てば空く上限に達したとき", () => {
+  /** ほかの 2 つのプロジェクトの検証環境を動かして、同時に動かせる数を使い切る */
+  const fill = (): void => {
+    for (const name of ["one", "two"]) fake.containers.set(`nd-env_${name}`, { env: name, status: "running", exit: 0, restarts: 0, startedAt: "" });
+  };
+  const LIMITS: [string, () => void, () => void][] = [
+    ["storage_reserving", () => (isAllowed = false), () => (isAllowed = true)],
+    ["storage_recovering", () => (stage = "stop"), () => (stage = "normal")],
+    ["too_many", fill, () => fake.containers.delete("nd-env_two")],
+  ];
+
+  it.each(LIMITS)("nd-app up は断らずに待ち、空いたら頼み直さなくても立ち上がる（%s）", async (code, reach, free) => {
+    reach();
+    const at = await boot();
+    expect(await at.app("up")).toBeUndefined();
+    expect(fake.alive()).not.toContain("nd-env_shop");
+    expect((await at.beat()).local_envs).toMatchObject([{ env: { state: "preparing", waiting: { code, resumes: true } } }]);
+    // 待っている間は、nd ランタイムの更新を止めない
+    expect(at.area.busy?.()).toBe(false);
+    await at.pass(MINUTE);
+    expect([...outcomes.values()].filter(({ result }) => result === "refused")).toEqual([]);
+
+    free();
+    await at.pass(MINUTE);
+    expect(fake.alive()).toContain("nd-env_shop");
+    expect([...outcomes.values()]).toMatchObject([{ result: "status", env: { state: "running" } }]);
+    expect((await at.beat()).local_envs?.[0]?.env).not.toHaveProperty("waiting");
+  });
+
+  it.each(LIMITS)("人が押した「動かす」は、待てばよいことを残して終え、空いても自動では動かず、もう一度押すと通る（%s）", async (code, reach, free) => {
+    const at = await boot();
+    await at.app("up");
+    await at.app("stop");
+    await at.beat();
+    reach();
+    const pressed = ask("start");
+    await at.beat([pressed]);
+    expect(await at.beat()).toMatchObject({ local_envs: [{ env: { state: "stopped", waiting: { code, resumes: false } } }], local_env_results: [pressed] });
+
+    free();
+    await at.pass(10 * MINUTE);
+    expect(fake.alive()).not.toContain("nd-env_shop");
+    await at.beat([ask("start")]);
+    expect(fake.alive()).toContain("nd-env_shop");
+    expect((await at.beat()).local_envs?.[0]?.env).not.toHaveProperty("waiting");
+  });
+
+  it("止める操作で頼みを取り下げ、空いても立ち上げない", async () => {
+    isAllowed = false;
+    const at = await boot();
+    await at.app("up");
+    await at.beat();
+    await at.beat([ask("stop")]);
+    expect([...outcomes.values()]).toMatchObject([{ result: "refused", code: "wait_ended" }]);
+    // 一度も動いていない検証環境は残さない
+    expect((await at.beat()).local_envs).toEqual([{ project_id: SHOP, env: null }]);
+    isAllowed = true;
+    await at.pass(MINUTE);
+    expect(fake.alive()).toEqual([]);
+  });
+
+  it("頼んだセッションを止めると取り下げ、再起動なら待ち続ける", async () => {
+    isAllowed = false;
+    const at = await boot();
+    await at.app("up");
+    await at.stopSession(SES, true);
+    await settle();
+    expect(outcomes.size).toBe(0);
+    await at.stopSession(SES);
+    await settle();
+    expect([...outcomes.values()]).toMatchObject([{ code: "wait_ended" }]);
+  });
+
+  it("待っている間に nd ランタイムが起き直しても、共有の場所に残る頼みを読んで待ち直し、空いたら立ち上げる", async () => {
+    isAllowed = false;
+    await (await boot()).app("up");
+    nextId = 0;
+    const at = await boot();
+    expect(await at.app("up")).toBeUndefined();
+    isAllowed = true;
+    await at.pass(MINUTE);
+    expect(fake.alive()).toContain("nd-env_shop");
+  });
+
+  it("nd-app が頼みを取り下げて共有の場所から消えたら、待つのをやめる", async () => {
+    isAllowed = false;
+    const at = await boot();
+    await at.app("up");
+    await at.area.readRequests?.({ container_id: SES, requests: new Map(), mark: null }, { container_id: SES, run: () => fake.docker });
+    await settle();
+    isAllowed = true;
+    await at.pass(MINUTE);
+    expect(fake.alive()).toEqual([]);
+  });
+
+  it("同時に動かせる数が空くのを待つ間の状態には、動いているものの名前を添える", async () => {
+    const at = await boot();
+    await at.app("up");
+    places.set(SES2, BLOG);
+    containers.set(SES2, "running");
+    await at.beat();
+    fake.containers.set("nd-env_other", { env: "other", status: "running", exit: 0, restarts: 0, startedAt: "" });
+    expect(await at.app("up", SES2)).toBeUndefined();
+    expect(await at.app("status", SES2)).toMatchObject({ env: { waiting: { code: "too_many", resumes: true } }, running: ["shop"] });
   });
 });
 
@@ -229,14 +347,24 @@ describe("立ち上げる", () => {
     expect(await at.beat()).toMatchObject({ local_envs: [{ project_id: SHOP, env: null }], local_env_results: [{ kind: "start" }] });
   });
 
-  it("初めての環境定義が検査に外れたら、理由を返し、準備中の写しを残さない", async () => {
+  it("初めての環境定義のメモリの合計が上限を超えたら、今の値・上限・減らし方を返し、起動できない検証環境として出す", async () => {
     const at = await boot();
     fake.state.memoryGb = 0;
     const heavy = { ...DEFINITION, services: { ...DEFINITION.services, web: { ...DEFINITION.services.web, memory_mb: 4096 } } };
     const reading = { container_id: SES, requests: new Map([["local-envs", new Map([["01890a5d-ac96-474b-8cce-0000000000ff", JSON.stringify({ request_id: "01890a5d-ac96-474b-8cce-0000000000ff", op: "up", path: "/work/Shop", definition: heavy })]])]]), mark: null };
     await at.area.readRequests?.(reading, { container_id: SES, run: () => fake.docker });
     await settle();
-    expect(outcomes.get("01890a5d-ac96-474b-8cce-0000000000ff")).toMatchObject({ result: "refused", code: "memory_limit" });
+    expect(outcomes.get("01890a5d-ac96-474b-8cce-0000000000ff")).toMatchObject({ result: "refused", code: "memory_limit", capacity: { limit: 2048, unit: "MB", reduce: "shrink" } });
+    expect((await at.beat()).local_envs).toMatchObject([{ env: { state: "failed", refused: { code: "memory_limit", capacity: { limit: 2048 } } } }]);
+  });
+
+  it("初めての環境定義が検査に外れたら、理由を返し、準備中の写しを残さない", async () => {
+    const at = await boot();
+    const id = "01890a5d-ac96-474b-8cce-0000000000fe";
+    const reading = { container_id: SES, requests: new Map([["local-envs", new Map([[id, JSON.stringify({ request_id: id, op: "up", path: "/work/Shop", definition: { ...DEFINITION, open: "none" } })]])]]), mark: null };
+    await at.area.readRequests?.(reading, { container_id: SES, run: () => fake.docker });
+    await settle();
+    expect(outcomes.get(id)).toMatchObject({ result: "refused", code: "definition" });
     expect((await at.beat()).local_envs?.filter(({ env }) => env !== null) ?? []).toEqual([]);
   });
 
@@ -265,7 +393,6 @@ describe("立ち上げる", () => {
   });
 
   it.each<[string, string, () => void]>([
-    ["storage_reserving", SES, () => (isAllowed = false)],
     ["no_project", SES2, () => undefined],
     [
       "docker_failed",

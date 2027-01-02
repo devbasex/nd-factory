@@ -1,3 +1,4 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import type { LocalEnvService } from "@nd-factory/contracts/local-env-definition";
 import type { CommandResult, CommandRunner } from "../command.ts";
 import { maskLines, SHORT_MS, textOf } from "../session-containers.ts";
@@ -32,6 +33,8 @@ export const LOCAL_ENV_FAILURE_CODES = [
   "images_too_large",
   /** 空きが、使う見込みの量に足りない */
   "storage_short",
+  /** 空きは足りたが、ストレージの段階がまだ「停止」で、戻るのを待つ */
+  "storage_recovering",
   /** 写したコードが無く、写す元も渡されていない */
   "code_missing",
   /** Docker から状態を読めないか、止める・消す操作に失敗した */
@@ -44,18 +47,21 @@ export class LocalEnvFailure extends Error {
   readonly code: LocalEnvFailureCode;
   /** 人と AI が直すための材料。秘密の形は伏せてある */
   readonly details: readonly string[];
-  constructor(code: LocalEnvFailureCode, details: readonly string[]) {
+  /** 待っても通らない上限で断ったときの、今の値・上限・減らし方 */
+  readonly capacity: Capacity | undefined;
+  constructor(code: LocalEnvFailureCode, details: readonly string[], capacity?: Capacity) {
     super(code);
     this.code = code;
     this.details = details.map(maskLines);
+    this.capacity = capacity;
   }
 }
 
-/** PC の空きが足りない。`shortageMb` は足りない量で、空きは足りたが段階がまだ「停止」なら 0 */
+/** PC の空きが、使う見込みの量に足りない。`shortageMb` は足りない量 */
 export class StorageShort extends LocalEnvFailure {
   readonly shortageMb: number;
-  constructor(shortageMb: number) {
-    super("storage_short", [shortageMb > 0 ? `あと ${(shortageMb / 1000).toFixed(1)} GB` : "空きは戻りました。しばらく待ってから、もう一度実行してください"]);
+  constructor(shortageMb: number, capacity: Capacity) {
+    super("storage_short", [`あと ${(shortageMb / 1000).toFixed(1)} GB`], capacity);
     this.shortageMb = shortageMb;
   }
 }

@@ -1,3 +1,4 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import { type LocalEnvDefinition, localEnvStartOrder, type LocalEnvViolation, parseLocalEnvDefinition } from "@nd-factory/contracts/local-env-definition";
 import { localEnvName } from "@nd-factory/contracts/rows/local/local-envs";
 import { newTokenSecret } from "@nd-factory/core/ids";
@@ -48,7 +49,7 @@ export type LocalEnvStarted = {
 };
 /** どこまで進んだか。前のコンテナを消したか、コードを写し終えたか */
 type Progress = { replaced: boolean; copied: boolean };
-export type LocalEnvStart = LocalEnvStarted | ({ readonly ok: false; readonly code: LocalEnvFailureCode; readonly details: readonly string[]; /** `storage_short` のときの、足りない量 */ readonly shortageMb?: number } & Readonly<Progress>);
+export type LocalEnvStart = LocalEnvStarted | ({ readonly ok: false; readonly code: LocalEnvFailureCode; readonly details: readonly string[]; readonly capacity?: Capacity; /** `storage_short` のときの、足りない量 */ readonly shortageMb?: number } & Readonly<Progress>);
 
 type Prepared = { readonly name: string; readonly image: string; readonly owner: string };
 
@@ -124,7 +125,7 @@ async function startServices(deps: LocalEnvDeps, env: string, { services }: Loca
 async function checkMemory({ docker }: LocalEnvDeps, { services }: LocalEnvDefinition): Promise<void> {
   const total = Object.values(services).reduce((sum, { memory_mb }) => sum + memory_mb, 0);
   const limit = Math.max(MEMORY_FLOOR_MB, Math.floor(((await readDockerMemory(docker)) ?? 0) / 1024 ** 2 / MEMORY_SHARE));
-  if (total > limit) throw new LocalEnvFailure("memory_limit", [`${total} MB > ${limit} MB`]);
+  if (total > limit) throw new LocalEnvFailure("memory_limit", [], { now: total, limit, unit: "MB", reduce: "shrink" });
 }
 
 const targetOf = ({ open, services }: LocalEnvDefinition): Gate["target"] => ({ service: open, port: services[open]!.port! });
@@ -178,7 +179,7 @@ export async function startLocalEnv(deps: LocalEnvDeps, request: LocalEnvRequest
   try {
     return await raise(deps, request, parsed.definition, progress);
   } catch (error) {
-    if (error instanceof LocalEnvFailure) return { ok: false, code: error.code, details: error.details, ...progress, ...(error instanceof StorageShort ? { shortageMb: error.shortageMb } : {}) };
+    if (error instanceof LocalEnvFailure) return { ok: false, code: error.code, details: error.details, ...progress, ...(error.capacity === undefined ? {} : { capacity: error.capacity }), ...(error instanceof StorageShort ? { shortageMb: error.shortageMb } : {}) };
     throw error;
   }
 }
