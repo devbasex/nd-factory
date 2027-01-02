@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { localEnvReport } from "../src/operations/machine/local-envs.ts";
 import { localEnvRow } from "../src/rows/local/local-envs.ts";
 import { ROW_CASES } from "./fixtures/rows.ts";
 
@@ -20,5 +21,24 @@ describe("検証環境の行", () => {
     ["短い合言葉", { gate_key: "short" }],
   ])("%s は受けない", (_what, over) => {
     expect(accepts(over)).toBe(false);
+  });
+});
+
+describe("nd ランタイムが知らせる状態", () => {
+  const ENV = { name: "shop", state: "running", reason: null, memory_mb: null, storage_mb: null, urls: { local: "http://shop.localhost:18081", tailnet: null }, code_at: null, gate_key: null };
+  const passes = (over: object): boolean => localEnvReport.safeParse({ project_id: sample["project_id"], env: { ...ENV, ...over } }).success;
+
+  it.each(["not_installed", "not_logged_in"])("serve を張れなかった理由 %s を受ける", (tailnet_unavailable) => {
+    expect(passes({ tailnet_unavailable })).toBe(true);
+  });
+
+  it.each([
+    ["認証の鍵", { auth_key: "EXAMPLE" }],
+    ["アカウント", { tailscale: { login: "ops@example.com" } }],
+    ["URL の組に入れた認証の鍵", { urls: { ...ENV.urls, auth_key: "EXAMPLE" } }],
+    ["決めていない理由", { tailnet_unavailable: "ops@example.com" }],
+  ])("Tailscale のログイン情報（%s）を入れると断る", (_what, over) => {
+    expect(passes({})).toBe(true);
+    expect(passes(over)).toBe(false);
   });
 });

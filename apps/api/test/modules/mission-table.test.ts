@@ -285,6 +285,7 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["github_requests.answer", on(DEV, { request_id: REQUEST, decision: "deny", read: null })],
   ["github_requests.dismiss", on(DEV, { request_id: REQUEST })],
   ["local_envs.open", localEnvIn("running")],
+  ["local_envs.serve", localEnvIn("running")],
   ["local_envs.remove", localEnvIn("running")],
   ["machine_status.open", { machine_id: MCH }],
   ["machine_status.close", { machine_id: MCH, editor_id: `edt_${uuid(0x7b)}` }],

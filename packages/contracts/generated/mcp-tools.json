@@ -31385,6 +31385,13 @@
 ],
 "additionalProperties": false
 },
+"tailnet_unavailable": {
+"type": "string",
+"enum": [
+"not_installed",
+"not_logged_in"
+]
+},
 "code_at": {
 "anyOf": [
 {
@@ -31416,7 +31423,8 @@
 "enum": [
 "start",
 "stop",
-"remove"
+"remove",
+"serve"
 ]
 },
 {

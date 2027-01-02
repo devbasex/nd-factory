@@ -44,7 +44,7 @@ export async function createLocalEnvKeeper(base: RunBase, { docker: anyDocker, c
   const openedWatch = createOpenedWatch(anyDocker, signal);
   const work = createEnvWork({ base, docker, envs, names, reports, openedWatch, isOn, containersAllowed });
   const ndAppAsks = createNdAppAsks({ base, docker, envs, names, work, tracked, jobs, containerOf, isOn });
-  const apiAsks = createApiAsks({ base, names, work, reports });
+  const apiAsks = createApiAsks({ base, envs, names, work, reports });
   const checks = createEnvChecks({ base, space, envs, names, work, tracked });
   const entries = createNdAppEntries({ docker, containerOf, isWanted: (sessionId) => isOn() && tracked.projectOf(sessionId) !== null });
   /** ハートビートの応答を受けたか。受けるまでは、トグルが分からない */

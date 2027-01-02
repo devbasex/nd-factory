@@ -1,0 +1,6 @@
+{
+  "reason": "検証環境を Tailscale の serve で出す頼み（#4111）。フロントの案内ができるまで、API だけが受ける",
+  "operations": [
+    "local_envs.serve"
+  ]
+}

@@ -15,15 +15,18 @@ import { delegation, GATE_KEY, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, missio
 const ME = human(OWNER);
 const TARGET = { machine_id: MCH, project_id: PRJ };
 const NOT_FOUND = refusal(404, "not_found");
-const WRITES = ["local_envs.open", "local_envs.start", "local_envs.stop", "local_envs.remove"] as const;
+const WRITES = ["local_envs.open", "local_envs.start", "local_envs.stop", "local_envs.serve", "local_envs.remove"] as const;
+const SERVABLE = { runtime_features: ["local_environment", "local_environment_serve"] };
+const SERVED_URL = "https://acme-pc.tail1234.ts.net:18081";
 
 const setup = ({ on = true }: { readonly on?: boolean } = {}) => {
   const w = world();
-  for (const machineId of [MCH, MCH2]) w.machine(machineId, OWNER, { runtime_features: ["local_environment"] });
-  if (on) w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "local_environment", on, updated_at: "2026-12-01T00:00:00.000Z" }));
+  for (const machineId of [MCH, MCH2]) w.machine(machineId, OWNER, SERVABLE);
+  const flag = (name: "local_environment" | "local_environment.serve", isOn: boolean) => w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name, on: isOn, updated_at: "2026-12-01T00:00:00.000Z" }));
+  if (on) flag("local_environment", true);
   const row = () => w.table.row("local", localEnvKey(TARGET));
   const list = async (who: Principal = ME, item: object = {}) => (await w.read(who, "local_envs.list", item)).items;
-  return { ...w, row, list };
+  return { ...w, flag, row, list };
 };
 const localMachines = (projectIds: readonly Id<"prj">[]): Principal => ({ ...(delegation(OWNER) as Extract<Principal, { kind: "delegation" }>), scope: { projectIds, operations: "manage", localMachines: true } });
 
@@ -189,6 +192,89 @@ describe("動かす・止める・消す", () => {
   });
 });
 
+describe("serve を始める", () => {
+  it("本人が頼むまで頼みは無く、頼むと、動いている検証環境の行に頼みを残す", async () => {
+    const at = setup();
+    at.localEnv();
+    expect(at.row()).toMatchObject({ request: null, urls: { tailnet: null } });
+    expect((await at.read(ME, "local_envs.serve", TARGET)).item).toEqual({ ...TARGET, requested: "serve" });
+    expect(at.row()).toMatchObject({ state: "running", version: 2, request: { kind: "serve", requested_at: new Date(at.now.ms).toISOString() } });
+  });
+
+  it("もう張ってあれば、頼みを残さずに成功を返す", async () => {
+    const at = setup();
+    at.localEnv({ urls: { local: "http://shop.localhost:18081", tailnet: SERVED_URL } });
+    expect((await at.read(ME, "local_envs.serve", TARGET)).item).toEqual({ ...TARGET, requested: null });
+    expect(at.row()).toMatchObject({ version: 1, request: null });
+  });
+
+  it.each(["preparing", "stopped", "failed"] as const)("%s なら断り、起こさない", async (state) => {
+    const at = setup();
+    at.localEnv({ state });
+    expect(await at.read(ME, "local_envs.serve", TARGET)).toEqual(refusal(409, "local_env_not_running"));
+    expect(at.row()).toMatchObject({ version: 1, request: null });
+  });
+
+  it.each([
+    ["stop", "local_env_not_running"],
+    ["start", "local_env_not_running"],
+    ["remove", "local_env_removing"],
+  ] as const)("%s の頼みが待っていれば断り、その頼みを消さない", async (kind, reason) => {
+    const at = setup();
+    at.localEnv({ request: { kind, requested_at: "2026-12-01T00:00:00.000Z" } });
+    expect(await at.read(ME, "local_envs.serve", TARGET)).toEqual(refusal(409, reason));
+    expect(at.row()).toMatchObject({ version: 1, request: { kind } });
+  });
+
+  it("serve を待つ間に動かす頼みが来ても serve の頼みは残り、止める頼みには代わる", async () => {
+    const at = setup();
+    at.localEnv();
+    await at.read(ME, "local_envs.serve", TARGET);
+    expect((await at.read(ME, "local_envs.start", TARGET)).item).toEqual({ ...TARGET, requested: null });
+    expect(at.row()).toMatchObject({ request: { kind: "serve" } });
+    await at.read(ME, "local_envs.stop", TARGET);
+    expect(at.row()).toMatchObject({ request: { kind: "stop" } });
+  });
+
+  it("ミッションの証明と委任からは断る", async () => {
+    const at = setup();
+    at.localEnv();
+    for (const who of [mission(OWNER), localMachines([PRJ])]) expect(await at.read(who, "local_envs.serve", TARGET)).toMatchObject({ status: 403, reason: "human_only" });
+    expect(at.row()).toMatchObject({ version: 1, request: null });
+  });
+
+  it("serve を知らせない版の PC では runtime_outdated で断り、頼みを残さない", async () => {
+    const at = setup();
+    at.machine(MCH, OWNER, { runtime_features: ["local_environment"] });
+    at.localEnv();
+    expect(await at.read(ME, "local_envs.serve", TARGET)).toEqual(refusal(409, "runtime_outdated"));
+    expect(at.row()).toMatchObject({ version: 1, request: null });
+  });
+
+  it("プロジェクトのチームの席を外れた後は断る", async () => {
+    const at = setup();
+    at.localEnv();
+    await at.unseat(TEAM, OWNER);
+    expect(await at.read(ME, "local_envs.serve", TARGET)).toEqual(NOT_FOUND);
+  });
+
+  it("運用のトグルが Off の間は feature_disabled で断り、張ってある検証環境を止める頼みは受ける", async () => {
+    const at = setup();
+    at.flag("local_environment.serve", false);
+    at.localEnv({ urls: { local: "http://shop.localhost:18081", tailnet: SERVED_URL } });
+    expect(await at.read(ME, "local_envs.serve", TARGET)).toEqual(refusal(404, "feature_disabled"));
+    expect(at.row()).toMatchObject({ version: 1, request: null });
+    expect((await at.read(ME, "local_envs.stop", TARGET)).item).toMatchObject({ requested: "stop" });
+  });
+
+  it("Tailscale のログイン情報を添えた頼みは、形に合わないものとして断る", async () => {
+    const at = setup();
+    at.localEnv();
+    expect(await at.read(ME, "local_envs.serve", { ...TARGET, auth_key: "EXAMPLE" })).toMatchObject(refusal(400, "item_invalid"));
+    expect(at.row()).toMatchObject({ version: 1, request: null });
+  });
+});
+
 describe("セッションの停止の結果", () => {
   const stopped = (over: object = {}): SessionReport => sessionReport.parse({ session_id: SES, generation: 2, kind: "stopped", ...over });
   const stopping = () => {
@@ -234,7 +320,7 @@ describe("nd ランタイムとの受け渡し", () => {
     const machine = { machine_id: MCH, user_id: OWNER };
     const report = (env: LocalEnvReport["env"], project_id = PRJ) => localEnvsHeartbeat(at.db, machine, [{ project_id, env }], [], at.now.ms);
     const settle = (ask: LocalEnvAsk) => localEnvsHeartbeat(at.db, machine, [], [ask], at.now.ms);
-    return { ...at, report, settle, wanted: () => localEnvsWanted(at.db, machine) };
+    return { ...at, report, settle, wanted: (canServe = true) => localEnvsWanted(at.db, machine, async () => canServe) };
   };
 
   it("本人の頼みを結果が届くまで渡し、済んだ結果で消す", async () => {
@@ -286,6 +372,28 @@ describe("nd ランタイムとの受け渡し", () => {
     const [item] = await at.list();
     expect(item).toMatchObject({ state: "running", last_used_at: "2026-12-10T05:00:00.000Z" });
     expect(item).not.toHaveProperty("storage_shortage_mb");
+  });
+
+  it("serve の頼みは、渡してよい間だけ渡し、プロジェクトを使えなくなったら渡さない", async () => {
+    const at = receiving();
+    at.localEnv();
+    await at.read(ME, "local_envs.serve", TARGET);
+    expect(await at.wanted()).toMatchObject([{ project_id: PRJ, kind: "serve" }]);
+    expect(await at.wanted(false)).toEqual([]);
+    await at.unseat(TEAM, OWNER);
+    expect(await at.wanted()).toEqual([]);
+  });
+
+  it("serve を張れなかった理由を一覧に出し、張れたら消して URL を出す", async () => {
+    const at = receiving();
+    for (const tailnet_unavailable of ["not_installed", "not_logged_in"] as const) {
+      await at.report({ ...ENV, tailnet_unavailable });
+      expect(await at.list()).toMatchObject([{ tailnet_unavailable, urls: { tailnet: null } }]);
+    }
+    await at.report({ ...ENV, urls: { ...ENV.urls, tailnet: SERVED_URL } });
+    const [item] = await at.list();
+    expect(item).toMatchObject({ urls: { tailnet: SERVED_URL } });
+    expect(item).not.toHaveProperty("tailnet_unavailable");
   });
 
   it("届いた番号を本人の一覧に出し、委任・ミッションの証明・ほかの人には見せない", async () => {
@@ -366,11 +474,12 @@ describe("nd ランタイムとの受け渡し", () => {
 
 describe("ハートビートでの受け渡し", () => {
   const REQUEST = { kind: "stop", requested_at: "2026-12-11T03:00:00.000Z" } as const;
-  const start = async ({ on = true, features = "local_environment" }: { readonly on?: boolean; readonly features?: string } = {}) => {
+  const start = async ({ on = true, features = "local_environment", request = REQUEST, serveOn = true }: { readonly on?: boolean; readonly features?: string; readonly request?: LocalEnvRow["request"]; readonly serveOn?: boolean } = {}) => {
     const lines: string[] = [];
     const e = await newEnv({ logSink: (line) => lines.push(line) });
     const seeded = setup({ on });
-    seeded.localEnv({ request: REQUEST });
+    if (!serveOn) seeded.flag("local_environment.serve", false);
+    seeded.localEnv({ request });
     for (const name of ["saas", "teams", "projects"] as const) for (const row of seeded.table.rows(name)) e.table.seed(name, row);
     e.table.seed("local", seeded.row() as never);
     let { token, nonce } = await register(e);
@@ -408,6 +517,17 @@ describe("ハートビートでの受け渡し", () => {
     expect(await at.beat({ local_envs: [{ project_id: PRJ, env: STOPPED_ENV }], local_env_results: [ASK] })).not.toHaveProperty("local_envs_wanted");
     await at.beat({ local_envs: [{ project_id: PRJ, env: null }] });
     expect(at.row()).toEqual(before);
+  });
+
+  it.each([
+    ["対応を知らせた nd ランタイムには渡す", "local_environment,local_environment_serve", true, 1],
+    ["対応を知らせない nd ランタイムには渡さない", "local_environment", true, 0],
+    ["運用のトグルが Off の間は渡さない", "local_environment,local_environment_serve", false, 0],
+  ] as const)("行に残った serve の頼みは、%s", async (_, features, serveOn, count) => {
+    const request = { kind: "serve", requested_at: REQUEST.requested_at } as const;
+    const at = await start({ features, serveOn, request });
+    expect((await at.beat())["local_envs_wanted"] ?? []).toEqual(count === 1 ? [{ project_id: PRJ, ...request }] : []);
+    expect(at.row()).toMatchObject({ request });
   });
 
   it("届いた合言葉を、応答・ログ・操作の記録に残さない", async () => {
