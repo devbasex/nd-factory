@@ -7,7 +7,7 @@ import { commitSha, githubRepo, utcDateTime } from "../values.ts";
 import { githubRepositoryId, NDF_PULL_CHANGES_MAX } from "./local.ts";
 import { contextExtensionAnswer, contextExtensionWait } from "./local/context-extension.ts";
 import { browserConnectionRow, browserEndReason } from "./local/browser-connections.ts";
-import { mfaMethodKind } from "./mfa.ts";
+import { mfaConfirmKind, mfaMethodKind, mfaPhoneSubject } from "./mfa.ts";
 import { secretName } from "./secrets.ts";
 import { auditRecordRow, expireAt, identifier, reasonCode, type RowKey } from "./common.ts";
 
@@ -68,10 +68,16 @@ export type AuditPlacedPlugins = z.infer<typeof auditPlacedPlugins>;
 // 足したか更新したプラグイン（docs/nd-factory/plugins.md の「API と記録」）。前の SHA は、足したときは null
 export const auditPlugin = z.strictObject({ name: pluginName, repository: githubRepo, path: pluginPath, before_commit_sha: commitSha.nullable(), after_commit_sha: commitSha });
 export type AuditPlugin = z.infer<typeof auditPlugin>;
-// 多要素認証のできごと（docs/nd-factory/mfa.md の「知らせと記録」）。手段の種類と ID だけを持ち、コード・キー・パスキーの応答は書かない。codes_locked は、続けての失敗でコードを止めたこと、recovery_code_used と recovery_codes_created は、控えのコードを使ったことと作り直したこと
+// 多要素認証のできごと（docs/nd-factory/mfa.md の「知らせと記録」）。手段の種類と ID だけを持ち、コード・キー・パスキーの応答は書かない。codes_locked は、続けての失敗でコードを止めたこと、recovery_code_used と recovery_codes_created は、控えのコードを使ったことと作り直したこと。
+// phone_ は、スマートフォンで確かめる依頼を出した・答えた・断った・番号か署名が違ったこと（docs/nd-factory/mfa-phone.md の「記録」）。番号と問いは書かない。locked_until は、この依頼で新しい依頼を止めたときの、また受ける時刻
+const phoneSubject = { ...mfaPhoneSubject, operation: z.string() };
 export const auditMfa = z.discriminatedUnion("event", [
-  z.strictObject({ event: z.enum(["method_added", "method_deleted", "confirmed"]), kind: mfaMethodKind, method_id: idOf("mfa") }),
+  z.strictObject({ event: z.enum(["method_added", "method_deleted"]), kind: mfaMethodKind, method_id: idOf("mfa") }),
+  z.strictObject({ event: z.literal("confirmed"), kind: mfaConfirmKind, method_id: idOf("mfa") }),
   z.strictObject({ event: z.enum(["codes_locked", "recovery_code_used", "recovery_codes_created"]) }),
+  z.strictObject({ event: z.literal("phone_requested"), ...phoneSubject, locked_until: utcDateTime.nullable() }),
+  z.strictObject({ event: z.literal("phone_answered"), ...phoneSubject, method_id: idOf("mfa") }),
+  z.strictObject({ event: z.enum(["phone_refused", "phone_wrong"]), ...phoneSubject }),
 ]);
 export type AuditMfa = z.infer<typeof auditMfa>;
 // シークレットの値の表示（docs/nd-factory/secret-view.md の「記録」）。シークレットの名前と、プロジェクトとチームの置き場では登録したチーム。値と値の長さは書かない

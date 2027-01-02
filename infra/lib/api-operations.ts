@@ -169,7 +169,7 @@ export const ACCOUNT_GROUP_OPERATIONS: readonly string[] = ["account_groups.list
 // 同じく api-fn へ経路をつなぐ、許可されたドメインの操作（#770）
 export const ALLOWED_DOMAIN_OPERATIONS: readonly string[] = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
 // 同じく api-fn へ経路をつなぐ、多要素認証の操作（#3499）
-export const MFA_OPERATIONS: readonly string[] = ["mfa_methods.list", "mfa_challenges.create", "mfa_methods.create", "mfa_methods.update", "mfa_methods.delete", "mfa_recovery_codes.create", "mfa_confirmations.create", "mfa_recoveries.create"];
+export const MFA_OPERATIONS: readonly string[] = ["mfa_methods.list", "mfa_challenges.create", "mfa_methods.create", "mfa_methods.update", "mfa_methods.delete", "mfa_recovery_codes.create", "mfa_confirmations.create", "mfa_recoveries.create", "mfa_phone_requests.create", "mfa_phone_requests.list", "mfa_phone_requests.delete", "mfa_phone_answers.create"];
 // 同じく api-fn へ経路をつなぐ、手元の Chrome の登録の操作（#2206）
 export const LOCAL_BROWSER_OPERATIONS: readonly string[] = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.report", "local_browsers.delete"];
 // 同じく api-fn へ経路をつなぐ、入れたプラグインの選択の操作（#2968）と、追加の前に中身を見る操作（#2962）、足すものを探す操作（#2963）

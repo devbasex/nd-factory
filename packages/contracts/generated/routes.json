@@ -113,6 +113,34 @@
 
 {
 "method": "POST",
+"path": "/v1/mfa_phone_requests/create",
+"operation": "mfa_phone_requests.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/mfa_phone_requests/list",
+"operation": "mfa_phone_requests.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/mfa_phone_requests/delete",
+"operation": "mfa_phone_requests.delete",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/mfa_phone_answers/create",
+"operation": "mfa_phone_answers.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/allowed_domains/list",
 "operation": "allowed_domains.list",
 "endpoint": "user"

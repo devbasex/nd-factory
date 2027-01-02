@@ -4,7 +4,7 @@ import { assignmentCodec, githubFlowCodec, githubInstallationCodec, primaryRepos
 import { accountGroupsCodec } from "./rows/account-groups.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
-import { mfaChallengeCodec, mfaConfirmationCodec, mfaMethodCodec, mfaRecoveryCodec, mfaSummaryCodec } from "./rows/mfa.ts";
+import { mfaChallengeCodec, mfaConfirmationCodec, mfaMethodCodec, mfaPhoneRequestCodec, mfaRecoveryCodec, mfaSummaryCodec } from "./rows/mfa.ts";
 import { firstGuideCodec } from "./rows/first-guides.ts";
 import { allowedDomainCodec, browserPresenceCodec, cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, pluginCodec, sessionRevocationCodec, understandingCodec, userCodec } from "./rows/users.ts";
 import { CONNECTOR_ROWS } from "./rows/connectors.ts";
@@ -165,6 +165,7 @@ export const TABLES = defineTables([
       { name: "mfa_challenge", skPattern: new RegExp(`^MFA_CHALLENGE#${ID}$`), codec: mfaChallengeCodec, writes: "append" },
       { name: "mfa_confirmation", skPattern: new RegExp(`^CONFIRMED#${ID}$`), codec: mfaConfirmationCodec, writes: "overwrite" },
       { name: "mfa_recovery", skPattern: new RegExp(`^MFA_RECOVERY#${ID}$`), codec: mfaRecoveryCodec, writes: "append" },
+      { name: "mfa_phone_request", skPattern: new RegExp(`^MFA_PHONE_REQUEST#${ID}$`), codec: mfaPhoneRequestCodec, writes: "overwrite" },
       { name: "first_guide", skPattern: /^FIRST_GUIDE$/, codec: firstGuideCodec, writes: "overwrite" },
       { name: "account_groups", skPattern: /^ACCOUNT_GROUPS$/, codec: accountGroupsCodec, writes: "overwrite" },
     ],

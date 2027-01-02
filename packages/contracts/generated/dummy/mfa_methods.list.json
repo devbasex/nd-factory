@@ -25,7 +25,8 @@
 ],
 "recovery_codes_left": 8,
 "confirmed_until": "2026-01-03T02:00:00.000Z",
-"recent_changes": []
+"recent_changes": [],
+"phone_ready": true
 }
 ],
 "next_cursor": null
@@ -44,7 +45,8 @@
 "methods": [],
 "recovery_codes_left": 0,
 "confirmed_until": null,
-"recent_changes": []
+"recent_changes": [],
+"phone_ready": false
 }
 ],
 "next_cursor": null
@@ -83,7 +85,8 @@
 "locked_until": null
 }
 }
-]
+],
+"phone_ready": false
 }
 ],
 "next_cursor": null

@@ -1,7 +1,7 @@
 import { ID_KINDS } from "@nd-factory/contracts/ids";
 import { describe, expect, it } from "vitest";
 import { createClock } from "../src/clock.ts";
-import { idEpochMs, newCodeVerifier, newConfirmCode, newId, newIdempotencyKey, newTokenSecret, parseId, type Id } from "../src/ids.ts";
+import { idEpochMs, newCodeVerifier, newConfirmCode, newId, newIdempotencyKey, newPhoneNumber, newTokenSecret, parseId, type Id } from "../src/ids.ts";
 
 // 単調性の状態はモジュールに 1 つあるため、このファイルの時計は前のテストより先の時刻から始める
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -101,6 +101,14 @@ describe("newTokenSecret", () => {
   it("呼ぶたびに違う値を作る", () => {
     const secrets = new Set(Array.from({ length: 20 }, () => newTokenSecret()));
     expect(secrets.size).toBe(20);
+  });
+});
+
+describe("newPhoneNumber", () => {
+  it("2 桁の数字で、1 桁の値は 0 で埋める", () => {
+    const numbers = Array.from({ length: 2_000 }, newPhoneNumber);
+    for (const number of numbers) expect(number).toMatch(/^\d{2}$/);
+    expect(numbers.some((number) => number.startsWith("0"))).toBe(true);
   });
 });
 

@@ -1,7 +1,7 @@
 import { accountGroupsKey, accountGroupsRow } from "../../src/rows/account-groups.ts";
 import { firstGuideKey, firstGuideRow } from "../../src/rows/first-guides.ts";
 import { firstGuideViewKey, firstGuideViewRow } from "../../src/rows/local/first-guide-views.ts";
-import { mfaChallengeKey, mfaChallengeRow, mfaConfirmationKey, mfaConfirmationRow, mfaMethodKey, mfaMethodRow, mfaRecoveryKey, mfaRecoveryRow, mfaSummaryKey, mfaSummaryRow } from "../../src/rows/mfa.ts";
+import { mfaChallengeKey, mfaChallengeRow, mfaConfirmationKey, mfaConfirmationRow, mfaMethodKey, mfaMethodRow, mfaPhoneRequestKey, mfaPhoneRequestRow, mfaRecoveryKey, mfaRecoveryRow, mfaSummaryKey, mfaSummaryRow } from "../../src/rows/mfa.ts";
 import { subPatrolPointerKey, subPatrolPointerRow } from "../../src/rows/local/sub-patrols.ts";
 import { acceptanceStartKey, acceptanceStartRow, acceptanceTestKey, acceptanceTestRow, acceptanceTestsKey, acceptanceTestsRow } from "../../src/rows/local/acceptance-tests.ts";
 import type { z } from "zod";
@@ -286,6 +286,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
   mfa_challenge: { schema: mfaChallengeRow, keyOf: mfaChallengeKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, user_id: USR, challenge_id: id("mfc", 1), cognito_sub: UUID, session_id: "session-1", use: { purpose: "register_totp", secret_ciphertext: "EXAMPLE" }, expires_at: AT, expire_at: 1797595445 } },
   mfa_confirmation: { schema: mfaConfirmationRow, keyOf: mfaConfirmationKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", user_id: USR, method_id: id("mfa", 1), last_critical_at: AT, expire_at: 1797595445 } },
   mfa_recovery: { schema: mfaRecoveryRow, keyOf: mfaRecoveryKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", user_id: USR, started_at: AT, recovery_code_hashes: [SHA], expire_at: 1797595445 } },
+  mfa_phone_request: { schema: mfaPhoneRequestRow, keyOf: mfaPhoneRequestKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", request_id: id("mfp", 1), user_id: USR, operation: "mfa_methods.delete", os: "macos", browser: "Chrome", number: "07", challenge: "EXAMPLE", state: "waiting", method_id: null, created_at: AT, expires_at: AT, expire_at: 1797595445 } },
   account_groups: { schema: accountGroupsRow, keyOf: accountGroupsKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, default_name: "default", groups: [{ group_id: id("acg", 1), name: "acme" }] } },
   plugin: {
     schema: pluginRow,

@@ -29,7 +29,8 @@ const ATTEMPTS = 3;
 const PUSHED_KINDS: ReadonlySet<NoticeRow["kind"]> = new Set(["approval", "question", "verification", "storage", "front", "mfa", "mfa_request"]);
 
 // 確かめの依頼は、本人の手元で答えられる端末にだけ送る。Slack はほかの人も読むことがあり、PC は依頼を出した側で、種類の無い通知先はどちらか分からない
-const reaches = (kind: NoticeRow["kind"], to: DestinationRow): boolean => kind !== "mfa_request" || (to.kind === "web_push" && (to.device === "phone" || to.device === "tablet"));
+export const asksPhone = (to: DestinationRow): boolean => to.kind === "web_push" && (to.device === "phone" || to.device === "tablet");
+const reaches = (kind: NoticeRow["kind"], to: DestinationRow): boolean => kind !== "mfa_request" || asksPhone(to);
 
 export const userPk = (userId: string): string => `USER#${userId}`;
 
