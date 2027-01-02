@@ -11,7 +11,7 @@ import { Button } from "../ui/button.tsx";
 import { fold, includesWords, wordsOf } from "./frame/search-candidates.ts";
 import { ConnectorNotes, ConnectorOffer, type Connectors, ConnectorsUnread, isAddMark, registryMark } from "./me-connectors.tsx";
 import { isSkillOnly, placeText, type PluginAdding, PluginAddingAsk, PluginOffer, refusedKey, useInView, usePluginAdding } from "./me-plugin-offer.tsx";
-import { type Entry, type Folder, type Place, placeKey, type PluginFolders, type RegistrySearch, useOfficialList, usePluginFolders, useRegistrySearch } from "./me-plugin-reads.ts";
+import { type Entry, type Folder, type Place, placeKey, type PluginFolders, refusalOf, type RegistrySearch, useOfficialList, usePluginFolders, useRegistrySearch } from "./me-plugin-reads.ts";
 
 // 追加のページの検索と、まとまりの一覧（docs/nd-factory/plugins.md の「検索して追加するページ」）
 
@@ -349,7 +349,7 @@ function PlacedOffer({ id, offer: { key, name, title, description, kind, place }
       name={title}
       from={id === "own" ? t("screens.plugins.source", { repository: placeText(place.repository, place.path) }) : t("screens.plugins.add.official")}
       kind={folder?.kind ?? kind}
-      refused={known !== undefined && "refused" in known ? known.refused : (folder?.problem ?? null)}
+      refused={refusalOf(known)}
       isReading={known === undefined && online && folders.stopped === null}
       isOfficial={id === "official"}
       onView={viewed(key)}

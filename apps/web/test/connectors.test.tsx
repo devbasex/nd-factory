@@ -9,6 +9,7 @@ import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { type ConnectorTeams, REVOKE_STEPS } from "../src/screens/me-connectors.tsx";
 import { PluginList } from "../src/screens/me-plugins.tsx";
+import { capacityTextOf, capacityWords, refusedAtLimit } from "./support/capacity.ts";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./support/render.tsx";
 import { installLocks } from "./support/signout-env.ts";
 
@@ -470,6 +471,18 @@ describe("新しいバージョンと使うプロジェクト", () => {
     expect(page.calls("plugins.update")).toMatchObject([{ version: 1, commit_sha: NEW }, { version: 2, commit_sha: OLD }]);
   });
 
+  const LARGE = refusedAtLimit("plugin_too_large", 30 * 1024 * 1024, 20 * 1024 * 1024);
+  it.each([
+    ["値が付いていれば、今の値・上限・減らし方を理由の下に出す", LARGE, capacityWords(LARGE.capacity)],
+    ["値が付いていなければ、理由の文だけを出す", { ok: false, status: 409, reason: "plugin_too_large" } as const, undefined],
+  ])("新しいバージョンが大きすぎて読めないとき、%s", async (_name, answer, words) => {
+    const page = open({ noConnectors: true, plugins: [TOOLS], answers: { "plugin_catalog.get": () => answer } });
+    await until(() => expect(page.host.querySelector('[data-part="has-new"]')).not.toBeNull());
+    openMore(page.host);
+    await until(() => expect(page.host.querySelector('[data-part="new-version"] [data-reason="plugin_too_large"]')).not.toBeNull());
+    expect(capacityTextOf(page.host.querySelector('[data-part="new-version"]')!)).toBe(words);
+  });
+
   it("新しいバージョンが使えないものなら、理由を出して「更新する」を出さない。中身を読めないだけなら、理由と「更新する」を出す", async () => {
     const page = open({ noConnectors: true, plugins: [TOOLS], answers: { "plugin_catalog.get": () => folderOf({ problem: "plugin_needs_writable_folder" }) } });
     await until(() => expect(page.host.querySelector("[data-plugin]")).not.toBeNull());
@@ -823,5 +836,17 @@ describe("自分で足すコネクタ（#3755）", () => {
     const page = await openTools({ answers: { "connection_tools.list": () => ({ ok: false, status: 503, reason }) } });
     await until(() => expect(page.host.querySelector('[data-part="tools-unread"]')?.textContent).toContain(t(`errors.reason.${reason}` as "errors.reason.connector_unreachable")));
     expect(page.host.querySelector('[data-part="tools-unread"] button')).not.toBeNull();
+  });
+
+  const LARGE = refusedAtLimit("connector_tools_too_large", 300 * 1024, 200 * 1024);
+  it.each([
+    ["値が付いていれば、今の値・上限・減らし方を理由の下に出す", LARGE, capacityWords(LARGE.capacity)],
+    ["値が付いていなければ、理由の文だけを出す", { ok: false, status: 409, reason: "connector_tools_too_large" } as const, undefined],
+  ])("道具の一覧が大きすぎるとき、%s", async (_name, answer, words) => {
+    const { t } = createI18n("ja", "UTC", () => NOW);
+    const page = await openTools({ answers: { "connection_tools.list": () => answer } });
+    const unread = () => page.host.querySelector('[data-part="tools-unread"]');
+    await until(() => expect(unread()?.textContent).toContain(t("errors.reason.connector_tools_too_large")));
+    expect(capacityTextOf(unread()!)).toBe(words);
   });
 });
