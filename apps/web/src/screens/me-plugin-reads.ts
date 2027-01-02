@@ -1,9 +1,10 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import type { ItemOf, ResultOf } from "@nd-factory/contracts/operation";
 import { PLUGIN_PROBLEMS } from "@nd-factory/contracts/plugins";
 import { useEffect, useRef, useState } from "react";
 import type { ListRow, OneItem, OpNamed, RouteClient, ScreenIo } from "../app/operations.ts";
 import type { ApiReply } from "../offline/api-transport.ts";
-import { handleAuthReply, type ItemResult } from "./shared/reply-verdict.ts";
+import { capacityOf, handleAuthReply, type ItemResult } from "./shared/reply-verdict.ts";
 
 // プラグインを追加するページの読み出し（docs/nd-factory/plugins.md の「検索して追加するページ」）。
 // 公式の一覧は初めに全部読み、中身は要る行の分だけを読む
@@ -14,8 +15,8 @@ export type Entry = ListRow<"plugin_catalog.list">;
 export type Place = NonNullable<Entry["place"]>;
 export type Catalog = OneItem<"plugin_catalog.get">;
 export type Folder = Catalog["plugins"][number];
-/** 読めなかった理由 */
-export type Refused = { refused: string };
+/** 読めなかった理由。capacity は、待っても通らない上限で断られ、API が今の値・上限・減らし方を返したときだけ持つ */
+export type Refused = { refused: string; capacity?: Capacity };
 
 type ReadName = "plugin_catalog.get" | "plugin_catalog.list";
 type Answer<N extends ReadName> = Extract<ResultOf<OpNamed<N>>, { ok: true }>;
@@ -37,7 +38,7 @@ async function ask<N extends ReadName>(client: RouteClient<"R14">, io: ScreenIo,
     if (!reply.result.ok) return { refused: reply.result.reason };
     const first = reply.result.results[0] as ItemResult | undefined;
     if (first === undefined) return UNAVAILABLE;
-    return first.ok ? (first as Answer<N>) : { refused: first.reason };
+    return first.ok ? (first as Answer<N>) : { refused: first.reason, ...capacityOf(first) };
   } catch {
     // 送れなかったことは、読めないとして理由の文と「もう一度読む」で出す
     return UNAVAILABLE;
@@ -153,6 +154,13 @@ async function readFolder(client: RouteClient<"R14">, io: ScreenIo, place: Place
   const catalog = await readCatalog(client, io, { repository, path, commit_sha });
   if ("refused" in catalog) return catalog;
   return catalog.plugins.find((folder) => folder.path === path) ?? { refused: "plugin_invalid" };
+}
+
+/** 読んだ中身を使えない理由。使えるか、まだ読んでいなければ null */
+export function refusalOf(found: Folder | Refused | undefined): Refused | null {
+  if (found === undefined) return null;
+  if ("refused" in found) return found;
+  return found.problem === null ? null : { refused: found.problem };
 }
 
 export type PluginFolders = {

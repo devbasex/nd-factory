@@ -5,7 +5,8 @@ import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
-import { type Folder, type Place, placeKey, RETURN_TO } from "./me-plugin-reads.ts";
+import { type Folder, type Place, placeKey, type Refused, RETURN_TO } from "./me-plugin-reads.ts";
+import { CapacityNote } from "./shared/capacity-note.tsx";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
@@ -104,7 +105,7 @@ type OfferProps = {
   // 中身。読めていなければ null
   folder: Folder | null;
   // 追加できない理由。追加できるか、まだ分からなければ null
-  refused: string | null;
+  refused: Refused | null;
   isReading?: boolean;
   isOfficial?: boolean;
   adding: PluginAdding;
@@ -162,10 +163,13 @@ function OfferAbout({ name, description, from, kind, contents, refused, isReadin
       )}
       {isReading ? <p className="nd-note">{t("screens.plugins.add.readingContents")}</p> : null}
       {refused === null ? null : (
-        <p className="nd-error" data-reason={refused}>
-          {isAdded ? null : `${t("screens.plugins.add.cannot")} `}
-          {t(refusedKey(refused))}
-        </p>
+        <>
+          <p className="nd-error" data-reason={refused.refused}>
+            {isAdded ? null : `${t("screens.plugins.add.cannot")} `}
+            {t(refusedKey(refused.refused))}
+          </p>
+          {refused.capacity === undefined ? null : <CapacityNote capacity={refused.capacity} />}
+        </>
       )}
     </div>
   );

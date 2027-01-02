@@ -8,6 +8,7 @@ import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import type { Locale } from "../src/i18n/locales.ts";
 import { PluginAdd } from "../src/screens/me-plugin-add.tsx";
+import { capacityTextOf, capacityWords, refusedAtLimit } from "./support/capacity.ts";
 import { click, NOW, render, typeInto, unmountAll, until } from "./support/render.tsx";
 import { installLocks } from "./support/signout-env.ts";
 
@@ -156,6 +157,24 @@ describe("公式の一覧を読めないとき", () => {
     expect(stoppedAt).toBeLessThan(9);
     click(notice(page.host)!.querySelector("button"));
     await until(() => expect(page.reads().length).toBeGreaterThan(stoppedAt));
+  });
+});
+
+describe("中身が大きすぎて断られたとき", () => {
+  const LARGE = refusedAtLimit("plugin_too_large", 30 * 1024 * 1024, PLUGIN_BYTES_MAX);
+  const BARE: Answer = { ok: false, status: 409, reason: "plugin_too_large" };
+  const official: ListAnswer = { ok: true, items: [entry(1)], next_cursor: null };
+
+  it.each([
+    ["値が付いていれば、今の値・上限・減らし方を理由の下に出す", LARGE, capacityWords(LARGE.capacity)],
+    ["値が付いていなければ、理由の文だけを出す", BARE, undefined],
+  ])("%s", async (_name, catalog, words) => {
+    const page = open({ catalog, official });
+    page.read("acme/skills");
+    for (const place of ['[data-part="repository"]', '[data-offer="listed-1"]']) {
+      await until(() => expect(page.host.querySelector(`${place} [data-reason="plugin_too_large"]`)).not.toBeNull());
+      expect(capacityTextOf(page.host.querySelector(place)!)).toBe(words);
+    }
   });
 });
 
