@@ -16,6 +16,7 @@ import { NEW_TAB } from "../shared/refusal-next-step.tsx";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
+import { RemainingNote } from "../shared/truncated-note.tsx";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { NdfHomeCreate } from "../work/ndf-home-create.tsx";
 import { useConnectorTeam } from "./connector-team.tsx";
@@ -409,13 +410,24 @@ type BranchFieldProps = { client: RouteClient<"R2">; online: boolean; containers
 function BranchField({ client, online, containers, repository, branch, onChange }: BranchFieldProps) {
   const { t } = useI18n();
   const read = useBranchContainers(client, online);
-  const { branches } = knownRepository(read ?? containers, repository);
+  const { branches, remaining } = knownRepository(read ?? containers, repository);
   return (
     <>
       <TextField label={t("local.start.branch")} value={branch} onChange={onChange} suggestions={branches} />
       <p className="nd-note" data-part="branch-note">
         {t("local.start.branchNote")} {read !== undefined && branches.length === 0 ? t("local.start.branchesUnknown") : null}
       </p>
+      <RemainingNote
+        remaining={remaining}
+        all={
+          <>
+            {t("local.start.branchesRemaining")}{" "}
+            <a href={`https://github.com/${repository}/branches/all`} {...NEW_TAB}>
+              {t("local.start.branchesAll")}
+            </a>
+          </>
+        }
+      />
     </>
   );
 }

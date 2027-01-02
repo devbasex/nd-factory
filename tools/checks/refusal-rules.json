@@ -88,7 +88,6 @@
       "apps/nd-runtime/src/session-approvals.ts": 1,
       "apps/nd-runtime/src/session-asks.ts": 1,
       "apps/nd-runtime/src/session-handoffs.ts": 1,
-      "apps/nd-runtime/src/session-manager/start.ts": 1,
       "apps/nd-runtime/src/session-terminals.ts": 1,
       "apps/nd-runtime/src/storage-asks.ts": 1,
       "apps/nd-runtime/src/storage.ts": 1,

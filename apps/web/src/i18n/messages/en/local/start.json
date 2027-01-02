@@ -189,6 +189,8 @@
       },
       "name": "Session name",
       "nameNote": "Leave empty to show the name of the working folder",
+      "branchesRemaining": "You can also type the name of a branch that is not suggested.",
+      "branchesAll": "See all branches on GitHub",
       "branchesUnknown": "Branch suggestions for this repository are not available yet. You can type a name and start",
       "ndfMissing": "This repository has no NDF settings yet. We recommend starting a session and asking it to set up NDF first",
       "existing": {

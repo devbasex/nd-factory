@@ -267,8 +267,13 @@ echo "{\\"status\\":\\"$2\\"}"
     await sh(`git init -q -b main origin && cd origin && ${commit} -m 1 && git branch feature/login && cd .. && git clone -q origin web`);
     const script = `bash ${fileURLToPath(new URL("../session/session.sh", import.meta.url))} clone acme/web`;
     const lines = async () => (await sh(script)).trim().split("\n").sort();
-    expect(await lines()).toEqual(["branch: feature/login", "branch: main", "docker: no", "login: acme-dev", "ndf: no"]);
+    expect(await lines()).toEqual(["branch: feature/login", "branch: main", "branches: 2", "docker: no", "login: acme-dev", "ndf: no"]);
     await sh(`cd web && mkdir .ndf && echo '{}' > .ndf/release.json && git add .ndf`);
     expect(await lines()).toContain("ndf: yes");
+    // 候補は 31 個で切り、全部の数は切らずに答える
+    await sh("for n in $(seq 40); do git -C web update-ref refs/remotes/origin/many/$n origin/main; done");
+    const many = await lines();
+    expect(many).toContain("branches: 42");
+    expect(many.filter((line) => line.startsWith("branch: ")).length).toBeLessThanOrEqual(31);
   });
 });

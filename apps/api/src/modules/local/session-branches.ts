@@ -64,10 +64,16 @@ export async function movedBranches(db: Db, source: SessionContainerRow, target:
   return facts !== null && splits(await maySplit()) ? splitFacts(target, facts) : UNCHANGED;
 }
 
-/** 1 台のマシンのセッションの、一覧に出すリポジトリの値を返す関数。分けた行は、頼まれていて、分けたセッションがあるときだけ読む。読まなかったときと、行が無いときは、ブランチの一覧を空にする */
+/** 1 台のマシンのセッションの、一覧に出すリポジトリの値を返す関数。分けた行は、頼まれていて、分けたセッションがあるときだけ読む。読まなかったときと、行が無いときは、ブランチの一覧を空にし、残りの数も付けない */
 export async function repositoryFactsReader(db: Db, machineId: string, rows: readonly SessionContainerRow[], isAsked: boolean): Promise<(row: SessionContainerRow) => RepositoryFacts | null> {
   const isNeeded = isAsked && rows.some((row) => isApart(row.repository_facts));
   const apart = isNeeded ? await loadAll<SessionBranchesRow>(db, sessionBranchesCodec, `MACHINE#${machineId}`, SESSION_BRANCHES_PREFIX, "local", false) : [];
   const branchesOf = new Map(apart.map(({ row }) => [row.session_id, row.branches]));
-  return ({ session_id, repository_facts: facts }) => (facts === undefined ? null : { ...facts, branches: facts.branches ?? branchesOf.get(session_id) ?? [] });
+  return ({ session_id, repository_facts: facts }) => {
+    if (facts === undefined) return null;
+    const branches = facts.branches ?? branchesOf.get(session_id);
+    if (branches !== undefined) return { ...facts, branches };
+    const { branches_remaining: _remaining, ...rest } = facts;
+    return { ...rest, branches: [] };
+  };
 }

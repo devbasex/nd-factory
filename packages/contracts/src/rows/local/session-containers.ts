@@ -4,7 +4,7 @@ import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
 import { githubLogin, utcDateTime } from "../../values.ts";
 import { groupedRowCodecs, sessionAccountGroup } from "../account-groups.ts";
-import { expireAt, overwriteRow, type RowKey } from "../common.ts";
+import { expireAt, overwriteRow, restCount, type RowKey } from "../common.ts";
 import { secretName } from "../secrets.ts";
 import { consultation, consultationHandover, consultationPush } from "./consultations.ts";
 import { contextExtension } from "./context-extension.ts";
@@ -78,7 +78,7 @@ export const SESSION_NAME_MAX = 64;
 export const sessionName = z.string().min(1).max(SESSION_NAME_MAX);
 
 // マシンがクローンして確かめた、リポジトリの値。GitHub App には中身を読む権限が無いので、始めるたびに nd ランタイムが知らせる。
-// ndf は .ndf/ のファイルがあるか、branches はリモートのブランチ（最後のコミットの新しい順）、github_login はセッションに連携した GitHub の
+// ndf は .ndf/ のファイルがあるか、branches はリモートのブランチ（最後のコミットの新しい順）、branches_remaining は branches に載せなかった残りの数、github_login はセッションに連携した GitHub の
 // アカウントの名前（本人が担当者の Issue を数えるのに使う。#2235）。読めなかったときと、前の nd ランタイムでは無い。
 // 次の 3 つは、承認の範囲の値（docs/nd-factory/detail/users-and-teams.md の「既定のブランチの承認の範囲」）。phase は既定のブランチの .ndf/project.json の値、approval_elsewhere は承認の要り方を
 // 別に設定してあるか、phase_recommended は NDF が勧める値である。読めなかった値と、前の nd ランタイムでは無い。
@@ -89,6 +89,7 @@ const approvalPhase = z.enum(["initial", "early", "production"]);
 export const repositoryFacts = z.strictObject({
   ndf: z.boolean(),
   branches: z.array(branchName).max(REPOSITORY_BRANCHES_MAX),
+  branches_remaining: restCount,
   github_login: githubLogin.optional(),
   phase: approvalPhase.optional(),
   approval_elsewhere: z.boolean().optional(),

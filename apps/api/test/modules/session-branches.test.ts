@@ -104,6 +104,30 @@ describe("新しいセッションの動いた知らせ", () => {
   });
 });
 
+describe("候補に載せなかったブランチの残りの数（#4163）", () => {
+  const CUT = { ...FACTS, branches_remaining: 12 };
+
+  it.each([
+    ["分けた形", NEW_FORM],
+    ["前の形", OLD_FORM],
+  ])("%s の行に残し、一覧に返す。次の知らせに無ければ消す", async (_name, reader) => {
+    const at = setup(reader, STARTING);
+    await at.report({ kind: "running", repository: CUT });
+    expect(at.containerOf()?.["repository_facts"]).toMatchObject({ branches_remaining: 12 });
+    expect(await at.listed()).toStrictEqual(CUT);
+    at.session({ ...STARTING, repository_facts: at.containerOf()?.["repository_facts"] as SessionContainerRow["repository_facts"] });
+    await at.report({ kind: "running", repository: FACTS });
+    expect(await at.listed()).toStrictEqual(FACTS);
+  });
+
+  it("分けた一覧を頼まれずに読まなかったときは、残りの数も返さない", async () => {
+    const at = setup(NEW_FORM, STARTING);
+    await at.report({ kind: "running", repository: CUT });
+    const { items } = await at.read(human(OWNER), "session_containers.list", { machine_id: MCH });
+    expect((items as { repository_facts: unknown }[])[0]?.repository_facts).toStrictEqual({ ...REST, branches: [] });
+  });
+});
+
 // 最初の 1 件の案内が、承認の範囲の段を決めるのに使う値（#4013）
 describe("承認の範囲の値を持つ知らせ", () => {
   it.each<[string, Reader, object]>([
