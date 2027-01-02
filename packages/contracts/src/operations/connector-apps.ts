@@ -3,6 +3,7 @@ import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { companyDomains, connectorAppRow, connectorId } from "../rows/connectors.ts";
+import { DOMAIN_MISSING } from "./connections.ts";
 import { at, version } from "./fields.ts";
 import { missionClosed, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -28,7 +29,7 @@ const { client_id } = connectorAppRow.shape;
 const client_secret = z.string().min(1).max(4_096).regex(/^[\x21-\x7e]+$/);
 
 // フロントの入力欄。入れ替えでは、クライアントの ID を省ける
-const CREATE_FIELDS = z.strictObject({ client_id, client_secret });
+const CREATE_FIELDS = z.strictObject({ client_id, client_secret, company_domains: companyDomains.optional() });
 const UPDATE_FIELDS = z.strictObject({ client_id: client_id.optional(), client_secret });
 
 const target = { ...teamScopeItem.shape, connector: connectorId };
@@ -43,11 +44,11 @@ export const CONNECTOR_APP_OPERATIONS = [
     reasons: [FEATURE_DISABLED],
     examples: { normal: [list(APPS)], edge: [list([])], after: { "connector_apps.create": CREATED, "connector_apps.update": REPLACED } },
   }),
-  // company_domains は、チームの会社のドメイン（connector_companies の同じ行）を書き換える。省けば変えない。
+  // company_domains は、チームの会社のドメイン（connector_companies の同じ行）を書き換える。省けば変えないが、会社を見分ける種類（宣言の company_claim）では、ドメインが空のチームは省けない。
   // 添えた要素は、connector_companies.update と同じ理由でミッションの証明に閉じる
   human("connector_apps.create", ["F3"], "connector_apps.list", { ...OWNER_ONLY_IDEMPOTENT, ...AUDITED, secretInput: true, ...missionClosed("/t/{team_id}?item=connectors", "per_item") }, {
     fields: CREATE_FIELDS,
-    item: itemWith(CREATE_FIELDS, { ...target, company_domains: companyDomains.optional(), idempotency_key: uuidValue }),
+    item: itemWith(CREATE_FIELDS, { ...target, idempotency_key: uuidValue }),
     sameTarget,
     secretFields: ["client_secret"],
     reasons: [
@@ -55,6 +56,7 @@ export const CONNECTOR_APP_OPERATIONS = [
       // 相手へ自動で登録する種類で、チームの登録が要らない
       { code: "connector_app_unneeded", status: 400, when: "always", ground: "corruption" },
       { code: "connector_app_taken", status: 409, when: "always", ground: "corruption" },
+      DOMAIN_MISSING,
     ],
     result: okItem(listedRow),
     after: [{ read: "connector_apps.list", target: "result.item.connector" }],

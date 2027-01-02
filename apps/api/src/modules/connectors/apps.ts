@@ -8,7 +8,7 @@ import { load, loadAll, ownedTeam } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/index.ts";
 import { pageOf } from "../teams/rules.ts";
 import type { ConnectorCipher } from "./cipher.ts";
-import { companyDomainsWrite } from "./companies.ts";
+import { companyDomainsWrite, hasCompanyDomains } from "./companies.ts";
 import { type Handle, NOT_FOUND, OFF, refused, whenConnectorsOn } from "./gate.ts";
 
 // チームのアプリの登録の操作（docs/nd-factory/connector-connections.md の「チームのアプリの操作」）。
@@ -22,6 +22,7 @@ type AppRef = Pick<ConnectorAppRow, "holder_id" | "connector">;
 const TABLE = "connectors";
 const TAKEN = refused(409, "connector_app_taken");
 const UNNEEDED = refused(400, "connector_app_unneeded");
+const DOMAIN_MISSING = refused(409, "domain_missing");
 const MISMATCH = refused(409, "version_mismatch");
 
 const refOf = ({ team_id, connector }: { readonly team_id: string; readonly connector: string }): AppRef => ({ holder_id: team_id as Id<"team">, connector });
@@ -54,6 +55,8 @@ const create = (deps: ConnectorAppModuleDeps): Handle => async (raw, ctx, on) =>
   if (!owned.ok) return owned.refused;
   const ref = refOf(item);
   if ((await readApp(ctx, ref)) !== null) return TAKEN;
+  // 会社を見分ける種類は、照らす会社のドメインが空のまま登録させない
+  if (connector.company_claim !== undefined && item.company_domains === undefined && !(await hasCompanyDomains(ctx, ref.holder_id))) return DOMAIN_MISSING;
   const written = { holder_id: ref.holder_id, updated_by: owned.person, updated_at: ctx.clock.iso() };
   const row = { version: 1, ...ref, ...written, app_id: newId("cap", ctx.clock), client_id: item.client_id };
   const domainWrites = item.company_domains === undefined ? [] : [await companyDomainsWrite(ctx, written, item.company_domains)];

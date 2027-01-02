@@ -109,10 +109,10 @@ function fakeGoogle() {
   return { google, fetch };
 }
 
-async function world(company: object = { company_domains: DOMAINS }) {
+async function world() {
   const { google, fetch } = fakeGoogle();
   const w = setup({ on: ["connectors", "connectors.google_workspace", "account_groups"], peer: fetch });
-  expect(await w.call(ME, "connector_apps.create", { team_id: TEAM, connector: ID, ...APP, ...company })).toEqual(CONNECTED);
+  expect(await w.call(ME, "connector_apps.create", { team_id: TEAM, connector: ID, ...APP, company_domains: DOMAINS })).toEqual(CONNECTED);
   const start = (item: object = { team_id: TEAM }) => w.call(ME, "connections.create", { connector: ID, ...item });
   const approve = (started: Result) => {
     const query = new URL(started.item["authorize_url"] as string).searchParams;
@@ -291,7 +291,8 @@ describe("許可したアカウントの会社", () => {
   });
 
   it("会社をまだ決めていないチームでも、domain_missing を返し、接続も token も残さない", async () => {
-    const w = await world({});
+    const w = await world();
+    w.table.remove("connectors", connectorCompanyKey({ holder_id: TEAM }));
     expect(await w.finish(w.approve(await w.start()))).toEqual(DOMAIN_MISSING);
     expect(saved(w)).toEqual([]);
   });

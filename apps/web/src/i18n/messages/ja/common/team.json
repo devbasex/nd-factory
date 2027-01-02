@@ -124,6 +124,13 @@
         "required": "クライアントの秘密を入力してください",
         "tooLong": "クライアントの秘密が長すぎます",
         "invalid": "クライアントの秘密に、空白・改行・全角の文字が入っています。コピーし直してください"
+      },
+      "company_domains": {
+        "label": "会社のドメイン（必須）",
+        "required": "会社のドメインを入力してください",
+        "tooFew": "会社のドメインを入力してください",
+        "tooMany": "会社のドメインが多すぎます",
+        "invalid": "example.com のように、ドメインだけを入力してください"
       }
     },
     "connector_apps_update": {
@@ -138,6 +145,25 @@
         "required": "クライアントの秘密を入力してください",
         "tooLong": "クライアントの秘密が長すぎます",
         "invalid": "クライアントの秘密に、空白・改行・全角の文字が入っています。コピーし直してください"
+      }
+    },
+    "connector_companies_update": {
+      "company_domains": {
+        "label": "会社のドメイン（必須）",
+        "required": "会社のドメインを入力してください",
+        "tooFew": "会社のドメインを入力してください",
+        "tooMany": "会社のドメインが多すぎます",
+        "invalid": "example.com のように、ドメインだけを入力してください"
+      },
+      "google_cloud_projects": {
+        "label": "使ってよい Google Cloud のプロジェクト",
+        "tooMany": "プロジェクトが多すぎます",
+        "invalid": "プロジェクトの名前でなく、プロジェクト ID（acme-prod など）を入力してください"
+      },
+      "aws_accounts": {
+        "label": "使ってよい AWS のアカウント",
+        "tooMany": "アカウントが多すぎます",
+        "invalid": "AWS のアカウント ID を、12 桁の数字で入力してください"
       }
     }
   }

@@ -1,7 +1,7 @@
 import { type CallToolResult, createMcpHandler, Server } from "@modelcontextprotocol/server";
 import { GWSCLI_TOKEN_PATH } from "@nd-factory/contracts/connectors";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { type ConnectorConnectionRow, connectorConnectionWriterOf, connectorValueCodec } from "@nd-factory/contracts/rows/connectors";
+import { connectorCompanyKey, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorValueCodec } from "@nd-factory/contracts/rows/connectors";
 import { expect } from "vitest";
 import { AT, base, CONNECTED, ME, setup } from "./connection-harness.ts";
 import { CNN } from "./connector-harness.ts";
@@ -33,8 +33,10 @@ export async function seedOldGoogle(over: Partial<ConnectorConnectionRow>, domai
       return Response.json({ access_token, token_type: "Bearer", expires_in: 3_599, scope });
     },
   });
-  const app = await w.call(ME, "connector_apps.create", { team_id: TEAM, connector: ID, client_id: "google-client", client_secret: "google-secret", ...(domains === undefined ? {} : { company_domains: domains }) });
+  const app = await w.call(ME, "connector_apps.create", { team_id: TEAM, connector: ID, client_id: "google-client", client_secret: "google-secret", company_domains: domains ?? ["example.com"] });
   expect(app).toEqual(CONNECTED);
+  // ドメインが要るようになる前に登録したチームには、会社の行が無い
+  if (domains === undefined) w.table.remove("connectors", connectorCompanyKey({ holder_id: TEAM }));
   const app_id = w.rows("APP#")[0]!["app_id"] as `cap_${string}`;
   w.table.seed("connectors", writeRow(connectorConnectionWriterOf(over), { ...base, connection_id: CNN, holder_id: OWNER, connector: ID, app: { kind: "team", team_id: TEAM, app_id }, access: "write", state: "connected", connected_at: AT, updated_at: AT, ...over }));
   const ref = { holder_id: OWNER, target_id: CNN } as const;
