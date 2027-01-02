@@ -19,6 +19,12 @@ type Stops = Pick<MachineRow, "stop" | "stop_wanted">;
 /** 休ませた・終了したか、その操作を PC がまだ受けていないか、切り離している途中か。真の間は、始める操作を断る（pc-stop.md の「自動では動き出さない」） */
 export const isResting = ({ stop, stop_wanted, detach }: Stops & Pick<MachineRow, "detach">): boolean => detach !== undefined || (stop_wanted !== undefined && stop_wanted.order.kind !== "start") || (stop !== undefined && stop.mark.phase !== "starting");
 
+/**
+ * このハートビートの前に、持ち主が PC を休ませたか終了したか。row はハートビートを書く前の行なので、戻した後の初めての回も真になる。
+ * つながらない間に休ませて戻した PC は、届いた印で分かる。PC の再起動などの後の再開（from が os）は含めない
+ */
+export const hasRested = (row: Parameters<typeof isResting>[0], reported: HeartbeatRequest["stop"]): boolean => isResting(row) || (row.stop === undefined && reported !== undefined && reported.from !== "os");
+
 /** 受けられない版に戻った PC への、終了する指示か。渡すと応答ごと読めなくなるので、渡さずに取り消す */
 const isUndeliverable = (order: MachineStopOrder, canQuit: boolean): boolean => order.kind === "quit" && !canQuit;
 

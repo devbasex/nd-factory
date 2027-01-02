@@ -1,14 +1,15 @@
 import { type LocalEnvAsk, type LocalEnvReport, sessionReport, type SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { localEnvKey, type LocalEnvRow } from "@nd-factory/contracts/rows/local/local-envs";
+import type { MachineStopMark } from "@nd-factory/contracts/rows/local";
 import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { Principal } from "@nd-factory/core/auth";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
 import { sessionReportsCreate } from "../../src/modules/local/containers.ts";
-import { localEnvHandlers, localEnvsHeartbeat, localEnvsWanted } from "../../src/modules/local/local-envs.ts";
+import { localEnvHandlers, localEnvsHeartbeat, localEnvStartsDropped, localEnvsWanted } from "../../src/modules/local/local-envs.ts";
 import { bodyOf, heartbeatBody, newEnv, register, send } from "./machine-harness.ts";
-import { delegation, GATE_KEY, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, mission, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, world } from "./world.ts";
+import { delegation, GATE_KEY, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, mission, OTHER_PRJ, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // ローカル検証環境の操作（docs/nd-factory/local-environment.md の「持ち主と寿命」「見せる相手の範囲」「NDF との分担」）
 
@@ -16,6 +17,9 @@ const ME = human(OWNER);
 const TARGET = { machine_id: MCH, project_id: PRJ };
 const NOT_FOUND = refusal(404, "not_found");
 const WRITES = ["local_envs.open", "local_envs.start", "local_envs.stop", "local_envs.remove"] as const;
+
+const STOP_MARK: MachineStopMark = { kind: "rest", generation: 3, stopped_at: "2026-12-21T03:30:00.000Z", from: "front", sessions: [], phase: "stopped", left: [] };
+const REPORTED_STOP = { mark: STOP_MARK, progress: null, received_at: "2026-12-21T03:30:00.000Z" };
 
 const setup = ({ on = true }: { readonly on?: boolean } = {}) => {
   const w = world();
@@ -186,6 +190,29 @@ describe("動かす・止める・消す", () => {
       at.localEnv();
       for (const operation of WRITES) expect(await at.read(ME, operation, TARGET)).toEqual(refusal(409, "machine_offline"));
     }
+  });
+
+  it.each([
+    ["休ませた PC", { stop: REPORTED_STOP }],
+    ["休ませる指示をまだ受けていない PC", { stop_wanted: { order: { kind: "rest", order_id: uuid(7), force: false }, at: "2026-12-21T03:30:00.000Z" } }],
+  ] as const)("%sでは、動かす頼みを machine_stopped で断って残さず、止める・消す頼みは受ける（#3920）", async (_, over) => {
+    const at = setup();
+    at.machine(MCH, OWNER, { runtime_features: ["local_environment"], ...over });
+    at.localEnv({ state: "stopped" });
+    expect(await at.read(ME, "local_envs.start", TARGET)).toEqual(refusal(409, "machine_stopped"));
+    expect(at.row()).toMatchObject({ version: 1, request: null });
+    at.localEnv({ state: "running" });
+    for (const kind of ["stop", "remove"] as const) {
+      expect((await at.read(ME, `local_envs.${kind}`, TARGET)).item).toEqual({ ...TARGET, requested: kind });
+      expect(at.row()).toMatchObject({ request: { kind } });
+    }
+  });
+
+  it("戻している途中の PC では、動かす頼みを受ける", async () => {
+    const at = setup();
+    at.machine(MCH, OWNER, { runtime_features: ["local_environment"], stop: { ...REPORTED_STOP, mark: { ...STOP_MARK, phase: "starting" } } });
+    at.localEnv({ state: "stopped" });
+    expect((await at.read(ME, "local_envs.start", TARGET)).item).toEqual({ ...TARGET, requested: "start" });
   });
 });
 
@@ -366,11 +393,11 @@ describe("nd ランタイムとの受け渡し", () => {
 
 describe("ハートビートでの受け渡し", () => {
   const REQUEST = { kind: "stop", requested_at: "2026-12-11T03:00:00.000Z" } as const;
-  const start = async ({ on = true, features = "local_environment" }: { readonly on?: boolean; readonly features?: string } = {}) => {
+  const start = async ({ on = true, features = "local_environment", request = REQUEST }: { readonly on?: boolean; readonly features?: string; readonly request?: LocalEnvRow["request"] } = {}) => {
     const lines: string[] = [];
     const e = await newEnv({ logSink: (line) => lines.push(line) });
     const seeded = setup({ on });
-    seeded.localEnv({ request: REQUEST });
+    seeded.localEnv({ request });
     for (const name of ["saas", "teams", "projects"] as const) for (const row of seeded.table.rows(name)) e.table.seed(name, row);
     e.table.seed("local", seeded.row() as never);
     let { token, nonce } = await register(e);
@@ -397,6 +424,33 @@ describe("ハートビートでの受け渡し", () => {
     expect(await at.beat({ paused: true })).not.toHaveProperty("local_envs_wanted");
     await at.beat({ paused: true, local_envs: [{ project_id: PRJ, env: STOPPED_ENV }], local_env_results: [ASK] });
     expect(at.row()).toMatchObject({ state: "stopped", request: null });
+  });
+
+  it.each([
+    ["休ませた印が届いてから戻した", [{ stop: STOP_MARK }, {}]],
+    ["終了して、戻している途中の印が初めて届いた", [{ stop: { ...STOP_MARK, kind: "quit", phase: "starting" } }, {}]],
+    ["一時停止の間に休ませてから戻した", [{ paused: true, stop: STOP_MARK }, {}]],
+  ] as const)("休ませる前に残っていた動かす頼みは、%s PC に渡さずに捨てる（#3920）", async (_, beats) => {
+    const at = await start({ request: { ...REQUEST, kind: "start" } });
+    for (const over of beats) expect(await at.beat(over)).not.toHaveProperty("local_envs_wanted");
+    expect(at.row()).toMatchObject({ request: null });
+  });
+
+  it("PC の再起動からの再開では、残っていた動かす頼みを今と同じに渡す", async () => {
+    const at = await start({ request: { ...REQUEST, kind: "start" } });
+    expect((await at.beat({ stop: { ...STOP_MARK, from: "os", phase: "starting" } }))["local_envs_wanted"]).toEqual([{ ...ASK, kind: "start" }]);
+  });
+
+  it("戻した後の初めてのハートビートと並んで頼んだ分は、捨てない", async () => {
+    const at = setup();
+    at.localEnv({ request: { kind: "start", requested_at: new Date(at.now.ms).toISOString() } });
+    await localEnvStartsDropped(at.db, MCH, at.now.ms);
+    expect(at.row()).toMatchObject({ request: { kind: "start" } });
+  });
+
+  it.each(["stop", "remove"] as const)("休ませる前に残っていた %s の頼みは、休ませている間も戻した後も渡す（#3920）", async (kind) => {
+    const at = await start({ request: { ...REQUEST, kind } });
+    for (const over of [{ stop: STOP_MARK }, {}]) expect((await at.beat(over))["local_envs_wanted"]).toEqual([{ ...ASK, kind }]);
   });
 
   it.each([

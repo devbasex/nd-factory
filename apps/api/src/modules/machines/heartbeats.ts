@@ -22,7 +22,7 @@ import { supportsFeature } from "./features.ts";
 import { type FrontChecked, frontCheck, NOT_CHECKED } from "./front-check.ts";
 import type { RuntimeFacts } from "./features.ts";
 import { detachWantedFor, dropDetachChanges, isDetachOver } from "./detach-rows.ts";
-import { stopColumns, stopOrderFor } from "./machine-stops.ts";
+import { hasRested, stopColumns, stopOrderFor } from "./machine-stops.ts";
 import { acknowledgedLevelOf, storageHeartbeat } from "./storage-alerts.ts";
 import { connectedNotice } from "./registrations.ts";
 import { type CheckedBeat, commitShort, type HeartbeatPath, isSettled } from "./short-heartbeats.ts";
@@ -315,6 +315,8 @@ async function settleToggled({ auth, request, deps, local, context, nowMs, settl
   // ローカル検証環境（#2947）。扱えない版とトグルが Off の間は、受けず、渡さない。状態と結果は一時停止の間も受ける
   const hasLocalEnvs = await isServed("local_environment");
   if (hasLocalEnvs) await settle("ローカル検証環境の状態を書けない", undefined, () => local.localEnvsHeartbeat(deps.db, auth.row, request.local_envs ?? [], request.local_env_results ?? [], nowMs));
+  // 一時停止の間も捨てる。捨てないと、戻して再開した後に渡る
+  if (hasLocalEnvs && hasRested(auth.row, request.stop)) await settle("休ませる前の動かす頼みを捨てられない", undefined, () => local.localEnvStartsDropped(deps.db, auth.machineId, nowMs));
   return { isExtendable, hasLocalEnvs };
 }
 
