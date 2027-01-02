@@ -11,6 +11,7 @@ covers:
   - "apps/api/src/modules/users/readers.ts"
   - "apps/api/src/modules/users/writes.ts"
   - "apps/api/src/modules/mfa/**"
+  - "apps/web/src/app/step-up.ts"
   - "apps/web/src/screens/mfa-banner.tsx"
   - "apps/web/src/screens/phone-check.tsx"
   - "apps/web/src/screens/shared/phone-check-state.ts"

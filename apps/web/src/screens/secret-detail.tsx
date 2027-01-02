@@ -7,19 +7,21 @@ import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { TimeText } from "../ui/time-text.tsx";
+import { type FilledValue, FillArea, SecretValue, useFill, versionToReplace } from "./secret-value.tsx";
 import { candidatesOf, DELIVERY_KEYS, headingOf, KIND_KEYS, registeredTool, type Secret, type SecretHolder, SsoField, ssoErrors, tooLongValue, ValueField } from "./secret-parts.tsx";
 import { SecretShares, type Unshare, useSharedText } from "./secret-shares.tsx";
 import { projectNameOf } from "./shared/decision.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
 import type { FieldErrors } from "./shared/form.ts";
 import { type Change, type InstantSave, SaveField, SaveResult } from "./shared/instant-save.tsx";
+import type { SecretReader } from "./shared/secret-reader.ts";
 import { errorsOf } from "./shared/settings-parts.tsx";
 
 // シークレットの一覧の 1 行と、行を押すと開く詳細（docs/nd-factory/secrets-page.md の「ページの形」）。詳細は 1 つずつ変え、全体の「保存」を持たない。
-// 値は書くだけで、書いた値は呼び手（secrets.tsx）のページの状態にだけ持つ
+// 書いた値と、本人の確認の後に欄へ入れた今の値は、呼び手（secrets.tsx）のページの状態にだけ持つ
 
-/** 開いている文字の欄。値を含むので、ページの状態にだけ持つ。kind は、値と一緒に変える渡し方。start_url と region は、AWS を 2 つの値で登録したものの欄 */
-export type OpenField = { part: "value" | "start_url" | "region" | "use"; text: string; kind: Secret["kind"] };
+/** 開いている文字の欄。値を含むので、ページの状態にだけ持つ。kind は、値と一緒に変える渡し方。start_url と region は、AWS を 2 つの値で登録したものの欄。filled は、欄に入れた今の値 */
+export type OpenField = { part: "value" | "start_url" | "region" | "use"; text: string; kind: Secret["kind"]; filled?: FilledValue };
 
 const has = (secret: Secret, id: string) => secret.project_ids?.includes(id) === true;
 const sameProjects = (a: Secret, b: Secret) => [...(a.project_ids ?? [])].sort().join() === [...(b.project_ids ?? [])].sort().join();
@@ -75,11 +77,15 @@ export type DetailProps = {
   editable: boolean;
   online: boolean;
   save: InstantSave<Secret>;
+  /** 登録済みの値を読む口。null なら、値を見る操作を出さない */
+  reader: SecretReader | null;
   field: OpenField | null;
   /** 欄を開く */
   onOpen: (field: OpenField) => void;
   /** 開いている欄の入力を変える */
   onField: (field: OpenField) => void;
+  /** 今の値を入れた欄が、閉じずにページから消えた */
+  onDropFilled: (filled: FilledValue) => void;
   /** 書きかけの欄をやめる */
   onCancel: () => void;
   /** やめた入力に戻る案内 */
@@ -100,8 +106,8 @@ export type DetailProps = {
 type Detail = DetailProps & {
   errors: FieldErrors;
   setErrors: (errors: FieldErrors) => void;
-  /** 変えた項目だけを、版を添えて送る */
-  press: (change: Omit<Change<Secret>, "target" | "call"> & { fields: (after: Secret) => Record<string, unknown> }) => void;
+  /** 変えた項目だけを、版を添えて送る。version は、今の状態の版でないものを照らすとき */
+  press: (change: Omit<Change<Secret>, "target" | "call"> & { fields: (after: Secret) => Record<string, unknown>; version?: (base: Secret) => number }) => void;
   /** 欄の値を送る形で検査する。外れていれば、欄に理由を出して送らない */
   valid: (values: Record<string, unknown>, more?: FieldErrors) => boolean;
   /** 前の理由と結果を消して、欄を開く */
@@ -116,8 +122,8 @@ function useDetail(props: DetailProps): Detail {
     ...props,
     errors,
     setErrors,
-    press: ({ fields, ...rest }) =>
-      save.press({ ...rest, target, call: (after, base) => ({ op: "secrets.update", values: fields(after), ids: { ...holder, secret_id: target }, check: { version: base.version } }) }),
+    press: ({ fields, version = (base) => base.version, ...rest }) =>
+      save.press({ ...rest, target, call: (after, base) => ({ op: "secrets.update", values: fields(after), ids: { ...holder, secret_id: target }, check: { version: version(base) } }) }),
     valid: (values, more = {}) => {
       const found = { ...errorsOf("secrets.update", { ...holder, ...values }).errors, ...more };
       setErrors(found);
@@ -159,29 +165,39 @@ function EditButton({ detail, part, label, text = "" }: PartProps & { part: Open
   );
 }
 
+/** 値か開始 URL の欄に、今の値を入れて直すこと */
+function useFilling({ secret, reader, online, open, onDropFilled, onCancel }: Detail, field: OpenField) {
+  return useFill({ secret, reader, online, text: field.text, filled: field.filled, onFill: (text, filled) => open({ ...field, text, filled }), onDrop: onDropFilled, onCancel });
+}
+
 function ValueEdit({ detail, value }: PartProps & { value: OpenField }) {
   const { t } = useI18n();
   const { secret, save, online, errors, press, valid, onField, onCancel, onSaved } = detail;
   const busy = save.saving(secret.secret_id, "value");
+  const area = useFilling(detail, value);
   const replaceValue = () => {
-    const { text, kind } = value;
+    const { kind } = value;
+    const text = area.toSend;
     const values = { value: text, ...(kind === secret.kind ? {} : { kind }) };
     if (!valid(values, tooLongValue(text))) return;
     press({
       part: "value",
       next: (now) => ({ ...now, kind }),
       fields: () => values,
-      // 値は読めないので、最後の変更が値の入れ替えで、1 つだけ版が進んでいれば、届いたとする
-      landed: (read, _after, base) => read.version === base.version + 1 && read.value_updated_at === read.updated_at && read.kind === kind,
+      version: (base) => versionToReplace(base, value.filled),
+      // 値は読み直さないので、最後の変更が値の入れ替えで、1 つだけ版が進んでいれば、届いたとする
+      landed: (read, _after, base) => read.version === versionToReplace(base, value.filled) + 1 && read.value_updated_at === read.updated_at && read.kind === kind,
       done: secret.has_value ? "screens.secrets.detail.swapped" : "screens.secrets.detail.putDone",
       field: true,
-      conflict: "screens.secrets.detail.conflictValue",
+      conflict: value.filled === undefined ? "screens.secrets.detail.conflictValue" : "screens.secretValue.conflict",
       onSaved: () => onSaved("value"),
     });
   };
   return (
-    <SaveField label={secret.has_value ? "screens.secrets.detail.swap" : "screens.secrets.create"} ready={value.text !== ""} busy={busy} online={online} onSave={replaceValue} onCancel={onCancel}>
-      <ValueField label={t("fields.secrets_update.value.label")} kind={value.kind} value={value.text} onChange={(text) => onField({ ...value, text })} errorKey={errors["value"]} busy={busy} />
+    <SaveField label={secret.has_value ? "screens.secrets.detail.swap" : "screens.secrets.create"} ready={area.isReady} busy={busy} online={online} onSave={replaceValue} onCancel={onCancel}>
+      <FillArea area={area}>
+        <ValueField label={t("fields.secrets_update.value.label")} kind={value.kind} value={value.text} onChange={(text) => onField({ ...value, text })} errorKey={errors["value"]} busy={busy} shown={area.isFilled} />
+      </FillArea>
       <details>
         <summary>{t("screens.secrets.detail.changeKind")}</summary>
         <SelectField
@@ -197,12 +213,19 @@ function ValueEdit({ detail, value }: PartProps & { value: OpenField }) {
   );
 }
 
+/** 登録済みの値。書き換えられる人には伏せた値を、ほかの人には登録済みであることだけを出す */
+function RegisteredValue({ detail: { secret, editable, online, reader } }: PartProps) {
+  const { t } = useI18n();
+  if (reader === null) return <p>{t("screens.secrets.detail.registered")}</p>;
+  return editable ? <SecretValue key={secret.value_updated_at} {...{ secret, reader, online }} /> : <p>{t("screens.secretValue.registered")}</p>;
+}
+
 function ValueShown({ detail }: PartProps) {
   const { t } = useI18n();
   const { secret, editable } = detail;
   return secret.has_value ? (
     <>
-      <p>{t("screens.secrets.detail.registered")}</p>
+      <RegisteredValue detail={detail} />
       {/* 渡されたものの updated_at は渡された日時なので、値の日時の代わりにしない */}
       {secret.received === true && secret.value_updated_at === null ? null : (
         <p className="nd-note">
@@ -219,15 +242,17 @@ function ValueShown({ detail }: PartProps) {
   );
 }
 
-type SsoPartProps = PartProps & { of: "start_url" | "region"; title: MessageKey; shown: string; saved: string };
+type SsoPartProps = PartProps & { of: "start_url" | "region"; title: MessageKey; shown: ReactNode; saved: string };
 
-/** AWS を 2 つの値で登録したものの、開始 URL かリージョン。1 つずつ直し、送らない方は変わらない */
-function SsoPart({ detail, of, title, shown, saved }: SsoPartProps) {
+/** 開始 URL かリージョンの欄 */
+function SsoEdit({ detail, of, field, saved }: Omit<SsoPartProps, "title" | "shown"> & { field: OpenField }) {
   const { t } = useI18n();
-  const { secret, field, save, editable, online, errors, setErrors, press, onField, onCancel, onSaved } = detail;
+  const { secret, save, online, errors, setErrors, press, onField, onCancel, onSaved } = detail;
   const busy = save.saving(secret.secret_id, of);
-  const saveSso = (typed: string) => {
-    const text = typed.trim();
+  // リージョンは伏せていないので、今の値を入れる操作を出さない
+  const area = useFilling(of === "start_url" ? detail : { ...detail, reader: null }, field);
+  const saveSso = () => {
+    const text = area.toSend.trim();
     const found = ssoErrors({ [of]: text });
     setErrors(found);
     if (Object.keys(found).length > 0) return;
@@ -236,10 +261,11 @@ function SsoPart({ detail, of, title, shown, saved }: SsoPartProps) {
         part: of,
         next: (now) => now,
         fields: () => ({ value: { start_url: text } }),
-        landed: (read, _after, base) => read.version === base.version + 1 && read.value_updated_at === read.updated_at && read.sso_region === base.sso_region,
+        version: (base) => versionToReplace(base, field.filled),
+        landed: (read, _after, base) => read.version === versionToReplace(base, field.filled) + 1 && read.value_updated_at === read.updated_at && read.sso_region === base.sso_region,
         done: "screens.secrets.sso.startUrlSaved",
         field: true,
-        conflict: "screens.secrets.detail.conflictValue",
+        conflict: field.filled === undefined ? "screens.secrets.detail.conflictValue" : "screens.secretValue.conflict",
         onSaved: () => onSaved(of),
       });
     } else {
@@ -256,15 +282,25 @@ function SsoPart({ detail, of, title, shown, saved }: SsoPartProps) {
     }
   };
   return (
+    <SaveField label="screens.secrets.save" ready={area.isReady && field.text.trim() !== ""} busy={busy} online={online} onSave={saveSso} onCancel={onCancel}>
+      <FillArea area={area}>
+        <SsoField of={of} value={field.text} saved={saved} onChange={(text) => onField({ ...field, text })} errors={errors} busy={busy} shown={area.isFilled} />
+      </FillArea>
+      <p className="nd-note">{`${t("screens.secrets.detail.valueEffect")}${of === "start_url" ? ` ${t("screens.secrets.detail.noBack")}` : ""}`}</p>
+    </SaveField>
+  );
+}
+
+/** AWS を 2 つの値で登録したものの、開始 URL かリージョン。1 つずつ直し、送らない方は変わらない */
+function SsoPart({ detail, of, title, shown, saved }: SsoPartProps) {
+  const { field, editable } = detail;
+  return (
     <Part detail={detail} name={of} title={title}>
       {field?.part === of ? (
-        <SaveField label="screens.secrets.save" ready={field.text.trim() !== ""} busy={busy} online={online} onSave={() => saveSso(field.text)} onCancel={onCancel}>
-          <SsoField of={of} value={field.text} saved={saved} onChange={(text) => onField({ ...field, text })} errors={errors} busy={busy} />
-          <p className="nd-note">{`${t("screens.secrets.detail.valueEffect")}${of === "start_url" ? ` ${t("screens.secrets.detail.noBack")}` : ""}`}</p>
-        </SaveField>
+        <SsoEdit {...{ detail, of, field, saved }} />
       ) : (
         <>
-          <p>{shown}</p>
+          {shown}
           {editable ? <EditButton detail={detail} part={of} label={of === "start_url" ? "screens.secrets.sso.editStartUrl" : "screens.secrets.sso.editRegion"} text={saved} /> : null}
         </>
       )}
@@ -274,7 +310,6 @@ function SsoPart({ detail, of, title, shown, saved }: SsoPartProps) {
 
 /** 値のまとまり。AWS を 2 つの値で登録したものは、開始 URL とリージョンに分ける */
 function ValueParts({ detail }: PartProps) {
-  const { t } = useI18n();
   const { secret, field } = detail;
   if (secret.sso_region === null) {
     return (
@@ -285,8 +320,8 @@ function ValueParts({ detail }: PartProps) {
   }
   return (
     <>
-      <SsoPart detail={detail} of="start_url" title="screens.secrets.sso.startUrl" shown={t("screens.secrets.detail.registered")} saved="" />
-      <SsoPart detail={detail} of="region" title="screens.secrets.sso.region" shown={secret.sso_region} saved={secret.sso_region} />
+      <SsoPart detail={detail} of="start_url" title="screens.secrets.sso.startUrl" shown={<RegisteredValue detail={detail} />} saved="" />
+      <SsoPart detail={detail} of="region" title="screens.secrets.sso.region" shown={<p>{secret.sso_region}</p>} saved={secret.sso_region} />
     </>
   );
 }

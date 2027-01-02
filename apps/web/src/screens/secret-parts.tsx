@@ -2,6 +2,8 @@ import { AWS_CONFIG_NAME, ssoRegion, ssoStartUrl } from "@nd-factory/contracts/a
 import { SECRET_VALUE_MAX_BYTES } from "@nd-factory/contracts/rows/secrets";
 import { secretValueBytes } from "@nd-factory/contracts/secret-rules";
 import { type RegisteredTool, SECRET_TOOLS, toolOfName } from "@nd-factory/contracts/secret-tools";
+import { useContext } from "react";
+import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { FrameState, ListRow } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { formatNumber } from "../i18n/format.ts";
@@ -46,19 +48,40 @@ export function ProjectChoices({ frame, projects, chosen, onToggle }: { frame: F
   );
 }
 
+/** 値を見られる人と、渡した値を読めるものの注意。登録の直前と一覧の上に出す。owner は一覧の上の、チームのオーナーへの文で、member は値を見られない人 */
+export function RiskNote({ viewers }: { viewers: "user" | "team" | "owner" | "member" }) {
+  const { t } = useI18n();
+  const isOn = useContext(FeatureFlagsContext).get("mfa") === true;
+  if (!isOn) return <p className="nd-note">{t("screens.secrets.risk")}</p>;
+  return (
+    <>
+      {/* 値を見られない人への文は、変更できない理由と合わせて一覧のすぐ上に出す */}
+      {viewers === "member" ? null : (
+        <p className="nd-note" data-part="viewers">
+          {t(`screens.secretValue.viewers.${viewers}`)}
+        </p>
+      )}
+      <p className="nd-note">{t("screens.secretValue.passRisk")}</p>
+    </>
+  );
+}
+
+/** 登録の直前の注意に出す、置き場ごとの値を見られる人 */
+export const viewersOf = ({ holder }: SecretHolder) => (holder === "user" ? "user" : "team");
+
 /** 値が上限を超えたときの、値の欄の理由 */
 export const tooLongValue = (value: string): FieldErrors => (secretValueBytes(value) > SECRET_VALUE_MAX_BYTES ? { value: "fields.secrets_create.value.tooLong" } : {});
 
-type ValueProps = { label: string; kind: Secret["kind"]; value: string; onChange: (value: string) => void; errorKey: MessageKey | undefined; busy: boolean };
+type ValueProps = { label: string; kind: Secret["kind"]; value: string; onChange: (value: string) => void; errorKey: MessageKey | undefined; busy: boolean; shown?: boolean };
 
-/** 値の欄。ファイルは大きさを示し、上限を超えたら減らすよう案内する */
-export function ValueField({ label, kind, value, onChange, errorKey, busy }: ValueProps) {
+/** 値の欄。shown なら、初めから見せて開く。ファイルは大きさを示し、上限を超えたら減らすよう案内する */
+export function ValueField({ label, kind, value, onChange, errorKey, busy, shown = false }: ValueProps) {
   const { t, locale } = useI18n();
   const bytes = secretValueBytes(value);
   const max = formatNumber(SECRET_VALUE_MAX_BYTES, locale);
   return (
     <>
-      <TextField label={label} value={value} onChange={onChange} errorKey={errorKey} secret={{ sending: busy }} multiline={kind === "file"} />
+      <TextField label={label} value={value} onChange={onChange} errorKey={errorKey} secret={{ sending: busy, shown }} multiline={kind === "file"} />
       {kind === "file" && value !== "" ? <p className="nd-note">{t("screens.secrets.tools.size", { bytes: formatNumber(bytes, locale), max })}</p> : null}
       {bytes > SECRET_VALUE_MAX_BYTES ? (
         <p className="nd-error" role="alert" data-part="too-big">
@@ -92,12 +115,12 @@ export function ssoErrors(values: Partial<SsoValues>): FieldErrors {
   return errors;
 }
 
-type SsoFieldProps = { of: SsoKey; value: string; saved?: string; onChange: (value: string) => void; errors: FieldErrors; busy: boolean };
+type SsoFieldProps = { of: SsoKey; value: string; saved?: string; onChange: (value: string) => void; errors: FieldErrors; busy: boolean; shown?: boolean };
 
 /** 開始 URL かリージョンの欄。開始 URL は、ほかのシークレットの値と同じく伏せる */
-export function SsoField({ of, value, saved, onChange, errors, busy }: SsoFieldProps) {
+export function SsoField({ of, value, saved, onChange, errors, busy, shown = false }: SsoFieldProps) {
   const { t } = useI18n();
-  return <TextField label={t(SSO_FIELDS[of].label)} value={value} saved={saved} onChange={onChange} errorKey={errors[of]} secret={of === "start_url" ? { sending: busy } : undefined} />;
+  return <TextField label={t(SSO_FIELDS[of].label)} value={value} saved={saved} onChange={onChange} errorKey={errors[of]} secret={of === "start_url" ? { sending: busy, shown } : undefined} />;
 }
 
 type PassingProps = { kind: Secret["kind"]; delivery: Secret["delivery"]; onKind: (kind: Secret["kind"]) => void; onDelivery: (delivery: Secret["delivery"]) => void };
