@@ -153,6 +153,64 @@ describe("ハートビートの読み書きが失敗したときの応答（現�
   });
 });
 
+// NOTE: 現状固定（#4277 のリファクタリングの前に、PC への頼みのうち、どれをどの順で読み、どれを載せるかを固定する）。根拠は仕様でなく今の出力
+describe("PC への頼みを読む条件と順（現状固定）", () => {
+  const ASKS = {
+    contextExtensionAnswers: ["延長"],
+    localEnvsWanted: ["検証環境"],
+    settingsBackupWanted: true,
+    hasSecretChecks: true,
+    queueOrdersWanted: ["並び順"],
+    ownIssuesAsks: { reads: [READ], adds: [ADD] },
+    defaultBranchesWanted: [DEFAULT_BRANCH],
+    machineStatusWanted: ["測定"],
+    hasCloudSetups: true,
+    hasInputs: true,
+    hasAuthLogins: true,
+    ndfSettingsViewed: "pc",
+    queueRunViewed: { session_id: "organizer-1", repo: "acme/app", issue: 1 },
+    runTalkViewed: { session_id: "organizer-1", talk: "main", offset: 0 },
+    hasNdfSettingChanges: true,
+    hasSecretScans: true,
+    hasSecretTransfers: true,
+    hasGithubRequests: true,
+  };
+  const FIELDS = ["context_extension_answers", "local_envs_wanted", "has_settings_backup", "has_secret_checks", "queue_orders_wanted", "own_issues_wanted", "queue_adds_wanted", "default_branches_wanted", "machine_status_wanted", "has_cloud_setups", "run_talk_viewed"];
+  const FEATURES = "context_extension,local_environment,secret_check,own_issues,default_branch_read,machine_status_read,cloud_setup";
+  const ALWAYS = ["hasInputs", "hasAuthLogins", "ndfSettingsViewed", "queueRunViewed"];
+  const LAST = ["hasNdfSettingChanges", "hasSecretScans", "hasSecretTransfers", "hasGithubRequests"];
+
+  async function beat({ features = FEATURES, isOn = true, over = {} }: { features?: string; isOn?: boolean; over?: Record<string, unknown> }) {
+    const e = await newEnv();
+    const read: string[] = [];
+    const asks = Object.fromEntries(Object.entries(ASKS).map(([name, value]) => [name, async () => (read.push(name), value)]));
+    const routes = { ...createLocalMachineRoutes(e.localDeps), ...asks } as ReturnType<typeof createLocalMachineRoutes>;
+    const deps = { ...e.deps, featureFlags: { ...e.deps.featureFlags!, isOn: async () => isOn } };
+    const handler = createMachineHandler(deps, routes, createApprovalMachineRoutes({ github: null }));
+    const body = bodyOf(await send({ ...e, handler }, { version: "2026.1231.100", features, body: heartbeatBody(over, e.key) }));
+    return { read, fields: FIELDS.filter((field) => field in body) };
+  }
+
+  it("扱える nd ランタイムには、どの頼みも決まった順に読んで載せる", async () => {
+    expect(await beat({})).toEqual({ read: Object.keys(ASKS), fields: FIELDS });
+  });
+
+  it("一時停止の間は、クラウドの自動設定と、いつも読む印だけを読む", async () => {
+    expect(await beat({ over: { paused: true } })).toEqual({ read: ["hasCloudSetups", ...ALWAYS, ...LAST], fields: ["has_cloud_setups"] });
+  });
+
+  it("機能を知らせない nd ランタイムには、機能の要る頼みを読まず、載せない", async () => {
+    expect(await beat({ features: "editor" })).toEqual({ read: ["settingsBackupWanted", "queueOrdersWanted", ...ALWAYS, "runTalkViewed", ...LAST], fields: ["has_settings_backup", "queue_orders_wanted", "run_talk_viewed"] });
+  });
+
+  it("フィーチャートグルが Off なら、測定とクラウドの自動設定は読んでも載せず、延長と検証環境は読まない", async () => {
+    expect(await beat({ isOn: false })).toEqual({
+      read: Object.keys(ASKS).filter((name) => !["contextExtensionAnswers", "localEnvsWanted"].includes(name)),
+      fields: FIELDS.filter((field) => !["context_extension_answers", "local_envs_wanted", "machine_status_wanted", "has_cloud_setups"].includes(field)),
+    });
+  });
+});
+
 describe("渡すものがあるかを読めないとき（docs/nd-factory/refusal-rules.md の決まり 2）", () => {
   const KINDS = [
     ["会話への入力", "INPUT#", "has_inputs"],

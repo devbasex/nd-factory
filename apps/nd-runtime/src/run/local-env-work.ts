@@ -81,9 +81,8 @@ type EnvWorkDeps = {
 };
 export type EnvWork = ReturnType<typeof createEnvWork>;
 
-export function createEnvWork({ base: { dir, log, signal, waker }, docker, space, envs, names: { nameOf, forget }, reports, openedWatch, isOn, isServeOn, containersAllowed }: EnvWorkDeps) {
-  let working = 0;
-
+/** 検証環境の今の状態と、受付に届いた番号を、ハートビートで知らせる */
+function createEnvPublisher({ base: { log, signal, waker }, docker, envs, names: { nameOf }, reports, openedWatch, isOn }: Pick<EnvWorkDeps, "base" | "docker" | "envs" | "names" | "reports" | "openedWatch" | "isOn">) {
   /** 今の状態を、次のハートビートで知らせる。合言葉は動いているときだけ添える */
   const publish = async (name: string, project_id: string): Promise<void> => {
     const status = await envs.status(name);
@@ -104,37 +103,15 @@ export function createEnvWork({ base: { dir, log, signal, waker }, docker, space
         if (reports.isUrgent()) waker.wake();
       })
       .catch((error: unknown) => failed("opened", error));
+  return { publish, failed };
+}
+type EnvPublisher = ReturnType<typeof createEnvPublisher>;
 
-  /** 立ち上げてよいか。断るなら、その理由 */
-  const startRefusal = async (): Promise<NdAppOutcome | null> => {
-    if (!isOn()) return refused("feature_off");
-    if (await isMachineStopped(dir)) return refused("machine_stopped");
-    return containersAllowed() ? null : refused("storage_reserving");
-  };
-  /** 起こす。`givenOf` が null なら、前に写したコードで起こす。準備中になったことを先に知らせる */
-  const startOnce = async (name: string, project_id: string, givenOf: GivenOf | null): Promise<NdAppOutcome> => {
-    const refusal = await startRefusal();
-    if (refusal !== null) return refusal;
-    const given = givenOf === null ? null : await givenOf();
-    if (given !== null && "result" in given) return given;
-    const result = await envs.start(name, given, () => void publish(name, project_id).catch((error: unknown) => failed("status", error)));
-    return result.ok ? { result: "status", env: await envs.status(name) } : refused(result.code, result.details, result.capacity);
-  };
+/** 待っている `nd-app up` の頼みを持ち、空いたものを続け、取り下げる */
+function createWaits({ space, envs, containersAllowed }: Pick<EnvWorkDeps, "space" | "envs" | "containersAllowed">, failed: EnvPublisher["failed"]) {
   /** 起こしている途中か、空くのを待っている `nd-app up` の頼み。頼まれた順に並ぶ */
   const waits = new Set<Wait>();
   const isAwaited = (name: string): boolean => [...waits].some((wait) => wait.name === name && !wait.isEnded);
-  /** 起こす。待てば空く上限に達していたら、待っていることを残す。`wait` は `nd-app up` の頼みで、人が押したものなら null */
-  const tryStart = async (name: string, project_id: LocalEnvGiven["project_id"], givenOf: GivenOf | null, wait: Wait | null): Promise<NdAppOutcome | Waiting> => {
-    const outcome = waitingOr(
-      await startOnce(name, project_id, givenOf).catch((error: unknown) => {
-        // 起こしている途中で、予備タンクを確保し直し始めた
-        if (error instanceof LocalEnvFailure || containersAllowed()) throw error;
-        return refused("storage_reserving");
-      }),
-    );
-    if (outcome.result === "waiting") await envs.hold(name, project_id, () => (wait?.isEnded === true ? null : { code: outcome.code, resumes: isAwaited(name) }));
-    return outcome;
-  };
   /** 空いたか */
   const IS_FREE: Readonly<Record<LocalEnvWaiting["code"], (name: string) => boolean | Promise<boolean>>> = {
     storage_reserving: containersAllowed,
@@ -164,6 +141,63 @@ export function createEnvWork({ base: { dir, log, signal, waker }, docker, space
       wait.resume();
     }
   };
+  return {
+    add: (wait: Wait): void => void waits.add(wait),
+    drop: (wait: Wait): void => void waits.delete(wait),
+    isAwaited,
+    endWaits,
+    /** 間隔が来ていれば、待っている頼みのうち、空いたものを続ける */
+    poll: (at: number): void => {
+      if (at < recheckAtMs || waits.size === 0) return;
+      recheckAtMs = at + RECHECK_MS;
+      void resumeFree();
+    },
+    clockBack: (): void => {
+      recheckAtMs = 0;
+    },
+  };
+}
+
+/** 検証環境を 1 回起こす。断る理由と、待てば空く上限もここで見分ける */
+function createEnvStarter({ base: { dir }, envs, isOn, containersAllowed }: Pick<EnvWorkDeps, "base" | "envs" | "isOn" | "containersAllowed">, { publish, failed }: EnvPublisher, isAwaited: (name: string) => boolean) {
+  /** 立ち上げてよいか。断るなら、その理由 */
+  const startRefusal = async (): Promise<NdAppOutcome | null> => {
+    if (!isOn()) return refused("feature_off");
+    if (await isMachineStopped(dir)) return refused("machine_stopped");
+    return containersAllowed() ? null : refused("storage_reserving");
+  };
+  /** 起こす。`givenOf` が null なら、前に写したコードで起こす。準備中になったことを先に知らせる */
+  const startOnce = async (name: string, project_id: string, givenOf: GivenOf | null): Promise<NdAppOutcome> => {
+    const refusal = await startRefusal();
+    if (refusal !== null) return refusal;
+    const given = givenOf === null ? null : await givenOf();
+    if (given !== null && "result" in given) return given;
+    const result = await envs.start(name, given, () => void publish(name, project_id).catch((error: unknown) => failed("status", error)));
+    return result.ok ? { result: "status", env: await envs.status(name) } : refused(result.code, result.details, result.capacity);
+  };
+  /** 起こす。待てば空く上限に達していたら、待っていることを残す。`wait` は `nd-app up` の頼みで、人が押したものなら null */
+  const tryStart = async (name: string, project_id: LocalEnvGiven["project_id"], givenOf: GivenOf | null, wait: Wait | null): Promise<NdAppOutcome | Waiting> => {
+    const outcome = waitingOr(
+      await startOnce(name, project_id, givenOf).catch((error: unknown) => {
+        // 起こしている途中で、予備タンクを確保し直し始めた
+        if (error instanceof LocalEnvFailure || containersAllowed()) throw error;
+        return refused("storage_reserving");
+      }),
+    );
+    if (outcome.result === "waiting") await envs.hold(name, project_id, () => (wait?.isEnded === true ? null : { code: outcome.code, resumes: isAwaited(name) }));
+    return outcome;
+  };
+  return tryStart;
+}
+
+export function createEnvWork(deps: EnvWorkDeps) {
+  const { base: { log, waker }, envs, names: { nameOf, forget }, reports, isOn, isServeOn } = deps;
+  const publisher = createEnvPublisher(deps);
+  const { publish, failed } = publisher;
+  const { add, drop, isAwaited, endWaits, poll, clockBack } = createWaits(deps, failed);
+  const tryStart = createEnvStarter(deps, publisher, isAwaited);
+  let working = 0;
+
   const stop = async (name: string): Promise<NdAppOutcome> => {
     endWaits((wait) => wait.name === name);
     return { result: "status", env: await envs.stop(name, "user") };
@@ -204,7 +238,7 @@ export function createEnvWork({ base: { dir, log, signal, waker }, docker, space
   /** AI の `nd-app up`。待てば空く上限に達していたら、空くまで待って自動で続ける。待っている間は操作の途中に数えず、nd ランタイムの更新を止めない */
   const startOrWait = async (name: string, project_id: LocalEnvGiven["project_id"], by: Pick<Wait, "requestId" | "sessionId">, givenOf: GivenOf): Promise<NdAppOutcome> => {
     const wait: Wait = { name, ...by, code: null, isEnded: false, resume: () => undefined };
-    waits.add(wait);
+    add(wait);
     try {
       while (!wait.isEnded) {
         const outcome = await operate(name, project_id, async () => await tryStart(name, project_id, givenOf, wait));
@@ -217,7 +251,7 @@ export function createEnvWork({ base: { dir, log, signal, waker }, docker, space
         wait.code = null;
       }
     } finally {
-      waits.delete(wait);
+      drop(wait);
     }
     return await operate(name, project_id, async () => {
       if (!isAwaited(name)) await envs.endWait(name);
@@ -232,15 +266,8 @@ export function createEnvWork({ base: { dir, log, signal, waker }, docker, space
     start,
     startOrWait,
     endWaits,
-    /** 間隔が来ていれば、待っている頼みのうち、空いたものを続ける */
-    poll: (at: number): void => {
-      if (at < recheckAtMs || waits.size === 0) return;
-      recheckAtMs = at + RECHECK_MS;
-      void resumeFree();
-    },
-    clockBack: (): void => {
-      recheckAtMs = 0;
-    },
+    poll,
+    clockBack,
     stop,
     serve,
     remove,

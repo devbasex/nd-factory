@@ -97,20 +97,15 @@ async function askPasskey({ purpose, options }: Question): Promise<string> {
 
 type Input = { readonly goal: MfaGoal; readonly client: RouteClient<"R14">; readonly io: ScreenIo; readonly onEnd: (isDone: boolean) => void };
 
-export function useMfaDialog({ goal, client, io, onEnd }: Input) {
-  const { t } = useI18n();
-  const isPhoneOn = useContext(FeatureFlagsContext).get("mfa_phone") === true;
-  const [isByPhone, rememberByPhone] = useRememberedFlag(BY_PHONE_KEY);
+/** 表示と、始めた番号と、出したままの依頼。ダイアログの続きを決める下の部品が、どれも使う */
+function useDialogCore({ goal, client, io }: Input) {
   const [state, setState] = useState<State>({ view: { kind: "loading" }, methods: goal.kind === "confirm" ? [] : goal.methods, phone: "none", redoUntil: null, note: null, isBusy: false });
   // 待った後に、今の値で続きを決める
   const now = useRef(state);
   // 閉じるか別の方法へ移ると進む番号。前の番号で始めた結果は使わない
   const turn = useRef(0);
-  const question = useRef<Question | null>(null);
   // まだ使える、自分が出した確かめの依頼
   const phoneRequest = useRef<string | null>(null);
-  // 追加認証で断られても、同じ操作は同じキーで送り直す
-  const renewKey = useRef<string | null>(null);
 
   const set = (patch: Partial<State>) => {
     now.current = { ...now.current, ...patch };
@@ -130,7 +125,19 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
   };
   /** 方法がまだ無いか、登録し直しの途中。登録すると、控えのコードも新しくなる */
   const isFresh = () => now.current.redoUntil !== null || now.current.methods.length === 0;
+  return { goal, client, io, state, now, turn, phoneRequest, set, show, newKey, cancelPhone, begin, isFresh };
+}
+type Core = ReturnType<typeof useDialogCore>;
 
+/** 次の表示へ移る。note は、移った理由として添える文 */
+type Next = (note?: MessageKey | null) => void;
+type Submit = ReturnType<typeof submitWith>;
+type PasskeyStart = (purpose: PasskeyPurpose, note?: MessageKey | null) => void;
+/** 送った操作が通った後の続き */
+type Ends = { readonly passed: (byPhone: boolean) => void; readonly registered: (item: OneItem<"mfa_methods.create">) => void };
+
+/** 書く操作を 1 つ送り、断られた理由で次に出すものを選ぶ。confirm は、本人の確かめからやり直す */
+function submitWith({ client, io, now, turn, set, show, begin }: Core, confirm: Next) {
   const submit = async <N extends Write>(name: N, item: Sent<N>, done: (item: OneItem<N>) => void, refused: Partial<Record<string, () => void>> = {}): Promise<void> => {
     // 引き換える依頼は取り消さない
     const mine = begin("request_id" in item);
@@ -158,7 +165,11 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
         return show({ kind: "failed", error: reasonKey(sent.reason), retry: null });
     }
   };
+  return submit;
+}
 
+/** 登録した方法で確かめ始める。ほかの方法へ移る順も決める */
+function confirmSteps({ client, io, now, turn, set, show, begin }: Core, phone: { readonly isOn: boolean; readonly isPreferred: boolean; readonly send: Next }, passkey: PasskeyStart) {
   /** 登録した方法を読み、使えるもので確かめ始める */
   const confirm = async (note: MessageKey | null = null): Promise<void> => {
     const mine = begin();
@@ -171,15 +182,19 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
     if (summary === undefined) return show({ kind: "failed", error: "mfa.unread", retry: () => void confirm(note) });
     const { methods, phone_ready } = summary;
     // スマートフォンとタブレットは、その端末のパスキーで直に答えられる
-    const isOffered = isPhoneOn && !["phone", "tablet"].includes(browserEnvironment().device);
+    const isOffered = phone.isOn && !["phone", "tablet"].includes(browserEnvironment().device);
     set({ methods, phone: !isOffered ? "none" : phone_ready ? "ready" : "prepare" });
     if (methods.length === 0) return show({ kind: "choose" }, note);
-    if (isByPhone && now.current.phone === "ready") return sendPhone(note);
+    if (phone.isPreferred && now.current.phone === "ready") return phone.send(note);
     otherThanPhone(note);
   };
   const otherThanPhone = (note: MessageKey | null = null) => (hasUsable(now.current.methods, "passkey") ? passkey("confirm_passkey", note) : otherThanPasskey(note));
   const otherThanPasskey = (note: MessageKey | null = null) => show(hasUsable(now.current.methods, "totp") ? { kind: "code", isWrong: false } : { kind: "lost", isWrong: false }, note);
+  return { confirm, otherThanPhone, otherThanPasskey };
+}
 
+/** スマートフォンで確かめる。出した依頼の結果を読み直し、答えが届いたら引き換える */
+function usePhoneSteps({ goal, client, io, state, now, turn, phoneRequest, set, show, newKey, cancelPhone, begin }: Core, submit: Submit, { passed, otherThanPhone }: Pick<Ends, "passed"> & { readonly otherThanPhone: Next }) {
   /** 確かめの依頼を出し、番号を受け取る */
   const sendPhone = async (note: MessageKey | null = null): Promise<void> => {
     const mine = begin();
@@ -240,20 +255,12 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
     document.addEventListener("visibilitychange", listen);
     return () => document.removeEventListener("visibilitychange", listen);
   }, [isWaiting]);
+  return sendPhone;
+}
 
-  /** 確かめが通った。使った方法を、次に開いたときのために覚える */
-  const passed = (byPhone: boolean) => {
-    phoneRequest.current = null;
-    rememberByPhone(byPhone);
-    proceed();
-  };
-  /** 確かめが済んだ後に、開いた目的の続きをする */
-  const proceed = () => {
-    if (goal.kind === "confirm") onEnd(true);
-    else if (goal.kind === "register") register(goal.method);
-    else renew();
-  };
-
+/** 端末のパスキーで確かめるか、登録する */
+function usePasskeySteps({ io, turn, show, newKey, begin }: Core, submit: Submit, { passed, registered, otherThanPasskey }: Ends & { readonly otherThanPasskey: Next }, t: I18n["t"]): PasskeyStart {
+  const question = useRef<Question | null>(null);
   /** パスキーの問いを用意して、端末を呼び出す。使っていない問いがあれば、押した直後に呼び出せるよう何も待たない */
   const passkey = (purpose: PasskeyPurpose, note: MessageKey | null = null) => {
     const kept = question.current;
@@ -290,11 +297,13 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
     if (purpose === "confirm_passkey") await submit("mfa_confirmations.create", sent, () => passed(false), refused);
     else await submit("mfa_methods.create", { ...sent, name: defaultName("passkey", t) }, registered, refused);
   };
+  return passkey;
+}
 
-  const register = (method: MfaMethodKind) => {
-    if (method === "passkey") passkey("register_passkey");
-    else void issueApp();
-  };
+/** 認証アプリの問いと、作り直した控えのコードを出す */
+function useIssueSteps({ show, newKey }: Core, submit: Submit) {
+  // 追加認証で断られても、同じ操作は同じキーで送り直す
+  const renewKey = useRef<string | null>(null);
   const issueApp = (note: MessageKey | null = null): Promise<void> => {
     show({ kind: "loading" });
     return submit("mfa_challenges.create", { purpose: "register_totp", idempotency_key: newKey() }, (item) => {
@@ -304,12 +313,6 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
       show({ kind: "app", challengeId: item.challenge_id, expiresAt: item.expires_at, uri: item.otpauth_uri, isWrong: false }, note);
     });
   };
-  const registered = ({ kind, recovery_codes }: OneItem<"mfa_methods.create">) => {
-    if (recovery_codes !== null) return show({ kind: "codes", codes: recovery_codes, added: kind });
-    if (isFresh()) return show({ kind: "codesLost" });
-    onEnd(true);
-  };
-
   const renew = () => {
     renewKey.current ??= newKey();
     show({ kind: "loading" });
@@ -317,6 +320,70 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
       renewKey.current = null;
       show(recovery_codes === null ? { kind: "codesLost" } : { kind: "codes", codes: recovery_codes, added: null });
     });
+  };
+  return { issueApp, renew };
+}
+
+/** 人が入れたコードを送る */
+function codeSteps({ io, set, show, newKey }: Core, submit: Submit, { passed, registered, issueApp }: Ends & { readonly issueApp: Next }, t: I18n["t"]) {
+  return {
+    sendCode: (code: string) => void submit("mfa_confirmations.create", { kind: "totp", code, idempotency_key: newKey() }, () => passed(false), { code_invalid: () => show({ kind: "code", isWrong: true }) }),
+    sendAppCode: (view: Extract<MfaView, { kind: "app" }>, code: string) =>
+      void submit("mfa_methods.create", { kind: "totp", challenge_id: view.challengeId as `mfc_${string}`, name: defaultName("totp", t), code, idempotency_key: newKey() }, registered, {
+        // 期限を過ぎた問いは、正しいコードでも同じ理由で断られる
+        code_invalid: () => (Date.parse(view.expiresAt) <= io.clock.epochMs() ? void issueApp("mfa.app.over") : show({ ...view, isWrong: true })),
+      }),
+    sendRecoveryCode: (text: string) => {
+      const code = text.normalize("NFKC").replaceAll(/[\s-]/g, "").toUpperCase();
+      if (!RECOVERY_CODE.test(code)) return show({ kind: "lost", isWrong: true });
+      void submit(
+        "mfa_recoveries.create",
+        { code, idempotency_key: newKey() },
+        ({ expires_at }) => {
+          set({ redoUntil: expires_at });
+          show({ kind: "choose" });
+        },
+        { code_invalid: () => show({ kind: "lost", isWrong: true }) },
+      );
+    },
+  };
+}
+
+export function useMfaDialog(input: Input) {
+  const { goal, io, onEnd } = input;
+  const { t } = useI18n();
+  const isOn = useContext(FeatureFlagsContext).get("mfa_phone") === true;
+  const [isPreferred, rememberByPhone] = useRememberedFlag(BY_PHONE_KEY);
+  const core = useDialogCore(input);
+  const { state, now, phoneRequest, show, begin, isFresh } = core;
+
+  /** 確かめが通った。使った方法を、次に開いたときのために覚える */
+  const passed = (byPhone: boolean) => {
+    phoneRequest.current = null;
+    rememberByPhone(byPhone);
+    proceed();
+  };
+  /** 確かめが済んだ後に、開いた目的の続きをする */
+  const proceed = () => {
+    if (goal.kind === "confirm") onEnd(true);
+    else if (goal.kind === "register") register(goal.method);
+    else renew();
+  };
+  const registered = ({ kind, recovery_codes }: OneItem<"mfa_methods.create">) => {
+    if (recovery_codes !== null) return show({ kind: "codes", codes: recovery_codes, added: kind });
+    if (isFresh()) return show({ kind: "codesLost" });
+    onEnd(true);
+  };
+
+  // 互いの続きを呼ぶので、後で作るものは、呼ぶときに引く
+  const submit = submitWith(core, (note) => void confirm(note));
+  const { issueApp, renew } = useIssueSteps(core, submit);
+  const sendPhone = usePhoneSteps(core, submit, { passed, otherThanPhone: (note) => otherThanPhone(note) });
+  const passkey = usePasskeySteps(core, submit, { passed, registered, otherThanPasskey: (note) => otherThanPasskey(note) }, t);
+  const { confirm, otherThanPhone, otherThanPasskey } = confirmSteps(core, { isOn, isPreferred, send: (note) => void sendPhone(note) }, passkey);
+  const register = (method: MfaMethodKind) => {
+    if (method === "passkey") passkey("register_passkey");
+    else void issueApp();
   };
 
   const start = () => {
@@ -362,25 +429,7 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
       begin();
       show({ kind: "choose" });
     },
-    sendCode: (code: string) => void submit("mfa_confirmations.create", { kind: "totp", code, idempotency_key: newKey() }, () => passed(false), { code_invalid: () => show({ kind: "code", isWrong: true }) }),
-    sendAppCode: (view: Extract<MfaView, { kind: "app" }>, code: string) =>
-      void submit("mfa_methods.create", { kind: "totp", challenge_id: view.challengeId as `mfc_${string}`, name: defaultName("totp", t), code, idempotency_key: newKey() }, registered, {
-        // 期限を過ぎた問いは、正しいコードでも同じ理由で断られる
-        code_invalid: () => (Date.parse(view.expiresAt) <= io.clock.epochMs() ? void issueApp("mfa.app.over") : show({ ...view, isWrong: true })),
-      }),
-    sendRecoveryCode: (text: string) => {
-      const code = text.normalize("NFKC").replaceAll(/[\s-]/g, "").toUpperCase();
-      if (!RECOVERY_CODE.test(code)) return show({ kind: "lost", isWrong: true });
-      void submit(
-        "mfa_recoveries.create",
-        { code, idempotency_key: newKey() },
-        ({ expires_at }) => {
-          set({ redoUntil: expires_at });
-          show({ kind: "choose" });
-        },
-        { code_invalid: () => show({ kind: "lost", isWrong: true }) },
-      );
-    },
+    ...codeSteps(core, submit, { passed, registered, issueApp }, t),
     renew,
     close: () => {
       const { view } = now.current;

@@ -999,4 +999,56 @@ describe("開始のページ", () => {
     expect(host.querySelector("[data-suggestion]")).toBeNull();
     expect(host.querySelector("[data-other]")).toBeNull();
   });
+
+  // NOTE: 現状固定（#4277 のリファクタリングの前に、入口ごとに何を出すかを固定する）。根拠は仕様でなく今の出力
+  describe("入口ごとに出すもの（現状固定）", () => {
+    const panel = (containers: unknown[], { guided = false, state = null as unknown } = {}) => {
+      const call = vi.fn(async () => reply([{}, {}]));
+      const [onFill, cancel] = [vi.fn(), vi.fn()];
+      const at = { pathname: "/start", search: "?a=1", state };
+      const State = () => <output data-at={JSON.stringify([useLocation().pathname, useLocation().search, useLocation().state])} />;
+      const { host } = render(
+        <SessionFeedContext value={feedOf({ containers: containers as never })}>
+          <SessionCleanupContext value={{ kept: [], discard: () => {}, cancel, dismiss: () => {} }}>
+            <SessionStartPanel client={{ call } as never} io={IO as never} machineId={MACHINE} containerId={SELF} onFill={onFill} guided={guided} />
+            <State />
+          </SessionCleanupContext>
+        </SessionFeedContext>,
+        {},
+        at,
+      );
+      return { host, call, onFill, cancel, at: () => JSON.parse(host.querySelector("[data-at]")!.getAttribute("data-at")!) as unknown };
+    };
+
+    it("テーマから始めたときの文を 1 回だけ入力欄へ入れ、履歴の値を消す。元のセッションは片付けない", async () => {
+      const { onFill, cancel, at } = panel([container(SELF)], { state: { fill: "テーマの続き" } });
+      await settle();
+      expect(onFill.mock.calls).toEqual([["テーマの続き"]]);
+      expect(at()).toEqual(["/start", "?a=1", null]);
+      expect(cancel).toHaveBeenCalledWith({ machine_id: MACHINE, session_id: SELF });
+    });
+
+    it("最初の 1 件の案内と重なる勧めは出さず、ほかの作業だけを出す", async () => {
+      const { host } = panel([container(SELF)], { guided: true });
+      await settle();
+      expect(host.querySelector("[data-part=start]")?.getAttribute("data-situation")).toBe("openIssues");
+      expect([...host.querySelectorAll("[data-suggestion], h2")]).toEqual([]);
+      expect(host.querySelectorAll("[data-other]")).toHaveLength(4);
+    });
+
+    it("一覧に無いセッションでは、何も出さず、Issue も読まない", async () => {
+      const { host, call } = panel([]);
+      await settle();
+      expect(host.querySelector("[data-part=start]")).toBeNull();
+      expect(call).not.toHaveBeenCalled();
+    });
+
+    it("ミッションのセッションでは、開発の作業の案内を出さず、ミッションの入口を出す", async () => {
+      const { host, call } = panel([container(SELF, { consultation: { mission: true } })]);
+      await settle();
+      expect(host.querySelector("[data-part=start]")).toBeNull();
+      expect(host.querySelector("[data-part]")).not.toBeNull();
+      expect(call.mock.calls.map((c) => (c as unknown[])[0])).not.toContain("issue_candidates.list");
+    });
+  });
 });
