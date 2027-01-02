@@ -944,6 +944,17 @@ tell_browser() {
   with_tools "$1" || return 0
   printf '%s\n' "$browser_guide"
 }
+# 所有PC の検証環境の案内（docs/nd-factory/detail/local-environments.md の「AI への案内」）。使い方だけを書く。コンテナはフィーチャートグルを知らないので、コマンドの無いときのことも書く。相談には足さない
+tell_local_env() {
+  with_tools "$1" || return 0
+  cat << 'GUIDE'
+- 開発中の Web アプリを利用者と一緒に試すときは、nd-app で所有PC の検証環境に立ち上げる。何を動かすかは、リポジトリの .ndf/local-env.json（環境定義）に書く。nd-app のコマンドが無いか、使えないと返れば、この機能は使えない。セッションを始めた直後は、1 分ほど待って確かめ直す。
+  - nd-app up は、検証環境を立ち上げ、今のコードを写して、終わるまで待つ。初めては時間がかかるので裏で打つ。アプリのコードを直したら、もう一度打つ。nd-app status は今の状態を、nd-app open は開く URL と、ほかの端末から開く道を出す。
+  - nd-app stop は止めるだけで、データは残る。nd-app remove はデータも消し、元に戻せない。
+  - 利用者が「アプリを開く」で開いたタブは、nd-browser connect でつないで同じタブを操作する。別のタブを開く前に、browser.contexts()[0].pages() から、nd-app open の出した URL と同じオリジンのタブを探し、あればそれを使う。別のタブを開くと、ログインと入力の途中が分かれる。
+  - 開いているタブが無ければ、利用者にフロントの「アプリを開く」を押してもらう。アプリを開くための合言葉は、そのときに利用者のブラウザーにだけ渡る。
+GUIDE
+}
 # 接続した Chrome での承認の決まり（docs/nd-factory/local-browser.md の「記録の残り方」）。承認の操作を API が断るミッションのセッションと、相談には足さない
 browser_approval_guide='- 接続した Chrome の nd-factory のページで、本番へのマージ・リリース・版上げの承認と、NDF の共通原則が人の承認を求める操作は、本人が会話で名指しして頼んだときだけ押す。押せても、頼まれていなければ押さず、答えを待つ。'
 tell_browser_approval() {
@@ -1058,6 +1069,7 @@ session_guide() {
   tell_docker_problem "$1" "${2-}" "${3-}"
   tell_message "$1" "${2-}" "${3-}"
   tell_browser "$1" "${2-}" "${3-}"
+  tell_local_env "$1" "${2-}" "${3-}"
   tell_browser_approval "$1" "${2-}" "${3-}"
   tell_ticket_scan "$1" "${2-}" "${3-}"
   tell_secret_check "$1" "${2-}" "${3-}"

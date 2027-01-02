@@ -1,8 +1,10 @@
 import { type ReactNode, useContext, useMemo, useState } from "react";
+import { Link } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { formatBytes, formatDateTime } from "../../i18n/format.ts";
+import { formatBytes, formatDate, formatDateTime } from "../../i18n/format.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
+import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
@@ -208,6 +210,30 @@ function EnvDetails({ env, opening, machineName }: { env: LocalEnv; opening: Ope
   );
 }
 
+/** 起動できなかった理由と次の一手。上限で始められなければ今の値・上限・減らし方を、空きが足りなければ、あとどれだけ要るかと、その PC のストレージの内訳へ進む道も出す */
+function FailedHelp({ env: { machine_id: machineId, storage_shortage_mb: shortage, refused } }: { env: LocalEnv }) {
+  const { t } = useI18n();
+  const size = useMegabytes();
+  const reason = () => {
+    // 0 は、空きは見込みに足りたが、段階がまだ「停止」のとき
+    if (shortage !== undefined) return shortage === 0 ? t("local.env.shortage.waiting") : t("local.env.shortage.more", { size: size(shortage) });
+    return t(refused === undefined ? "local.env.failedHelp" : `local.env.refused.${refused.code}`);
+  };
+  return (
+    <>
+      <p data-part="env-reason">{reason()}</p>
+      {refused === undefined ? null : <CapacityNote capacity={refused.capacity} />}
+      {shortage === undefined ? null : (
+        <p data-part="env-breakdown">
+          <Link className="nd-link-block" to={`${routePath("R19")}?${new URLSearchParams({ machine: machineId, item: "environment" })}`}>
+            {t("local.env.shortage.breakdown")}
+          </Link>
+        </p>
+      )}
+    </>
+  );
+}
+
 /** 検証環境の題と状態と、そうなっている理由・動かす PC・使っているメモリ。unreachable は、フロントはつながっていて PC に届かないときの理由 */
 function EnvFacts({ env, title, machineName, unreachable }: { env: LocalEnv; title: string; machineName: string; unreachable: Unreachable | null }) {
   const { t, locale, timeZone } = useI18n();
@@ -223,8 +249,7 @@ function EnvFacts({ env, title, machineName, unreachable }: { env: LocalEnv; tit
         {t(`local.env.state.${shown}`)}
       </p>
       {shown === "stopped" && env.reason !== null && env.waiting === undefined ? <p data-part="env-reason">{t(REASONS[env.reason])}</p> : null}
-      {shown === "failed" ? <p data-part="env-reason">{t(env.refused === undefined ? "local.env.failedHelp" : `local.env.refused.${env.refused.code}`)}</p> : null}
-      {shown === "failed" && env.refused !== undefined ? <CapacityNote capacity={env.refused.capacity} /> : null}
+      {shown === "failed" ? <FailedHelp env={env} /> : null}
       {env.waiting !== undefined && env.requested === null ? (
         <p role="status" data-part="env-waiting">
           {t(WAITING[env.waiting.code])} {t(env.waiting.resumes ? "local.env.waiting.resumes" : "local.env.waiting.again")}
@@ -276,6 +301,29 @@ function EnvButtons({ shown, online, reachable, busy, opening, send, onRemove }:
   );
 }
 
+type RemoveDialogProps = { env: LocalEnv; open: boolean; onConfirm: () => void; onClose: () => void };
+
+/** 「消す」の前の確認。データは元に戻せない */
+function RemoveDialog({ env: { storage_mb: storage }, open, onConfirm, onClose }: RemoveDialogProps) {
+  const { t } = useI18n();
+  const size = useMegabytes();
+  return (
+    <ConfirmDialog
+      reason="lost"
+      open={open}
+      title={t("local.env.remove.title")}
+      body={storage === null ? t("local.env.remove.body") : t("local.env.remove.bodySized", { size: size(storage.data) })}
+      confirmLabel={t("local.env.remove.button")}
+      danger
+      onConfirm={() => {
+        onClose();
+        onConfirm();
+      }}
+      onClose={onClose}
+    />
+  );
+}
+
 type CardProps<R extends EnvRoute> = Omit<Source<R>, "target"> & { env: LocalEnv; title: string; reload: () => void };
 
 /** 検証環境 1 つ */
@@ -284,7 +332,6 @@ function LocalEnvCard<R extends EnvRoute>({ env, title, client, io, returnTo, re
   const { machines } = useContext(SessionFeedContext);
   const machine = machines.find(({ machine_id }) => machine_id === env.machine_id) ?? null;
   const machineName = machine?.name ?? t("local.env.unknownMachine");
-  const size = useMegabytes();
   const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload });
   const opening = useOpening(client, env);
   const [removing, setRemoving] = useState(false);
@@ -302,19 +349,7 @@ function LocalEnvCard<R extends EnvRoute>({ env, title, client, io, returnTo, re
       <OpeningNotes opening={opening} machineName={machineName} machineId={env.machine_id} />
       {shown === "running" ? <p className="nd-note">{t("local.env.stopsWhen")}</p> : null}
       <EnvDetails env={env} opening={opening} machineName={machineName} />
-      <ConfirmDialog
-        reason="lost"
-        open={removing}
-        title={t("local.env.remove.title")}
-        body={env.storage_mb === null ? t("local.env.remove.body") : t("local.env.remove.bodySized", { size: size(env.storage_mb.data) })}
-        confirmLabel={t("local.env.remove.button")}
-        danger
-        onConfirm={() => {
-          setRemoving(false);
-          send("local_envs.remove");
-        }}
-        onClose={() => setRemoving(false)}
-      />
+      <RemoveDialog env={env} open={removing} onConfirm={() => send("local_envs.remove")} onClose={() => setRemoving(false)} />
     </section>
   );
 }
@@ -355,4 +390,69 @@ export function LocalEnvsSummary<R extends EnvRoute>(source: Source<R>): string 
       return shown === "running" && env.memory_mb !== null ? t("local.env.summary.running", { name: titleOf(env), state, memory: size(env.memory_mb.total) }) : t("local.env.summary.one", { name: titleOf(env), state });
     })
     .join(" ・ ");
+}
+
+/** 片付けの候補に出すか。止まっていて、データが残るものだけ。消す頼みが済むまでは、行を残して途中と分かるようにする */
+function isCandidate(env: LocalEnv): boolean {
+  const shown = shownOf(env);
+  return env.state === "stopped" && (shown === "stopped" || shown === "removing") && env.storage_mb?.data !== 0;
+}
+
+/** 片付けの候補の 1 行。大きさ・最後に使った日・「消す」 */
+function CandidateRow<R extends EnvRoute>({ env, title, client, io, returnTo, reload, reachable }: CardProps<R> & { reachable: boolean }) {
+  const { t, locale, timeZone } = useI18n();
+  const size = useMegabytes();
+  const action = useSettingsAction(client, io, { returnTo, failed: "local.answer.actionFailed", reload });
+  const [removing, setRemoving] = useState(false);
+  const online = io.online();
+  const isRemoving = shownOf(env) === "removing";
+  const { storage_mb: storage, last_used_at: usedAt } = env;
+  return (
+    <li data-candidate={env.project_id}>
+      <span>{title}</span>
+      <span className="nd-note" data-part="candidate-size">
+        {storage === null ? t("local.env.storage.unmeasured") : t("local.env.candidates.size", { size: size(storage.data) })}
+      </span>
+      <span className="nd-note" data-part="candidate-used">
+        {usedAt === undefined ? t("local.env.candidates.usedUnknown") : t("local.env.candidates.used", { date: formatDate(usedAt, { locale, timeZone }) })}
+      </span>
+      {isRemoving ? <span role="status">{t("local.env.state.removing")}</span> : null}
+      <Button variant="danger" needsConnection={!online} disabled={!online || !reachable || isRemoving} busy={action.busy} onClick={() => setRemoving(true)}>
+        {t("local.env.remove.button")}
+      </Button>
+      {action.note?.alert === true || action.left !== null ? <ActionNotes action={action} online={online} /> : null}
+      <AskDialog action={action} />
+      <RemoveDialog env={env} open={removing} onConfirm={() => action.run("local_envs.remove", {}, { ids: { machine_id: env.machine_id, project_id: env.project_id } }, "local.env.sent")} onClose={() => setRemoving(false)} />
+    </li>
+  );
+}
+
+/** ストレージの片付けの候補に出す、止まっている検証環境のデータ。人が選んで消し、片付けの AI には渡さない。読めないときは、同じページの「検証環境」の項目が伝える */
+export function LocalEnvCandidates<R extends EnvRoute>({ machine, ...rest }: Omit<Source<R>, "target"> & { machine: Machine }) {
+  const { t } = useI18n();
+  const target = { machineId: machine.machine_id };
+  const read = useLocalEnvs({ ...rest, target });
+  const titleOf = useTitle(target);
+  const rows = read.kind === "rows" ? read.value.filter(isCandidate) : [];
+  if (rows.length === 0) return null;
+  const unreachable = rest.io.online() ? unreachableReason(machine) : null;
+  return (
+    <div data-part="env-candidates">
+      <p>
+        <strong>{t("local.env.candidates.title")}</strong>
+      </p>
+      <p className="nd-note">{t("local.env.candidates.help")}</p>
+      {unreachable === null ? null : (
+        <>
+          <p role="status">{t(reasonKey(unreachable))}</p>
+          <ReasonStep reason={unreachable} machineId={machine.machine_id} />
+        </>
+      )}
+      <ul className="nd-queue">
+        {rows.map((env) => (
+          <CandidateRow key={env.project_id} env={env} title={titleOf(env)} {...rest} reload={read.reload} reachable={unreachable === null} />
+        ))}
+      </ul>
+    </div>
+  );
 }
