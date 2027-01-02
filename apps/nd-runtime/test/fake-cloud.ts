@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 // 準備のスクリプトのテストが使う、偽の aws と gcloud。`node fake-cloud.ts <aws か gcloud> <引数>` で打つ。
 // 様子は環境変数 ND_FAKE_CLOUD の JSON に持ち、打たれた引数を calls に足す。知らない操作は失敗にする
@@ -9,6 +10,8 @@ type Provider = { name: string; state: string; oidc: { issuerUri: string }; attr
 export type Pool = { name: string; state: string; disabled?: boolean; description: string; providers: Provider[] };
 export type World = {
   calls: string[][];
+  /** あれば、ログインするまでほかの操作を断る。code はページに出るコード、secret はログインが HOME に書く認証 */
+  signIn?: { code: string; secret: string };
   /** 操作ごとの失敗。done なら、操作を済ませてから失敗する。times の回数だけ失敗する */
   faults: Record<string, { message: string; done?: boolean; times: number }>;
   aws: { account: string; providers: { arn: string; clients: string[] }[]; roles: Role[] };
@@ -43,6 +46,7 @@ function aws({ aws: cloud }: World, operation: string, flags: Flags): unknown {
   };
   switch (operation) {
     case "sts get-caller-identity":
+      if (flags["query"] === "Arn") return `arn:aws:iam::${cloud.account}:user/ops`;
       return { UserId: "AIDAEXAMPLE", Account: cloud.account, Arn: `arn:aws:iam::${cloud.account}:user/<ops@example.com>` };
     case "iam get-open-id-connect-provider": {
       const found = cloud.providers.find(({ arn }) => arn === flags["open-id-connect-provider-arn"]);
@@ -152,6 +156,76 @@ function gcloud({ gcp: cloud }: World, operation: string, rest: readonly string[
 // 3 語以上の操作。ほかは初めの 2 語が操作で、残りは位置で渡す名前
 const LONG_OPERATIONS = ["config get-value project", "resource-manager folders get-iam-policy", "iam service-accounts list", "iam service-accounts get-iam-policy", "iam workload-identity-pools providers list", "iam workload-identity-pools providers create-oidc", "iam workload-identity-pools list", "iam workload-identity-pools create", "iam workload-identity-pools update"];
 
+// ---- ログイン。認証は HOME の下に書き、外すと消す ----
+
+const AWS_URL = "https://signin.example.com/v1/authorize?state=EXAMPLE";
+const PORTAL_URL = "https://example.awsapps.com/start/#/device";
+const GOOGLE_URL = "https://accounts.example.com/o/oauth2/auth?state=EXAMPLE";
+const held = (place: string): string => join(process.env["HOME"]!, place);
+const LOGINS = { aws: held(".aws/login/cache/login.json"), portal: held(".aws/sso/cache/token.json"), gcloud: held(".config/gcloud/credentials.db") };
+const keepLogin = (path: string, secret: string): void => {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify({ accessToken: secret }));
+};
+/** 標準入力の 1 行。閉じられるまで待たない */
+function readLine(): string {
+  const byte = Buffer.alloc(1);
+  let line = "";
+  while (readSync(0, byte, 0, 1, null) === 1 && byte[0] !== 10) line += byte.toString("latin1");
+  return line;
+}
+function askCode({ code, secret }: NonNullable<World["signIn"]>, url: string, path: string): string {
+  process.stdout.write(`Please visit the following URL:\n\n${url}\n\nEnter the code: `);
+  if (readLine() !== code) throw new CloudError("ERROR: invalid_grant");
+  keepLogin(path, secret);
+  // 本物の CLI の出力に認証が出ても、外へ流れないことを見る
+  return `logged in with ${secret}`;
+}
+
+/** ログインに関わる操作の答え。関わらない操作なら null */
+function signedIn(world: World, cli: string, operation: string, flags: Flags): { readonly answer: unknown } | null {
+  const { signIn } = world;
+  if (signIn === undefined) return null;
+  const { secret } = signIn;
+  switch (`${cli} ${operation}`) {
+    case "aws login":
+      return { answer: askCode(signIn, AWS_URL, LOGINS.aws) };
+    case "aws sso login":
+      process.stdout.write(`Please visit the following URL:\n\n${PORTAL_URL}\n\nThen enter the code:\n\nABCD-EFGH\n\n${PORTAL_URL}?user_code=ABCD-EFGH\n`);
+      keepLogin(LOGINS.portal, secret);
+      return { answer: undefined };
+    case "gcloud auth login":
+      return { answer: askCode(signIn, GOOGLE_URL, LOGINS.gcloud) };
+    case "aws logout":
+      rmSync(LOGINS.aws, { force: true });
+      return { answer: undefined };
+    case "aws sso logout":
+      rmSync(LOGINS.portal, { force: true });
+      return { answer: undefined };
+    case "gcloud auth list":
+      return { answer: existsSync(LOGINS.gcloud) ? "ops@example.com" : "" };
+    case "gcloud auth revoke":
+      rmSync(LOGINS.gcloud);
+      return { answer: undefined };
+    case "gcloud config get-value":
+      return { answer: "ops@example.com" };
+    case "gcloud projects list":
+      return { answer: [{ projectId: world.gcp.id, name: "Acme" }] };
+    case "aws sso list-accounts":
+    case "aws sso list-account-roles": {
+      if (readFileSync(flags["access-token"]!.replace("file://", ""), "utf8") !== secret) throw new CloudError("UnauthorizedException");
+      if (operation === "sso list-accounts") return { answer: { accountList: [{ accountId: world.aws.account, accountName: "acme" }] } };
+      return { answer: { roleList: ["Admin", "Reader"].map((roleName) => ({ roleName, accountId: flags["account-id"] })) } };
+    }
+    default: {
+      const config = held(".aws/config");
+      const isPortal = existsSync(LOGINS.portal) && existsSync(config) && readFileSync(config, "utf8").includes("sso_role_name = Admin");
+      if (cli === "aws" ? existsSync(LOGINS.aws) || isPortal : existsSync(LOGINS.gcloud)) return null;
+      throw new CloudError(cli === "aws" ? "Unable to locate credentials" : "ERROR: gcloud auth login");
+    }
+  }
+}
+
 function main(path: string, cli: string, args: readonly string[]): void {
   const world = JSON.parse(readFileSync(path, "utf8")) as World;
   const { words, flags } = parsed(args);
@@ -163,7 +237,8 @@ function main(path: string, cli: string, args: readonly string[]): void {
   if (failing) fault.times -= 1;
   try {
     if (failing && fault.done !== true) throw new CloudError(fault.message);
-    const answer = cli === "aws" ? aws(world, operation, flags) : gcloud(world, operation, words.slice(operation.split(" ").length), flags);
+    const session = signedIn(world, cli, operation, flags);
+    const answer = session !== null ? session.answer : cli === "aws" ? aws(world, operation, flags) : gcloud(world, operation, words.slice(operation.split(" ").length), flags);
     if (failing) throw new CloudError(fault.message);
     // 本物の CLI と同じく、進み具合を標準エラー出力へ書く
     process.stderr.write("Updated.\n");

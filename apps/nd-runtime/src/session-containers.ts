@@ -275,6 +275,13 @@ export type SessionManager = {
   /** このマシンに残っている、ログインのコンテナの名前。Docker を使えなければ null */
   authHolds(): Promise<string[] | null>;
   /**
+   * クラウドの自動設定の準備のコンテナを起こす `docker` の引数。nd-factory の共通のイメージだけから作り、プロジェクトの Dockerfile から作ったイメージは使わない。
+   * ボリュームも PC のディレクトリもマウントせず、書けるメモリの上の置き場だけを渡す。`seconds` が過ぎると、nd ランタイムが動いていなくても自分で終わって消える
+   */
+  cloudSetupArgs(name: string, seconds: number): Promise<string[]>;
+  /** このマシンに残っている、準備のコンテナの名前。Docker を読めなければ null */
+  cloudSetups(): Promise<string[] | null>;
+  /**
    * イメージを裏で用意する（session-images.md の「イメージ」）。Docker を使えると分かったら呼ぶ。済んでいるか組み立て中なら何もしない。
    * 失敗したら、しばらくは試し直さない（次のセッションか認証が組み立てを始める）。
    * 用意が済んだら、どのコンテナも使っていない前の版のイメージを消す。返す Promise は、この呼び出しで始めた用意と片付けが済むと解け、失敗しても投げない
@@ -474,6 +481,12 @@ export const authMounts = (auth: string, places: readonly AuthPlace[] = AUTH_MOU
 export const AUTH_HOLD_ROLE = "auth-hold";
 /** 1 つのログインのための一時のコンテナの名前 */
 export const authContainerName = (loginId: string): string => `nd-auth-${loginId}`;
+/** クラウドの自動設定の準備のコンテナのラベルの役目。nd ランタイムを起こし直した後に、これで探して消す */
+export const CLOUD_SETUP_ROLE = "cloud-setup";
+const CLOUD_SETUP_PREFIX = "nd-cloud-";
+/** 1 つの準備のための一時のコンテナの名前と、名前から引く準備の ID。準備のコンテナの名前でなければ null */
+export const cloudSetupContainer = (setupId: string): string => `${CLOUD_SETUP_PREFIX}${setupId}`;
+export const cloudSetupIdOf = (name: string): string | null => (name.startsWith(CLOUD_SETUP_PREFIX) ? name.slice(CLOUD_SETUP_PREFIX.length) : null);
 /** セッションの ID を持つラベル。コンテナとボリュームに付ける */
 export const SESSION_LABEL = `${LABEL}.session`;
 

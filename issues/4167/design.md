@@ -2,7 +2,7 @@
 
 クラウドの連携は、利用者がコマンドを 1 つずつ写し、値を書き換え、結果を欄に貼り付けないと設定できない。この設計では、準備を 1 つのスクリプトにまとめ、「自動設定」では利用者の PC が、「管理者に頼む」ではクラウドの管理者が、同じスクリプトを実行する。採らなかった案は[決定の記録](#決定の記録)にある。
 
-nd-factory が回す開発（B）のための製品の機能の設計で、変えるのは nd-factory のコード（A）である。**「作る順」の 1（準備のスクリプトと「管理者に頼む」）まで作った。自動設定は、人が呼ぶ操作と準備の行（#4208）、PC の経路と結果の保存（#4220）だけを作り、トグルは Off である。** 要求と受け入れ条件は [#4167](https://github.com/devbasex/nd-factory/issues/4167) にある。
+nd-factory が回す開発（B）のための製品の機能の設計で、変えるのは nd-factory のコード（A）である。**「作る順」の 1（準備のスクリプトと「管理者に頼む」）まで作った。自動設定は、人が呼ぶ操作と準備の行（#4208）、PC の経路と結果の保存（#4220）、PC の準備のコンテナ（#4209）まで作り、トグルは Off である。フロントはまだ無い。** 要求と受け入れ条件は [#4167](https://github.com/devbasex/nd-factory/issues/4167) にある。
 
 ## 変える前の姿
 
@@ -141,10 +141,10 @@ HTML は [mock/](mock/) にある。名前・番号・URL は作り物である�
 
 ### 準備のコンテナと認証
 
-- セッションのイメージから、準備ごとに専用の一時のコンテナを 1 つ作る。**認証ボリューム・リポジトリ・PC のディレクトリを、どれもマウントしない。** ログインは、メモリの上の置き場（tmpfs）だけに書く
+- セッションの共通のイメージから、準備ごとに専用の一時のコンテナを 1 つ作る。**認証ボリューム・リポジトリ・PC のディレクトリを、どれもマウントしない。** ログインは、メモリの上の置き場（tmpfs）だけに書く
 - クラウドの CLI は、今ある `clis.sh` が最新の版を入れる。新しい入れ方は作らない
 - 成功・失敗・取り消し・30 分の期限のどれでも、`gcloud auth revoke` か `aws logout` を打ってからコンテナを消す。nd ランタイムが途中で落ちたら、次に起きたときに残りを消す
-- サーバーへ送るのは、段の名前・対象の番号と名前・権限の名前・失敗の種類・結果だけである。CLI の出力をそのまま送らず、ログにも書かない
+- サーバーへ送るのは、段の名前・ログインの URL とコード・貼り付けるコードの公開鍵・ログインした人の名前・対象の番号と名前・権限の名前・失敗の種類・結果だけである。CLI の出力をそのまま送らず、ログにも書かない
 - AWS の一時的な認証は、消す前に外へ出ていれば期限まで取り消せない。コンテナの外へ出さないことで守る
 
 ### 保存
@@ -291,7 +291,7 @@ ARN・プロバイダ・サービスアカウントを直に入れる欄は消�
 | `packages/contracts/src/operations/cloud-setups.ts`・`rows/local/cloud-setups.ts`（新しく作る） | 操作と行 |
 | `packages/contracts/data/feature-flags/cloud_setup.json`・`data/runtime-features/cloud_setup.json`（新しく作る） | トグルと、PC の機能 |
 | `apps/api/src/modules/local/cloud-setups.ts`・`cloud-setup-reports.ts`（新しく作る） | 人が呼ぶ操作と、PC の経路（指示・知らせ・保存）。保存は `modules/projects/cloud-federation.ts` の行の作り方を使う |
-| `apps/nd-runtime/src/cloud-setups.ts`（新しく作る）・`docker-operations/`・`session-manager/one-off-args.ts` | 準備のコンテナ・ログイン・スクリプトの実行・片付け。段階の知らせと鍵は `ndf-auths.ts` から共通の部品へ出す |
+| `apps/nd-runtime/src/cloud-setups.ts`・`cloud-setup-container.ts`・`cloud-setup-login.ts`・`login-parts.ts`（新しく作る）・`session-manager/one-off-args.ts` | 準備のコンテナ・ログイン・スクリプトの実行・片付け。段階の知らせと鍵は `ndf-auths.ts` から共通の部品（`login-parts.ts`）へ出す |
 | `apps/web/src/screens/cloud-federation.tsx` | 2 つの道・設定済みの値。値の欄を消す |
 | `apps/web/src/screens/cloud-admin-request.tsx`（新しく作る） | 「管理者に頼む」の中身。頼む文のコピーと、貼り付けた文字の確かめ |
 | `apps/web/src/screens/cloud-guide.ts` | 消す。頼む文は翻訳のファイルに、スクリプトは contracts に置く |

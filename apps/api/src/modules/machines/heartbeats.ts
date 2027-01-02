@@ -18,7 +18,7 @@ import type { MachineAuthChecked, MachineAuthOk, MachineEndpointDeps } from "./m
 import type { RatePatch } from "./limits.ts";
 import { commitMachineRequest, sha256Hex } from "./rows.ts";
 import { containersOnce } from "./containers-once.ts";
-import { CLOUD_SETUP_FEATURE, supportsFeature } from "./features.ts";
+import { supportsFeature } from "./features.ts";
 import { type FrontChecked, frontCheck, NOT_CHECKED } from "./front-check.ts";
 import type { RuntimeFacts } from "./features.ts";
 import { detachWantedFor, dropDetachChanges, isDetachOver } from "./detach-rows.ts";
@@ -349,7 +349,7 @@ async function askReads({ auth, request, deps, local, context, nowMs, settle }: 
   const statusReads = request.paused || !supportsFeature(context.runtime, "machine_status_read") ? [] : await settle("所有PC を測る頼みを読めない", [], () => local.machineStatusWanted(deps.db, auth.machineId, nowMs));
   const statusWanted = statusReads.length > 0 && (await deps.featureFlags?.isOn("status_panel", auth.userId)) === true ? statusReads : [];
   // クラウドの自動設定の指示（#4220）。始めた後にフィーチャートグルが Off になったら知らせない
-  const hasCloudSetups = supportsFeature(context.runtime, CLOUD_SETUP_FEATURE) && (await local.hasCloudSetups(deps.db, row, nowMs)) && (await deps.featureFlags?.isOn("cloud_setup", auth.userId)) === true;
+  const hasCloudSetups = supportsFeature(context.runtime, "cloud_setup") && (await local.hasCloudSetups(deps.db, row, nowMs)) && (await deps.featureFlags?.isOn("cloud_setup", auth.userId)) === true;
   // どれかを読めなければ、応答を返さない
   const [hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests] = await Promise.all([
     hasNoInputs ? false : local.hasInputs(deps.db, auth.machineId, nowMs),
