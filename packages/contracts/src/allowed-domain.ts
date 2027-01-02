@@ -8,6 +8,9 @@ const HOST = String.raw`(?:[a-z0-9_-]{1,63}\.){1,9}[a-z][a-z0-9-]{1,62}`;
 const HOST_NAME = new RegExp(`^${HOST}$`);
 const WILDCARD = "*.";
 
+/** ホスト名 1 つ。サブドメインを含める印（*.）は受けない */
+export const hostName = z.string().regex(HOST_NAME);
+
 /** 登録する値。ホスト名か、サブドメインも含める *.<ホスト名> */
 export const allowedDomain = z
   .string()

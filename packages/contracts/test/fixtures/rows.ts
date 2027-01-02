@@ -102,7 +102,7 @@ import {
   teamPurgeMarkKey,
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
-import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorLoginKey, connectorLoginRow, connectorProofKey, connectorProofRow, connectorTurnKey, connectorTurnRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
+import { connectorAppKey, connectorAppRow, connectorCompanyKey, connectorCompanyRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorLoginKey, connectorLoginRow, connectorProofKey, connectorProofRow, connectorTurnKey, connectorTurnRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
 import { detachChangesKey, detachChangesRow } from "../../src/rows/local/machine-detaches.ts";
 import { machineMarkKey, machineMarkRow, sessionMarkKey, sessionMarkRow } from "../../src/rows/local/change-marks.ts";
 import { frontWatchKey, frontWatchRow } from "../../src/rows/local/front-watches.ts";
@@ -1471,6 +1471,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
   connector_turn: { schema: connectorTurnRow, keyOf: connectorTurnKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, holder_id: USR, connector: "notion", expires_at: AT, expire_at: 1_900_000_000 } },
   connector_app: { schema: connectorAppRow, keyOf: connectorAppKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, app_id: id("cap", 1), holder_id: TEAM, connector: "slack", client_id: "client-1", updated_by: USR, updated_at: AT } },
   connector_limit: { schema: connectorLimitRow, keyOf: connectorLimitKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, holder_id: TEAM, connector: "slack", limit: "read_only", updated_by: USR, updated_at: AT } },
+  connector_company: { schema: connectorCompanyRow, keyOf: connectorCompanyKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, holder_id: TEAM, company_domains: ["example.com"], google_cloud_projects: ["acme-prod"], aws_accounts: ["123456789012"], updated_by: USR, updated_at: AT } },
   connector_confirmation: {
     schema: connectorConfirmationRow,
     keyOf: connectorConfirmationKey,

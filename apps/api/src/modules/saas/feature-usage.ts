@@ -77,7 +77,7 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
 const SELDOM_VERBS: ReadonlySet<string> = new Set(["delete", "remove", "revoke", "withdraw", "cancel", "dismiss", "leave", "archive", "close"]);
 const SELDOM_ENTITIES: ReadonlySet<string> = new Set([
   "sessions", "users", "logins", "login_links", "mfa_methods", "mfa_challenges", "mfa_recovery_codes", "mfa_confirmations", "mfa_recoveries", "allowed_domains", "local_browsers", "first_guides",
-  "teams", "seats", "connector_apps", "connector_limits", "invitations", "projects", "project_transfers", "delegations",
+  "teams", "seats", "connector_apps", "connector_companies", "connector_limits", "invitations", "projects", "project_transfers", "delegations",
   "github_installations", "repositories", "work_repositories", "shared_document_places", "cloud_federations", "settings_backups", "notification_targets",
   "machines", "machine_teams", "machine_concurrency", "machine_runtime", "machine_auto_update", "machine_session_carry", "machine_stops", "machine_starts", "machine_storage_alerts", "machine_registrations",
   "ndf_auths", "ndf_auth_logins", "spend_caps", "saas_flags", "saas_owners", "saas_developer_modes",

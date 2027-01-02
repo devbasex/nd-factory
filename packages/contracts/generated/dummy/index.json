@@ -125,6 +125,10 @@
 
 "connector_apps.delete": "connector_apps.delete.json",
 
+"connector_companies.get": "connector_companies.get.json",
+
+"connector_companies.update": "connector_companies.update.json",
+
 "connector_limits.list": "connector_limits.list.json",
 
 "connector_limits.update": "connector_limits.update.json",
