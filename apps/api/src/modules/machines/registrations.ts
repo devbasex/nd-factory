@@ -20,6 +20,7 @@ import { readSessions } from "../local/rows.ts";
 import { failedAtLimit } from "../teams/rules.ts";
 import type { MachineDeps } from "./index.ts";
 import { runtimeOutdated } from "./limits.ts";
+import type { NewMachine } from "./machine-form.ts";
 import { machineAuditItem, type MachineEndpointDeps } from "./machine-auth.ts";
 import { buildRegister, ownerNameColumn, readMachine, readMachineCount, sha256Hex } from "./rows.ts";
 
@@ -30,6 +31,9 @@ import { buildRegister, ownerNameColumn, readMachine, readMachineCount, sha256He
 // 登録コードの期限と、期限の後に行を残す長さ
 const CODE_LIFETIME_MS = 600_000;
 const ROW_KEEP_MS = 86_400_000;
+
+// 並んだ登録や解除で数の行の条件が外れたときに、数を読み直して書く回数の上限（最初の 1 回を含む）
+const REGISTER_ATTEMPTS = 3;
 
 const NOT_FOUND = { ok: false, status: 404, reason: "not_found" } as const;
 // 確認コードを打つ段でない（まだ見つかっていない・期限切れ・登録が終わったか閉じた）
@@ -302,36 +306,36 @@ async function countMismatch(row: RegistrationRow, db: Db, log: Logger): Promise
 /** 確認の済んだ新しいマシンを登録し、端末キーに結んだ token を返す */
 async function registerMachine(row: RegistrationRow, parts: CodeParts, jkt: string, deps: MachineEndpointDeps, nowMs: number, input: RegistrationInput): Promise<RegistrationReply> {
   const { log } = input;
-  const count = await readMachineCount(deps.db, parts.userId);
   const limit = deps.limits.maxMachinesPerUser;
-  if (count !== null && count.active >= limit) return reject(409, "machine_limit_reached", { capacity: capacityFor("machine_limit_reached", count.active, limit) });
+  const limitReached = (active: number) => reject(409, "machine_limit_reached", { capacity: capacityFor("machine_limit_reached", active, limit) });
   const secret = newTokenSecret();
-  const register = buildRegister({
-    row: {
-      version: 1,
-      user_id: parts.userId,
-      machine_id: parts.machineId,
-      ...(row.owner_name === undefined ? {} : { owner_name: row.owner_name }),
-      name: row.name ?? "machine",
-      fingerprint: jkt,
-      token_sha256: { current: sha256Hex(secret), retired: [] },
-      recent_jtis: [],
-      state: "pending",
-      created_at: new Date(nowMs).toISOString(),
-    },
-    count,
-    maxMachines: limit,
-  });
+  const machine: NewMachine = {
+    version: 1,
+    user_id: parts.userId,
+    machine_id: parts.machineId,
+    ...(row.owner_name === undefined ? {} : { owner_name: row.owner_name }),
+    name: row.name ?? "machine",
+    fingerprint: jkt,
+    token_sha256: { current: sha256Hex(secret), retired: [] },
+    recent_jtis: [],
+    state: "pending",
+    created_at: new Date(nowMs).toISOString(),
+  };
   const audit = machineAuditItem(deps, { userId: parts.userId, machineId: parts.machineId, requestId: input.requestId, operation: input.operation, status: 200, reasons: [], outcome: "ok" });
-  const outcome = await writeAtomically(deps.db, [updateRegistration(row, { state: "confirmed" }), ...register, audit], log);
-  if (!outcome.ok) {
+  for (let attempt = 0; attempt < REGISTER_ATTEMPTS; attempt += 1) {
+    const count = await readMachineCount(deps.db, parts.userId);
+    if (count !== null && count.active >= limit) return limitReached(count.active);
+    const register = buildRegister({ row: machine, count, maxMachines: limit });
+    const outcome = await writeAtomically(deps.db, [updateRegistration(row, { state: "confirmed" }), ...register, audit], log);
+    if (outcome.ok) {
+      log.info("コマンド 1 つの登録でマシンを登録した", { machine_id: parts.machineId });
+      return { status: 200, body: { result: "registered", token: `ndfm_${parts.userId}.${parts.machineId}.${secret}` } };
+    }
+    // 0 は登録の行（並んだ確認）、2 は数の行、3 は止めたキー。数の行だけは、並んだ登録が先に行を作っただけのことがあるので、読み直して組み直す
     const index = outcome.failed[0]?.index;
-    // 0 は登録の行（並んだ確認）、2 は数の上限、3 は止めたキー
-    // 数の行がまだ無かったときは、並んだ登録が行を作っただけなので、今の値を付けない
-    if (index === 2) return reject(409, "machine_limit_reached", count === null ? {} : { capacity: capacityFor("machine_limit_reached", limit, limit) });
     if (index === 3) return reject(409, "machine_key_retired");
-    return CLOSED;
+    if (index !== 2) return CLOSED;
   }
-  log.info("コマンド 1 つの登録でマシンを登録した", { machine_id: parts.machineId });
-  return { status: 200, body: { result: "registered", token: `ndfm_${parts.userId}.${parts.machineId}.${secret}` } };
+  // 最後の書き込みも、数が上限に達していて外れた
+  return limitReached(limit);
 }
