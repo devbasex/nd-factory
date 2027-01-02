@@ -74,6 +74,7 @@ import enScreensProjectNew from "./messages/en/screens/project-new.json";
 import enScreensProjectSettings from "./messages/en/screens/project-settings.json";
 import enScreensProjects from "./messages/en/screens/projects.json";
 import enScreensSecretTransfer from "./messages/en/screens/secret-transfer.json";
+import enScreensSecretValue from "./messages/en/screens/secret-value.json";
 import enScreensSecrets from "./messages/en/screens/secrets.json";
 import enScreensSetup from "./messages/en/screens/setup.json";
 import enScreensSharedDocuments from "./messages/en/screens/shared-documents.json";
@@ -164,6 +165,7 @@ import jaScreensProjectNew from "./messages/ja/screens/project-new.json";
 import jaScreensProjectSettings from "./messages/ja/screens/project-settings.json";
 import jaScreensProjects from "./messages/ja/screens/projects.json";
 import jaScreensSecretTransfer from "./messages/ja/screens/secret-transfer.json";
+import jaScreensSecretValue from "./messages/ja/screens/secret-value.json";
 import jaScreensSecrets from "./messages/ja/screens/secrets.json";
 import jaScreensSetup from "./messages/ja/screens/setup.json";
 import jaScreensSharedDocuments from "./messages/ja/screens/shared-documents.json";
@@ -256,6 +258,7 @@ export const en = {
   ...enScreensProjectSettings,
   ...enScreensProjects,
   ...enScreensSecretTransfer,
+  ...enScreensSecretValue,
   ...enScreensSecrets,
   ...enScreensSetup,
   ...enScreensSharedDocuments,
@@ -380,6 +383,7 @@ export const en = {
     ...enScreensProjectSettings["screens"],
     ...enScreensProjects["screens"],
     ...enScreensSecretTransfer["screens"],
+    ...enScreensSecretValue["screens"],
     ...enScreensSecrets["screens"],
     ...enScreensSetup["screens"],
     ...enScreensSharedDocuments["screens"],
@@ -476,6 +480,7 @@ export const ja = {
   ...jaScreensProjectSettings,
   ...jaScreensProjects,
   ...jaScreensSecretTransfer,
+  ...jaScreensSecretValue,
   ...jaScreensSecrets,
   ...jaScreensSetup,
   ...jaScreensSharedDocuments,
@@ -600,6 +605,7 @@ export const ja = {
     ...jaScreensProjectSettings["screens"],
     ...jaScreensProjects["screens"],
     ...jaScreensSecretTransfer["screens"],
+    ...jaScreensSecretValue["screens"],
     ...jaScreensSecrets["screens"],
     ...jaScreensSetup["screens"],
     ...jaScreensSharedDocuments["screens"],
