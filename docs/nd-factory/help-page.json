@@ -677,6 +677,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/new-version-question.md",
+      "id": "ndf-new-version-question",
+      "audience": "user",
+      "en": {
+        "title": "Understand the approval question for a new version",
+        "summary": "See whether you will be asked, what approving changes, and what to do if the question disappears"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/stable-version.md",
       "id": "ndf-stable-version",
       "audience": "user",
