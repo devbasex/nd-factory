@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, matchesGlob, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ESLint } from "eslint";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
@@ -49,9 +50,29 @@ function entriesOf({ command }: Suite): string[] {
   return [...script.split(" ").filter((word) => word.endsWith(".ts")), ...(script.includes("vitest") ? ["vitest.config.ts"] : [])];
 }
 
+/** リポジトリのコードをすべて見るテストの制限時間。数秒の処理でも、ほかの処理と並ぶと既定の 5 秒を超えることがある */
+const WHOLE_REPO_TIMEOUT = 60_000;
+
 const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
   .split("\0")
   .filter((path) => path !== "" && existsSync(join(ROOT, path)));
+
+/** `npm run lint`（`eslint .`）が調べる Git のファイル。設定の `files` のどれにも当たらないファイルと、除外したファイルには、設定が無い */
+async function lintedFiles(): Promise<string[]> {
+  const eslint = new ESLint({ cwd: ROOT });
+  const configs = await Promise.all(tracked.map((file) => eslint.calculateConfigForFile(join(ROOT, file))));
+  return tracked.filter((_, index) => configs[index] !== undefined);
+}
+
+/** `npm run typecheck` が読む Git のファイル。各ワークスペースの tsconfig と、その include と、そこから import で辿れるファイル */
+function typecheckedFiles(): string[] {
+  const configs = tracked.filter((file) => /(^|\/)tsconfig[^/]*\.json$/.test(file));
+  const included = configs
+    .filter((file) => file.endsWith("/tsconfig.json"))
+    .flatMap((file) => ts.parseJsonConfigFileContent(ts.readConfigFile(join(ROOT, file), ts.sys.readFile).config, ts.sys, join(ROOT, dirname(file))).fileNames);
+  const files = new Set([...configs, ...importedFrom(included.map((file) => relative(ROOT, file)))]);
+  return tracked.filter((file) => files.has(file));
+}
 
 /** import でなく、ファイルとして読むもの */
 const READ: Record<string, RegExp> = {
@@ -82,6 +103,28 @@ describe("静的解析の対象（.ndf/project.json の paths）", () => {
     expect(covers(paths, "docs/nd-factory/plan.md")).toBe(false);
   });
 
+  it("eslint は、ESLint が調べるファイルと、結果を変える設定と依存の変更で流れる", async () => {
+    const files = await lintedFiles();
+    expect(files).toEqual(expect.arrayContaining(["eslint.config.js", ".dependency-cruiser.cjs", "apps/web/src/main.tsx", "tools/test/check-paths.test.ts"]));
+    // 設定は、入っている依存の一覧と、packages/contracts の exports（料金プランの名前）を読む
+    const read = ["package.json", "package-lock.json", "packages/contracts/package.json"];
+    expect([...files, ...read].filter((file) => !covers(suiteOf("eslint").paths, file))).toEqual([]);
+  }, WHOLE_REPO_TIMEOUT);
+
+  it("typecheck は、型検査が読むファイルと、依存の一覧の変更で流れる", () => {
+    const files = typecheckedFiles();
+    expect(files).toEqual(expect.arrayContaining(["tsconfig.base.json", "packages/core/tsconfig.json", "apps/web/src/main.tsx", "tools/test/check-paths.test.ts"]));
+    // ワークスペースどうしの import は、相手の package.json の exports で行き先が決まる
+    const read = tracked.filter((file) => /^((apps|packages)\/[^/]+\/|infra\/|tools\/)?package\.json$/.test(file) || file === "package-lock.json");
+    expect([...files, ...read].filter((file) => !covers(suiteOf("typecheck").paths, file))).toEqual([]);
+  }, WHOLE_REPO_TIMEOUT);
+
+  it.each(["eslint", "typecheck"])("%s は、文書だけの変更では流れない", (name) => {
+    const documents = tracked.filter((file) => file.endsWith(".md"));
+    expect(documents).toContain("docs/nd-factory/plan.md");
+    expect(documents.filter((file) => covers(suiteOf(name).paths, file))).toEqual([]);
+  });
+
   // 受け持ちの無いファイルと、使わない語を、リポジトリのすべてのファイルで見る
   it("docs-rules は、どのファイルの変更でも流れる", () => {
     expect(suiteOf("docs-rules").paths).toEqual([]);
@@ -91,6 +134,8 @@ describe("静的解析の対象（.ndf/project.json の paths）", () => {
     ["contracts-generated", "docs/nd-factory/plan.md"],
     ["ci-rules", "apps/api/src/entries/api-fn.ts"],
     ["wording-rules", "infra/lib/diagnosis/handler.ts"],
+    ["eslint", "packages/core/tsconfig.json"],
+    ["typecheck", "eslint.config.js"],
   ])("%s は、関係しない変更（%s）では流れない", (name, file) => {
     expect(tracked).toContain(file);
     expect(covers(suiteOf(name).paths, file)).toBe(false);
