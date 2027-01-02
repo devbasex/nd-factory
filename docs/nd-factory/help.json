@@ -15,7 +15,6 @@
         "docs/nd-factory/manual/beginner-setup.md",
         "docs/nd-factory/manual/connectors.md",
         "docs/nd-factory/manual/guide-mode.md",
-        "docs/nd-factory/manual/local-environment.md",
         "docs/nd-factory/manual/mfa.md",
         "docs/nd-factory/manual/problem-report.md",
         "docs/nd-factory/manual/status-panel.md",
@@ -670,6 +669,16 @@
       "covers": [
         "apps/web/src/screens/shared/machine-stop.tsx",
         "apps/web/src/screens/local/machine-rest.ts"
+      ]
+    },
+    {
+      "title": "開発中のアプリを自分の PC で動かして試す",
+      "summary": "AI と作っているアプリを検証環境で動かし、ブラウザーで開いて試し、使い終わったら止めるか消す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/local-environment.md",
+      "covers": [
+        "apps/web/src/screens/shared/local-envs.tsx",
+        "apps/nd-runtime/src/local-env/**"
       ]
     },
     {
