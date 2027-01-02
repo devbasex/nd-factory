@@ -18,6 +18,7 @@ import { type ReadSpec, useScreenRead, valueOf } from "../shared/read.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import { untilCleanup } from "../shared/until-cleanup.ts";
 import { NdfHomeCreate } from "../work/ndf-home-create.tsx";
+import { useConnectorTeam } from "./connector-team.tsx";
 import { type ChosenGroup, type GroupChoice, MISSION_PLACE, projectPlace, useGroupChoice } from "./group-choice.tsx";
 import { MachineFix } from "./machine-fix.tsx";
 import { BLOCK_KEYS, existingSession, freeGb, knownRepository, type MachineAuth, type MachineChoice, machineChoices } from "./new-session.ts";
@@ -442,7 +443,7 @@ function offerPlace(feed: SessionFeed, { workProjectId, choice: { project, repo 
   return typeof workProjectId !== "string" || repository === undefined ? null : { project_id: workProjectId, repository, mission: true, ...group.values };
 }
 
-/** 始めるセッションへ渡すもの。続ける元の引継ぎ文書・アカウントグループ・シークレットの選択 */
+/** 始めるセッションへ渡すもの。続ける元の引継ぎ文書・アカウントグループ・シークレット・コネクタに使うチームの選択 */
 function useSessionGives({ feed, draft, client, io }: OpenProps, initial: InitialValues, place: SessionPlace) {
   const online = io.online();
   const { project, repo } = place.choice;
@@ -450,7 +451,8 @@ function useSessionGives({ feed, draft, client, io }: OpenProps, initial: Initia
   const handoff = useHandoffChoice(client, project?.project_id, repo, online, machine, feed.machines, initial.from?.continue_from);
   const group = useGroupChoice(feed, place.mission ? MISSION_PLACE : projectPlace(feed.containers, project, handoff.values.continue_from?.session_id), draft?.group);
   const secrets = useSecretChoice(client, offerPlace(feed, place, group), { online, cloudTokens: machine?.cloud_tokens ?? true, initial: initial.asked });
-  return { handoff, group, secrets };
+  const connectorTeam = useConnectorTeam(feed.teams);
+  return { handoff, group, secrets, connectorTeam };
 }
 type SessionGives = ReturnType<typeof useSessionGives>;
 
@@ -465,10 +467,10 @@ function existingToShow(feed: SessionFeed, { mission, choice }: SessionPlace, fr
 type StartRequest = { operation: "consultations.create" | "session_containers.create"; projectId: string; values: Record<string, unknown> };
 
 /** 始める指示。始める場所が決まらないか、渡るシークレットを読んでいる間は null */
-function startRequest({ workProjectId, choice: { project, repo }, mission }: SessionPlace, { handoff, group, secrets }: SessionGives, { name, branch }: { name: string; branch: string }): StartRequest | null {
+function startRequest({ workProjectId, choice: { project, repo }, mission }: SessionPlace, { handoff, group, secrets, connectorTeam }: SessionGives, { name, branch }: { name: string; branch: string }): StartRequest | null {
   if (mission) {
     if (typeof workProjectId !== "string") return null;
-    return { operation: "consultations.create", projectId: workProjectId, values: { project_id: workProjectId, ...filled("name", name), ...group.values } };
+    return { operation: "consultations.create", projectId: workProjectId, values: { project_id: workProjectId, ...filled("name", name), ...group.values, ...connectorTeam.values } };
   }
   if (project === undefined || repo === "" || secrets.reading) return null;
   return { operation: "session_containers.create", projectId: project.project_id, values: { repository: repo, ...filled("branch", branch), ...filled("name", name), ...secrets.values, ...handoff.values, ...group.values } };
@@ -537,6 +539,7 @@ function OpenNewSession(props: OpenProps) {
         {mission ? <MissionNote workProjectId={workProjectId} /> : null}
         {mission ? null : <ProjectFields choice={choice} read={feed.projectsRead} isPublic={publicRepository === true} hasNdf={hasNdf} handoffs={handoff.part} onSettings={leaveForSettings} />}
         {mission || project !== undefined ? group.part : null}
+        {mission ? gives.connectorTeam.part : null}
         {existing === null ? null : <ExistingNote existing={existing} feed={feed} onClose={onClose} />}
         {mission ? null : <CreateProjectLink teamId={teamId} owned={owned} onClose={onClose} />}
         <TextField label={t("local.start.name")} value={name} onChange={setName} maxLength={SESSION_NAME_MAX} />
