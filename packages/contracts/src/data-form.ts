@@ -2,7 +2,7 @@ import { z } from "zod";
 import dataFormData from "../data/data-form.json" with { type: "json" };
 
 // データの形の番号（docs/nd-factory/release-channels.md の「替えられるかの決め方」）。サービスの行・nd ランタイムの状態ディレクトリ・
-// NDF の記録を通して 1 つだけ持つ。保存する形を変えたら data/data-form.json の番号を上げる。上げ忘れは tools/checks/src/data-form-check.ts が落とす
+// NDF の記録を通して 1 つだけ持つ。保存する形を変えたら npm run generate が data/data-form.json の番号を上げる（tools/checks/src/data-form-number.ts）。上げ忘れは tools/checks/src/data-form-check.ts が落とす
 
 const formNumber = z.int().min(1);
 /** 書く形の番号と、読める形の番号の範囲（from 以上 to 以下） */
@@ -28,7 +28,7 @@ export function releaseDataForms(ndf: unknown, form: z.infer<typeof dataFormFile
   const taken = form.ndf;
   if (writes !== taken.writes || reads.from !== taken.reads.from || reads.to !== taken.reads.to) {
     throw new Error(
-      `NDF の記録の形の番号（書く ${writes}・読む ${reads.from}〜${reads.to}）が、データの形の番号に取り込んだもの（書く ${taken.writes}・読む ${taken.reads.from}〜${taken.reads.to}）と違う。packages/contracts/data/data-form.json の ndf を合わせ、1 つの番号も上げる`,
+      `NDF の記録の形の番号（書く ${writes}・読む ${reads.from}〜${reads.to}）が、データの形の番号に取り込んだもの（書く ${taken.writes}・読む ${taken.reads.from}〜${taken.reads.to}）と違う。packages/contracts/data/data-form.json の ndf を合わせ、npm run generate で 1 つの番号も上げる`,
     );
   }
   return { writes: form.writes, reads: form.reads };
