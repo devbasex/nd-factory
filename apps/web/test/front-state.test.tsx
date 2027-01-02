@@ -10,7 +10,7 @@ import { rememberServiceVersion } from "../src/app/service-version.ts";
 import { FrameFailed } from "../src/app/guarded-screen.tsx";
 import { createI18n, I18nContext } from "../src/i18n/context.ts";
 import { type ApiSession, createGuardedSender } from "../src/offline/api-transport.ts";
-import { apiFailureRecorder, forgetFrontFailures, rememberShownError } from "../src/offline/front-failures.ts";
+import { apiFailureRecorder, forgetFrontFailures, rememberNoticePresses, rememberShownError } from "../src/offline/front-failures.ts";
 import { ErrorBoundary } from "../src/screens/shared/error-boundary.tsx";
 import { ErrorNotice } from "../src/ui/error-notice.tsx";
 import type { SystemMessage } from "../src/ui/system-messages.ts";
@@ -81,6 +81,7 @@ describe("フロントの状態を取り出す", () => {
         { code: "outdated", text: i18n.t("local.notices.outdated") },
       ],
       api_failures: [{ operation: "waiting_counts.get", status: 503, reason: "unavailable", count: 2, first: "2026-12-27T03:00:00Z", last: "2026-12-27T03:02:00Z" }],
+      notice_presses: [],
       versions: { web: "2026.12.27-0110+0123456789ab", runtime: "2026.1226.2230" },
     });
     expect(i18n.t("local.notices.outdated")).toContain("{{version}}");
@@ -96,6 +97,17 @@ describe("フロントの状態を取り出す", () => {
       [404, "not_found", 1],
       [502, "response_invalid", 1],
       [0, "network", 1],
+    ]);
+  });
+
+  it("通知を押した後の段階を新しい順に出し、前に出した結果は数にまとめる（#4121）", () => {
+    rememberNoticePresses([
+      { at: START, windows: 3, focus: ["NotAllowedError", "NotAllowedError", "focused"], opened: null },
+      { at: START + MINUTE, windows: 0, focus: [], opened: "InvalidAccessError" },
+    ]);
+    expect(stateOf().notice_presses).toEqual([
+      { at: "2026-12-27T03:01:00Z", windows: 0, focus: {}, opened: "InvalidAccessError" },
+      { at: "2026-12-27T03:00:00Z", windows: 3, focus: { NotAllowedError: 2, focused: 1 }, opened: null },
     ]);
   });
 
@@ -205,7 +217,8 @@ describe("サインアウト", () => {
   const remember = () => {
     apiFailureRecorder("projects.get")({ status: 503, reason: "unavailable" });
     rememberShownError({ code: "unavailable", key: null });
-    expect(stateOf()).toMatchObject({ errors: [{}], api_failures: [{}] });
+    rememberNoticePresses([{ at: START, windows: 1, focus: ["focused"], opened: null }]);
+    expect(stateOf()).toMatchObject({ errors: [{}], api_failures: [{}], notice_presses: [{}] });
   };
   const channel = Object.assign(new EventTarget(), { postMessage: () => {} }) as unknown as BroadcastChannel;
 
@@ -227,6 +240,6 @@ describe("サインアウト", () => {
     const late = apiFailureRecorder("projects.get");
     signout();
     late({ status: 401, reason: "unauthorized" });
-    expect(stateOf()).toMatchObject({ errors: [], api_failures: [] });
+    expect(stateOf()).toMatchObject({ errors: [], api_failures: [], notice_presses: [] });
   });
 });

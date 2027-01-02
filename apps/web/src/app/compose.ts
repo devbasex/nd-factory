@@ -19,6 +19,7 @@ import {
 import { type Connectivity, createConnectivity } from "../offline/connectivity.ts";
 import { DB_NAME, type DeviceDb, withDeviceDb } from "../offline/db.ts";
 import { forgetFrontFailures } from "../offline/front-failures.ts";
+import { forgetPresses } from "../sw/notice-presses.ts";
 import type { LoginStore } from "../offline/login-store.ts";
 import { flagPresent, SIGNOUT_FLAG_KEY, watchFlag } from "../offline/signout-flag.ts";
 import { registerServiceWorker } from "../sw/register.ts";
@@ -229,7 +230,7 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       await subscription?.unsubscribe();
     },
     broadcast: () => d.channel?.postMessage(SIGNOUT_MESSAGE),
-    // このタブのログインをつなぐ流れと GitHub App を結ぶ流れとコネクタをつなぐ流れのキャッシュと、書きかけの文と、開いているファイルとターミナルと、覚えた失敗と、問題を前に伝えた先も消す
+    // このタブのログインをつなぐ流れと GitHub App を結ぶ流れとコネクタをつなぐ流れのキャッシュと、書きかけの文と、開いているファイルとターミナルと、覚えた失敗と、通知を押した後の記録と、問題を前に伝えた先も消す
     forgetMemory() {
       DEVICE_PARTS.forgetDeviceMemory();
       forgetLinkCache(win.sessionStorage);
@@ -242,6 +243,7 @@ export function signoutPortOf(d: SignoutPortDeps): SignoutPort {
       forgetSessionFiles();
       forgetTerminals();
       forgetFrontFailures();
+      forgetPresses(win.indexedDB);
     },
     connectivity: d.connectivity,
     wait: (ms) => new Promise((resolve) => win.setTimeout(resolve, ms)),

@@ -4,6 +4,7 @@ import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../opera
 import { auditCount, developerMarkKind } from "../rows/audit.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { sessionNumber } from "../rows/local.ts";
+import { secretName } from "../rows/secrets.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -138,6 +139,8 @@ const auditRow = z.strictObject({
   developer_mode: developerMarkKind.nullable(),
   // 件数にまとめた記録だけが持つ、まとめた要求の件数
   count: auditCount.optional(),
+  // シークレットの値を見た記録だけが持つ、シークレットの名前。読むチームと違うチームが登録したものの記録では省く
+  secret_name: secretName.optional(),
   result: z.strictObject({
     outcome: z.enum(["ok", "partial", "rejected"]),
     status: z.int().min(100).max(599),
@@ -206,6 +209,7 @@ export const AUDIT_OPERATIONS = [
         list([
           audit(7, { operation: "organizers.create", target: "t".repeat(128) }),
           audit(6, { actor: { kind: "mission", user_id: SELF, display_name: "o".repeat(32), session_short_id: null }, developer_mode: "agent" }),
+          audit(5, { operation: "secret_values.get", target: `sec_${uuid(0xc001)}`, secret_name: "N".repeat(128) }),
         ]),
       ],
       byRole: { owner: [list(TEAM_RECORDS)], member: [list(OWN_RECORDS)] },

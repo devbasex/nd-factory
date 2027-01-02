@@ -14,7 +14,7 @@ import { ProblemReport } from "../src/app/problem-report.tsx";
 import { rememberServiceVersion } from "../src/app/service-version.ts";
 import { createI18n, I18nContext } from "../src/i18n/context.ts";
 import { type ApiSession, createGuardedSender } from "../src/offline/api-transport.ts";
-import { apiFailureRecorder, forgetFrontFailures } from "../src/offline/front-failures.ts";
+import { apiFailureRecorder, forgetFrontFailures, rememberNoticePresses } from "../src/offline/front-failures.ts";
 import { AccountMenu } from "../src/screens/frame/account-menu.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { listSessions } from "../src/screens/local/session-list.ts";
@@ -176,7 +176,8 @@ describe("送る", () => {
     expect(messages.snapshot()[0]).toMatchObject({ title: "S4 ログインの改善 に伝えました", record: { targets: [{ machine_id: MACHINE, session_id: id(4) }] } });
   });
 
-  it.each(["page", "place", "errors", "api_failures", "versions"])("%s を外すと、送る文から消え、ほかは残る", async (item) => {
+  it.each(["page", "place", "errors", "api_failures", "notice_presses", "versions"])("%s を外すと、送る文から消え、ほかは残る", async (item) => {
+    rememberNoticePresses([{ at: NOW, windows: 2, focus: ["NotAllowedError"], opened: "opened" }]);
     apiFailureRecorder("projects.get")({ status: 503, reason: "unavailable" });
     const { calls } = open();
     openFromError();

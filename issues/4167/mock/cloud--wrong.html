@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>クラウドの連携: 別のプロジェクトの結果を貼り付けた</title><link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="mock.css"></head>
+<body>
+<header><b>nd-factory</b><span>acme-web の設定</span></header>
+<div class="body"><aside><div>名前</div><div>リポジトリ</div><div>プラグイン</div><div>シークレット</div><div>共有文書の置き場</div><div class="on">クラウドの連携</div></aside><main>
+<h1>クラウドの連携</h1><p>保管するキーを使わずに、セッションから自分の AWS や Google Cloud を使えるようにします。変更は、次にセッションを開始するか再開したときから反映されます。</p><p class="note">セッションの中の AI とコードは、ここで設定した権限をすべて使えます。</p><h2>AWS</h2><p>まだ設定されていません。</p><div class="acts"><button type="button">自動設定</button><button type="button">管理者に頼む</button></div><div class="card"><h3>1. 管理者に送る</h3><p>頼む文とスクリプトを、まとめてコピーします。メールやチャットにそのまま貼り付けて送ってください。</p><div class="acts"><button type="button" class="pri">依頼文をコピー</button></div><details><summary>依頼文を見る</summary><p class="message" tabindex="0">nd-factory のプロジェクト「acme-web」から AWS を使えるように、準備をお願いします。
+
+■ 作るもの
+・nd-factory を信頼する登録（OIDC の ID プロバイダ）。あれば使い回します
+・このプロジェクトだけが使えるロール 1 つ
+■ 付ける権限
+・読み取りだけ（ReadOnlyAccess）。S3 や DynamoDB に保存したデータの中身も読めます
+・既に使えるロールがあれば、何も作らず、そのロールをお知らせします
+
+■ 手順
+1. 準備するアカウントで AWS にサインインし、https://console.aws.amazon.com/cloudshell/home を開く
+2. 下のスクリプトをすべて貼り付けて、Enter を押す（書き換える所はありません）
+3. 最後に出る「nd-factory-result」で始まる文字を、返信する（秘密の値は入っていません）
+
+――― ここから ―――
+bash -s &lt;&lt;'ND_FACTORY_SETUP'
+# nd-factory: プロジェクト「acme-web」から AWS を使うための準備
+# 作るもの: OIDC の ID プロバイダ（無いときだけ）、ロール 1 つ（無いときだけ）
+# 付ける権限: ReadOnlyAccess（読み取りだけ。保存したデータの中身も読めます）
+…（続く）
+ND_FACTORY_SETUP
+――― ここまで ―――</p></details><h3>2. 返ってきた文字を貼り付ける</h3><label>管理者から届いた文字<textarea>お待たせしました。終わりました。
+nd-factory-result.v1.eyJjbG91ZCI6ImF3cyIs（作り物）.end
+よろしくお願いします。</textarea></label><p class="danger" role="alert">別のプロジェクトの結果なので、保存していません。このページの「依頼文をコピー」で送った依頼の返事を貼り付けてください。</p><div class="acts"><button type="button">保存</button></div></div><h2>Google Cloud</h2><p>まだ設定されていません。付く権限は、<b>読み取りだけ</b>です。</p><p class="note">「自動設定」は、自分でクラウドにログインできる人向けです。クラウドの管理者が別の人なら「管理者に頼む」を使います。</p><div class="acts"><button type="button" class="pri">自動設定</button><button type="button">管理者に頼む</button></div>
+</main></div>
+</body>
+</html>

@@ -172,6 +172,8 @@ describe("出す状態を選ぶ", () => {
       last_request_at: "2026-12-10T00:01:00.000Z", last_ok_at: "2026-12-10T00:02:00.000Z",
       limited: { kind: "request_limit", until: "2999-01-01T00:00:00.000Z" },
       min_version: null, machine_state: "online", signing_failed_at: "2026-12-10T00:03:00.000Z", log_error: false, collector: "running",
+      // プロセスの数など、ほかのセッションの様子が分かるものは入れない
+      cpu: { run_id: expect.any(String), uptime_ms: expect.any(Number), used_ms: expect.any(Number) },
       conversations: [{ conversation_id: "conversation-mine", name: "mine", role: "organizer", state: "sending" }],
     });
     // PC で打つ status は、変わらずすべてを出す
@@ -233,6 +235,67 @@ describe("コンテナの中の nd-diagnose", () => {
 
   it.each([[[]], [["logs", "/etc/passwd"]], [["logs", "--since", "yesterday"]], [["logs", "--kind", "all"]], [["logs", "--file", "x"]], [["status", "--since", "1h"]], [["pause"]]])("引数の誤りは、頼まずに終了コード 2 で返す: %j", async (args) => {
     expect(await command(args)).toMatchObject({ code: 2, asked: undefined, err: expect.stringContaining("使い方") });
+  });
+});
+
+describe("nd-diagnose cpu", () => {
+  const STATUS = {
+    version: "1.2.3", started_at: null, paused_at: null, rest: null, last_request_at: null, last_ok_at: null, limited: null,
+    min_version: null, machine_state: "online", signing_failed_at: null, log_error: false, collector: "running", conversations: [],
+  };
+  const answer = (cpu?: { run_id: string; uptime_ms: number; used_ms: number } | null) => ({ result: "status", status: { ...STATUS, ...(cpu === undefined ? {} : { cpu }) } });
+  const FIRST = { run_id: "a", uptime_ms: 100_000, used_ms: 50_000 };
+
+  /** コマンドを打ち、依頼のたびに answers を順に書き戻す。尽きたら返さない */
+  async function measure(args: string[], answers: readonly unknown[]) {
+    const dirOf = join(relayRoot, MINE, "diagnosis");
+    const [out, err, waits, asked, left]: [string[], string[], number[], unknown[], unknown[]] = [[], [], [], [], [...answers]];
+    const io = { home: root, out: (text: string) => out.push(text), err: (text: string) => err.push(text) } as unknown as Io;
+    const sleep = async (ms: number) => {
+      waits.push(ms);
+      for (const name of (await readdir(dirOf)).filter((one) => one.endsWith(".request"))) {
+        asked.push(JSON.parse(await readFile(join(dirOf, name), "utf8")));
+        const next = left.shift();
+        if (next !== undefined) await writeFile(join(dirOf, name.replace(/\.request$/, ".result")), JSON.stringify(next));
+      }
+    };
+    const code = await ndDiagnoseCommand(["cpu", ...args], io, { relayRoot, pollMs: 1, waitMs: 2, sleep });
+    return { code, out: out.join("\n"), err: err.join("\n"), waited: waits.filter((ms) => ms > 1), asked };
+  }
+
+  it("10 分空けて状態を 2 回読み、増えた分を 1 コアに対する割合で出す", async () => {
+    const { code, out, waited, asked } = await measure([], [answer(FIRST), answer({ run_id: "a", uptime_ms: 700_000, used_ms: 54_500 })]);
+    expect({ code, waited }).toEqual({ code: 0, waited: [600_000] });
+    expect(out).toBe("nd ランタイムとその子のプロセスの CPU: 平均で 1 コアの 0.75%（600.0 秒の間に 4.5 秒）");
+    expect(asked).toEqual([{ request_id: expect.any(String), command: "status" }, { request_id: expect.any(String), command: "status" }]);
+  });
+
+  it("--for の長さだけ測り、--json は割合と時間だけを出す。1 コアを超えた分は 100% を超える", async () => {
+    const { out, waited } = await measure(["--for", "1m", "--json"], [answer(FIRST), answer({ run_id: "a", uptime_ms: 160_000, used_ms: 140_000 })]);
+    expect(waited).toEqual([60_000]);
+    expect(JSON.parse(out)).toEqual({ percent_of_core: 150, used_ms: 90_000, measured_ms: 60_000 });
+  });
+
+  it.each<[string, unknown[], string]>([
+    ["CPU を読めない", [answer(null)], "読めません"],
+    ["nd ランタイムが、この項目を知らない版", [answer()], "読めません"],
+    ["2 回目だけ読めない", [answer(FIRST), answer(null)], "読めません"],
+    ["途中で起き直した", [answer(FIRST), answer({ run_id: "b", uptime_ms: 700_000, used_ms: 54_500 })], "起き直しました"],
+    ["累計が進んでいない", [answer(FIRST), answer({ ...FIRST, uptime_ms: 700_000 })], "進んでいません"],
+    ["累計が減った", [answer(FIRST), answer({ run_id: "a", uptime_ms: 700_000, used_ms: 40_000 })], "進んでいません"],
+    ["2 回目が返らない", [answer(FIRST)], "nd ランタイムが止まっているか"],
+    ["トグルが Off", [{ result: "disabled" }], "この環境では使えません"],
+  ])("%sときは、割合を出さず、測れなかったことを終了コード 1 で伝える", async (_name, answers, text) => {
+    for (const args of [[], ["--json"]]) {
+      const { code, out, err } = await measure(args, answers);
+      expect({ code, out }).toEqual({ code: 1, out: "" });
+      expect(err).toContain("CPU を測れませんでした");
+      expect(err).toContain(text);
+    }
+  });
+
+  it.each([[["--for", "0m"]], [["--for", "2h"]], [["--for", "100m"]], [["x"]]])("引数の誤りは、頼まずに終了コード 2 で返す: %j", async (args) => {
+    expect(await measure(args, [])).toMatchObject({ code: 2, asked: [], err: expect.stringContaining("nd-diagnose cpu") });
   });
 });
 
