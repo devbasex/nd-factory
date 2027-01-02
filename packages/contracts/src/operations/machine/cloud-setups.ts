@@ -6,7 +6,7 @@ import { idOf } from "../../ids.ts";
 import { refusedRefusal } from "../../refusal.ts";
 import { sha256Hex } from "../../rows/common.ts";
 import { authPublicKey, authUrl, authUserCode, sealedCode } from "../../rows/local.ts";
-import { CLOUD_SETUP_TARGETS_MAX, cloudSetupCandidateChoice, cloudSetupCheck, cloudSetupChoice, cloudSetupFailure, cloudSetupTarget, signedInAs } from "../../rows/local/cloud-setups.ts";
+import { CLOUD_SETUP_TARGETS_MAX, cloudSetupCandidateChoice, cloudSetupCheck, cloudSetupChoice, cloudSetupFailure, cloudSetupMissing, cloudSetupStep, cloudSetupTarget, signedInAs } from "../../rows/local/cloud-setups.ts";
 import { utcDateTime } from "../../values.ts";
 import { ownedBy, PERIODIC } from "../marks.ts";
 import { requestIntervalSeconds } from "./shared.ts";
@@ -47,10 +47,13 @@ export const cloudSetupReportRequest = z.discriminatedUnion("kind", [
   // ログインの URL を出した。コードを貼り付けるログインは公開鍵を、ページで照らすログインはコードを添える
   z.strictObject({ setup_id, kind: z.literal("waiting"), url: authUrl, user_code: authUserCode.nullable(), public_key: authPublicKey.nullable() }),
   // ログインが済み、人が対象を選ぶ
-  z.strictObject({ setup_id, kind: z.literal("choosing"), signed_in_as: signedInAs.nullable(), targets: z.array(cloudSetupTarget).min(1).max(CLOUD_SETUP_TARGETS_MAX) }),
+  z.strictObject({ setup_id, kind: z.literal("choosing"), signed_in_as: signedInAs.nullable(), targets: z.array(cloudSetupTarget).min(1).max(CLOUD_SETUP_TARGETS_MAX), remaining_targets: z.int().nonnegative().optional() }),
   // 調べた。人が内容を確かめる。内容の番号はサーバーが付ける
   z.strictObject({ setup_id, kind: z.literal("checked"), signed_in_as: signedInAs.nullable(), check: cloudSetupCheck.omit({ revision: true }).extend({ seen: sha256Hex }) }),
-  z.strictObject({ setup_id, kind: z.literal("failed"), problem: cloudSetupFailure }),
+  // 実行の段が進んだ
+  z.strictObject({ setup_id, kind: z.literal("step"), step: cloudSetupStep }),
+  // missing_permissions は、権限が足りないときに、足りない権限の名前を読めたときだけ添える
+  z.strictObject({ setup_id, kind: z.literal("failed"), problem: cloudSetupFailure, missing_permissions: cloudSetupMissing.optional() }),
   // 実行の結果。満たさない条件があれば、サーバーは保存せずに断る
   z.strictObject({ setup_id, kind: z.literal("result"), result: setupResult }),
 ]);

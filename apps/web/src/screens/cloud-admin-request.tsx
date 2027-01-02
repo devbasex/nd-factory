@@ -1,12 +1,13 @@
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
-import { GRANTED, plainLine, readSetupResult, SETUP_TEXTS, type SetupCandidate, type SetupResult, setupScript } from "@nd-factory/contracts/cloud-setup";
-import { useId, useState } from "react";
+import { plainLine, readSetupResult, SETUP_TEXTS, type SetupCandidate, type SetupResult, setupScript } from "@nd-factory/contracts/cloud-setup";
+import { useState } from "react";
 import { useI18n } from "../i18n/context.ts";
 import type { Translator } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { CopyResult, useCopy } from "../ui/copy-button.tsx";
 import { DetailList } from "../ui/detail-list.tsx";
 import { TextField } from "../ui/text-field.tsx";
+import { accountItem, CandidateChoice, pickedOf } from "./cloud-candidates.tsx";
 
 // クラウドの連携の「管理者に頼む」（docs/nd-factory/detail/secrets.md の「管理者に頼む」）。
 // 頼む文と準備のスクリプトを 1 回で写し、返ってきた文字を 1 つの欄で受ける。保存の前に、対象の番号と今の権限を見せる
@@ -39,7 +40,7 @@ export function CloudAdminRequest({ projectName, trust, cloud, online, busy, onS
   const [chosen, setChosen] = useState<number | null>(null);
   const reading = pasted.trim() === "" ? null : readSetupResult(pasted, { cloud, ...trust });
   const result = reading?.ok === true ? reading.result : null;
-  const picked = result === null ? undefined : isSingle(result) ? result.candidates[0] : chosen === null ? undefined : result.candidates[chosen];
+  const picked = result === null ? undefined : pickedOf(result, chosen);
   return (
     <div data-part="cloud-admin">
       <h4>{t(`${WORDS}.admin.send`)}</h4>
@@ -77,64 +78,15 @@ export function CloudAdminRequest({ projectName, trust, cloud, online, busy, onS
   );
 }
 
-// 出せなかった候補があるときは、1 つだけ見えていても選ばせる
-const isSingle = ({ candidates, more_candidates }: SetupResult): boolean => candidates.length === 1 && more_candidates === 0;
-
 // 保存の前の確かめ。文字はだれでも作れるので、つながる先の番号と今の権限を必ず見せる
 function ResultCheck({ result, chosen, onChoose }: { result: SetupResult; chosen: number | null; onChoose: (index: number) => void }) {
   const { t } = useI18n();
-  const name = useId();
-  const { cloud, account, candidates } = result;
-  const number = account.id === null ? account.number : t(`${WORDS}.admin.projectValue`, { number: account.number, id: account.id });
   return (
     <div data-part="cloud-result">
       <p role="status">{t(`${WORDS}.admin.read`)}</p>
-      <DetailList items={[{ name: t(cloud === "aws" ? `${WORDS}.admin.account` : `${WORDS}.admin.project`), value: number }]} />
+      <DetailList items={[accountItem(t, result.cloud, result.account)]} />
       <p className="nd-note">{t(`${WORDS}.admin.checkAccount`)}</p>
-      {isSingle(result) ? (
-        <CandidateView cloud={cloud} candidate={candidates[0]!} />
-      ) : (
-        <fieldset className="nd-choices">
-          <legend>{t(`${WORDS}.admin.choose`)}</legend>
-          {candidates.map((candidate, index) => (
-            <div key={`${candidate.value} ${candidate.service_account}`}>
-              <label>
-                <input type="radio" name={name} checked={chosen === index} onChange={() => onChoose(index)} />
-                <span>{[candidate.value, candidate.service_account].filter((text) => text !== null).join(" ")}</span>
-              </label>
-              <CandidateView cloud={cloud} candidate={candidate} />
-            </div>
-          ))}
-        </fieldset>
-      )}
-      {result.more_candidates === 0 ? null : <p className="nd-note">{t(`${WORDS}.admin.moreCandidates`, { number: result.more_candidates })}</p>}
-      {result.undecided === 0 ? null : <p className="nd-note">{t(`${WORDS}.admin.undecided`, { number: result.undecided })}</p>}
-      {result.hidden ? <p data-part="cloud-hidden">{t(`${WORDS}.admin.hidden`)}</p> : null}
+      <CandidateChoice cloud={result.cloud} found={result} chosen={chosen} onChoose={onChoose} hiddenKey={`${WORDS}.admin.hidden`} />
     </div>
-  );
-}
-
-// スクリプトが、ロールに直に書いたポリシーの名前に付ける印
-const INLINE = "inline:";
-
-function CandidateView({ cloud, candidate }: { cloud: CloudName; candidate: SetupCandidate }) {
-  const { t } = useI18n();
-  const { value, service_account, permissions, more_permissions } = candidate;
-  const names = [
-    ...permissions.map((permission) => (permission.startsWith(INLINE) ? t(`${WORDS}.admin.inline`, { name: permission.slice(INLINE.length) }) : permission)),
-    ...(more_permissions === 0 ? [] : [t(`${WORDS}.admin.morePermissions`, { number: more_permissions })]),
-  ];
-  const onlyGranted = more_permissions === 0 && permissions.every((permission) => permission === GRANTED[cloud]);
-  return (
-    <>
-      <DetailList
-        items={[
-          { name: t(`fields.cloud_federations_update.${cloud === "aws" ? "role_arn" : "provider"}.label`), value },
-          ...(service_account === null ? [] : [{ name: t("fields.cloud_federations_update.service_account.label"), value: service_account }]),
-          { name: t(`${WORDS}.admin.permissions`), value: names.length === 0 ? t(`${WORDS}.admin.noPermissions`) : names.join(", ") },
-        ]}
-      />
-      {onlyGranted ? null : <p data-part="cloud-strong">{t(`${WORDS}.admin.notOnlyRead`)}</p>}
-    </>
   );
 }

@@ -215,6 +215,40 @@ describe("PC からの知らせ", () => {
     await at.started();
   });
 
+  it.each([
+    [{}, 0],
+    [{ remaining_targets: 3 }, 3],
+  ])("選ぶ欄に出していない対象の件数（%o）が行に残り、本人に出る。欄の無い知らせも受け取る", async (fields, remaining) => {
+    const at = await setup();
+    const id = await at.started();
+    await at.waiting(id);
+    await at.told(id, "choosing", { signed_in_as: null, targets: [{ target_id: "123456789012", role: "Admin", name: null }], ...fields });
+    expect(at.row(id).remaining_targets).toBe("remaining_targets" in fields ? remaining : undefined);
+    expect(await at.shown()).toMatchObject({ state: "choosing", remaining_targets: remaining });
+  });
+
+  it("足りない権限の名前の無い失敗の知らせも受け取り、空で出す", async () => {
+    const at = await setup();
+    const id = await at.running();
+    await at.told(id, "failed", { problem: "denied" });
+    expect(await at.shown()).toMatchObject({ state: "failed", problem: "denied", step: null, missing_permissions: [] });
+  });
+
+  it("実行の段が出て、先へだけ進む。実行していない準備の段は断る。権限が足りなければ、止まった段と足りない権限が残る", async () => {
+    const at = await setup();
+    const id = await at.confirming(1);
+    expect(await at.report(id, "step", { step: "look" })).toEqual(refused("state_mismatch"));
+    await at.step("confirm", id, at.choose(ROLES[0]));
+    expect(await at.shown()).toMatchObject({ state: "running", step: null, missing_permissions: [] });
+    await at.told(id, "step", { step: "role" });
+    await at.told(id, "step", { step: "look" });
+    expect(await at.shown()).toMatchObject({ state: "running", step: "role" });
+    await at.told(id, "failed", { problem: "denied", missing_permissions: ["iam:CreateRole"] });
+    expect(await at.shown()).toMatchObject({ state: "failed", problem: "denied", step: "role", missing_permissions: ["iam:CreateRole"] });
+    // クラウドの文は、権限の名前として受けない
+    expect((await at.pc.request("cloud_setup_reports/create", { setup_id: id, kind: "failed", problem: "denied", missing_permissions: ["User: arn is not authorized"] })).status).toBe(400);
+  });
+
   it("応答が届かずに同じ知らせを送り直しても、進み具合も内容の番号も変わらない。調べ直すと番号が上がる", async () => {
     const at = await setup();
     const id = await at.confirming(1);
@@ -263,7 +297,8 @@ describe("結果の保存", () => {
     const id = await at.running();
     await at.told(id, "result", { result: resultOf({ candidates: [candidate(ROLES[1]), candidate(ROLES[0])] }) });
     expect(at.federation()).toEqual({ aws: { role_arn: ROLES[0], delivery: "always" } });
-    expect(await at.shown()).toMatchObject({ state: "saved", problem: null });
+    // 始めた時の値と、保存したロールの今の権限が出る。フロントが結果と「元に戻す」に使う
+    expect(await at.shown()).toMatchObject({ state: "saved", problem: null, before: null, saved: { value: ROLES[0], permissions: ["ReadOnlyAccess"], created: false, hidden: false } });
     await at.told(id, "result", { result: resultOf() });
     expect(at.audits()).toHaveLength(1);
     expect(await at.report(id, "result", { result: resultOf({ candidates: [candidate(ROLES[1])] }) })).toEqual(refused("state_mismatch"));
@@ -285,6 +320,7 @@ describe("結果の保存", () => {
 
     const again = await at.running();
     await at.told(again, "result", { result: resultOf() });
+    expect((await at.shown())?.["before"]).toEqual({ role_arn: ROLES[1] });
     expect(at.federation()).toMatchObject({ aws: { role_arn: ROLES[0], delivery: "ask" }, gcp: { provider: PROVIDER, service_account, delivery: "always" } });
   });
 

@@ -50136,28 +50136,36 @@
 "oneOf": [
 {
 "type": "object",
+
 "properties": {
 "ok": {
 "type": "boolean",
 "const": true
 },
+
 "item": {
 "type": "object",
+
 "properties": {
 "project_id": {
 "type": "string",
 "pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
+
 "setups": {
 "maxItems": 2,
+
 "type": "array",
+
 "items": {
 "type": "object",
+
 "properties": {
 "setup_id": {
 "type": "string",
 "pattern": "^cst_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
+
 "cloud": {
 "type": "string",
 "enum": [
@@ -50165,10 +50173,12 @@
 "gcp"
 ]
 },
+
 "machine_id": {
 "type": "string",
 "pattern": "^mch_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
+
 "state": {
 "type": "string",
 "enum": [
@@ -50183,6 +50193,7 @@
 "cancelled"
 ]
 },
+
 "url": {
 "anyOf": [
 {
@@ -50195,6 +50206,7 @@
 }
 ]
 },
+
 "user_code": {
 "anyOf": [
 {
@@ -50206,6 +50218,7 @@
 }
 ]
 },
+
 "public_key": {
 "anyOf": [
 {
@@ -50217,15 +50230,18 @@
 }
 ]
 },
+
 "signed_in_as": {
 "type": [
 "string",
 "null"
 ]
 },
+
 "code_sent": {
 "type": "boolean"
 },
+
 "targets": {
 "maxItems": 200,
 "type": "array",
@@ -50268,6 +50284,13 @@
 "additionalProperties": false
 }
 },
+
+"remaining_targets": {
+"type": "integer",
+"minimum": 0,
+"maximum": 9007199254740991
+},
+
 "target": {
 "anyOf": [
 {
@@ -50300,6 +50323,7 @@
 }
 ]
 },
+
 "check": {
 "anyOf": [
 {
@@ -50414,6 +50438,27 @@
 }
 ]
 },
+
+"step": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"look",
+"services",
+"pool",
+"provider",
+"role",
+"permission",
+"save"
+]
+},
+{
+"type": "null"
+}
+]
+},
+
 "problem": {
 "anyOf": [
 {
@@ -50436,17 +50481,140 @@
 }
 ]
 },
+
+"missing_permissions": {
+"maxItems": 20,
+"type": "array",
+"items": {
+"type": "string",
+"pattern": "^[A-Za-z0-9_.:*-]{1,128}$"
+}
+},
+
+"before": {
+"anyOf": [
+{
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"role_arn": {
+"type": "string",
+"maxLength": 600,
+"pattern": "^arn:aws:iam::\\d{12}:role\\/(?:[\\x21-\\x7e]+\\/)?[\\w+=,.@-]{1,64}$"
+}
+},
+"required": [
+"role_arn"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"provider": {
+"type": "string",
+"maxLength": 300,
+"pattern": "^\\/\\/iam\\.googleapis\\.com\\/projects\\/\\d+\\/locations\\/global\\/workloadIdentityPools\\/[a-z0-9-]{4,32}\\/providers\\/[a-z0-9-]{4,32}$"
+},
+"service_account": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 254,
+"pattern": "^[a-z0-9-]+@[a-z0-9.-]+\\.gserviceaccount\\.com$"
+},
+{
+"type": "null"
+}
+]
+}
+},
+"required": [
+"provider",
+"service_account"
+],
+"additionalProperties": false
+}
+]
+},
+{
+"type": "null"
+}
+]
+},
+
+"saved": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"value": {
+"type": "string",
+"maxLength": 600
+},
+"service_account": {
+"anyOf": [
+{
+"type": "string",
+"maxLength": 254,
+"pattern": "^[a-z0-9-]+@[a-z0-9.-]+\\.gserviceaccount\\.com$"
+},
+{
+"type": "null"
+}
+]
+},
+"created": {
+"type": "boolean"
+},
+"permissions": {
+"maxItems": 20,
+"type": "array",
+"items": {
+"type": "string",
+"minLength": 1,
+"maxLength": 700
+}
+},
+"more_permissions": {
+"type": "integer",
+"minimum": 0,
+"maximum": 9007199254740991
+},
+"hidden": {
+"type": "boolean"
+}
+},
+"required": [
+"value",
+"service_account",
+"created",
+"permissions",
+"more_permissions",
+"hidden"
+],
+"additionalProperties": false
+},
+{
+"type": "null"
+}
+]
+},
+
 "created_at": {
 "type": "string",
 "format": "date-time",
 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
 },
+
 "expires_at": {
 "type": "string",
 "format": "date-time",
 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
 }
 },
+
 "required": [
 "setup_id",
 "cloud",
@@ -50458,27 +50626,37 @@
 "signed_in_as",
 "code_sent",
 "targets",
+"remaining_targets",
 "target",
 "check",
+"step",
 "problem",
+"missing_permissions",
+"before",
+"saved",
 "created_at",
 "expires_at"
 ],
+
 "additionalProperties": false
 }
 }
 },
+
 "required": [
 "project_id",
 "setups"
 ],
+
 "additionalProperties": false
 }
 },
+
 "required": [
 "ok",
 "item"
 ],
+
 "additionalProperties": false
 },
 
@@ -64370,6 +64548,10 @@
 "type": "boolean"
 },
 
+"cloud_setup": {
+"type": "boolean"
+},
+
 "handoff": {
 "type": "boolean"
 },
@@ -65521,6 +65703,7 @@
 "runtime_outdated",
 "min_runtime_version",
 "cloud_tokens",
+"cloud_setup",
 "handoff",
 "session_move",
 "secret_check",
