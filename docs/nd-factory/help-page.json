@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "62dff39cf8e8bf61dd557eb62f64b31cfb200254",
-    "tag": "ndf--v13.0.9"
+    "commit": "3097cd6c2adeb3d8c61b9d6f8c60bdd55db82b69",
+    "tag": "ndf--v14.0.0"
   },
   "sections": [
     {
@@ -697,6 +697,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/progress-words.md",
+      "id": "ndf-progress-words",
+      "audience": "user",
+      "en": {
+        "title": "Look up the words in the progress table",
+        "summary": "See what words such as running and queued mean, and what you need to do"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/not-started.md",
       "id": "ndf-not-started",
       "audience": "user",
@@ -883,6 +893,16 @@
       "en": {
         "title": "Record and check who decided a setting and why",
         "summary": "See who chose each setting and why, and record that the current value is right"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-returned.md",
+      "id": "ndf-setting-returned",
+      "audience": "user",
+      "en": {
+        "title": "When a decided setting goes back to undecided",
+        "summary": "Check what changed, then record the current value again or fix it"
       }
     },
     {
