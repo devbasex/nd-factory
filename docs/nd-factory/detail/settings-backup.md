@@ -101,7 +101,7 @@ covers:
 | PC | 出すもの |
 | --- | --- |
 | つながっている PC が無い | PC に接続できないことと、接続の確認へのリンク |
-| つながっている PC があり、書ける PC が、つながっていないものを含めて 1 台も無い | nd ランタイムが古くて書けないことと、更新する所（設定の「所有PC」）へのリンク（[PC](../mock/issue-3864-backup-outdated.webp)・[スマートフォン](../mock/issue-3864-backup-outdated-phone.webp)） |
+| つながっている PC があり、書ける PC が、つながっていないものを含めて 1 台も無い | nd ランタイムが古くて書けないことと、更新する所（設定の「所有PC」）へのリンク（[PC](../manual/images/settings-backup-outdated.webp)・[スマートフォン](../mock/issue-3864-backup-outdated-phone.webp)） |
 | つながっている PC があり、書ける PC が 1 台でもある | 何も足さない |
 
 控えは書けても、この機能を知らせる前の nd ランタイムは、書けない PC とみなす。控えを書き終えれば `pending` でなくなるので、案内は消える。
