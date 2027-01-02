@@ -2,7 +2,7 @@ import type { OauthConnector } from "@nd-factory/contracts/connectors";
 import type { ConnectorConnectionRow } from "@nd-factory/contracts/rows/connectors";
 import { errorNameOf } from "@nd-factory/core/log";
 import type { Admission, ConnectorCallRecord, ConnectorGrant, ConnectorRelayDeps } from "./ports.ts";
-import { createTokenSource, ReauthRequiredError, ScopeRefusedError, scopesOf, type WantedScopes } from "./tokens.ts";
+import { createTokenSource, dataScopesOf, ReauthRequiredError, ScopeRefusedError, scopesOf, type WantedScopes } from "./tokens.ts";
 
 // セッションの gwscli に、Google の access token だけを渡す（docs/nd-factory/google-connection.md の「gwscli のコマンド」「渡す権限を分ける」）。
 // 更新用の token は応答に載せない。理由の文は、読むのが言語モデルなので英語だけで書く
@@ -11,7 +11,7 @@ import { createTokenSource, ReauthRequiredError, ScopeRefusedError, scopesOf, ty
 export const GOOGLE_ID = "google_workspace";
 // 作るか開いたファイルに書ける権限。「読むだけ」の間は渡さない
 const WRITE_SCOPE = "https://www.googleapis.com/auth/drive.file";
-const wantedOf = ({ scopes }: OauthConnector, access: ConnectorConnectionRow["access"]): WantedScopes => (access === "write" ? { scopes: scopes.write, narrow: false } : { scopes: scopes.read.filter((scope) => scope !== WRITE_SCOPE), narrow: true });
+const wantedOf = ({ scopes }: OauthConnector, access: ConnectorConnectionRow["access"]): WantedScopes => (access === "write" ? { scopes: dataScopesOf(scopes.write), narrow: false } : { scopes: dataScopesOf(scopes.read).filter((scope) => scope !== WRITE_SCOPE), narrow: true });
 
 type GoogleGrant = ConnectorGrant & { readonly connector: OauthConnector };
 /** 通した要求。grant が null なら、コネクタか種類のトグルが Off。isOpen は、プロジェクトが公開のリポジトリを含むか、非公開と確かめられないか */

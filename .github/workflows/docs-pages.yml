@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: devbasex/ai-plugins
-          ref: 62dff39cf8e8bf61dd557eb62f64b31cfb200254 # ndf--v13.0.9
+          ref: 3097cd6c2adeb3d8c61b9d6f8c60bdd55db82b69 # ndf--v14.0.0
           path: .ndf-tool
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

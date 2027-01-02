@@ -2,7 +2,7 @@
 import { InvokeWithResponseStreamCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { awsClient } from "@nd-factory/core/outbound";
 import { z } from "zod";
-import type { Exchange } from "../modules/connectors/authorization.ts";
+import { connectorAccount, type Exchange } from "../modules/connectors/authorization.ts";
 import { connectorTokens, type ToolArguments, toolArguments } from "../modules/connectors/cipher.ts";
 import type { ConfirmationRef } from "../modules/connectors/confirmations.ts";
 import { type ConnectionRef, type ToolsReading, toolsReading } from "../modules/connectors/connection-tools.ts";
@@ -43,7 +43,7 @@ export function createArgumentsOpener(functionName: string | undefined, client: 
   return async ({ holder_id, confirmation_id }) => toolArguments.nullable().parse(await askRelay(functionName, client, { open_arguments: { holder_id, confirmation_id } }));
 }
 
-const exchanged = z.union([z.object({ kind: z.literal("issued"), tokens: connectorTokens, expiresIn: z.number().optional() }), z.object({ kind: z.literal("insufficient"), missing: z.array(z.string()) }), z.object({ kind: z.enum(["rejected", "unreachable"]) })]);
+const exchanged = z.union([z.object({ kind: z.literal("issued"), tokens: connectorTokens, expiresIn: z.number().optional(), account: connectorAccount.optional() }), z.object({ kind: z.literal("insufficient"), missing: z.array(z.string()) }), z.object({ kind: z.enum(["rejected", "unreachable"]) })]);
 
 /** チームのアプリで受けた認可コードの交換を頼む。関数が失敗するか答えを読めなければ投げる */
 export function createCodeExchanger(functionName: string | undefined, client: Lambda = awsClient(LambdaClient, "connector-disconnect")): (code: TeamCode) => Promise<Exchange> {

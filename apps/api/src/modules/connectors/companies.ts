@@ -1,15 +1,17 @@
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
+import { readRow } from "@nd-factory/contracts/row-codec";
 import { connectorCompanyCodec, connectorCompanyKey, type ConnectorCompanyRow } from "@nd-factory/contracts/rows/connectors";
 import { putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
+import type { Logger } from "@nd-factory/core/log";
 import { load, type Loaded, ownedTeam } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/index.ts";
 import { type Handle, refused, whenConnectorsOn } from "./gate.ts";
 
 // チームの会社のドメインと、使ってよい先の操作（docs/nd-factory/connector-connections.md の「チームの会社の操作」）。
-// 保存するだけで、まだどの照合にも使わない
+// 会社のドメインは、つないだアカウントの会社との照合（connections.ts）にも使う。使ってよい先は保存するだけで、まだ照合に使わない
 
 type CompanyOp<N extends string> = ItemOf<Extract<(typeof OPERATIONS)[number], { name: `connector_companies.${N}` }>>;
 type Values = Pick<ConnectorCompanyRow, "company_domains" | "google_cloud_projects" | "aws_accounts">;
@@ -24,6 +26,16 @@ const companyWrite = (read: Loaded<ConnectorCompanyRow> | null, next: Values & W
   read === null
     ? putIfAbsent({ table: TABLE, item: rowToCreate(connectorCompanyCodec, { version: 1, ...next }), onConflict })
     : replaceRead({ table: TABLE, codec: connectorCompanyCodec, read, next: { ...read.row, ...next }, onConflict });
+
+/** 照合に使う、チームの会社のドメイン。まだ決めていないか、行を読めなければ空で、どのアカウントも合わない */
+export async function companyDomainsOf({ db }: Pick<HandlerContext, "db">, log: Pick<Logger, "warn">, holder_id: ConnectorCompanyRow["holder_id"]): Promise<readonly string[]> {
+  const raw = await db.get(TABLE, connectorCompanyKey({ holder_id }), true);
+  if (raw === null) return [];
+  const read = readRow(connectorCompanyCodec, raw);
+  if (read.ok) return read.row.company_domains;
+  log.warn("チームの会社の行を読めない", { reason: read.reason });
+  return [];
+}
 
 const valuesOf = (read: Loaded<ConnectorCompanyRow> | null) => ({
   company_domains: read?.row.company_domains ?? [],

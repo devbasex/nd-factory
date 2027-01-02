@@ -124,6 +124,8 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 | つながった | 会話の AI が自動で続けること | [PC](mock/google-connection/issue-3955-pc-done.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-done.webp) |
 | 許可しなかった | 何も保存していないこと | [PC](mock/google-connection/issue-3955-pc-denied.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-denied.webp) |
 | 権限が足りない | 足りない権限の名前 | [PC](mock/google-connection/issue-3955-pc-missing.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-missing.webp) |
+| 会社が合わない | 選んだアカウント（Google が返さなければ、確認できなかったこと）と、使える会社。もう一度つなぐ道 | [PC](mock/google-connection/issue-4197-pc-mismatch.webp)・[スマートフォン](mock/google-connection/issue-4197-phone-mismatch.webp) |
+| 会社のドメインが空 | メンバーには、だれに頼むか。オーナーには、登録への道 | メンバー: [PC](mock/google-connection/issue-4197-pc-domain-missing.webp)・[スマートフォン](mock/google-connection/issue-4197-phone-domain-missing.webp)、オーナー: [PC](mock/google-connection/issue-4197-pc-domain-missing-owner.webp)・[スマートフォン](mock/google-connection/issue-4197-phone-domain-missing-owner.webp) |
 | 期限切れ・使い終えた許可・始めた本人でない人のサインイン | 3 つの理由と、もう一度つなぐ道 | [PC](mock/google-connection/issue-3955-pc-expired.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-expired.webp) |
 | アプリの登録が無い | メンバーには、だれに頼むか。オーナーには、登録への道 | メンバー: [PC](mock/google-connection/issue-3955-pc-unregistered.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-unregistered.webp)、オーナー: [PC](mock/google-connection/issue-3955-pc-unregistered-owner.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-unregistered-owner.webp) |
 | そのほかの理由で断られた・結果が分からない | 断られた理由の文か、確認できなかったこと。もう一度つなぐ道 | [PC](mock/google-connection/issue-3955-pc-failed.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-failed.webp) |
@@ -180,6 +182,7 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 | ファイル | `drive.readonly`・`drive.metadata.readonly`・`documents.readonly`・`spreadsheets.readonly`・`presentations.readonly`・`drive.file` | コマンドと、コネクタの道具 | つなぐとき |
 | メールと予定 | `gmail.messages.readonly`・`calendar.events.readonly` | コネクタの道具だけ | 読ませるラベルか、予定を使うと決めたとき（[#2427](https://github.com/devbasex/nd-factory/issues/2427)） |
 
+- どの組でも、`openid` と `userinfo.email` を一緒に求める。許可したアカウントの会社を [チームの会社のドメインと照らし](connector-connections.md#接続の操作)、選んだアカウントを本人に出すためである。ファイルには届かない権限なので、下の照らし合わせでは数えない
 - **1 つにまとめない。** コマンドに渡した token で Gmail が読めると、[決めたラベルのメールだけを返す守り](connectors.md#外から来た文の守り) を AI が通り抜けられる
 - 前の許可をまとめる `include_granted_scopes` は付けない。付けると、新しい token が前に許可した権限も持つ
 - **中継は、渡す前に、Google が返した `scope` がファイルの組の中に収まるかを見る。** 外れていれば渡さない。上の 2 つの決まりが Google の側の変更で崩れても、メールの権限は渡らない
@@ -206,7 +209,7 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 チームのオーナーが、最初の 1 回だけ行う。手順は、チームの「コネクタ」のページにも出す。
 
 1. 会社の組織に Google Cloud のプロジェクトを作り、Drive・Docs・Sheets・Slides の API と、それぞれの MCP のサービス（`drivemcp.googleapis.com` など）を有効にする
-2. Google Auth Platform の「対象」を「内部」にし、「データアクセス」にファイルの組の 6 つの権限を足す
+2. Google Auth Platform の「対象」を「内部」にし、「データアクセス」にファイルの組の 6 つの権限と、`openid`・`userinfo.email` を足す
 3. 「クライアント」で「ウェブ アプリケーション」を作る。ページに出ている戻り先の URL を登録し、**「Use this client for an AI-powered agent」を選ぶ。** 選ばないと、Google の MCP サーバーが token を [断る](https://developers.google.com/workspace/guides/configure-mcp-servers)
 4. クライアントの ID と秘密を、nd-factory のチームの「コネクタ」のページに登録する
 
@@ -253,6 +256,7 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 | **チームのページで「読み取りだけ」を選んでも、`gwscli` の書き込みは止まらない** | 書く道具の無い種類では、フロントが「読み取りだけ」を上限無しとして保存するためである。直すまでは、API で上限を `read_only` にするか、ページの「停止」で読み取りも含めて止める |
 | `ndf run` のワーカーも、同じコンテナの `gwscli` を打てる | [書き込みの確認](connectors.md#書き込みの確認) に書いた形と同じで、守りではない |
 | 公開のリポジトリを含むプロジェクト | token も道具の結果も渡さない（[使わせないプロジェクト](#使わせないプロジェクト)）。プラグインの順の 5 の後に、本人が使うと選んだプロジェクトでは、読んだ中身の持ち出しは止められない |
+| **会社のドメインを登録する欄が、チームのページにまだ無い** | 登録するまで、そのチームではだれもつなげない。「会社のドメインを登録する」から移る「コネクタ」のページでは登録できないので、欄ができるまでは、オーナーが [API](connector-connections.md#チームの会社の操作) で登録する |
 | サーバーが止まると、`gwscli` も使えない | 理由を出して終わる。Google のファイルを読むほかの作業は止めない |
 
 ### 確かめていないこと
@@ -283,6 +287,7 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 | --- | --- |
 | 始めた本人でない人のサインインで、戻りを受け付ける。同じ `state` を 2 回使う | API のテスト |
 | 足りない権限のまま保存する | API のテスト |
+| 会社の違うアカウントか、会社のドメインが空のチームで、接続か token を保存する。つなぎ直しで断ったときに、前の接続か token を変える | API のテスト |
 | ファイルの組の外の権限を持つ token を、コマンドに渡す | 中継のテスト |
 | 公開のリポジトリを含むか、非公開と確かめられないリポジトリを含むプロジェクトのセッションに、本人が選んでいないのに token か道具の結果を渡す | 中継のテスト |
 | チームの上限か本人の選択が「読むだけ」のときに、`drive.file` を含むか、`scope` の分からない token を渡す | 中継のテスト |
