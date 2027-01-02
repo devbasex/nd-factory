@@ -539,6 +539,65 @@ describe("replacedDataResources", () => {
     expect(replacedDataResources(of(before), of(before), USERS)).toEqual([]);
   });
 
+  describe("利用者プールの Schema（#4214）", () => {
+    const TEAM = { AttributeDataType: "String", Mutable: true, Name: "team" };
+    const RANK = { AttributeDataType: "Number", Mutable: true, Name: "rank" };
+    const EMAIL = { Mutable: true, Name: "email", Required: true };
+    const lost = (before: Record<string, unknown>, after: Record<string, unknown>) => {
+      const of = (props: Record<string, unknown>) => templateOf({ Pool: { Type: "AWS::Cognito::UserPool", Properties: props } });
+      return replacedDataResources(of(before), of(after), USERS);
+    };
+
+    it.each([
+      ["末尾に足す", [EMAIL, TEAM], [EMAIL, TEAM, RANK]],
+      ["今ある属性の間に足す", [EMAIL, TEAM], [EMAIL, RANK, TEAM]],
+      ["Required を false と書いて足す", [TEAM], [TEAM, { ...RANK, Required: false }]],
+      ["2 つ足す", [EMAIL], [EMAIL, TEAM, RANK]],
+      ["Schema の無い利用者プールに初めて足す", undefined, [TEAM]],
+    ])("任意の属性を足すだけなら空（%s）", (_name, before, after) => {
+      expect(lost({ Schema: before }, { Schema: after })).toEqual([]);
+    });
+
+    it.each([
+      ["今ある属性を消す", [EMAIL, TEAM], [EMAIL]],
+      ["Schema ごと消す", [TEAM], undefined],
+      ["今ある属性を消して別の属性を足す", [TEAM], [RANK]],
+      ["今ある属性を変える", [TEAM], [{ ...TEAM, Mutable: false }]],
+      ["今ある属性を変えて別の属性を足す", [TEAM], [{ ...TEAM, Mutable: false }, RANK]],
+      ["今ある属性の順を変える", [EMAIL, TEAM], [TEAM, EMAIL]],
+      ["今ある属性と同じものを重ねる", [TEAM], [TEAM, TEAM]],
+      ["今ある属性と名前が重なる", [TEAM], [TEAM, { ...RANK, Name: "team" }]],
+      ["今ある属性と接頭辞だけが違う", [TEAM], [TEAM, { ...TEAM, Name: "custom:team" }]],
+      ["足す属性どうしの名前が重なる", [EMAIL], [EMAIL, TEAM, { ...RANK, Name: "team" }]],
+      ["Schema に無かった標準の属性を書く", undefined, [{ ...EMAIL, Required: false }]],
+      ["必須の属性を足す", [EMAIL], [EMAIL, { ...TEAM, Required: true }]],
+      ["Schema の無い利用者プールに必須の属性を足す", undefined, [{ ...TEAM, Required: true }]],
+    ])("足すだけでない変更は返す（%s）", (_name, before, after) => {
+      expect(lost({ Schema: before }, { Schema: after })).toEqual(["Pool（AWS::Cognito::UserPool）"]);
+    });
+
+    it.each([
+      ["次の Schema が配列でない", [TEAM], { "Fn::If": ["A", [TEAM], [TEAM, RANK]] }],
+      ["反映済みの Schema が配列でない", { Ref: "A" }, [TEAM]],
+      ["足す属性がオブジェクトでない", [TEAM], [TEAM, "rank"]],
+      ["足す属性が null", [TEAM], [TEAM, null]],
+      ["足す属性の名前が無い", [TEAM], [TEAM, { AttributeDataType: "String" }]],
+      ["今ある属性の名前が文字列でない", [{ Name: { Ref: "A" } }], [{ Name: { Ref: "A" } }, TEAM]],
+      ["Required が真偽値でない", [TEAM], [TEAM, { ...RANK, Required: { Ref: "A" } }]],
+    ])("形を読めなければ、安全側で返す（%s）", (_name, before, after) => {
+      expect(lost({ Schema: before }, { Schema: after })).toEqual(["Pool（AWS::Cognito::UserPool）"]);
+    });
+
+    it.each([
+      ["AliasAttributes", ["email"], ["email", "phone_number"]],
+      ["UsernameAttributes", ["email"], ["email", "phone_number"]],
+      ["UsernameConfiguration", { CaseSensitive: false }, { CaseSensitive: true }],
+    ])("%s を変えると、任意の属性を足す変更と一緒でも返す", (key, before, after) => {
+      expect(lost({ [key]: before }, { [key]: after })).toEqual(["Pool（AWS::Cognito::UserPool）"]);
+      expect(lost({ [key]: before }, { [key]: after, Schema: [TEAM] })).toEqual(["Pool（AWS::Cognito::UserPool）"]);
+    });
+  });
+
   it("暗号の鍵は消すと返し、署名の鍵は消しても返さない", () => {
     const key = (KeyUsage: string) => templateOf({ Key: { Type: "AWS::KMS::Key", Properties: { KeyUsage } } });
     expect(replacedDataResources(key("ENCRYPT_DECRYPT"), templateOf({}), USERS)).toEqual(["Key（AWS::KMS::Key）"]);
