@@ -23,10 +23,6 @@ export const runtimeFacts = (version: string, header: string | null): RuntimeFac
   runtime_features: header === null ? legacyFeatures(version) : header.split(",").filter((name) => NAME.test(name)).slice(0, RUNTIME_FEATURES_MAX),
 });
 
-// クラウドの自動設定を使える nd ランタイムが知らせる名前。data/runtime-features/ に足すと今の nd ランタイムが知らせ始めるので、
-// nd ランタイムの側を作る Pull Request が足すまで、ここにだけ置く。足したら、この定数と下の型の和を消す
-export const CLOUD_SETUP_FEATURE = "cloud_setup";
-
 // この判定より前に書いた行は、機能を持たない
-export const supportsFeature = (machine: Pick<MachineRow, "runtime_version" | "runtime_features">, feature: RuntimeFeature | typeof CLOUD_SETUP_FEATURE): boolean =>
+export const supportsFeature = (machine: Pick<MachineRow, "runtime_version" | "runtime_features">, feature: RuntimeFeature): boolean =>
   (machine.runtime_features ?? legacyFeatures(machine.runtime_version)).includes(feature);

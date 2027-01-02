@@ -13,24 +13,13 @@ import { cloudSubject } from "../cloud-oidc/tokens.ts";
 import { withCloudSetting } from "../projects/cloud-federation.ts";
 import { load, loadAll, type Loaded, loadProject } from "../projects/rows.ts";
 import { ownerSeatUnchanged, requireOwner, seatOf } from "../teams/seats-of.ts";
-import { isClosed, isOpen, settingOf } from "./cloud-setups.ts";
+import { dueOf, isClosed, isOpen, settingOf } from "./cloud-setups.ts";
 import type { LocalDeps } from "./deps.ts";
-import { isExpired } from "./rows.ts";
 
 // クラウドの自動設定の、PC が指示を受け取り、知らせる側（docs/nd-factory/detail/secrets.md の「自動設定の PC の経路」）。人が呼ぶ操作は cloud-setups.ts にある。
 // 連携の設定を変えるのは、人が内容を確かめた準備の結果が、保存の条件をすべて満たすときだけ
 
 // ---- 指示 ----
-
-/** 今、PC に渡す指示の種類。無ければ null。実行の指示（apply）は、人が内容を確かめた準備にだけ出る */
-function dueOf(row: CloudSetupRow, nowMs: number): CloudSetupOrder["kind"] | null {
-  if (row.state === "cancelled") return row.stopped === true || isExpired(row.expire_at, nowMs) ? null : "stop";
-  if (!isOpen(row, nowMs)) return null;
-  if (row.state === "requested") return "start";
-  if (row.state === "waiting" && row.sealed !== null) return "code";
-  if (row.state === "choosing" && row.target !== null) return "check";
-  return row.state === "running" ? "apply" : null;
-}
 
 // PC の持ち主が始めた準備のうち、渡す指示のあるもの
 async function dueSetups(db: Db, machine: Pick<MachineRow, "machine_id" | "user_id">, nowMs: number): Promise<CloudSetupRow[]> {
