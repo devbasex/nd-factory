@@ -85,6 +85,8 @@ const connectorConnectionColumns = {
   custom: customConnector.optional(),
   // つないだアカウントの会社のドメイン。会社を見分ける種類（宣言の company_claim）だけが持ち、列を足す前の行には無い
   company_domain: hostName.optional(),
+  // この接続を使うチーム。このチームのセッションからだけ使う。列を足す前の行には無く、入れるチームが決まるまで使わない
+  team_id: idOf("team").optional(),
   connected_at: utcDateTime,
   updated_at: utcDateTime,
 };
@@ -93,7 +95,7 @@ type CustomColumns = { readonly connector: string; readonly custom?: z.infer<typ
 const hasCustomInPlace = ({ connector, custom, tools = [] }: CustomColumns): boolean =>
   customConnectorId.safeParse(connector).success === (custom !== undefined) && (custom?.tools ?? []).every(({ name }) => tools.some((tool) => tool.name === name));
 const CUSTOM_MISPLACED = { message: "自分で足したコネクタの宣言と、ID か保存した道具が合わない" };
-// 版 2 は、接続が入るアカウントグループを持てる
+// 版 2 は、チームに入る前の接続が入っていたアカウントグループを持てる。チームに入れると外す
 const connectorConnectionRowV1 = overwriteRow(1, connectorConnectionColumns).refine(hasCustomInPlace, CUSTOM_MISPLACED);
 export const connectorConnectionRow = overwriteRow(2, { ...connectorConnectionColumns, account_group: heldAccountGroup.optional() }).refine(hasCustomInPlace, CUSTOM_MISPLACED);
 export type ConnectorConnectionRow = z.infer<typeof connectorConnectionRow>;
@@ -114,7 +116,9 @@ export const connectorFlowRow = overwriteRow(1, {
   access: connectorAccess,
   // PKCE の検証の値。本人のブラウザーが持ち帰る 1 回限りの認可コードと組にしなければ使えないので、暗号文の行に分けない
   code_verifier: z.string().min(43).max(128),
-  // 接続を入れるアカウントグループと、使う範囲。つなぎ直すときは持たず、接続の行のものを変えない
+  // 接続を入れるチームと、使う範囲。つなぎ直すときは持たず、接続の行のものを変えない
+  team_id: idOf("team").optional(),
+  // もう書かない。前の版が始めた途中の行を読むために残す
   account_group: heldAccountGroup.optional(),
   scope: pluginScope.optional(),
   // 自分で足したコネクタだけが持つ、足すときに本人が選んだプロジェクトと、始めたときに相手から見つけた許可の先

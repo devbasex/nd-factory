@@ -24,7 +24,9 @@ const listedRow = z.strictObject({
   connector: connectorId,
   // 自分で足したコネクタの相手のホスト。URL の残りは秘密を含みうるので返さない。用意した種類では null
   host: z.string().min(1).nullable(),
-  // 入っているアカウントグループ。default は初めのもの、any は「どのグループでも使う」。委任には null（分けていることも見せない）
+  // この接続を使うチーム。まだ決まっていないか、呼び出した人に見えないチームなら null。null の接続は、本人がチームを選ぶまでどのセッションからも使えない
+  team_id: idOf("team").nullable(),
+  // チームに入る前に入っていたアカウントグループ。チームに入った接続では default。委任には null（分けていることも見せない）
   account_group: heldAccountGroupRef.nullable(),
   // reauth_required は「再認証が要る」
   state,
@@ -45,12 +47,13 @@ const listedRow = z.strictObject({
 });
 type ListedRow = z.infer<typeof listedRow>;
 
-const changedRow = listedRow.pick({ connection_id: true, connector: true, account_group: true, state: true, enabled: true, version: true });
+const changedRow = listedRow.pick({ connection_id: true, connector: true, team_id: true, account_group: true, state: true, enabled: true, version: true });
 
 const connection = (n: number, over: Partial<ListedRow> = {}): ListedRow => ({
   connection_id: `cnn_${uuid(0xfb00 + n)}`,
   connector: "notion",
   host: null,
+  team_id: TEAM_A,
   account_group: "default",
   state: "connected",
   access: "read",
@@ -67,16 +70,22 @@ const CONNECTIONS = [connection(1)];
 const CREATED = Array.from({ length: AFTER_ROWS }, (_, k) => connection(0x10 + k, { account_group: `acg_${uuid(0xfa01 + k)}` }));
 const turnedOff = (row: ListedRow): ListedRow => ({ ...row, enabled: false, version: row.version + 1 });
 const CHANGED: Record<string, AfterChange> = Object.fromEntries([...CONNECTIONS, ...CREATED].map((row) => [row.connection_id, { row: turnedOff(row) }]));
-const changed = ({ connection_id, connector, account_group, state: s, enabled, version: v }: ListedRow) => one({ connection_id, connector, account_group, state: s, enabled, version: v });
+const changed = ({ connection_id, connector, team_id, account_group, state: s, enabled, version: v }: ListedRow) => one({ connection_id, connector, team_id, account_group, state: s, enabled, version: v });
 
 const FLOW_STATE = uuid(0xfbf0);
 
 // 委任の範囲の外にも効くものを、委任から変えられない
 const SCOPE = { code: "scope_insufficient", status: 403, when: "always", ground: "identity", keepsAccess: true } as const;
-// 同じアカウントグループに、同じ種類の接続がある
+// 同じチームに、同じ種類の接続がある
 const TAKEN = { code: "connection_taken", status: 409, when: "always", ground: "corruption" } as const;
-// アカウントグループが 2 つ以上の人が、入れる先を指していない
-const GROUP_REQUIRED = { code: "account_group_required", status: 400, when: "always", ground: "corruption" } as const;
+// 入れるチームが 1 つに決まらないのに、指していない
+const TEAM_REQUIRED = { code: "connection_team_required", status: 400, when: "always", ground: "corruption" } as const;
+// チームのアプリでつないだ接続を、ほかのチームへ入れようとした
+const TEAM_FIXED = { code: "connection_team_fixed", status: 409, when: "always", ground: "identity" } as const;
+// 許可したアカウントの会社が、チームの会社のドメインのどれとも違うか、会社のアカウントでないか、確認できない。許可したアカウントを account で、使える会社を company_domains で返す
+const COMPANY_MISMATCH = { code: "connection_company_mismatch", status: 409, when: "always", ground: "identity" } as const;
+// チームのオーナーが、まだ会社のドメインを登録していないか、登録を読めない
+const DOMAIN_MISSING = { code: "domain_missing", status: 409, when: "always", ground: "identity" } as const;
 // チームのオーナーが、まだアプリを登録していない
 const APP_MISSING = { code: "connector_app_missing", status: 409, when: "always", ground: "corruption" } as const;
 // 相手のサービスが答えない
@@ -88,12 +97,12 @@ const URL_UNSUPPORTED = { code: "connector_url_unsupported", status: 409, when: 
 const target = { connection_id: idOf("cnn") };
 // 本人のログインを預ける操作は、ミッションの証明にも開かない
 const PERSON_ONLY = missionClosed("/me?item=plugins");
-const AUDITED = { auditKeys: ["connection_id", "account_group"] } as const;
+const AUDITED = { auditKeys: ["connection_id", "team_id"] } as const;
 // 1 回に入れるか外すプロジェクトの数の上限
 const projectIds = z.array(idOf("prj")).min(1).max(100);
 
 export const CONNECTION_OPERATIONS = [
-  // account_group を指すと、そのアカウントグループに入っているものだけを返す。まだつないでいない種類は返さない（種類の宣言とトグルから、フロントが並べる）
+  // account_group は受け取るが、絞るのに使わない（接続はチームで分ける）。まだつないでいない種類は返さない（種類の宣言とトグルから、フロントが並べる）
   read("connections.list", ["F2"], {
     item: z.strictObject({ account_group: heldAccountGroupRef.optional(), ...pageItem }),
     result: okList(listedRow),
@@ -111,16 +120,16 @@ export const CONNECTION_OPERATIONS = [
     },
   }),
   // つなぐか、つなぎ直すのを始め、相手の許可のページの URL を返す。接続の行は、connections.complete まで増えも変わりもしない。
-  // つなぎ直すときは connection_id を指し、アカウントグループは今のまま（account_group は指さない）。
-  // つなぐときに account_group を省けるのは、アカウントグループが 1 つの人だけ。
-  // チームのアプリでつなぐ種類は、つなぐときに team_id（アプリを登録したチーム）を指す。つなぎ直すときは指さず、前と同じチームのアプリを使う。
+  // つなぐときは、team_id で接続を入れるチームを指す。チームのアプリでつなぐ種類では、アプリを登録したチームでもある。
+  // アプリを使わない種類では、チームが 1 つの人だけが省ける。つなぎ直すときは connection_id を指し、チームは今のまま（team_id は指さない）。
+  // account_group は受け取るが、使わない。
   // 自分で足したコネクタは、足すときに connector の代わりに url を指す（つなぎ直すときは connector と connection_id）。project_ids は使うプロジェクトで、本人のログインだけが、url と一緒に選べる。
   // 省けば、ほかの種類と同じく、公開のリポジトリを含まないプロジェクトで使う。フィーチャートグル connectors.custom が Off の間は断る。
   // access は、新しい接続の書く範囲で、本人のログインだけが選べる。省けば read（宣言に starts_writable のある種類を本人がつなぐときは write）。つなぎ直しは今の範囲のままなので指さない
   write("connections.create", ["F2"], "manage", { ...IDEMPOTENT, ...AUDITED }, {
     item: z.strictObject({ connector: connectorId.optional(), url: customConnectorUrl.optional(), account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), team_id: idOf("team").optional(), project_ids: projectIds.optional(), access: access.optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
-    reasons: [FEATURE_DISABLED, SCOPE, GROUP_REQUIRED, TAKEN, APP_MISSING, URL_UNSUPPORTED, UNREACHABLE],
+    reasons: [FEATURE_DISABLED, SCOPE, TEAM_REQUIRED, TAKEN, APP_MISSING, URL_UNSUPPORTED, UNREACHABLE],
     // state は、相手がブラウザーを戻すときに付けて返す値。expires_at を過ぎた戻りは受け取らない
     result: okItem(z.strictObject({ state: uuidValue, authorize_url: z.url({ protocol: /^https$/ }), expires_at: at })),
     examples: {
@@ -149,10 +158,8 @@ export const CONNECTION_OPERATIONS = [
       { code: "connection_denied", status: 409, when: "always", ground: "identity" },
       // 本人が一部の権限を外して許可した。足りない権限を missing_scopes で返す
       { code: "connection_scope_missing", status: 409, when: "always", ground: "identity" },
-      // 許可したアカウントの会社が、チームの会社のドメインのどれとも違うか、会社のアカウントでない。許可したアカウントを account で、使える会社を company_domains で返す
-      { code: "connection_company_mismatch", status: 409, when: "always", ground: "identity" },
-      // チームのオーナーが、まだ会社のドメインを登録していない
-      { code: "domain_missing", status: 409, when: "always", ground: "identity" },
+      COMPANY_MISMATCH,
+      DOMAIN_MISSING,
       TAKEN,
       UNREACHABLE,
     ],
@@ -160,22 +167,22 @@ export const CONNECTION_OPERATIONS = [
     after: [{ read: "connections.list", target: "result.item.connection_id" }],
     examples: { normal: CREATED.map(changed), edge: [] },
   }),
-  // ログインの型の種類を、本人の Chrome から受け取ったサービスの Cookie でつなぐ。つなぎ直す（再ログイン）ときは connection_id を指し、アカウントグループは今のまま。
+  // ログインの型の種類を、本人の Chrome から受け取ったサービスの Cookie でつなぐ。チームの指し方は connections.create と同じ。つなぎ直す（再ログイン）ときは connection_id を指す。
   // 種類の宣言のオリジンへ送られる Cookie だけを、暗号化して保存する。呼べるのは本人だけ
   human("connections.login", ["F2"], "connections.list", { ...IDEMPOTENT, ...AUDITED, ...PERSON_ONLY, secretInput: true }, {
-    item: z.strictObject({ connector: connectorId, cookies: serviceCookies, account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), idempotency_key: uuidValue }),
-    sameTarget: ["connector", "account_group", "connection_id"],
+    item: z.strictObject({ connector: connectorId, cookies: serviceCookies, team_id: idOf("team").optional(), account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), idempotency_key: uuidValue }),
+    sameTarget: ["connector", "team_id", "connection_id"],
     secretFields: ["cookies"],
-    reasons: [FEATURE_DISABLED, GROUP_REQUIRED, TAKEN],
+    reasons: [FEATURE_DISABLED, TEAM_REQUIRED, TAKEN],
     result: okItem(changedRow),
     after: [{ read: "connections.list", target: "result.item.connection_id" }],
     examples: { normal: CREATED.map(changed), edge: [] },
   }),
-  // 送った項目だけを変える。account_group は移す先。access（書く範囲）は本人のログインだけ、future_projects は本人だけが変えられる。自分で足したコネクタを使うプロジェクトは、本人のログインだけが変えられる。同じプロジェクトを入れるのと外すのの両方に書けば、入れる
+  // 送った項目だけを変える。team_id は接続を入れるチームで、本人のログインだけが選べる。認証はやり直さない。account_group は受け取るが、使わない。access（書く範囲）は本人のログインだけ、future_projects は本人だけが変えられる。自分で足したコネクタを使うプロジェクトは、本人のログインだけが変えられる。同じプロジェクトを入れるのと外すのの両方に書けば、入れる
   write("connections.update", ["F2"], "manage", AUDITED, {
-    item: z.strictObject({ ...target, version, enabled: z.boolean().optional(), access: access.optional(), account_group: heldAccountGroupRef.optional(), future_projects: z.boolean().optional(), add_project_ids: projectIds.optional(), remove_project_ids: projectIds.optional() }),
+    item: z.strictObject({ ...target, version, enabled: z.boolean().optional(), access: access.optional(), team_id: idOf("team").optional(), account_group: heldAccountGroupRef.optional(), future_projects: z.boolean().optional(), add_project_ids: projectIds.optional(), remove_project_ids: projectIds.optional() }),
     sameTarget: ["connection_id"],
-    reasons: [FEATURE_DISABLED, SCOPE, TAKEN],
+    reasons: [FEATURE_DISABLED, SCOPE, TAKEN, TEAM_FIXED, COMPANY_MISMATCH, DOMAIN_MISSING],
     result: okItem(changedRow),
     after: [{ read: "connections.list", target: "item.connection_id" }],
     examples: { normal: [changed(turnedOff(CONNECTIONS[0]!))], edge: [] },

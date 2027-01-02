@@ -17,6 +17,7 @@ import { type Exchange, exchangeCode } from "../modules/connectors/authorization
 import { type ConnectorCipher, createConnectorCipher, type ToolArguments } from "../modules/connectors/cipher.ts";
 import { clientOf } from "../modules/connectors/clients.ts";
 import { type ConnectionRef, readToolsOf, type ToolsReading } from "../modules/connectors/connection-tools.ts";
+import { settleConnections } from "../modules/connectors/connection-teams.ts";
 import type { TeamCode, TeamTokens } from "../modules/connectors/connections.ts";
 import type { ConfirmationRef } from "../modules/connectors/confirmations.ts";
 import { createGwscliTokens, GOOGLE_ID, type GwscliAdmission } from "../modules/connectors/gwscli.ts";
@@ -66,8 +67,8 @@ export type ConnectorFnDeps = Pick<ConnectorRelayDeps, "fetch" | "customFetch" |
 };
 
 /** 種類 1 つの今の状態。トグルが Off の種類は、在ることも知らせないよう null にする */
-async function grantOf({ db, flags }: ConnectorFnDeps, caller: ConnectorCaller, connector: ConnectorGrant["connector"], isOpen: () => Promise<boolean>): Promise<ConnectorGrant | null> {
-  const usable = await readUsableConnector(db, flags, caller, connector.id, isOpen);
+async function grantOf({ db, flags }: ConnectorFnDeps, log: Logger, caller: ConnectorCaller, connector: ConnectorGrant["connector"], isOpen: () => Promise<boolean>): Promise<ConnectorGrant | null> {
+  const usable = await readUsableConnector(db, log, flags, caller, connector.id, isOpen);
   // 自分で足したコネクタは、使う接続の行が宣言を持つ
   if (usable.ok) return { connector: customConnectorOf(usable.connection) ?? connector, connection: usable.connection, access: usable.access, stopped: false };
   switch (usable.refusal) {
@@ -78,35 +79,47 @@ async function grantOf({ db, flags }: ConnectorFnDeps, caller: ConnectorCaller, 
     case "turned_off":
       return { connector, connection: null, access: "read", stopped: false, turnedOff: true };
     case "not_connected":
-      // 自分で足したコネクタでは、ほかのアカウントグループのもの。在ることも知らせない
+      // 自分で足したコネクタでは、ほかのチームのものか、チームの決まっていないもの。在ることも知らせない
       if (isCustomConnector(connector)) return null;
       return { connector, connection: null, access: "read", stopped: false };
+    case "no_team":
+    case "team_changed":
+      // 自分で足したコネクタは、どのチームにつないだかを見分けずに、在ることも知らせない
+      if (isCustomConnector(connector)) return null;
+      return { connector, connection: null, access: "read", stopped: false, noTeam: usable.refusal === "no_team" ? "none" : "changed" };
     case "reauth_required":
       return { connector: customConnectorOf(usable.connection) ?? connector, connection: usable.connection, access: "read", stopped: false };
   }
 }
 
-async function admit(deps: ConnectorFnDeps, proof: string): Promise<Admission | null> {
-  const caller = await readConnectorCaller(deps.db, deps.flags, proof, deps.clock.epochMs());
+/** 証明を確かめ、その人の前からの接続を、決まるものだけチームに入れる */
+async function callerOf({ db, flags, clock }: ConnectorFnDeps, log: Logger, proof: string): Promise<ConnectorCaller | null> {
+  const caller = await readConnectorCaller(db, flags, proof, clock.epochMs());
+  if (caller !== null) await settleConnections(db, log, caller.userId);
+  return caller;
+}
+
+async function admit(deps: ConnectorFnDeps, log: Logger, proof: string): Promise<Admission | null> {
+  const caller = await callerOf(deps, log, proof);
   if (caller === null) return null;
   // 種類ごとに読み直さない
   let open: Promise<boolean> | undefined;
   const isOpen = () => (open ??= isOpenProject(deps.db, deps.privateRepositories(), caller.projectId));
   const custom = await readCustomConnectors(deps.db, deps.flags, caller);
-  const grants = await Promise.all([...CONNECTORS, ...custom].map((connector) => grantOf(deps, caller, connector, isOpen)));
+  const grants = await Promise.all([...CONNECTORS, ...custom].map((connector) => grantOf(deps, log, caller, connector, isOpen)));
   return { userId: caller.userId, sessionId: caller.sessionId, projectId: caller.projectId, grants: grants.filter((grant) => grant !== null) };
 }
 
 /** gwscli の token を求める要求を、道具の呼び出しと同じ確かめに通す */
-async function admitGwscli(deps: ConnectorFnDeps, proof: string): Promise<GwscliAdmission | null> {
-  const caller = await readConnectorCaller(deps.db, deps.flags, proof, deps.clock.epochMs());
+async function admitGwscli(deps: ConnectorFnDeps, log: Logger, proof: string): Promise<GwscliAdmission | null> {
+  const caller = await callerOf(deps, log, proof);
   if (caller === null) return null;
-  const { userId, sessionId, projectId, teamId } = caller;
+  const { userId, sessionId, projectId, team } = caller;
   let open: Promise<boolean> | undefined;
   const isOpen = () => (open ??= isOpenProject(deps.db, deps.privateRepositories(), projectId));
   const connector = CONNECTORS.find(({ id }) => id === GOOGLE_ID);
-  const grant = connector?.type === "oauth" ? await grantOf(deps, caller, connector, isOpen) : null;
-  return { userId, sessionId, projectId, teamId, isOpen, grant: grant !== null && connector?.type === "oauth" ? { ...grant, connector } : null };
+  const grant = connector?.type === "oauth" ? await grantOf(deps, log, caller, connector, isOpen) : null;
+  return { userId, sessionId, projectId, teamId: team.kind === "team" ? team.teamId : null, isOpen, grant: grant !== null && connector?.type === "oauth" ? { ...grant, connector } : null };
 }
 
 /** 呼び出し 1 回を操作の記録に足す。主体は、証明を示したセッションの AI */
@@ -175,12 +188,12 @@ export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: Lam
     };
     const relay = createConnectorRelay({
       ...shared,
-      admit: (proof) => admit(ready, proof),
+      admit: (proof) => admit(ready, log, proof),
       settingsUrl: `${ready.webOrigin}/me?item=plugins`,
       ...(ready.customFetch === undefined ? {} : { customFetch: ready.customFetch }),
       browser: ready.browser,
     });
-    const gwscli = createGwscliTokens({ ...shared, admit: (proof) => admitGwscli(ready, proof), webOrigin: ready.webOrigin });
+    const gwscli = createGwscliTokens({ ...shared, admit: (proof) => admitGwscli(ready, log, proof), webOrigin: ready.webOrigin });
     const response = await (event.rawPath === GWSCLI_TOKEN_PATH ? gwscli : relay)(requestOf(event));
     const headers = Object.fromEntries(response.headers);
     if (response.body === null) {

@@ -6,7 +6,7 @@ import { type SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { createOpeningKey } from "@nd-factory/core/sealed-code";
 import { describe, expect, it } from "vitest";
 import { readConnectorCaller } from "../../src/modules/local/connector-proofs.ts";
-import { AT, base, CAP, CNN, GROUP_A, GROUP_B, HOUR, RELAY_FUNCTION_URL, setup } from "./connector-harness.ts";
+import { AT, base, CAP, CNN, GROUP_A, HOUR, RELAY_FUNCTION_URL, setup } from "./connector-harness.ts";
 import { bodyOf, NOW } from "./machine-harness.ts";
 import { MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_TEAM, OWNER, PRJ, SES, TEAM, uuid } from "./world.ts";
 
@@ -21,7 +21,7 @@ describe("コネクタの証明の発行", () => {
     expect(relay_url).toBe(RELAY_FUNCTION_URL);
     expect(t.proofs()).toMatchObject([{ proof_sha256: createHash("sha256").update(proof).digest("hex"), user_id: OWNER, session_id: SES, machine_id: MCH, session_started_at: AT, expires_at }]);
     expect(t.audits()).toMatchObject([{ target_ids: expect.arrayContaining([SES]), result: { outcome: "ok", reasons: [] } }]);
-    expect(await t.caller(proof)).toEqual({ userId: OWNER, sessionId: SES, projectId: PRJ, teamId: TEAM, isMission: false });
+    expect(await t.caller(proof)).toEqual({ userId: OWNER, sessionId: SES, projectId: PRJ, team: { kind: "team", teamId: TEAM }, isMission: false });
   });
 
   it("証明の平文は、応答・表の行・操作の記録・ログのどれにも出ない", async () => {
@@ -121,7 +121,7 @@ describe("呼び出しごとの確かめ", () => {
     ["止めた後の再開（世代が違う）", (t) => t.session({ resumed_at: new Date(NOW + 1_000).toISOString() })],
     ["セッションの削除", (t) => t.e.table.remove("local", { pk: `MACHINE#${MCH}`, sk: `CONTAINER#${SES}` })],
     ["席の削除", (t) => t.leaveSeat()],
-    ["プロジェクトの割り当ての変更", (t) => t.project({ current_team_id: OTHER_TEAM })],
+    ["プロジェクトの削除", (t) => t.e.table.remove("projects", { pk: `PROJECT#${PRJ}`, sk: "PROJECT" })],
     ["マシンの停止", (t) => t.machine({ state: "suspended" })],
     ["期限切れ", (t) => (t.e.clock.ms += HOUR)],
   ])("%sの後は、次の 1 回から証明を断る", async (_what, change) => {
@@ -135,6 +135,7 @@ describe("呼び出しごとの確かめ", () => {
   it.each<[string, (t: World) => void, string]>([
     ["切断", (t) => t.e.table.remove("connectors", connectorConnectionKey({ holder_id: OWNER, connection_id: CNN })), "not_connected"],
     ["チームの「止める」", (t) => t.limit("stopped"), "stopped_by_team"],
+    ["プロジェクトの割り当ての変更", (t) => t.project({ current_team_id: OTHER_TEAM }), "team_changed"],
     ["再認証が要る", (t) => t.connection({ state: "reauth_required" }), "reauth_required"],
     ["本人が無効にすること", (t) => t.connection({ enabled: false }), "turned_off"],
     ["チームのアプリの登録の削除", (t) => t.connection({ app: { kind: "team", team_id: TEAM, app_id: CAP } }), "not_connected"],
@@ -198,53 +199,42 @@ describe("呼び出しごとの確かめ", () => {
   });
 });
 
-describe("アカウントグループを取り違えない守り（docs/nd-factory/work-teams.md の「取り違えない守り」）", () => {
-  const [IN_B, SHARED] = [`cnn_${uuid(0x63)}`, `cnn_${uuid(0x64)}`] as const;
-  // A・B・「どのグループでも使う」に 1 つずつつないだ人
-  const grouped = async (group: SessionContainerRow["account_group"], options: Parameters<typeof setup>[0] = {}) => {
-    const t = await setup(options);
-    t.groups(GROUP_A, GROUP_B);
-    t.session(group === undefined ? {} : { account_group: group });
-    t.connection({ account_group: GROUP_A });
-    t.connection({ connection_id: IN_B, account_group: GROUP_B });
-    t.connection({ connection_id: SHARED, account_group: "any" });
-    return { ...t, used: async () => t.call((await t.issue()).proof) };
-  };
+describe("接続のチームの照合（docs/nd-factory/connector-connections.md の「接続とチーム」）", () => {
+  const NOT_CONNECTED = { ok: false, refusal: "not_connected" };
+  const MISSION = { theme_id: `thm_${uuid(1)}`, mission: true } as never;
 
   it.each([
-    ["A", GROUP_A, CNN],
-    ["B", GROUP_B, IN_B],
-    ["none", "none", SHARED],
-    ["初めの", undefined, SHARED],
-  ] as const)("%s アカウントグループのセッションは、同じグループの接続を使い、無ければ「どのグループでも使う」接続を使う", async (_name, group, expected) => {
-    const t = await grouped(group);
-    expect(await t.used()).toMatchObject({ ok: true, connection: { connection_id: expected } });
+    ["別のチームの", { team_id: OTHER_TEAM }],
+    ["チームの決まっていない", { team_id: undefined }],
+    ["「どのグループでも使う」だった", { team_id: undefined, account_group: "any" }],
+  ] as const)("%s接続は、つないでいないのと同じ答えになる", async (_name, over) => {
+    const t = await setup();
+    const { proof } = await t.issue();
+    t.connection(over);
+    expect(await t.call(proof)).toEqual(NOT_CONNECTED);
   });
 
-  it("消したアカウントグループのセッションには、「どのグループでも使う」接続だけが使える", async () => {
-    const t = await grouped(GROUP_A);
-    t.groups(GROUP_B);
-    expect(await t.used()).toMatchObject({ ok: true, connection: { connection_id: SHARED } });
+  it("同じチームに同じ種類の接続が 2 つ残っていれば、どちらも使わない", async () => {
+    const t = await setup();
+    const { proof } = await t.issue();
+    t.connection({ connection_id: `cnn_${uuid(0x63)}` });
+    expect(await t.call(proof)).toEqual(NOT_CONNECTED);
   });
 
-  it("同じグループの接続が再認証を待つとき、「どのグループでも使う」接続へは落とさない", async () => {
-    const t = await grouped(GROUP_A);
-    t.connection({ account_group: GROUP_A, state: "reauth_required" });
-    expect(await t.used()).toMatchObject({ ok: false, refusal: "reauth_required", connection: { connection_id: CNN } });
-  });
-
-  it("同じグループの接続を無効にしたとき、「どのグループでも使う」接続へは落とさない", async () => {
-    const t = await grouped(GROUP_A);
-    t.connection({ account_group: GROUP_A, enabled: false });
-    expect(await t.used()).toEqual({ ok: false, refusal: "turned_off" });
-  });
-
-  it("列の無い接続は、列の無いセッションからだけ使え、ほかのグループのセッションにはつないでいないのと同じ答えになる", async () => {
+  it("セッションのアカウントグループは照合に使わない", async () => {
     const t = await setup();
     t.groups(GROUP_A);
-    const { proof } = await t.issue();
-    expect(await t.call(proof)).toMatchObject({ ok: true, connection: { connection_id: CNN } });
     t.session({ account_group: GROUP_A });
-    expect(await t.call(proof)).toEqual({ ok: false, refusal: "not_connected" });
+    expect(await t.call((await t.issue()).proof)).toMatchObject({ ok: true, connection: { connection_id: CNN } });
+  });
+
+  it.each([
+    ["選んでいなければ no_team", {}, { ok: false, refusal: "no_team" }],
+    ["接続のあるチームを選べば、その接続", { connector_team_id: TEAM }, { ok: true, connection: { connection_id: CNN } }],
+    ["席の無いチームを選んでいれば team_changed", { connector_team_id: OTHER_TEAM }, { ok: false, refusal: "team_changed" }],
+  ] as const)("ミッションのセッションは、%s", async (_name, chosen, expected) => {
+    const t = await setup();
+    t.session({ consultation: MISSION, ...chosen });
+    expect(await t.call((await t.issue()).proof)).toMatchObject(expected);
   });
 });

@@ -7,7 +7,7 @@ import { connectorCompanyKey } from "@nd-factory/contracts/rows/connectors";
 import { UnsecuredJWT } from "jose";
 import { describe, expect, it } from "vitest";
 import definition from "../../../../packages/contracts/data/feature-flags/connectors.google_workspace.json" with { type: "json" };
-import { AI, CONNECTED, FLOW_INVALID, HIM, ME, OFF, OPEN_PRJ, PRJ_B, setup, TAKEN } from "./connection-harness.ts";
+import { AI, CONNECTED, FLOW_INVALID, HIM, ME, MISSION, OFF, OPEN_PRJ, PRJ_B, setup, TAKEN } from "./connection-harness.ts";
 import { textsOf } from "./connector-harness.ts";
 import { refusal, type Result, TEAM } from "./world.ts";
 
@@ -372,6 +372,7 @@ describe("gwscli に渡す token", () => {
 
   it("ミッションのセッションの AI がつなぎ始めた接続は、「読むだけ」から始まる", async () => {
     const w = await world();
+    w.relayFor({ ...MISSION, connector_team_id: TEAM });
     const started = await w.call(AI, "connections.create", { connector: ID, team_id: TEAM });
     expect(await w.finish(w.approve(started), AI)).toEqual(CONNECTED);
     expect(w.rows("CONNECTION#")).toMatchObject([{ access: "read" }]);

@@ -24,7 +24,7 @@ export function customUrlOf(given: string): string {
   return url.href;
 }
 
-/** 種類の ID。同じ URL なら同じ ID にし、用意した種類と同じく、1 つのアカウントグループに 1 つだけつなげるようにする */
+/** 種類の ID。同じ URL なら同じ ID にし、用意した種類と同じく、1 つのチームに 1 つだけつなげるようにする */
 export const customIdOf = (url: string): string => `custom_${createHash("sha256").update(url).digest("hex").slice(0, 32)}`;
 
 // 使える許可サーバーの条件。秘密を持たない公開のクライアントとして自動で登録し、PKCE の S256 を使う

@@ -160,7 +160,7 @@ export function fakeNotion(tokens: ConnectorTokens, events: string[] = []) {
 
 export const textsOf = (result: Awaited<ReturnType<Client["callTool"]>>): string => result.content.map((one) => (one.type === "text" ? one.text : one.type)).join("\n");
 
-export const [GROUP_A, GROUP_B] = [`acg_${uuid(0xa)}`, `acg_${uuid(0xb)}`] as const;
+export const GROUP_A = `acg_${uuid(0xa)}`;
 export const AT = "2026-12-11T00:00:00.000Z";
 export const HOUR = 3_600_000;
 export const RELAY_FUNCTION_URL = "https://relay-fn.example.com/";
@@ -192,7 +192,7 @@ export async function setup({ on = ["connectors", "connectors.notion"], canTouch
   };
   session();
   const connection = (over: Partial<ConnectorConnectionRow> = {}) =>
-    e.table.seed("connectors", writeRow(connectorConnectionWriterOf(over), { ...base, connection_id: CNN, holder_id: OWNER, connector: "notion", app: { kind: "auto", client_id: "client-1" }, access: "write", state: "connected", connected_at: AT, updated_at: AT, ...over }));
+    e.table.seed("connectors", writeRow(connectorConnectionWriterOf(over), { ...base, connection_id: CNN, holder_id: OWNER, connector: "notion", app: { kind: "auto", client_id: "client-1" }, access: "write", state: "connected", team_id: TEAM, connected_at: AT, updated_at: AT, ...over }));
   connection();
   const groups = (...ids: string[]) =>
     e.table.seed("users", writeRow(accountGroupsCodec, { ...base, user_id: OWNER, default_name: "default", groups: ids.map((group_id) => ({ group_id, name: "acme" })) }));
@@ -218,7 +218,7 @@ export async function setup({ on = ["connectors", "connectors.notion"], canTouch
   // 中継が呼び出しのたびに行う確かめ。証明 → コネクタの順
   const call = async (proof: string, connector = "notion") => {
     const found = await caller(proof);
-    return found === null ? "proof_refused" : readUsableConnector(e.userDb, flags, found, connector, async () => false);
+    return found === null ? "proof_refused" : readUsableConnector(e.userDb, w.log, flags, found, connector, async () => false);
   };
   const proofs = () => e.table.rows("connectors").filter((row) => row["sk"] === "PROOF");
   const audits = () => e.table.rows("audit").filter((row) => row["operation"] === "machine.connector_proofs.create");

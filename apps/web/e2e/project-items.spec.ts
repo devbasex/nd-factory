@@ -33,7 +33,7 @@ async function open(page: Page) {
     "secrets.list": listOf([secret]),
     "feature_flags.get": { ok: true, item: { flags: ["plugins", "connectors", "connectors.notion"].map((name) => ({ name, on: true })) } },
     "plugins.list": listOf([pluginRow(1, { name: "acmedeploy".repeat(6), project_ids: [PROJECT] })]),
-    "connections.list": listOf([{ connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", connector: "notion", account_group: "default", state: "connected", access: "read", enabled: true, stopped_teams: [{ team_id: TEAM, name: "acme" }], project_ids: [], future_projects: true, owner_only: false, connected_at: "2026-01-01T00:00:00.000Z", version: 1 }]),
+    "connections.list": listOf([{ connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", connector: "notion", host: null, team_id: TEAM, account_group: "default", state: "connected", access: "read", enabled: true, stopped_teams: [{ team_id: TEAM, name: "acme" }], project_ids: [], future_projects: true, owner_only: false, connected_at: "2026-01-01T00:00:00.000Z", version: 1 }]),
     "ndf_setting_changes.get": changesOf([], { pulls: [pull({ changes: [], dockerfile: "write", state: "open", number: 42 })] }),
     "github_installations.list": listOf([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/web", "acme/api", "acme/docs", "acme/reports"], private_repositories: ["acme/docs", "acme/reports"], readers: null }]),
     "shared_document_places.update": { ok: true, item: { project_id: PROJECT, version: 2 } },

@@ -10,12 +10,19 @@ import { type Answer, changedText, failure, readOnlyText, reauthText, textOf } f
 const UNREAD_TEXT = "The tool list has not been read from the service yet, so input schemas are missing. It is read on the first call with connectors_call; then use connectors_list again to see the schemas.";
 const CONFIRM_TEXT = "Each call of these tools waits for the user's confirmation before it is sent.";
 
+/** セッションのチームが使えないときの文。別のチームに接続が在るかは書かない */
+export const NO_TEAM_TEXT = {
+  none: "no_team: this session was started without a team for connectors, so no connector can be used and nothing was sent. The team cannot be changed after the start. Ask the user to start a new mission session and choose a team.",
+  changed: "team_changed: the team of this session changed after the session started, so no connector can be used and nothing was sent. Ask the user to start a new session.",
+} as const;
+
 // 道具の名前。種類の間で同じ名前の道具があっても重ならない
 const listedName = (connectorId: string, tool: string): string => `${connectorId}__${tool}`;
 
 /** 今使える接続。使えなければ、その理由の答え */
-export function usableConnection({ connector, connection, stopped, turnedOff }: ConnectorGrant, settingsUrl: string): ConnectorConnectionRow | Answer {
+export function usableConnection({ connector, connection, stopped, turnedOff, noTeam }: ConnectorGrant, settingsUrl: string): ConnectorConnectionRow | Answer {
   const name = connector.name.en;
+  if (noTeam !== undefined) return failure("refused", NO_TEAM_TEXT[noTeam]);
   if (stopped) return failure("refused", `${name} is stopped by the team. The team owner can allow it again.`);
   if (turnedOff === true) return failure("refused", `${name} is turned off by the user. Ask the user to turn it on at ${settingsUrl}`);
   if (connection === null) return failure("refused", `${name} is not connected. Ask the user to connect it at ${settingsUrl}`);

@@ -2,7 +2,7 @@ import { accountGroupsCodec, accountGroupsKey, type SessionAccountGroup } from "
 import type { Db } from "@nd-factory/core/db";
 import { load } from "../projects/rows.ts";
 
-// アカウントグループを取り違えない判定（docs/nd-factory/work-teams.md の「取り違えない守り」）。本人のシークレットとコネクタの接続の両方が使う。
+// アカウントグループを取り違えない判定（docs/nd-factory/work-teams.md の「取り違えない守り」）。本人のシークレットが使う。コネクタの接続は、アカウントグループでなくチームで分ける（modules/connectors/connection-teams.ts）。
 // フィーチャートグル account_groups は見ない。Off にしても守りを消さない
 
 /** 本人のアカウントグループの行。2 つ目を足したことの無い人には無い */

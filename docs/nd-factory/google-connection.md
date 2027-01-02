@@ -105,7 +105,9 @@ A は、`gwscli` の公式の文書が [外で取った token を渡す方法](h
 Google につなぐページ（R31）は `apps/web/src/screens/connect-google.tsx` にあり、次の決まりで動く。
 
 - フィーチャートグルと自分のチームを先に確かめる。使えないか、入っていないチームなら、接続もアプリの登録も調べずに 404 を出す
-- アカウントグループが 2 つ以上の人には、Google へ移る前に、入れる先を選ばせる。会社と個人のアカウントを取り違えないためである。1 つの人には何も聞かない
+- 新しくつなぐ接続は、URL が指すチームに入れる（[接続とチーム](connector-connections.md#接続とチーム)）
+- アカウントグループが 2 つ以上の人には、Google へ移る前にグループを選ばせるが、選んだものは入れ先にも照合にも使わない。1 つの人には何も聞かない
+- 今のページは、前からの接続をチームで見分けない。ほかのチームに Google をつないでいる人が開くと、URL のチームにつながずに「つながった」と出すか、ほかのチームの接続をつなぎ直す。ほかのチームの接続がセッションから使われることは無い
 - 新しく結ぶ接続は、本人が選んだ範囲を「書く」として保存する。許可に `drive.file` を含むためである（[渡す権限を分ける](#渡す権限を分ける)）
 - もうつながっていれば、Google へ移らず「つながった」を出す。再認証が要る接続は、使う範囲を変えずにつなぎ直す
 - 始めた記録にチームを入れておき、戻りは始めたページだけが受け取る。「プラグイン」のページから始めた戻りとは混ざらない（[戻りの受け取り](connector-connections.md#戻りの受け取り)）
@@ -120,7 +122,7 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 | --- | --- | --- |
 | 会話に出た URL | URL・渡る権限・貼り返すものが無いこと | [PC](mock/google-connection/issue-3119-pc-chat.png)・[スマートフォン](mock/google-connection/issue-3119-phone-chat.png) |
 | Google へ移る途中 | 会社のアカウントを選ぶこと | [PC](mock/google-connection/issue-3955-pc-loading.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-loading.webp) |
-| アカウントグループが 2 つ以上ある | 入れる先のボタン | [PC](mock/google-connection/issue-3955-pc-choose.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-choose.webp) |
+| アカウントグループが 2 つ以上ある | グループを選ぶボタン（入れ先には使わない） | [PC](mock/google-connection/issue-3955-pc-choose.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-choose.webp) |
 | つながった | 会話の AI が自動で続けること | [PC](mock/google-connection/issue-3955-pc-done.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-done.webp) |
 | 許可しなかった | 何も保存していないこと | [PC](mock/google-connection/issue-3955-pc-denied.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-denied.webp) |
 | 権限が足りない | 足りない権限の名前 | [PC](mock/google-connection/issue-3955-pc-missing.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-missing.webp) |
@@ -193,7 +195,7 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
   - Google が絞り込みを `invalid_scope` で断っても、接続は「再認証が要る」にしない
   - **返った `scope` に `drive.file` があるか、`scope` が返らなければ、渡さない。** 絞れないと分かったら、「読むだけ」の間は `gwscli` を使えないとし、理由を出して終わる。読み取りはコネクタの道具で行う
 - Google での取り消しは、同じ Google Cloud のプロジェクトで許可したものを、[クライアントが違ってもすべて無効にする](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke)。1 つの組だけを外すときは、サーバーの token を消すだけにし、Google へ取り消しを求めるのは、Google Workspace を切断するときにする
-- 保存しない token でも、Google へ取り消しを求めない。求めると、前からつながっている接続まで切れる。2 つのアカウントグループに同じ Google アカウントをつないでいれば、片方の切断で、もう片方も再認証が要る
+- 保存しない token でも、Google へ取り消しを求めない。求めると、前からつながっている接続まで切れる。2 つのチームに同じ Google アカウントをつないでいれば、片方の切断で、もう片方も再認証が要る
 - 同じ理由で、[Google Cloud のコネクタ](connector-services.md#gcloud-のコマンド) のアプリは、別の Google Cloud のプロジェクトに作る。同じにすると、片方の切断でもう片方も切れる
 
 ## OAuth クライアントと、今のものから替える手順

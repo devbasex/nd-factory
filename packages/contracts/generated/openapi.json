@@ -1839,7 +1839,7 @@
 "description": "login connections",
 "x-same-target": [
 "connector",
-"account_group",
+"team_id",
 "connection_id"
 ],
 "requestBody": {
@@ -14290,6 +14290,10 @@
 ]
 }
 },
+"team_id": {
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
 "account_group": {
 "anyOf": [
 {
@@ -14344,6 +14348,10 @@
 "read",
 "write"
 ]
+},
+"team_id": {
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
 "account_group": {
 "anyOf": [
@@ -35075,6 +35083,17 @@
 }
 ]
 },
+"team_id": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "null"
+}
+]
+},
 "account_group": {
 "anyOf": [
 {
@@ -35168,6 +35187,7 @@
 "connection_id",
 "connector",
 "host",
+"team_id",
 "account_group",
 "state",
 "access",
@@ -35635,7 +35655,7 @@
 },
 "reason": {
 "type": "string",
-"const": "account_group_required"
+"const": "connection_team_required"
 },
 "fields": {
 "type": "array",
@@ -35792,6 +35812,17 @@
 "type": "string",
 "pattern": "^[a-z][a-z0-9_]*$"
 },
+"team_id": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "null"
+}
+]
+},
 "account_group": {
 "anyOf": [
 {
@@ -35834,6 +35865,7 @@
 "required": [
 "connection_id",
 "connector",
+"team_id",
 "account_group",
 "state",
 "enabled",
@@ -36358,6 +36390,17 @@
 "type": "string",
 "pattern": "^[a-z][a-z0-9_]*$"
 },
+"team_id": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "null"
+}
+]
+},
 "account_group": {
 "anyOf": [
 {
@@ -36400,6 +36443,7 @@
 "required": [
 "connection_id",
 "connector",
+"team_id",
 "account_group",
 "state",
 "enabled",
@@ -36661,7 +36705,7 @@
 },
 "reason": {
 "type": "string",
-"const": "account_group_required"
+"const": "connection_team_required"
 },
 "fields": {
 "type": "array",
@@ -36731,6 +36775,17 @@
 "type": "string",
 "pattern": "^[a-z][a-z0-9_]*$"
 },
+"team_id": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "null"
+}
+]
+},
 "account_group": {
 "anyOf": [
 {
@@ -36773,6 +36828,7 @@
 "required": [
 "connection_id",
 "connector",
+"team_id",
 "account_group",
 "state",
 "enabled",
@@ -37006,6 +37062,105 @@
 "reason": {
 "type": "string",
 "const": "connection_taken"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "connection_team_fixed"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "connection_company_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+},
+"account": {
+"type": [
+"string",
+"null"
+]
+},
+"company_domains": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "domain_missing"
 },
 "fields": {
 "type": "array",

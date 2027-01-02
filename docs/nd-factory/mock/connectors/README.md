@@ -61,6 +61,12 @@
 | 接続した後に「⋯」を押した。「AI が行える範囲」は出ない | [画像](issue-2430-more-pc.webp) | [画像](issue-2430-more-phone.webp) |
 | 切断した。取り消しは相手に届かず、Figma の側での解除を案内する | [画像](../../manual/images/connectors-figma-disconnected.webp) | [画像](issue-2430-disconnected-phone.webp) |
 
+2 つ以上のチームに入っている人が、アプリの登録が要らない種類をつなごうとしたときは、次のとおりである。チームを選ぶ欄はまだ無い。
+
+| 場面 | 1280 px | 390 px |
+| --- | --- | --- |
+| Notion の「接続する」を押した。使うチームが決まらないので断り、相手のページへ移らない | [画像](issue-4198-pc-team-required.webp) | [画像](issue-4198-phone-team-required.webp) |
+
 HubSpot の行と、書き込みの確認は次のとおりである。種類のトグル `connectors.hubspot` を On にして撮った。
 
 | 場面 | 1280 px | 390 px |

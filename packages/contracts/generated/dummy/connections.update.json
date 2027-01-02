@@ -6,6 +6,7 @@
 "item": {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01",
 "connector": "notion",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
 "account_group": "default",
 "state": "connected",
 "enabled": false,
@@ -55,6 +56,21 @@
 "ok": false,
 "status": 409,
 "reason": "connection_taken"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "connection_team_fixed"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "connection_company_mismatch"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "domain_missing"
 }
 ],
 "byRole": null,

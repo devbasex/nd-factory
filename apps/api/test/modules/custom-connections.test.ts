@@ -5,10 +5,10 @@ import { ResponseTooLargeError } from "@nd-factory/core/public-fetch";
 import { describe, expect, it } from "vitest";
 import { isIssuer } from "../../src/modules/connectors/authorization.ts";
 import { purgeConnectors } from "../../src/modules/connectors/purge.ts";
-import { AGENT, AI, AT, base, CONNECTED, ME, NOT_FOUND, OFF, OPEN_PRJ, PRJ_B, SCOPE, setup, TAKEN } from "./connection-harness.ts";
+import { AGENT, AI, AT, base, CONNECTED, ME, MISSION, NOT_FOUND, OFF, OPEN_PRJ, PRJ_B, SCOPE, setup, TAKEN } from "./connection-harness.ts";
 import { textsOf } from "./connector-harness.ts";
 import { customWorld, ISSUER, ON, REGISTER, RESOURCE_METADATA, REVOKE, SERVER_METADATA, TOKEN, URL_HERE } from "./custom-harness.ts";
-import { id, OWNER, PRJ, refusal, type Result } from "./world.ts";
+import { id, OWNER, PRJ, refusal, type Result, TEAM } from "./world.ts";
 
 // URL から足すコネクタの、つなぐ・つなぎ直す・切断する操作（docs/nd-factory/connector-connections.md の「守りの作り」、plugins.md の
 // 「URL を自分で足すコネクタの守り」）
@@ -267,6 +267,7 @@ describe("使うプロジェクト", () => {
 
   it.each([["委任", AGENT], ["ミッションの証明", AI]] as const)("%sからは、足すときも後からも選べず、行も相手も変わらない", async (_name, by) => {
     const w = customWorld();
+    w.session({ ...MISSION, connector_team_id: TEAM });
     expect(await w.begin({ project_ids: [PRJ] }, by)).toEqual(SCOPE);
     expect(w.asked).toEqual([]);
 
@@ -279,6 +280,7 @@ describe("使うプロジェクト", () => {
   it("委任とミッションの証明が、選ばずに足しても、使うプロジェクトに選んだものには数えない", async () => {
     for (const by of [AGENT, AI]) {
       const w = customWorld();
+      w.session({ ...MISSION, connector_team_id: TEAM });
       expect(w.row(await w.add({}, by))!.chosen_project_ids).toBeUndefined();
       expect((await w.list())[0]!["project_ids"]).not.toContain(OPEN_PRJ);
     }
