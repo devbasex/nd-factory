@@ -295,8 +295,12 @@ describe("取り消しと、指す準備", () => {
 });
 
 describe("トグルと記録", () => {
-  it.each([[false], [null]])("トグルが Off（%s）なら、どの操作も断り、「管理者に頼む」の保存は通る。決めていなければ Off", async (isOn) => {
-    const at = setup({ isOn });
+  it("トグルを決めていなければ On で、始められる", async () => {
+    expect(await setup({ isOn: null }).create()).toMatchObject({ ok: true });
+  });
+
+  it("トグルが Off なら、どの操作も断り、「管理者に頼む」の保存は通る", async () => {
+    const at = setup({ isOn: false });
     const OFF = refusal(404, "feature_disabled");
     expect(await at.get()).toEqual(OFF);
     expect(await at.create()).toEqual(OFF);

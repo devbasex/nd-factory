@@ -138,7 +138,7 @@
     "stopped_session_reading": "Read the status and terminal screen of a session that stopped before its conversation began, from your own session in the same project",
     "mfa": "Register a passkey or an authenticator app, and confirm it is you only before critical actions (in progress)",
     "mfa_phone": "Confirm critical actions on your computer with the fingerprint or face check on your phone (in progress)",
-    "cloud_setup": "Create the roles and trust settings for cloud federation from a button, using your own PC (in progress)",
+    "cloud_setup": "Create the roles and trust settings for cloud federation from a button, using your own PC",
     "change_marks": "Reload only the lists that changed, to reduce traffic (in progress)",
     "development_start": "Start development from a mission conversation",
     "status_panel": "See each PC's load and its running containers and AIs in the Status panel (in progress)",

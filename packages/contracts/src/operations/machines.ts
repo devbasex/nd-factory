@@ -59,6 +59,8 @@ const machineRow = z.strictObject({
   min_runtime_version: z.string().min(1).max(64),
   // 最後のハートビートの nd ランタイムが、クラウドの 1 時間の証明を受け取れるか（docs/nd-factory/detail/secrets.md の「渡し方」）。偽のマシンで始めると、連携の無いまま始まる
   cloud_tokens: z.boolean(),
+  // 最後のハートビートの nd ランタイムが、クラウドの自動設定の準備を動かせるか（docs/nd-factory/detail/secrets.md の「自動設定の操作と行」）
+  cloud_setup: z.boolean(),
   // 最後のハートビートの nd ランタイムが、引継ぎ文書を写して置けるか（session-handoffs.md の「前のセッションから続ける」）。偽のマシンでは、前のセッションから続けられない
   handoff: z.boolean(),
   // 最後のハートビートの nd ランタイムが、別の PC から移したセッションを受け取れるか（docs/nd-factory/session-move.md）。偽のマシンは、移す先に選べない
@@ -168,6 +170,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   runtime_outdated: false,
   min_runtime_version: ND_RUNTIME_MIN_VERSION,
   cloud_tokens: true,
+  cloud_setup: true,
   handoff: true,
   session_move: true,
   secret_check: false,

@@ -1,6 +1,6 @@
 import { readSetupResult, SETUP_TEXTS, type SetupResult, setupScript } from "@nd-factory/contracts/cloud-setup";
 import { type CloudSetupOrder, type CloudSetupReport, cloudSetupReportRequest } from "@nd-factory/contracts/machine-endpoint";
-import { CLOUD_SETUP_LOGIN_SECONDS, CLOUD_SETUP_TARGETS_MAX, CLOUD_SETUP_TTL_SECONDS, cloudSetupFailure } from "@nd-factory/contracts/rows/local/cloud-setups";
+import { CLOUD_SETUP_LOGIN_SECONDS, CLOUD_SETUP_TARGETS_MAX, CLOUD_SETUP_PERMISSIONS_MAX, CLOUD_SETUP_TTL_SECONDS, type CloudSetupStep, cloudSetupFailure, cloudSetupPermission, cloudSetupStep } from "@nd-factory/contracts/rows/local/cloud-setups";
 import type { z } from "zod";
 import { createSetupContainer, type SetupContainer, type SetupContainerDeps } from "./cloud-setup-container.ts";
 import { loginOf, type SetupLogin, type Shown, type StartOrder } from "./cloud-setup-login.ts";
@@ -19,9 +19,12 @@ type OrderOf<K extends CloudSetupOrder["kind"]> = Extract<CloudSetupOrder, { kin
 /** 人に知らせる失敗 */
 class SetupFailure extends Error {
   readonly problem: Failure;
-  constructor(problem: Failure) {
+  /** 権限が足りないときの、足りない権限の名前 */
+  readonly missing: readonly string[];
+  constructor(problem: Failure, missing: readonly string[] = []) {
     super(problem);
     this.problem = problem;
+    this.missing = missing;
   }
 }
 /** 取り消し・期限・トグルの Off・サーバーが断ったことで止めた。失敗とは知らせない */
@@ -79,12 +82,41 @@ const OUTPUT_TAIL_CHARS = 16_000;
 /** setTimeout と docker の待ちに渡す、残りの長さ。過ぎていれば 0 */
 const leftOf = (until: number, now: number): number => Math.max(0, until - now);
 
-// スクリプトの文を、文の名前だけにする。人に見せる文でなく、止まった理由を読むために使う
-const TEXTS = Object.fromEntries(SETUP_TEXTS.map((name) => [name, `[${name}]`])) as Record<(typeof SETUP_TEXTS)[number], string>;
+// スクリプトの文を、文の名前だけにする。人に見せる文でなく、今の段と止まった理由を読むために使う。段の名前と足りない権限だけは、値も受ける
+const TEXTS = { ...Object.fromEntries(SETUP_TEXTS.map((name) => [name, `[${name}]`])), progress: "[progress] {{step}}", denied: "[denied] {{permissions}}" } as Record<(typeof SETUP_TEXTS)[number], string>;
+/** スクリプトが始めた段の行と、知らせる段 */
+const STEP_LINES: ReadonlyMap<string, CloudSetupStep> = new Map([
+  ["[progress] [stepLook]", "look"],
+  ["[progress] [stepServices]", "services"],
+  ["[progress] [stepPool]", "pool"],
+  ["[progress] [stepProvider]", "provider"],
+  ["[progress] [stepRole]", "role"],
+  ["[progress] [stepPermission]", "permission"],
+]);
+
 /** スクリプトが止まった理由。最後の行が理由の文で、知らせる種類に無い理由は other にする */
-function failureOf({ stderr }: CommandResult): Failure {
-  const last = stderr.trimEnd().split("\n").at(-1) ?? "";
-  return cloudSetupFailure.options.find((problem) => last === TEXTS[problem]) ?? "other";
+function failureOf({ stderr }: CommandResult): SetupFailure {
+  const [name, ...words] = (stderr.trimEnd().split("\n").at(-1) ?? "").split(" ");
+  const problem = cloudSetupFailure.options.find((known) => name === `[${known}]`) ?? "other";
+  // クラウドの文から読んだ名前なので、権限の名前の形のものだけを知らせる
+  const missing = problem === "denied" ? words.filter((word) => cloudSetupPermission.safeParse(word).success) : [];
+  return new SetupFailure(problem, missing.slice(0, CLOUD_SETUP_PERMISSIONS_MAX));
+}
+
+/** スクリプトの出力から、始めた段を順に知らせる。段は先へだけ進むので、調べ直しでは前の段に戻さない */
+function stepReader(onStep: (step: CloudSetupStep) => void): (text: string) => void {
+  let rest = "";
+  let last = -1;
+  return (text) => {
+    const lines = `${rest}${text}`.split("\n");
+    rest = (lines.pop() ?? "").slice(-OUTPUT_TAIL_CHARS);
+    for (const line of lines) {
+      const step = STEP_LINES.get(line);
+      if (step === undefined || cloudSetupStep.options.indexOf(step) <= last) continue;
+      last = cloudSetupStep.options.indexOf(step);
+      onStep(step);
+    }
+  };
 }
 
 /** ログインの CLI を起こし、開く URL が出るのを待つ。`exited` は終了コード */
@@ -139,13 +171,13 @@ async function chooseTarget({ setup, box, deps, report }: Progress, login: Setup
   const listed = await login.targets(box, signal);
   if (listed === "unreadable") throw new SetupFailure("other");
   const targets = listed?.slice(0, CLOUD_SETUP_TARGETS_MAX) ?? null;
-  // 知らせの形に、残りの数を入れる欄が無い。選ぶ所に出なかった対象があることを、記録に残す
-  if (listed !== null && listed.length > CLOUD_SETUP_TARGETS_MAX) deps.onProblem("cloud_setup_targets_cut");
+  const remaining = (listed?.length ?? 0) - (targets?.length ?? 0);
+  if (remaining > 0) deps.onProblem("cloud_setup_targets_cut");
   let target = targets?.[0] ?? null;
   // ログインはできたが、使えるアカウントかプロジェクトが無い
   if (targets !== null && target === null) throw new SetupFailure("denied");
   if (targets !== null && targets.length > 1) {
-    report({ setup_id, kind: "choosing", signed_in_as: null, targets });
+    report({ setup_id, kind: "choosing", signed_in_as: null, targets, ...(remaining === 0 ? {} : { remaining_targets: remaining }) });
     const chosen = (await untilAborted(setup.check.promise, signal, stopped)).target;
     target = { ...chosen, name: null };
   }
@@ -155,11 +187,12 @@ async function chooseTarget({ setup, box, deps, report }: Progress, login: Setup
 }
 
 /** 準備のスクリプトを打つ。止まったら、その理由の失敗を投げる */
-async function runScript({ setup, box, deps }: Progress, env: Readonly<Record<string, string>>, step: { readonly mode: "check" } | { readonly mode: "apply"; readonly seen: string }): Promise<string> {
-  const { order: { cloud, issuer, subject, expires_at }, abort: { signal } } = setup;
+async function runScript({ setup, box, deps, report }: Progress, env: Readonly<Record<string, string>>, step: { readonly mode: "check" } | { readonly mode: "apply"; readonly seen: string }): Promise<string> {
+  const { order: { setup_id, cloud, issuer, subject, expires_at }, abort: { signal } } = setup;
   const input = setupScript({ cloud, issuer, subject, ...step, notes: [], texts: TEXTS });
-  const done = await box.exec(["bash", "-s"], { input, env, timeoutMs: leftOf(Date.parse(expires_at), deps.now()), signal });
-  if (done.code !== 0) throw new SetupFailure(failureOf(done));
+  const onOutput = step.mode === "apply" ? stepReader((now) => report({ setup_id, kind: "step", step: now })) : undefined;
+  const done = await box.exec(["bash", "-s"], { input, env, timeoutMs: leftOf(Date.parse(expires_at), deps.now()), signal, ...(onOutput === undefined ? {} : { onOutput }) });
+  if (done.code !== 0) throw failureOf(done);
   return done.stdout;
 }
 
@@ -193,6 +226,7 @@ async function carryOut(progress: Progress): Promise<SetupResult> {
   const { seen } = await untilAborted(setup.apply.promise, signal, stopped);
   const read = readSetupResult(await runScript(progress, env, { mode: "apply", seen }), { cloud, issuer, subject });
   if (!read.ok) throw new SetupFailure("other");
+  report({ setup_id, kind: "step", step: "save" });
   return read.result;
 }
 
@@ -250,7 +284,8 @@ export function createCloudSetupManager(deps: CloudSetupDeps): CloudSetupManager
       end = { setup_id, kind: "result", result: await carryOut({ setup, box, deps, report: reports.add }) };
     } catch (error) {
       if (!abort.signal.aborted && !(error instanceof SetupFailure)) deps.onProblem("cloud_setup_error");
-      end = { setup_id, kind: "failed", problem: error instanceof SetupFailure ? error.problem : "other" };
+      const { problem, missing } = error instanceof SetupFailure ? error : new SetupFailure("other");
+      end = { setup_id, kind: "failed", problem, ...(missing.length === 0 ? {} : { missing_permissions: [...missing] }) };
     } finally {
       clearTimeout(timer);
     }

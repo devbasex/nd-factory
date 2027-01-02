@@ -74,8 +74,12 @@ export function setupDocker() {
     if (child === null) return bad(1, "Error: No such container");
     return await new Promise((resolve, reject) => {
       const out = { stdout: "", stderr: "" };
-      child.stdout.on("data", (chunk: Buffer) => (out.stdout += chunk.toString("utf8")));
-      child.stderr.on("data", (chunk: Buffer) => (out.stderr += chunk.toString("utf8")));
+      for (const from of ["stdout", "stderr"] as const) {
+        child[from].on("data", (chunk: Buffer) => {
+          out[from] += chunk.toString("utf8");
+          opts.onOutput?.(chunk.toString("utf8"));
+        });
+      }
       child.stdin.on("error", () => undefined);
       opts.signal?.addEventListener("abort", () => {
         child.kill("SIGKILL");

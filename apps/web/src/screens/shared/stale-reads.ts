@@ -30,6 +30,11 @@ export const STALE_READS = {
   // つなぐと、1 回だけの値も替わる
   "browser_connections.open": ["browser_connections.list", "local_browsers.list"],
   "cloud_federations.update": ["projects.get"],
+  "cloud_setups.cancel": ["cloud_setups.get"],
+  "cloud_setups.code": ["cloud_setups.get"],
+  "cloud_setups.confirm": ["cloud_setups.get"],
+  "cloud_setups.create": ["cloud_setups.get"],
+  "cloud_setups.target": ["cloud_setups.get"],
   // 認めると、接続の行の版も上がる
   "connection_tools.accept": ["connection_tools.list", "connections.list"],
   "connections.complete": ["connections.list"],

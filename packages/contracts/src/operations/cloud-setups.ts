@@ -6,7 +6,7 @@ import { idOf } from "../ids.ts";
 import { itemWith, okItem } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
 import { authPublicKey, authUrl, authUserCode, sealedCode } from "../rows/local.ts";
-import { CLOUD_SETUP_TARGETS_MAX, cloudSetupCandidateChoice, cloudSetupCheck, cloudSetupChoice, cloudSetupProblem, cloudSetupState, cloudSetupTarget } from "../rows/local/cloud-setups.ts";
+import { CLOUD_SETUP_TARGETS_MAX, cloudSetupBefore, cloudSetupCandidateChoice, cloudSetupCheck, cloudSetupChoice, cloudSetupMissing, cloudSetupProblem, cloudSetupSaved, cloudSetupState, cloudSetupStep, cloudSetupTarget } from "../rows/local/cloud-setups.ts";
 import { at } from "./fields.ts";
 import { CLOSED_IN_TAB, IDEMPOTENT, missionClosed, OWNER_ONLY, ownedBy } from "./marks.ts";
 import { one, uuid } from "./samples.ts";
@@ -32,9 +32,19 @@ const setup = z.strictObject({
   // 貼り付けたコードを渡し終えたか
   code_sent: z.boolean(),
   targets: z.array(cloudSetupTarget).max(CLOUD_SETUP_TARGETS_MAX),
+  // targets に入らなかった対象の数
+  remaining_targets: z.int().nonnegative(),
   target: cloudSetupChoice.nullable(),
   check: cloudSetupCheck.nullable(),
+  // 実行の今の段。止まった後は、止まった段。まだ知らせが無ければ null
+  step: cloudSetupStep.nullable(),
   problem: cloudSetupProblem.nullable(),
+  // problem が denied のときの、足りない権限。名前が分からなければ空
+  missing_permissions: cloudSetupMissing,
+  // 始めた時の連携の値。「元に戻す」で戻す
+  before: cloudSetupBefore.nullable(),
+  // state が saved のときの、保存したロールかプロバイダと今の権限
+  saved: cloudSetupSaved.nullable(),
   created_at: at,
   expires_at: at,
 });
@@ -51,9 +61,14 @@ const setupOf = (n: number, over: Partial<Setup>): Setup => ({
   signed_in_as: null,
   code_sent: false,
   targets: [],
+  remaining_targets: 0,
   target: null,
   check: null,
+  step: null,
   problem: null,
+  missing_permissions: [],
+  before: null,
+  saved: null,
   created_at: "2026-01-03T00:00:00.000Z",
   expires_at: "2026-01-03T00:30:00.000Z",
   ...over,

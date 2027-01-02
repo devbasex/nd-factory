@@ -31,7 +31,7 @@ export type SetupContainerDeps = {
   readonly containers: Pick<SessionManager, "cloudSetupArgs">;
   readonly onProblem: (reason: string) => void;
 };
-type ExecOptions = { readonly input?: string; readonly env?: Readonly<Record<string, string>>; readonly timeoutMs: number; readonly signal?: AbortSignal };
+type ExecOptions = { readonly input?: string; readonly env?: Readonly<Record<string, string>>; readonly timeoutMs: number; readonly signal?: AbortSignal; readonly onOutput?: (text: string) => void };
 
 export type SetupContainer = ReturnType<typeof createSetupContainer>;
 /** 準備 1 つのコンテナ。`region` は、AWS の CLI が使うリージョン */
