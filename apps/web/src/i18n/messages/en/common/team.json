@@ -124,6 +124,13 @@
         "required": "Enter the client secret",
         "tooLong": "The client secret is too long",
         "invalid": "The client secret contains spaces, line breaks, or unsupported characters. Copy it again"
+      },
+      "company_domains": {
+        "label": "Company domains (required)",
+        "required": "Enter your company domain",
+        "tooFew": "Enter your company domain",
+        "tooMany": "Too many company domains",
+        "invalid": "Enter only a domain, such as example.com"
       }
     },
     "connector_apps_update": {
@@ -138,6 +145,25 @@
         "required": "Enter the client secret",
         "tooLong": "The client secret is too long",
         "invalid": "The client secret contains spaces, line breaks, or unsupported characters. Copy it again"
+      }
+    },
+    "connector_companies_update": {
+      "company_domains": {
+        "label": "Company domains (required)",
+        "required": "Enter your company domain",
+        "tooFew": "Enter your company domain",
+        "tooMany": "Too many company domains",
+        "invalid": "Enter only a domain, such as example.com"
+      },
+      "google_cloud_projects": {
+        "label": "Allowed Google Cloud projects",
+        "tooMany": "Too many projects",
+        "invalid": "Enter project IDs, such as acme-prod, not project names"
+      },
+      "aws_accounts": {
+        "label": "Allowed AWS accounts",
+        "tooMany": "Too many accounts",
+        "invalid": "Enter 12-digit AWS account IDs"
       }
     }
   }

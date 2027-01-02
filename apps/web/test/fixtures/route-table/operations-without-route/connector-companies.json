@@ -1,4 +1,0 @@
-{
-  "reason": "チームの会社のドメインと「使ってよい先」を読む・変える操作（#4088）。チームの「コネクタ」で決める所（#4199）がまだ無く、フロントから呼ばない。足す Pull Request でページの表に載せ、ここから外す",
-  "operations": ["connector_companies.get", "connector_companies.update"]
-}

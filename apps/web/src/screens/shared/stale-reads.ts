@@ -43,9 +43,11 @@ export const STALE_READS = {
   "connections.delete": ["connections.list"],
   "connections.login": ["connections.list"],
   "connections.update": ["connections.list"],
-  "connector_apps.create": ["connector_apps.list"],
+  // 添えた会社のドメインも替わる
+  "connector_apps.create": ["connector_apps.list", "connector_companies.get"],
   "connector_apps.delete": ["connector_apps.list"],
   "connector_apps.update": ["connector_apps.list"],
+  "connector_companies.update": ["connector_companies.get"],
   "connector_limits.update": ["connector_limits.list"],
   "connector_confirmations.answer": ["connector_confirmations.list"],
   "delegations.create": ["delegations.list"],

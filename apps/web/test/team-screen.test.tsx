@@ -25,11 +25,12 @@ import type { Locale } from "../src/i18n/locales.ts";
 import { createTranslator } from "../src/i18n/translate.ts";
 import type { ApiReply, ApiSender } from "../src/offline/api-transport.ts";
 import type { HeaderTeam } from "../src/screens/settings/attention.ts";
+import { teamConnectorsPath } from "../src/routes/route-table.ts";
 import { SettingsPlaceContext } from "../src/screens/settings/attention.ts";
 import { onStaleReads } from "../src/screens/shared/stale-reads.ts";
 import { TeamScreen } from "../src/screens/team.tsx";
 import { CATALOG } from "../src/ui/catalog.ts";
-import { buttonNamed, click, NOW, render, unmountAll, until } from "./support/render.tsx";
+import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./support/render.tsx";
 
 // R9 チーム（#28 の Task 19）。読み出しの値は生成した見本
 
@@ -120,6 +121,8 @@ const list = (items: Row[]) => ({ ok: true, items, next_cursor: null });
 
 type Replies = Partial<Record<string, (item: Row) => unknown>>;
 
+const COMPANY_UNSET = { team_id: TEAM_ID, company_domains: [], google_cloud_projects: [], aws_accounts: [], version: null };
+
 // 呼ぶたびに新しい応答を作る（呼び出しの間で同じオブジェクトを使い回さない）
 const DEFAULT_REPLIES: Replies = {
   "teams.get": () => ({ ok: true, item: TEAM }),
@@ -129,6 +132,8 @@ const DEFAULT_REPLIES: Replies = {
   "project_transfers.list": () => list(TRANSFERS),
   "teams.create": () => ({ ok: true, item: { team_id: CREATED_TEAM } }),
   "invitations.accept": () => ({ ok: true, item: { team_id: TEAM_ID, invitation_id: INVITATION } }),
+  "connector_companies.get": () => ({ ok: true, item: COMPANY_UNSET }),
+  "users.get": () => ({ ok: true, item: normalItem(usersDoc) }),
   // 同じページの項目（GitHub との接続・監査ログ）が読む分
   "github_installations.list": () => list(normalItems(installationsDoc)),
   "audit_records.list": () => list([]),
@@ -254,6 +259,24 @@ describe("コネクタの項目（#3405）", () => {
     expect(named("connector_apps.list")[0]!.item).toMatchObject({ team_id: TEAM_ID });
     // 種類のトグルが On でない種類は出さない
     expect(host.textContent).not.toContain("HubSpot");
+  });
+
+  // Google につなぐページの「会社のドメインを登録する」の行き先が teamConnectorsPath であることは、connect-google.test.tsx が見る
+  it("「会社のドメインを登録する」から移ったページで、そのまま会社のドメインを登録できる", async () => {
+    let company: Row = COMPANY_UNSET;
+    const replies: Replies = {
+      "connector_apps.list": () => list([{ connector: "google_workspace", updated_at: "2026-01-01T00:00:00.000Z", version: 1 }]),
+      "connector_limits.list": () => list([]),
+      "connector_companies.get": () => ({ ok: true, item: company }),
+      "connector_companies.update": (item) => ({ ok: true, item: (company = { ...item, version: 1 }) }),
+    };
+    const { host, named } = screen(handlerOf(replies), { role: "owner", flags: new Map([["connectors", true], ["connectors.google_workspace", true]]), at: teamConnectorsPath(TEAM_ID) });
+    await until(() => expect(connectorsRow(host)?.textContent).toContain("会社のドメインを登録してください"));
+    const card = host.querySelector<HTMLElement>('[data-part="company-domain-needed"]')!;
+    typeInto(card.querySelector("input")!, "example.org");
+    click(buttonNamed(card, "保存"));
+    await until(() => expect(host.querySelector('[data-part="team-company"] dd')?.textContent).toBe("example.org"));
+    expect(named("connector_companies.update")[0]!.item).toMatchObject({ team_id: TEAM_ID, company_domains: ["example.org"], version: null });
   });
 
   it.each([

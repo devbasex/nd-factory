@@ -99,6 +99,11 @@
 "ok": false,
 "status": 409,
 "reason": "connector_app_taken"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "domain_missing"
 }
 ],
 "byRole": null,

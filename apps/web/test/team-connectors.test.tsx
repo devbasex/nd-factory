@@ -23,14 +23,21 @@ const app = (connector: string, version = 1): Item => ({ connector, updated_at: 
 beforeEach(() => installLocks());
 afterEach(unmountAll);
 
-type Options = { owner?: boolean; types?: readonly Connector[]; apps?: Item[]; limits?: Item[]; refuse?: Answer; canList?: () => boolean };
+const company = (over: Item = {}): Item => ({ team_id: TEAM, company_domains: [], google_cloud_projects: [], aws_accounts: [], version: null, ...over });
+const ACME = company({ company_domains: ["example.com"], google_cloud_projects: ["acme-prod"], aws_accounts: ["123456789012"], version: 4 });
+
+type Options = { owner?: boolean; companyRow?: Item; hd?: string; types?: readonly Connector[]; apps?: Item[]; limits?: Item[]; refuse?: Answer; canList?: () => boolean };
 
 /** 登録を持つ作り物のサーバー。秘密は受け取るだけで、返さない */
-function open({ owner = true, types = TYPES, apps = [], limits = types.map(({ id }) => limitRow(id)), refuse, canList = () => true }: Options = {}) {
+function open({ owner = true, types = TYPES, apps = [], limits = types.map(({ id }) => limitRow(id)), refuse, canList = () => true, companyRow = company(), hd }: Options = {}) {
   const sent: { name: string; item: Item }[] = [];
-  const server = { apps, limits, refuse };
+  const server = { apps, limits, refuse, company: companyRow };
   const write = (name: string, item: Item): Answer => {
     if (server.refuse !== undefined) return server.refuse;
+    if (name === "connector_companies.update") {
+      server.company = { ...item, version: ((item["version"] as number | null) ?? 0) + 1 };
+      return { ok: true, item: server.company };
+    }
     const connector = item["connector"] as string;
     if (name === "connector_limits.update") {
       const chosen = limitRow(connector, item["limit"] as string | null, item["limit"] === null ? null : ((item["version"] as number | null) ?? 0) + 1);
@@ -42,6 +49,7 @@ function open({ owner = true, types = TYPES, apps = [], limits = types.map(({ id
       server.apps = others;
       return { ok: true, item: { connector } };
     }
+    if (item["company_domains"] !== undefined) server.company = { ...server.company, company_domains: item["company_domains"], version: 1 };
     const row = app(connector, name === "connector_apps.create" ? 1 : (item["version"] as number) + 1);
     server.apps = [...others, row];
     return { ok: true, item: row };
@@ -49,7 +57,8 @@ function open({ owner = true, types = TYPES, apps = [], limits = types.map(({ id
   const client = {
     call: async (name: string, [item]: readonly Item[]) => {
       sent.push({ name, item: item! });
-      const result = !name.endsWith(".list") ? write(name, item!) : canList() ? { ok: true, items: name === "connector_limits.list" ? server.limits : server.apps, next_cursor: null } : { ok: false, status: 503, reason: "unavailable" };
+      const one = { "connector_companies.get": server.company, "users.get": { logins: [{ idp: "github" }, { idp: "google", ...(hd === undefined ? {} : { hosted_domain: hd }) }] } }[name];
+      const result = one !== undefined ? { ok: true, item: one } : !name.endsWith(".list") ? write(name, item!) : canList() ? { ok: true, items: name === "connector_limits.list" ? server.limits : server.apps, next_cursor: null } : { ok: false, status: 503, reason: "unavailable" };
       return { kind: "response", status: 200, result: { ok: true, results: [result] }, retryAfter: null, date: null, owner: SESSION };
     },
   } as unknown as RouteClient<"R9">;
@@ -175,8 +184,107 @@ describe("オーナー", () => {
   });
 });
 
+const GOOGLE = CONNECTORS.find((type): type is OauthConnector => type.id === "google_workspace" && type.type === "oauth")!;
+const DOMAINS_LABEL = "会社のドメイン";
+const inputIn = (part: Element | null, label: string) => [...(part?.querySelectorAll("label") ?? [])].find(({ textContent }) => textContent?.startsWith(label))?.parentElement?.querySelector("input");
+
+describe("Google のアプリの登録に要る会社のドメイン", () => {
+  const openGoogle = async (options: Options) => {
+    const page = open({ types: [GOOGLE], ...options });
+    await until(() => expect(buttonNamed(page.row(GOOGLE.id), "アプリを登録")).toBeDefined());
+    click(buttonNamed(page.row(GOOGLE.id), "アプリを登録"));
+    page.fill("client-a", SECRET);
+    return { ...page, register: () => click(buttonNamed(page.form()!, "登録")) };
+  };
+
+  it("登録するオーナーの Google アカウントの会社が初めから入り、そのまま登録できる", async () => {
+    const page = await openGoogle({ hd: "example.com" });
+    expect(page.field(DOMAINS_LABEL)?.value).toBe("example.com");
+    expect(page.form()?.textContent).toContain("あなたの Google アカウントの会社です");
+    page.register();
+    await until(() => expect(page.row(GOOGLE.id).textContent).toContain("登録済み"));
+    expect(page.calls("connector_apps.create")).toMatchObject([{ company_domains: ["example.com"] }]);
+    expect(page.host.querySelector('[data-part="team-company"] dd')?.textContent).toBe("example.com");
+  });
+
+  it("会社が分からなければ空の欄で求め、空か形の違う値では送らず、入れれば登録できる", async () => {
+    const page = await openGoogle({});
+    expect(page.field(DOMAINS_LABEL)?.value).toBe("");
+    page.register();
+    expect(page.form()?.textContent).toContain("会社のドメインを入力してください");
+    typeInto(page.field(DOMAINS_LABEL), "me@example.com");
+    page.register();
+    expect(page.form()?.textContent).toContain("ドメインだけを入力してください");
+    expect(page.calls("connector_apps.create")).toEqual([]);
+    typeInto(page.field(DOMAINS_LABEL), "Example.com、 example.org,example.com");
+    page.register();
+    await until(() => expect(page.row(GOOGLE.id).textContent).toContain("登録済み"));
+    expect(page.calls("connector_apps.create")).toMatchObject([{ company_domains: ["example.com", "example.org"] }]);
+  });
+
+  it("決めてあるドメインがあれば、アカウントの会社でなくそれを出し、変えなければ送らない", async () => {
+    const page = await openGoogle({ hd: "example.net", companyRow: ACME });
+    expect(page.field(DOMAINS_LABEL)?.value).toBe("example.com");
+    page.register();
+    await until(() => expect(page.row(GOOGLE.id).textContent).toContain("登録済み"));
+    expect(page.calls("connector_apps.create")[0]).not.toHaveProperty("company_domains");
+  });
+});
+
+describe("会社のドメインと使ってよい先", () => {
+  const section = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="team-company"]')!;
+  const valuesIn = (host: HTMLElement) => [...section(host).querySelectorAll("dd")].map(({ textContent }) => textContent);
+
+  it("オーナーは、今の値を見て変え、保存できる", async () => {
+    const page = open({ companyRow: ACME });
+    await until(() => expect(valuesIn(page.host)).toEqual(["example.com", "acme-prod", "123456789012"]));
+    click(buttonNamed(section(page.host), "編集"));
+    typeInto(inputIn(section(page.host), DOMAINS_LABEL), "example.com, example.org");
+    typeInto(inputIn(section(page.host), "使ってよい Google Cloud"), "acme-prod, acme-data");
+    typeInto(inputIn(section(page.host), "使ってよい AWS"), "1234");
+    click(buttonNamed(section(page.host), "保存"));
+    expect(section(page.host).textContent).toContain("12 桁の数字で入力してください");
+    expect(page.calls("connector_companies.update")).toEqual([]);
+    typeInto(inputIn(section(page.host), "使ってよい AWS"), "");
+    click(buttonNamed(section(page.host), "保存"));
+    await until(() => expect(valuesIn(page.host)).toEqual(["example.com, example.org", "acme-prod, acme-data", "未登録"]));
+    expect(section(page.host).textContent).toContain("会社の設定を保存しました");
+    expect(section(page.host).querySelector("input")).toBeNull();
+    expect(page.calls("connector_companies.update")).toEqual([{ team_id: TEAM, version: 4, company_domains: ["example.com", "example.org"], google_cloud_projects: ["acme-prod", "acme-data"], aws_accounts: [] }]);
+  });
+
+  it("Google のアプリがあるのにドメインが空なら、オーナーに欄を開いて求め、保存すると今の値になる", async () => {
+    const page = open({ types: [GOOGLE], apps: [app(GOOGLE.id)], hd: "example.com" });
+    await until(() => expect(section(page.host)?.textContent).toContain("会社のドメインを登録してください"));
+    expect(inputIn(section(page.host), DOMAINS_LABEL)?.value).toBe("example.com");
+    click(buttonNamed(section(page.host), "保存"));
+    await until(() => expect(valuesIn(page.host)).toEqual(["example.com", "未登録", "未登録"]));
+    expect(page.calls("connector_companies.update")).toMatchObject([{ version: null, company_domains: ["example.com"] }]);
+  });
+
+  it.each([
+    ["決めてある", ACME, ["example.com", "acme-prod", "123456789012"]],
+    ["空の", company(), ["未登録", "未登録", "未登録"]],
+  ])("メンバーには、%s値だけを見せ、変える操作を出さず、本人の行も読まない", async (_label, companyRow, shown) => {
+    const page = open({ owner: false, types: [GOOGLE], apps: [app(GOOGLE.id)], companyRow });
+    await until(() => expect(valuesIn(page.host)).toEqual(shown));
+    expect(section(page.host).querySelectorAll("button, input")).toHaveLength(0);
+    expect(section(page.host).textContent).toContain("変更できるのは、チームのオーナーです");
+    expect(page.calls("users.get")).toEqual([]);
+  });
+
+  it("保存の前にほかのオーナーが変えていたら、断られた理由を出し、入力を残す", async () => {
+    const page = open({ companyRow: ACME, refuse: { ok: false, status: 409, reason: "version_mismatch" } });
+    await until(() => expect(buttonNamed(section(page.host), "編集")).toBeDefined());
+    click(buttonNamed(section(page.host), "編集"));
+    typeInto(inputIn(section(page.host), DOMAINS_LABEL), "example.org");
+    click(buttonNamed(section(page.host), "保存"));
+    await until(() => expect(section(page.host).querySelector('[data-part="connector-note"] [role="alert"]')).not.toBeNull());
+    expect(inputIn(section(page.host), DOMAINS_LABEL)?.value).toBe("example.org");
+  });
+});
+
 describe("アプリを作る手順", () => {
-  const GOOGLE = CONNECTORS.find((type): type is OauthConnector => type.id === "google_workspace" && type.type === "oauth")!;
   const openForm = async (type: Connector) => {
     const page = open({ types: [type] });
     await until(() => expect(buttonNamed(page.row(type.id), "アプリを登録")).toBeDefined());
