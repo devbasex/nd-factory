@@ -43,7 +43,7 @@ import { descriptionRefusal, nameRefusal, secretValueBytes, valueRefusal } from 
 import { registeredToolId, toolIdOf, toolOfName } from "@nd-factory/contracts/secret-tools";
 
 // シークレットの一覧・作成・変更・削除と、始めるページと席を外す確認が読む 2 つの一覧（F44。docs/nd-factory/detail/secrets.md の「登録する操作」「始めるとき」）。
-// 値と暗号文は、応答・操作の記録・冪等の記録・ログに出さない
+// 値と暗号文は、応答・操作の記録・冪等の記録・ログに出さない。登録済みの値を返すのは view.ts だけ
 
 export type SecretModuleDeps = Pick<ProjectModuleDeps, "visibleProjects"> & { readonly encrypt: SecretEncryptor; readonly isPrivateRepository: PrivateRepositoryCheck };
 
@@ -82,7 +82,7 @@ async function readablePlace(ctx: HandlerContext, item: ListItem): Promise<Place
 }
 
 // 書く置き場。チームとプロジェクトは持ち主だけ
-async function writablePlace(ctx: HandlerContext, item: Holder): Promise<Found> {
+export async function writablePlace(ctx: HandlerContext, item: Holder): Promise<Found> {
   if (item.holder === "user") return { ok: true, place: await ownPlace(ctx) };
   if (item.holder === "team") {
     const owned = await ownedTeam(ctx, item.team_id as Id<"team">);
@@ -102,7 +102,7 @@ async function selectableProjects(deps: SecretModuleDeps, ctx: HandlerContext, i
 // 前のチームが登録した行と、呼んだ主体に見せない行は、無いものとして扱う
 const belongsTo = (place: Place, row: SecretRow): boolean => row.team_id === place.teamId && (place.isVisible?.(row) ?? true);
 
-async function loadSecret(ctx: HandlerContext, place: Place, secretId: string): Promise<Loaded<SecretRow> | null> {
+export async function loadSecret(ctx: HandlerContext, place: Place, secretId: string): Promise<Loaded<SecretRow> | null> {
   const read = await load(ctx.db, secretCodec, secretKey({ holder_id: place.holderId, secret_id: secretId }), "secrets");
   return read !== null && belongsTo(place, read.row) ? read : null;
 }

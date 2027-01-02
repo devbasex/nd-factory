@@ -14,7 +14,7 @@ import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
 import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
 import { archivedProjectsMarkKey, archivedProjectsMarkRow, developerModeKey, developerModeRow, globalFlagKey, globalFlagRow, noticeFlagMarkKey, noticeFlagMarkRow, saasOwnerKey, saasOwnerMarkKey, saasOwnerMarkRow, saasOwnerRow, usageDayKey, usageDayRow, userFlagKey, userFlagRow } from "../../src/rows/saas.ts";
-import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretShareKey, secretShareRow, secretShareTargetKey, secretShareTargetRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
+import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretShareKey, secretShareRow, secretShareTargetKey, secretShareTargetRow, secretValueKey, secretValueRow, secretViewsKey, secretViewsRow } from "../../src/rows/secrets.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
 import {
@@ -287,6 +287,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
   mfa_confirmation: { schema: mfaConfirmationRow, keyOf: mfaConfirmationKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", user_id: USR, method_id: id("mfa", 1), last_critical_at: AT, expire_at: 1797595445 } },
   mfa_recovery: { schema: mfaRecoveryRow, keyOf: mfaRecoveryKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", user_id: USR, started_at: AT, recovery_code_hashes: [SHA], expire_at: 1797595445 } },
   mfa_phone_request: { schema: mfaPhoneRequestRow, keyOf: mfaPhoneRequestKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", request_id: id("mfp", 1), user_id: USR, operation: "mfa_methods.delete", os: "macos", browser: "Chrome", number: "07", challenge: "EXAMPLE", state: "waiting", method_id: null, created_at: AT, expires_at: AT, expire_at: 1797595445 } },
+  secret_views: { schema: secretViewsRow, keyOf: secretViewsKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, viewed_at: [AT], expire_at: 1797595445 } },
   account_groups: { schema: accountGroupsRow, keyOf: accountGroupsKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, default_name: "default", groups: [{ group_id: id("acg", 1), name: "acme" }] } },
   plugin: {
     schema: pluginRow,

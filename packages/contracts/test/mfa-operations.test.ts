@@ -10,7 +10,7 @@ const MFA = ALL.filter(({ name }) => name.startsWith("mfa_"));
 
 describe("追加認証の印", () => {
   it("操作の表の全件のうち、印の付く操作は決めた一覧と同じ", () => {
-    expect(ALL.filter(({ stepUp }) => stepUp).map(({ name }) => name).toSorted()).toEqual(["mfa_methods.delete", "mfa_recovery_codes.create"]);
+    expect(ALL.filter(({ stepUp }) => stepUp).map(({ name }) => name).toSorted()).toEqual(["mfa_methods.delete", "mfa_recovery_codes.create", "secret_values.get"]);
   });
 
   it.each(MFA.map((op) => [op.name, op] as const))("%s は、本人のログインだけが、つないだタブの外から呼べる", (_name, op) => {

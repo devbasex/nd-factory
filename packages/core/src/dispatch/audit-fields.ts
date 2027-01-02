@@ -57,7 +57,7 @@ export function summaryPlace(authz: readonly (ItemAuthz | undefined)[]): Summary
 // 要素の記録の対象の ID の元。作る操作の対象は要素に無いため、成功の結果の item も見る（行へは許した鍵の ID だけが写る）
 export const elementTargets = (item: unknown, result: ItemResult): Record<string, unknown> => ({ ...(result.ok ? record(result["item"]) : {}), ...record(item) });
 
-type OkAudit = { readonly [K in "auditSetting" | "auditSettings" | "auditSaas" | "auditGithub" | "auditBrowser" | "auditContextExtension" | "auditPlugin" | "auditFeature"]: HandlerOutput[K] };
+type OkAudit = { readonly [K in "auditSetting" | "auditSettings" | "auditSaas" | "auditGithub" | "auditBrowser" | "auditContextExtension" | "auditPlugin" | "auditFeature" | "auditSecretView"]: HandlerOutput[K] };
 
 // 成功した要素の記録だけに残す事実。断った要素でも残すもの（多要素認証のできごと）は partOf が足す
 export const okFactsOf = (h: OkAudit) => ({
@@ -69,4 +69,5 @@ export const okFactsOf = (h: OkAudit) => ({
   contextExtension: h.auditContextExtension,
   plugin: h.auditPlugin,
   feature: h.auditFeature,
+  secretView: h.auditSecretView,
 });
