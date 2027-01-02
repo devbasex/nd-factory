@@ -126,15 +126,23 @@ function Tile({ part, name, value, mark = null, children }: { part: string; name
   );
 }
 
+type Swap = NonNullable<MachineStatus["swap"]>;
+
+/** 数値の欄に共通の文。注意の印・全体の大きさ・使っている Swap */
+function useTileTexts() {
+  const { t, locale } = useI18n();
+  return {
+    markOf: (isWarned: boolean) => (isWarned ? t("machineStatus.warned") : null),
+    totalOf: (bytes: number) => t("machineStatus.total", { size: formatBytes(bytes, locale) }),
+    usedOf: (swap: Swap) => (swap.total_bytes === 0 ? t("machineStatus.noSwap") : formatBytes(swap.used_bytes, locale)),
+  };
+}
+
 function WholeMachine({ status, cpuHigh, isStale }: { status: MachineStatus; cpuHigh: CpuHigh; isStale: IsStale }) {
   const { t, locale } = useI18n();
+  const { markOf, totalOf, usedOf } = useTileTexts();
   const warned = warningsOf(status, cpuHigh);
-  const { cpu, memory, swap, docker, sessions } = status;
-  const markOf = (isWarned: boolean) => (isWarned ? t("machineStatus.warned") : null);
-  const totalOf = (bytes: number) => t("machineStatus.total", { size: formatBytes(bytes, locale) });
-  const usedOf = (used: NonNullable<MachineStatus["swap"]>) => (used.total_bytes === 0 ? t("machineStatus.noSwap") : formatBytes(used.used_bytes, locale));
-  const counts = sessions === null ? null : sessionCounts(sessions);
-  const others = otherCounts(status);
+  const { cpu, memory, swap, docker } = status;
   return (
     <section data-part="status-machine">
       <h3>{t("machineStatus.whole")}</h3>
@@ -151,23 +159,42 @@ function WholeMachine({ status, cpuHigh, isStale }: { status: MachineStatus; cpu
           {swap === null || swap.total_bytes === 0 ? null : totalOf(swap.total_bytes)}
         </Tile>
         <StorageTile storage={status.storage} isStale={isStale} />
-        {docker === undefined ? null : (
-          <Tile part="docker" name={t("machineStatus.dockerMemory")} value={docker.memory === null ? null : formatBytes(docker.memory.available_bytes, locale)} mark={markOf(warned.dockerMemory)}>
-            {docker.memory === null ? null : `${totalOf(docker.memory.total_bytes)}${t("machineStatus.and")}`}
-            <span data-part="docker-swap">
-              {t("machineStatus.swap")} {warned.dockerSwap ? <Mark>{t("machineStatus.warned")}</Mark> : null}{" "}
-              {docker.swap === null ? <Unmeasured /> : docker.swap.total_bytes === 0 ? usedOf(docker.swap) : `${usedOf(docker.swap)} / ${formatBytes(docker.swap.total_bytes, locale)}`}
-            </span>
-          </Tile>
-        )}
-        <Tile part="sessions" name={t("machineStatus.sessionContainers")} value={counts === null ? null : t("machineStatus.containers", { count: counts.running })}>
-          {counts === null ? null : counts.stopped === 0 ? t("machineStatus.noStopped") : t("machineStatus.stopped", { count: counts.stopped })}
-        </Tile>
-        <Tile part="others" name={t("machineStatus.otherContainers")} value={others === null ? null : t("machineStatus.containers", { count: others.all })}>
-          {others === null ? null : t("machineStatus.helpers", { count: others.helpers })}
-        </Tile>
+        {docker === undefined ? null : <DockerTile docker={docker} warned={warned} />}
+        <ContainerTiles status={status} />
       </dl>
     </section>
+  );
+}
+
+/** Docker が仮想マシンの中で動く PC の、その仮想マシンの空きメモリと Swap */
+function DockerTile({ docker: { memory, swap }, warned }: { docker: NonNullable<MachineStatus["docker"]>; warned: ReturnType<typeof warningsOf> }) {
+  const { t, locale } = useI18n();
+  const { markOf, totalOf, usedOf } = useTileTexts();
+  return (
+    <Tile part="docker" name={t("machineStatus.dockerMemory")} value={memory === null ? null : formatBytes(memory.available_bytes, locale)} mark={markOf(warned.dockerMemory)}>
+      {memory === null ? null : `${totalOf(memory.total_bytes)}${t("machineStatus.and")}`}
+      <span data-part="docker-swap">
+        {t("machineStatus.swap")} {warned.dockerSwap ? <Mark>{t("machineStatus.warned")}</Mark> : null}{" "}
+        {swap === null ? <Unmeasured /> : swap.total_bytes === 0 ? usedOf(swap) : `${usedOf(swap)} / ${formatBytes(swap.total_bytes, locale)}`}
+      </span>
+    </Tile>
+  );
+}
+
+/** セッションのコンテナと、それ以外のコンテナの数 */
+function ContainerTiles({ status }: { status: MachineStatus }) {
+  const { t } = useI18n();
+  const counts = status.sessions === null ? null : sessionCounts(status.sessions);
+  const others = otherCounts(status);
+  return (
+    <>
+      <Tile part="sessions" name={t("machineStatus.sessionContainers")} value={counts === null ? null : t("machineStatus.containers", { count: counts.running })}>
+        {counts === null ? null : counts.stopped === 0 ? t("machineStatus.noStopped") : t("machineStatus.stopped", { count: counts.stopped })}
+      </Tile>
+      <Tile part="others" name={t("machineStatus.otherContainers")} value={others === null ? null : t("machineStatus.containers", { count: others.all })}>
+        {others === null ? null : t("machineStatus.helpers", { count: others.helpers })}
+      </Tile>
+    </>
   );
 }
 

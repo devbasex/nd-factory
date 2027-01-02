@@ -270,6 +270,33 @@ describe("authenticate: 人（Cognito の access token）", () => {
     await expect(authenticate(req("user", token), deps)).resolves.toEqual(UNAUTHORIZED);
   });
 
+  // 現状固定: 内訳はログにだけ出る。照らしの順も含めて固定する
+  it.each([
+    ["sub が空", { sub: "" }, "shape"],
+    ["exp が無い", { exp: undefined }, "shape"],
+    ["exp が文字列", { exp: String(NOW_SEC + 600) }, "shape"],
+    ["期限の時刻ちょうど", { exp: NOW_SEC }, "expired"],
+    ["nbf の形の違いは期限切れより先", { exp: NOW_SEC, nbf: "x" }, "shape"],
+    ["nbf が文字列", { nbf: String(NOW_SEC) }, "shape"],
+    ["nbf が先", { nbf: NOW_SEC + 1 }, "expired"],
+    ["nbf が先なら username の形より先", { nbf: NOW_SEC + 1, username: "" }, "expired"],
+    ["username が空", { username: "" }, "shape"],
+    ["auth_time が文字列", { auth_time: String(NOW_SEC) }, "shape"],
+    ["origin_jti が空", { origin_jti: "" }, "shape"],
+    ["発行元が無い", { iss: undefined }, "shape"],
+    ["別の発行元", { iss: "https://issuer.example.com" }, "endpoint"],
+  ])("照らしに外れた内訳: %s", async (_label, over, fault) => {
+    const check = createCognitoCheck({ userPoolId: POOL, clientId: CLIENT }, { fetcher: fakeFetcher() });
+    await expect(check(cognitoToken(over), NOW, 0)).resolves.toEqual({ ok: false, reason: "unauthorized", fault });
+  });
+
+  it("nbf がちょうど今か無い token は通り、照らした項目だけを返す", async () => {
+    const check = createCognitoCheck({ userPoolId: POOL, clientId: CLIENT }, { fetcher: fakeFetcher() });
+    const value = { sub: "cognito-sub-1", username: "google_cognito-sub-1", authTime: NOW_SEC - 60, originJti: "session-cognito-sub-1" };
+    for (const over of [{}, { nbf: NOW_SEC }]) await expect(check(cognitoToken(over), NOW, 0)).resolves.toEqual({ ok: true, value });
+    await expect(check(cognitoToken({ exp: NOW_SEC - 59 }), NOW, 60_000)).resolves.toEqual({ ok: true, value });
+  });
+
   it("対応の行が無い主体は sessions.create にだけ、まだ結んでいない人として渡り、ほかの操作は session_ended", async () => {
     const { deps } = setup();
     const token = cognitoToken({ sub: "cognito-sub-new" });

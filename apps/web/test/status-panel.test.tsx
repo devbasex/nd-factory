@@ -229,6 +229,17 @@ describe("測れない値と注意", () => {
     expect(all("[data-unread]")).toHaveLength(8);
   });
 
+  // 現状固定
+  it("Swap の無い PC と、Docker の測れない値、停止中のコンテナの無い PC の文", async () => {
+    const none = { used_bytes: 0, total_bytes: 0 };
+    answer({ swap: none, docker: { memory: null, swap: null } });
+    await open();
+    expect([tile("swap"), tile("docker"), tile("sessions")]).toEqual(["Swap なし", "Docker の空きメモリ 測れませんでしたSwap 測れませんでした", "セッションのコンテナ 1 個停止中はなし"]);
+    answer({ docker: { memory: { available_bytes: 14 * GB, total_bytes: 23 * GB }, swap: none } });
+    await pass(10 * SECOND);
+    expect(tile("docker")).toBe("Docker の空きメモリ 14 GB全体 23 GB・Swap なし");
+  });
+
   it("CPU は 85% 以上が 1 分続いたときに印が出て、下がると消える", async () => {
     answer({ cpu: { used_percent: 93, cores: 9 } });
     await open();
@@ -237,6 +248,7 @@ describe("測れない値と注意", () => {
     await pass(10 * SECOND);
     expect(marked()).toEqual(["cpu ⚠ 注意"]);
     expect(one('[data-tile="cpu"]').dataset["warned"]).toBe("");
+    expect(tile("cpu")).toBe("CPU ⚠ 注意93%9 コア・1 分以上続いています");
     answer({});
     await pass(10 * SECOND);
     expect(marked()).toEqual([]);

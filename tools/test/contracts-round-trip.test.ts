@@ -113,207 +113,9 @@ const NON_OPERATION_ROUTES: readonly NonOperationRoute[] = [
 
 /**
  * 照らすこと 8 の期限付きの除外（承認で足したこと 2）。表が空になったとき、照らすこと 8 は合成の経路と、登録の経路と操作でない受け口の経路を合わせた集まりの完全一致になる。
- * #2 の登録にある受け口のうち、machine は #399 がスタックへ入れた。user はここに持つ。表に無い受け口の経路は「登録にだけある経路」で落ちる
+ * 受け口 user は操作ごとの経路を持たず、api-fn への 1 件の経路にまとめて比べる（groupUserRoutes。#4217）。表に無い受け口の経路は「登録にだけある経路」で落ちる
  */
-/**
- * #4 が api-fn へつなぐ受け口 user の 18 の操作（利用者とログインの 7 つと、チーム・席・招待の 11）。
- * スタックの SIGNIN_TEAM_OPERATIONS と同じ集まりを、`tools` は `infra` を import しないので期待としてここに書く
- */
-const SIGNIN_TEAM_OPERATIONS: readonly string[] = [
-  "sessions.create",
-  "sessions.delete",
-  "users.get",
-  "users.update",
-  "login_links.create",
-  "logins.create",
-  "logins.delete",
-  "users.delete",
-  "teams.list",
-  "teams.get",
-  "teams.create",
-  "teams.update",
-  "seats.list",
-  "seats.update",
-  "seats.delete",
-  "seats.leave",
-  "teams.delete",
-  "invitations.list",
-  "invitations.create",
-  "invitations.accept",
-  "invitations.delete",
-];
-
-/** #399・#400・#402・#617・#619・#625・#626 が api-fn へつなぐ受け口 user の操作（手元のマシンと手元の会話・セッションのコンテナとキュー・コマンド 1 つの登録・NDF の認証）。スタックの LOCAL_USER_OPERATIONS と同じ集まり */
-const LOCAL_USER_OPERATIONS: readonly string[] = [
-  "machines.list",
-  "machines.create",
-  "machines.delete",
-  "machine_detaches.create",
-  "machine_teams.update",
-  "machine_concurrency.update",
-  "machine_runtime.update",
-  "machine_auto_update.update",
-  "machine_session_carry.update",
-  "machine_stops.create",
-  "machine_starts.create",
-  "machine_storage_alerts.acknowledge",
-  "machine_downloads.list",
-  "machine_registrations.confirm_code",
-  "machine_registrations.create",
-  "machine_registrations.get",
-  "local_sessions.list",
-  "local_messages.list",
-  "change_marks.get",
-  "local_inputs.list",
-  "local_inputs.create",
-  "local_input_images.create",
-  "local_inputs.withdraw",
-  "local_inputs.interrupt",
-  "session_containers.list",
-  "session_queues.list",
-  "session_handoffs.list",
-  "session_containers.create",
-  "session_containers.stop",
-  "session_containers.resume",
-  "session_containers.restart",
-  "session_containers.pause",
-  "session_containers.unpause",
-  "session_containers.delete",
-  "session_runs.continue",
-  "session_runs.dismiss",
-  "session_queue_items.dismiss",
-  "session_queue_order.update",
-  "acceptance_tests.list",
-  "acceptance_tests.start",
-  "session_own_issues.get",
-  "session_queue_issues.add",
-  "session_context_extensions.answer",
-  "run_talk_messages.list",
-  "session_containers.rename",
-  "consultations.create",
-  "consultations.push",
-  "consultations.hand",
-  "consultation_diffs.list",
-  "session_editors.open",
-  "session_editors.close",
-  "session_editors.extend",
-  "session_terminals.open",
-  "session_terminals.close",
-  "local_envs.list",
-  "local_envs.open",
-  "local_envs.start",
-  "local_envs.stop",
-  "local_envs.serve",
-  "local_envs.remove",
-  "machine_status.open",
-  "machine_status.close",
-  "machine_status.read",
-  "browser_connections.list",
-  "browser_connections.get_session",
-  "browser_connections.open",
-  "browser_connections.choose",
-  "browser_connections.extend",
-  "browser_connections.close",
-  "github_requests.list",
-  "github_requests.answer",
-  "github_requests.dismiss",
-  "session_messages.list",
-  "session_messages.dismiss",
-  "ndf_auths.get",
-  "ndf_auths.delete",
-  "ndf_auths.update",
-  "ndf_auth_logins.create",
-  "ndf_auth_logins.code",
-  "ndf_auth_logins.cancel",
-  "dev_containers.list",
-  "dev_containers.update",
-  "ndf_settings.list",
-  "ndf_setting_changes.get",
-  "ndf_setting_changes.create",
-  "ndf_setting_changes.withdraw",
-  "ndf_setting_pulls.create",
-  "sub_patrols.get",
-  "sub_patrols.update",
-  "secret_scans.list",
-  "secret_scans.create",
-  "secret_transfers.list",
-  "secret_transfers.create",
-  "secret_checks.list",
-  "secret_checks.create",
-  "setting_plans.list",
-  "setting_plans.apply",
-  "setting_plans.import",
-  "setting_changes.list",
-  "setting_changes.revert",
-  "development_confirmations.list",
-  "development_confirmations.create",
-];
-
-/** #5 と #285 が api-fn へつなぐ受け口 user の 17 の操作（プロジェクト・GitHub App の導入・リポジトリ・割り当てを移す・プロジェクトを永久にアーカイブする）。スタックの PROJECT_OPERATIONS と同じ集まり */
-const PROJECT_OPERATIONS: readonly string[] = [
-  "projects.list",
-  "projects.get",
-  "projects.create",
-  "projects.update",
-  "github_installations.list",
-  "github_installations.start",
-  "github_installations.verify",
-  "github_installations.link",
-  "repositories.list",
-  "repositories.get",
-  "repositories.add",
-  "repositories.update",
-  "repositories.remove",
-  "project_transfers.list",
-  "project_transfers.create",
-  "project_transfers.accept",
-  "project_transfers.delete",
-  "projects.archive",
-];
-
-/** #8 が api-fn へつなぐ受け口 user の 4 の操作（人を待つものの数と承認の依頼）。スタックの DECISION_OPERATIONS と同じ集まり */
-const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
-// 通知と通知先の 7 つの操作（#286・#606）
-const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
-// シークレットの 8 つの操作（#754・#1008・#1440）
-const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "secret_shares.create", "secret_shares.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
-/** アカウントグループの 4 つの操作（#3253） */
-const ACCOUNT_GROUP_OPERATIONS = ["account_groups.list", "account_groups.create", "account_groups.update", "account_groups.delete"];
-/** 許可されたドメインの 3 つの操作（#770） */
-const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
-/** 多要素認証の 8 つの操作（#3499） */
-const MFA_OPERATIONS = ["mfa_methods.list", "mfa_challenges.create", "mfa_methods.create", "mfa_methods.update", "mfa_methods.delete", "mfa_recovery_codes.create", "mfa_confirmations.create", "mfa_recoveries.create", "mfa_phone_requests.create", "mfa_phone_requests.list", "mfa_phone_requests.delete", "mfa_phone_answers.create"];
-/** 手元の Chrome の登録の 4 つの操作（#2206） */
-const LOCAL_BROWSER_OPERATIONS = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.report", "local_browsers.delete"];
-/** 入れたプラグインの選択の 4 つの操作（#2968） */
-const PLUGIN_OPERATIONS = ["plugin_catalog.get", "plugin_catalog.list", "plugins.list", "plugins.create", "plugins.update", "plugins.delete"];
-/** 接続の 5 つの操作（#3319） */
-const CONNECTION_OPERATIONS = ["connections.list", "connections.create", "connections.complete", "connections.login", "connections.update", "connections.delete", "connection_tools.list", "connection_tools.accept"];
-/** コネクタの書き込みの確認の 3 つの操作（#2419） */
-const CONNECTOR_CONFIRMATION_OPERATIONS = ["connector_confirmations.list", "connector_confirmations.get", "connector_confirmations.answer"];
-/** チームが登録するコネクタのアプリの 4 つの操作（#3404） */
-const CONNECTOR_APP_OPERATIONS = ["connector_apps.list", "connector_apps.create", "connector_apps.update", "connector_apps.delete"];
-/** チームの会社のドメインと使ってよい先の 2 つの操作（#4088） */
-const CONNECTOR_COMPANY_OPERATIONS = ["connector_companies.get", "connector_companies.update"];
-/** コネクタのチームの上限の 2 つの操作（#2421） */
-const CONNECTOR_LIMIT_OPERATIONS = ["connector_limits.list", "connector_limits.update"];
-/** 理解の記録の 3 つの操作（#1710） */
-const UNDERSTANDING_OPERATIONS = ["understandings.list", "understandings.advance", "understandings.revert"];
-/** 最初の 1 件の案内の 2 つの操作（#4002） */
-const FIRST_GUIDE_OPERATIONS = ["first_guides.get", "first_guides.update"];
-/** フィーチャートグルの読み出し（#1750）と SaaS 管理の操作（#1751） */
-const FEATURE_FLAG_OPERATIONS = ["feature_flags.get", "saas_users.get", "saas_flags.list", "saas_flags.update", "saas_owners.list", "saas_owners.add", "saas_owners.remove", "saas_developer_modes.list", "saas_developer_modes.update", "saas_audit_records.list", "saas_feature_usage.get"];
-/** Issue の候補・文書ビューア・ndf-home のリポジトリ・共有文書の置き場・クラウドの連携・設定の控えとの差分・止めた控えの選び方の 17 の操作。スタックの PROJECT_OPERATIONS の残りと同じ集まり */
-const PROJECT_REST_OPERATIONS: readonly string[] = ["issue_candidates.list", "documents.list", "documents.get", "documents.image", "documents.search", "documents.history", "ndf_homes.list", "work_repositories.create", "work_repositories.update", "work_repositories.delete", "shared_document_places.update", "cloud_federations.update", "themes.list", "themes.get", "settings_backups.get", "settings_backups.complete_import", "settings_backups.overwrite"];
-
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
-  {
-    kind: "endpoint",
-    endpoint: "user",
-    deployed: [...SIGNIN_TEAM_OPERATIONS, ...LOCAL_USER_OPERATIONS, ...PROJECT_OPERATIONS, ...PROJECT_REST_OPERATIONS, ...DECISION_OPERATIONS, ...NOTICE_OPERATIONS, ...ALLOWED_DOMAIN_OPERATIONS, ...MFA_OPERATIONS, ...LOCAL_BROWSER_OPERATIONS, ...PLUGIN_OPERATIONS, ...CONNECTION_OPERATIONS, ...CONNECTOR_CONFIRMATION_OPERATIONS, ...CONNECTOR_APP_OPERATIONS, ...CONNECTOR_COMPANY_OPERATIONS, ...CONNECTOR_LIMIT_OPERATIONS, ...UNDERSTANDING_OPERATIONS, ...FIRST_GUIDE_OPERATIONS, ...SECRET_OPERATIONS, ...ACCOUNT_GROUP_OPERATIONS, ...FEATURE_FLAG_OPERATIONS],
-    until: "残りの操作の課題",
-    why: "#4 は受け口 user のうち処理を持つ 18 の操作を、#399・#400・#402 は手元のマシンと手元の会話の 10 の操作を、#5 と #285 はプロジェクトの 16 の操作を、#721 は文書の読み出し・検索・設定の 4 の操作を、#6 は Issue の候補の操作を、#286 と #606 は通知と通知先の 7 の操作を、#770 は許可されたドメインの 3 の操作を、#2206 は手元の Chrome の登録の 4 の操作を、#754 はシークレットの 4 の操作を、#1750 はフィーチャートグルの読み出しを、#1751 は SaaS 管理の 6 の操作を api-fn へつなぐ。残りの操作は処理を持つ課題がつなぐ",
-  },
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },
   { kind: "receiver", receiver: "github", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）" },
 ];
@@ -782,6 +584,11 @@ function parseRegistry(raw: unknown): RouteEntry[] {
     isRecord(v) && ["method", "path", "operation", "endpoint"].every((k) => typeof v[k] === "string");
   if (!Array.isArray(raw) || !raw.every(isEntry)) throw new Error(`経路の登録の形が違う（${REGISTRY}）`);
   return raw.map(({ method, path, operation, endpoint }) => ({ method, path, operation, endpoint }));
+}
+
+/** 受け口 user の操作の経路を、スタックが api-fn へつなぐ 1 件の経路に置き換える。どの操作を受けるかは apps/api/test/api-fn.test.ts が照らす */
+function groupUserRoutes(registry: readonly RouteEntry[]): RouteEntry[] {
+  return [...registry.filter((r) => r.endpoint !== "user"), { method: "POST", path: "/v1/{proxy+}", operation: "*", endpoint: "user" }];
 }
 
 // ---- #2 の書き出しと生成物を照らしの入力へ写す ----
@@ -1803,11 +1610,11 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
   const hasRegistry = existsSync(join(ROOT, REGISTRY));
   it.skipIf(!hasRegistry)(
     hasRegistry
-      ? "合成した経路から除外の旧経路を引いた集まりが、経路の登録から除外の受け口の経路を引き、除外していない操作でない受け口の経路を足した集まりと等しい"
+      ? "合成した経路から除外の旧経路を引いた集まりが、受け口 user を 1 件にまとめた経路の登録から除外の受け口の経路を引き、除外していない操作でない受け口の経路を足した集まりと等しい"
       : `相手が無い: 経路の登録（${REGISTRY}）が無いので、合成した経路と登録の比べを飛ばす`,
     () => {
       const registry = parseRegistry(readJson(REGISTRY));
-      expect(synthRouteIssues(synthRoutes, registry, ROUTE_EXCLUSIONS)).toEqual([]);
+      expect(synthRouteIssues(synthRoutes, groupUserRoutes(registry), ROUTE_EXCLUSIONS)).toEqual([]);
     },
   );
 });

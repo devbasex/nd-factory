@@ -469,9 +469,19 @@ describe("authorize: 割り当てを移す途中（I2 の例外）", () => {
     const scope = fakeScope(table, { nameOnlyOperations: ["projects.get"] });
     expect(items(await authorize(delegation(OWNER, [P_MOVING]), projectsGet, [{ project_id: P_MOVING }], scope))).toEqual([NOT_FOUND]);
   });
+
+  it("読み手がほかのプロジェクトの移す先を返しても通さない", async () => {
+    const scope = { ...fakeScope(world()), transferTargetOf: async () => ({ projectId: P_MOVING, toTeamId: TEAM_A }) };
+    expect(items(await authorize(human(OWNER), projectsGet, [{ project_id: P_B }, { project_id: P_MOVING }], scope))).toEqual([NOT_FOUND, { decision: "allow", projectId: P_MOVING, role: "owner" }]);
+  });
 });
 
 describe("authorize: チームと本人の対象", () => {
+  it("委任がチームを指す読み出しは、読み手が返したほかのチームのプロジェクトを数えない", async () => {
+    const scope = { ...fakeScope(world()), projectsOfTeams: async () => [{ projectId: P_A, teamId: TEAM_A }, { projectId: P_B, teamId: TEAM_B }] };
+    expect(items(await authorize(delegation(OWNER, [P_A]), operationByName("usage.get")!, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "allow", projectId: null, role: "owner" }]);
+  });
+
   it("チームの操作は席で判定し、席の無いチームは 404、メンバーの持ち主だけの操作は 403", async () => {
     const table = world();
     const scope = fakeScope(table);

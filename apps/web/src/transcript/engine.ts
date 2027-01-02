@@ -94,6 +94,67 @@ function base64Blob(data: string, mediaType: string): Blob {
   return new Blob([bytes], { type: mediaType });
 }
 
+// 流れの行を解析して、表示単位の返答にする。解析した行は次の返答でも使い、落ちた行の分は忘れる
+function unitsReply(stream: Stream, name: string, reload: readonly string[]): WorkerReply {
+  const lines = stream.store.lines();
+  const live = new Set<number>();
+  const entries: LineEntry[] = [];
+  for (const line of lines) {
+    live.add(line.line);
+    let entry = stream.entries.get(line.line);
+    if (entry === undefined) {
+      entry = classifyLine(line);
+      stream.entries.set(line.line, entry);
+    }
+    entries.push(entry);
+  }
+  for (const key of [...stream.entries.keys()]) if (!live.has(key)) stream.entries.delete(key);
+  return {
+    type: "units",
+    stream: name,
+    units: foldEntries(entries),
+    oldestSeq: stream.trimmedBefore ?? stream.oldestSeq,
+    hasOlder: stream.trimmedBefore !== null || !stream.startsAtHead,
+    trimmedBefore: stream.trimmedBefore,
+    trimmedAfter: stream.trimmedAfter,
+    reload,
+  };
+}
+
+function noteOldest(stream: Stream, chunks: readonly ChunkIn[]): void {
+  for (const chunk of chunks) {
+    if (stream.oldestSeq === null || chunk.seq < stream.oldestSeq) {
+      stream.oldestSeq = chunk.seq;
+      stream.startsAtHead = chunk.startOffset === 0;
+    }
+  }
+}
+
+function imageReply(stream: Stream | undefined, request: Extract<WorkerRequest, { type: "image" }>): WorkerReply {
+  const bad: WorkerReply = { type: "error", code: "bad_image", id: request.id };
+  const line = stream?.store.lines().find((l) => l.line === request.ref.line);
+  if (line === undefined || !("text" in line)) return bad;
+  const data = imageData(line.text, request.ref.path);
+  if (data === null) return bad;
+  try {
+    return { type: "image", id: request.id, blob: base64Blob(data, request.ref.mediaType) };
+  } catch {
+    return bad;
+  }
+}
+
+function sourceReply(stream: Stream | undefined, request: Extract<WorkerRequest, { type: "source" }>): WorkerReply {
+  if (stream === undefined) return { type: "source", id: request.id, lines: null };
+  const held = new Map(stream.store.lines().map((l) => [l.line, l]));
+  const texts: string[] = [];
+  for (const index of request.ref.lines) {
+    const line = held.get(index);
+    if (line === undefined || !("text" in line)) return { type: "source", id: request.id, lines: null };
+    texts.push(line.text);
+  }
+  return { type: "source", id: request.id, lines: texts };
+}
+
 export function createTranscriptEngine(limits: { maxBytes: number } = { maxBytes: TRANSCRIPT_MAX_BYTES }): TranscriptEngine {
   const streams = new Map<string, Stream>();
   // 開いた順（4 つ目を開くと、最も前に開いた流れを閉じる）
@@ -114,41 +175,6 @@ export function createTranscriptEngine(limits: { maxBytes: number } = { maxBytes
     return made;
   }
 
-  function reply(stream: Stream, name: string, reload: readonly string[]): WorkerReply {
-    const lines = stream.store.lines();
-    const live = new Set<number>();
-    const entries: LineEntry[] = [];
-    for (const line of lines) {
-      live.add(line.line);
-      let entry = stream.entries.get(line.line);
-      if (entry === undefined) {
-        entry = classifyLine(line);
-        stream.entries.set(line.line, entry);
-      }
-      entries.push(entry);
-    }
-    for (const key of [...stream.entries.keys()]) if (!live.has(key)) stream.entries.delete(key);
-    return {
-      type: "units",
-      stream: name,
-      units: foldEntries(entries),
-      oldestSeq: stream.trimmedBefore ?? stream.oldestSeq,
-      hasOlder: stream.trimmedBefore !== null || !stream.startsAtHead,
-      trimmedBefore: stream.trimmedBefore,
-      trimmedAfter: stream.trimmedAfter,
-      reload,
-    };
-  }
-
-  function noteOldest(stream: Stream, chunks: readonly ChunkIn[]): void {
-    for (const chunk of chunks) {
-      if (stream.oldestSeq === null || chunk.seq < stream.oldestSeq) {
-        stream.oldestSeq = chunk.seq;
-        stream.startsAtHead = chunk.startOffset === 0;
-      }
-    }
-  }
-
   function append(request: Extract<WorkerRequest, { type: "append" }>): WorkerReply {
     const stream = streamOf(request.stream);
     noteOldest(stream, request.chunks);
@@ -158,7 +184,7 @@ export function createTranscriptEngine(limits: { maxBytes: number } = { maxBytes
     if (request.caughtUp === true) stream.trimmedAfter = null;
     // 落とした新しい方を 1 ページ読み直した。足したチャンクは最後まで読み終えているので、次はその後ろのチャンクから読む
     else if (stream.trimmedAfter !== null && request.chunks.length > 0) stream.trimmedAfter = Math.max(...request.chunks.map((c) => c.seq)) + 1;
-    return reply(stream, request.stream, reload);
+    return unitsReply(stream, request.stream, reload);
   }
 
   function prepend(request: Extract<WorkerRequest, { type: "prepend" }>): WorkerReply {
@@ -172,7 +198,7 @@ export function createTranscriptEngine(limits: { maxBytes: number } = { maxBytes
     stream.store.prepend(request.chunks);
     const trimmed = stream.store.trim("older");
     if (trimmed.droppedAfter !== null) stream.trimmedAfter = trimmed.droppedAfter;
-    return reply(stream, request.stream, []);
+    return unitsReply(stream, request.stream, []);
   }
 
   // 流れを 1 つ忘れる。名前が無ければ、すべてを忘れる
@@ -188,32 +214,6 @@ export function createTranscriptEngine(limits: { maxBytes: number } = { maxBytes
     return null;
   }
 
-  function image(request: Extract<WorkerRequest, { type: "image" }>): WorkerReply {
-    const bad: WorkerReply = { type: "error", code: "bad_image", id: request.id };
-    const line = streams.get(request.stream)?.store.lines().find((l) => l.line === request.ref.line);
-    if (line === undefined || !("text" in line)) return bad;
-    const data = imageData(line.text, request.ref.path);
-    if (data === null) return bad;
-    try {
-      return { type: "image", id: request.id, blob: base64Blob(data, request.ref.mediaType) };
-    } catch {
-      return bad;
-    }
-  }
-
-  function source(request: Extract<WorkerRequest, { type: "source" }>): WorkerReply {
-    const stream = streams.get(request.stream);
-    if (stream === undefined) return { type: "source", id: request.id, lines: null };
-    const held = new Map(stream.store.lines().map((l) => [l.line, l]));
-    const texts: string[] = [];
-    for (const index of request.ref.lines) {
-      const line = held.get(index);
-      if (line === undefined || !("text" in line)) return { type: "source", id: request.id, lines: null };
-      texts.push(line.text);
-    }
-    return { type: "source", id: request.id, lines: texts };
-  }
-
   function handle(request: WorkerRequest): WorkerReply | null {
     switch (request.type) {
       case "append":
@@ -224,9 +224,9 @@ export function createTranscriptEngine(limits: { maxBytes: number } = { maxBytes
       case "close":
         return forget(request.stream);
       case "image":
-        return image(request);
+        return imageReply(streams.get(request.stream), request);
       case "source":
-        return source(request);
+        return sourceReply(streams.get(request.stream), request);
     }
   }
 

@@ -192,6 +192,29 @@ describe("createTranscriptEngine", () => {
     expect(engine.handle({ type: "source", stream: "main", ref: { lines: [0] }, id: 4 })).toEqual({ type: "source", id: 4, lines: null });
   });
 
+  // 現状固定
+  it("知らない流れへの画像と元の行の要求は、流れを開かずに断る", () => {
+    const engine = createTranscriptEngine();
+    expect(engine.handle({ type: "image", stream: "agent-x", ref: { line: 0, path: [0], mediaType: "image/png" } as never, id: 1 })).toEqual({ type: "error", code: "bad_image", id: 1 });
+    expect(engine.handle({ type: "source", stream: "agent-x", ref: { lines: [0] }, id: 2 })).toEqual({ type: "source", id: 2, lines: null });
+  });
+
+  it("reset は、名前を渡せばその流れだけを、渡さなければすべての流れを空にする", () => {
+    const engine = createTranscriptEngine();
+    const heldIn = (stream: string) => texts(units(engine.handle({ type: "append", stream, chunks: [] })));
+    const fill = () => ["main", "agent-a"].forEach((stream, i) => engine.handle({ type: "append", stream, chunks: chunksOf([human(i)], 1, 0, `f-${stream}`) }));
+    fill();
+    expect(engine.handle({ type: "reset", stream: "agent-a" })).toBeNull();
+    expect([heldIn("main"), heldIn("agent-a")]).toEqual([["発言 0"], []]);
+    fill();
+    expect(engine.handle({ type: "reset" })).toBeNull();
+    expect([heldIn("main"), heldIn("agent-a")]).toEqual([[], []]);
+  });
+
+  it("何も持たない流れは、最も古い連番が無く、前に読める分があるとする", () => {
+    expect(createTranscriptEngine().handle({ type: "append", stream: "main", chunks: [] })).toEqual({ type: "units", stream: "main", units: [], oldestSeq: null, hasOlder: true, trimmedBefore: null, trimmedAfter: null, reload: [] });
+  });
+
   it("handleWorkerMessage は engine へ振り分ける", () => {
     const engine = createTranscriptEngine();
     const reply = handleWorkerMessage(engine, { type: "append", stream: "main", chunks: chunksOf([human(1)], 1) });

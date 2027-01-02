@@ -7,7 +7,7 @@ import { S3Client } from "@aws-sdk/client-s3";
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { ND_FACTORY_APP_HEADER, ND_FACTORY_APP_VALUE } from "@nd-factory/contracts/app-mark";
 import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY, SERVICE_VERSION_PATH } from "@nd-factory/contracts/api-env";
-import { type OperationName, OPERATIONS, operationByRoute } from "@nd-factory/contracts/operations";
+import { type OperationName, OPERATIONS, operationByRoute, UNROUTED_OPERATIONS } from "@nd-factory/contracts/operations";
 import { isRetiredTable } from "@nd-factory/contracts/tables";
 import { environmentKind, type EnvironmentKind } from "@nd-factory/contracts/values";
 import { createCognitoCheck, type AuthReaders, type AuthSetup, type CognitoAdmin, type Principal } from "@nd-factory/core/auth";
@@ -93,6 +93,8 @@ export type ApiDeps = Omit<DispatchDeps, "log"> & {
   readonly machine?: (event: HttpEvent) => Promise<HttpResponse>;
   // どの応答のヘッダにも載せる、サービスのバージョンとコミットの番号（2026.12.16-2230+0123456789ab）。無ければ載せない
   readonly serviceVersion?: string;
+  // この関数が外から受ける操作か。受けない操作と、操作の表に無いパスは、認証の前に 404 で断る。無ければ、どの操作も振り分けへ渡す
+  readonly accepts?: (op: OperationDef) => boolean;
 };
 
 // 残り時間がこれを切ったら、時間切れになりそうな操作の名前を残す。Lambda が関数を止めた後は、どの行も出せない（docs/nd-factory/server-diagnosis.md の「足すログ」）
@@ -114,7 +116,7 @@ function unavailable(): HttpResponse {
 
 // 事前条件: deps.handlers の鍵は操作の表の名前。どの応答も Cache-Control: no-store を持ち、500 を返さない
 export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2, context: Context) => Promise<APIGatewayProxyResultV2> {
-  const { log: logOf, machine, serviceVersion, ...rest } = deps;
+  const { log: logOf, machine, serviceVersion, accepts, ...rest } = deps;
   const answer = async (event: APIGatewayProxyEventV2, context: Context, called: OperationDef | null): Promise<HttpResponse> => {
     // エンドポイント machine の要求は、dispatch を通さずに手元のマシンのモジュールへ渡す（本文のバイト列・要求の nonce・DPoP-Nonce のヘッダが要るため）。
     // 経路は形の正本の経路の登録から引く。表に無い経路は今の振り分けが 404 にする
@@ -130,6 +132,11 @@ export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2,
     try {
       const called = operationByRoute(event.rawPath) ?? null;
       const log = logOf({ request_id: event.requestContext.requestId, fn: FN, endpoint: called?.endpoint ?? "user" });
+      // dispatch へ渡すと操作の記録を 1 行書くので、外から決まらないパスで書かせないよう、ここで断る
+      if (accepts !== undefined && (called === null || !accepts(called))) {
+        log.warn("受けない経路の要求を断った", { operation: called?.name ?? null });
+        return writeHttpResponse({ kind: "problem", status: 404, reason: null });
+      }
       return await warnNearDeadline(context.getRemainingTimeInMillis(), called?.name ?? null, log, () => answer(event, context, called));
     } catch {
       // 要求を読めない（形の違うイベント）か、振り分けの外で投げた。ログの書き手を作れないこともあるため、値を出さずに 503 にする
@@ -142,6 +149,11 @@ export function createApiHandler(deps: ApiDeps): (event: APIGatewayProxyEventV2,
     return { ...response, headers: { ...response.headers, ...marks } };
   };
 }
+
+const UNROUTED: ReadonlySet<string> = new Set(UNROUTED_OPERATIONS);
+
+// api-fn が受ける操作。API Gateway は api-fn へのすべてのパスを 1 件の経路で渡すので、何を受けるかはここで決める
+const acceptsUserOperation = (op: OperationDef): boolean => op.endpoint === "user" && !UNROUTED.has(op.name);
 
 // 表の用途ごとの環境変数の名前（USERS_TABLE・…・IDEMPOTENCY_TABLE）
 const tableEnvOf = (purpose: string): string => `${purpose.toUpperCase()}_TABLE`;
@@ -638,6 +650,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
   }, linkClosing), log);
   return {
     ...(serviceVersion === undefined ? {} : { serviceVersion }),
+    ...(env[API_ENV.servedEndpoint] === "user" ? { accepts: acceptsUserOperation } : {}),
     operations: OPERATIONS,
     handlers,
     machine: createMachineHandler(endpoint, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github, flags })),
