@@ -1,3 +1,4 @@
+import { type Capacity, capacityFor } from "@nd-factory/contracts/capacity";
 import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { OPERATIONS } from "@nd-factory/contracts/operations";
 import { type ImportSettingChange, importSettingChange, SETTING_PLAN_CHANGES_MAX, type SettingPlanChange } from "@nd-factory/contracts/rows/local/setting-proposals";
@@ -20,7 +21,9 @@ import { failedWith } from "./setting-plan-rows.ts";
 type Asked = ItemOf<Extract<(typeof OPERATIONS)[number], { name: "setting_plans.import" }>>;
 type Ref = Asked["items"][number];
 type Kind = ImportSettingChange["kind"];
-type Refused = Ref & { readonly change: Kind | null; readonly reason: string };
+/** 案に入れない理由。案の上限を超えたときは、今の値・上限・減らし方も持つ */
+type Reason = { readonly reason: string; readonly capacity?: Capacity };
+type Refused = Ref & { readonly change: Kind | null } & Reason;
 /** 案に入れない理由のうち、控えとの差分が返す理由と、確定で呼ぶ操作の理由のほかのもの */
 type SettingImportRefusal = "nothing_to_change" | "current_withheld" | "not_importable" | "team_to_confirm" | "destination_missing" | "project_not_created" | "too_many_changes";
 /** 差分 1 件から作る変更と、変更にできない理由 */
@@ -167,9 +170,16 @@ export const settingPlanImportHandler =
       const { drafts, refused } = draftsOf(selected, backup, await destinationsOf(ctx.db, userId));
       const planning = planningContextOf(ctx.db, ctx.clock, userId);
       const changes: Planned[] = [];
-      for (const { refs, change } of drafts) {
-        const planned = changes.length < SETTING_PLAN_CHANGES_MAX ? await plannedOf(deps, planning, userId, change) : { reason: "too_many_changes" satisfies SettingImportRefusal };
-        if ("reason" in planned) refused.push(...refs.map((ref) => ({ ...ref, change: change.kind, reason: planned.reason })));
+      const refuse = ({ refs, change }: Draft, why: Reason): unknown => refused.push(...refs.map((ref) => ({ ...ref, change: change.kind, ...why })));
+      for (const [i, draft] of drafts.entries()) {
+        if (changes.length === SETTING_PLAN_CHANGES_MAX) {
+          const rest = drafts.slice(i);
+          const over = capacityFor("setting_import_changes", changes.length + rest.length, SETTING_PLAN_CHANGES_MAX);
+          for (const left of rest) refuse(left, { reason: "too_many_changes" satisfies SettingImportRefusal, capacity: over });
+          break;
+        }
+        const planned = await plannedOf(deps, planning, userId, draft.change);
+        if ("reason" in planned) refuse(draft, planned);
         else changes.push(planned);
       }
       const secrets = backup.secrets.filter(({ index }) => selected.some((ref) => ref.file === "secrets" && ref.index === index));

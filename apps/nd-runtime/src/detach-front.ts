@@ -1,3 +1,4 @@
+import { type Capacity, capacityFor } from "@nd-factory/contracts/capacity";
 import type { DetachChangesUpdateRequest, DetachWanted } from "@nd-factory/contracts/machine-endpoint";
 import { DETACH_CHANGES_MAX, type DetachAnswer } from "@nd-factory/contracts/rows/local/machine-detaches";
 import { type CarryDeps, carryOut } from "./detach.ts";
@@ -38,12 +39,14 @@ export function createFrontDetach(deps: FrontDetachDeps): FrontDetach {
   /** 一覧を送り終えた切り離し。答えが届くまで送り直さない */
   let listed: string | null = null;
 
-  const fail = async (detach_id: string, problem: "docker_unavailable" | "too_many_changes"): Promise<void> => {
+  const fail = async (detach_id: string, problem: "docker_unavailable" | "too_many_changes", capacity?: Capacity): Promise<void> => {
     log("detach_failed", { reason: problem });
-    await send({ phase: "failed", detach_id, problem });
+    const body = { phase: "failed", detach_id, problem } as const;
+    // capacity を知らない前の版の API は要求ごと断るので、理由だけを送り直す
+    if (capacity === undefined || (await send({ ...body, capacity })) === null) await send(body);
   };
   const list = async (detach_id: string, items: readonly Leftover[], problem: "changed" | "save_failed" | null): Promise<void> => {
-    if (items.length > DETACH_CHANGES_MAX) return await fail(detach_id, "too_many_changes");
+    if (items.length > DETACH_CHANGES_MAX) return await fail(detach_id, "too_many_changes", capacityFor("machine_detach_changes", items.length, DETACH_CHANGES_MAX));
     if ((await send({ phase: "choosing", detach_id, changes: items.map(changeOf), problem })) !== null) listed = detach_id;
   };
 

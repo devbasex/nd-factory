@@ -125,7 +125,7 @@ stateDiagram-v2
 | --- | --- |
 | `machine_detaches.create` の `connected` | つながっている PC の切り離しを求める印。`step` が `start` なら始め、`answer` なら `detach_id`・一覧の 1 件ごとの答え・確かめた数を渡す。無ければ [無くした・壊れた PC](#無くした壊れた-pc-の切り離し) として扱う |
 | ハートビートの応答の `detach_wanted` | `detach_id` と、受けた答えの全部（まだなら null）。切り離しが続く間は、始め直しを待つ `failed` を除いて、毎回載せる。始めるか答えを受けてから 10 秒の間は、`machines.list` を読むたびに [休ませる指示](../pc-stop.md#作った所) と同じ合図を PC に送り、次のハートビートを待たせない |
-| `machine.detach_changes.update` | PC が進みを送る。`choosing` は一覧の全部と、送り直した理由（中身が変わった `changed`・残せなかった `save_failed`）、`saving` は答えのとおりに残し始めること、`failed` は一覧を作れなかった理由（`docker_unavailable`・`too_many_changes`） |
+| `machine.detach_changes.update` | PC が進みを送る。`choosing` は一覧の全部と、送り直した理由（中身が変わった `changed`・残せなかった `save_failed`）、`saving` は答えのとおりに残し始めること、`failed` は一覧を作れなかった理由（`docker_unavailable`・`too_many_changes`）。`too_many_changes` には、今の値・上限・減らし方（`capacity`）を付ける。この項目を知らない前の版の API は要求ごと断るので、PC は理由だけを送り直す。前の版の PC の知らせには無いので、フロントは理由の文だけを出す |
 | `machine.registrations.delete` | PC が、消す前に自分の登録を解除する。端末で打つ `detach` からも頼める |
 | `machines.list` の `detach` | 受けられる版か（`supported`）と、進み・最後に届いた一覧（`progress`）。委任には、見せないセッションの分を除く |
 
@@ -152,6 +152,7 @@ stateDiagram-v2
 | --- | --- |
 | フィーチャートグル `machine_detach` が On で、`detach.supported` が真の、つながっている PC にだけボタンを出す。受けられない版の PC には、ボタンの代わりに、更新すると切り離せることと、更新へ進む一手を出す（[スマートフォン](../mock/issue-3659-pc-old-phone.webp)）。オフラインの PC には、[無くした・壊れた PC](#無くした壊れた-pc-の切り離し) のボタンを出す | 受けられない版の PC で押しても断られる。何も出さないと、切り離す方法があることに気づけない |
 | 切り離しの途中で PC がオフラインになったら、進みと「PC に接続すると続けます」と、PC の接続の確認へ進む一手を出す。変更の一覧は選んだ答えを残したまま出し、「切り離しに進む」は押せなくする（[PC](../mock/issue-3659-detach-offline.webp)・[スマートフォン](../mock/issue-3659-detach-offline-phone.webp)）。始め直すボタンは出さない。無くした・壊れた PC のボタンは、ほかのオフラインの PC と同じに出す | 始める操作と答えは、オンラインの PC だけが受ける。つながると、選び直さずに続けられ、途中で壊れた PC も切り離せる |
+| 残っている変更が多すぎて PC が一覧を作れなかったら、理由の文の下に、PC が知らせた今の値・上限・減らし方を出す（[PC](../manual/images/detach-pc-too-many.webp)・[スマートフォン](../mock/issue-4164-detach-phone.webp)） | いくつ減らせばページから切り離せるかを、始め直す前に分かるようにする |
 | 始めるときは確認を出さない | 止めるだけなら「戻す」で戻せる。確認は消す直前の 1 回にする |
 | 変更の 1 件ごとに、`choices` にある残し方だけを出し、どれも選んでおかない。すべて選ぶまで「切り離しに進む」を押せない。まとめて「捨てる」を選ぶボタンは置かない。フロントでは「捨てる」を、文言の決まりに合わせて「破棄する」と出す | 消えた変更は戻せない |
 | 確認には、残し方ごとの件数と、消すもの・残すものの種類を出す。コンテナやボリュームの数と大きさは出さない | PC が送る一覧に、消す資源の数と大きさは入っていない |

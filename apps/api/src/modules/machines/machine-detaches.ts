@@ -93,10 +93,12 @@ async function answered(ctx: HandlerContext, machine: Machine, removal_kind: Mac
 export async function detachReport(db: Db, machine: MachineRow, request: DetachChangesUpdateRequest, nowIso: string): Promise<{ readonly detach: MachineDetach; readonly writes: readonly TransactItem[] } | null> {
   const { detach } = machine;
   if (detach?.detach_id !== request.detach_id) return null;
-  const next = { ...detach, at: nowIso };
+  // 前の知らせの capacity は、次の進みへ持ち越さない
+  const { capacity: _capacity, ...kept } = detach;
+  const next = { ...kept, at: nowIso };
   switch (request.phase) {
     case "failed":
-      return { detach: { ...next, phase: "failed", problem: request.problem }, writes: [] };
+      return { detach: { ...next, phase: "failed", problem: request.problem, ...(request.capacity === undefined ? {} : { capacity: request.capacity }) }, writes: [] };
     case "saving":
       return detach.phase === "answered" || detach.phase === "saving" ? { detach: { ...next, phase: "saving", problem: null }, writes: [] } : null;
     case "choosing":
