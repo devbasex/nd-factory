@@ -22,6 +22,12 @@
         "project_id"
       ]
     },
+    "local_envs.serve": {
+      "sameTarget": [
+        "machine_id",
+        "project_id"
+      ]
+    },
     "local_envs.remove": {
       "sameTarget": [
         "machine_id",

@@ -79,13 +79,14 @@ const askKey = ({ project_id, kind, requested_at }: LocalEnvAsk): string => `${p
 
 type ApiAsksDeps = {
   readonly base: Pick<RunBase, "waker">;
+  readonly envs: LocalEnvs;
   readonly names: EnvNames;
   readonly work: EnvWork;
   readonly reports: LocalEnvReports;
 };
 
 /** フロントと API の頼み。ハートビートの応答で受け、済んだものを次のハートビートで返す */
-export function createApiAsks({ base: { waker }, names: { nameOf }, work, reports }: ApiAsksDeps) {
+export function createApiAsks({ base: { waker }, envs, names: { nameOf }, work, reports }: ApiAsksDeps) {
   /** 受けた頼み。応答に載らなくなるまで残し、同じ頼みを 2 回行わない */
   const taken = new Set<string>();
   let results: readonly LocalEnvAsk[] = [];
@@ -97,6 +98,8 @@ export function createApiAsks({ base: { waker }, names: { nameOf }, work, report
     else
       await work.operate(name, project_id, async () => {
         if (kind === "start") return await work.start(name, project_id, null);
+        // 使える機能 local_environment_serve を知らせるまで、API は渡さない。届いても、動いている検証環境を止めない
+        if (kind === "serve") return { result: "status", env: await envs.status(name) };
         return kind === "remove" ? await work.remove(name, project_id) : await work.stop(name);
       });
     results = [...results, ask];

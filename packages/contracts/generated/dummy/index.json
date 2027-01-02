@@ -343,6 +343,8 @@
 
 "local_envs.stop": "local_envs.stop.json",
 
+"local_envs.serve": "local_envs.serve.json",
+
 "local_envs.remove": "local_envs.remove.json",
 
 "machine_status.open": "machine_status.open.json",

@@ -13,7 +13,8 @@ export const localEnvState = z.enum(["preparing", "running", "stopped", "failed"
 // 止まった理由（同じ文書の「持ち主と寿命」）。止まっているときだけ入る
 export const localEnvStopReason = z.enum(["user", "last_session", "idle", "machine", "storage"]);
 // 本人が頼み、nd ランタイムがまだ済ませていないこと
-export const localEnvRequestKind = z.enum(["start", "stop", "remove"]);
+// serve は、ほかの端末から開けるよう、Tailscale の serve を張る頼み
+export const localEnvRequestKind = z.enum(["start", "stop", "remove", "serve"]);
 export type LocalEnvRequestKind = z.infer<typeof localEnvRequestKind>;
 export const localEnvRequest = z.strictObject({ kind: localEnvRequestKind, requested_at: utcDateTime });
 
@@ -21,6 +22,9 @@ const megabytes = z.int().min(0);
 // 開く先。フロントは合言葉をここへ送るので、本人の PC（localhost）と本人の tailnet のほかは受けない
 const localUrl = z.string().regex(/^http:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.localhost:[1-9]\d{0,4}$/);
 const tailnetUrl = z.string().max(300).regex(/^https:\/\/(?:[a-z0-9-]{1,63}\.){2,}ts\.net:[1-9]\d{0,4}$/);
+
+// Tailscale の serve を張れなかった理由。Tailscale が無い・ログインしていない
+const tailnetUnavailable = z.enum(["not_installed", "not_logged_in"]);
 
 // 利用者に見せる写し
 export const localEnvStatus = z.strictObject({
@@ -33,6 +37,8 @@ export const localEnvStatus = z.strictObject({
   storage_mb: z.strictObject({ data: megabytes, rebuildable: megabytes }).nullable(),
   // local は受付のポートを決めるまで、tailnet は Tailscale の serve を張るまで null
   urls: z.strictObject({ local: localUrl.nullable(), tailnet: tailnetUrl.nullable() }),
+  // 頼まれた serve を張れなかった理由。張れたか、頼まれていなければ省く。Tailscale のログイン情報（認証の鍵・アカウント）は、どの項目にも置かない
+  tailnet_unavailable: tailnetUnavailable.optional(),
   // 動かしているコードを写した時刻。まだ写していなければ null
   code_at: utcDateTime.nullable(),
   // 最後に使った時刻。一度も起こしていなければ省く
