@@ -1,7 +1,7 @@
-import { z } from "zod";
+import type { z } from "zod";
 import files from "../generated/cloud-setup-files.json" with { type: "json" };
-import { awsRoleArn, type CloudName, cloudName, gcpProvider } from "./cloud-federation.ts";
-import { SETUP_CANDIDATES_MAX, setupCandidate, setupFindings } from "./cloud-setup-shapes.ts";
+import type { CloudName } from "./cloud-federation.ts";
+import { setupResult } from "./cloud-setup-shapes.ts";
 import { sha256 } from "./sha256.ts";
 
 // 準備のスクリプト（docs/nd-factory/detail/secrets.md の「準備のスクリプト」）へ値を埋める関数と、スクリプトが返す結果の文字の読み取り。
@@ -86,22 +86,6 @@ export function setupScript({ cloud, issuer, subject, mode, seen = "", notes, te
   ].join("\n");
 }
 
-const setupResult = z
-  .object({
-    cloud: cloudName,
-    issuer: z.string(),
-    subject: z.string(),
-    ...setupFindings,
-    candidates: z.array(setupCandidate).min(1).max(SETUP_CANDIDATES_MAX),
-  })
-  // 確かめに出す番号と、保存する値の番号が食い違う文字を通さない
-  .refine(({ cloud, account, candidates }) =>
-    candidates.every(({ value, service_account }) =>
-      cloud === "aws"
-        ? service_account === null && awsRoleArn.safeParse(value).success && value.startsWith(`arn:aws:iam::${account.number}:`)
-        : gcpProvider.safeParse(value).success && value.startsWith(`//iam.googleapis.com/projects/${account.number}/`),
-    ),
-  );
 export type SetupResult = z.infer<typeof setupResult>;
 export type SetupCandidate = SetupResult["candidates"][number];
 

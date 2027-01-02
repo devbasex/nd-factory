@@ -12,7 +12,7 @@ import { StatusBadge } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { WorkingNote } from "../ui/working-note.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
-import { ProjectChoices, toolNamed } from "./secret-parts.tsx";
+import { ProjectChoices, RiskNote, toolNamed, viewersOf } from "./secret-parts.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { usePollWhile } from "./shared/poll.ts";
@@ -259,7 +259,7 @@ function Candidates({ scan, registered, frame, holder, group, online, busy, onCo
   };
   return (
     <div ref={list}>
-      <p className="nd-note">{t("screens.secrets.risk")}</p>
+      <RiskNote viewers={viewersOf(holder)} />
       {plan.size === 0 ? null : <PlanNote plan={[...plan.values()]} />}
       {ADVICES.map(({ advice, title }) => {
         const rows = scan.candidates.flatMap((c, index) => (c.advice === advice ? [{ c, index }] : []));

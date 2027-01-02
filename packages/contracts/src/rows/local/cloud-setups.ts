@@ -16,11 +16,21 @@ import { authPublicKey, authUrl, authUserCode, sealedCode } from "./ndf-auths.ts
 export const cloudSetupState = z.enum(["requested", "preparing", "waiting", "choosing", "confirming", "running", "saved", "failed", "cancelled"]);
 export type CloudSetupState = z.infer<typeof cloudSetupState>;
 
-// 失敗の種類。expired 期限を過ぎた・denied 権限が足りない・organization 組織の決まりで止められた・login ログインが切れた・billing 課金か API の有効化ができない・other そのほか
-export const cloudSetupProblem = z.enum(["expired", "denied", "organization", "login", "billing", "other"]);
+// PC が知らせる失敗の種類。denied 権限が足りない・organization 組織の決まりで止められた・login ログインが切れた・billing 課金か API の有効化ができない・other そのほか
+export const cloudSetupFailure = z.enum(["denied", "organization", "login", "billing", "other"]);
+// 届いた結果を保存しなかった理由。owner_changed 始めた人がチームのオーナーか PC の持ち主でなくなった・project_changed 今のプロジェクトの結果でない・
+// setting_changed 始めた後に連携が変わった・result_mismatch 確かめた内容と違う
+export const cloudSetupUnsaved = z.enum(["owner_changed", "project_changed", "setting_changed", "result_mismatch"]);
+export type CloudSetupUnsaved = z.infer<typeof cloudSetupUnsaved>;
+// 失敗の種類。expired は期限を過ぎた
+export const cloudSetupProblem = z.enum(["expired", ...cloudSetupFailure.options, ...cloudSetupUnsaved.options]);
 
 // 全体の期限（秒）。過ぎた行は TTL で消える。ログインを待つ間の短い期限は、行の waiting が持つ
 export const CLOUD_SETUP_TTL_SECONDS = 1_800;
+// PC がログインの URL を知らせてから、ログインを待つ長さ（秒）
+export const CLOUD_SETUP_LOGIN_SECONDS = 600;
+
+export const signedInAs = z.string().min(1).max(320);
 
 // 選べる対象。AWS のアカウントの番号とロールの名前か、Google Cloud のプロジェクトの ID
 const targetId = z.string().regex(/^[a-z0-9.:-]{1,64}$/);
@@ -54,7 +64,7 @@ export const cloudSetupRow = overwriteRow(1, {
   sealed: sealedCode.nullable(),
   code_sent_at: utcDateTime.nullable(),
   // ログインした人の名前かメールアドレス。本人のフロントにだけ出す
-  signed_in_as: z.string().min(1).max(320).nullable(),
+  signed_in_as: signedInAs.nullable(),
   targets: z.array(cloudSetupTarget).max(CLOUD_SETUP_TARGETS_MAX),
   target: cloudSetupChoice.nullable(),
   // 調べた内容。seen は、作る前に様子が変わっていないかをスクリプトが照らす値
@@ -62,6 +72,8 @@ export const cloudSetupRow = overwriteRow(1, {
   // 人が確かめた内容。candidate が null なら新しく作る。これが付くまで、PC へ実行の指示を渡さない
   confirmed: z.strictObject({ revision: cloudSetupCheck.shape.revision, candidate: cloudSetupCandidateChoice.nullable() }).nullable(),
   problem: cloudSetupProblem.nullable(),
+  // 取り消した準備を、PC が止めて片付け終えた。付くまで、止める指示を渡す
+  stopped: z.literal(true).optional(),
   created_at: utcDateTime,
   updated_at: utcDateTime,
   expire_at: expireAt,

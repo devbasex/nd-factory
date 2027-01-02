@@ -224,7 +224,7 @@ describe("人の番", () => {
   it.each([
     ["着手の条件がある依頼", true, ["OK", "だめ", "後で"]],
     ["有無が分からない依頼", undefined, ["OK", "だめ", "後で"]],
-    ["着手の条件の無い依頼", false, ["済んだ", "できない"]],
+    ["着手の条件の無い依頼", false, ["済んだ", "期待と違う", "できない"]],
   ] as const)("%sの答え", async (_name, condition, names) => {
     expect((await open({ tests: [turn()], approval: approvalOf(condition) })).names()).toEqual(names);
   });
@@ -301,9 +301,9 @@ describe("人の番", () => {
     expect(at.names()).toEqual(["テスト開始", "このテストは不要"]);
   });
 
-  it("「済んだ」の後は、AI が続きを進めていると出す", async () => {
+  it.each(["as_expected", "different"] as const)("着手の条件の無い依頼に答えた後（%s）は、終わりにせず、AI が続きを進めていると出す", async (word) => {
     const test = turn();
-    const at = await open({ tests: [test], approval: answered("as_expected", "2026-01-02T23:59:00.000Z", false) });
+    const at = await open({ tests: [test], approval: answered(word, "2026-01-02T23:59:00.000Z", false) });
     await at.reread([{ ...test, approval_id: null }]);
     expect(at.host.textContent).toContain("AI が進めています");
   });

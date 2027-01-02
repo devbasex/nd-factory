@@ -302,11 +302,13 @@ function Answers({ approval, decision, extra, restart, io, acceptance }: { appro
   );
   // 会話から頼まれた再起動は、「再起動」と「再起動しない」だけで答える。押すまで止めない
   if (restart !== undefined && isRestartAsk(approval)) return <RestartAnswers approval={approval} decision={decision} restart={restart} io={io} extra={extra} />;
+  const verify = approval.material?.verify;
+  // 検証依頼は、取り次ぎの資料があっても、いつも 3 つの答えの語で答える。資料の選択肢は「期待と違う」を持てない（#3970）
+  if (approval.gate === "verify" && verify !== undefined) return <VerifyAnswers approval={approval} verify={verify} decision={decision} extra={extra} acceptance={acceptance} />;
   // オーガナイザーが付け直した取り次ぎの資料があれば、その選択肢と記述欄で答える（#1385）
   if (approval.relay !== null) return <RelayAnswers approval={approval} relay={approval.relay} decision={decision} extra={extra} />;
-  const verify = approval.material?.verify;
-  // 検証依頼は、その答えの語だけで答える。材料の無い検証依頼（届かない形）には、答えの欄を出さない
-  if (approval.gate === "verify") return verify === undefined ? null : <VerifyAnswers approval={approval} verify={verify} decision={decision} extra={extra} acceptance={acceptance} />;
+  // 材料の無い検証依頼（届かない形）には、答えの欄を出さない
+  if (approval.gate === "verify") return null;
   const ask = approval.material?.ask;
   if (approval.gate === "ask" && ask !== undefined) {
     // 回答は、選択肢の名前か文の少なくともどちらか。マージとリリースの承認は、承認カードでだけ受ける
