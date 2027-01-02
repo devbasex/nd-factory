@@ -57,7 +57,7 @@ const STEP_UP: Answer = { status: 403, result: { ok: false, status: 403, reason:
 type Group = NonNullable<Parameters<typeof SecretList>[0]["group"]>;
 const GROUP_A: Group = { selected: "acg_01935b4e-7c2a-7d10-8f3e-00000000b001", name: "会社", places: [] };
 const GROUP_B: Group = { selected: "acg_01935b4e-7c2a-7d10-8f3e-00000000b002", name: "個人", places: [] };
-type Options = { holder?: Holder; rows?: Row[]; editable?: boolean; mfa?: boolean; stepUp?: StepUp | null; values?: (secretId: string, nth: number) => Answer | Promise<Answer>; update?: (sent: Row) => Answer };
+type Options = { holder?: Holder; rows?: Row[]; editable?: boolean; mfa?: boolean; stepUp?: StepUp | null; values?: (secretId: string, nth: number) => Answer | Promise<Answer>; update?: (sent: Row) => Answer; auth?: Partial<ScreenIo["auth"]> };
 
 let now = NOW;
 let online = true;
@@ -77,7 +77,7 @@ async function swapOnce(host: HTMLElement, sent: (name: string) => Row[]) {
   await settle();
 }
 
-async function screen({ holder = USER, rows = [row(), API_ROW], editable = true, mfa = true, stepUp = null, values = () => valueOf(VALUE), update = () => item({ ok: true, item: row({ version: 4 }) }) }: Options = {}) {
+async function screen({ holder = USER, rows = [row(), API_ROW], editable = true, mfa = true, stepUp = null, values = () => valueOf(VALUE), update = () => item({ ok: true, item: row({ version: 4 }) }), auth = {} }: Options = {}) {
   const calls: { name: string; item: Row }[] = [];
   const sent = (name: string) => calls.filter((call) => call.name === name).map((call) => call.item);
   const answer = (name: string, asked: Row): Answer | Promise<Answer> => {
@@ -94,7 +94,7 @@ async function screen({ holder = USER, rows = [row(), API_ROW], editable = true,
     online: () => online,
     readTime: async () => null,
     device: null,
-    auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {} },
+    auth: { current: () => SESSION, isCurrent: async () => true, refresh: async () => false, signin: async () => {}, sessionEnded: async () => {}, ...auth },
     clock: { epochMs: () => now } as ScreenIo["clock"],
   };
   const drawn = (group?: Group) => (
@@ -356,6 +356,58 @@ describe("値を出せないとき", () => {
     await open(host);
     expect(host.querySelector('[data-part="secret-detail"]')).not.toBeNull();
     expect([part(host, "value-eye"), part(host, "value-copy")]).toEqual([null, null]);
+  });
+});
+
+// NOTE: 現状固定（#4277 のリファクタリングの前に、読む口が断られ方ごとに何を返し、何回送るかを固定する）。根拠は仕様でなく今の出力
+describe("値を読む口の断られ方（現状固定）", () => {
+  const EXPIRED: Answer = { status: 401, result: { ok: false, status: 401, reason: "signin_required" } };
+  const FAILED = "値を読めませんでした。もう一度押してください。";
+  const look = async (options: Options) => {
+    const { host, sent } = await screen(options);
+    await open(host);
+    const lists = sent("secrets.list").length;
+    await press(host, "value-eye");
+    return { value: host.querySelector("pre")?.textContent ?? null, note: part(host, "value-note")?.textContent ?? null, reads: sent("secret_values.get").length, reloads: sent("secrets.list").length - lists };
+  };
+
+  it("サインインを取り直せたら、1 回だけ送り直す", async () => {
+    const refresh = vi.fn(async () => true);
+    expect(await look({ auth: { refresh }, values: (_id, nth) => (nth === 1 ? EXPIRED : valueOf(VALUE)) })).toEqual({ value: VALUE, note: null, reads: 2, reloads: 0 });
+    unmountAll();
+    expect(await look({ auth: { refresh }, values: () => EXPIRED })).toEqual({ value: null, note: FAILED, reads: 2, reloads: 0 });
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("サインインへ移るなら何も出さず、前のセッションへの 401 なら読めなかったと出す", async () => {
+    expect(await look({ values: () => EXPIRED })).toEqual({ value: null, note: null, reads: 1, reloads: 0 });
+    unmountAll();
+    // 一覧は今のセッションで読み、値を読む間に切り替わる
+    let isCurrent = true;
+    expect(await look({ auth: { isCurrent: async () => isCurrent }, values: () => ((isCurrent = false), EXPIRED) })).toEqual({ value: null, note: FAILED, reads: 1, reloads: 0 });
+  });
+
+  it("本人を確かめた後も同じ理由で断られたら、確かめ直さずに理由を出す", async () => {
+    const stepUp = vi.fn(async () => true);
+    expect(await look({ stepUp, values: () => STEP_UP })).toEqual({ value: null, note: "この操作の前に、本人の確認が必要です", reads: 2, reloads: 0 });
+    expect(stepUp).toHaveBeenCalledOnce();
+  });
+
+  it.each<[string, () => Answer, string, number]>([
+    ["時刻の無い回数の上限", () => refusal(429, "too_many_requests"), "しばらく待ってからやり直してください", 0],
+    ["書き換えられる人でなくなった", () => refusal(403, "forbidden"), "値を読めませんでした。シークレットが変わったか、権限が無くなっています。今の一覧を確認してください。", 1],
+    ["サーバーの失敗", () => refusal(500, "internal"), FAILED, 0],
+    ["結果が無い", () => ({ status: 200, result: { ok: true, results: [] } }), FAILED, 0],
+    [
+      "送れない",
+      () => {
+        throw new Error("作り物の失敗");
+      },
+      FAILED,
+      0,
+    ],
+  ])("%s", async (_label, values, note, reloads) => {
+    expect(await look({ values })).toEqual({ value: null, note, reads: 1, reloads });
   });
 });
 
