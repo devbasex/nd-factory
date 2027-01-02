@@ -2,9 +2,9 @@
 
 クラウドの連携は、利用者がコマンドを 1 つずつ写し、値を書き換え、結果を欄に貼り付けないと設定できない。この設計では、準備を 1 つのスクリプトにまとめ、「自動設定」では利用者の PC が、「管理者に頼む」ではクラウドの管理者が、同じスクリプトを実行する。採らなかった案は[決定の記録](#決定の記録)にある。
 
-nd-factory が回す開発（B）のための製品の機能の設計で、変えるのは nd-factory のコード（A）である。**まだ何も作っていない。** 要求と受け入れ条件は [#4167](https://github.com/devbasex/nd-factory/issues/4167) にある。
+nd-factory が回す開発（B）のための製品の機能の設計で、変えるのは nd-factory のコード（A）である。**「作る順」の 1（準備のスクリプトと「管理者に頼む」）まで作った。自動設定はまだ作っていない。** 要求と受け入れ条件は [#4167](https://github.com/devbasex/nd-factory/issues/4167) にある。
 
-## 今の姿
+## 変える前の姿
 
 ```mermaid
 flowchart LR
@@ -14,8 +14,8 @@ flowchart LR
   U -- "欄に貼り付けて保存" --> F["クラウドの連携"]
 ```
 
-- 手順は `apps/web/src/screens/cloud-guide.ts` が文字として並べるだけで、実行も失敗の案内もしない
-- ロール・プール・プロバイダの名前は、どのプロジェクトでも `nd-factory` である。同じクラウドの 2 つ目のプロジェクトでは名前がぶつかる
+- 手順は `apps/web/src/screens/cloud-guide.ts`（「作る順」の 1 で消した）が文字として並べるだけで、実行も失敗の案内もしなかった
+- ロール・プール・プロバイダの名前は、どのプロジェクトでも `nd-factory` だった。同じクラウドの 2 つ目のプロジェクトでは名前がぶつかった
 - 保存の操作（`cloud_federations.update`）は、チームのオーナー本人だけができ、AI のエージェントの委任からは断る
 - PC の nd ランタイムは、GitHub などのログインを一時のコンテナで行い、URL とコードをフロントへ出す仕組みを既に持つ（[フロントからの認証](../../docs/nd-factory/detail/machine-auth.md)）
 
@@ -89,6 +89,22 @@ HTML は [mock/](mock/) にある。名前・番号・URL は作り物である�
 ![クラウドの連携・読み込めない・PC](./mock/cloud--error--pc.png)
 ![クラウドの連携・読み込めない・スマホ](./mock/cloud--error--mobile.png)
 
+「管理者に頼む」は作ったので、実際のフロントを作り物の値で動かして撮った、次の画像を正とする。モックと違うのは次の所である。
+
+- 「自動設定」のボタンはまだ無い。設定していないクラウドは、「管理者に頼む」を初めから開いておく
+- 貼り付けた後に、番号が自分たちのものかを確かめる文を出す。読み取りだけとは限らない権限と、読めない範囲があれば、その注意も出す
+- 候補が 2 つ以上のときは、貼り付けた欄の下に並べて選ぶ
+
+| 様子 | PC | スマートフォン |
+| --- | --- | --- |
+| 管理者に頼む | [画像](../../docs/nd-factory/manual/images/cloud-federation-ask.webp) | [画像](../../docs/nd-factory/mock/issue-4167-ask-phone.webp) |
+| 返ってきた文字を貼り付けた | [画像](../../docs/nd-factory/manual/images/cloud-federation-pasted.webp) | [画像](../../docs/nd-factory/mock/issue-4167-pasted-phone.webp) |
+| 候補が 2 つある | [画像](../../docs/nd-factory/manual/images/cloud-federation-choose.webp) | [画像](../../docs/nd-factory/mock/issue-4167-choose-phone.webp) |
+| 読めない範囲がある（Google Cloud） | [画像](../../docs/nd-factory/mock/issue-4167-gcp.webp) | [画像](../../docs/nd-factory/mock/issue-4167-gcp-phone.webp) |
+| 別のプロジェクトの結果を貼り付けた | [画像](../../docs/nd-factory/manual/images/cloud-federation-wrong.webp) | [画像](../../docs/nd-factory/mock/issue-4167-wrong-phone.webp) |
+| 保存した | [画像](../../docs/nd-factory/manual/images/cloud-federation-saved.webp) | [画像](../../docs/nd-factory/mock/issue-4167-saved-phone.webp) |
+| メンバーが開いた | [画像](../../docs/nd-factory/manual/images/cloud-federation-member.webp) | [画像](../../docs/nd-factory/mock/issue-4167-member-phone.webp) |
+
 「空」の様子は「設定する前」と同じなので、別に描かない。書体は IPA ゴシックで撮ったので、実際のフロントとは字形が少し違う。
 
 ## 自動設定
@@ -142,7 +158,7 @@ HTML は [mock/](mock/) にある。名前・番号・URL は作り物である�
 
 ## 準備のスクリプト
 
-`bash` と `jq` で書き、調べる（`check`）と作る（`apply`）の 2 つの動きを持つ。自動設定は `check` の結果を見せてから `apply` を打つ。管理者は続けて両方を打つ。`apply` も初めに調べ直し、確かめた後に様子が変わっていれば作らずに止まる。
+`bash` と `jq` で書き、調べる（`check`）と作る（`apply`）の 2 つの動きを持つ。自動設定は `check` の結果を見せてから `apply` を打つ。管理者に渡すのは `apply` だけである。`apply` も初めに調べ直す。自動設定では、確かめた後に様子が変わっていれば作らずに止まる。
 
 ### 既にあるものの見分け方
 
@@ -154,7 +170,8 @@ HTML は [mock/](mock/) にある。名前・番号・URL は作り物である�
 | Google Cloud | プロバイダの発行者がこの発行者で、`google.subject` が `assertion.sub` である。属性の条件が無いか、このプロジェクトの `sub` との一致だけである。プールかプロバイダが無効か削除済みなら使えると見なさない |
 
 - 使えるかを決められなかったものは、件数を結果に出す。使えるものとして出さない
-- 権限は、AWS は付いているポリシーの名前（直に書いたものは「独自のポリシー」）、Google Cloud はその主体に付いたロールである。サービスアカウントを通す形なら、そのアドレスと、そのロールを出す
+- 権限は、AWS は付いているポリシーの名前（直に書いたものは「独自のポリシー」）、Google Cloud はプロジェクト・フォルダ・組織で、その主体と、プールの全体や属性（`principalSet`）に付いたロールである。サービスアカウントを通す形は別の候補にし、そのアドレスと、そのロールも出す
+- Google Cloud でフォルダ・組織・サービスアカウントのどれかを読めなければ、「ほかにも権限があるかもしれません」を結果と確かめに出す。プロジェクトの権限を読めなければ止まる
 - 付いている権限が、この準備の付けるものと違えば、「読み取りだけとは限りません」を添える
 
 | 見つかった数 | 動き |
@@ -211,7 +228,7 @@ HTML は [mock/](mock/) にある。名前・番号・URL は作り物である�
 - スクリプトは `bash -s <<'ND_FACTORY_SETUP'` から閉じの行までの 1 つのまとまりにし、全体を 1 つの関数に入れる。貼り付けが途中で切れても、半分だけ実行されない
 - 発行者と `sub` は埋めて出す。アカウントの番号とプロジェクトの番号は、スクリプトが読む。書き換える所は無い
 - プロジェクトの名前は、`#` の後の注記にだけ入れ、改行と制御文字を除く。名前に入れた文字が、コマンドとして動かないようにする
-- `!` を使わない。対話のシェルが履歴の呼び出しとして読み替えるためである
+- `!` とタブを使わない。対話のシェルが、履歴の呼び出しと補完として読み替えるためである
 
 | クラウド | 開き方 | 対象の決まり方 |
 | --- | --- | --- |
@@ -227,7 +244,8 @@ HTML は [mock/](mock/) にある。名前・番号・URL は作り物である�
 | `cloud` | `aws` か `gcp` |
 | `issuer`・`subject` | どの設置の、どのプロジェクトの結果か |
 | `account` | アカウントの番号か、プロジェクトの番号と ID |
-| `candidates` | 使えるロールかプロバイダ。値・サービスアカウント・新しく作ったか・今の権限の名前（20 件まで。超えた分は件数） |
+| `candidates` | 使えるロールかプロバイダ。値・サービスアカウント・新しく作ったか・今の権限の名前。候補も権限も 20 件までで、超えた分は件数 |
+| `undecided`・`hidden` | 使えるかを決められなかったものの件数と、読めない範囲があったか |
 
 アクセスキー・token・ログインした人の名前とメールアドレスは入れない。照合の値は欠けた貼り付けを見つけるためで、偽物を見分ける署名ではない。このため、保存の前にアカウントと権限を見せる。
 
@@ -268,13 +286,14 @@ ARN・プロバイダ・サービスアカウントを直に入れる欄は消�
 
 | ファイル | 変えること |
 | --- | --- |
-| `packages/contracts/data/cloud-setup/aws.sh`・`gcp.sh`（新しく作る） | 準備のスクリプト。フロントと nd ランタイムの両方がここから読む |
+| `packages/contracts/data/cloud-setup/common.sh`・`aws.sh`・`gcp.sh`（新しく作る） | 準備のスクリプト。フロントと nd ランタイムの両方が、ここから作る `generated/cloud-setup-files.json` を読む |
 | `packages/contracts/src/cloud-setup.ts`（新しく作る） | スクリプトへ値を埋める関数、段と失敗の種類、結果の文字の形と読み取り |
 | `packages/contracts/src/operations/cloud-setups.ts`・`rows/local/cloud-setups.ts`（新しく作る） | 操作と行 |
 | `packages/contracts/data/feature-flags/cloud_setup.json`・`data/runtime-features/cloud_setup.json`（新しく作る） | トグルと、PC の機能 |
 | `apps/api/src/modules/local/cloud-setups.ts`（新しく作る） | 指示・知らせ・保存。保存は `modules/projects/cloud-federation.ts` の行の作り方を使う |
 | `apps/nd-runtime/src/cloud-setups.ts`（新しく作る）・`docker-operations/`・`session-manager/one-off-args.ts` | 準備のコンテナ・ログイン・スクリプトの実行・片付け。段階の知らせと鍵は `ndf-auths.ts` から共通の部品へ出す |
 | `apps/web/src/screens/cloud-federation.tsx` | 2 つの道・設定済みの値。値の欄を消す |
+| `apps/web/src/screens/cloud-admin-request.tsx`（新しく作る） | 「管理者に頼む」の中身。頼む文のコピーと、貼り付けた文字の確かめ |
 | `apps/web/src/screens/cloud-guide.ts` | 消す。頼む文は翻訳のファイルに、スクリプトは contracts に置く |
 | `apps/web/src/i18n/messages/{ja,en}/` | 文言と頼む文 |
 | `docs/nd-factory/fragments/detail/secrets/`・`docs/nd-factory/manual/secrets-and-logins.md`・テスト手順書 | 「利用者の手順」と「プロジェクトの設定で使う」を書き直す |
