@@ -12,11 +12,12 @@ export type ReportParts = {
   place: ReportPlace | null;
   errors: FrontState["errors"] | null;
   api_failures: FrontState["api_failures"] | null;
+  notice_presses: FrontState["notice_presses"] | null;
   versions: FrontState["versions"];
 };
 export type ReportItem = keyof ReportParts;
 /** ダイアログに並べる順。状態の行の中の順も同じ */
-export const REPORT_ITEMS = ["page", "place", "errors", "api_failures", "versions"] as const satisfies readonly ReportItem[];
+export const REPORT_ITEMS = ["page", "place", "errors", "api_failures", "notice_presses", "versions"] as const satisfies readonly ReportItem[];
 
 /** 送る文。外した項目は、外したことも書かない */
 export function reportMessage(text: string, at: string, parts: ReportParts, isPicked: (item: ReportItem) => boolean): string {

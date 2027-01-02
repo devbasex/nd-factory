@@ -6,8 +6,8 @@ import { saveConfig } from "../../src/sw/cache-rules.ts";
 import { CONFIG, fakeCaches } from "./fake-caches.ts";
 
 type Handler = (event: unknown) => void;
-// 開いているページ。reply は、一覧の読み直しの頼みへの返事。無ければ、前の版のページのように返事をしない
-type Page = { id: string; visible?: boolean; focused?: boolean; nested?: boolean; gone?: boolean; reply?: Promise<"listed" | "closed"> };
+// 開いているページ。stays は、前に出す操作が成功と返るのに前に出ない窓。reply は、一覧の読み直しの頼みへの返事。無ければ、前の版のページのように返事をしない
+type Page = { id: string; visible?: boolean; focused?: boolean; nested?: boolean; gone?: boolean; stays?: boolean; reply?: Promise<"listed" | "closed"> };
 const ORIGIN = "https://app.example.invalid";
 
 async function load(network: (path: string, signal?: AbortSignal | null) => Response | Error | Promise<Response>, pages: readonly Page[] = []) {
@@ -30,9 +30,13 @@ async function load(network: (path: string, signal?: AbortSignal | null) => Resp
   const fetched: string[] = [];
   const calls: string[] = [];
   const shown: object[] = [];
+  // ページごとの、最後に知らされた、通知を押した後の段階
+  const told = new Map<string, object[]>();
+  // 新しく開く操作の失敗。無ければ開ける
+  const opening: { fails: Error | null } = { fails: null };
   // 端末に並んでいる通知。同じ tag は 1 つに置き換わる
   const tray = new Map<string, object>();
-  const windowsOf = (opened: readonly Page[]) => opened.map(({ id, visible = false, focused = false, nested = false, gone = false, reply }) => ({
+  const windowsOf = (opened: readonly Page[]) => opened.map(({ id, visible = false, focused = false, nested = false, gone = false, stays = false, reply }) => ({
     id,
     frameType: nested ? "nested" : "top-level",
     visibilityState: visible ? "visible" : "hidden",
@@ -40,8 +44,10 @@ async function load(network: (path: string, signal?: AbortSignal | null) => Resp
     focus: async () => {
       if (gone) throw new TypeError("gone");
       calls.push(`focus ${id}`);
+      return { focused: !stays };
     },
-    postMessage: (message: { type: string; tag?: string; url?: string }, [port]: MessagePort[] = []) => {
+    postMessage: (message: { type: string; tag?: string; url?: string; presses?: object[] }, [port]: MessagePort[] = []) => {
+      if (message.type === "notice-presses") return void told.set(id, message.presses!);
       calls.push(`${message.type} ${id} ${message.tag ?? message.url}`);
       void reply?.then((answer) => port?.postMessage(answer));
     },
@@ -51,7 +57,11 @@ async function load(network: (path: string, signal?: AbortSignal | null) => Resp
   const reopen = (opened: readonly Page[]) => void (windows = windowsOf(opened));
   vi.stubGlobal("self", {
     skipWaiting: async () => void calls.push("skipWaiting"),
-    clients: { claim: async () => void calls.push("claim"), openWindow: async (url: string) => void calls.push(`open ${url}`), matchAll: async () => windows },
+    clients: { claim: async () => void calls.push("claim"), openWindow: async (url: string) => {
+      calls.push(`open ${url}`);
+      if (opening.fails !== null) throw opening.fails;
+      return {};
+    }, matchAll: async () => windows },
     registration: {
       showNotification: async (title: string, options: NotificationOptions) => {
         shown.push({ title, ...options });
@@ -86,7 +96,7 @@ async function load(network: (path: string, signal?: AbortSignal | null) => Resp
   };
   const config = async (name: string) =>
     ((await fake.stores.get(name)?.get("/config.json")?.clone().json()) as { client_id: string } | undefined)?.client_id;
-  return { ...fake, reopen, handlers, fetched, calls, shown, tray, lifecycle, request, config };
+  return { ...fake, reopen, handlers, fetched, calls, shown, told, opening, pageOf: (id: string) => windows.find((w) => w.id === id), tray, lifecycle, request, config };
 }
 
 const offline = () => new TypeError("offline");
@@ -347,7 +357,7 @@ describe("通知と、開いているページの一覧（#2290）", () => {
   });
 
   // 開いたページが、タブの印を知らせる
-  const mark = (sw: Awaited<ReturnType<typeof load>>, id: string, tab: string) => sw.lifecycle("message", { data: { type: "notice-tab", tab }, source: { id }, ports: [] });
+  const mark = (sw: Awaited<ReturnType<typeof load>>, id: string, tab: string) => sw.lifecycle("message", { data: { type: "notice-tab", tab }, source: sw.pageOf(id), ports: [] });
   const shownData = (sw: Awaited<ReturnType<typeof load>>) => (sw.shown.at(-1) as { data: object }).data;
   const LISTED = Promise.resolve("listed" as const);
 
@@ -403,5 +413,74 @@ describe("通知と、開いているページの一覧（#2290）", () => {
     const sw = await load(online("first"), [{ id: "from", gone: true }]);
     await press(sw, { url: URL_Y, client: "from" });
     expect(sw.calls).toEqual(["close", `open ${URL_Y}`]);
+  });
+
+  describe("押した後の段階（#4121）", () => {
+    const FROM = { url: URL_Y, client: "from", tab: "tab" };
+
+    it("通知を出したページがあれば、端末の読み書きが終わらなくても前に出す", async () => {
+      const sw = await load(online("first"), [{ id: "seen", visible: true }, { id: "from" }]);
+      // 開く要求に、いつまでも答えない
+      globalThis.indexedDB = { open: () => new EventTarget() } as unknown as IDBFactory;
+      void press(sw, FROM);
+      await pass();
+      expect(sw.calls).toEqual(["close", "focus from", `notice-open from ${URL_Y}`]);
+    });
+
+    it("前に出した結果と窓の数を残し、開いているページと、次に開いたページへ知らせる。依頼の場所は入れない", async () => {
+      const sw = await load(online("first"), [{ id: "other" }, { id: "from", gone: true }, { id: "seen", visible: true, stays: true }]);
+      await press(sw, FROM);
+      const presses = [{ at: expect.any(Number), windows: 3, focus: ["TypeError", "not_focused"], opened: null }];
+      expect(sw.told.get("seen")).toEqual(presses);
+      sw.reopen([{ id: "next" }]);
+      await mark(sw, "next", "tab-next");
+      expect(sw.told.get("next")).toEqual(presses);
+    });
+
+    it("前に出す操作が終わらなくても、そこまでの段階が残る", async () => {
+      const sw = await load(online("first"), [{ id: "from" }]);
+      sw.pageOf("from")!.focus = () => new Promise(() => {});
+      void press(sw, FROM);
+      await vi.waitFor(async () => {
+        await mark(sw, "from", "tab");
+        expect(sw.told.get("from")).toMatchObject([{ windows: 1, focus: ["waiting"], opened: null }]);
+      });
+    });
+
+    it("新しい 3 回だけを残す", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const sw = await load(online("first"), [{ id: "from" }]);
+      for (const at of [1_000, 2_000, 3_000, 4_000]) {
+        vi.setSystemTime(at);
+        await press(sw, FROM);
+      }
+      expect(sw.told.get("from")).toMatchObject([{ at: 2_000 }, { at: 3_000 }, { at: 4_000 }]);
+    });
+
+    it("どこにも開けなければ失敗の種類を残し、次に見えたページで 1 回だけ開かせる", async () => {
+      const sw = await load(online("first"), [{ id: "from", gone: true }]);
+      sw.opening.fails = new DOMException("目印の文", "InvalidAccessError");
+      await press(sw, FROM);
+      expect(sw.told.get("from")).toMatchObject([{ windows: 1, focus: ["TypeError"], opened: "InvalidAccessError" }]);
+      sw.calls.length = 0;
+      sw.reopen([{ id: "hidden" }, { id: "next", visible: true }]);
+      await mark(sw, "hidden", "tab-hidden");
+      expect(sw.calls).toEqual([]);
+      await mark(sw, "next", "tab-next");
+      await mark(sw, "next", "tab-next");
+      expect(sw.calls).toEqual([`notice-open next ${URL_Y}`]);
+    });
+
+    it("開けなかった後に別の通知を開けたら、前の依頼は開かせない", async () => {
+      const sw = await load(online("first"), []);
+      sw.opening.fails = new DOMException("", "InvalidAccessError");
+      await press(sw, FROM);
+      sw.opening.fails = null;
+      await press(sw, { url: `${ORIGIN}/approvals` });
+      sw.calls.length = 0;
+      sw.reopen([{ id: "next", visible: true }]);
+      await mark(sw, "next", "tab-next");
+      expect(sw.calls).toEqual([]);
+    });
   });
 });

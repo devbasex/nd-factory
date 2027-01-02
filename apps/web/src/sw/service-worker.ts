@@ -2,6 +2,7 @@ import { webConfigSchema } from "@nd-factory/contracts/web-config";
 import { type IDBPDatabase, openDB } from "idb";
 import { CACHE_PREFIX, classifyRequest, nextConfigSeq, pickNewestConfig, saveConfig } from "./cache-rules.ts";
 import type { NoticeReply, NoticeRequest } from "./notice-messages.ts";
+import { failureOf, keepUnopened, type PressLog, readPresses, startPress, takeUnopened } from "./notice-presses.ts";
 
 // フロントの殻と設定の値だけを保存する Service Worker。開いているタブには読み込んだ版の 1 揃いを返し続け（#12 の決定 2）、
 // フロント（update.ts）が切り替えを頼んだときだけ、どのタブの受け持ちも一度にこの版へ移す
@@ -22,7 +23,7 @@ type OpenWindow = {
   visibilityState: DocumentVisibilityState;
   focused: boolean;
   postMessage(message: NoticeRequest, transfer?: Transferable[]): void;
-  focus(): Promise<unknown>;
+  focus(): Promise<{ focused: boolean }>;
 };
 type Scope = {
   location: { origin: string };
@@ -44,7 +45,7 @@ type Scope = {
   addEventListener(type: "notificationclick", listener: (event: Waitable & { notification: { data: unknown; close(): void } }) => void): void;
   addEventListener(
     type: "message",
-    listener: (event: Waitable & { data: unknown; source: { id: string } | null; ports: readonly { postMessage(m: unknown): void }[] }) => void,
+    listener: (event: Waitable & { data: unknown; source: OpenWindow | null; ports: readonly { postMessage(m: unknown): void }[] }) => void,
   ): void;
 };
 
@@ -196,21 +197,70 @@ async function showNotice({ title, body, url, tag, kind }: Pushed): Promise<void
 sw.addEventListener("push", (event) => event.waitUntil(showNotice((event.data?.json() ?? {}) as Pushed)));
 
 // 通知を出したページ、読み込み直した同じタブ、見えているページ、最近前に出したページの順に前に出してみて、フロントの中の移動で開かせる
-// （読み込み直すと、書きかけの入力を失う）。1 つも無いか、どれも前に出せないときだけ新しく開く
-async function openNotice(url: string, { client, tab }: NoticeData): Promise<void> {
-  const windows = await openWindows();
+// （読み込み直すと、書きかけの入力を失う）。1 つも無いか、どれも前に出せないときだけ新しく開く。
+// 押した操作の効き目が切れると前に出せないので、印を読むのは、通知を出したページが無いか、前に出せなかったときだけにする
+async function* pagesInOrder(windows: readonly OpenWindow[], { client, tab }: NoticeData): AsyncGenerator<OpenWindow> {
+  const from = windows.filter((w) => w.id === client);
+  yield* from;
   const tabs = tab === undefined ? [] : await Promise.all(windows.map((w) => tabOf(w.id)));
-  const ordered = [windows.filter((w) => w.id === client), windows.filter((_, i) => tab !== undefined && tabs[i] === tab), windows.filter((w) => w.visibilityState === "visible"), windows];
-  for (const page of new Set(ordered.flat())) {
+  const rest = [windows.filter((_, i) => tab !== undefined && tabs[i] === tab), windows.filter((w) => w.visibilityState === "visible"), windows];
+  for (const page of new Set(rest.flat())) if (!from.includes(page)) yield page;
+}
+
+/** 前に出せた最初のページに開かせる。どれも前に出せなければ偽 */
+async function openInPage(url: string, pages: AsyncIterable<OpenWindow>, { press, keep }: PressLog): Promise<boolean> {
+  for await (const page of pages) {
+    const nth = press.focus.length;
     try {
-      await page.focus();
-    } catch {
-      // 探してから前に出すまでに閉じられた
+      const focusing = page.focus();
+      press.focus.push("waiting");
+      void keep();
+      press.focus[nth] = (await focusing).focused ? "focused" : "not_focused";
+    } catch (error) {
+      // 探してから前に出すまでに閉じられたか、ブラウザーが断った
+      press.focus[nth] = failureOf(error);
       continue;
     }
-    return page.postMessage({ type: "notice-open", url });
+    page.postMessage({ type: "notice-open", url });
+    return true;
   }
-  await sw.clients.openWindow(url);
+  return false;
+}
+
+/** 新しく開く。開けなければ偽 */
+async function openNew(url: string, { press, keep }: PressLog): Promise<boolean> {
+  try {
+    const opening = sw.clients.openWindow(url);
+    press.opened = "waiting";
+    void keep();
+    press.opened = (await opening) === null ? "no_window" : "opened";
+    return true;
+  } catch (error) {
+    press.opened = failureOf(error);
+    return false;
+  }
+}
+
+// 段階の書き込み（keep）は、前に出す操作を遅らせないよう、開き終えるまで待たない。途中で止まっても、どこまで進んだかが残る
+async function openNotice(url: string, data: NoticeData): Promise<void> {
+  const log = startPress();
+  const listing = openWindows();
+  void log.keep();
+  const windows = await listing;
+  log.press.windows = windows.length;
+  const isOpen = (await openInPage(url, pagesInOrder(windows, data), log)) || (await openNew(url, log));
+  await keepUnopened(isOpen ? null : url);
+  await log.keep();
+  const presses = await readPresses();
+  for (const page of windows) page.postMessage({ type: "notice-presses", presses });
+}
+
+// 開いたか見えるようになったページに、残っている段階を知らせ、前に開けなかった依頼を開かせる。見えていないページには開かせない
+async function greet(page: OpenWindow): Promise<void> {
+  const presses = await readPresses();
+  if (presses.length > 0) page.postMessage({ type: "notice-presses", presses });
+  const url = page.visibilityState === "visible" ? await takeUnopened() : undefined;
+  if (url !== undefined) page.postMessage({ type: "notice-open", url });
 }
 
 sw.addEventListener("notificationclick", (event) => {
@@ -228,7 +278,7 @@ sw.addEventListener("message", (event) => {
     asked = true;
     return event.waitUntil(sw.skipWaiting());
   }
-  if (data?.type === "notice-tab" && typeof data.tab === "string" && event.source !== null) return event.waitUntil(keepTab(event.source.id, data.tab));
+  if (data?.type === "notice-tab" && typeof data.tab === "string" && event.source !== null) return event.waitUntil(Promise.all([keepTab(event.source.id, data.tab), greet(event.source)]));
   const [port] = event.ports;
   if (data?.type !== "config" || port === undefined) return;
   event.waitUntil(
