@@ -148,6 +148,32 @@ function issuerOf(token: string): unknown {
   return isRecord(payload) ? payload["iss"] : undefined;
 }
 
+const isFiniteNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const isFilledText = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+
+// 使える期間（exp と nbf）の外れ。期間の中なら null
+function periodFault(payload: Readonly<Record<string, unknown>>, nowMs: number, expiredGraceMs: number): TokenFault | null {
+  const { exp, nbf } = payload;
+  // aws-jwt-verify は exp が無ければ期限を照らさないため、有限の数の exp を必須にする
+  if (!isFiniteNumber(exp)) return "shape";
+  if (exp * 1000 + expiredGraceMs <= nowMs) return "expired";
+  if (nbf === undefined) return null;
+  if (!isFiniteNumber(nbf)) return "shape";
+  return nbf * 1000 > nowMs ? "expired" : null;
+}
+
+// 署名を確かめた token の中身から、使う項目を取り出す
+function claimsOf(payload: Readonly<Record<string, unknown>>, nowMs: number, expiredGraceMs: number): CheckResult<CognitoClaims> {
+  // username と auth_time は、結び直す前の token を断つ照らし（authenticate）と、結ぶときの新しさの照らしに使うため必須にする。
+  // origin_jti は、つなぐ流れを始めたセッションに結ぶためのセッションの識別子で、必須にする
+  const { sub, username, auth_time: authTime, origin_jti: originJti } = payload;
+  if (!isFilledText(sub)) return unauthorized("shape");
+  const fault = periodFault(payload, nowMs, expiredGraceMs);
+  if (fault !== null) return unauthorized(fault);
+  if (!isFilledText(username) || !isFiniteNumber(authTime) || !isFilledText(originJti)) return unauthorized("shape");
+  return { ok: true, value: { sub, username, authTime, originJti } };
+}
+
 export function createCognitoCheck(config: CognitoConfig, options: CognitoCheckOptions = {}): CognitoCheck {
   const issuers = issuersOf(config.userPoolId);
   const fetcher = options.fetcher ?? new SimpleFetcher({ defaultRequestOptions: { responseTimeout: IDP_KEYS_POLICY.response_timeout_ms } });
@@ -160,25 +186,7 @@ export function createCognitoCheck(config: CognitoConfig, options: CognitoCheckO
     if (typeof iss !== "string") return unauthorized("shape");
     if (!issuers.includes(iss)) return unauthorized("endpoint");
     try {
-      const payload = await verifier.verify(token);
-      const sub = payload.sub;
-      if (typeof sub !== "string" || sub.length === 0) return unauthorized("shape");
-      // aws-jwt-verify は exp が無ければ期限を照らさないため、有限の数の exp を必須にする
-      const exp: unknown = payload.exp;
-      if (typeof exp !== "number" || !Number.isFinite(exp)) return unauthorized("shape");
-      if (exp * 1000 + expiredGraceMs <= nowMs) return unauthorized("expired");
-      const nbf: unknown = payload.nbf;
-      if (nbf !== undefined && (typeof nbf !== "number" || !Number.isFinite(nbf))) return unauthorized("shape");
-      if (typeof nbf === "number" && nbf * 1000 > nowMs) return unauthorized("expired");
-      // 結び直す前の token を断つ照らし（authenticate）と、結ぶときの新しさの照らしに使うため、username と有限の数の auth_time を必須にする
-      const username: unknown = payload.username;
-      if (typeof username !== "string" || username.length === 0) return unauthorized("shape");
-      const authTime: unknown = payload.auth_time;
-      if (typeof authTime !== "number" || !Number.isFinite(authTime)) return unauthorized("shape");
-      // つなぐ流れを始めたセッションに結ぶため、セッションの識別子 origin_jti を必須にする
-      const originJti: unknown = payload.origin_jti;
-      if (typeof originJti !== "string" || originJti.length === 0) return unauthorized("shape");
-      return { ok: true, value: { sub, username, authTime, originJti } };
+      return claimsOf(await verifier.verify(token), nowMs, expiredGraceMs);
     } catch (error) {
       if (isUnavailable(error)) return { ok: false, reason: "unavailable", cause: causeOf(error) };
       return unauthorized(faultOf(error));
