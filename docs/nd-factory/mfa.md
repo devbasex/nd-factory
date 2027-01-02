@@ -327,7 +327,7 @@ stateDiagram-v2
 ![手段をすべて失ったとき・PC](mock/mfa/issue-3717-pc-lost.webp)
 ![手段をすべて失ったとき・スマートフォン](mock/mfa/issue-3717-phone-lost.webp)
 ![登録し直しの途中・スマートフォン](mock/mfa/issue-3717-phone-redo.webp)
-![登録し直しの途中が終わった後・PC](mock/mfa/issue-4128-pc-redo-over.webp)
+![登録し直しの途中が終わった後・PC](manual/images/mfa-register-redo-over.webp)
 ![登録し直しの途中が終わった後・スマートフォン](mock/mfa/issue-4128-phone-redo-over.webp)
 ![設定・登録済み・PC](mock/mfa/issue-3717-pc-ready.webp)
 ![設定・未登録・スマートフォン](mock/mfa/issue-3717-phone-none.webp)
