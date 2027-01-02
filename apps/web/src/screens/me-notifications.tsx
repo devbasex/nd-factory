@@ -220,6 +220,12 @@ function TargetRow({ target, isHere, isStopped, online, busy, detailsNoteId, rem
   );
 }
 
+/** このブラウザーで通知を受け取っていないことと、次にすることの文言。どの行が古い通知先かは見分けられないので、端末の通知先が残っていれば、削除して追加し直せることも伝える */
+function notReceivingKey(targets: Target[]): MessageKey {
+  if (Notification.permission === "denied") return "screens.me.targets.notHereDenied";
+  return targets.some(({ kind }) => kind === "web_push") ? "screens.me.targets.notHereOld" : "screens.me.targets.notHere";
+}
+
 export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
   const { t } = useI18n();
   const spec = useMemo(
@@ -238,13 +244,17 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
   const flags = use(FeatureFlagsContext);
   const detailsNoteId = useId();
   const removeNoteId = useId();
-  const [here, setHere] = useState<string | null>(null);
+  // この端末の購読の要約値。undefined はまだ調べていない、null は購読が無い
+  const [here, setHere] = useState<string | null | undefined>(undefined);
   const adding = useAdding(action, publicKey);
   const batching = useBatching(action);
   const targets = read.kind === "rows" || read.kind === "empty" ? read.value : null;
   const count = targets === null ? null : targets.length;
   useEffect(() => onCount?.(count), [count, onCount]);
   useEffect(() => untilCleanup(fingerprintHere(), setHere), [targets]);
+
+  // 受け取れないブラウザー（noPush）と、端末を足せない設置では、次にすることが違うので出さない
+  const isNotReceivingHere = publicKey !== undefined && canPush() && targets !== null && here !== undefined && !targets.some(({ fingerprint }) => fingerprint === here);
 
   const setShown = ({ destination_id }: Target, show_details: boolean) => {
     action.run(UPDATE, { show_details }, { ids: { destination_id } }, show_details ? "screens.me.targets.detailsShown" : "screens.me.targets.detailsHidden");
@@ -265,6 +275,11 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
       <h2>{t("screens.me.targets.title")}</h2>
       <p className="nd-note">{t("screens.me.targets.help")}</p>
       <ActionNotes action={action} online={online} />
+      {isNotReceivingHere ? (
+        <p role="status" data-part="not-receiving-here">
+          {t(notReceivingKey(targets))}
+        </p>
+      ) : null}
       <p>
         {publicKey === undefined || !canPush() ? null : (
           <Button needsConnection={!online} disabled={action.busy || targets === null} onClick={() => adding.setAdding("web_push")}>
