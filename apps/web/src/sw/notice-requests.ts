@@ -1,6 +1,7 @@
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { useEffect, useRef } from "react";
+import { rememberNoticePresses } from "../offline/front-failures.ts";
 import { closeNotices } from "./close-notices.ts";
 import { type NoticeReply, noticeRequest, type NoticeTab } from "./notice-messages.ts";
 
@@ -53,6 +54,7 @@ export function useNoticeRequests(page: NoticePage): void {
         if (url.origin === window.location.origin) void now.current.open(`${url.pathname}${url.search}`);
         return;
       }
+      if (request.data.type === "notice-presses") return rememberNoticePresses(request.data.presses);
       const { tag } = request.data;
       if (port === undefined) return;
       if (now.current.listed.has(tag)) return port.postMessage("listed" satisfies NoticeReply);
@@ -71,7 +73,16 @@ export function useNoticeRequests(page: NoticePage): void {
       );
     };
     container.addEventListener("message", onMessage);
-    void container.ready.then(({ active }) => active?.postMessage({ type: "notice-tab", tab: tabMark() } satisfies NoticeTab));
-    return () => container.removeEventListener("message", onMessage);
+    const tell = () => void container.ready.then(({ active }) => active?.postMessage({ type: "notice-tab", tab: tabMark() } satisfies NoticeTab));
+    // 通知を押しても前に出なかったページへ、人が自分で戻ったときにも、その依頼を受け取る
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tell();
+    };
+    tell();
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      container.removeEventListener("message", onMessage);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
 }

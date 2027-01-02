@@ -2,7 +2,7 @@ import { developmentConfirmationCard } from "@nd-factory/contracts/development/c
 import { DECISIONS_HEADINGS, DRAFT_STATUS, REQUIREMENTS_HEADINGS } from "@nd-factory/contracts/development/documents";
 import { developmentProgressCard, type DevelopmentProgressKind, isWaitingForPerson } from "@nd-factory/contracts/development/progress";
 import { contentDigest } from "@nd-factory/core/development/content-digest";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NDF_WAIT_MS } from "../src/development-ndf.ts";
 import { main } from "../src/main.ts";
 import { createApi, createGithub, createHome, HOME, HOME_HISTORY, HOME_PROJECT, MACHINE, merge, MISSION_NUMBER, MISSION_TITLE, NAME, OTHER_MACHINE, OTHER_TEAM, PROJECT, type Pull, type Repo, repo, TEAM, THEME } from "./development-world.ts";
@@ -10,6 +10,9 @@ import { fakeIo } from "./support.ts";
 
 // 開発への移行を、渡すものの確認からプロジェクトのセッションの開始まで進める所（docs/nd-factory/detail/development-start.md の「進め方」）。
 // git は本物で、GitHub と nd-factory の API は状態を持つ偽物を使う
+
+// 1 つのテストが本物の git を 200 回ほど順に起こすので、混んだ実行機では既定の 5 秒に収まらない
+vi.setConfig({ testTimeout: 30_000 });
 
 const written = (headings: Readonly<Record<string, { readonly ja: string }>>, over: Readonly<Record<string, string>> = {}): string =>
   `${[DRAFT_STATUS.ja, ...Object.entries(headings).map(([key, { ja }]) => `## ${ja}\n\n${over[key] ?? "無し"}`)].join("\n\n")}\n`;

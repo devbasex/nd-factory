@@ -24,11 +24,13 @@
       "place": "プロジェクトとリポジトリの名前",
       "errors": "出ているエラー",
       "api_failures": "直前の API の失敗",
+      "notice_presses": "通知を押した後の動き",
       "versions": "バージョン"
     },
     "none": "{{item}}: ありません",
     "failure": "{{operation}} が {{status}}（{{times}} 回、最後は {{at}}）",
     "failureNetwork": "{{operation}} の通信に失敗（{{times}} 回、最後は {{at}}）",
+    "noticePress": "{{at}} に押した通知（開いていた窓 {{windows}}、前に出した結果 {{focus}}、新しく開いた結果 {{opened}}）",
     "versions": "フロント {{web}}・nd ランタイム {{runtime}}",
     "unknown": "不明",
     "raw": "AI に渡す文をそのまま見る",
