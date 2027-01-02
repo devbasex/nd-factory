@@ -22455,6 +22455,10 @@
 "type": "boolean"
 },
 
+"settings_backup": {
+"type": "boolean"
+},
+
 "session_carry": {
 "type": "boolean"
 },
@@ -23552,6 +23556,7 @@
 "handoff",
 "session_move",
 "secret_check",
+"settings_backup",
 "session_carry",
 "quota_state",
 "stored_bytes_30d",
@@ -31385,6 +31390,13 @@
 ],
 "additionalProperties": false
 },
+"tailnet_unavailable": {
+"type": "string",
+"enum": [
+"not_installed",
+"not_logged_in"
+]
+},
 "code_at": {
 "anyOf": [
 {
@@ -31416,7 +31428,8 @@
 "enum": [
 "start",
 "stop",
-"remove"
+"remove",
+"serve"
 ]
 },
 {

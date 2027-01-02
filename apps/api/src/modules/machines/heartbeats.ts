@@ -323,7 +323,8 @@ async function askReads({ auth, request, deps, local, context, nowMs, settle }: 
   const { row } = auth;
   // 読めなければ載せず、次のハートビートで渡す
   const extensionAnswers = isExtendable && !request.paused ? await settle("延長の答えを読めない", [], () => local.contextExtensionAnswers(deps.db, auth.machineId, nowMs)) : [];
-  const localEnvsWanted = hasLocalEnvs && !request.paused ? await settle("ローカル検証環境への頼みを読めない", [], () => local.localEnvsWanted(deps.db, row)) : [];
+  const canServe = async (): Promise<boolean> => supportsFeature(context.runtime, "local_environment_serve") && (await deps.featureFlags?.isOn("local_environment.serve", auth.userId)) === true;
+  const localEnvsWanted = hasLocalEnvs && !request.paused ? await settle("ローカル検証環境への頼みを読めない", [], () => local.localEnvsWanted(deps.db, row, canServe)) : [];
   // 設定の控えを書かせるか（#2119）。一時停止の間は読まない。読めなければ載せず、次のハートビートで知らせる
   const hasSettingsBackup = !request.paused && (await settle("設定の控えの状態を読めない", false, () => local.settingsBackupWanted(deps.db, row, nowMs)));
   // この PC で今打てる接続の確認があるか（#2186）。前の版と一時停止の間は読まず、読めなければ載せない

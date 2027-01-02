@@ -1,0 +1,9 @@
+{
+  "order": 370,
+  "description": "ローカル検証環境を、本人の頼みで Tailscale の `serve` に出すこと。PC の名前が公開の台帳に載ると取り消せないので、運用のトグルとして残し、片付けない",
+  "descriptionKey": "feature_flag.local_environment_serve",
+  "defaultValue": true,
+  "kind": "ops",
+  "removeBy": null,
+  "issue": "#4111"
+}

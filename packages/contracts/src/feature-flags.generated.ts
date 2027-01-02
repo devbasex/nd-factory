@@ -38,4 +38,5 @@ export const FLAG_DEFINITIONS = {
   "first_guide": { descriptionKey: "feature_flag.first_guide", defaultValue: true, kind: "release", removeBy: "2027-04-01", issue: "#3953" },
   "session_settings": { descriptionKey: "feature_flag.session_settings", defaultValue: true, kind: "release", removeBy: "2027-04-01", issue: "#3877" },
   "front_check": { descriptionKey: "feature_flag.front_check", defaultValue: true, kind: "ops", removeBy: null, issue: "#3989" },
+  "local_environment.serve": { descriptionKey: "feature_flag.local_environment_serve", defaultValue: true, kind: "ops", removeBy: null, issue: "#4111" },
 } as const;

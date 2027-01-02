@@ -316,10 +316,10 @@ NDF の Skill が、同じ環境定義から compose のファイルを作り、
 ```
 
 - `reason` は、止まった理由（`user`・`last_session`・`idle`・`machine`・`storage`）で、止まっているときだけ入る。フロントの文は [持ち主と寿命](#持ち主と寿命) の表のとおりに出し分ける
-- 最後に使った時刻（`last_used_at`）と、空きが足りずに始められなかったときの足りない量（`storage_shortage_mb`）は、あるときだけ入る
+- 最後に使った時刻（`last_used_at`）と、空きが足りずに始められなかったときの足りない量（`storage_shortage_mb`）と、頼まれた `serve` を張れなかった理由（`tailnet_unavailable`）は、あるときだけ入る
 - `state` は `preparing`（準備中）・`running`（動作中）・`stopped`（停止中）・`failed`（起動できません）の 4 つ。正本は PC の Docker で、API は最後に届いた写しを持つ（Value 10）
 - `urls` の `tailnet` は、Tailscale の `serve` を張っているときだけ入る。SSH の道の URL は `local` と同じ形で、手元の番号に替えて使う
-- `nd-app` の操作は `up`・`status`・`open`・`stop`・`remove`。フロント・API・MCP も同じ操作を持つ（`local_envs.list`・`open`・`start`・`stop`・`remove`。Value 4）
+- `nd-app` の操作は `up`・`status`・`open`・`stop`・`remove`。フロント・API・MCP も同じ操作を持つ（`local_envs.list`・`open`・`start`・`stop`・`remove`。Value 4）。Tailscale の `serve` を始める `local_envs.serve` だけは、`nd-app` に置かず、ミッションの証明にも閉じる。[PC の名前の公開を本人が決める](local-environment-routes.md#tailscale-の決まり)ためである
 - セッションの停止の結果に、連れて止めた検証環境の名前を持つ。止めていなければ空にする
 - リリースのフィーチャートグル `local_environment` の下に置く。通して使えるまでは Off、使えるようになる Pull Request で On にする
 

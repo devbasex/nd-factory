@@ -11,4 +11,4 @@ export const machineRoutes = (_deps: LocalDeps): MachineRoutes => ({ localEnvsHe
 
 export const handlers = (deps: LocalDeps) => localEnvHandlers(deps);
 
-export const TARGETLESS_OPERATIONS = ["local_envs.list", "local_envs.open", "local_envs.start", "local_envs.stop", "local_envs.remove"] as const;
+export const TARGETLESS_OPERATIONS = ["local_envs.list", "local_envs.open", "local_envs.start", "local_envs.stop", "local_envs.serve", "local_envs.remove"] as const;

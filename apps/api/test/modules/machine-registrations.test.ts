@@ -266,10 +266,10 @@ describe("登録の確認の断り（現状固定）", () => {
   const seedCount = (e: Env, active: number) => e.table.seed("local", writeRow(machineCountCodec, { schema_version: 1, version: 1, incarnation: INCARNATION, user_id: OWNER, active }));
   const retire = (e: Env, key: KeyPair) => e.table.seed("local", { ...retiredKeyKey({ fingerprint: key.jkt }), schema_version: 1, fingerprint: key.jkt });
   /** 確認の行を読んだ後、書く直前に割り込む */
-  const beforeWrite = (e: Env, change: () => void) => {
+  const beforeWrite = (e: Env, change: () => unknown) => {
     const write = e.deps.db.transactWrite.bind(e.deps.db);
     vi.spyOn(e.deps.db, "transactWrite").mockImplementationOnce(async (items) => {
-      change();
+      await change();
       return await write(items);
     });
   };
@@ -314,11 +314,56 @@ describe("登録の確認の断り（現状固定）", () => {
     });
   });
 
-  it("数の行がまだ無いときに並んだ登録が行を作れば、上限に達したとは限らないので、今の値を付けない", async () => {
-    const e = await newEnv();
-    const { key, issued } = await found(e);
-    beforeWrite(e, () => seedCount(e, 1));
-    expect(bodyOf(await confirm(e, issued.code, key, issued.confirm_code))).toEqual({ type: "about:blank", status: 409, reason: "machine_limit_reached" });
+  describe("並んだ確認", () => {
+    const activeOf = (e: Env) => e.table.row("local", { pk: `USER#${OWNER}`, sk: "MACHINE_COUNT" })?.["active"];
+    /** 後の方が数を読んでから書くまでの間に、先の方の確認を終える */
+    async function race(e: Env, first: { key: KeyPair; issued: Issued }, second: { key: KeyPair; issued: Issued }) {
+      const replies: Awaited<ReturnType<typeof confirm>>[] = [];
+      beforeWrite(e, async () => replies.push(await confirm(e, first.issued.code, first.key, first.issued.confirm_code)));
+      replies.push(await confirm(e, second.issued.code, second.key, second.issued.confirm_code));
+      return replies.map((reply) => ({ status: reply.statusCode, body: bodyOf(reply) }));
+    }
+
+    it("数の行が無い人の 2 台は、上限に達していなければ両方を登録する", async () => {
+      const e = await newEnv({ limits: { maxMachinesPerUser: 2 } });
+      const [first, second] = [await found(e), await found(e)];
+      expect(await race(e, first, second)).toMatchObject([{ status: 200, body: { result: "registered" } }, { status: 200, body: { result: "registered" } }]);
+      expect([first, second].map(({ issued }) => machineRowNow(e, issued.machine_id)?.["state"])).toEqual(["pending", "pending"]);
+      expect(activeOf(e)).toBe(2);
+    });
+
+    it.each([
+      ["数の行が無い", null, 1],
+      ["数の行がある", 1, 2],
+    ])("%s人の並んだ登録で上限に達したら、後の方を今の数と上限を付けて断り、登録コードは閉じない", async (_name, active, limit) => {
+      const e = await newEnv({ limits: { maxMachinesPerUser: limit } });
+      const [first, second] = [await found(e), await found(e)];
+      if (active !== null) seedCount(e, active);
+      expect(await race(e, first, second)).toMatchObject([{ status: 200 }, { status: 409, body: { reason: "machine_limit_reached", capacity: { now: limit, limit } } }]);
+      expect(machineRowNow(e, second.issued.machine_id)).toBeUndefined();
+      expect(activeOf(e)).toBe(limit);
+      expect((await stepOf(e, second.issued.machine_id))["step"]).toBe("found");
+    });
+
+    it("同じ登録コードの 2 つは、1 つだけを登録し、後の方は登録コードが閉じていると断る", async () => {
+      const e = await newEnv();
+      const one = await found(e);
+      expect(await race(e, one, one)).toMatchObject([{ status: 200 }, { status: 409, body: { reason: "registration_closed" } }]);
+      expect(activeOf(e)).toBe(1);
+    });
+
+    it("数が上限の前後を行き来し続けても、試し直しを打ち切って断る", async () => {
+      const e = await newEnv();
+      const { key, issued } = await found(e);
+      seedCount(e, 9);
+      const write = e.deps.db.transactWrite.bind(e.deps.db);
+      vi.spyOn(e.deps.db, "transactWrite").mockImplementation(async (items) => {
+        seedCount(e, 10);
+        await write(items).finally(() => seedCount(e, 9));
+      });
+      expect(bodyOf(await confirm(e, issued.code, key, issued.confirm_code))).toMatchObject({ reason: "machine_limit_reached", capacity: { now: 10, limit: 10 } });
+      expect(machineRowNow(e, issued.machine_id)).toBeUndefined();
+    });
   });
 
   it("数を読んだ後に上限へ達しても 409 machine_limit_reached", async () => {

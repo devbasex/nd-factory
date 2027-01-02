@@ -143,6 +143,7 @@
     "secret_shares": "Let another project use a secret without showing its value",
     "first_guide": "Guide first-time users through choosing where to start and finishing their first issue",
     "front_check": "Find and fix mismatches between the PC and this site automatically",
+    "local_environment_serve": "Share test environments with your other devices through Tailscale",
     "session_settings": "Let the AI in a development session read its own project's settings and which secrets are registered"
   }
 }

@@ -40,6 +40,7 @@ const PREPARING: LocalEnv = { ...RUNNING, state: "preparing", memory_mb: null, s
 // 頼みを受け取れない版の PC
 const RUNTIME_OUTDATED = { code: "runtime_outdated", status: 409, when: "always", ground: "wait" } as const;
 const MACHINE_OFFLINE = { code: "machine_offline", status: 409, when: "always", ground: "wait" } as const;
+const NOT_RUNNING = { code: "local_env_not_running", status: 409, when: "always", ground: "wait" } as const;
 const REMOVING = { code: "local_env_removing", status: 409, when: "always", ground: "corruption" } as const;
 
 const target = z.strictObject(TARGET);
@@ -53,7 +54,7 @@ export const LOCAL_ENV_OPERATIONS = [
     result: okList(localEnv),
     rowId: "project_id",
     reasons: [FEATURE_DISABLED],
-    examples: { normal: [list([RUNNING, STOPPED])], edge: [list([]), list([PREPARING]), list([{ ...RUNNING, opened_number: "2718281828459045" }]), list([{ ...STOPPED, state: "failed", reason: null, storage_shortage_mb: 3200, requested: "start" }])] },
+    examples: { normal: [list([RUNNING, STOPPED])], edge: [list([]), list([PREPARING]), list([{ ...RUNNING, opened_number: "2718281828459045" }]), list([{ ...RUNNING, tailnet_unavailable: "not_logged_in" }]), list([{ ...STOPPED, state: "failed", reason: null, storage_shortage_mb: 3200, requested: "start" }])] },
   }),
   // 開く先と合言葉。持ち主本人のログインだけが受け取れ、委任とミッションの証明には返さない。
   // 冪等キーを持たない（合言葉を応答の控えに残さない）。止まっている検証環境は起こさない
@@ -61,7 +62,7 @@ export const LOCAL_ENV_OPERATIONS = [
     item: target,
     sameTarget: ["machine_id", "project_id"],
     result: okItem(z.strictObject({ ...TARGET, urls: localEnvStatus.shape.urls, gate_key: localEnvGateKey })),
-    reasons: [FEATURE_DISABLED, MACHINE_OFFLINE, TEAM_NOT_ENABLED, { code: "local_env_not_running", status: 409, when: "always", ground: "wait" }],
+    reasons: [FEATURE_DISABLED, MACHINE_OFFLINE, TEAM_NOT_ENABLED, NOT_RUNNING],
     examples: { normal: [one({ machine_id: MACHINE, project_id: PROJECT_A, urls: RUNNING.urls, gate_key: "EXAMPLE-".repeat(5) })], edge: [] },
   }),
   // 前に写したコードで動かす。もう動いているか準備中なら、何も頼まずに成功を返す（requested は null）
@@ -79,6 +80,15 @@ export const LOCAL_ENV_OPERATIONS = [
     result: requestResult,
     reasons: [FEATURE_DISABLED, MACHINE_OFFLINE, RUNTIME_OUTDATED, REMOVING],
     examples: { normal: [requested("stop")], edge: [requested(null)] },
+  }),
+  // ほかの端末から開けるよう、Tailscale の serve を始める。PC の名前が公開の台帳に載ると取り消せないので、ミッションの証明には閉じ、本人が始める。
+  // 運用のトグル local_environment.serve が Off の間も feature_disabled で断る。もう張ってあれば、何も頼まずに成功を返す
+  human("local_envs.serve", ["F49"], "local_envs.list", { ...AUDIT, ...missionClosed("/me/machines?machine={machine_id}") }, {
+    item: target,
+    sameTarget: ["machine_id", "project_id"],
+    result: requestResult,
+    reasons: [FEATURE_DISABLED, MACHINE_OFFLINE, RUNTIME_OUTDATED, TEAM_NOT_ENABLED, REMOVING, NOT_RUNNING],
+    examples: { normal: [requested("serve")], edge: [requested(null)] },
   }),
   // データも消す。戻せないので、ミッションの証明には閉じ、本人が確定する
   human("local_envs.remove", ["F49"], "local_envs.list", { ...AUDIT, ...missionClosed("/me/machines?machine={machine_id}") }, {
