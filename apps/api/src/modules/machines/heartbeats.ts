@@ -328,8 +328,8 @@ async function settleToggled({ auth, request, deps, local, context, nowMs, settl
   return { isExtendable, hasLocalEnvs };
 }
 
-// PC への頼みの行を読む。どの行の書き込みも印の番号 asks を進めるので、進んでいなければ呼び手が読まない
-async function askReads({ auth, request, deps, local, context, nowMs, settle }: Beat, { isExtendable, hasLocalEnvs }: Awaited<ReturnType<typeof settleToggled>>, hasNoInputs: boolean) {
+// セッションと検証環境と設定の控えへの頼みを読む
+async function sessionAsks({ auth, request, deps, local, context, nowMs, settle }: Beat, { isExtendable, hasLocalEnvs }: Awaited<ReturnType<typeof settleToggled>>) {
   const { row } = auth;
   // 読めなければ載せず、次のハートビートで渡す
   const extensionAnswers = isExtendable && !request.paused ? await settle("延長の答えを読めない", [], () => local.contextExtensionAnswers(deps.db, auth.machineId, nowMs)) : [];
@@ -339,17 +339,32 @@ async function askReads({ auth, request, deps, local, context, nowMs, settle }: 
   const hasSettingsBackup = !request.paused && (await settle("設定の控えの状態を読めない", false, () => local.settingsBackupWanted(deps.db, row, nowMs)));
   // この PC で今打てる接続の確認があるか（#2186）。前の版と一時停止の間は読まず、読めなければ載せない
   const hasSecretChecks = !request.paused && supportsFeature(context.runtime, "secret_check") && (await settle("接続の確認の依頼を読めない", false, () => local.hasSecretChecks(deps.db, row, nowMs)));
+  return { extensionAnswers, localEnvsWanted, hasSettingsBackup, hasSecretChecks };
+}
+
+// 計画とリポジトリへの頼みを読む
+async function planAsks({ auth, request, deps, local, context, nowMs, settle }: Beat) {
   // 一時停止の間は渡さない。読めなければ載せず、次のハートビートで渡す
   const ordersWanted = request.paused ? [] : await settle("順番待ちの並び順の指示を読めない", [], () => local.queueOrdersWanted(deps.db, auth.machineId));
   // 計画に無い自分の Issue / チケット（#2275）。扱えない前の版には渡さない
   const ownAsks = request.paused || !supportsFeature(context.runtime, "own_issues") ? { reads: [], adds: [] } : await settle("計画に無い自分の Issue の頼みを読めない", { reads: [], adds: [] }, () => local.ownIssuesAsks(deps.db, auth.machineId, nowMs));
   // 最初の 1 件の案内を開いた会話がある間だけ、既定のブランチの承認の範囲を読ませる（#4014）。扱えない前の版には渡さない
-  const defaultBranches = request.paused || !supportsFeature(context.runtime, "default_branch_read") ? [] : await settle("既定のブランチを読む頼みを読めない", [], () => local.defaultBranchesWanted(deps.db, row, nowMs));
+  const defaultBranches = request.paused || !supportsFeature(context.runtime, "default_branch_read") ? [] : await settle("既定のブランチを読む頼みを読めない", [], () => local.defaultBranchesWanted(deps.db, auth.row, nowMs));
+  return { ordersWanted, ownAsks, defaultBranches };
+}
+
+// API と MCP とフロントから頼まれた、この PC を測ることと設定することを読む
+async function machineAsks({ auth, request, deps, local, context, nowMs, settle }: Beat) {
   // API と MCP から頼まれた測定（#3839）。頼んだ後にフィーチャートグルが Off になったら渡さない
   const statusReads = request.paused || !supportsFeature(context.runtime, "machine_status_read") ? [] : await settle("所有PC を測る頼みを読めない", [], () => local.machineStatusWanted(deps.db, auth.machineId, nowMs));
   const statusWanted = statusReads.length > 0 && (await deps.featureFlags?.isOn("status_panel", auth.userId)) === true ? statusReads : [];
   // クラウドの自動設定の指示（#4220）。始めた後にフィーチャートグルが Off になったら知らせない
-  const hasCloudSetups = supportsFeature(context.runtime, "cloud_setup") && (await local.hasCloudSetups(deps.db, row, nowMs)) && (await deps.featureFlags?.isOn("cloud_setup", auth.userId)) === true;
+  const hasCloudSetups = supportsFeature(context.runtime, "cloud_setup") && (await local.hasCloudSetups(deps.db, auth.row, nowMs)) && (await deps.featureFlags?.isOn("cloud_setup", auth.userId)) === true;
+  return { statusWanted, hasCloudSetups };
+}
+
+// 受け取るものがあるかと、フロントが今開いているものを読む
+async function markReads({ auth, request, deps, local, nowMs }: Beat, hasNoInputs: boolean) {
   // どれかを読めなければ、応答を返さない
   const [hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests] = await Promise.all([
     hasNoInputs ? false : local.hasInputs(deps.db, auth.machineId, nowMs),
@@ -358,12 +373,18 @@ async function askReads({ auth, request, deps, local, context, nowMs, settle }: 
     local.queueRunViewed(deps.db, auth.machineId, nowMs),
     // 一時停止の間は会話ログを送らないので、開いた会話を知らせない
     request.paused ? null : local.runTalkViewed(deps.db, auth.machineId, nowMs),
-    local.hasNdfSettingChanges(deps.db, row, nowMs),
+    local.hasNdfSettingChanges(deps.db, auth.row, nowMs),
     local.hasSecretScans(deps.db, auth.machineId, nowMs),
     local.hasSecretTransfers(deps.db, auth.machineId, nowMs),
-    local.hasGithubRequests(deps.db, row, nowMs),
+    local.hasGithubRequests(deps.db, auth.row, nowMs),
   ]);
-  return { extensionAnswers, localEnvsWanted, hasSettingsBackup, hasSecretChecks, ordersWanted, ownAsks, defaultBranches, statusWanted, hasCloudSetups, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests };
+  return { hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests };
+}
+
+// PC への頼みの行を読む。どの行の書き込みも印の番号 asks を進めるので、進んでいなければ呼び手が読まない
+async function askReads(beat: Beat, toggled: Awaited<ReturnType<typeof settleToggled>>, hasNoInputs: boolean) {
+  // 上から順に読み、後の組は前の組を読み終えてから始める
+  return { ...(await sessionAsks(beat, toggled)), ...(await planAsks(beat)), ...(await machineAsks(beat)), ...(await markReads(beat, hasNoInputs)) };
 }
 
 // 渡す頼みが無い回の askReads の値
