@@ -8,7 +8,7 @@ import { frontNoticeKind } from "./local/front-watches.ts";
 import { storageItem, storageNoticeKind, storedStorageNoticeKind } from "./local.ts";
 import { deviceOs } from "./local/acceptance-environments.ts";
 import { deviceBrowser, mfaChange } from "./mfa.ts";
-import { expireAfterDays, expireAt, ISSUE_TITLE_MAX, overwriteRow, ROW_KEEP_DAYS, type RowKey, sha256Hex } from "./common.ts";
+import { expireAfterDays, expireAt, identifier, ISSUE_TITLE_MAX, overwriteRow, ROW_KEEP_DAYS, type RowKey, sha256Hex } from "./common.ts";
 
 // db-notices の行（知らせ・通知先）
 
@@ -18,9 +18,10 @@ import { expireAfterDays, expireAt, ISSUE_TITLE_MAX, overwriteRow, ROW_KEEP_DAYS
 // front は、フロントとの食い違いと、つながらない PC の知らせ（docs/nd-factory/detail/decisions.md の「持ち主への知らせ」）で、storage と同じ扱いにする。
 // mfa は、多要素認証の変更の知らせ（docs/nd-factory/mfa.md の「知らせと記録」）で、これも storage と同じ扱いにする。
 // mfa_request は、PC の操作をスマートフォンで確かめる依頼の知らせ（docs/nd-factory/mfa-phone.md の「知らせる先」）で、扱いは storage と同じだが、送る先をスマートフォンとタブレットの Web Push に絞る
-export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question", "verification", "storage", "front", "mfa", "mfa_request"]);
-/** プロジェクトを持たず、本人だけに作る知らせの種類（所有PC の知らせと、多要素認証の変更と確かめの依頼の知らせ） */
-export const OWN_NOTICE_KINDS = ["storage", "front", "mfa", "mfa_request"] as const satisfies readonly z.infer<typeof noticeKind>[];
+// connector_auth は、コネクタの認証の依頼ができたことの知らせ（docs/nd-factory/connector-auth-requests.md の「知らせと片付け」）で、扱いは storage と同じ
+export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question", "verification", "storage", "front", "mfa", "mfa_request", "connector_auth"]);
+/** プロジェクトを持たず、本人だけに作る知らせの種類（所有PC の知らせ・多要素認証の変更と確かめの依頼の知らせ・コネクタの認証の依頼の知らせ） */
+export const OWN_NOTICE_KINDS = ["storage", "front", "mfa", "mfa_request", "connector_auth"] as const satisfies readonly z.infer<typeof noticeKind>[];
 export type OwnNoticeKind = (typeof OWN_NOTICE_KINDS)[number];
 export const isOwnNotice = (kind: z.infer<typeof noticeKind>): kind is OwnNoticeKind => (OWN_NOTICE_KINDS as readonly string[]).includes(kind);
 // 確かめの依頼の通知の印と、押したときに開く所（docs/nd-factory/mfa-phone.md の「スマートフォンの側」）。どの依頼でも同じにし、フロントはこの 2 つで見分ける
@@ -81,14 +82,16 @@ export const noticeRow = overwriteRow(1, {
   // 本人だけに作る知らせ（OWN_NOTICE_KINDS）の行だけが持たない
   project_id: idOf("prj").optional(),
   kind: noticeKind,
-  // 承認の依頼の ID。spr は廃止したスプリントの通知の行だけが、mch（マシンの ID）は所有PC の知らせの行だけが、usr（本人の ID）は mfa と mfa_request の行だけが持つ
-  target_id: z.union([idOf("apr"), idOf("spr"), idOf("mch"), idOf("usr")]),
+  // 承認の依頼の ID。spr は廃止したスプリントの通知の行だけが、mch（マシンの ID）は所有PC の知らせの行だけが、usr（本人の ID）は mfa と mfa_request の行だけが、car（認証の依頼の ID）は connector_auth の行だけが持つ
+  target_id: z.union([idOf("apr"), idOf("spr"), idOf("mch"), idOf("usr"), idOf("car")]),
   // storage の行だけが持つ、文の材料。送る関数はマシンの行を読めないので、行を作るときに書いておく
   storage: storageNoticeFacts.extend({ notice: storedStorageNoticeKind }).optional(),
   // front の行だけが持つ、文の材料
   front: frontNoticeFacts.optional(),
   // mfa の行だけが持つ、文の材料
   mfa: mfaChange.optional(),
+  // connector_auth の行だけが持つ、文の材料。認証を待つコネクタの種類の ID
+  connector: identifier.optional(),
   // 知らせる Issue の番号と、その 1 つ目の題。前の版の書き手が作った行には無い
   issue_numbers: z.array(z.int().min(1)).min(1).max(NOTICE_ISSUES_MAX).optional(),
   issue_title: z.string().min(1).max(ISSUE_TITLE_MAX).optional(),

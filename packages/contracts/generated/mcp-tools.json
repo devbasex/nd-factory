@@ -27476,7 +27476,8 @@
 "acceptance_start",
 "acceptance_drop",
 "session_message",
-"session_message_failed"
+"session_message_failed",
+"connector_auth"
 ]
 },
 "from_short_id": {

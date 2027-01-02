@@ -34,6 +34,8 @@ export function noticeUrl(webOrigin: string, row: Pick<NoticeRow, "target_id" | 
   if (row.target_id.startsWith("mch_")) return `${webOrigin}/me/machines?${new URLSearchParams({ machine: row.target_id, notice: row.notice_id })}`;
   // 多要素認証の変更は、設定の「多要素認証」を開く。既読にするページが無いので、通知の ID を添えない
   if (row.target_id.startsWith("usr_")) return `${webOrigin}/me?item=mfa`;
+  // 認証の依頼は、コネクタの認証ができる、設定の「プラグイン」を開く（中継が AI に返す URL と同じ）。既読にするページが無いので、通知の ID を添えない
+  if (row.target_id.startsWith("car_")) return `${webOrigin}/me?item=plugins`;
   // 廃止したスプリントの通知（#632）は、開くページがもう無いので最初のページを開く
   if (!row.target_id.startsWith("apr_")) return `${webOrigin}/?notice=${row.notice_id}`;
   return `${webOrigin}/approvals?${new URLSearchParams({ item: `approval:${row.target_id}`, notice: row.notice_id })}`;

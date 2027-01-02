@@ -109,6 +109,15 @@ HubSpot の行と、書き込みの確認は次のとおりである。種類の
 | ログインが切れた。切り替えの代わりに「再ログイン」が出る | [画像](issue-3742-reauth-pc.webp) | [画像](issue-3742-reauth-phone.webp) |
 | 「再ログイン」を押して、つなぎ直した | [画像](issue-3742-connected-pc.webp) | [画像](issue-3742-connected-phone.webp) |
 
+### 認証の結果が会話に届いたところ
+
+[認証の依頼](../../connector-auth-requests.md#知らせと片付け) を待っていたセッションの会話である。文とセッションは作り物である。
+
+| 場面 | 1280 px | 390 px |
+| --- | --- | --- |
+| 本人が認証した | [画像](../../manual/images/connectors-auth-told.webp) | [画像](issue-4297-authenticated-phone.webp) |
+| 本人が「今回は認証しない」と答えた | [画像](issue-4297-declined-pc.webp) | [画像](issue-4297-declined-phone.webp) |
+
 ### 自分で足したコネクタのページ
 
 `connectors` と `connectors.custom` を On にして撮った。接続先・ツール・文は作り物である。

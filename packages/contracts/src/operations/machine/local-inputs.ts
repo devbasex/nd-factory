@@ -20,8 +20,9 @@ export const INPUT_BATCH_MAX = 16;
 // 付けない前の版には返さない。前の版は出所を読めず、人の印を付けて渡してしまう（#1085）。commands は、許す命令を端末へ打ち込める nd ランタイムだけが付ける。
 // session_messages は、別のセッションから届いた文（origin が session_message）を読める nd ランタイムだけが付ける。前の版は知らない出所で応答の全体を読めなくなるので、付けない版には返さない。
 // acceptance_tests は、受け入れテストの依頼の文（origin が acceptance_start か acceptance_drop）を読める nd ランタイムだけが付ける。理由は session_messages と同じで、付けない版には返さない。
-// message_failures は、別のセッションへ送った文が渡らなかったことの知らせ（origin が session_message_failed）を読める nd ランタイムだけが付ける。理由は session_messages と同じで、付けない版には返さない
-export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional(), origins: z.literal(true).optional(), commands: z.literal(true).optional(), session_messages: z.literal(true).optional(), acceptance_tests: z.literal(true).optional(), message_failures: z.literal(true).optional() });
+// message_failures は、別のセッションへ送った文が渡らなかったことの知らせ（origin が session_message_failed）を読める nd ランタイムだけが付ける。理由は session_messages と同じで、付けない版には返さない。
+// connector_auth は、コネクタの認証の結果の知らせ（origin が connector_auth）を読める nd ランタイムだけが付ける。理由は session_messages と同じで、付けない版には返さない
+export const inputsRequest = z.strictObject({ messages: z.literal(true).optional(), interrupts: z.literal(true).optional(), origins: z.literal(true).optional(), commands: z.literal(true).optional(), session_messages: z.literal(true).optional(), acceptance_tests: z.literal(true).optional(), message_failures: z.literal(true).optional(), connector_auth: z.literal(true).optional() });
 
 // 渡す前（pending）と、渡し始めて結果を受けていない（claimed）入力を、古い順に返す。会話の文は、会話ごとに最も古い 1 つだけを返す
 export const machineInput = z.strictObject({

@@ -19,6 +19,7 @@ import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { createArgumentsOpener, createCodeExchanger, createDisconnector, createTokenRevoker, createToolsReader } from "../../src/entries/connector-disconnect.ts";
 import { createConnectorCipher } from "../../src/modules/connectors/cipher.ts";
 import type { ConnectorBrowser } from "../../src/modules/connectors/ports.ts";
+import type { ConnectionApi } from "../../src/modules/local/wake.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { fakeKms, fakeNotion, flagRows, MCP_URL, nextTurn, textsOf } from "./connector-harness.ts";
 import { delegation, human, id, INC, MCH, MEMBER, mission, OWNER, type PRJ, refusal, type Result, SES, TEAM, uuid, world } from "./world.ts";
@@ -46,7 +47,7 @@ export const CONNECTED = expect.objectContaining({ ok: true });
 type Fetch = (url: string | URL, init?: RequestInit) => Promise<Response>;
 
 /** 操作・中継・偽の相手を 1 つにつないだ世界。peer は、Notion の代わりにつなぐ偽の相手。custom は、偽の Notion を使って、自分で足したコネクタの相手を作る */
-export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { on?: readonly string[]; peer?: Fetch; custom?: (notion: Fetch) => Fetch; browser?: ConnectorBrowser; wait?: (ms: number) => Promise<unknown> } = {}) {
+export function setup({ on = FLAGS, peer, custom, browser, connections, wait = nextTurn }: { on?: readonly string[]; peer?: Fetch; custom?: (notion: Fetch) => Fetch; browser?: ConnectorBrowser; connections?: ConnectionApi; wait?: (ms: number) => Promise<unknown> } = {}) {
   const cipher = createConnectorCipher("acme-key", fakeKms());
   const { upstream, fetch: notion } = fakeNotion({ access_token: "unused", refresh_token: "unused" });
   const fetch = peer ?? notion;
@@ -69,6 +70,7 @@ export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { 
     // アカウントグループの操作は、シークレットのモジュールが持つ
     encrypt: async (value) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }),
     sealAppSecret: cipher.sealAppSecret,
+    ...(connections === undefined ? {} : { connections }),
     connectors: { fetch, ...customFetch, seal: cipher.seal, sealCookies: cipher.sealCookies, exchangeTeamCode: createCodeExchanger("acme-test-connector-fn", lambda as never), revokeTeamTokens: createTokenRevoker("acme-test-connector-fn", lambda as never), disconnect: createDisconnector("acme-test-connector-fn", lambda as never), readTools: createToolsReader("acme-test-connector-fn", lambda as never), openArguments: createArgumentsOpener("acme-test-connector-fn", lambda as never), privateRepositories },
   });
   for (const flag of flagRows(on)) w.table.seed("saas", flag);
@@ -155,6 +157,8 @@ export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { 
     };
     return { proof, invoke };
   }
+  /** 定期のスケジュールが、中継の関数を起こす */
+  const purge = () => createConnectorHandler(relayDeps)({ scheduled: "purge" }, () => new Writable({ write: (_chunk, _encoding, done) => done() }), () => 300_000);
   // セッションの Claude Code が、中継を通して呼ぶ
   async function session(over: Partial<SessionContainerRow> = {}): Promise<Client> {
     const { proof, invoke } = relayFor(over);
@@ -165,5 +169,5 @@ export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { 
   const use = async (client: Client, tool = "notion-search") => textsOf(await client.callTool({ name: "connectors_call", arguments: { connector: "notion", tool, arguments: {} } }));
   // 相手の MCP サーバーへ届いた要求の token
   const sent = () => upstream.requests.filter(({ url }) => url === MCP_URL).map(({ authorization }) => authorization);
-  return { ...w, ...customFetch, upstream, lines, cipher, start, approve, finish, connect, connected, rows, held, row, list, update, remove, joinTeamB, makeOld, addGroup, dropGroup, relayFor, session, use, sent, beforeWriting, addProject: project, publish: (repo: string) => hidden.add(repo) };
+  return { ...w, ...customFetch, upstream, lines, cipher, start, approve, finish, connect, connected, rows, held, row, list, update, remove, joinTeamB, makeOld, addGroup, dropGroup, relayFor, purge, session, use, sent, beforeWriting, addProject: project, publish: (repo: string) => hidden.add(repo) };
 }

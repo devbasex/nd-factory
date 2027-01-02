@@ -1,22 +1,20 @@
+import { connectorNameOf } from "@nd-factory/contracts/connectors";
 import { connectorAuthRequestCodec, type ConnectorAuthRequestRow, type ConnectorConnectionRow, customConnectorId } from "@nd-factory/contracts/rows/connectors";
 import type { Handler, HandlerContext } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
-import type { Logger } from "@nd-factory/core/log";
-import { readContainers } from "../local/consultations.ts";
-import { isMovedAway } from "../local/rows.ts";
 import { isLive } from "../local/session-givable.ts";
-import { readOwnerMachines } from "../machines/rows.ts";
 import { loadAll, type Loaded, personOf } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/index.ts";
 import { pageOf } from "../teams/rules.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import { authBlockOf, declineWrite } from "./auth-asks.ts";
+import { declinedText, ownSessions, type TellDeps, tellWaiting } from "./auth-tells.ts";
 import { connectionsOf } from "./connection-teams.ts";
 import { isOffered, NOT_FOUND, type Offer, type OfferHandle, whenOffered } from "./gate.ts";
 
 // 認証の依頼を本人が読み、「今回は認証しない」と答える操作（docs/nd-factory/connector-auth-requests.md）。依頼を作るのは中継で、認証が済んだ依頼はつなぐ操作が消す
 
-type AuthRequestModuleDeps = { readonly flags: Pick<FeatureFlags, "valuesFor">; readonly log: Pick<Logger, "warn"> };
+type AuthRequestModuleDeps = TellDeps & { readonly flags: Pick<FeatureFlags, "valuesFor"> };
 type Read = Loaded<ConnectorAuthRequestRow>;
 type Target = Pick<ConnectorAuthRequestRow, "request_id">;
 
@@ -30,9 +28,7 @@ const ownRequests = async (ctx: HandlerContext, on: Offer): Promise<Read[]> =>
 
 /** 動いているか、始める途中の本人のセッション */
 async function liveSessions({ db }: HandlerContext, userId: Id<"usr">): Promise<ReadonlySet<string>> {
-  const machines = await readOwnerMachines(db, userId);
-  const rows = (await Promise.all(machines.map(({ machine_id }) => readContainers(db, machine_id)))).flat();
-  return new Set(rows.filter((row) => isLive(row) && !isMovedAway(row)).map(({ session_id }) => session_id));
+  return new Set((await ownSessions(db, userId)).filter(isLive).map(({ session_id }) => session_id));
 }
 
 /** 本人に見せる依頼。今認証しても進むものが無ければ null */
@@ -72,19 +68,27 @@ const get =
     return item === undefined ? NOT_FOUND : { result: { ok: true, item }, writes: [] };
   };
 
-const decline: OfferHandle = async (raw, ctx, on) => {
-  const { request_id } = raw as Target;
-  const read = (await ownRequests(ctx, on)).find(({ row }) => row.request_id === request_id);
-  if (read === undefined) return NOT_FOUND;
-  // 待つセッションが無ければ、同じ答えの送り直し
-  return { result: { ok: true, item: { request_id } }, writes: read.row.waiting.length === 0 ? [] : [declineWrite(read, ctx.clock)] };
-};
+const decline =
+  (deps: AuthRequestModuleDeps): OfferHandle =>
+  async (raw, ctx, on) => {
+    const { request_id } = raw as Target;
+    const read = (await ownRequests(ctx, on)).find(({ row }) => row.request_id === request_id);
+    if (read === undefined) return NOT_FOUND;
+    const { row } = read;
+    const result = { ok: true, item: { request_id } } as const;
+    // 待つセッションが無ければ、同じ答えの送り直し
+    if (row.waiting.length === 0) return { result, writes: [] };
+    // 自分で足したコネクタの名前は、接続が持つ
+    const connection = (await connectionsOf(ctx.db, personOf(ctx))).find((one) => one.row.connector === row.connector && one.row.team_id === row.team_id)?.row;
+    const told = await tellWaiting(deps, ctx, personOf(ctx), row.waiting, declinedText(connectorNameOf(connection ?? row)));
+    return { ...told, result, writes: [declineWrite(read, ctx.clock), ...told.writes] };
+  };
 
 export function createAuthRequestHandlers(deps: AuthRequestModuleDeps): Readonly<Record<string, Handler>> {
   const guarded = (handle: OfferHandle): Handler => whenOffered(deps.flags, forPerson(handle));
   return {
     "connector_auth_requests.list": guarded(list(deps)),
     "connector_auth_requests.get": guarded(get(deps)),
-    "connector_auth_requests.decline": guarded(decline),
+    "connector_auth_requests.decline": guarded(decline(deps)),
   };
 }

@@ -25,8 +25,8 @@ export type DeliverDeps = { readonly db: Db; readonly github: GithubApp | null; 
 
 const ATTEMPTS = 3;
 
-// 通知先へ送る種類。「承認待ち・問い合わせ」に並ぶ依頼（承認・質問・検証依頼）と、本人だけに作る知らせ（所有PC・多要素認証）だけ
-const PUSHED_KINDS: ReadonlySet<NoticeRow["kind"]> = new Set(["approval", "question", "verification", "storage", "front", "mfa", "mfa_request"]);
+// 通知先へ送る種類。「承認待ち・問い合わせ」に並ぶ依頼（承認・質問・検証依頼）と、本人だけに作る知らせ（所有PC・多要素認証・コネクタの認証の依頼）だけ
+const PUSHED_KINDS: ReadonlySet<NoticeRow["kind"]> = new Set(["approval", "question", "verification", "storage", "front", "mfa", "mfa_request", "connector_auth"]);
 
 // 確かめの依頼は、本人の手元で答えられる端末にだけ送る。Slack はほかの人も読むことがあり、PC は依頼を出した側で、種類の無い通知先はどちらか分からない
 export const asksPhone = (to: DestinationRow): boolean => to.kind === "web_push" && (to.device === "phone" || to.device === "tablet");
@@ -103,6 +103,7 @@ export async function noticeMessage(deps: Pick<DeliverDeps, "db" | "github" | "w
   if (notice.mfa !== undefined) return { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.notice_id, mfa: { change: notice.mfa, at: notice.occurred_at, timeZone: await timeZoneOfUser(db, notice.user_id) } };
   // 確かめの依頼は、どの依頼でも同じ印にし、前の依頼の通知を新しい通知で置き換える。材料を持たせず、何の操作かは開いたページが出す
   if (notice.kind === "mfa_request") return { kind: notice.kind, url: `${deps.webOrigin}${MFA_REQUEST_NOTICE.path}`, tag: MFA_REQUEST_NOTICE.tag };
+  if (notice.kind === "connector_auth") return { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.target_id, connector: notice.connector };
   // 所有PC の知らせはプロジェクトを持たない。印をマシンの ID にし、同じ PC の知らせを端末で 1 つにまとめる
   if (isOwnNotice(notice.kind) || notice.project_id === undefined) return { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.target_id, storage: storageNoticeFacts.safeParse(notice.storage).data, front: frontNoticeFacts.safeParse(notice.front).data };
   // 仕事のリポジトリの通知には、どの通知先でも中身を載せない（I36）

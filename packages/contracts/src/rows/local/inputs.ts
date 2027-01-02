@@ -75,8 +75,9 @@ const inputImages = z
 // secret_entry は、入力のカードで登録されたことと、接続の確認の結果の知らせ（mission-scenarios.md の「シークレットの入力のカード」「接続の確認」）。名前と種類と結果の種類だけを書く。
 // acceptance_start と acceptance_drop は、受け入れテストの「テスト開始」と「このテストは要らない」を押したことの依頼（human-checks.md の「送る文」）。
 // session_message は、同じ持ち主の別のセッションのオーガナイザーが書いて送った文（session-messages.md）。送り元を from_session に持つ。
-// session_message_failed は、その文が渡らなかったか、渡ったか分からないことを、送り元の会話へ伝える知らせ（session-messages.md の「渡らなかったことの知らせ」）
-export const INPUT_ORIGINS = ["ask_conversation", "secrets_given", "secret_transfer_plan", "github_request", "machine_added", "secret_entry", "acceptance_start", "acceptance_drop", "session_message", "session_message_failed"] as const;
+// session_message_failed は、その文が渡らなかったか、渡ったか分からないことを、送り元の会話へ伝える知らせ（session-messages.md の「渡らなかったことの知らせ」）。
+// connector_auth は、待っていたコネクタの認証が済んだか、本人が「今回は認証しない」と答えたことの知らせ（connector-auth-requests.md の「知らせと片付け」）
+export const INPUT_ORIGINS = ["ask_conversation", "secrets_given", "secret_transfer_plan", "github_request", "machine_added", "secret_entry", "acceptance_start", "acceptance_drop", "session_message", "session_message_failed", "connector_auth"] as const;
 export const inputOrigin = z.enum(INPUT_ORIGINS);
 export type InputOrigin = z.infer<typeof inputOrigin>;
 /** 受け入れテストの依頼の文か。読めると名乗らない nd ランタイムには渡さない */

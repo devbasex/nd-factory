@@ -1,3 +1,4 @@
+import { CONNECTORS } from "@nd-factory/contracts/connectors";
 import { NOTICE_BODY_MAX, NOTICE_NAME_MAX, NOTICE_TITLE_MAX, noticeLine } from "@nd-factory/contracts/notice-text";
 import { APPROVAL_CATEGORIES, type ApprovalGate } from "@nd-factory/contracts/rows/decisions";
 import { storageNoticeText } from "@nd-factory/contracts/storage-alerts";
@@ -33,6 +34,8 @@ export type Message = {
   readonly front?: FrontNoticeFacts | undefined;
   // 多要素認証の変更の通知の、文の材料（mfa だけが持つ）。時刻は利用者の時刻帯で書く
   readonly mfa?: { readonly change: MfaChange; readonly at: string; readonly timeZone: string } | undefined;
+  // 認証を待つコネクタの種類の ID（connector_auth だけが持つ）
+  readonly connector?: string | undefined;
   // まとめた通知の件数（digest だけが持つ）
   readonly count?: number;
 };
@@ -131,7 +134,7 @@ const WORDS: Readonly<Record<Language, Words>> = {
 };
 
 // 依頼でない通知の本文。sprint_ の 2 つと cap_reached は、廃止した通知（#632）で、廃止の前にできてまだ送っていない通知だけが使う
-type PlainKind = Exclude<Message["kind"], "approval" | "question" | "verification" | "storage" | "front" | "mfa" | "mfa_request">;
+type PlainKind = Exclude<Message["kind"], "approval" | "question" | "verification" | "storage" | "front" | "mfa" | "mfa_request" | "connector_auth">;
 const PLAIN: Readonly<Record<Language, Readonly<Record<PlainKind, (issue: string, count: number) => string>>>> = {
   ja: {
     sprint_finished: (issue) => `スプリントが終わりました${issue}`,
@@ -239,6 +242,20 @@ const MFA_REQUEST: Readonly<Record<Language, NoticeText>> = {
   en: { title: "Confirm the action on your PC", body: "Open this and enter the number shown on your PC" },
 };
 
+// 認証の依頼の文（docs/nd-factory/connector-auth-requests.md の「知らせと片付け」）
+const CONNECTOR_AUTH: Readonly<Record<Language, { readonly title: (name: string) => string; readonly unnamed: string; readonly body: string }>> = {
+  ja: { title: (name) => `認証: ${name}の認証が必要です`, unnamed: "コネクタ", body: "認証するまで、待っている作業は進みません。" },
+  en: { title: (name) => `Authentication: ${name} needs you to sign in`, unnamed: "A connector", body: "The waiting work resumes after you authenticate." },
+};
+
+/** 認証の依頼の題と本文。Slack はほかの人も読むことがあるので、詳しい内容を出す通知先にだけ種類の名前を載せる。自分で足したコネクタの名前（つなぐ先のホスト）は、どこにも載せない */
+function connectorAuthText({ connector }: Message, language: Language, { kind, show_details }: Pick<DestinationRow, "kind" | "show_details">): NoticeText {
+  const { title, unnamed, body } = CONNECTOR_AUTH[language];
+  const name = kind === "slack" && show_details !== true ? undefined : CONNECTORS.find(({ id }) => id === connector)?.name[language];
+  const shown = name === undefined ? unnamed : language === "ja" ? `${name} ` : name;
+  return { title: noticeLine(title(shown), NOTICE_TITLE_MAX), body };
+}
+
 const WIDE: Readonly<Record<string, string>> = { "&": "&amp;", "<": "＜", ">": "＞", "*": "＊", _: "＿", "~": "～", "`": "｀", "@": "＠" };
 
 /** Slack が書式・メンション・リンクとして読まない文にする。記号は幅の広い字に替え、URL とドメインの名前は見えない字で切る */
@@ -296,6 +313,8 @@ export function noticeText(message: Message, language: Language, to: Pick<Destin
       return message.mfa === undefined ? { title: null, body: "" } : mfaText(message.mfa, language);
     case "mfa_request":
       return MFA_REQUEST[language];
+    case "connector_auth":
+      return connectorAuthText(message, language, to);
     case "approval":
       return requestText(message, message.approval?.gate ?? "other", words, to);
     case "question":

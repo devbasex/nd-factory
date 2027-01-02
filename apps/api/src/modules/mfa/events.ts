@@ -1,9 +1,9 @@
 import type { AuditMfa } from "@nd-factory/contracts/rows/audit";
 import { MFA_RECENT_CHANGES_MAX, type MfaChange, type MfaSummaryRow } from "@nd-factory/contracts/rows/mfa";
-import { noticeCodec, noticeExpireAt, type NoticeRow } from "@nd-factory/contracts/rows/notices";
-import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
+import type { NoticeRow, OwnNoticeKind } from "@nd-factory/contracts/rows/notices";
+import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
-import { newId } from "@nd-factory/core/ids";
+import { ownNoticeWrite } from "../notices/create.ts";
 import type { Loaded } from "../projects/rows.ts";
 import { refused, refusal } from "./refusal.ts";
 import { signInOf } from "./sign-in-rows.ts";
@@ -21,11 +21,9 @@ export const withChange = (ctx: HandlerContext, summary: Loaded<MfaSummaryRow> |
 });
 
 /** 本人への通知の行を作る件 */
-export function noticeWrite(ctx: HandlerContext, material: Pick<NoticeRow, "kind" | "mfa">): TransactItem {
+export function noticeWrite(ctx: HandlerContext, material: Pick<NoticeRow, "mfa"> & { readonly kind: OwnNoticeKind }): TransactItem {
   const { userId } = signInOf(ctx);
-  const occurred_at = ctx.clock.iso();
-  const columns = { version: 1, notice_id: newId("ntc", ctx.clock), user_id: userId, target_id: userId, ...material, occurred_at, deliveries: {}, expire_at: noticeExpireAt({ occurred_at }) };
-  return putIfAbsent({ table: "notices", item: rowToCreate(noticeCodec, columns), onConflict: "rebuild" });
+  return ownNoticeWrite(ctx.clock, userId, { target_id: userId, ...material });
 }
 
 /** できごとを操作の記録に残し、通知の行を同じトランザクションで作る答えにする。行ができると、送る関数（notices/deliver.ts）が登録済みの通知先へ送る */

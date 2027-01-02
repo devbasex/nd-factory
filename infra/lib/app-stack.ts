@@ -308,7 +308,7 @@ export class AppStack extends Stack {
     purgeFunction.addEnvironment(saas.envName, saas.table.tableName);
     grantFlagReads(purgeFunction, saas);
     grantConnectorProofs(machineApi, connectors.table);
-    const connectorFunction = addConnectorFunction(this, { names, webOrigin, connectors, localKey, machineApi, tables: { users, teams, projects, local, saas, audit } });
+    const connectorFunction = addConnectorFunction(this, { names, webOrigin, connectors, localKey, machineApi, tables: { users, teams, projects, local, saas, audit, notices } });
     if (s.connector_browser) addConnectorBrowser(this, names, connectorFunction);
     grantConnections(fn, connectors, connectorFunction);
     this.addGithubApp(names, s.github_app, fn, [...senders, machineApi, connectorFunction]);

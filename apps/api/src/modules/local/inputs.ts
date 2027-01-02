@@ -400,6 +400,8 @@ export async function inputsList(db: Db, machineId: Id<"mch">, body: unknown, no
       if (isAcceptanceOrigin(row.origin) && parsed.data.acceptance_tests !== true) return false;
       // 渡らなかったことの知らせも同じ
       if (row.origin === "session_message_failed" && parsed.data.message_failures !== true) return false;
+      // コネクタの認証の結果の知らせも同じ
+      if (row.origin === "connector_auth" && parsed.data.connector_auth !== true) return false;
       const key = `${row.container_id}#${row.session_id}`;
       if (parsed.data.messages !== true || waiting.has(key)) return false;
       waiting.add(key);

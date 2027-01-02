@@ -53,7 +53,7 @@ async function newestNotices(db: Db, userId: string, range: NoticeRange, accept:
   return out.slice(0, limit);
 }
 
-// 一覧に並べる通知。本人だけに作る知らせ（所有PC の知らせと、多要素認証の変更と確かめの依頼）はプロジェクトを持たず、フロントの帯・所有PC・セッションの欄に出す
+// 一覧に並べる通知。本人だけに作る知らせ（所有PC の知らせ・多要素認証の変更と確かめの依頼・コネクタの認証の依頼）はプロジェクトを持たず、フロントの帯・所有PC・セッションの欄・設定に出す
 type ListedNotice = NoticeRow & { readonly project_id: string; readonly kind: Exclude<NoticeRow["kind"], OwnNoticeKind> };
 const listed = (row: NoticeRow): row is ListedNotice => row.project_id !== undefined && !isOwnNotice(row.kind);
 

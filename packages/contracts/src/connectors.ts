@@ -121,6 +121,12 @@ export function customConnectorOf({ connector: id, custom }: { readonly connecto
   };
 }
 
+/** 人に見せる種類の名前。自分で足したコネクタは、つなぐ先のホスト。宣言から外した種類は ID のまま出す */
+export function connectorNameOf(connection: Parameters<typeof customConnectorOf>[0]): Connector["name"] {
+  const { connector } = connection;
+  return (customConnectorOf(connection) ?? CONNECTORS.find(({ id }) => id === connector))?.name ?? { ja: connector, en: connector };
+}
+
 /** 宣言にある道具。無ければ null で、中継は一覧に出さず、送りもしない */
 export const connectorToolOf = <T extends ConnectorTool>({ tools }: { readonly tools: readonly T[] }, name: string): T | null => tools.find((tool) => tool.name === name) ?? null;
 

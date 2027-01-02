@@ -20,6 +20,7 @@ import { failed, pageOf } from "../teams/rules.ts";
 import { readTeam } from "../teams/teams.ts";
 import { readApp } from "./apps.ts";
 import { settleAuthRequest } from "./auth-asks.ts";
+import type { TellDeps } from "./auth-tells.ts";
 import { authorizeUrlOf, type ConnectorAccount, type Exchange, exchangeCode, isIssuer, registerClient, type ReturnedCode } from "./authorization.ts";
 import type { ConnectorCipher, ConnectorTokens } from "./cipher.ts";
 import { companyDomainsOf } from "./companies.ts";
@@ -40,7 +41,7 @@ type TeamApp = Extract<ConnectorFlowRow["app"], { kind: "team" }>;
 /** チームのアプリで受け取り、保存しない token */
 export type TeamTokens = { readonly connector: string; readonly app: TeamApp; readonly tokens: ConnectorTokens };
 
-export type ConnectionModuleDeps = PeerDeps & {
+export type ConnectionModuleDeps = PeerDeps & Pick<TellDeps, "connections"> & {
   readonly flags: Pick<FeatureFlags, "isOn" | "valuesFor">;
   readonly webOrigin: string;
   // 呼ぶたびに、まとめて確かめる間だけ使う判定を返す
@@ -468,7 +469,8 @@ const complete = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, o
   }
   const now = ctx.clock.iso();
   const { row, write } = connectionWrite(granted.flow, place.before, now, checked.company);
-  return { result: changed(row as ConnectorConnectionRow, caller, (place.before?.row.version ?? 0) + 1), writes: [write, await valueWrite(ctx, granted, now), ...place.guards, ...(await settleAuthRequest(ctx.db, row))] };
+  const settled = await settleAuthRequest(deps, ctx, row as ConnectorConnectionRow);
+  return { ...settled, result: changed(row as ConnectorConnectionRow, caller, (place.before?.row.version ?? 0) + 1), writes: [write, await valueWrite(ctx, granted, now), ...place.guards, ...settled.writes] };
 };
 
 type Login = { readonly connector: string; readonly cookies: readonly ServiceCookie[]; readonly team_id?: TeamId; readonly connection_id?: string };
@@ -503,7 +505,8 @@ const login = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on) 
   const now = ctx.clock.iso();
   const ciphertext = await deps.sealCookies(cookies, { holder_id: placing.holder_id, target_id: placing.connection_id, connector: id });
   const { row, write } = connectionWrite(placing, before, now);
-  return { result: changed(row as ConnectorConnectionRow, caller, (before?.row.version ?? 0) + 1), writes: [write, await loginWrite(ctx, placing, ciphertext, now), ...guards, ...(await settleAuthRequest(ctx.db, row))] };
+  const settled = await settleAuthRequest(deps, ctx, row as ConnectorConnectionRow);
+  return { ...settled, result: changed(row as ConnectorConnectionRow, caller, (before?.row.version ?? 0) + 1), writes: [write, await loginWrite(ctx, placing, ciphertext, now), ...guards, ...settled.writes] };
 };
 
 type Update = {
@@ -567,10 +570,11 @@ const update = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on)
 
   const next: ConnectorConnectionRow = { ...(place === null ? row : inTeam(row, place.teamId)), enabled: enabled ?? row.enabled ?? true, access: access ?? row.access, ...usageAfter(item, row, caller), updated_at: ctx.clock.iso() };
   // 使える接続をチームに入れると、そのチームの認証の依頼は済む
-  const settled = place === null || next.state !== "connected" ? [] : await settleAuthRequest(ctx.db, next);
+  const settled = place === null || next.state !== "connected" ? { writes: [] } : await settleAuthRequest(deps, ctx, next);
   return {
+    ...settled,
     result: changed(next, caller, version + 1),
-    writes: [replaceRead({ table: TABLE, codec: connectorConnectionWriterOf(next), read, next, onConflict: "version_mismatch" }), ...(place?.guards ?? []), ...settled],
+    writes: [replaceRead({ table: TABLE, codec: connectorConnectionWriterOf(next), read, next, onConflict: "version_mismatch" }), ...(place?.guards ?? []), ...settled.writes],
   };
 };
 

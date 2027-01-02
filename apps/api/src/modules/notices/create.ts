@@ -1,5 +1,5 @@
-import { noticeCodec, noticeExpireAt, type NoticeRow } from "@nd-factory/contracts/rows/notices";
-import { createClock } from "@nd-factory/core/clock";
+import { noticeCodec, noticeExpireAt, type NoticeRow, type OwnNoticeKind } from "@nd-factory/contracts/rows/notices";
+import { type Clock, createClock } from "@nd-factory/core/clock";
 import { putIfAbsent, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
 import { type Id, newId } from "@nd-factory/core/ids";
@@ -32,6 +32,13 @@ async function recipientsOf(db: Db, projectId: string, startedBy: string, ownerO
 }
 
 type About = { readonly project_id: string } & Pick<NoticeRow, "kind" | "target_id" | "approval" | "owner_only" | "hold"> & { readonly started_by: string; readonly issues: readonly { readonly issue: string }[] };
+
+/** 本人だけに作る知らせの行を 1 つ作る書き込み */
+export function ownNoticeWrite(clock: Clock, userId: string, material: Pick<NoticeRow, "target_id" | "mfa" | "connector"> & { readonly kind: OwnNoticeKind }): TransactItem {
+  const occurred_at = clock.iso();
+  const columns = { version: 1, notice_id: newId("ntc", clock), user_id: userId, ...material, occurred_at, deliveries: {}, expire_at: noticeExpireAt({ occurred_at }) };
+  return putIfAbsent({ table: "notices", item: rowToCreate(noticeCodec, columns), onConflict: "rebuild" });
+}
 
 // owner/name#番号 の番号
 export const numberOf = (issue: string): number => Number(issue.slice(issue.lastIndexOf("#") + 1));
