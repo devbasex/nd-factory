@@ -1,12 +1,13 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
+import type { StartLimit } from "@nd-factory/contracts/rows/local";
 import { CHANNEL_PROTOCOL, SESSION_JOBS } from "@nd-factory/contracts/runtime-channel";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandRunner } from "../src/command.ts";
 import { createRuntimeContainer, RUNTIME_CONTAINER, type RuntimeContainer } from "../src/runtime-container.ts";
 import { readSessionFiles } from "../src/session-image.ts";
-import type { SessionManager } from "../src/session-containers.ts";
+import type { SessionManager, SessionManagerDeps } from "../src/session-containers.ts";
 import { createSessionJobs } from "../src/session-jobs.ts";
 import { createSessionManager } from "../src/session-manager.ts";
 import { sha256Hex } from "../src/tail.ts";
@@ -49,7 +50,7 @@ afterEach(async () => {
 });
 
 /** 本体を起こす。もう一度呼ぶと、同じ状態ディレクトリとボリュームで起き直した本体になる */
-async function boot(): Promise<World> {
+async function boot(over: Partial<SessionManagerDeps> = {}): Promise<World> {
   const volume = join(root, "nd-relay");
   await mkdir(volume, { recursive: true });
   const part = fakePartDocker(volume);
@@ -76,6 +77,7 @@ async function boot(): Promise<World> {
     receiveSecrets: async () => [], receiveCloudTokens: async () => true, receiveHandoff: async () => null, forgetCloudTokens: () => undefined, deliverSettings: async () => undefined, onOutOfMemory: () => undefined, onReport: () => undefined,
     onProblem: (reason) => void logs.push(["problem", reason]),
     onStopProgress: (_sessionId, phase) => void logs.push(["stop_progress", phase]),
+    ...over,
   });
   const world: World = {
     m, container, part, logs,
@@ -87,8 +89,8 @@ async function boot(): Promise<World> {
   worlds.push(world);
   return world;
 }
-async function opened(): Promise<World> {
-  const world = await boot();
+async function opened(over?: Partial<SessionManagerDeps>): Promise<World> {
+  const world = await boot(over);
   await world.open();
   expect(world.container.open()).toBe(true);
   return world;
@@ -166,6 +168,16 @@ describe("コンテナの部分に任せる", () => {
     await m.idle();
     expect(m.reports()).toMatchObject([{ ...DONE, kind: "failed", problem: { code: "team_not_enabled" } }]);
     expect(m.startOf(SES)).toMatchObject({ running: false });
+  });
+
+  it("ストレージの上限で始められないとき、本体が測った結果を知らせに載せ、本体が読めなければ前の版と同じ形で知らせる（#4264）", async () => {
+    const capacity = { now: 436, limit: 435, unit: "GB", reduce: "remove" } as const;
+    let limit: StartLimit | null = { capacity };
+    const { m } = await opened({ startsStopped: () => true, startLimit: async (code) => (code === "storage_low" ? limit : null) });
+    expect(await process(m, instruction())).toMatchObject([{ kind: "failed", problem: { code: "storage_low", text: "", capacity } }]);
+    limit = null;
+    const [report] = await process(m, instruction({ generation: 2 }));
+    expect(report).toHaveProperty("problem", { code: "storage_low", text: "" });
   });
 
   it("コンテナの部分に渡すのは 2 つのボリュームだけで、Docker のソケット・端末キー・ホストのパスを渡さず、ネットワークも持たせない", async () => {

@@ -1,4 +1,5 @@
 import { isFeatureFlagName } from "@nd-factory/contracts/feature-flags";
+import type { StartLimit, StartLimitCode } from "@nd-factory/contracts/rows/local";
 import type { CommandRunner } from "../command.ts";
 import type { CollectorContext } from "../collect.ts";
 import { createDockerEngine } from "../docker-engine.ts";
@@ -42,6 +43,8 @@ export type SessionsDeps = {
   readonly featureFlags: FeatureFlagHolder;
   /** ストレージが停止の段階にあり、新しいセッションと再開を断るか */
   readonly startsStopped: () => boolean;
+  /** ストレージの上限で始められなかったときの、待てば空くか、待っても通らないか */
+  readonly startLimit: (code: StartLimitCode) => Promise<StartLimit | null>;
   readonly beforeSidecar: (sessionId: string) => Promise<void>;
   readonly onSecretsPlaced: (sessionId: string) => void;
   /** 指示でセッションを止めたか消した。連れて止めた検証環境の名前を返す */
@@ -191,7 +194,7 @@ function createSessionWork(signal: RunBase["signal"], { collector, runtimeContai
 
 export function createSessions(base: RunBase, deps: SessionsDeps) {
   const { dir, io, initial, log, logger, machineId, now, signal, waker } = base;
-  const { docker, collector, runtimeContainer, containersAllowed, featureFlags, startsStopped, beforeSidecar, onSecretsPlaced, onSessionStopped } = deps;
+  const { docker, collector, runtimeContainer, containersAllowed, featureFlags, startsStopped, startLimit, beforeSidecar, onSecretsPlaced, onSessionStopped } = deps;
   const secretReceiver = createSecretReceiver(() => waker.wake());
   /** 「前のセッションから続ける」で始めるセッションの引継ぎ文書の受け取り（session-handoffs.ts） */
   const handoffReceiver = createHandoffReceiver(() => waker.wake());
@@ -248,6 +251,7 @@ export function createSessions(base: RunBase, deps: SessionsDeps) {
     onInstructionFailed: (session_id, trouble) => logger.warn("session_instruction_failed", { session_id, ...trouble }),
     onStopProgress: (session_id, phase) => logger.info("session_stop_progress", { session_id, phase }),
     startsStopped,
+    startLimit,
     beforeSidecar,
     onSessionStopped,
     releaseCarry: carries.release,

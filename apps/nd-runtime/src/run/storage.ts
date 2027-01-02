@@ -1,5 +1,5 @@
 import type { HeartbeatRequest, HeartbeatResponse } from "@nd-factory/contracts/machine-endpoint";
-import type { MachineStorage } from "@nd-factory/contracts/rows/local";
+import type { MachineStorage, StartLimit, StartLimitCode } from "@nd-factory/contracts/rows/local";
 import { hostname } from "node:os";
 import type { CommandRunner } from "../command.ts";
 import { isMachineStopped, type StopMark } from "../pc-stops.ts";
@@ -9,7 +9,7 @@ import { createStorageCleaner } from "../storage-cleanup.ts";
 import { createJudgeRunner, createStorageActions, createStorageAsks, storageAnswersOf, writeStorageOutcome } from "../storage-asks.ts";
 import { createStorageLogSender } from "../storage-log.ts";
 import { createStorageNotifier, type StorageNotifier } from "../storage-notices.ts";
-import { createDockerHost, createReserveKeeper, createSessionResumes, type ReserveKeeper, type ReserveKeeperDeps, type SessionResumes } from "../storage-recovery.ts";
+import { createDockerHost, createReserveKeeper, createSessionResumes, type ReserveKeeper, type ReserveKeeperDeps, type SessionResumes, startLimitOf } from "../storage-recovery.ts";
 import { createReserve } from "../storage-reserve.ts";
 import { createStorageMonitor, deliverHostDisk, type StorageMonitor } from "../storage.ts";
 import type { RunArea } from "./area.ts";
@@ -209,6 +209,8 @@ export function createStorage(base: RunBase, storageDeps: StorageDeps) {
     stage: () => storage.stage(),
     /** 時刻を待たずに空きを測り直す。測れなければ null */
     measure: storage.measureNow,
+    /** ストレージの上限で始められなかったときの、待てば空くか、待っても通らないか。判定を読めなければ null */
+    startLimit: async (code: StartLimitCode): Promise<StartLimit | null> => startLimitOf(code, await storage.measureNow(), keeper),
     sessionBytes: storage.sessionBytes,
     containerSizes: storage.containerSizes,
     release: (sessionId: string): Promise<void> => cleaner.release(sessionId),

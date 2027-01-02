@@ -1,4 +1,4 @@
-import type { SessionCarryRestored, SessionHandoffReceived, SessionLogEntry, SessionSettingsDelivered, SessionStartCheck, SessionStopped } from "@nd-factory/contracts/runtime-channel/session-instructions";
+import type { SessionCarryRestored, SessionHandoffReceived, SessionLogEntry, SessionSettingsDelivered, SessionStartCheck, SessionStartLimit, SessionStopped } from "@nd-factory/contracts/runtime-channel/session-instructions";
 import { CarryRefused } from "../session-carry-git.ts";
 import { exitCodeOf, type SessionInstructionParts, sessionNames } from "../session-containers.ts";
 import type { AreaOperations, DockerOperationDeps } from "./area.ts";
@@ -84,6 +84,7 @@ export const INSTRUCTION_OPERATIONS = {
       },
     };
   },
+  session_start_limit: async (deps, { code }): Promise<SessionStartLimit> => (await partsOf(deps).startLimit?.(code)) ?? null,
   session_report: async (deps, { report }) => {
     const masked = report.kind === "failed" ? { ...report, problem: { ...report.problem, text: await shown(deps, report.session_id, report.problem.text) } } : report;
     partsOf(deps).report(masked);

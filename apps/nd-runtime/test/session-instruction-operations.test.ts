@@ -46,6 +46,7 @@ function setup({ parts = {}, mask = maskOf([VALUE]), running = true }: Over = {}
     onOutOfMemory: noted("onOutOfMemory"),
     onTmpNotCleared: noted("onTmpNotCleared"),
     onSessionStopped: later("onSessionStopped", "web"),
+    startLimit: later("startLimit", { waiting: true }),
     forgetCloudTokens: noted("forgetCloudTokens"),
     holdMissionToken: later("holdMissionToken"),
     holdConnectorProof: later("holdConnectorProof"),
@@ -83,6 +84,7 @@ const log = (kind: string, over: object) => ({ name: "session_log", entry: { kin
 /** 頼みと、本体の部品の呼び出しと、結果 */
 const ASKS: readonly (readonly [params: Readonly<Record<string, unknown>> & { name: string }, called: readonly unknown[] | null, result: unknown])[] = [
   [{ name: "session_start_check" }, null, { machine_stopped: false, containers_allowed: true, starts_stopped: false, features: { mission_scenarios: false, plugins: false, mission_token: false, connectors: false, session_settings: false } }],
+  [{ name: "session_start_limit", code: "storage_low" }, ["startLimit", "storage_low"], { waiting: true }],
   [{ name: "session_report", report: { ...received, kind: "step", step: "image" } }, ["report", { ...received, kind: "step", step: "image" }], null],
   [{ name: "session_report", report: failed(`token=${VALUE}`) }, ["report", failed("token=[redacted]")], null],
   [{ name: "session_stopped", ...session, restart: true }, ["onSessionStopped", OWN, true], { local_env: "web" }],

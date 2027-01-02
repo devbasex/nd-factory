@@ -1,7 +1,7 @@
 import type { SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import type { DockerOperation, INSTRUCTION_JOBS } from "@nd-factory/contracts/runtime-channel";
 import { projectChoice } from "@nd-factory/contracts/runtime-channel/session-containers";
-import { sessionCarryRestored, sessionHandoffReceived, type SessionLogEntry, sessionSettingsDelivered, type SessionStartCheck, sessionStartCheck, sessionStopped } from "@nd-factory/contracts/runtime-channel/session-instructions";
+import { sessionCarryRestored, sessionHandoffReceived, type SessionLogEntry, sessionSettingsDelivered, type SessionStartCheck, sessionStartCheck, sessionStartLimit, sessionStopped } from "@nd-factory/contracts/runtime-channel/session-instructions";
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import type { ContainerState } from "./container-state.ts";
@@ -62,6 +62,7 @@ export async function createContainerInstructions(operate: (operation: DockerOpe
     },
     containersAllowed: () => check?.containers_allowed !== false,
     startsStopped: () => check?.starts_stopped === true,
+    startLimit: async (code) => sessionStartLimit.parse(await ask({ name: "session_start_limit", code })),
     usesMissionScenarios: () => check?.features.mission_scenarios === true,
     usesPlugins: () => check?.features.plugins === true,
     usesConnectors: () => check?.features.connectors === true,
