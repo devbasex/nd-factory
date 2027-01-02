@@ -84,6 +84,12 @@ describe("移す先を選んだ再開", () => {
     expect(at.rowOf(MCH2)).toMatchObject({ mission_session_id });
   });
 
+  it("コネクタに使うチームを選んだミッションのセッションは、移した先でも同じチームを持つ（#4196）", async () => {
+    const at = setup({ row: { connector_team_id: TEAM } });
+    await at.moved();
+    expect(at.rowOf(MCH2)).toMatchObject({ connector_team_id: TEAM });
+  });
+
   it("ブランチの一覧を分けたセッションでは、移す先にも一覧を写す（#3574）", async () => {
     const branches = ["main", "feature/login"];
     const at = setup({ row: { repository_facts: { ndf: true, branches } } });

@@ -12,6 +12,11 @@
       "missionNoHome": "Mission mode needs ndf-home (your own private repository). Create it on GitHub, then connect it under ndf-home in Account settings",
       "missionConnect": "Connect ndf-home",
       "missionReading": "Checking ndf-home",
+      "connectorTeam": {
+        "label": "Team for external services",
+        "none": "None",
+        "note": "Project sessions started from here use the accounts of that project's team"
+      },
       "repository": "Repository",
       "handoff": {
         "all": "These are older handoff documents that are not shown. To see them all, send “List the handoff documents in .ndf/handoff/” in the conversation of each previous session. Resume a stopped session first.",

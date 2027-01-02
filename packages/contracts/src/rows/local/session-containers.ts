@@ -224,6 +224,9 @@ const sessionContainerColumns = {
   confirmed: unsavedWork.nullable(),
   // ミッションのセッションの AI が始めて、そのセッションのアカウントグループを引き継いだ印。本人が選んだものではないので、「前に使ったもの」に数えない
   account_group_inherited: z.literal(true).optional(),
+  // コネクタに使うチーム。ミッションのセッションを始めるときに選んだときだけあり、無ければ「なし」である。
+  // プロジェクトのセッションは team_id（始めたときのチーム）を使うので持たない。元のミッションのものも引き継がない
+  connector_team_id: idOf("team").optional(),
   created_at: utcDateTime,
   updated_at: utcDateTime,
 };
