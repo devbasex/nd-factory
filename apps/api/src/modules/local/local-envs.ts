@@ -7,6 +7,7 @@ import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/di
 import { parseId } from "@nd-factory/core/ids";
 import { supportsFeature } from "../machines/features.ts";
 import { stateOf } from "../machines/limits.ts";
+import { isResting } from "../machines/machine-stops.ts";
 import { readOwnerMachines } from "../machines/rows.ts";
 import { load, loadAll } from "../projects/rows.ts";
 import { whenFlagOn } from "../saas/index.ts";
@@ -21,6 +22,7 @@ import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
 const NOT_FOUND = refuse(404, "not_found");
 const OFFLINE = refuse(409, "machine_offline");
+const RESTING = refuse(409, "machine_stopped");
 const OUTDATED = refuse(409, "runtime_outdated");
 const NOT_RUNNING = refuse(409, "local_env_not_running");
 const REMOVING = refuse(409, "local_env_removing");
@@ -92,7 +94,7 @@ const DONE: Readonly<Record<LocalEnvRequestKind, (row: LocalEnvRow) => boolean>>
 /** 持ち主が使えなくなったプロジェクトでは、断り、渡さない頼みか。残った検証環境を止めることと消すことは、いつでも受ける */
 const NEEDS_PROJECT: Readonly<Record<LocalEnvRequestKind, boolean>> = { start: true, stop: false, remove: false, serve: true };
 
-/** 頼みを行に残す。同じ頼みが待っているか、もう済んでいれば書かない。消す頼みの後は、ほかの頼みを受けない。頼みを受け取れない版の PC には残さない（残しても渡らない。開くのは写しの行だけで足りるので、どの版でも受ける） */
+/** 頼みを行に残す。同じ頼みが待っているか、もう済んでいれば書かない。消す頼みの後は、ほかの頼みを受けない。頼みを受け取れない版の PC には残さない（残しても渡らない。開くのは写しの行だけで足りるので、どの版でも受ける）。休ませている PC には、動かす頼みを残さない（残すと、戻した後に動き出す） */
 const requestHandler =
   (kind: LocalEnvRequestKind): Handler =>
   async (raw, ctx) => {
@@ -102,6 +104,7 @@ const requestHandler =
     const refused = NEEDS_PROJECT[kind] ? await refusedProject(ctx, opened) : null;
     if (refused !== null) return refused;
     if (!supportsFeature(machine, kind === "serve" ? "local_environment_serve" : "local_environment")) return OUTDATED;
+    if (kind === "start" && isResting(machine)) return RESTING;
     const waiting = row.request?.kind ?? null;
     if (waiting === "remove" && kind !== "remove") return REMOVING;
     // 止める頼みか動かす頼みが待っていれば、これから止まるか起こし直すので、serve を受けない
@@ -150,6 +153,12 @@ function reportWrite(machine: EnvMachine, row: LocalEnvRow | undefined, project_
   };
 }
 
+/** 済んだか捨てる頼みを、行から消す。読んだ後に別の頼みに代わっていれば、条件に外れて残る */
+async function clearRequest(db: Db, row: LocalEnvRow, { kind, requested_at }: Pick<LocalEnvAsk, "kind" | "requested_at">): Promise<void> {
+  const isSame = cond.and(cond.eq("incarnation", row.incarnation), cond.eq("request.kind", kind), cond.eq("request.requested_at", requested_at));
+  await writeAtomically(db, [{ table: "local", op: "update", key: localEnvKey(row), update: [{ kind: "set", path: "request", value: null }, { kind: "increment", path: "version", by: 1 }], condition: isSame, onConflict: "fail" }]);
+}
+
 /**
  * ハートビートで届いた状態を行に書き、済んだ頼みを消す。書くのは、要求を送ったマシンの行だけである。
  * 持ち主が使えないプロジェクトでは、行を作らず、動いている状態も書かない。残った検証環境を止めて消せるよう、今ある行の止まった知らせと消し終えた知らせだけを受ける
@@ -169,10 +178,13 @@ export async function localEnvsHeartbeat(db: Db, machine: EnvMachine, reports: r
   for (const { project_id, kind, requested_at } of results) {
     const row = rows.get(project_id);
     if (row?.request?.kind !== kind || row.request.requested_at !== requested_at) continue;
-    // 読んだ後に別の頼みに代わっていれば、条件に外れて残る
-    const isSame = cond.and(cond.eq("incarnation", row.incarnation), cond.eq("request.kind", kind), cond.eq("request.requested_at", requested_at));
-    await writeAtomically(db, [{ table: "local", op: "update", key: localEnvKey(row), update: [{ kind: "set", path: "request", value: null }, { kind: "increment", path: "version", by: 1 }], condition: isSame, onConflict: "fail" }]);
+    await clearRequest(db, row, { kind, requested_at });
   }
+}
+
+/** PC を休ませる前に残っていた動かす頼みを捨てる。戻した後に、忘れた頃に動き出さないためである。このハートビートより後の頼みは、戻した後に頼んだものなので残す */
+export async function localEnvStartsDropped(db: Db, machineId: string, nowMs: number): Promise<void> {
+  for (const row of await readLocalEnvs(db, machineId)) if (row.request?.kind === "start" && Date.parse(row.request.requested_at) < nowMs) await clearRequest(db, row, row.request);
 }
 
 /** まだ結果を受けていない頼み。頼んだ後にプロジェクトを使えなくなったら、動かす頼みと serve の頼みは渡さない。serve の頼みは、`canServe` が偽なら（頼んだ後に運用のトグルが Off になったか、扱えない版に戻った）渡さない */

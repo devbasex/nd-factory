@@ -40,6 +40,8 @@ const PREPARING: LocalEnv = { ...RUNNING, state: "preparing", memory_mb: null, s
 // 頼みを受け取れない版の PC
 const RUNTIME_OUTDATED = { code: "runtime_outdated", status: 409, when: "always", ground: "wait" } as const;
 const MACHINE_OFFLINE = { code: "machine_offline", status: 409, when: "always", ground: "wait" } as const;
+// 休ませている PC。動かす頼みだけを断る（docs/nd-factory/pc-stop.md の「自動では動き出さない」）
+const MACHINE_STOPPED = { code: "machine_stopped", status: 409, when: "always", ground: "wait" } as const;
 const NOT_RUNNING = { code: "local_env_not_running", status: 409, when: "always", ground: "wait" } as const;
 const REMOVING = { code: "local_env_removing", status: 409, when: "always", ground: "corruption" } as const;
 
@@ -70,7 +72,7 @@ export const LOCAL_ENV_OPERATIONS = [
     item: target,
     sameTarget: ["machine_id", "project_id"],
     result: requestResult,
-    reasons: [FEATURE_DISABLED, MACHINE_OFFLINE, RUNTIME_OUTDATED, TEAM_NOT_ENABLED, REMOVING],
+    reasons: [FEATURE_DISABLED, MACHINE_OFFLINE, RUNTIME_OUTDATED, MACHINE_STOPPED, TEAM_NOT_ENABLED, REMOVING],
     examples: { normal: [requested("start")], edge: [requested(null)] },
   }),
   // 止める。データは残る。もう止まっていれば、何も頼まずに成功を返す

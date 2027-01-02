@@ -65,6 +65,11 @@
 {
 "ok": false,
 "status": 409,
+"reason": "machine_stopped"
+},
+{
+"ok": false,
+"status": 409,
 "reason": "team_not_enabled"
 },
 {

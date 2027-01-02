@@ -69,7 +69,7 @@ const REASONS: Record<NonNullable<LocalEnv["reason"]>, MessageKey> = {
 };
 
 type Unreachable = "machine_offline" | "machine_stopped";
-/** PC に頼みが届かない理由。届くなら null。API は、オフラインと一時停止中の PC への頼みを断る */
+/** PC に頼みが届かない理由。届くなら null。API は、オフラインと一時停止中の PC への頼みと、休ませている PC の検証環境を動かす頼みを断る */
 function unreachableReason(machine: Machine | null): Unreachable | null {
   if (machine === null || machine.state !== "online" || machine.paused === true) return "machine_offline";
   return refusesStart(machine) ? "machine_stopped" : null;
