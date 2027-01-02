@@ -82,6 +82,7 @@ export type OperationInput<N extends string, I extends Shape, R extends ResultSh
   delegationKind?: DelegationKind | null;
   ownerOnly?: boolean;
   allOrNothing?: { maxItems: number } | null;
+  maxItems?: number;
   idempotencyKey?: boolean;
   // 読む操作と形の未定の操作は省くと "item"。形の決まった書く操作は省けない（resolveSameTarget）
   sameTarget?: SameTarget;
@@ -125,6 +126,9 @@ export type OperationDef<N extends string = string, I extends Shape = Shape, R e
   readonly delegationKind: DelegationKind | null;
   readonly ownerOnly: boolean;
   readonly allOrNothing: { readonly maxItems: number } | null;
+  // 1 回の要求で受ける要素の数の上限。シークレットの値の表示のように、1 回で多くを持ち出せなくする操作だけが下げる。
+  // 全部か無かの操作では、allOrNothing の上限を先に見る
+  readonly maxItems: number;
   readonly idempotencyKey: boolean;
   // 同じ対象の決まり。1 つの要求の中の 2 つのアイテムが同じ対象を指すかを、この値で見分ける
   readonly sameTarget: SameTarget;
@@ -677,7 +681,7 @@ export function resolveSameTarget(name: string, access: Access, item: Shape, giv
 }
 
 // 定義の印どうしを照らす。受け口と機能・読む操作が持てない印・全部か無かの上限・人だけの操作・委任・並び
-type MarkFields = "name" | "verb" | "endpoint" | "features" | "access" | "humanOnly" | "missionClosed" | "closedInTab" | "stepUp" | "reasons" | "mcpRead" | "delegationKind" | "allOrNothing" | "idempotencyKey" | "syncOutbound" | "order";
+type MarkFields = "name" | "verb" | "endpoint" | "features" | "access" | "humanOnly" | "missionClosed" | "closedInTab" | "stepUp" | "reasons" | "mcpRead" | "delegationKind" | "allOrNothing" | "maxItems" | "idempotencyKey" | "syncOutbound" | "order";
 type MarkOp = Pick<OperationDef, MarkFields>;
 const needsDelegation = (op: MarkOp): boolean => op.endpoint === "user" && op.humanOnly !== "always";
 
@@ -701,12 +705,18 @@ const DELEGATION_RULES: readonly (readonly [broken: (op: MarkOp) => boolean, mes
   [(op) => op.verb !== "list" && op.order !== null, "並びは list の操作だけが持つ"],
 ];
 
+const isItemCount = (max: number): boolean => Number.isInteger(max) && max >= 1 && max <= MAX_ITEMS;
+
+/** 1 回の要求で受ける要素の数の上限 */
+export const maxItemsOf = (op: Pick<OperationDef, "allOrNothing" | "maxItems">): number => op.allOrNothing?.maxItems ?? op.maxItems;
+
 function checkMarks(op: MarkOp): void {
   for (const [broken, message] of MARK_RULES) if (broken(op)) fail(op.name, message);
   if (op.allOrNothing !== null) {
     const max = op.allOrNothing.maxItems;
-    if (!Number.isInteger(max) || max < 1 || max > MAX_ITEMS) fail(op.name, `全部か無かの上限は 1〜${MAX_ITEMS} の整数: ${max}`);
+    if (!isItemCount(max)) fail(op.name, `全部か無かの上限は 1〜${MAX_ITEMS} の整数: ${max}`);
   }
+  if (!isItemCount(op.maxItems)) fail(op.name, `要素の数の上限は 1〜${MAX_ITEMS} の整数: ${op.maxItems}`);
   for (const [broken, message] of DELEGATION_RULES) if (broken(op)) fail(op.name, message);
 }
 
@@ -755,6 +765,7 @@ const DEFAULTS = {
   delegationKind: null,
   ownerOnly: false,
   allOrNothing: null,
+  maxItems: MAX_ITEMS,
   idempotencyKey: false,
   resultOnlyField: null,
   secretFields: [],
@@ -800,6 +811,7 @@ export function defineOperation<N extends string, I extends Shape, R extends Res
     delegationKind: given.delegationKind,
     ownerOnly: given.ownerOnly,
     allOrNothing: given.allOrNothing,
+    maxItems: given.maxItems,
     idempotencyKey: given.idempotencyKey,
     sameTarget: given.sameTarget,
     resultOnlyField: given.resultOnlyField,

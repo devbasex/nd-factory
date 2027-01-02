@@ -50,7 +50,7 @@ export function addDiagnosisFunction(stack: Stack, s: Settings, appStack: string
   const config: DiagnosisConfig = {
     namePrefix,
     functionGroups,
-    requestGroups: [app.apiFunction, app.machineApiFunction, app.secretIntakeFunction],
+    requestGroups: [app.apiFunction, app.machineApiFunction, app.secretIntakeFunction, app.secretViewFunction],
     groupPrefixes: [namePrefix, ...autoLogGroupPrefixes(s), name.slice(0, -"check-read".length)],
     appStack,
     webBucketId: WEB_BUCKET_ID,

@@ -48,6 +48,8 @@ describe("defineOperation の印の検査の診断", () => {
     ["全部か無かの上限が整数でない", write({ allOrNothing: { maxItems: 1.5 } }), "reports.create: 全部か無かの上限は 1〜100 の整数: 1.5"],
     ["全部か無かの上限が NaN", write({ allOrNothing: { maxItems: Number.NaN } }), "reports.create: 全部か無かの上限は 1〜100 の整数: NaN"],
     ["全部か無かの上限が無限", write({ allOrNothing: { maxItems: Number.POSITIVE_INFINITY } }), "reports.create: 全部か無かの上限は 1〜100 の整数: Infinity"],
+    ["要素の数の上限が 0", reportsGetInput(report, { maxItems: 0 }), "reports.get: 要素の数の上限は 1〜100 の整数: 0"],
+    ["要素の数の上限が上限を超える", reportsGetInput(report, { maxItems: MAX_ITEMS + 1 }), "reports.get: 要素の数の上限は 1〜100 の整数: 101"],
     ["人だけの操作に読み出しの道具が無い", write({ humanOnly: "always", delegationKind: null }), "reports.create: 人だけの操作は読み出しの道具を持つ"],
     ["人だけの操作の読み出しの道具が null", write({ humanOnly: "always", mcpRead: null, delegationKind: null }), "reports.create: 人だけの操作は読み出しの道具を持つ"],
     ["人だけでない操作に読み出しの道具", write({ mcpRead: "reports.list" }), "reports.create: 人だけでない操作は読み出しの道具を持たない"],

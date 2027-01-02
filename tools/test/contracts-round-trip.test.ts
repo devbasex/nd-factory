@@ -63,7 +63,7 @@ type OperationView = {
   humanOnly: HumanOnly;
   mcpRead: string | null;
   features: readonly string[];
-  /** 要求の要素の数の上限。全部か無かの操作は `allOrNothing.maxItems`、ほかは #2 の既定の `MAX_ITEMS`（#2 の生成物の `maxItemsOf` と同じ） */
+  /** 要求の要素の数の上限。全部か無かの操作は `allOrNothing.maxItems`、ほかは操作の `maxItems`（既定は `MAX_ITEMS`）（#2 の生成物の `maxItemsOf` と同じ） */
   maxItems: number;
   shapes: OperationShapes | null;
 };
@@ -275,8 +275,8 @@ const PROJECT_OPERATIONS: readonly string[] = [
 const DECISION_OPERATIONS: readonly string[] = ["waiting_counts.get", "approvals.list", "approvals.get", "approvals.answer"];
 // 通知と通知先の 7 つの操作（#286・#606）
 const NOTICE_OPERATIONS = ["notices.list", "notices.mark_read", "notification_targets.list", "notification_targets.create", "notification_targets.update", "notification_targets.test", "notification_targets.delete"];
-// シークレットの 8 つの操作（#754・#1008・#1440）
-const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "secret_shares.create", "secret_shares.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
+// シークレットの 11 の操作（#754・#1008・#1440・#3674・#4175）
+const SECRET_OPERATIONS = ["secrets.list", "secrets.create", "secrets.update", "secrets.delete", "secret_values.get", "secret_shares.create", "secret_shares.delete", "session_secrets.list", "session_secrets.give", "session_clouds.list", "given_secrets.list"];
 /** アカウントグループの 4 つの操作（#3253） */
 const ACCOUNT_GROUP_OPERATIONS = ["account_groups.list", "account_groups.create", "account_groups.update", "account_groups.delete"];
 /** 許可されたドメインの 3 つの操作（#770） */
@@ -602,7 +602,7 @@ function countLimitIssues(label: string, schema: JsonSchema | undefined, max: nu
 
 /**
  * 照らすこと 5（I12）: 利用者向けの操作の要求と応答の形が配列で、要求の配列と MCP の道具の入力の `items` の件数の範囲が
- * 操作の定義の上限（`allOrNothing.maxItems` か `MAX_ITEMS`）と等しい。形が未定の操作も照らす（件数の境目の往復は形が確定した操作だけ）
+ * 操作の定義の上限（`allOrNothing.maxItems` か `maxItems`）と等しい。形が未定の操作も照らす（件数の境目の往復は形が確定した操作だけ）
  */
 function arrayShapeIssues(ops: readonly OperationView[], generated: GeneratedView): string[] {
   const issues: string[] = [];
@@ -797,6 +797,8 @@ type ContractOperation = {
   mcpRead: string | null;
   features: readonly string[];
   allOrNothing: { maxItems: number } | null;
+  /** 操作ごとの要素の数の上限。無ければ既定の上限 */
+  maxItems?: number;
   item: unknown;
   result: unknown;
 };
@@ -832,7 +834,7 @@ function operationViews(input: ContractsInput): { views: OperationView[]; issues
       humanOnly: op.humanOnly,
       mcpRead: op.mcpRead,
       features: op.features,
-      maxItems: op.allOrNothing?.maxItems ?? input.maxItems,
+      maxItems: op.allOrNothing?.maxItems ?? op.maxItems ?? input.maxItems,
     };
     if (input.isPending(op.item) || input.isPending(op.result)) return { ...base, shapes: null };
     const item = op.item as z.ZodType;
@@ -865,6 +867,7 @@ function parseOperations(raw: unknown): ContractOperation[] {
     Array.isArray(v.features) &&
     v.features.every((f) => typeof f === "string") &&
     (v.allOrNothing === null || (isRecord(v.allOrNothing) && Number.isInteger(v.allOrNothing.maxItems))) &&
+    (v.maxItems === undefined || Number.isInteger(v.maxItems)) &&
     "item" in v &&
     "result" in v;
   if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isOperation)) throw new Error(`操作の表の形が違う（${OPERATIONS} の OPERATIONS）`);
@@ -1616,12 +1619,13 @@ describe("#2 の書き出しと生成物を照らしの入力へ写す", () => {
     expect(issues).toEqual(FEATURES.slice(1).map((f) => `どの操作の機能にも無い: ${f}`));
   });
 
-  it("要素の数の上限は、全部か無かの操作は allOrNothing.maxItems、ほかは既定の MAX_ITEMS", () => {
+  it("要素の数の上限は、全部か無かの操作は allOrNothing.maxItems、ほかは操作の maxItems、無ければ既定の MAX_ITEMS", () => {
     const allOrNothing = { ...contract("teams.update", "user", false), access: "write" as const, allOrNothing: { maxItems: 7 } };
-    const { views } = operationViews(input([contract("teams.get", "user", false), allOrNothing], {}));
+    const { views } = operationViews(input([contract("teams.get", "user", false), allOrNothing, { ...contract("teams.peek", "user", false), maxItems: 1 }], {}));
     expect(views.map((v) => [v.name, v.maxItems])).toEqual([
       ["teams.get", MAX_ITEMS],
       ["teams.update", 7],
+      ["teams.peek", 1],
     ]);
   });
 

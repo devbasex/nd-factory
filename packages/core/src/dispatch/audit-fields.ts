@@ -60,7 +60,7 @@ export const elementTargets = (item: unknown, result: ItemResult): Record<string
 // 値の無い列を落とす。記録の省ける列は、undefined を持たせずに列ごと省く
 export const definedOnly = <T extends object>(fields: T) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
 
-type OkAudit = { readonly [K in "auditSetting" | "auditSettings" | "auditSaas" | "auditGithub" | "auditBrowser" | "auditContextExtension" | "auditPlugin" | "auditFeature"]: HandlerOutput[K] };
+type OkAudit = { readonly [K in "auditSetting" | "auditSettings" | "auditSaas" | "auditGithub" | "auditBrowser" | "auditContextExtension" | "auditPlugin" | "auditFeature" | "auditSecretView"]: HandlerOutput[K] };
 
 // 成功した要素の記録だけに残す事実。断った要素でも残すもの（多要素認証のできごと）は partOf が足す
 export const okFactsOf = (h: OkAudit) => ({
@@ -72,4 +72,5 @@ export const okFactsOf = (h: OkAudit) => ({
   contextExtension: h.auditContextExtension,
   plugin: h.auditPlugin,
   feature: h.auditFeature,
+  secretView: h.auditSecretView,
 });

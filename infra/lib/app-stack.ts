@@ -79,7 +79,7 @@ import { contentDigest, releaseDraft, type RuntimeParts } from "./release-draft.
 import { RELEASE_DRAFT_METADATA } from "./release-manifest.ts";
 import { RELEASE_METADATA } from "./runtime-release.ts";
 import { passStableReadsTo } from "./stable-reads.ts";
-import { addSecretStore, grantMfaKeys, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, type SecretStore } from "./secret-store.ts";
+import { addSecretStore, grantMfaKeys, grantSecretDelivery, grantSecretEncrypt, grantSecretPurge, grantSecretView, type SecretStore } from "./secret-store.ts";
 import { ServiceTable, TABLE_ENV_NAMES } from "./service-table.ts";
 import { webConfigOf } from "./web-config.ts";
 import { WEB_MARK_CODE, WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
@@ -91,6 +91,8 @@ import { WEB_MARK_CODE, WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
 const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/api-fn.ts", import.meta.url));
 // エンドポイント machine のうち、PC から転送の値を受ける関数（secret-intake-fn）だけへつなぐ操作
 const SECRET_INTAKE_OPERATIONS = ["machine.secret_transfers.deliver"];
+// 受け口 user のうち、登録済みのシークレットの値を返す関数（secret-view-fn）だけへつなぐ操作。api-fn の一覧（API_FN_OPERATIONS）には入れない
+const SECRET_VIEW_OPERATIONS = ["secret_values.get"];
 const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/github-idp-fn.ts", import.meta.url));
 const CLOUD_OIDC_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/cloud-oidc-fn.ts", import.meta.url));
 // 手元のマシンと手元の会話（#399）の Lambda の起点と、束ねた nd ランタイム（npm run build:web の前段で作る）
@@ -103,6 +105,7 @@ const EDITOR_RELAY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/edi
 // （フロントのバージョンが反映したコミットか）で気づく
 const WAIT_FOR_INVALIDATION = false;
 const MACHINE_SOCKET_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/machine-socket-fn.ts", import.meta.url));
+const SECRET_VIEW_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/secret-view-fn.ts", import.meta.url));
 const LOCAL_PURGE_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/local-purge-fn.ts", import.meta.url));
 const NOTIFY_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/notify-fn.ts", import.meta.url));
 // 行の版を上げるときの表の移しと版の数えの関数の起点
@@ -180,6 +183,20 @@ function grantFlagReads(fn: NodejsFunction, saas: ServiceTable): void {
   fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [saas.table.tableArn] }));
 }
 
+// 人の token を照らす関数（api-fn と値の表示の関数）に渡す、サインインの設定
+type SignInSettings = { readonly userPool: UserPool; readonly client: UserPoolClient; readonly loginDomain: string; readonly webOrigin: string; readonly idps: WebConfig["idps"] };
+
+const signInEnvironment = ({ userPool, client, loginDomain, webOrigin, idps }: SignInSettings): Record<string, string> => ({
+  [API_ENV_NAMES.userPoolId]: userPool.userPoolId,
+  [API_ENV_NAMES.appClientId]: client.userPoolClientId,
+  [API_ENV_NAMES.authorizeUrl]: `${loginDomain}/oauth2/authorize`,
+  [API_ENV_NAMES.tokenUrl]: `${loginDomain}/oauth2/token`,
+  [API_ENV_NAMES.webOrigin]: webOrigin,
+  // フロントが渡す identity_provider と同じ値の出所
+  [API_ENV_NAMES.idpNames]: JSON.stringify(IDP_PROVIDER_NAMES),
+  [API_ENV_NAMES.enabledIdps]: idps.join(","),
+});
+
 // 人が値を入れた秘密の器の読み取りの許可を、1 文で与える
 function grantSecrets(fn: NodejsFunction, secrets: readonly Secret[]): void {
   fn.addToRolePolicy(new PolicyStatement({ actions: ["secretsmanager:GetSecretValue"], resources: secrets.map((s) => s.secretArn) }));
@@ -222,15 +239,12 @@ export class AppStack extends Stack {
     // サインインに出す IdP。GitHub は login.github.client_id がある設置でだけ含める。フロントの設定の値と api-fn の環境変数を同じ値から作る
     const idps: WebConfig["idps"] = github?.client_id ? ["google", "github"] : ["google"];
 
+    const signIn: SignInSettings = { userPool, client, loginDomain: loginDomainUrl(s, this.region), webOrigin, idps };
     const fn = this.addApiFunction({
       names,
       // saas は、フラグの値と SaaS オーナーを読み書きする（apps/api/src/modules/saas。#1751）
       tables: [users, teams, projects, decisions, notices, audit, idempotency, secrets.table, saas],
-      userPool,
-      client,
-      loginDomain: loginDomainUrl(s, this.region),
-      webOrigin,
-      idps,
+      ...signIn,
     });
 
     fn.addEnvironment(API_ENV_NAMES.secretsKeyId, secrets.key.keyId);
@@ -249,6 +263,7 @@ export class AppStack extends Stack {
 
     const api = this.addHttpApi(names, webOrigin);
     this.addApiRoutes(api, fn);
+    const secretView = this.addSecretView({ names, api, signIn, serviceVersion: props.serviceVersion, secrets, tables: { users, teams, projects, saas, audit } });
     // client_id は、人が秘密の器へ client secret を入れた後に書く。無い間は仲介を作らない
     if (github?.client_id && githubSecret) {
       this.addGithubIdp({
@@ -263,7 +278,7 @@ export class AppStack extends Stack {
       });
     }
     const ndRuntimeBundlePath = props.ndRuntimeBundlePath ?? DEFAULT_ND_RUNTIME_BUNDLE;
-    const { machineApi, purgeFunction, local, localKey, downloads, runtimeParts } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath, audit, shared: { decisions, notices, teams, projects }, users, secrets, userFunction: fn, queueReaders: senders, serviceVersion: props.serviceVersion });
+    const { machineApi, purgeFunction, local, localKey, downloads, runtimeParts } = this.addLocalMachines({ names, settings: s, api, webBucket, webOrigin, ndRuntimeBundlePath, audit, shared: { decisions, notices, teams, projects }, users, secrets, userFunction: fn, secretView, queueReaders: senders, serviceVersion: props.serviceVersion });
     // ハートビートの応答に、マシンの持ち主に効くフラグを載せる
     grantFlagReads(machineApi, saas);
     // 連絡の途絶えた PC を持ち主に知らせるかを、運用のトグルで決める（apps/api/src/modules/machines の noticeSilentFronts）
@@ -375,14 +390,8 @@ export class AppStack extends Stack {
   private addApiFunction(props: {
     names: AppResourceNames;
     tables: readonly ServiceTable[];
-    userPool: UserPool;
-    client: UserPoolClient;
-    loginDomain: string;
-    webOrigin: string;
-    idps: WebConfig["idps"];
-  }): NodejsFunction {
+  } & SignInSettings): NodejsFunction {
     const { names, tables, userPool } = props;
-    const env = API_ENV_NAMES;
     const fn = nodeFunction(this, "ApiFunction", {
       functionName: names.apiFunction,
       entry: API_ENTRY,
@@ -390,17 +399,7 @@ export class AppStack extends Stack {
       timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
       // 256 MB では使用量が上限に近く、割り当ての CPU も足りずに表の応答を期限までに受けきれない（#1901）
       memorySize: 512,
-      environment: {
-        ...Object.fromEntries(tables.map((t) => [t.envName, t.table.tableName])),
-        [env.userPoolId]: userPool.userPoolId,
-        [env.appClientId]: props.client.userPoolClientId,
-        [env.authorizeUrl]: `${props.loginDomain}/oauth2/authorize`,
-        [env.tokenUrl]: `${props.loginDomain}/oauth2/token`,
-        [env.webOrigin]: props.webOrigin,
-        // フロントが渡す identity_provider と同じ値の出所
-        [env.idpNames]: JSON.stringify(IDP_PROVIDER_NAMES),
-        [env.enabledIdps]: props.idps.join(","),
-      },
+      environment: { ...Object.fromEntries(tables.map((t) => [t.envName, t.table.tableName])), ...signInEnvironment(props) },
     });
     const audit = tables.filter((t) => t.spec.purpose === "audit");
     grantTables(fn, tables.filter((t) => !audit.includes(t)));
@@ -541,6 +540,8 @@ export class AppStack extends Stack {
     secrets: SecretStore;
     // 人の操作（LOCAL_USER_OPERATIONS）を受ける関数（api-fn）
     userFunction: NodejsFunction;
+    // つないだ Chrome の要求を断るために、手元の Chrome の接続の行を読むだけの関数（値の表示の関数）
+    secretView: NodejsFunction;
     // 通知が急ぎかを決めるために、セッションのキューの行を読むだけの関数（通知を送る関数）
     queueReaders: readonly NodejsFunction[];
     serviceVersion: string | undefined;
@@ -594,6 +595,9 @@ export class AppStack extends Stack {
       reader.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [local.table.tableArn] }));
       key.grant(reader, "kms:Decrypt");
     }
+    props.secretView.addEnvironment(local.envName, local.table.tableName);
+    props.secretView.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [local.table.tableArn] }));
+    key.grant(props.secretView, "kms:Decrypt");
     for (const fn of [apiFunction, userFunction]) fn.addEnvironment(API_ENV_NAMES.inputImagesBucket, inputImages.bucketName);
     // 画像の一時置き場: api-fn は送り先の署名と待たせる文の画像の写し（PutObject）・大きさと種類を見る（GetObject）・取り下げで消す（DeleteObject）。
     // マシンの API の関数は取り出し先の署名（GetObject）と、渡した結果を記すときに消す（DeleteObject）。どちらもバケットの一覧は読めない
@@ -611,7 +615,7 @@ export class AppStack extends Stack {
     this.addPluginCatalog(names, userFunction);
     for (const fn of [apiFunction, purgeFunction]) this.grantShared(fn, props.shared);
     // チケットを出す api-fn とマシンの API の関数、切る定期ジョブの関数に、チケットの表の読み書きと中継の接続の管理を許す
-    this.addEditorRelay({ names, webOrigin: props.webOrigin }, [userFunction, apiFunction, purgeFunction]);
+    this.addEditorRelay({ names, webOrigin: props.webOrigin, reader: props.secretView }, [userFunction, apiFunction, purgeFunction]);
     apiFunction.addEnvironment(API_ENV_NAMES.secretsKeyId, props.secrets.key.keyId);
     if (props.serviceVersion !== undefined) for (const fn of [apiFunction, userFunction, intake]) fn.addEnvironment(API_ENV_NAMES.serviceVersion, props.serviceVersion);
     grantSecretDelivery(apiFunction, props.secrets);
@@ -784,6 +788,45 @@ export class AppStack extends Stack {
     return fn;
   }
 
+  // 登録済みのシークレットの値を返す関数（secret-view-fn。#4175。docs/nd-factory/secret-view.md の「値の表示の関数」）。経路は secret_values.get だけ。
+  // サインイン・席と割り当て・追加認証・トグルの読み出しと、確認の期限の延長、見た回数の行の書き込み、操作の記録の追加、シークレットの復号だけを許す。
+  // 暗号化は許さない（暗号化と復号を 1 つの関数に持たせない）。手元の Chrome の接続の行とチケットの表の読み取りは、表を作る addLocalMachines が足す
+  private addSecretView(props: {
+    names: AppResourceNames;
+    api: HttpApi;
+    signIn: SignInSettings;
+    serviceVersion: string | undefined;
+    secrets: SecretStore;
+    tables: Readonly<Record<"users" | "teams" | "projects" | "saas" | "audit", ServiceTable>>;
+  }): NodejsFunction {
+    const { users, teams, projects, saas, audit } = props.tables;
+    const fn = nodeFunction(this, "SecretViewFunction", {
+      functionName: props.names.secretViewFunction,
+      entry: SECRET_VIEW_ENTRY,
+      timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
+      // api-fn と同じ束を読むので、メモリも同じにする（#1901）
+      memorySize: 512,
+      environment: {
+        ...Object.fromEntries([users, teams, projects, saas, audit, props.secrets.table].map((t) => [t.envName, t.table.tableName])),
+        ...signInEnvironment(props.signIn),
+        [API_ENV_NAMES.secretsKeyId]: props.secrets.key.keyId,
+        ...(props.serviceVersion === undefined ? {} : { [API_ENV_NAMES.serviceVersion]: props.serviceVersion }),
+      },
+    });
+    const allow = (actions: readonly string[], resources: readonly string[]) => fn.addToRolePolicy(new PolicyStatement({ actions: actions.map((a) => `dynamodb:${a}`), resources: [...resources] }));
+    const [teamsArn, projectsArn] = [teams.table.tableArn, projects.table.tableArn];
+    allow(["GetItem", "Query", "PutItem", "UpdateItem", "ConditionCheckItem"], [users.table.tableArn]);
+    allow(["GetItem", "ConditionCheckItem"], [teamsArn, projectsArn]);
+    allow(["Query"], [`${teamsArn}/index/*`, `${projectsArn}/index/*`]);
+    allow(["PutItem"], [audit.table.tableArn]);
+    grantFlagReads(fn, saas);
+    // つないだ Chrome の要求かを見るときに、開発者モードの行を 1 つ読む（apps/api/src/modules/saas の developerModeChecks）
+    allow(["GetItem"], [saas.table.tableArn]);
+    grantSecretView(fn, props.secrets);
+    new ApiRoutes(this, "SecretViewRoutes", { api: props.api, fn, endpoints: ["user"], only: SECRET_VIEW_OPERATIONS });
+    return fn;
+  }
+
   // 手元のマシンの Lambda を 1 つ作り、表 local への読み書きとキーの使用を与える。audit を渡すと、操作の記録の行の追加も与える
   private addLocalFunction(
     id: string,
@@ -849,7 +892,8 @@ export class AppStack extends Stack {
   // セッションのエディターの中継（docs/nd-factory/detail/session-editor.md の「要る権限と月額」）。チケットの表（オンデマンド・TTL）・
   // 中継の WebSocket API と Lambda を作る。中継の Lambda のロールは、この API の接続の管理とチケットの表の読み書きだけを持つ。
   // users は、チケットを出す・切る既存の関数（api-fn・マシンの API の関数・定期ジョブの関数）。チケットの表の読み書きと、中継の API の接続の管理だけを足す
-  private addEditorRelay(props: { names: AppResourceNames; webOrigin: string }, users: readonly NodejsFunction[]): void {
+  // reader は、つないだ Chrome の接続が今も続いているかを、チケットの表の 1 行で見るだけの関数（値の表示の関数）。接続は切れない
+  private addEditorRelay(props: { names: AppResourceNames; webOrigin: string; reader: NodejsFunction }, users: readonly NodejsFunction[]): void {
     const { names } = props;
     // 中身は 60 秒のチケットと 15 分の接続だけだが、表の決まり（スタックを消しても残す・PITR）はほかの表と同じにする
     const table = new TableV2(this, "EditorTickets", {
@@ -882,6 +926,10 @@ export class AppStack extends Stack {
     for (const user of users) {
       user.addToRolePolicy(new PolicyStatement({ actions: EDITOR_TABLE_ACTIONS, resources: [table.tableArn] }));
       stage.grantManagementApiAccess(user);
+    }
+    props.reader.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [table.tableArn] }));
+    // 起点は 3 つがそろったときだけチケットの表を読む（apps/api/src/entries/api-fn.ts の editorAccessOf）
+    for (const user of [...users, props.reader]) {
       user.addEnvironment(API_ENV_NAMES.editorTable, table.tableName);
       user.addEnvironment(API_ENV_NAMES.editorRelayUrl, stage.url);
       user.addEnvironment(API_ENV_NAMES.editorRelayEndpoint, stage.callbackUrl);

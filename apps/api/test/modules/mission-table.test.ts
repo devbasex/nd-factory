@@ -264,6 +264,7 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["users.delete", { version: 1 }],
   ["teams.delete", { team_id: TEAM, version: 1 }],
   ["machines.delete", { machine_id: MCH2, removal_kind: "no_longer_used" }],
+  ["secret_values.get", { holder: "user", secret_id: `sec_${uuid(0x3854)}` }],
   ["secret_shares.create", { project_id: PRJ, name: "ACME_API_KEY", to_project_id: OTHER_PRJ }],
   ["secret_shares.delete", { side: "to", project_id: PRJ, secret_id: `sec_${uuid(0x3854)}` }],
   ["account_groups.create", { name: "取引先 B" }],
@@ -322,9 +323,9 @@ const REPRESENTATIVE_ROWS = CLOSED_ROWS.filter(([operation]) => operationByName(
 const namesOf = (rows: readonly Row<never>[]) => rows.map(([name]) => name);
 const uploads = { uploadTarget: async (key: string) => ({ url: "https://example.com/images", fields: { key } }) } as never;
 const sessions = () => setupSessions({ github: fakeBackupGithub(() => ({ ndf_user: [] })), images: uploads });
-/** コネクタの相手と鍵を持たない世界には、つなぐ処理とアプリを登録する処理が無い。断りは処理の前に決まるので、呼ばれたら落ちるものを置く */
+/** コネクタの相手と鍵を持たない世界には、つなぐ処理とアプリを登録する処理が無い。シークレットの値の表示は、別の関数が受ける。断りは処理の前に決まるので、呼ばれたら落ちるものを置く */
 const withRefusedHandler = (w: Sessions, operation: string) => {
-  if (["connections.login", "connector_apps.create"].includes(operation)) Object.assign(w.deps, { handlers: { ...w.deps.handlers, [operation]: () => Promise.reject(new Error("呼ばれた")) } });
+  if (["connections.login", "connector_apps.create", "secret_values.get"].includes(operation)) Object.assign(w.deps, { handlers: { ...w.deps.handlers, [operation]: () => Promise.reject(new Error("呼ばれた")) } });
 };
 /** 操作の記録と冪等の鍵のほかの、全部の行 */
 const state = (w: Sessions) => JSON.stringify((["users", "teams", "projects", "local", "saas", "decisions"] as const).map((table) => w.table.rows(table as "local")));

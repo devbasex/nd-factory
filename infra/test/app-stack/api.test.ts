@@ -7,7 +7,7 @@ import { checkTemplateStage } from "../../lib/assembly-check.ts";
 import { SIGNIN_TEAM_OPERATIONS } from "../../lib/api-operations.ts";
 import { confirmationStage } from "../../lib/confirmation-stage.ts";
 import { BASE_SETTINGS, resources } from "../support.ts";
-import { type Built, EXPECTED_TABLES, LOGIN_DOMAIN, apiFunction, apiStatements, build, expectedFiles, onlyResource, secretNamed, secretReads, soleResource, tableNamed, webDistribution } from "./support.ts";
+import { type Built, EXPECTED_TABLES, LOGIN_DOMAIN, apiFunction, apiStatements, build, expectedFiles, functionNamed, onlyResource, secretNamed, secretReads, soleResource, tableNamed, webDistribution } from "./support.ts";
 
 // API の関数（api-fn）と、人が呼ぶ経路
 
@@ -71,7 +71,7 @@ describe("AppStack の API の関数", () => {
 const NOT_ROUTED: ReadonlySet<string> = new Set([...UNSERVED_OPERATIONS, "audit_records.list"]);
 
 describe("AppStack の人が呼ぶ経路", () => {
-  it("人が呼ぶ経路は、受ける処理のある操作とちょうど同じ POST と、バージョンを読む GET で、どれも api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は、受ける処理のある操作とちょうど同じ POST と、バージョンを読む GET で、シークレットの値を返す 1 つだけが値の表示の関数へ、ほかは api-fn へつながり、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は machines.test.ts が照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
@@ -79,11 +79,12 @@ describe("AppStack の人が呼ぶ経路", () => {
     const expected = routesData.filter((r) => r.endpoint === "user" && !NOT_ROUTED.has(r.operation)).map((r) => `POST ${r.path}`).concat("GET /version");
     expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual(expected.sort());
     const fnId = apiFunction(built.template).id;
+    const viewId = functionNamed(built.template, "acme-test-secret-view").id;
     for (const route of routes) {
       expect(route.Properties?.AuthorizationType).toBe("NONE");
       expect(route.Properties?.AuthorizerId).toBeUndefined();
       const integrationId = JSON.stringify(route.Properties?.Target).match(/"Ref":"([^"]+)"/)?.[1] ?? "";
-      expect(JSON.stringify(resources(built.template)[integrationId]?.Properties?.IntegrationUri)).toContain(fnId);
+      expect(JSON.stringify(resources(built.template)[integrationId]?.Properties?.IntegrationUri)).toContain(route.Properties?.RouteKey === "POST /v1/secret_values/get" ? viewId : fnId);
     }
     built.template.resourceCountIs("AWS::ApiGatewayV2::Authorizer", 0);
     // 呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する（関数のリソースベースポリシーの上限）

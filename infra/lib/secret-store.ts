@@ -9,7 +9,7 @@ import { cdkRoleArn } from "./naming.ts";
 import { ServiceTable } from "./service-table.ts";
 
 // シークレットの保管: 値を暗号化する専用の KMS の鍵と、暗号文を置く表 secrets（docs/nd-factory/detail/secrets.md の「保管」）。
-// シークレットの暗号化は登録を受ける関数だけ、復号はセッションへ値を渡すマシンの API の関数だけに許し、両方を持つ関数を作らない。
+// シークレットの暗号化は登録を受ける関数だけに、復号は、セッションへ値を渡すマシンの API の関数と、登録済みの値を本人へ見せる値の表示の関数だけに許し、両方を持つ関数を作らない。
 // 同じ鍵で認証アプリのキーも暗号化する。用途が違うので、これを復号できる api-fn も、シークレットは復号できない（docs/nd-factory/mfa.md の「保存する行」）。
 // 定期の処理は表の行を消せるが、鍵を使えない
 
@@ -56,6 +56,12 @@ export function grantSecretEncrypt(fn: IFunction, key: Key): void {
 export function grantSecretDelivery(fn: IFunction, { key, table }: SecretStore): void {
   grantSecretKey(fn, key, ["kms:Decrypt"]);
   fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem", "dynamodb:Query"], resources: [table.table.tableArn] }));
+}
+
+// 登録済みの値を本人へ見せる関数には、値の復号と、表 secrets の 1 行の読み取りだけを許す（docs/nd-factory/secret-view.md の「値の表示の関数」）
+export function grantSecretView(fn: IFunction, { key, table }: SecretStore): void {
+  grantSecretKey(fn, key, ["kms:Decrypt"]);
+  fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:GetItem"], resources: [table.table.tableArn] }));
 }
 
 // 多要素認証の操作を受ける関数には、認証アプリのキーの暗号化と復号だけを許す

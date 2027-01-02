@@ -2,7 +2,7 @@ import type { Capacity } from "@nd-factory/contracts/capacity";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import type { BodyFault, BodyFaultReason } from "@nd-factory/contracts/request-body";
-import type { AuditBrowser, AuditContextExtension, AuditGithub, AuditMfa, AuditPlugin, AuditSaasChange, AuditSetting } from "@nd-factory/contracts/rows/audit";
+import type { AuditBrowser, AuditContextExtension, AuditGithub, AuditMfa, AuditPlugin, AuditSaasChange, AuditSecretView, AuditSetting } from "@nd-factory/contracts/rows/audit";
 import type { AuditChannel } from "../audit.ts";
 import type { AuthEndpoint, AuthSetup, Principal } from "../auth/authenticate.ts";
 import type { ConfirmationStage, ItemAuthz, ScopeReader } from "../authorize.ts";
@@ -120,6 +120,8 @@ export type WriteConflict = { readonly result: ItemResult } | { readonly existin
 // auditPlugin は、足したか更新したプラグインのリポジトリ・パスと、前と後の SHA（#2968）
 // auditMfa は、多要素認証のできごと（#3713）。断った要素でも残す（コードを止めたこと）
 // auditFeature は、専用の操作を呼ばずに機能を使ったときの、フィーチャートグルの名前（docs/nd-factory/feature-usage.md）
+// auditSecretView は、返すシークレットの値の名前とチーム（docs/nd-factory/secret-view.md の「記録」）。読む操作のうち、これを持つ要素だけが writes を返せる。
+// 記録の行と writes を 1 つのトランザクションで確定してから、値を返す
 // auditCounterparts は、2 つのプロジェクトにまたがる操作の、もう一方のプロジェクト（#3674）。成功した要素の記録を、その区切りにも 1 行ずつ残す。元の行の対象のうち、プロジェクトの ID だけをその側のものに替える
 export type HandlerOutput = {
   readonly result: ItemResult;
@@ -132,6 +134,7 @@ export type HandlerOutput = {
   readonly auditPlugin?: AuditPlugin;
   readonly auditMfa?: AuditMfa;
   readonly auditFeature?: FeatureFlagName;
+  readonly auditSecretView?: AuditSecretView;
   readonly auditSaas?: readonly AuditSaasChange[];
   readonly auditCounterparts?: readonly AuditCounterpart[];
   readonly conflicts?: readonly (WriteConflict | undefined)[];
