@@ -5,6 +5,8 @@
     "cloud_setups.code": { "ownerOnly": true, "sameTarget": ["setup_id"] },
     "cloud_setups.target": { "ownerOnly": true, "sameTarget": ["setup_id"] },
     "cloud_setups.confirm": { "ownerOnly": true, "sameTarget": ["setup_id"] },
-    "cloud_setups.cancel": { "ownerOnly": true, "sameTarget": ["setup_id"] }
+    "cloud_setups.cancel": { "ownerOnly": true, "sameTarget": ["setup_id"] },
+    "machine.cloud_setups.list": { "pending": true },
+    "machine.cloud_setup_reports.create": { "pending": true }
   }
 }

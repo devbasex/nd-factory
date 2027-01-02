@@ -43,6 +43,7 @@ import * as terminals from "./parts/terminals.ts";
 export const machineRoutes = (deps: LocalDeps) => ({
   ...acceptanceTests.machineRoutes(deps),
   ...browserConnections.machineRoutes(deps),
+  ...cloudSetups.machineRoutes(deps),
   ...cloudTokens.machineRoutes(deps),
   ...connectorProofs.machineRoutes(deps),
   ...consultationDiffs.machineRoutes(deps),
