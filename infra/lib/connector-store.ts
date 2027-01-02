@@ -37,7 +37,7 @@ type ConnectorFunctionProps = {
   readonly webOrigin: string;
   readonly connectors: ConnectorStore;
   readonly localKey: IKey;
-  readonly tables: Readonly<Record<"users" | "teams" | "projects" | "local" | "saas" | "audit", ServiceTable>>;
+  readonly tables: Readonly<Record<"users" | "teams" | "projects" | "local" | "saas" | "audit" | "notices", ServiceTable>>;
 };
 
 /** コネクタの中継の関数（apps/api/src/entries/connector-fn.ts）と、関数の URL と、残せない接続を消すスケジュール。関数の URL は、マシンの API の関数の環境変数にも渡す */
@@ -65,7 +65,10 @@ export function addConnectorFunction(stack: Stack, { names, webOrigin, connector
   // 区切りの読みは、プロジェクトのリポジトリに公開のものがあるかを確かめるため
   allow(["GetItem", "Query"], tables.projects);
   allow(["Query"], tables.saas);
-  allow(["PutItem"], tables.audit);
+  // 操作の記録と、認証の依頼ができたことの通知
+  allow(["PutItem"], tables.audit, tables.notices);
+  // 認証の依頼に待つセッションが残っているかを、本人の PC とそのセッションの行で確かめるため
+  allow(["Query"], tables.local);
   // DynamoDB が、表 local を読むときに関数の権限で鍵を使う
   fn.addToRolePolicy(new PolicyStatement({ actions: ["kms:Decrypt", "kms:DescribeKey"], resources: [localKey.keyArn] }));
   // 更新した token を包み直すので、復号とデータキーの作成の両方を許す

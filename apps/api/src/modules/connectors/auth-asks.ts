@@ -1,12 +1,15 @@
-import { CONNECTORS } from "@nd-factory/contracts/connectors";
+import { connectorNameOf, CONNECTORS } from "@nd-factory/contracts/connectors";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
-import { connectorAppCodec, connectorAppKey, connectorAuthRequestCodec, connectorAuthRequestKey, type ConnectorAuthRequestRow, connectorLimitCodec, connectorLimitKey } from "@nd-factory/contracts/rows/connectors";
+import { connectorAppCodec, connectorAppKey, connectorAuthRequestCodec, connectorAuthRequestKey, type ConnectorAuthRequestRow, type ConnectorConnectionRow, connectorLimitCodec, connectorLimitKey } from "@nd-factory/contracts/rows/connectors";
 import type { Clock } from "@nd-factory/core/clock";
 import { deleteIfVersion, putIfAbsent, replaceRead, rowToCreate, type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
+import type { HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
+import { ownNoticeWrite } from "../notices/create.ts";
 import { load, type Loaded } from "../projects/rows.ts";
+import { authenticatedText, isUnfinished, ownSessions, type TellDeps, tellWaiting } from "./auth-tells.ts";
 import { companyDomainsOf } from "./companies.ts";
 import type { Admission, AuthAsk, AuthBlock, ConnectorGrant } from "./ports.ts";
 
@@ -15,8 +18,10 @@ import type { Admission, AuthAsk, AuthBlock, ConnectorGrant } from "./ports.ts";
 const TABLE = "connectors";
 // 使われなくなった行を片付けるまでの長さ。書くたびに延びる
 const LIFETIME_MS = 90 * 24 * 60 * 60_000;
-// 並べるセッションの数。行の上限（400 KB）を超えさせない。超えた分は古いものから落とす
-const SESSIONS_MAX = 200;
+// 待つセッションの数。済んだことを、依頼を消すのと 1 回のトランザクション（100 件まで）で全員に伝えられる数にする。超えた分は古いものから落とす
+const WAITING_MAX = 50;
+// 「今回は認証しない」と答えられたセッションの数。行の上限（400 KB）を超えさせない。超えた分は古いものから落とす
+const DECLINED_MAX = 200;
 // 並んだほかの呼び出しに書き込みで負けたとき、読み直す回数
 const ATTEMPTS = 8;
 
@@ -45,7 +50,7 @@ function joined(before: ConnectorAuthRequestRow | undefined, ref: RowRef, sessio
     ...ref,
     request_id: open?.request_id ?? newId("car", clock),
     created_at: open?.created_at ?? now,
-    waiting: [...(open?.waiting ?? []), { session_id, asked_at: now }].slice(-SESSIONS_MAX),
+    waiting: [...(open?.waiting ?? []), { session_id, asked_at: now }].slice(-WAITING_MAX),
     declined_session_ids: before?.declined_session_ids ?? [],
     updated_at: now,
     expire_at: expireAtSeconds(clock.epochMs() + LIFETIME_MS),
@@ -72,7 +77,9 @@ export async function askForAuth(deps: AskDeps, { userId, sessionId, teamId, isO
       read === null
         ? putIfAbsent({ table: TABLE, item: rowToCreate(connectorAuthRequestCodec, { version: 1, ...next }), onConflict: "fail" })
         : replaceRead({ table: TABLE, codec: connectorAuthRequestCodec, read, next: { ...read.row, ...next }, onConflict: "fail" });
-    if ((await writeAtomically(db, [write])).ok) return { kind: "requested", requestId: next.request_id };
+    // 新しい依頼にだけ、同じトランザクションで本人への通知を作る。今ある依頼に加わったときは通知しない
+    const notices = next.request_id === read?.row.request_id ? [] : [ownNoticeWrite(clock, userId, { kind: "connector_auth", target_id: next.request_id, connector: connector.id })];
+    if ((await writeAtomically(db, [write, ...notices])).ok) return { kind: "requested", requestId: next.request_id };
   }
   throw new Error("認証の依頼の行を書けない");
 }
@@ -80,13 +87,32 @@ export async function askForAuth(deps: AskDeps, { userId, sessionId, teamId, isO
 /** 「今回は認証しない」と答えた依頼の書き込み。待っていたセッションからは、本人が認証するまで依頼を作らない */
 export function declineWrite(read: Loaded<ConnectorAuthRequestRow>, clock: Clock): TransactItem {
   const { row } = read;
-  const declined_session_ids = [...new Set([...row.declined_session_ids, ...row.waiting.map(({ session_id }) => session_id)])].slice(-SESSIONS_MAX);
+  const declined_session_ids = [...new Set([...row.declined_session_ids, ...row.waiting.map(({ session_id }) => session_id)])].slice(-DECLINED_MAX);
   const next = { ...row, waiting: [], declined_session_ids, updated_at: clock.iso(), expire_at: expireAtSeconds(clock.epochMs() + LIFETIME_MS) };
   return replaceRead({ table: TABLE, codec: connectorAuthRequestCodec, read, next, onConflict: "rebuild" });
 }
 
-/** 本人が認証した接続の依頼を消す書き込み。接続の書き込みと 1 回のトランザクションで確定させる。「今回は認証しない」の答えも一緒に消える */
-export async function settleAuthRequest(db: Db, { holder_id, team_id, connector }: Pick<RowRef, "holder_id" | "connector"> & { readonly team_id?: string | undefined }): Promise<readonly TransactItem[]> {
-  const read = team_id === undefined ? null : await readRequest(db, { holder_id, team_id, connector });
-  return read === null ? [] : [deleteIfVersion({ table: TABLE, key: connectorAuthRequestKey(read.row), expect: read.stored, onConflict: "rebuild" })];
+const deleteWrite = (read: Loaded<ConnectorAuthRequestRow>): TransactItem => deleteIfVersion({ table: TABLE, key: connectorAuthRequestKey(read.row), expect: read.stored, onConflict: "rebuild" });
+
+/** 本人が認証した接続の依頼を消し、待っていたセッションの会話へ伝える書き込み。接続の書き込みと 1 回のトランザクションで確定させる。「今回は認証しない」の答えも一緒に消える */
+export async function settleAuthRequest(deps: TellDeps, ctx: Pick<HandlerContext, "db" | "clock">, connection: Pick<ConnectorConnectionRow, "holder_id" | "team_id" | "connector" | "custom">): Promise<Pick<HandlerOutput, "writes" | "afterCommit">> {
+  const { holder_id, team_id, connector } = connection;
+  const read = team_id === undefined ? null : await readRequest(ctx.db, { holder_id, team_id, connector });
+  if (read === null) return { writes: [] };
+  const told = await tellWaiting(deps, ctx, holder_id as Id<"usr">, read.row.waiting, authenticatedText(connectorNameOf(connection)));
+  return { ...told, writes: [deleteWrite(read), ...told.writes] };
+}
+
+/** 待つセッションがすべて終わった依頼を片付ける。「今回は認証しない」の答えがあれば、行は残して待つセッションだけを空にする。
+ * busy は、並んだほかの書き込みに負け、次の回に回したもの */
+export async function clearAbandonedRequest({ db, clock }: Pick<AskDeps, "db" | "clock">, read: Loaded<ConnectorAuthRequestRow>): Promise<"kept" | "cleared" | "busy"> {
+  const { row } = read;
+  if (row.waiting.length === 0) return "kept";
+  const unfinished = new Set((await ownSessions(db, row.holder_id as Id<"usr">)).filter(isUnfinished).map(({ session_id }) => session_id));
+  if (row.waiting.some(({ session_id }) => unfinished.has(session_id))) return "kept";
+  const write =
+    row.declined_session_ids.length === 0
+      ? deleteWrite(read)
+      : replaceRead({ table: TABLE, codec: connectorAuthRequestCodec, read, next: { ...row, waiting: [], updated_at: clock.iso() }, onConflict: "fail" });
+  return (await writeAtomically(db, [write])).ok ? "cleared" : "busy";
 }

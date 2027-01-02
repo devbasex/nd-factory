@@ -27,7 +27,8 @@
         "by": "{{from}}. Sent by {{by}}'s action",
         "acceptanceStart": "Start test",
         "acceptanceDrop": "This test is not needed",
-        "sessionMessageFailed": "Instruction sent to another session"
+        "sessionMessageFailed": "Instruction sent to another session",
+        "connectorAuth": "Connector authentication"
       },
       "command": "Command {{name}} {{args}}",
       "commandOutput": "Output",

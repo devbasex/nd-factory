@@ -121,6 +121,36 @@ function setupLater() {
   return s;
 }
 
+describe("コネクタの認証の依頼の通知（#4297）", () => {
+  const ask = (s: ReturnType<typeof setup>, connector: string) =>
+    s.w.table.seed("notices", writeRow(noticeCodec, { schema_version: 1, version: 1, incarnation: INC, notice_id: `ntc_${uuid(0x4297)}`, user_id: OWNER, kind: "connector_auth", target_id: `car_${uuid(0x4297)}`, connector, occurred_at: new Date(s.w.now.ms).toISOString(), deliveries: {} }));
+
+  it("まとめて受け取る通知先にも待たせずに送り、押すと認証できる設定を開く。Slack には、詳しい内容を出すときだけ種類の名前を載せる。通知の一覧には並べない", async () => {
+    const s = setup();
+    const phone = device();
+    await s.add(phone.item);
+    const slack = await s.slack();
+    await s.w.call(human(OWNER), "notification_targets.update", { destination_id: slack.item["destination_id"], digest: true }, false);
+    ask(s, "notion");
+    await s.deliver();
+    // 文は docs/nd-factory/connector-auth-requests.md の「知らせと片付け」
+    expect(phone.open(s.sent.find((r) => r.url === phone.item.endpoint)?.body as Buffer)).toEqual({ title: "認証: Notion の認証が必要です", body: "認証するまで、待っている作業は進みません。", url: `${ORIGIN}/me?item=plugins`, tag: `car_${uuid(0x4297)}`, kind: "connector_auth" });
+    const posted = String(s.sent.find((r) => r.url === SLACK_URL)?.body);
+    expect(posted).toContain("コネクタの認証が必要です");
+    expect(posted).not.toContain("Notion");
+    expect(await s.w.read(human(OWNER), "notices.list", {})).toMatchObject({ ok: true, items: [] });
+  });
+
+  it("自分で足したコネクタは、ID もつなぐ先も載せない", async () => {
+    const s = setup();
+    const phone = device();
+    await s.add(phone.item);
+    ask(s, "custom_abc123");
+    await s.deliver();
+    expect(phone.open(s.sent[0]?.body as Buffer)).toMatchObject({ title: "認証: コネクタの認証が必要です" });
+  });
+});
+
 describe("所有PC のストレージの通知（#1763）", () => {
   const FACTS: StorageNoticeFacts = { notice: "stop", machine_name: "acme-pc", free_bytes: 3_000_000_000, forecast_seconds: null, top: [{ name: "outside", bytes: 300_000_000_000 }] };
   const seedStorageNotice = (s: ReturnType<typeof setup>, notice: NonNullable<NoticeRow["storage"]>["notice"] = FACTS.notice) =>

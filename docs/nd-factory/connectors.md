@@ -91,9 +91,9 @@ Claude Code への登録は、会話の Claude Code を起動するときの `--
 | `connection-teams.ts` | [接続とチームの組](connector-connections.md#接続とチーム)。会社の照合と、前からの接続をチームに入れる処理。`api-fn` と `connector-fn` が使う |
 | `connection-tools.ts` | 本人が [道具を見て認める](connector-connections.md#道具を認める操作) 操作と、相手からの読み出し |
 | `confirmations.ts` | 本人が [書き込みの確認](connector-connections.md#書き込みの確認の操作) を読み、答える操作。`api-fn` が使う |
-| `auth-asks.ts`・`auth-requests.ts` | [認証の依頼](connector-auth-requests.md)。`auth-asks.ts` は行を作る・加わる・消す処理で、中継と接続の操作が使う。`auth-requests.ts` は本人が読み、答える操作で、`api-fn` が使う |
+| `auth-asks.ts`・`auth-tells.ts`・`auth-requests.ts` | [認証の依頼](connector-auth-requests.md)。`auth-asks.ts` は行を作る・加わる・消す処理で、中継と接続の操作と定期の削除が使う。`auth-tells.ts` は、待っているセッションの会話へ結果を伝える処理である。`auth-requests.ts` は本人が読み、答える操作で、`api-fn` が使う |
 | `removal.ts` | 接続 1 つの取り消しと削除。本人の切断と定期の削除が使う |
-| `purge.ts` | 残せない接続を探す定期の削除（[消し方](#消し方)） |
+| `purge.ts` | 残せない接続と、待つセッションがすべて終わった [認証の依頼](connector-auth-requests.md#知らせと片付け) を探す定期の削除（[消し方](#消し方)） |
 | `ports.ts` | 起点が渡す口。証明と今の状態の確かめ（`admit`）・認証の依頼（`askForAuth`）・表の読み書き（`store`）・記録（`record`） |
 
 - **道具の名前は `<種類>__<相手の道具の名前>` にする**（`notion__notion-search`）。種類の間で同じ名前の道具があっても重ならない。`connectors_call` には種類と道具を分けて渡す
@@ -209,7 +209,7 @@ nd ランタイムの `session-connector-proofs.ts` が受け取り、コンテ�
 | 更新 | 期限の 5 分前か、相手が token を断ったとき（401 など）に行う。行に「更新中」の印を条件つきで書けた 1 つだけが更新し、ほかは待って読み直す。**新しい token を保存してから使う** |
 | 更新の途中で落ちた | 前の token で 1 回だけ試す。だめなら「再認証が要る」にする。何度も試すと、Notion は使い終えた token の再利用と見て接続ごと取り消す。「更新中」の印が 30 秒より古ければ落ちたとみなし、試し直しにも印を付ける。相手が時間切れや 5xx で答えなかったときも、token を使ったか分からないので、その場では送り直さず、同じに扱う |
 | 更新を断られた | 相手が 400・401・403 で断ったら、同じ token では通らないので、すぐ「再認証が要る」にする。呼びすぎ（429）だけは token が使われていないので、印を外し、次の呼び出しで更新し直す。[`gwscli` に渡す権限](google-connection.md#渡す権限を分ける) への絞り込みだけを断られたとき（`invalid_scope`）も、接続はそのまま使えるので、印を外すだけにする |
-| 再認証が要るとき | 接続の行を「再認証が要る」にし、アカウントの「プラグインとシークレット」の要対応に出す。AI が呼んだときは、結果の文に URL を添える。それまで呼び戻さない（Value 19） |
+| 再認証が要るとき | 接続の行を「再認証が要る」にし、アカウントの「プラグインとシークレット」の要対応に出す。AI が呼んだときは、結果の文に URL を添え、[認証の依頼](connector-auth-requests.md) を出して本人に 1 回だけ通知する。それまで呼び戻さない（Value 19） |
 
 ### 消し方
 
@@ -222,7 +222,7 @@ nd ランタイムの `session-connector-proofs.ts` が受け取り、コンテ�
 | チームの削除 | チームの上限・チームの会社・アプリの登録と、それで結んだ接続 |
 | 退会 | 本人の接続の全部 |
 
-下の 3 つ（席・チーム・退会）は、`connector-fn` が 10 分ごとのスケジュールで行う（`apps/api/src/modules/connectors/purge.ts`）。本人の切断は、`api-fn` が [確かめてから `connector-fn` に頼む](connector-connections.md#接続の操作)。
+下の 3 つ（席・チーム・退会）は、`connector-fn` が 10 分ごとのスケジュールで行う（`apps/api/src/modules/connectors/purge.ts`）。待つセッションがすべて終わった [認証の依頼](connector-auth-requests.md#知らせと片付け) も、同じ回が消す。本人の切断は、`api-fn` が [確かめてから `connector-fn` に頼む](connector-connections.md#接続の操作)。
 
 | 決まり | 理由 |
 | --- | --- |

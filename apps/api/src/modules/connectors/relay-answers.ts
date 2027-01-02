@@ -39,7 +39,7 @@ const BLOCKED_TEXT: Readonly<Record<AuthBlock, (name: string, settingsUrl: strin
 export function authAskText(ask: AuthAsk, name: string, reason: string, settingsUrl: string): string {
   switch (ask.kind) {
     case "requested":
-      return `${reason}\nAn authentication request was made for the user in nd-factory: ${ask.requestId}. Nothing was returned from the service. Go on with work that does not need ${name}, or end the turn. After the user has authenticated, call the same tool again.`;
+      return `${reason}\nAn authentication request was made for the user in nd-factory: ${ask.requestId}. Nothing was returned from the service. Go on with work that does not need ${name}, or end the turn and wait. The result arrives in this conversation as a message from nd-factory; once the user has authenticated, call the same tool again.`;
     case "declined":
       return `The user answered not to authenticate ${name} this time, so no new request was made. Go on without ${name}, or tell the user what cannot be done. If the user wants to use it after all, they can authenticate at ${settingsUrl}`;
     case "blocked":

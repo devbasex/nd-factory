@@ -34,9 +34,12 @@ export const CONNECTOR_FN_GRANTS: TableGrants = {
   // 索引は、前からの接続をチームに入れるために、本人の席を引く（#4198）
   teams: ["GetItem", "QueryIndex"],
   projects: ["GetItem", "Query"],
-  local: ["GetItem"],
+  // Query は、認証の依頼に待つセッションが残っているかを確かめるため（#4297）
+  local: ["GetItem", "Query"],
   saas: ["Query"],
   audit: ["PutItem"],
+  // 認証の依頼ができたことの通知（#4297）
+  notices: ["PutItem"],
 };
 
 // WebSocket の関数（machine-socket-fn）が触ってよいテーブルと操作。users は、書く形を選ぶための、利用者の行の読みと番号の置き換え（#3663）

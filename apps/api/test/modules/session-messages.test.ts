@@ -346,6 +346,10 @@ describe("渡らなかったことの知らせ（#3477）", () => {
     const origins = async (body: object) => ((await at.step(LIST, { messages: true, origins: true, session_messages: true, ...body })).body["inputs"] as Record<string, unknown>[]).map((input) => input["origin"] ?? null);
     expect(await origins({})).toEqual([null]);
     expect(await origins({ message_failures: true })).toEqual(["session_message_failed"]);
+    // コネクタの認証の結果の知らせ（#4297）も、読めると知らせた版にだけ渡す
+    at.e.table.seed("local", { ...at.inputs().find((row) => row["origin"] === "session_message_failed")!, origin: "connector_auth" } as never);
+    expect(await origins({ message_failures: true })).toEqual([null]);
+    expect(await origins({ connector_auth: true })).toEqual(["connector_auth"]);
   });
 });
 

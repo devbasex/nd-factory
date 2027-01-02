@@ -89,7 +89,7 @@ export function createInputs(base: RunBase, deps: InputsDeps) {
   const doInputs = async (): Promise<Step> => {
     received.due = false;
     // 断られても、ここでは何もしない: 受け取りの要求で失うものは無く、繰り返さないことは下で received.due に残す
-    const { data, failed } = await exchange("inputs", "local_inputs/list", { messages: true, interrupts: true, origins: true, commands: true, session_messages: true, acceptance_tests: true, message_failures: true }, inputsResponse, [], () => undefined);
+    const { data, failed } = await exchange("inputs", "local_inputs/list", { messages: true, interrupts: true, origins: true, commands: true, session_messages: true, acceptance_tests: true, message_failures: true, connector_auth: true }, inputsResponse, [], () => undefined);
     if (failed !== null) {
       // 拒まれた要求は繰り返さない（次のハートビートの応答で、また知らされる）
       received.due = failed.kind !== "rejected";
