@@ -209,6 +209,18 @@ describe("auditItem", () => {
   });
 });
 
+describe("シークレットの値の表示の記録（#3500）", () => {
+  const TEAM = "team_01890a5d-ac96-774b-bcce-b302099a8064";
+
+  it.each([
+    ["利用者の置き場は、本人の区切り", { projectId: null, secretView: { name: "NPM_TOKEN" } }, `USER#${USER}`],
+    ["プロジェクトの置き場は、プロジェクトの区切り", { projectId: PROJECT, secretView: { name: "NPM_TOKEN", team_id: TEAM } }, `PROJECT#${PROJECT}`],
+    ["チームの置き場は、チームの区切り", { projectId: null, secretView: { name: "NPM_TOKEN", team_id: TEAM } }, `TEAM#${TEAM}`],
+  ] as const)("名前と登録したチームを、伏せずに残す: %s", (_what, over, pk) => {
+    expect(auditItem(entry(over), projectsGet, clock).item).toMatchObject({ pk, actor: { kind: "human", user_id: USER }, at: AT, secret_view: over.secretView });
+  });
+});
+
 describe("isAuditKept", () => {
   const READ = { access: "read", periodic: false } as const;
   const WRITE = { access: "write", periodic: false } as const;
@@ -243,6 +255,7 @@ describe("isAuditKept", () => {
     ["ミッションの証明の読み取り", by({ kind: "mission", userId: USER, sessionId: SES }, { channel: "api" }), READ],
     ["決まった事実を持つハートビート", by(machine, { channel: "machine", placedPlugins: [] }), PERIODIC],
     ["機能の名前を持つ読み取り", by(human, { feature: "onboarding" }), READ],
+    ["シークレットの値の表示", by(human, { secretView: { name: "NPM_TOKEN" } }), READ],
     ["操作の表に無い経路", by(human), null],
   ] as const)("書く: %s", (_what, given, op) => {
     expect(isAuditKept(given, op)).toBe(true);

@@ -4,7 +4,7 @@ import { ID_KINDS, UUID_V7_PATTERN } from "@nd-factory/contracts/ids";
 import { REASON_CODE } from "@nd-factory/contracts/reasons";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import { writeRow } from "@nd-factory/contracts/row-codec";
-import { auditCodec, type AuditBrowser, type AuditConnector, type AuditContextExtension, type AuditGithub, type AuditMfa, type AuditPlacedPlugins, type AuditPlugin, type AuditRow, type AuditSaasChange, type AuditSetting } from "@nd-factory/contracts/rows/audit";
+import { auditCodec, type AuditBrowser, type AuditConnector, type AuditContextExtension, type AuditGithub, type AuditMfa, type AuditPlacedPlugins, type AuditPlugin, type AuditRow, type AuditSaasChange, type AuditSecretView, type AuditSetting } from "@nd-factory/contracts/rows/audit";
 import { developerAgentOf, developerMarkOf, isFromTab, type Principal } from "./auth/authenticate.ts";
 import type { Clock } from "./clock.ts";
 import { putIfAbsent, WriteSpecError, writeOne, WriteUnavailableError, type TransactItem } from "./conditional-write.ts";
@@ -79,6 +79,8 @@ export type AuditEntry = {
   readonly mfa?: AuditMfa;
   // 専用の操作を持たない機能を使った記録だけが持つ
   readonly feature?: FeatureFlagName;
+  // シークレットの値を見た要素だけが持つ
+  readonly secretView?: AuditSecretView;
   // SaaS 管理の変更。持つ行は区切り SAAS に置く
   readonly saas?: readonly AuditSaasChange[];
 };
@@ -86,7 +88,7 @@ export type AuditEntry = {
 // 決まった事実の列。持つ記録は、どの要求でも残す（ownerId は置き場を決めるだけで、事実ではない）。AuditEntry に省ける列を足すと、ここに書くまで型検査が落ちる
 type AuditFact = { [K in Exclude<keyof AuditEntry, "ownerId">]-?: Record<never, never> extends Pick<AuditEntry, K> ? K : never }[Exclude<keyof AuditEntry, "ownerId">];
 const AUDIT_FACTS = Object.keys({
-  setting: true, settings: true, github: true, browser: true, contextExtension: true, connector: true, placedPlugins: true, plugin: true, mfa: true, feature: true, saas: true,
+  setting: true, settings: true, github: true, browser: true, contextExtension: true, connector: true, placedPlugins: true, plugin: true, mfa: true, feature: true, secretView: true, saas: true,
 } satisfies Record<AuditFact, true>) as readonly AuditFact[];
 
 const hasFacts = (entry: AuditEntry): boolean => AUDIT_FACTS.some((fact) => entry[fact] !== undefined);
@@ -233,7 +235,8 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     expire_at: Math.floor(clock.epochMs() / 1000) + AUDIT_RETENTION_DAYS * SECONDS_PER_DAY,
   };
   // 写した値にも秘密の形が紛れうる（ID の欄に token を入れた要素など）ため、行全体を redact へ通す
-  const safe = redact(columns) as Omit<AuditRow, "schema_version">;
+  // secret_view は列の名前が秘密の鍵の名前に当たり、行ごと通すと丸ごと伏せられるので、中身だけを通す
+  const safe = { ...(redact(columns) as Omit<AuditRow, "schema_version">), ...(entry.secretView === undefined ? {} : { secret_view: redact(entry.secretView) as AuditSecretView }) };
   const item = writeRow(auditCodec, { ...safe, schema_version: auditCodec.latest.version }) as Row;
   return putIfAbsent({ table: "audit", item, onConflict: "fail" });
 }

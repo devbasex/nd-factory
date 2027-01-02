@@ -253,6 +253,14 @@ describe("監査ログ（R9）", () => {
     expect([...host.querySelectorAll("[data-record]")].map((row) => row.querySelector('[data-part="record-count"]')?.textContent ?? null)).toEqual(["同じ操作 1,234 件", null]);
   });
 
+  it("シークレットの値を見た記録には名前を出し、名前の無い記録には出さない（#3500）", async () => {
+    const base = roleRecords("owner")[0]!;
+    const records = [{ ...base, secret_name: "NPM_TOKEN" }, { ...base, record_id: `${String(base["record_id"]).slice(0, -1)}f` }];
+    const { host } = screen(AuditScreen as Screen, handlerOf({ "audit_records.list": () => list(records) }));
+    await ready(host);
+    expect([...host.querySelectorAll("[data-record]")].map((row) => row.querySelector('[data-part="secret-name"]')?.textContent ?? null)).toEqual(["シークレット NPM_TOKEN", null]);
+  });
+
   it("行の形が持つ項目だけを描き、形の外の値（秘密や個人情報）を出さない", async () => {
     const leaked = { ...roleRecords("owner")[0]!, email: "ops@example.com", secret: SECRET };
     const { host } = screen(AuditScreen as Screen, handlerOf({ "audit_records.list": () => list([leaked]) }));
