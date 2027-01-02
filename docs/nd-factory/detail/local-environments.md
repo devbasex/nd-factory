@@ -158,7 +158,7 @@ nd ランタイムは、[最後のセッションに連れて検証環境を止�
 | --- | --- |
 | `space.ts` | 使う見込みの量を出し、空きと比べる |
 | `usage.ts` | `docker system df --verbose` から、イメージ・ボリューム・書き込みの層・ビルドキャッシュの量を読む |
-| `breakdown.ts` | [PC のストレージの内訳](storage-measurement.md) に出す、検証環境ごとの量を、Docker のラベルだけから出す |
+| `breakdown.ts` | [PC のストレージの内訳](storage-measurement.md) に出す、検証環境ごとの量を、Docker のラベルから出す。ラベルの無い、取ってきたイメージは、台帳と覚え書きから見分ける |
 | `ledger.ts` | 検証環境のために増やしたイメージとビルドキャッシュの台帳（状態ディレクトリの `local-env-storage.json`） |
 | `cleanup.ts` | 検証環境ごとの量を覚え書きに入れ、期限と上限で消す |
 
