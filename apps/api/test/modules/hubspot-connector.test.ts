@@ -156,7 +156,7 @@ describe("つなぐ所から読み書きまで", () => {
     await w.register();
     await w.connected();
     const other = await w.session({ session_id: SES_B, project_id: TEAM_B_PRJ, team_id: TEAM_B });
-    expect(await w.use(other, "search_crm_objects")).toEqual({ isError: true, text: expect.stringContaining("not connected") });
+    expect(await w.use(other, "search_crm_objects")).toEqual({ isError: true, text: expect.stringContaining("has not registered an app") });
     expect(w.hubspot.calls).toEqual([]);
     expect((await w.use(await w.session(), "search_crm_objects")).isError).toBe(false);
   });

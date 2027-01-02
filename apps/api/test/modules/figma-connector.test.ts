@@ -172,7 +172,7 @@ describe("つなぐ所から読み取りまで", () => {
     await w.connected();
     const client = await w.session();
     await w.read(ME, "connector_apps.delete", { team_id: TEAM, connector: "figma", version: 1 });
-    expect(await w.ask(client, "figma-get-file", { file_key: "AbC123" })).toEqual({ isError: true, text: expect.stringContaining("not connected") });
+    expect(await w.ask(client, "figma-get-file", { file_key: "AbC123" })).toEqual({ isError: true, text: expect.stringContaining("has not registered an app") });
     expect(w.figma.reads).toEqual([]);
   });
 

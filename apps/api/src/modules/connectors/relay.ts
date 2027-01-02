@@ -4,7 +4,7 @@ import { errorNameOf } from "@nd-factory/core/log";
 import { z } from "zod";
 import type { Admission, ConnectorGrant, ConnectorRelayDeps } from "./ports.ts";
 import { type ToolArguments, toolArguments } from "./cipher.ts";
-import { AGAIN_TEXT, type Answer, failure, NO_TOOL_TEXT, type Outcome, readOnlyText } from "./relay-answers.ts";
+import { AGAIN_TEXT, type Answer, authAskText, failure, NO_TOOL_TEXT, type Outcome, readOnlyText } from "./relay-answers.ts";
 import { createConfirmedWrites } from "./relay-confirmations.ts";
 import { listedTools, overview, usableConnection } from "./relay-offers.ts";
 import { createRelaySending } from "./relay-sending.ts";
@@ -35,7 +35,7 @@ const INTERNAL_TEXT = "The connector relay failed. The call may have reached the
 
 /** 道具の呼び出しに答え、1 回ごとに記録する */
 function createToolCalls(deps: ConnectorRelayDeps) {
-  const { clock, settingsUrl } = deps;
+  const { clock, log, settingsUrl } = deps;
   const sending = createRelaySending(deps);
   const { askUser, answerConfirmed, findConfirmation } = createConfirmedWrites(deps, sending);
   const { withTool, send } = sending;
@@ -43,10 +43,23 @@ function createToolCalls(deps: ConnectorRelayDeps) {
   const recordCall = ({ userId, sessionId, projectId }: Admission, grant: ConnectorGrant | undefined, tool: string | null, outcome: Outcome): Promise<void> =>
     deps.record({ at: clock.iso(), userId, sessionId, projectId, connector: grant?.connector.id ?? null, tool, outcome, feature: outcome === "done" ? (grant?.connector.flag ?? null) : null });
 
+  /** 認証が無いか切れていて答えられなければ、認証を本人に頼み、その結果を AI に伝える */
+  async function withAuthAsked(admission: Admission, grant: ConnectorGrant | undefined, answer: Answer): Promise<Answer> {
+    if (answer.needsAuth === undefined || grant === undefined) return answer;
+    const { id, name } = grant.connector;
+    try {
+      return failure(answer.outcome, authAskText(await deps.askForAuth(admission, grant), name.en, answer.needsAuth, settingsUrl));
+    } catch (error) {
+      // 依頼を出せなくても、認証する場所は AI から本人に伝わる
+      log.error("認証の依頼を出せない", { connector: id, error: errorNameOf(error) });
+      return answer;
+    }
+  }
+
   async function callConfirmed(admission: Admission, confirmationId: string): Promise<CallToolResult> {
     const row = await findConfirmation(admission, confirmationId);
     const grant = admission.grants.find(({ connector }) => connector.id === row?.connector);
-    const { outcome, result } = row === null ? failure("refused", `No such confirmation, or it expired. ${AGAIN_TEXT}`) : await answerConfirmed(grant, row);
+    const { outcome, result } = row === null ? failure("refused", `No such confirmation, or it expired. ${AGAIN_TEXT}`) : await withAuthAsked(admission, grant, await answerConfirmed(grant, row));
     await recordCall(admission, grant, grant === undefined ? null : (row?.tool ?? null), outcome);
     return result;
   }
@@ -61,7 +74,7 @@ function createToolCalls(deps: ConnectorRelayDeps) {
       if (tool.access === "read") return withTool(grant.connector, usable, tool.name, send(grant.connector, tool.name, args));
       return grant.access === "write" ? withTool(grant.connector, usable, tool.name, askUser(admission, grant.connector, tool.name, args)) : failure("refused", readOnlyText(settingsUrl));
     };
-    const { outcome, result } = await answer();
+    const { outcome, result } = await withAuthAsked(admission, grant, await answer());
     await recordCall(admission, grant, tool?.name ?? null, outcome);
     return result;
   }

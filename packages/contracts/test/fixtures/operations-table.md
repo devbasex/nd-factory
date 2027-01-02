@@ -53,6 +53,9 @@
 | `connector_confirmations.list` | `/v1/connector_confirmations/list` | F2 | ツール | — | 読む（read） |
 | `connector_confirmations.get` | `/v1/connector_confirmations/get` | F2 | ツール | — | 読む（read） |
 | `connector_confirmations.answer` | `/v1/connector_confirmations/answer` | F2 | 依頼と材料の読み出しだけ（`connector_confirmations.list`） | `human_only` | 書く |
+| `connector_auth_requests.list` | `/v1/connector_auth_requests/list` | F2 | ツール | — | 読む（read） |
+| `connector_auth_requests.get` | `/v1/connector_auth_requests/get` | F2 | ツール | — | 読む（read） |
+| `connector_auth_requests.decline` | `/v1/connector_auth_requests/decline` | F2 | 依頼と材料の読み出しだけ（`connector_auth_requests.list`） | `human_only` | 書く |
 | `understandings.list` | `/v1/understandings/list` | F2 | ツール | — | 読む（read） |
 | `understandings.advance` | `/v1/understandings/advance` | F2 | ツール | — | 書く（manage） |
 | `understandings.revert` | `/v1/understandings/revert` | F2 | ツール | — | 書く（manage） |
@@ -338,6 +341,7 @@
 | `connection_tools.list` | 閉じる | `/me?item=plugins` |
 | `connection_tools.accept` | 閉じる | `/me?item=plugins` |
 | `connector_confirmations.answer` | 閉じる | `/approvals` |
+| `connector_auth_requests.decline` | 閉じる | `/approvals` |
 | `connector_apps.create` | 要素ごと | `/t/{team_id}?item=connectors` |
 | `connector_companies.update` | 閉じる | `/t/{team_id}?item=connectors` |
 | `consultations.push` | 閉じる | `/` |
@@ -429,6 +433,7 @@
 | F2 のコネクタの接続（`connections.*`） | #2417 |
 | F2 のコネクタの道具を認める操作（`connection_tools.*`） | #3777 |
 | F2 のコネクタの書き込みの確認（`connector_confirmations.*`） | #2419 |
+| F2 のコネクタの認証の依頼（`connector_auth_requests.*`） | #4090 |
 | F2 の理解の記録（`understandings.*`） | #1710 |
 | F37 の最初の 1 件の案内（`first_guides.*`） | #4002 |
 | F3 のチームが登録するコネクタのアプリ（`connector_apps.*`） | #3404 |

@@ -1,8 +1,9 @@
 {
-  "digest": "34f7cc0a4a784023",
+  "digest": "9a708743201e433a",
   "forms": {
     "db-audit/audit": {"written":"80c1ebf217464fc6","readable":["80c1ebf217464fc6"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
+    "db-connectors/connector_auth_request": {"written":"1ea8009d89cdc6b9","readable":["1ea8009d89cdc6b9"]},
     "db-connectors/connector_company": {"written":"da001c6aaf2e6137","readable":["da001c6aaf2e6137"]},
     "db-connectors/connector_confirmation": {"written":"e70cc5f2e2dd8872","readable":["e70cc5f2e2dd8872"]},
     "db-connectors/connector_connection": {"written":"cc0515f92855fe5e","readable":["6cb4f22c65f1a4da","cc0515f92855fe5e"]},

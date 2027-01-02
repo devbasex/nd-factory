@@ -316,6 +316,27 @@
 
 {
 "method": "POST",
+"path": "/v1/connector_auth_requests/list",
+"operation": "connector_auth_requests.list",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/connector_auth_requests/get",
+"operation": "connector_auth_requests.get",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/connector_auth_requests/decline",
+"operation": "connector_auth_requests.decline",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/understandings/list",
 "operation": "understandings.list",
 "endpoint": "user"

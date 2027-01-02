@@ -40,8 +40,14 @@ export type ConnectorStore = {
  * access は、本人が選んだ範囲とチームの上限の狭い方。write は読むことも含み、使えない種類では read にする */
 export type ConnectorGrant = { readonly connector: Connector; readonly connection: ConnectorConnectionRow | null; readonly access: ConnectorConnectionRow["access"]; readonly stopped: boolean; readonly turnedOff?: boolean; readonly noTeam?: "none" | "changed" };
 
-/** 通した呼び出し。grants は種類ごとに 1 つまで */
-export type Admission = { readonly userId: string; readonly sessionId: string; readonly projectId: string; readonly grants: readonly ConnectorGrant[] };
+/** 通した呼び出し。grants は種類ごとに 1 つまで。teamId はセッションがコネクタに使うチームで、使えるチームが無ければ null。
+ * isOpen は、プロジェクトが公開のリポジトリを含むか（GitHub に問い合わせるので、要るときだけ呼ぶ） */
+export type Admission = { readonly userId: string; readonly sessionId: string; readonly projectId: string; readonly teamId: string | null; readonly isOpen: () => Promise<boolean>; readonly grants: readonly ConnectorGrant[] };
+
+/** 本人が認証しても使えるようにならない理由。open_project は、つないだ後に本人がプロジェクトも選ぶまで使えない */
+export type AuthBlock = "stopped_by_team" | "domain_missing" | "app_missing" | "open_project";
+/** 認証を本人に頼んだ結果。declined は、本人がこのセッションに「今回は認証しない」と答えている */
+export type AuthAsk = { readonly kind: "requested"; readonly requestId: string } | { readonly kind: "declined" } | { readonly kind: "blocked"; readonly block: AuthBlock };
 
 /** 道具の呼び出し 1 回の記録。渡した値と返った中身は持たない */
 export type ConnectorCallRecord = {
@@ -64,6 +70,8 @@ export type ConnectorBrowser = (request: ConnectorBrowserRequest) => Promise<Con
 export type ConnectorRelayDeps = {
   // 証明を確かめ、呼び出しのたびに今の状態を読む。通さなければ null（401）
   readonly admit: (proof: string) => Promise<Admission | null>;
+  // 認証の無いか切れた種類について、認証の依頼を作るか、今ある依頼に加える。書けなければ投げる
+  readonly askForAuth: (admission: Admission, grant: ConnectorGrant) => Promise<AuthAsk>;
   readonly store: ConnectorStore;
   readonly cipher: ConnectorCipher;
   // 書けなければ投げる。中継は、相手の中身も例外の文も返さない
