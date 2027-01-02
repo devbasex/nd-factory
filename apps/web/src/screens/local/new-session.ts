@@ -140,8 +140,8 @@ export type SituationFacts = {
 
 const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/** 前のセッションのクローンで分かった、リポジトリの値。branches はいちばん新しく始めたセッションのもの。知らせたものが無ければ、ndf は null で候補は空 */
-export function knownRepository(containers: readonly ContainerRow[], repository: string): { ndf: boolean | null; branches: readonly string[] } {
+/** 前のセッションのクローンで分かった、リポジトリの値。branches と、載せなかった残りの数の remaining は、いちばん新しく始めたセッションのもの。知らせたものが無ければ、ndf は null で候補は空 */
+export function knownRepository(containers: readonly ContainerRow[], repository: string): { ndf: boolean | null; branches: readonly string[]; remaining?: number | undefined } {
   // repository_facts は、この項目ができる前に端末へ置いた写しには無い
   const known = containers
     .filter((c) => sameRepo(c.repository, repository) && (c.repository_facts ?? null) !== null)
@@ -149,7 +149,7 @@ export function knownRepository(containers: readonly ContainerRow[], repository:
     .flatMap((c) => (c.repository_facts === null ? [] : [c.repository_facts]));
   const [latest] = known;
   // 設定は後から足すものなので、1 つでもあると知らせていれば、ある
-  return latest === undefined ? { ndf: null, branches: [] } : { ndf: known.some((f) => f.ndf), branches: latest.branches };
+  return latest === undefined ? { ndf: null, branches: [] } : { ndf: known.some((f) => f.ndf), branches: latest.branches, remaining: latest.branches_remaining };
 }
 
 /** 同じリポジトリの、開くか再開できるセッション。動いているものを先に見て、無ければ停止中のものにする。どちらも最後に使った 1 つを返す */

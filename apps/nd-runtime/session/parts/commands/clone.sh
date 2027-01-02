@@ -15,5 +15,7 @@ clone)
   if [ -n "$(git -C "$dir" ls-files -- .ndf)" ]; then echo "ndf: yes"; else echo "ndf: no"; fi
   # 本人（連携した GitHub のアカウント）の名前。担当の Issue を数えるのに使う。読めなくても始める（#2235）
   login=$(gh api user --jq .login 2> /dev/null) && echo "login: $login" || true
+  # ブランチの全部の数。候補は 31 個で切るので、残りの数を出すのに使う
+  echo "branches: $(git -C "$dir" for-each-ref --format='%(refname:lstrip=3)' refs/remotes/origin | grep -cvx HEAD || true)"
   git -C "$dir" for-each-ref --sort=-committerdate --count=31 --format='branch: %(refname:lstrip=3)' refs/remotes/origin | grep -vx 'branch: HEAD' || true
   ;;
