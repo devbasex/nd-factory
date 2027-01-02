@@ -588,12 +588,45 @@ export function WaitingSide(props: Omit<WaitingListInput, "keep">) {
   );
 }
 
+// 行の補い。どこで待っているか・同じ承認を待つ依頼の数・対象の Issue・待っている時間・かかる時間のうち、分かるものだけを出す
+function RowNotes({ entry, nowMs }: { entry: Entry; nowMs: number }) {
+  const { t, locale, timeZone } = useI18n();
+  const { item } = entry;
+  return (
+    <>
+      {item === null || item.machine === null ? null : (
+        <span className="nd-note">
+          {item.session === null ? null : `${item.session} ・ `}
+          <span className="nd-machine-name" data-part="machine">
+            {item.machine}
+          </span>
+        </span>
+      )}
+      {entry.twins.length === 0 ? null : (
+        <span className="nd-note" data-part="twins">
+          {t("screens.approvals.items.sharedBy", { count: entry.twins.length + 1 })}
+        </span>
+      )}
+      {entry.issues.length === 0 ? null : <span className="nd-note">{entry.issues.join(" ")}</span>}
+      {entry.since === null ? null : (
+        <span className="nd-note">
+          <time dateTime={entry.since}>{t("screens.approvals.items.waitingFor", { time: formatElapsed(entry.since, nowMs, { locale, timeZone }) })}</time>
+        </span>
+      )}
+      {entry.estimate === null ? null : (
+        <span className="nd-note" data-part="estimate">
+          {t("screens.approvals.items.estimate", { text: entry.estimate })}
+        </span>
+      )}
+    </>
+  );
+}
+
 type WaitingRowProps = { entry: Entry; text: string; project: ShownProject; unread: boolean; pending: boolean; answered: boolean; nowMs: number; halt: ReactNode; to: string; current: boolean; onOpen: () => void };
 
 // 行の全体をリンクにする。行のどこを押しても、材料と答えの欄を開く。ダブルクリックでは、開いた詳細のタブを固定する
 function WaitingRow({ entry, text, project, unread, pending, answered, nowMs, halt, to, current, onOpen }: WaitingRowProps) {
-  const { t, locale, timeZone } = useI18n();
-  const { item } = entry;
+  const { t } = useI18n();
   const dock = useContext(PanelDockContext);
   return (
     <li data-row={entry.approval?.id ?? entry.key}>
@@ -608,30 +641,7 @@ function WaitingRow({ entry, text, project, unread, pending, answered, nowMs, ha
         <StatusBadge {...entry.badge} />
         {entry.hold === null ? null : <HoldBadge hold={entry.hold} />}
         <span data-part="question">{text}</span>
-        {item === null || item.machine === null ? null : (
-          <span className="nd-note">
-            {item.session === null ? null : `${item.session} ・ `}
-            <span className="nd-machine-name" data-part="machine">
-              {item.machine}
-            </span>
-          </span>
-        )}
-        {entry.twins.length === 0 ? null : (
-          <span className="nd-note" data-part="twins">
-            {t("screens.approvals.items.sharedBy", { count: entry.twins.length + 1 })}
-          </span>
-        )}
-        {entry.issues.length === 0 ? null : <span className="nd-note">{entry.issues.join(" ")}</span>}
-        {entry.since === null ? null : (
-          <span className="nd-note">
-            <time dateTime={entry.since}>{t("screens.approvals.items.waitingFor", { time: formatElapsed(entry.since, nowMs, { locale, timeZone }) })}</time>
-          </span>
-        )}
-        {entry.estimate === null ? null : (
-          <span className="nd-note" data-part="estimate">
-            {t("screens.approvals.items.estimate", { text: entry.estimate })}
-          </span>
-        )}
+        <RowNotes entry={entry} nowMs={nowMs} />
         {pending ? <StatusBadge tone="pending" labelKey="pending.waiting" /> : null}
         {answered ? <StatusBadge tone="pending" labelKey="screens.approvals.items.sent" /> : null}
         {entry.organizer === null ? null : <span className="nd-note">{t("screens.approvals.items.organizer", { title: entry.organizer })}</span>}

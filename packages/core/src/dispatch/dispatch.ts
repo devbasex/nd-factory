@@ -2,7 +2,7 @@ import { keepReplayed, unappliedOnFailure } from "@nd-factory/contracts/all-or-n
 import { isPending, missionClosedPath, resultSchemaOf, type OperationDef } from "@nd-factory/contracts/operation";
 import type { IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import { cognitoSubjectKey, sessionRevocationKey, type CognitoSubjectRow, type SessionRevocationRow } from "@nd-factory/contracts/rows/users";
-import { actorOfCreatedUser, auditItem, isAuditKept, type AuditActor, type AuditEntry } from "../audit.ts";
+import { actorOfCreatedUser, auditItem, definedOnly, isAuditKept, type AuditActor, type AuditEntry } from "../audit.ts";
 import { auditWriteOf, flushAudits, recordAudit, type AuditWrite } from "../audit-folds.ts";
 import { authenticate, idempotencyPrincipalKey, isFromTab, isSelf, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
 import { authorize, type ItemAuthz } from "../authorize.ts";
@@ -15,7 +15,7 @@ import { newId, type Id } from "../ids.ts";
 import { errorNameOf, type Logger } from "../log.ts";
 import { meterReads, readingOf, readWarningOf, writtenOf } from "../read-meter.ts";
 import { withStateChangeLog } from "../state-changes.ts";
-import { definedOnly, elementTargets, isRefusedItem, isRefusedRequest, itemAuditResult, okFactsOf, record, summaryPlace, summaryResult, summaryTargets } from "./audit-fields.ts";
+import { elementTargets, isRefusedItem, isRefusedRequest, itemAuditResult, okFactsOf, record, summaryPlace, summaryResult, summaryTargets } from "./audit-fields.ts";
 import { bodyFaultOf, problem, replayFingerprintOf } from "./http.ts";
 import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, RequesterVerdict, WriteConflict } from "./types.ts";
 

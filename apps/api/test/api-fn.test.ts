@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { documentOf } from "@nd-factory/contracts/docs-fragments";
 import { defineOperation, isPending, okItem, type OperationDef } from "@nd-factory/contracts/operation";
@@ -233,12 +232,39 @@ describe("defaultApiDeps", () => {
     AWS_REGION: "us-west-2",
   };
 
-  // 経路だけが抜けると、どちらの単体テストも通ったまま、フロントからの呼び出しが 404 になる（session_clouds.list・session_containers.rename・session_queue_items.dismiss で起きた）。
-  // apps は infra を import しないので、経路の一覧は文字として読む。#4 の操作は、一覧が操作の表から引く
-  it("処理を持つ操作は、まだつながない audit_records.list のほか、どれもスタックの経路の一覧にある", () => {
-    const routed = new Set([...readFileSync(new URL("../../../infra/lib/api-operations.ts", import.meta.url), "utf8").matchAll(/"([a-z_]+\.[a-z_]+)"/g)].map((m) => m[1]));
-    const missing = Object.keys(defaultApiDeps(env, new FakeStore().asClient()).handlers).filter((name) => !routed.has(name) && !SIGNIN_TEAM_OPERATIONS.some((op) => op === name));
-    expect(missing).toEqual(["audit_records.list"]);
+  // api-fn へのすべてのパスは 1 件の経路で届くので、受けるかは api-fn だけが決める（#4217）
+  describe("外から受ける操作（SERVED_ENDPOINT が user）", () => {
+    const post = async (path: string) => {
+      const store = new FakeStore();
+      const res = structured(await createApiHandler(defaultApiDeps({ ...env, SERVED_ENDPOINT: "user" }, store.asClient()))(event(path, "[{}]", { token: null }), context()));
+      return { status: res.statusCode, body: bodyOf(res), dbCalls: store.calls.length };
+    };
+    const REFUSED = { status: 404, body: { type: "about:blank", status: 404 }, dbCalls: 0 };
+
+    it("処理を持つ操作は、まだ外へ開かない audit_records.list のほか、どれも断らずに認証へ進む", async () => {
+      const refused: string[] = [];
+      for (const op of OPERATIONS.filter((o) => HANDLED_OPERATIONS.includes(o.name))) if ((await post(op.route)).status !== 401) refused.push(op.name);
+      expect(refused).toEqual(["audit_records.list"]);
+    });
+
+    it.each(["/v1/none", "/v1/teams", "/v1/teams/get/more", "/v1/machine/none"])("操作の表に無いパスは 404 で断り、DB に触れない（%s）", async (path) => {
+      expect(await post(path)).toEqual(REFUSED);
+    });
+
+    it("ほかの関数だけが受けるエンドポイント machine の操作は、どれも 404 で断り、DB に触れない", async () => {
+      const machine = OPERATIONS.filter((op) => op.endpoint === "machine");
+      expect(machine.length).toBeGreaterThan(0);
+      for (const op of machine) expect(await post(op.route), op.name).toEqual(REFUSED);
+    });
+
+    it("値の表示の関数だけが受ける操作は 404 で断り、DB に触れない（#4175）", async () => {
+      expect([...VIEW_OPERATIONS]).toEqual(["secret_values.get"]);
+      for (const op of OPERATIONS.filter((o) => VIEW_OPERATIONS.has(o.name))) expect(await post(op.route), op.name).toEqual(REFUSED);
+    });
+
+    it("受けるコードの無い操作は 404 で断り、DB に触れない", async () => {
+      for (const op of OPERATIONS.filter((o) => UNSERVED.has(o.name))) expect(await post(op.route), op.name).toEqual(REFUSED);
+    });
   });
 
   it("ハンドラーの表の鍵が、利用者が呼ぶ操作から UNSERVED_OPERATIONS を除いたものに一致する（条件 37・#287・#399・#400・#402・#721）", () => {

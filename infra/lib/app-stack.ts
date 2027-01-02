@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import routesData from "@nd-factory/contracts/generated/routes.json" with { type: "json" };
 import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY, SERVICE_VERSION_PATH } from "@nd-factory/contracts/api-env";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, localValues, type Settings } from "@nd-factory/contracts/settings";
@@ -54,8 +53,7 @@ import { Schedule, ScheduleExpression, ScheduleTargetInput } from "aws-cdk-lib/a
 import { LambdaInvoke } from "aws-cdk-lib/aws-scheduler-targets";
 import { Secret } from "aws-cdk-lib/aws-secretsmanager";
 import type { Construct } from "constructs";
-import { API_FN_OPERATIONS } from "./api-operations.ts";
-import { ApiRoutes, loadRoutes } from "./api-routes.ts";
+import { ApiRoutes, USER_ROUTE_PATH } from "./api-routes.ts";
 import { CostWatch } from "./cost-watch.ts";
 import { type Stage, confirmationStage } from "./confirmation-stage.ts";
 import { addConnectorBrowser } from "./connector-browser.ts";
@@ -91,7 +89,7 @@ import { WEB_MARK_CODE, WEB_REWRITE_CODE, webMoveCode } from "./web-rewrite.ts";
 const API_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/api-fn.ts", import.meta.url));
 // エンドポイント machine のうち、PC から転送の値を受ける関数（secret-intake-fn）だけへつなぐ操作
 const SECRET_INTAKE_OPERATIONS = ["machine.secret_transfers.deliver"];
-// 受け口 user のうち、登録済みのシークレットの値を返す関数（secret-view-fn）だけへつなぐ操作。api-fn の一覧（API_FN_OPERATIONS）には入れない
+// 受け口 user のうち、登録済みのシークレットの値を返す関数（secret-view-fn）だけへつなぐ操作。api-fn へまとめた経路より細かいので先に選ばれ、api-fn の側も断る（UNROUTED_OPERATIONS）
 const SECRET_VIEW_OPERATIONS = ["secret_values.get"];
 const GITHUB_IDP_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/github-idp-fn.ts", import.meta.url));
 const CLOUD_OIDC_ENTRY = fileURLToPath(new URL("../../apps/api/src/entries/cloud-oidc-fn.ts", import.meta.url));
@@ -399,7 +397,11 @@ export class AppStack extends Stack {
       timeout: Duration.seconds(API_FUNCTION_TIMING.functionTimeoutSeconds),
       // 256 MB では使用量が上限に近く、割り当ての CPU も足りずに表の応答を期限までに受けきれない（#1901）
       memorySize: 512,
-      environment: { ...Object.fromEntries(tables.map((t) => [t.envName, t.table.tableName])), ...signInEnvironment(props) },
+      environment: {
+        ...Object.fromEntries(tables.map((t) => [t.envName, t.table.tableName])),
+        ...signInEnvironment(props),
+        [API_ENV_NAMES.servedEndpoint]: "user",
+      },
     });
     const audit = tables.filter((t) => t.spec.purpose === "audit");
     grantTables(fn, tables.filter((t) => !audit.includes(t)));
@@ -507,15 +509,11 @@ export class AppStack extends Stack {
     }
   }
 
-  // 利用者とチームの 19 の操作・プロジェクトの 21 の操作・手元のマシンと手元の会話の 36 の操作・待ちの数と承認の 4 の操作・通知と通知先の 7 の操作・シークレットの 4 の操作の POST の経路を api-fn へつなぐ。呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
-  // （経路ごとの許可は、経路が増えると関数のリソースベースポリシーの上限を超える）
+  // 人が呼ぶ操作の POST を、1 件の経路で api-fn へつなぐ。どの操作を受けるかは、api-fn が操作の表で決める。
+  // 呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する
   private addApiRoutes(api: HttpApi, fn: NodejsFunction): void {
-    const routes = loadRoutes(routesData).filter((route) => API_FN_OPERATIONS.includes(route.operation));
-    if (routes.length !== API_FN_OPERATIONS.length) {
-      throw new Error(`routes.json に経路の無い操作がある（${routes.length} / ${API_FN_OPERATIONS.length}）`);
-    }
     const integration = new HttpLambdaIntegration("ApiIntegration", fn, { scopePermissionToRoute: false });
-    for (const route of routes) api.addRoutes({ path: route.path, methods: [HttpMethod.POST], integration });
+    api.addRoutes({ path: USER_ROUTE_PATH, methods: [HttpMethod.POST], integration });
     // 動いているバージョンを GET で読む経路。操作ではないので、操作の表に載せない
     const versionRoutes = api.addRoutes({ path: SERVICE_VERSION_PATH, methods: [HttpMethod.GET], integration });
     this.throttleRoutes(api, [`${HttpMethod.GET} ${SERVICE_VERSION_PATH}`], PUBLIC_ROUTE_THROTTLE);
@@ -538,7 +536,7 @@ export class AppStack extends Stack {
     users: ServiceTable;
     // セッションへ渡すシークレット（#754）
     secrets: SecretStore;
-    // 人の操作（LOCAL_USER_OPERATIONS）を受ける関数（api-fn）
+    // 人の操作を受ける関数（api-fn）
     userFunction: NodejsFunction;
     // つないだ Chrome の要求を断るために、手元の Chrome の接続の行を読むだけの関数（値の表示の関数）
     secretView: NodejsFunction;
