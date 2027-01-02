@@ -17,6 +17,7 @@
       },
       "cancel": "キャンセル",
       "failed": "{{name}} で再開できませんでした",
+      "waiting": "{{name}} での再開を待っています",
       "kept": "元の PC の作業はそのまま残っています",
       "retry": "もう一度試す",
       "resumeSource": "元の PC で再開する",

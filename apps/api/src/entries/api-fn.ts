@@ -55,6 +55,7 @@ import { createConnectorCipher } from "../modules/connectors/cipher.ts";
 import { createConnectorAppHandlers } from "../modules/connectors/apps.ts";
 import { createConnectorCompanyHandlers } from "../modules/connectors/companies.ts";
 import { createConnectorLimitHandlers } from "../modules/connectors/limits.ts";
+import { createAuthRequestHandlers } from "../modules/connectors/auth-requests.ts";
 import { createConfirmationHandlers } from "../modules/connectors/confirmations.ts";
 import { createConnectionHandlers } from "../modules/connectors/connections.ts";
 import { createConnectionToolHandlers } from "../modules/connectors/connection-tools.ts";
@@ -639,6 +640,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
       revokeTeamTokens: createTokenRevoker(env[API_ENV.connectorFunctionName]),
     }),
     ...createConnectionToolHandlers({ flags, clock, log, readTools: createToolsReader(env[API_ENV.connectorFunctionName]) }),
+    ...createAuthRequestHandlers({ flags, log }),
     ...createConfirmationHandlers({ flags, openArguments: createArgumentsOpener(env[API_ENV.connectorFunctionName]) }),
     ...createConnectorAppHandlers({ flags, sealAppSecret: connectorCipher.sealAppSecret }),
     ...createConnectorCompanyHandlers({ flags }),

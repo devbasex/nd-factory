@@ -6,11 +6,16 @@
         "attention": "要対応",
         "stopFailed": "停止に失敗",
         "startFailed": "起動に失敗",
+        "startWaiting": "開始待ち",
         "running": "実行中",
         "idle": "指示待ち",
         "paused": "一時停止中",
         "unknown": "状態が分からない",
         "stopped": "停止中"
+      },
+      "startWaiting": {
+        "resumes": "空いたら自動で続けます",
+        "again": "空いてからもう一度押すと始められます"
       },
       "mode": {
         "label": "一覧の並べ方",

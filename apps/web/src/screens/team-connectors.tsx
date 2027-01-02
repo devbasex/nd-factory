@@ -1,6 +1,6 @@
 import { type Connector, CONNECTOR_RETURN_PATH } from "@nd-factory/contracts/connectors";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
+import type { ListRow, OneItem, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
@@ -16,19 +16,22 @@ import type { FieldErrors } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { type SettingsAction, usePressed, useSettingsAction } from "./shared/settings-action.ts";
 import { AskDialog, errorsOf } from "./shared/settings-parts.tsx";
+import { type Company, CompanyDomainsField, CompanySection, type CompanyValues, useCompanyDomains } from "./team-company.tsx";
 
-// 設定の「チーム」のコネクタの項目（docs/nd-factory/connector-connections.md の「チームのページ」）。オーナーが、種類ごとにチームの上限を選び、会社のアプリを登録・入れ替え・削除する。
+// 設定の「チーム」のコネクタの項目（docs/nd-factory/connector-connections.md の「チームのページ」）。オーナーが、会社のドメインと使ってよい先を決め、種類ごとにチームの上限を選び、会社のアプリを登録・入れ替え・削除する。
 // アプリの秘密は書くだけで、読む操作が無い。書いた値は欄の状態にだけ持ち、確定するか欄を閉じたら捨てる
 
 type App = ListRow<"connector_apps.list">;
 type LimitRow = ListRow<"connector_limits.list">;
 type Limit = LimitRow["limit"];
-type TeamRows = { apps: App[]; limits: LimitRow[] };
+/** hostedDomain は、オーナーの Google アカウントの会社のドメイン（hd） */
+type TeamRows = { apps: App[]; limits: LimitRow[]; company: Company; hostedDomain: string | undefined };
 /** 送る値。秘密を含む */
 type Values = Record<string, unknown>;
 
 const REFUSED: Readonly<Partial<Record<string, MessageKey>>> = {
   connector_app_unneeded: "screens.connectors.team.unneeded",
+  domain_missing: "fields.connector_apps_create.company_domains.tooFew",
   feature_disabled: "screens.connectors.refused.disabled",
 };
 const rejectedKey = (_status: number, reason: string): MessageKey => REFUSED[reason] ?? reasonKey(reason);
@@ -43,14 +46,27 @@ const LIMITS: readonly LimitOption[] = [
 // 書く道具の無い種類には、読み書きを選ばせない。読むだけの上限は、上限が無いのと同じになる
 const READ_LIMITS: readonly LimitOption[] = [{ ...LIMITS[1]!, limit: null }, LIMITS[2]!];
 
-const rowsSpec = (teamId: string, returnTo: string): ReadSpec<"R9", TeamRows> => ({
+// 会社の欄を開いている印と、会社の結果を出す所の印。種類の ID とは重ならない
+const COMPANY = "#company";
+/** つないだアカウントの会社を見分ける種類か。会社のドメインが要る */
+const needsDomain = (type: Connector): boolean => type.type === "oauth" && type.company_claim !== undefined;
+
+// 本人の行は、ドメインの初めの値に使うオーナーだけが読む
+const rowsSpec = (teamId: string, returnTo: string, owner: boolean): ReadSpec<"R9", TeamRows> => ({
   reads: [
     { op: "connector_apps.list", item: { team_id: teamId }, pages: "all" },
     { op: "connector_limits.list", item: { team_id: teamId }, pages: "all" },
+    { op: "connector_companies.get", item: { team_id: teamId } },
+    ...(owner ? [{ op: "users.get" as const, item: {} }] : []),
   ],
   offline: "unreadable",
   returnTo,
-  select: (parts) => ({ apps: rowsOf<App>(parts["connector_apps.list"]), limits: rowsOf<LimitRow>(parts["connector_limits.list"]) }),
+  select: (parts) => ({
+    apps: rowsOf<App>(parts["connector_apps.list"]),
+    limits: rowsOf<LimitRow>(parts["connector_limits.list"]),
+    company: parts["connector_companies.get"] as Company,
+    hostedDomain: (parts["users.get"] as OneItem<"users.get"> | undefined)?.logins.find(({ idp }) => idp === "google")?.hosted_domain,
+  }),
 });
 
 type Props = { client: RouteClient<"R9">; io: ScreenIo; teamId: string; returnTo: string; owner: boolean; types: readonly Connector[] };
@@ -63,7 +79,7 @@ export function TeamConnectors(props: Props) {
 
 function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props) {
   const { t, locale } = useI18n();
-  const read = useScreenRead(useMemo(() => rowsSpec(teamId, returnTo), [teamId, returnTo]), client, io);
+  const read = useScreenRead(useMemo(() => rowsSpec(teamId, returnTo, owner), [teamId, returnTo, owner]), client, io);
   const sent = useSettingsAction(client, io, { returnTo, failed: "screens.connectors.failed", rejectedKey });
   const { run, recheck } = usePressed(sent);
   const action: SettingsAction = { ...sent, recheck };
@@ -91,6 +107,10 @@ function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props
     setAt(connector);
     run("connector_limits.update", { limit }, { ids: { team_id: teamId, connector }, check: { version } }, { key: done, params: { name: nameOf(connector) } });
   };
+  const saveCompany = ({ version }: Company, values: CompanyValues) => {
+    setAt(COMPANY);
+    run("connector_companies.update", values, { ids: { team_id: teamId }, check: { version } }, "screens.connectors.team.company.saved", () => setOpenId(null));
+  };
   const toggle = (connector: string) => {
     sent.setNote(null);
     setOpenId(openId === connector ? null : connector);
@@ -106,6 +126,23 @@ function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props
       <DifferenceGuide at="connectors" />
       <p className="nd-note">{t("screens.connectors.team.lead")}</p>
       <ConnectorsUnread connectors={{ read }} online={online} />
+      {rows === null ? null : (
+        <section data-part="team-company" aria-label={t("screens.connectors.team.company.title")}>
+          <strong>{t("screens.connectors.team.company.title")}</strong>
+          <p className="nd-note">{t("screens.connectors.team.company.lead")}</p>
+          <CompanySection
+            {...{ owner, online }}
+            company={rows.company}
+            hostedDomain={rows.hostedDomain}
+            isDomainNeeded={rows.company.company_domains.length === 0 && types.some((type) => needsDomain(type) && appOf(type.id) !== undefined)}
+            busy={action.busy}
+            open={openId === COMPANY}
+            onToggle={() => toggle(COMPANY)}
+            onSave={(values) => saveCompany(rows.company, values)}
+          />
+          {at === COMPANY ? <ConnectorResult action={action} online={online} /> : null}
+        </section>
+      )}
       <ul className="nd-plugin-rows" data-part="team-connectors">
         {types.map((type) => {
           const { id } = type;
@@ -115,10 +152,12 @@ function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props
             <li key={id} data-connector={id}>
               <TypeRow {...{ type, app, owner, online }} isRead={rows !== null} busy={action.busy} open={openId === id} onToggle={() => toggle(id)} onDelete={() => setDeleting(id)} />
               {limit === undefined ? null : <LimitChoice type={type} name={nameOf(id)} limit={limit.limit} owner={owner} disabled={!online || action.busy} onChoose={(choice) => chooseLimit(limit, choice)} />}
-              {owner && openId === id ? (
+              {owner && openId === id && rows !== null ? (
                 <AppForm
                   type={type}
                   name={nameOf(id)}
+                  company={rows.company}
+                  hostedDomain={rows.hostedDomain}
                   isReplacing={app !== undefined}
                   busy={action.busy}
                   online={online}
@@ -283,14 +322,16 @@ function GoogleAppSteps({ scopes, returnUrl }: { scopes: readonly string[]; retu
   );
 }
 
-type AppFormProps = { type: Connector; name: string; isReplacing: boolean; busy: boolean; online: boolean; onCancel: () => void; onSend: (values: Values) => void };
+type AppFormProps = { type: Connector; name: string; company: Company; hostedDomain: string | undefined; isReplacing: boolean; busy: boolean; online: boolean; onCancel: () => void; onSend: (values: Values) => void };
 
 /** 登録と入れ替えの欄。閉じると、入力した秘密も消える */
-function AppForm({ type, name, isReplacing, busy, online, onCancel, onSend }: AppFormProps) {
+function AppForm({ type, name, company, hostedDomain, isReplacing, busy, online, onCancel, onSend }: AppFormProps) {
   const { t } = useI18n();
   const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
+  const domains = useCompanyDomains(company, hostedDomain);
+  const hasDomains = !isReplacing && needsDomain(type);
   const opener = useRef<Element | null>(null);
   const cancel = () => {
     onCancel();
@@ -303,7 +344,9 @@ function AppForm({ type, name, isReplacing, busy, online, onCancel, onSend }: Ap
     box.current?.querySelector<HTMLElement>("a, input")?.focus();
   }, [box]);
   const submit = () => {
-    const checked = errorsOf(isReplacing ? "connector_apps.update" : "connector_apps.create", { client_id: clientId, client_secret: secret });
+    // 決めてあるドメインを変えていなければ送らない。ほかのオーナーが後から変えた値を、上書きしないため
+    const sentDomains = hasDomains && !domains.isKept ? { company_domains: domains.domains } : {};
+    const checked = errorsOf(isReplacing ? "connector_apps.update" : "connector_apps.create", { client_id: clientId, client_secret: secret, ...sentDomains });
     setErrors(checked.errors ?? {});
     if (checked.errors === null) onSend(checked.values);
   };
@@ -321,6 +364,7 @@ function AppForm({ type, name, isReplacing, busy, online, onCancel, onSend }: Ap
       {isReplacing ? <p className="nd-note">{t("screens.connectors.team.replaceNote")}</p> : null}
       <TextField label={t(isReplacing ? "screens.connectors.team.otherClientId" : "fields.connector_apps_create.client_id.label")} value={clientId} onChange={setClientId} errorKey={errors["client_id"]} />
       <TextField label={t("fields.connector_apps_create.client_secret.label")} value={secret} onChange={setSecret} errorKey={errors["client_secret"]} secret={{ sending: busy }} />
+      {hasDomains ? <CompanyDomainsField field={domains} errorKey={errors["company_domains"]} /> : null}
       <div className="nd-plugin-kinds">
         <Button variant="primary" needsConnection={!online} busy={busy} onClick={submit}>
           {t(isReplacing ? "screens.connectors.team.replaceSend" : "screens.connectors.team.registerSend")}

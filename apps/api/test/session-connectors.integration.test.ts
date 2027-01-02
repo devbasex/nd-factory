@@ -81,10 +81,11 @@ describe("会話に登録したコネクタの中継", () => {
     const unused = async (): Promise<never> => Promise.reject(new Error("つないだコネクタが無いので呼ばれない"));
     const relay = createConnectorRelay({
       admit: async (proof) => {
-        if (accepted.has(proof)) return { userId: "usr", sessionId: "ses", projectId: "prj", grants: CONNECTORS.map((connector) => ({ connector, connection: null, access: "read", stopped: false })) };
+        if (accepted.has(proof)) return { userId: "usr", sessionId: "ses", projectId: "prj", teamId: null, isOpen: unused, grants: CONNECTORS.map((connector) => ({ connector, connection: null, access: "read", stopped: false })) };
         refused.push(proof);
         return null;
       },
+      askForAuth: unused,
       store: { connection: unused, value: unused, app: unused, appSecret: unused, confirmation: unused, addConfirmation: unused, replaceConnection: unused, replaceValue: unused, replaceConfirmation: unused, login: unused, takeTurn: unused, releaseTurn: unused, replaceLogin: unused },
       cipher: { seal: unused, open: unused, sealArguments: unused, openArguments: unused, sealAppSecret: unused, openAppSecret: unused, sealCookies: unused, openCookies: unused },
       record: async () => undefined,

@@ -1,0 +1,7 @@
+{
+  "term": "開始待ち",
+  "identifier": "startWaiting",
+  "context": "local",
+  "meaning": "セッションを始めるか再開するのに、PC のストレージが空くのを待っている状態（英語は Waiting to start）。待てば始められるので「起動に失敗」とは分ける。キューの Issue がスロットの空きを待つ「順番待ち」とも分ける",
+  "source": "docs/nd-factory/detail/local-conversation.md"
+}

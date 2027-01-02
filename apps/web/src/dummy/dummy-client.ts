@@ -19,6 +19,9 @@ import connectorAppsCreate from "@nd-factory/contracts/generated/dummy/connector
 import connectorAppsDelete from "@nd-factory/contracts/generated/dummy/connector_apps.delete.json";
 import connectorAppsList from "@nd-factory/contracts/generated/dummy/connector_apps.list.json";
 import connectorAppsUpdate from "@nd-factory/contracts/generated/dummy/connector_apps.update.json";
+import connectorAuthRequestsDecline from "@nd-factory/contracts/generated/dummy/connector_auth_requests.decline.json";
+import connectorAuthRequestsGet from "@nd-factory/contracts/generated/dummy/connector_auth_requests.get.json";
+import connectorAuthRequestsList from "@nd-factory/contracts/generated/dummy/connector_auth_requests.list.json";
 import connectorCompaniesGet from "@nd-factory/contracts/generated/dummy/connector_companies.get.json";
 import connectorCompaniesUpdate from "@nd-factory/contracts/generated/dummy/connector_companies.update.json";
 import connectorLimitsList from "@nd-factory/contracts/generated/dummy/connector_limits.list.json";
@@ -407,6 +410,9 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "mfa_phone_requests.list": mfaPhoneRequestsList as DummyDoc,
   "mfa_recoveries.create": mfaRecoveriesCreate as DummyDoc,
   "mfa_recovery_codes.create": mfaRecoveryCodesCreate as DummyDoc,
+  "connector_auth_requests.decline": connectorAuthRequestsDecline as DummyDoc,
+  "connector_auth_requests.get": connectorAuthRequestsGet as DummyDoc,
+  "connector_auth_requests.list": connectorAuthRequestsList as DummyDoc,
   "connector_confirmations.answer": connectorConfirmationsAnswer as DummyDoc,
   "connector_confirmations.get": connectorConfirmationsGet as DummyDoc,
   "connector_confirmations.list": connectorConfirmationsList as DummyDoc,

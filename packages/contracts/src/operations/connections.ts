@@ -85,7 +85,7 @@ const TEAM_FIXED = { code: "connection_team_fixed", status: 409, when: "always",
 // 許可したアカウントの会社が、チームの会社のドメインのどれとも違うか、会社のアカウントでないか、確認できない。許可したアカウントを account で、使える会社を company_domains で返す
 const COMPANY_MISMATCH = { code: "connection_company_mismatch", status: 409, when: "always", ground: "identity" } as const;
 // チームのオーナーが、まだ会社のドメインを登録していないか、登録を読めない
-const DOMAIN_MISSING = { code: "domain_missing", status: 409, when: "always", ground: "identity" } as const;
+export const DOMAIN_MISSING = { code: "domain_missing", status: 409, when: "always", ground: "identity" } as const;
 // チームのオーナーが、まだアプリを登録していない
 const APP_MISSING = { code: "connector_app_missing", status: 409, when: "always", ground: "corruption" } as const;
 // 相手のサービスが答えない

@@ -13,6 +13,7 @@ import { type Id, newId } from "@nd-factory/core/ids";
 import { createLogger, errorNameOf, type Logger } from "@nd-factory/core/log";
 import { awsClient } from "@nd-factory/core/outbound";
 import type { LambdaFunctionURLEvent } from "aws-lambda";
+import { askForAuth } from "../modules/connectors/auth-asks.ts";
 import { type Exchange, exchangeCode } from "../modules/connectors/authorization.ts";
 import { type ConnectorCipher, createConnectorCipher, type ToolArguments } from "../modules/connectors/cipher.ts";
 import { clientOf } from "../modules/connectors/clients.ts";
@@ -107,7 +108,7 @@ async function admit(deps: ConnectorFnDeps, log: Logger, proof: string): Promise
   const isOpen = () => (open ??= isOpenProject(deps.db, deps.privateRepositories(), caller.projectId));
   const custom = await readCustomConnectors(deps.db, deps.flags, caller);
   const grants = await Promise.all([...CONNECTORS, ...custom].map((connector) => grantOf(deps, log, caller, connector, isOpen)));
-  return { userId: caller.userId, sessionId: caller.sessionId, projectId: caller.projectId, grants: grants.filter((grant) => grant !== null) };
+  return { userId: caller.userId, sessionId: caller.sessionId, projectId: caller.projectId, teamId: caller.team.kind === "team" ? caller.team.teamId : null, isOpen, grants: grants.filter((grant) => grant !== null) };
 }
 
 /** gwscli の token を求める要求を、道具の呼び出しと同じ確かめに通す */
@@ -189,6 +190,7 @@ export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: Lam
     const relay = createConnectorRelay({
       ...shared,
       admit: (proof) => admit(ready, log, proof),
+      askForAuth: (admission, grant) => askForAuth({ db: ready.db, log, clock: ready.clock }, admission, grant),
       settingsUrl: `${ready.webOrigin}/me?item=plugins`,
       ...(ready.customFetch === undefined ? {} : { customFetch: ready.customFetch }),
       browser: ready.browser,

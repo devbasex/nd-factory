@@ -103,7 +103,7 @@ import {
   teamPurgeMarkKey,
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
-import { connectorAppKey, connectorAppRow, connectorCompanyKey, connectorCompanyRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorLoginKey, connectorLoginRow, connectorProofKey, connectorProofRow, connectorTurnKey, connectorTurnRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
+import { connectorAppKey, connectorAuthRequestKey, connectorAuthRequestRow, connectorAppRow, connectorCompanyKey, connectorCompanyRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorLoginKey, connectorLoginRow, connectorProofKey, connectorProofRow, connectorTurnKey, connectorTurnRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
 import { detachChangesKey, detachChangesRow } from "../../src/rows/local/machine-detaches.ts";
 import { machineMarkKey, machineMarkRow, sessionMarkKey, sessionMarkRow } from "../../src/rows/local/change-marks.ts";
 import { frontWatchKey, frontWatchRow } from "../../src/rows/local/front-watches.ts";
@@ -1524,6 +1524,12 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: connectorConfirmationKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, confirmation_id: id("cnf", 1), holder_id: USR, connector: "notion", connection_id: id("cnn", 1), session_id: id("ses", 1), tool: "notion-update-page", arguments_ciphertext: new Uint8Array([1, 2, 3]), state: "waiting", created_at: AT, expires_at: AT, expire_at: 1_900_000_000 },
+  },
+  connector_auth_request: {
+    schema: connectorAuthRequestRow,
+    keyOf: connectorAuthRequestKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, request_id: id("car", 1), holder_id: USR, team_id: TEAM, connector: "notion", waiting: [{ session_id: id("ses", 1), asked_at: AT }], declined_session_ids: [id("ses", 2)], created_at: AT, updated_at: AT, expire_at: 1_900_000_000 },
   },
   connector_proof: {
     schema: connectorProofRow,

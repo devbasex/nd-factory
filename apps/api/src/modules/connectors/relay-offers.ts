@@ -3,7 +3,7 @@ import { type ConnectorTool, connectorToolOf } from "@nd-factory/contracts/conne
 import type { ConnectorConnectionRow, ConnectorStoredTool } from "@nd-factory/contracts/rows/connectors";
 import type { Admission, ConnectorGrant } from "./ports.ts";
 import { toolsOf } from "./stored-tools.ts";
-import { type Answer, changedText, failure, readOnlyText, reauthText, textOf } from "./relay-answers.ts";
+import { type Answer, changedText, failure, needsAuth, readOnlyText, reauthText, textOf } from "./relay-answers.ts";
 
 // セッションが今使える接続と道具。保存した一覧だけから答え、相手へは取りに行かない
 
@@ -25,8 +25,8 @@ export function usableConnection({ connector, connection, stopped, turnedOff, no
   if (noTeam !== undefined) return failure("refused", NO_TEAM_TEXT[noTeam]);
   if (stopped) return failure("refused", `${name} is stopped by the team. The team owner can allow it again.`);
   if (turnedOff === true) return failure("refused", `${name} is turned off by the user. Ask the user to turn it on at ${settingsUrl}`);
-  if (connection === null) return failure("refused", `${name} is not connected. Ask the user to connect it at ${settingsUrl}`);
-  if (connection.state === "reauth_required") return failure("reauth_required", reauthText(connector, settingsUrl));
+  if (connection === null) return needsAuth("refused", `${name} is not connected. Ask the user to connect it at ${settingsUrl}`);
+  if (connection.state === "reauth_required") return needsAuth("reauth_required", reauthText(connector, settingsUrl));
   // 道具が 1 つも無いのは、自分で足して、まだ本人が道具を認めていないコネクタだけ
   return connector.tools.length === 0 ? failure("refused", `The user has not accepted any tool of ${name} yet, so none can be used.`) : connection;
 }
