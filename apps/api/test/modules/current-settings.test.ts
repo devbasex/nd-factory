@@ -14,7 +14,7 @@ import type { FeatureFlags } from "../../src/modules/saas/flags.ts";
 import { bodyOf, heartbeatBody, MCH, newEnv, OWNER, send, serverNonceOf } from "./machine-harness.ts";
 import { id, INC, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, PRJ, SES, TEAM, uuid } from "./world.ts";
 
-// `nd-settings show` が読む今の設定に足した値（#2183。docs/nd-factory/detail/api.md の「今の設定」）。マシンの経路から読み、本人がフロントで見られるものだけかと、
+// `nd-settings show` が読む今の設定に足した値（#2183。docs/nd-factory/detail/setting-plans.md の「今の設定」）。マシンの経路から読み、本人がフロントで見られるものだけかと、
 // シークレットの値が出ないことと、前の版の nd ランタイムが読めることを見る
 
 const AT = "2026-12-01T00:00:00.000Z";

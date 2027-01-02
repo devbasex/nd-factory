@@ -24,7 +24,7 @@ import { machineTeamsUpdateHandler } from "../../src/modules/local/machine-teams
 import { bodyOf, heartbeatBody, MCH as ENDPOINT_MCH, newEnv, OWNER as ENDPOINT_OWNER, send, serverNonceOf } from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
-// ミッションのセッションからの設定の案の受け取り（#1935。docs/nd-factory/detail/api.md の「設定の案」）。
+// ミッションのセッションからの設定の案の受け取り（#1935。docs/nd-factory/detail/setting-plans.md の「設定の案」）。
 // 案の行を直に置く確定のテストは setting-plans.test.ts に、種類ごとの案と確定は setting-plans-human.test.ts にある
 
 const NOT_FOUND = refusal(404, "not_found");

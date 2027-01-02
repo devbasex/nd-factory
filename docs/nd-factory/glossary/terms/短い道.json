@@ -2,5 +2,5 @@
   "term": "短い道",
   "context": "platform",
   "meaning": "PC の報告も PC への頼みも前の回から変わっていないハートビートを、PC の印と席などの少ない行だけを読んで終える処理。token の入れ替えと署名は省かない",
-  "source": "docs/nd-factory/detail/machines.md"
+  "source": "docs/nd-factory/detail/machine-sending.md"
 }

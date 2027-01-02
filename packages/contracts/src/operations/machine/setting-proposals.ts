@@ -19,7 +19,7 @@ export const SETTING_PROPOSALS_OPERATIONS = [
   self("machine", "machine.setting_plans.create", "write", { auditKeys: ["machine_id", "session_id", "plan_id"] }),
 ] as const;
 
-// ---- 設定の案（#1598。docs/nd-factory/detail/api.md の「設定の案」） ----
+// ---- 設定の案（#1598。docs/nd-factory/detail/setting-plans.md の「設定の案」） ----
 
 // 依頼を出した会話の役。会話の申告は使わず、nd ランタイムが決める。見分けられなければ other
 const settingCallerRole = z.enum(["organizer", "butler", "other"]);

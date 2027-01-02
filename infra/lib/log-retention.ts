@@ -1,6 +1,6 @@
 import { type Naming, installationPrefixes } from "./naming.ts";
 
-// ログの保持の期間（日）。どのロググループも同じにする（docs/nd-factory/detail/database.md の「ほかの置き場」）
+// ログの保持の期間（日）。どのロググループも同じにする（docs/nd-factory/detail/data-retention.md の「ほかの置き場」）
 export const LOG_RETENTION_DAYS = 30;
 
 // 関数と CodeBuild が動いたときに AWS が自動で作るロググループの、この設置の名前の頭。

@@ -7,7 +7,7 @@ import type { RunArea } from "../area.ts";
 import type { RunContext } from "../context.ts";
 import type { Step } from "../link.ts";
 
-/** セッションの中の `nd-settings` の依頼（docs/nd-factory/detail/api.md の「設定の案」）。オーガナイザーの返しと同じ間隔で見に行く */
+/** セッションの中の `nd-settings` の依頼（docs/nd-factory/detail/setting-plans.md の「設定の案」）。オーガナイザーの返しと同じ間隔で見に行く */
 export function createArea({ base: { log }, link: { exchange, finish }, readings, sessions, featureFlags }: RunContext): RunArea {
   const plans = createRelayQueue<PlacedSettingPlan>();
 

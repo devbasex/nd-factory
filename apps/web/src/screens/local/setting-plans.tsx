@@ -30,7 +30,7 @@ import { type MoveField, SecretMoveField } from "./secret-move-field.tsx";
 import { SecretShareNote, type ShareTarget } from "./secret-share-note.tsx";
 import { UnsavedCounts } from "./unsaved-counts.tsx";
 
-// ミッションのセッションか開発のセッションで AI が書いた設定の案（docs/nd-factory/detail/api.md の「設定の案」）。会話の末尾に出し、人が直して選んだ変更だけを確定する。
+// ミッションのセッションか開発のセッションで AI が書いた設定の案（docs/nd-factory/detail/setting-plans.md の「設定の案」）。会話の末尾に出し、人が直して選んだ変更だけを確定する。
 // 案にするのは、割り当てと見られる範囲を変える変更と、消すと戻せない変更と、シークレットの届く先を広げる変更と、開発のセッションからのセッションの開始と、自分のプロジェクトの設定の変更だけ（docs/nd-factory/mission-setting-plans.md）。案を読んだだけでは何も変わらない。
 // PC から転送の案は件数だけを出し、中身を読んで確定するのは「シークレット」のページ（secret-transfer.tsx）で行う
 

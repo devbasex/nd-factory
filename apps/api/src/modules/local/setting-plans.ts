@@ -39,7 +39,7 @@ import { applyHeldEntry, withHeldProgress } from "./setting-plans-held.ts";
 import { developmentChange, missionChange, type OwnProject, ownProjectChange, ownProjectOf, type WritableChange } from "./setting-plans-development.ts";
 import { wakeMachines } from "./wake.ts";
 
-// 設定の案の受け取り・読み出し・確定（#1598。docs/nd-factory/detail/api.md の「設定の案」）。
+// 設定の案の受け取り・読み出し・確定（#1598。docs/nd-factory/detail/setting-plans.md の「設定の案」）。
 // 設定の控えの取り込みの案（detail/settings-backup.md の「取り込みの案」）は、どのセッションにも結ばない同じ行で、同じ確定を通す。
 // 設定ごとの書き込みは持たず、フロントがふだん呼ぶ操作を本人の権限で呼ぶ（I14・I46）。案を受けるときは、その書き込みを捨てて断る理由だけを見る。案の中身（名前など）は、ログにも操作の記録にも出さない
 

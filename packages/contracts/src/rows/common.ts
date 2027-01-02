@@ -20,7 +20,7 @@ export function expireAtSeconds(ms: number): number {
   return Math.floor(ms / 1000);
 }
 
-// 通知・招待・機能の使われ方の日ごとの行を残す日数（docs/nd-factory/detail/database.md の「保持の期間と消す書き手」）
+// 通知・招待・機能の使われ方の日ごとの行を残す日数（docs/nd-factory/detail/data-retention.md の「保持の期間と消す書き手」）
 export const ROW_KEEP_DAYS = 90;
 
 // 時刻（UTC の ISO 8601）から days 日の後を、TTL の列の値にする

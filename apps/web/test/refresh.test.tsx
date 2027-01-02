@@ -11,7 +11,7 @@ import { usePollTargets, usePollWhile } from "../src/screens/shared/poll.ts";
 import { announceWritten, onStaleReads, STALE_READS } from "../src/screens/shared/stale-reads.ts";
 import { NOW, render, unmountAll } from "./support/render.tsx";
 
-// 書いた後の読み直しの表と、間隔ごとの読み直しの共通の部品（web-data.md の「書いた後の読み直し」「間隔ごとの読み直し」。#1134）
+// 書いた後の読み直しの表と、間隔ごとの読み直しの共通の部品（web-reload.md の「書いた後の読み直し」「間隔ごとの読み直し」。#1134）
 
 type Row = Record<string, unknown>;
 

@@ -11,7 +11,7 @@ import type { SessionPlace } from "../src/session-approvals.ts";
 import { ndSettingsCommand, type PlacedSettingPlan, settingPlanRequestsOf, writeSettingPlanResult } from "../src/setting-plans.ts";
 import { localJobs } from "./fixtures/session-jobs.ts";
 
-// 会話から設定を変える `nd-settings`（#2078。docs/nd-factory/detail/api.md の「設定の案」）。共有の場所へ依頼を書き、nd ランタイムの結果を待つまで
+// 会話から設定を変える `nd-settings`（#2078。docs/nd-factory/detail/setting-plans.md の「設定の案」）。共有の場所へ依頼を書き、nd ランタイムの結果を待つまで
 
 const SESSION = "ses_01890a5d-ac96-774b-bcce-000000000001";
 const PLAN = "spl_01890a5d-ac96-774b-bcce-000000000002";

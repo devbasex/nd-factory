@@ -10,7 +10,7 @@ import { closeMachineApprovals } from "../../src/modules/decisions/index.ts";
 import * as harness from "./machine-harness.ts";
 import { human, id, INC, MCH, OWNER, PRJ, SES, TEAM, uuid, world } from "./world.ts";
 
-// 承認の依頼の書き込みが進める PC の変化の印（docs/nd-factory/detail/database.md の「印を進める場所」、docs/nd-factory/detail/machines.md の「席の確かめ」）。
+// 承認の依頼の書き込みが進める PC の変化の印（docs/nd-factory/detail/database.md の「印を進める場所」、docs/nd-factory/detail/machine-sending.md の「席の確かめ」）。
 // フィーチャートグル change_marks は、どのテストでも既定の Off のままである
 
 const MINUTE = 60_000;

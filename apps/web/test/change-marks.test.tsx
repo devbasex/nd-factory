@@ -16,7 +16,7 @@ import { PollingShownContext } from "../src/screens/shared/foreground-polling.ts
 import { type ReadSpec, rowsOf, useScreenRead } from "../src/screens/shared/read.ts";
 import { render, unmountAll } from "./support/render.tsx";
 
-// 変化の印による読み直し（#3577。docs/nd-factory/detail/web-data.md の「変化の印での読み直し」）。
+// 変化の印による読み直し（#3577。docs/nd-factory/detail/web-reload.md の「変化の印での読み直し」）。
 // 作り物の API の中身と番号を変え、枠の一覧・承認待ち・キュー・カードが、いつ何を読むかを確かめる。会話は local-session.test.tsx で確かめる
 
 type Row = Record<string, unknown>;

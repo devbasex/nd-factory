@@ -8,7 +8,7 @@ import { type SessionFeed, SessionFeedContext, useSessionFeed } from "../src/scr
 import { type ProjectsSource, WaitingSide } from "../src/screens/waiting-list.tsx";
 import { NOW, render, unmountAll } from "./support/render.tsx";
 
-// 承認待ちの読み直し（#2290。web-data.md の「承認待ちの読み直し」）。枠が 5 秒ごとに読む一覧の値が変わったときだけ、
+// 承認待ちの読み直し（#2290。web-reload.md の「承認待ちの読み直し」）。枠が 5 秒ごとに読む一覧の値が変わったときだけ、
 // approvals.list を間隔を待たずに読み直す
 
 type Row = Record<string, unknown>;

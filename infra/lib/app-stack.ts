@@ -661,7 +661,7 @@ export class AppStack extends Stack {
     const projects = props.shared.projects.table;
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${projects.tableArn}/index/transfers`] }));
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:PutItem"], resources: [projects.tableArn] }));
-    // 永久にアーカイブしてから 1 年たったプロジェクトの区切りを、表 decisions と projects から読んで消す（docs/nd-factory/detail/database.md の「永久にアーカイブしたプロジェクトの片付け」。#3346）。
+    // 永久にアーカイブしてから 1 年たったプロジェクトの区切りを、表 decisions と projects から読んで消す（docs/nd-factory/detail/data-retention.md の「永久にアーカイブしたプロジェクトの片付け」。#3346）。
     // 表 decisions の分は grantShared が既に許しているので、表 projects の分だけを足す
     purgeFunction.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query", "dynamodb:DeleteItem"], resources: [projects.tableArn] }));
     // 移したかアーカイブしたプロジェクトのシークレットの行を消す（apps/api/src/modules/secrets の purgeMovedProjectSecrets）

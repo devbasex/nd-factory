@@ -4,7 +4,7 @@ import { listOf, type LocalWorld, newWorld, serveLocal, sessionRow } from "./sup
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, stubNetwork } from "./support/network.ts";
 
-// ミッションのセッションの会話の末尾に出る、AI が書いた設定の案（#1934。docs/nd-factory/detail/api.md の「設定の案」）。
+// ミッションのセッションの会話の末尾に出る、AI が書いた設定の案（#1934。docs/nd-factory/detail/setting-plans.md の「設定の案」）。
 // GitHub へ移って戻っても続きから進むことと、カードの配置を確かめる。
 // 出す変更の種類・直して選んで確定すること・退会・権限の無い変更で止まることは test/setting-plans.test.tsx、AI がコマンドで案を出す側は nd-runtime の setting-plans のテストが見る
 
