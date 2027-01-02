@@ -1,3 +1,4 @@
+import { MFA_REQUEST_NOTICE } from "@nd-factory/contracts/rows/notices";
 import { createClock } from "@nd-factory/core/clock";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { useEffect, useRef } from "react";
@@ -26,6 +27,8 @@ type NoticePage = {
   isClosed: (approvalId: string) => Promise<boolean>;
   /** 押した通知の指すページを開く */
   open: (to: string) => void | Promise<void>;
+  /** 確かめの依頼が届いた */
+  phoneAsked: () => void;
 };
 
 /** 頼みを受けるのは、開いている間ずっとである。返事は、行を描き終えた後に返す */
@@ -56,6 +59,7 @@ export function useNoticeRequests(page: NoticePage): void {
       }
       if (request.data.type === "notice-presses") return rememberNoticePresses(request.data.presses);
       const { tag } = request.data;
+      if (tag === MFA_REQUEST_NOTICE.tag) return now.current.phoneAsked();
       if (port === undefined) return;
       if (now.current.listed.has(tag)) return port.postMessage("listed" satisfies NoticeReply);
       waiting.current.set(tag, port);
