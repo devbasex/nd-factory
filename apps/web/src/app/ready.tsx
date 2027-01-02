@@ -33,6 +33,7 @@ import { FrameSourceContext, useFrameData } from "./frame-data.ts";
 import { FrameFailed } from "./guarded-screen.tsx";
 import { GuideWording } from "./guide-wording.tsx";
 import { MovedRoute } from "./moved-route.tsx";
+import { MfaProvider } from "./mfa-provider.tsx";
 import { useNoticePage } from "./notice-page.tsx";
 import { ProblemReport } from "./problem-report.tsx";
 import { ChromePresence, ContextExtension, PhoneCheckPage, SessionCleanupProvider, SessionFeedReader, StatusSourceProvider, TerminalKeeper, ThemeSaver } from "./resident-parts.tsx";
@@ -167,7 +168,9 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                                         <WatchedMachinesProvider>
                                           <NewSessionDraftContext value={newSessionDraft}>
                                             <StatusSourceProvider deps={deps} state={state} online={online}>
-                                              <RouterProvider router={router} />
+                                              <MfaProvider deps={deps} state={state} online={online} isOn={!frameless && flags.get("mfa") === true}>
+                                                <RouterProvider router={router} />
+                                              </MfaProvider>
                                             </StatusSourceProvider>
                                           </NewSessionDraftContext>
                                         </WatchedMachinesProvider>

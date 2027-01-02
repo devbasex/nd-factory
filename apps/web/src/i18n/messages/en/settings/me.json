@@ -4,6 +4,8 @@
       "profile": "General",
       "noName": "No display name",
       "logins": "Sign-in methods",
+      "mfa": "Multi-factor authentication",
+      "mfaNone": "Confirm it is you with a passkey or an authenticator app",
       "notifications": "Notifications",
       "notificationsNone": "Get approval requests and more even when the app is closed",
       "notificationsCount_one": "{{count}} destination",

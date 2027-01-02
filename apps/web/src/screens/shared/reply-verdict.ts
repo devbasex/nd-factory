@@ -63,6 +63,16 @@ export async function handleAuthReply(reply: ApiReply, auth: ScreenAuth, returnT
   return "signin";
 }
 
+/** サインインが切れていれば取り直して、1 回だけ送り直す。送れなければ null */
+export async function callSigned(call: () => Promise<ApiReply>, { auth, online }: Pick<ScreenIo, "auth" | "online">, returnTo: string): Promise<ApiReply | null> {
+  try {
+    const reply = await call();
+    return (await handleAuthReply(reply, auth, returnTo)) === "retry" && online() ? await call() : reply;
+  } catch {
+    return null;
+  }
+}
+
 // ---- ページ ----
 
 // 1 回の応答の値と、続きの位置
