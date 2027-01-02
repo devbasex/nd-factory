@@ -934,6 +934,8 @@ describe("R14 の通知先（F15）", () => {
   const target = (over: Row = {}): Row => ({ destination_id: "dst_01935b4e-7c2a-7d10-8f3e-00000000f201", kind: "slack", last4: "acme", fingerprint: "a".repeat(64), state: "active", show_details: false, created_at: "2026-01-01T00:00:00.000Z", ...over });
   const targets = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-part="notification-targets"]')!;
   const sentOf = (calls: { name: string; item: Row }[], name: string) => calls.filter((c) => c.name === name).map((c) => c.item);
+  // 一覧の行ごとの、名前と末尾 4 文字
+  const nameOf = (host: HTMLElement) => [...targets(host).querySelectorAll("[data-target] > span:first-child")].map((span) => span.textContent);
 
   // ブラウザーの購読の作り物。購読は 1 つだけ持つ
   function pushBrowser(permission: NotificationPermission, { isSubscribed = false, current: now = "default" as NotificationPermission } = {}) {
@@ -967,12 +969,71 @@ describe("R14 の通知先（F15）", () => {
     click(dialogButton("追加"));
     await until(() => expect(targets(host).textContent).toContain("通知先を追加しました"));
     expect(browser.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: PUBLIC_KEY });
-    expect(sentOf(calls, "notification_targets.create")).toEqual([{ kind: "web_push", endpoint: ENDPOINT, p256dh: "A".repeat(87), auth: "A".repeat(22), device: "phone", show_details: false, idempotency_key: expect.any(String) }]);
+    expect(sentOf(calls, "notification_targets.create")).toEqual([{ kind: "web_push", endpoint: ENDPOINT, p256dh: "A".repeat(87), auth: "A".repeat(22), device: "phone", environment: { os: "ios", browser: null, app: false }, show_details: false, idempotency_key: expect.any(String) }]);
     await until(() => expect(targets(host).querySelector("[data-target]")?.textContent).toContain("この端末"));
     // この端末の通知先を外したら、ブラウザーの購読も外す
     click(buttonNamed(targets(host).querySelector<HTMLElement>("[data-target]")!, "削除"));
     expect(dialog()).toBeNull();
     await until(() => expect(browser.unsubscribe).toHaveBeenCalledTimes(1));
+  });
+
+  it.each([
+    { name: "Windows の Chrome", ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36", app: false },
+    { name: "Windows の Edge（アプリ）", ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0", app: true },
+    { name: "Mac の Safari", ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", app: false },
+    // ホームに追加したアプリの userAgent は「Safari」を含まない
+    { name: "iPhone の Safari（アプリ）", ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", app: true },
+    { name: "iPad の Safari（アプリ）", ua: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148", app: true },
+    { name: "Android の Chrome（アプリ）", ua: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36", app: true },
+    { name: "Windows", ua: "Mozilla/5.0 (Windows NT 10.0) Acme/1.0", app: false },
+  ])("この端末を足すと、入力なしで「$name」の名前が付く（#4301）", async ({ name, ua, app }) => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(ua);
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: app && query === "(display-mode: standalone)", addEventListener: () => {}, removeEventListener: () => {} }));
+    pushBrowser("granted");
+    let rows: Row[] = [];
+    // サーバーと同じく、送られた種類と環境を行に写す
+    const create = ({ device, environment }: Row) => ((rows = [target({ kind: "web_push", device, environment, name: null })]), { ok: true, item: rows[0] });
+    const { host } = meScreen({ handler: handlerOf(NORMAL, { "notification_targets.list": () => list(rows), "notification_targets.create": create }), webPushPublicKey: PUBLIC_KEY });
+    await until(() => expect(buttonNamed(targets(host), "この端末を追加")?.disabled).toBe(false));
+    click(buttonNamed(targets(host), "この端末を追加"));
+    expect(dialog()?.querySelector('input:not([type="checkbox"])')).toBeNull();
+    click(dialogButton("追加"));
+    await until(() => expect(nameOf(host)).toEqual([`${name} …acme`]));
+  });
+
+  it("名前を変えると一覧に出て、空にすると自動の名前に戻る。Slack にも付けられる（#4301）", async () => {
+    let row = target({ environment: null, name: null });
+    const update = (item: Row) => ((row = { ...row, name: item["name"] }), { ok: true, item: row });
+    const { host, calls } = meScreen({ handler: handlerOf(NORMAL, { "notification_targets.list": () => list([row]), "notification_targets.update": update }) });
+    const rename = async (shown: string, name: string) => {
+      const button = () => targets(host).querySelector<HTMLButtonElement>(`button[aria-label="${shown} の名前を変更"]`);
+      await until(() => expect(button()?.disabled).toBe(false));
+      click(button()!);
+      expect(dialog()?.textContent).toContain("空にして保存すると、自動の名前「Slack」に戻ります");
+      expect(dialogButton("名前を保存")?.disabled).toBe(true);
+      typeInto(dialog()!.querySelector("input"), name);
+      click(dialogButton("名前を保存"));
+    };
+    await rename("Slack …acme", " 仕事の DM ");
+    await until(() => expect(nameOf(host)).toEqual(["仕事の DM …acme"]));
+    await rename("仕事の DM …acme", " ");
+    await until(() => expect(nameOf(host)).toEqual(["Slack …acme"]));
+    expect(sentOf(calls, "notification_targets.update").map((item) => item["name"])).toEqual(["仕事の DM", null]);
+  });
+
+  it.each([
+    { locale: "ja", names: ["スマートフォン（2026/01/01 に登録） …aaaa", "端末の通知（2026/01/01 に登録） …bbbb", "Windows の Chrome …cccc", "Windows の Chrome …dddd"] },
+    { locale: "en", names: ["Phone (added 01/01/2026) …aaaa", "Device notification (added 01/01/2026) …bbbb", "Chrome on Windows …cccc", "Chrome on Windows …dddd"] },
+  ] as const)("名前の無い行には端末の種類と登録した日を出し、同じ名前の行は末尾 4 文字で見分けられる（$locale。#4301）", async ({ locale, names }) => {
+    const environment = { os: "windows", browser: "Chrome", app: false };
+    const rows = [
+      { last4: "aaaa", device: "phone", environment: null },
+      { last4: "bbbb", device: null, environment: null },
+      { last4: "cccc", device: "pc", environment },
+      { last4: "dddd", device: "pc", environment },
+    ].map((over, n) => target({ ...over, kind: "web_push", name: null, destination_id: `dst_01935b4e-7c2a-7d10-8f3e-00000000f20${n}` }));
+    const { host } = meScreen({ handler: handlerOf(NORMAL, { "notification_targets.list": () => list(rows) }), locale });
+    await until(() => expect(nameOf(host)).toEqual(names));
   });
 
   it.each([

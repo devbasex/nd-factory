@@ -1,0 +1,6 @@
+{
+  "term": "自動の名前",
+  "context": "project",
+  "meaning": "通知先に名前を付けていないときに、一覧に出す名前。登録した端末の OS・ブラウザー・アプリの窓かどうかから「iPhone の Safari（アプリ）」のように組む。分からなければ端末の種類と登録した日、Slack では「Slack」にする",
+  "source": "docs/nd-factory/detail/decisions.md"
+}

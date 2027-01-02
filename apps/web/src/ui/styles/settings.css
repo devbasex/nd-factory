@@ -218,3 +218,8 @@ div.nd-settings-head::after {
   padding-inline-start: calc(var(--space-2) + var(--nd-settings-indent));
   overflow-wrap: anywhere;
 }
+
+/* 通知先の行。本人が付けた長い名前を、行の幅で折り返す */
+[data-part="notification-targets"] .nd-queue > li {
+  overflow-wrap: anywhere;
+}
