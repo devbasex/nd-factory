@@ -28,6 +28,9 @@ button, input, select, a.btn { min-height: var(--size-target-min); min-width: va
 a.btn { display: inline-flex; align-items: center; flex: none; color: var(--color-link); text-decoration: none; font-weight: bold; }
 .line button { flex: none; }
 .head button { border: 0; background: none; color: var(--color-muted); }
+.head h3 { flex: 1; min-width: 0; }
+.head button.fold { width: 100%; padding: 0; text-align: left; color: var(--color-text); font-weight: bold; }
+.fold .note { font-weight: normal; }
 button.pri { background: var(--color-primary-bg); color: var(--color-primary-text); border-color: var(--color-primary-bg); font-weight: bold; }
 button.bad { color: var(--color-danger-ink); border-color: var(--color-danger-border); }
 button:disabled { color: var(--color-muted); background: var(--color-side); font-weight: normal; }
