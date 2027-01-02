@@ -1,7 +1,10 @@
 import { act } from "react";
+import { localQuestionDigest, localQuestionsOf } from "@nd-factory/contracts/local-question";
 import { readSecretsNotice, secretsNoticeText } from "@nd-factory/contracts/secrets-notice";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ImageView, isDrawableImage, type ImageLoader } from "../src/screens/local/image-view.tsx";
+import { NO_KEPT_DRAFTS } from "../src/screens/local/kept-draft.ts";
+import { type QuestionAnswers, QuestionAnswersContext } from "../src/screens/local/question-answer.tsx";
 import { QuestionCard } from "../src/screens/local/question-card.tsx";
 import { type SessionRepo, SessionRepoContext } from "../src/screens/local/session-links.ts";
 import { diffLineKind, foldText, looksLikeDiff } from "../src/screens/local/text-fold.ts";
@@ -744,6 +747,42 @@ describe("問いのカード", () => {
     const { host } = view(assistant(toolUse("AskUserQuestion", input, textResult("案 A"))));
     expect(host.textContent).toContain("回答済み");
     expect(host.textContent).not.toContain("回答を待っています");
+  });
+
+  describe("答える欄を出せる会話の中（#3959）", () => {
+    const inConversation = (result: ToolResult | null) => {
+      const answers: QuestionAnswers = {
+        openQuestions: [`${localQuestionDigest(localQuestionsOf(input))}-1`],
+        inputs: [],
+        online: true,
+        held: false,
+        busy: false,
+        send: vi.fn(),
+        withdraw: vi.fn(),
+        draft: null,
+        kept: NO_KEPT_DRAFTS,
+      };
+      return render(
+        <QuestionAnswersContext value={answers}>
+          <UnitView unit={assistant(toolUse("AskUserQuestion", input, result))} images={NO_IMAGES} />
+        </QuestionAnswersContext>,
+      ).host;
+    };
+
+    it("結果が失敗の質問は、届かなかったことと答えなくてよいことを出し、答える欄を出さない", () => {
+      const host = inConversation(textResult("フックが断った", true));
+      expect(host.textContent).toContain("この質問は届きませんでした。回答は不要です");
+      expect(host.textContent).toContain("どちらにしますか");
+      expect(host.textContent).not.toContain("回答済み");
+      expect(host.textContent).not.toContain("回答を待っています");
+      expect(host.querySelector("button, input, textarea")).toBeNull();
+    });
+
+    it("結果の無い質問は、答える欄を出す", () => {
+      const host = inConversation(null);
+      expect(host.textContent).toContain("回答を待っています");
+      expect(host.querySelector("input")).not.toBeNull();
+    });
   });
 
   it("入力の形が違っても落ちない", () => {
