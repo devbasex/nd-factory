@@ -3,7 +3,7 @@ import { useContext, useEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { RouteClient, ScreenIo } from "../../app/operations.ts";
-import { isStepUpReason, type StepUp, StepUpContext } from "../../app/step-up.ts";
+import { isStepUpReason, type StepUp, StepUpContext, type StepUpReason } from "../../app/step-up.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
 import type { SecretHolder } from "../secret-parts.tsx";
 import { handleAuthReply } from "./reply-verdict.ts";
@@ -32,41 +32,59 @@ type Ports = { readonly client: RouteClient<"R14">; readonly auth: ScreenIo["aut
 const LEFT = { kind: "left" } as const;
 const refused = (key: MessageKey, at?: string): SecretRead => ({ kind: "refused", note: at === undefined ? { key } : { key, at } });
 
-async function readValue({ client, auth, stepUp, holder, returnTo, reload }: Ports, secretId: string, isWanted: () => boolean): Promise<SecretRead> {
+const FAILED = refused("screens.secretValue.failed");
+
+type Reply = Extract<Awaited<ReturnType<Ports["client"]["call"]>>, { kind: "response" }>;
+
+/** サインインを取り直す。送り直してよければ null */
+async function signAgain(reply: Reply, { auth, returnTo }: Ports, isWanted: () => boolean): Promise<SecretRead | null> {
+  const next = await handleAuthReply(reply, auth, returnTo);
+  if (next === "signin" || !isWanted()) return LEFT;
+  return next === "ignored" ? FAILED : null;
+}
+
+/** 本人を確かめる。送り直してよければ null */
+async function confirmAgain(reason: StepUpReason, stepUp: StepUp, isWanted: () => boolean): Promise<SecretRead | null> {
+  return (await stepUp({ operation: "secret_values.get", reason })) && isWanted() ? null : LEFT;
+}
+
+/** 送り直しても通らない断りを、出す理由にする */
+function endOf(failure: { readonly status: number; readonly reason: string }, reload: () => void): SecretRead {
+  const { status, reason } = failure;
+  if (reason === "too_many_requests") {
+    // 結果の型は理由ごとの追加の項目を落とすので、ここで読む
+    const { retry_at } = failure as { retry_at?: string };
+    return retry_at === undefined ? refused(reasonKey(reason)) : refused("screens.secretValue.limit", retry_at);
+  }
+  if (status !== 403 && status !== 404) return FAILED;
+  // 消えたか、書き換えられる人でなくなった。今の一覧を出す
+  reload();
+  return refused("screens.secretValue.gone");
+}
+
+async function readValue(ports: Ports, secretId: string, isWanted: () => boolean): Promise<SecretRead> {
+  const { client, stepUp, holder, reload } = ports;
   // 認証の取り直しと本人の確認は、それぞれ 1 回だけ挟んで送り直す
   let isAuthRetried = false;
   let isConfirmed = false;
   for (;;) {
     const reply = await client.call("secret_values.get", [{ ...holder, secret_id: secretId }]).catch(() => null);
     if (!isWanted()) return LEFT;
-    if (reply?.kind !== "response") return refused("screens.secretValue.failed");
+    if (reply?.kind !== "response") return FAILED;
     const { result } = reply;
+    let ended: SecretRead | null;
     if (!result.ok && reply.status === 401) {
-      const next = isAuthRetried ? "ignored" : await handleAuthReply(reply, auth, returnTo);
-      if (next === "signin" || !isWanted()) return LEFT;
-      if (next === "ignored") return refused("screens.secretValue.failed");
+      ended = isAuthRetried ? FAILED : await signAgain(reply, ports, isWanted);
       isAuthRetried = true;
-      continue;
-    }
-    const first = result.ok ? result.results[0] : result;
-    if (first === undefined) return refused("screens.secretValue.failed");
-    if (first.ok) return { kind: "value", value: first.item.value, version: first.item.version };
-    const { status, reason } = first;
-    if (isStepUpReason(reason)) {
-      if (stepUp === null || isConfirmed) return refused(reasonKey(reason));
-      if (!(await stepUp({ operation: "secret_values.get", reason })) || !isWanted()) return LEFT;
+    } else {
+      const first = result.ok ? result.results[0] : result;
+      if (first === undefined) return FAILED;
+      if (first.ok) return { kind: "value", value: first.item.value, version: first.item.version };
+      if (!isStepUpReason(first.reason)) return endOf(first, reload);
+      ended = stepUp === null || isConfirmed ? refused(reasonKey(first.reason)) : await confirmAgain(first.reason, stepUp, isWanted);
       isConfirmed = true;
-      continue;
     }
-    if (reason === "too_many_requests") {
-      // 結果の型は理由ごとの追加の項目を落とすので、ここで読む
-      const { retry_at } = first as { retry_at?: string };
-      return retry_at === undefined ? refused(reasonKey(reason)) : refused("screens.secretValue.limit", retry_at);
-    }
-    if (status !== 403 && status !== 404) return refused("screens.secretValue.failed");
-    // 消えたか、書き換えられる人でなくなった。今の一覧を出す
-    reload();
-    return refused("screens.secretValue.gone");
+    if (ended !== null) return ended;
   }
 }
 
