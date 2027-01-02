@@ -13,7 +13,7 @@
     "node": ">=24 <27"
   },
   "scripts": {
-    "lint": "eslint .",
+    "lint": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/eslint/",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
     "prepare": "node tools/checks/src/hooks-path.ts",
