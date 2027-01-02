@@ -117,6 +117,7 @@ function TeamConnectorList({ client, io, teamId, returnTo, owner, types }: Props
               {limit === undefined ? null : <LimitChoice type={type} name={nameOf(id)} limit={limit.limit} owner={owner} disabled={!online || action.busy} onChoose={(choice) => chooseLimit(limit, choice)} />}
               {owner && openId === id ? (
                 <AppForm
+                  type={type}
                   name={nameOf(id)}
                   isReplacing={app !== undefined}
                   busy={action.busy}
@@ -218,10 +219,74 @@ function LimitChoice({ type, name, limit, owner, disabled, onChoose }: LimitChoi
   );
 }
 
-type AppFormProps = { name: string; isReplacing: boolean; busy: boolean; online: boolean; onCancel: () => void; onSend: (values: Values) => void };
+function ReturnUrl({ url }: { url: string }) {
+  return (
+    <p>
+      <code>{url}</code> <CopyButton text={url} labelKey="screens.connectors.team.copyReturn" />
+    </p>
+  );
+}
+
+const GOOGLE_CONSOLE = "https://console.cloud.google.com";
+// 有効にするサービス。API の名前は MCP サーバーの宛先から決まらないので、表で持つ。宣言の MCP サーバーがすべてあることは、テストが見る
+const GOOGLE_SERVICES: readonly { name: string; host: string }[] = [
+  { name: "Google Drive API", host: "drive.googleapis.com" },
+  { name: "Google Docs API", host: "docs.googleapis.com" },
+  { name: "Google Sheets API", host: "sheets.googleapis.com" },
+  { name: "Google Slides API", host: "slides.googleapis.com" },
+  { name: "Drive MCP API", host: "drivemcp.googleapis.com" },
+  { name: "Docs MCP API", host: "docsmcp.googleapis.com" },
+  { name: "Sheets MCP API", host: "sheetsmcp.googleapis.com" },
+  { name: "Slides MCP API", host: "slidesmcp.googleapis.com" },
+];
+
+/** Google のアプリを作って登録する手順（docs/nd-factory/google-connection.md の「OAuth クライアントと、今のものから替える手順」） */
+function GoogleAppSteps({ scopes, returnUrl }: { scopes: readonly string[]; returnUrl: string }) {
+  const { t } = useI18n();
+  const link = (path: string, label: string) => (
+    <a href={`${GOOGLE_CONSOLE}${path}`} target="_blank" rel="noopener noreferrer">
+      {label} ↗
+    </a>
+  );
+  const scopeLines = scopes.join("\n");
+  return (
+    <>
+      <p>{t("screens.connectors.team.google.lead")}</p>
+      <ol data-part="google-app-steps">
+        <li>
+          {t("screens.connectors.team.google.services")} {link("/projectcreate", t("screens.connectors.team.google.openProject"))}
+          <ul>
+            {GOOGLE_SERVICES.map(({ name, host }) => (
+              <li key={host}>{link(`/apis/library/${host}`, name)}</li>
+            ))}
+          </ul>
+        </li>
+        <li>
+          {t("screens.connectors.team.google.audience")} {link("/auth/audience", t("screens.connectors.team.google.openAudience"))}
+        </li>
+        <li>
+          {t("screens.connectors.team.google.scopes")} {link("/auth/scopes", t("screens.connectors.team.google.openScopes"))}
+          <pre className="nd-tool-input">{scopeLines}</pre>
+          <CopyButton text={scopeLines} labelKey="screens.connectors.team.google.copyScopes" />
+        </li>
+        <li>
+          {t("screens.connectors.team.google.client")} {link("/auth/clients", t("screens.connectors.team.google.openClients"))}
+          <ReturnUrl url={returnUrl} />
+          <p>
+            <strong>{t("screens.connectors.team.google.agent")}</strong>
+          </p>
+        </li>
+        <li>{t("screens.connectors.team.google.register")}</li>
+      </ol>
+      <p className="nd-note">{t("screens.connectors.team.google.admin")}</p>
+    </>
+  );
+}
+
+type AppFormProps = { type: Connector; name: string; isReplacing: boolean; busy: boolean; online: boolean; onCancel: () => void; onSend: (values: Values) => void };
 
 /** 登録と入れ替えの欄。閉じると、入力した秘密も消える */
-function AppForm({ name, isReplacing, busy, online, onCancel, onSend }: AppFormProps) {
+function AppForm({ type, name, isReplacing, busy, online, onCancel, onSend }: AppFormProps) {
   const { t } = useI18n();
   const [clientId, setClientId] = useState("");
   const [secret, setSecret] = useState("");
@@ -234,7 +299,8 @@ function AppForm({ name, isReplacing, busy, online, onCancel, onSend }: AppFormP
   const { box, request } = useCancel({ busy, onCancel: cancel });
   useEffect(() => {
     opener.current = document.activeElement;
-    box.current?.querySelector("input")?.focus();
+    // 手順のリンクがあれば、欄より先に手順へ移す。欄へ移すと、幅の狭い端末で手順が上へ流れる
+    box.current?.querySelector<HTMLElement>("a, input")?.focus();
   }, [box]);
   const submit = () => {
     const checked = errorsOf(isReplacing ? "connector_apps.update" : "connector_apps.create", { client_id: clientId, client_secret: secret });
@@ -244,10 +310,14 @@ function AppForm({ name, isReplacing, busy, online, onCancel, onSend }: AppFormP
   const returnUrl = `${window.location.origin}${CONNECTOR_RETURN_PATH}`;
   return (
     <div ref={box} className="nd-plugin-more" data-part="app-form">
-      <p>{t("screens.connectors.team.guide", { name })}</p>
-      <p>
-        <code>{returnUrl}</code> <CopyButton text={returnUrl} labelKey="screens.connectors.team.copyReturn" />
-      </p>
+      {type.id === "google_workspace" && type.type === "oauth" ? (
+        <GoogleAppSteps scopes={[...new Set([...type.scopes.read, ...type.scopes.write])]} returnUrl={returnUrl} />
+      ) : (
+        <>
+          <p>{t("screens.connectors.team.guide", { name })}</p>
+          <ReturnUrl url={returnUrl} />
+        </>
+      )}
       {isReplacing ? <p className="nd-note">{t("screens.connectors.team.replaceNote")}</p> : null}
       <TextField label={t(isReplacing ? "screens.connectors.team.otherClientId" : "fields.connector_apps_create.client_id.label")} value={clientId} onChange={setClientId} errorKey={errors["client_id"]} />
       <TextField label={t("fields.connector_apps_create.client_secret.label")} value={secret} onChange={setSecret} errorKey={errors["client_secret"]} secret={{ sending: busy }} />
