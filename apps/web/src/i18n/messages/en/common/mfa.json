@@ -80,7 +80,7 @@
     "offline": "You are offline. You can confirm and register once you are online.",
     "unsent": "No result was received. Send it again.",
     "unread": "Your registered methods could not be loaded.",
-    "redoOver": "The time to register again has passed, or your methods were changed in another browser. Confirm it is you again.",
+    "redoOver": "Registering again has ended because the time has passed, your methods were changed in another browser, or Chrome on your PC was connected. Confirm it is you again.",
     "addApp": "If you also register an authenticator app, you can keep using it even if the nd-factory URL changes.",
     "add": {
       "passkey": "Register a passkey",

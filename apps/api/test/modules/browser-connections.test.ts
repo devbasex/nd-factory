@@ -22,6 +22,7 @@ import { type EditorAccess, editorInstructions } from "../../src/modules/local/e
 import { closeLinks, withDeveloperLinksClosed } from "../../src/modules/local/relay-links.ts";
 import { FLAG_CACHE_MS } from "../../src/modules/saas/flags.ts";
 import { fakeEditorStore } from "./editor-store-fake.ts";
+import { fakePasskey } from "./fake-passkey.ts";
 import * as machineSide from "./machine-harness.ts";
 import { delegation, human, INC, MCH, MEMBER, mission, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
@@ -1231,6 +1232,55 @@ describe("追加認証（docs/nd-factory/mfa.md の「AI からは通せない�
     await at.close(connection_id);
     expect(await at.redeem()).toMatchObject({ status: 403, reason: "code_invalid" });
     expect(at.row(human(OWNER))).toBeUndefined();
+  });
+
+  /** トグル mfa が On で、パスキーを登録し、その後に控えのコードを使って、本人のサインインが登録し直しの途中にある人 */
+  async function redoing() {
+    const at = await setup();
+    at.table.seed("saas", writeRow(globalFlagCodec, { ...FLAG_ON, name: "mfa" }));
+    at.now.ms += FLAG_CACHE_MS;
+    const ask = (who: Who, purpose: string) => at.call(who, "mfa_challenges.create", { purpose });
+    const register = async (who: Who = human(OWNER), key = fakePasskey()) => {
+      const asked = await ask(who, "register_passkey");
+      if (!asked.ok) return asked;
+      return at.call(who, "mfa_methods.create", { kind: "passkey", challenge_id: asked.item["challenge_id"], name: "Mac の Chrome", response_json: key.register(String(asked.item["options_json"])) });
+    };
+    const first = fakePasskey();
+    const [used, next] = (await register(OTHER_SIGN_IN, first)).item["recovery_codes"] as [string, string];
+    const recover = (code: string) => at.call(human(OWNER), "mfa_recoveries.create", { code });
+    expect(await recover(used)).toMatchObject({ ok: true });
+    const confirm = async () => {
+      const { item } = await ask(human(OWNER), "confirm_passkey");
+      return at.call(human(OWNER), "mfa_confirmations.create", { kind: "passkey", challenge_id: item["challenge_id"], response_json: first.confirm(String(item["options_json"])) });
+    };
+    return { ...at, next, recover, register, confirm };
+  }
+
+  it("登録し直しの途中につなぐと途中が終わり、切った後も続きからは手段を登録できない。残りの控えのコードを使えば始め直せる", async () => {
+    const at = await redoing();
+    await at.close(await at.linked());
+    expect(await at.register()).toMatchObject({ status: 403, reason: "step_up_required" });
+    expect(await at.recover(at.next)).toMatchObject({ ok: true });
+    const again = await at.register();
+    expect(again).toMatchObject({ ok: true });
+    expect(again.item["recovery_codes"]).toHaveLength(10);
+  });
+
+  it("つないで登録し直しの途中が終わっても、切った後に今の手段で確かめれば、手段を足せる", async () => {
+    const at = await redoing();
+    await at.close(await at.linked());
+    expect(await at.confirm()).toMatchObject({ ok: true });
+    // 登録し直しでなく追加なので、控えのコードは新しくならない
+    expect(await at.register()).toMatchObject({ ok: true, item: { recovery_codes: null } });
+  });
+
+  it("同じ利用者の別のサインインからつないでも、登録し直しの途中は終わらず、15 分のうちは続きから登録できる", async () => {
+    const at = await redoing();
+    expect(await at.open(await at.asked(), {}, OTHER_SIGN_IN)).toMatchObject({ ok: true });
+    at.now.ms += 15 * 60_000 - 1;
+    const added = await at.register();
+    expect(added).toMatchObject({ ok: true });
+    expect(added.item["recovery_codes"]).toHaveLength(10);
   });
 
   it("つながっていなければ、答えた依頼を引き換えられる", async () => {

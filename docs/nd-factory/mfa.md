@@ -2,7 +2,7 @@
 
 サインインしたままのブラウザーをほかの人に使われると、本人にしかできない操作もすべて通る。そこで、本人のパスキーか認証アプリを nd-factory に登録し、シークレットの値の表示と手段の追加・削除の前にだけ確かめる。1 度確かめると、最後の重要な操作から 2 時間は求めない。採らなかった案は [決めたことと理由](#決めたことと理由)、外の仕様は [調べたこと](#調べたこと) にある。
 
-**[実装の分け方](#実装の分け方) の 1（土台）・2（API のパスキー）・3（API の認証アプリ）・4（API の控えのコードと登録し直し）・5（知らせ）・6（フロント）がある（[#3499](https://github.com/devbasex/nd-factory/issues/3499)）。トグル `mfa` は Off で、残りは 7 と、手元の Chrome をつないだときに登録し直しの途中も終わらせること（[決定 7](#決定-7-接続の前の本人の確かめを引き継がないため手元の-chrome-をつないだら登録し直しの途中も終わらせる)、[#4128](https://github.com/devbasex/nd-factory/issues/4128)）である。** PC の確かめをスマートフォンで答える手段の決まりと API とダイアログは、[スマートフォンで確かめる](mfa-phone.md) にある。nd-factory が回す開発のための製品の機能である。すべてを作ったら、決まったことと作りを [サインインとログイン](detail/signin.md) へ移し、この文書を消す。
+**[実装の分け方](#実装の分け方) の 1（土台）・2（API のパスキー）・3（API の認証アプリ）・4（API の控えのコードと登録し直し）・5（知らせ）・6（フロント）がある（[#3499](https://github.com/devbasex/nd-factory/issues/3499)）。トグル `mfa` は Off で、残りは 7 である。** PC の確かめをスマートフォンで答える手段の決まりと API とダイアログは、[スマートフォンで確かめる](mfa-phone.md) にある。nd-factory が回す開発のための製品の機能である。すべてを作ったら、決まったことと作りを [サインインとログイン](detail/signin.md) へ移し、この文書を消す。
 
 ## 今の姿
 
@@ -327,6 +327,8 @@ stateDiagram-v2
 ![手段をすべて失ったとき・PC](mock/mfa/issue-3717-pc-lost.webp)
 ![手段をすべて失ったとき・スマートフォン](mock/mfa/issue-3717-phone-lost.webp)
 ![登録し直しの途中・スマートフォン](mock/mfa/issue-3717-phone-redo.webp)
+![登録し直しの途中が終わった後・PC](manual/images/mfa-register-redo-over.webp)
+![登録し直しの途中が終わった後・スマートフォン](mock/mfa/issue-4128-phone-redo-over.webp)
 ![設定・登録済み・PC](mock/mfa/issue-3717-pc-ready.webp)
 ![設定・未登録・スマートフォン](mock/mfa/issue-3717-phone-none.webp)
 ![設定・控えのコードの残りが 3 個以下・スマートフォン](mock/mfa/issue-3717-phone-few.webp)
