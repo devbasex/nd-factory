@@ -2,7 +2,7 @@
 
 クラウドを使う許可が下りる前でも、開発中のアプリを所有PC の中で動かし、本人と AI が試せるようにする設計である。アプリは、セッションの中ではなく、nd ランタイムが PC の Docker に立てる。同じプロジェクトの最後のセッションが止まるか、1 時間使わなければ止まり、データは残る。同じ PC からはそのまま開く。別の PC とスマートフォンからは、手元にあるもので済む道から順に試す。PC では SSH のポートフォワード、すでに入っている Tailscale の順である。コマンドを打ちたくない人は、SSH を張る[補助プログラム](local-environment-routes.md#ssh-を張る補助プログラム)を足せる。開く道と補助プログラム（[#2857](https://github.com/devbasex/nd-factory/issues/2857)）は [PR #2873](https://github.com/devbasex/nd-factory/pull/2873) で、ほかは [PR #2850](https://github.com/devbasex/nd-factory/pull/2850) で承認済みである。
 
-nd-factory が回す開発（B）のための機能である。Issue は [#2791](https://github.com/devbasex/nd-factory/issues/2791)、要望の原文は [#2790](https://github.com/devbasex/nd-factory/issues/2790)、見た目は [モック](mock/local-environment/README.md) にある。フィーチャートグル `local_environment`（既定は On）の下に、[API とフロント](detail/local-environments.md)・[nd ランタイムの側](detail/local-environments.md#つなぐ所)・始める前の空きの確認・[片付け](detail/local-environments.md#ストレージの部品)を作ってある。[PC のストレージの内訳](detail/storage-measurement.md)には検証環境の行が、[片付けの候補](detail/local-environments.md#フロント)には止まっている検証環境のデータが出る。ほかの端末から開く道は、フロントの案内のほか（[`nd-app open` の案内](detail/local-environments.md#ほかの端末への案内)・[届いた番号の見分け](detail/local-environments.md#開けたかの見分け)・[Tailscale の `serve`](detail/local-environments.md#tailscale-の-serve)）を作ってある。まだ無いものは詳細設計の冒頭にある。
+nd-factory が回す開発（B）のための機能である。Issue は [#2791](https://github.com/devbasex/nd-factory/issues/2791)、要望の原文は [#2790](https://github.com/devbasex/nd-factory/issues/2790)、見た目は [モック](mock/local-environment/README.md) にある。[API とフロント・nd ランタイムの側](detail/local-environments.md)は作ってあり、[PC のストレージの内訳](detail/storage-measurement.md)にも検証環境の行が出る。まだ無いものは、詳細設計の冒頭にある。
 
 ## 今の姿
 
@@ -225,7 +225,7 @@ MySQL を使う検証環境を 2 つ同時に動かす人が増えたら、ま�
 - 消すイメージは、nd ランタイムが組み立てたものと、取る前にその PC に無かったと記録したものだけである。`--force` を付けずに消すので、ほかのコンテナが使うものは残る。元からあったものは、本人のほかの開発が使うので消さない
 - ビルドのキャッシュは、[組み立ての履歴と照らして選ぶ今の仕組み](detail/session-images.md#組み立てのビルドキャッシュを残さない) を使う。検証環境の組み立てが作った記録の ID を PC の状態に残し（履歴は Docker が古いものから捨てるため）、その分だけに 5 GB の上限を当てる。毎回すべて消す案は採らない。コードだけを変えた組み立てが、5.7〜8.7 秒から 46 秒に延びる
 
-**始める前に、使う見込みの量を空きと比べる。** 見込みを使った後に、段階の「停止」の下限（20 GB。小さいディスクは比で下げる）を残せなければ始めず、始めた後に使う見込みの量（今の値）・上限・減らし方を出す。空きは足りて段階が「停止」から戻るのを待つだけなら、断らずに待たせる。
+**始める前に、使う見込みの量を空きと比べる。** 見込みを使った後に、段階の「停止」の下限（20 GB。小さいディスクは比で下げる）を残せなければ始めず、あと何 GB 要るか・始めた後に使っている見込みの量（今の値）・上限・減らし方と、「ストレージの内訳を見る」を出す。空きは足りて段階が「停止」から戻るのを待つだけなら、断らずに待たせる。
 
 > 見込み = まだ無いイメージの圧縮した大きさ × 5 + 組み立てるなら 2 GB + コードの写し + データと `caches` の増える分 1 GB
 
@@ -316,7 +316,7 @@ NDF の Skill が、同じ環境定義から compose のファイルを作り、
 ```
 
 - `reason` は、止まった理由（`user`・`last_session`・`idle`・`machine`・`storage`）で、止まっているときだけ入る。フロントの文は [持ち主と寿命](#持ち主と寿命) の表のとおりに出し分ける
-- 最後に使った時刻（`last_used_at`）・足りない空きの量（`storage_shortage_mb`）・待っても通らない上限で断った理由と今の値・上限・減らし方（`refused`）・空くのを待っていること（`waiting`）・`serve` を張れなかった理由（`tailnet_unavailable`）は、あるときだけ入る
+- 最後に使った時刻・始められなかった理由・空くのを待っていることなど、あるときだけ入る項目は、[詳細設計の表](detail/local-environments.md#置き場所)にある
 - `state` は `preparing`（準備中）・`running`（動作中）・`stopped`（停止中）・`failed`（起動できません）の 4 つ。正本は PC の Docker で、API は最後に届いた写しを持つ（Value 10）
 - `urls` の `tailnet` は、Tailscale の `serve` を張っているときだけ入る。SSH の道の URL は `local` と同じ形で、手元の番号に替えて使う
 - `nd-app` の操作は `up`・`status`・`open`・`stop`・`remove`。フロント・API・MCP も同じ操作を持つ（`local_envs.list`・`open`・`start`・`stop`・`remove`。Value 4）。Tailscale の `serve` を始める `local_envs.serve` だけは、`nd-app` に置かず、ミッションの証明にも閉じる。[PC の名前の公開を本人が決める](local-environment-routes.md#tailscale-の決まり)ためである
