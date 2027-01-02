@@ -9,12 +9,12 @@ import { withStateChangeLog } from "@nd-factory/core/state-changes";
 import type { Context } from "aws-lambda";
 import { assembleMachines, type Machine } from "../modules/machines/machine-form.ts";
 
-// 定期ジョブ（docs/nd-factory/detail/machines.md）。登録を解除したマシンの会話の行（パーティション MACHINE#<マシン>）と、
+// 定期ジョブ（docs/nd-factory/detail/data-retention.md）。登録を解除したマシンの会話の行（パーティション MACHINE#<マシン>）と、
 // 退会（users.delete）が削除待ちの行を書いた利用者のマシンの会話・利用者の区切りの行（表 local・users・notices の USER#<利用者>）と、
 // チームの削除（teams.delete）が削除待ちの行を書いたチームの区切りの残りの行（表 teams の TEAM#<チーム>）を消す
 // （docs/nd-factory/detail/users-and-teams.md の「退会とチームの削除」）。
 // マシンの行（USER#<持ち主> / MACHINE#<マシン>）は、登録を解除した後も残す。消すのは利用者を消したときの purgeUser だけである。
-// 永久にアーカイブしてから 1 年たったプロジェクトの承認とプロジェクトの行も消す（docs/nd-factory/detail/database.md の「永久にアーカイブしたプロジェクトの片付け」）。
+// 永久にアーカイブしてから 1 年たったプロジェクトの承認とプロジェクトの行も消す（docs/nd-factory/detail/data-retention.md の「永久にアーカイブしたプロジェクトの片付け」）。
 // 割り当てを移すプロジェクトの続き（docs/nd-factory/detail/projects.md）と、移したかアーカイブしたプロジェクトのシークレットの削除
 // （docs/nd-factory/detail/secrets.md）も同じ回に行う。
 // 期限の過ぎた再開用のコピー（docs/nd-factory/session-move.md の「置き場と消える時」）も、同じ回に消す。

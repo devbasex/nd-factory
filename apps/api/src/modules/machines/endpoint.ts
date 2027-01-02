@@ -704,7 +704,7 @@ async function secretTransferPlansCreate(exchange: Exchange): Promise<HttpRespon
   });
 }
 
-// セッションの、今の設定の読み出しと設定の案の受け取り（api.md の「設定の案」）。要求の照合と記録を先に確定させ、行はその後に書く。
+// セッションの、今の設定の読み出しと設定の案の受け取り（setting-plans.md の「設定の案」）。要求の照合と記録を先に確定させ、行はその後に書く。
 // 変更の中身は、ログにも操作の記録にも出さない
 async function settingPlansCreate(exchange: Exchange): Promise<HttpResponse> {
   const { auth, json, deps, local, runtime, ownAudit, auditOf, log } = exchange;

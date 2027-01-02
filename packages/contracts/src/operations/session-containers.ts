@@ -116,7 +116,7 @@ const sessionContainer = z.strictObject({
   stop_left: stopLeft.optional(),
   // 最後に止めたときに、連れて止めた検証環境の名前。止めていないか、フィーチャートグル local_environment が Off なら無い
   stopped_local_env: localEnvName.optional(),
-  // このセッションの待っている承認の依頼が変わると変わる値。フロントは、これが変わったときだけ approvals.list を読み直す（web-data.md の「承認待ちの読み直し」）。
+  // このセッションの待っている承認の依頼が変わると変わる値。フロントは、これが変わったときだけ approvals.list を読み直す（web-reload.md の「承認待ちの読み直し」）。
   // GitHub を読まずに作り、中身に意味は無い。委任での読み出しと、値を作れなかったときは無い
   approvals_mark: z.string().min(1).max(64).optional(),
   // 別の PC で再開する（docs/nd-factory/session-move.md）。移していなければ、どれも無い。

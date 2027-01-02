@@ -55,6 +55,11 @@ const DOCUMENTS = [
   "detail/machine-conversations",
   "detail/repository",
   "detail/machine-inputs",
+  "detail/setting-plans",
+  "detail/data-retention",
+  "detail/web-reload",
+  "detail/machine-sending",
+  "detail/refusal-results",
 ];
 
 const { tempDir } = useTempTree("assembled-docs-");

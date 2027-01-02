@@ -1,6 +1,6 @@
 {
   "order": 270,
-  "description": "変化の印（docs/nd-factory/detail/web-data.md の「変化の印での読み直し」）。フロントは印だけを数秒ごとに読んで番号の進んだ一覧だけを読み直し、PC の報告は変わらない回を短い道で終える。番号を進める書き込みは、このトグルを見ない",
+  "description": "変化の印（docs/nd-factory/detail/web-reload.md の「変化の印での読み直し」）。フロントは印だけを数秒ごとに読んで番号の進んだ一覧だけを読み直し、PC の報告は変わらない回を短い道で終える。番号を進める書き込みは、このトグルを見ない",
   "descriptionKey": "feature_flag.change_marks",
   "defaultValue": true,
   "kind": "release",

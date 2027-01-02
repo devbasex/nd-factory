@@ -1,7 +1,7 @@
 import { columnsOf, type TransactItem, type Update } from "@nd-factory/core/conditional-write";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 
-// 1 回のハートビートの間、セッションのコンテナの行を 1 度だけ読む Db（docs/nd-factory/detail/machines.md の「短い道」）
+// 1 回のハートビートの間、セッションのコンテナの行を 1 度だけ読む Db（docs/nd-factory/detail/machine-sending.md の「短い道」）
 
 const PREFIX = "CONTAINER#";
 type Rows = Map<string, StoredRow>;

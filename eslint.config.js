@@ -121,7 +121,7 @@ const boundaryRules = {
 
 /**
  * フロントのファイル（`apps/web/src/screens`）のうち、間隔ごとの読み直しと描き直しを持つ共通の部品。ほかのフロントのファイルは `setInterval` を使わず、
- * これらを使う。docs/nd-factory/detail/web-data.md の「間隔ごとの読み直し」の表と同じ一覧にする
+ * これらを使う。docs/nd-factory/detail/web-reload.md の「間隔ごとの読み直し」の表と同じ一覧にする
  */
 const SCREEN_INTERVAL_FILES = [
   "apps/web/src/screens/shared/poll.ts",

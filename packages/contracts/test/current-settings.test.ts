@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { settingPlanResponse } from "../src/operations/machine-endpoint.ts";
 
-// `nd-settings show` が読む今の設定の形（#2183。docs/nd-factory/detail/api.md の「今の設定」）
+// `nd-settings show` が読む今の設定の形（#2183。docs/nd-factory/detail/setting-plans.md の「今の設定」）
 
 const secret = { holder: "user", name: "ACME_API_TOKEN", kind: "env", delivery: "ask", has_value: true };
 const accepts = (over: object): boolean =>

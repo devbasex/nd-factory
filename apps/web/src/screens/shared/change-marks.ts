@@ -7,7 +7,7 @@ import { type ForegroundRead, PollingShownContext, startForegroundPolling } from
 import { startEvery, usePollWhile } from "./poll.ts";
 import type { ScreenReadView } from "./read.ts";
 
-// 変化の印を読む部品（docs/nd-factory/detail/web-data.md の「変化の印での読み直し」）。枠に 1 つだけ置き、番号の進んだ読み出しだけを起こす。
+// 変化の印を読む部品（docs/nd-factory/detail/web-reload.md の「変化の印での読み直し」）。枠に 1 つだけ置き、番号の進んだ読み出しだけを起こす。
 // 読み出しの側は、今の間隔のまま「読む要るか」を尋ね（createMarkGate・useMarkedReload）、要らない回は何も送らない。
 // トグル change_marks が Off のとき・印がまだ無い PC・印を読む操作の無い API では、いつも要ると答えるので、今の間隔の読み直しに戻る
 
