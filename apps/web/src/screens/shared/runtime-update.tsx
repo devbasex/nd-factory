@@ -38,6 +38,7 @@ const STAGES: Record<Underway, { key: MessageKey; step: number | null }> = {
 const PROBLEMS: Record<NonNullable<State["problem"]>, { key: MessageKey; manual: boolean }> = {
   fetch_failed: { key: "local.runtimeUpdate.problem.fetch_failed", manual: false },
   signature_invalid: { key: "local.runtimeUpdate.problem.signature_invalid", manual: false },
+  version_refused: { key: "local.runtimeUpdate.problem.version_refused", manual: false },
   digest_mismatch: { key: "local.runtimeUpdate.problem.digest_mismatch", manual: false },
   node_missing: { key: "local.runtimeUpdate.problem.node_missing", manual: true },
   start_failed: { key: "local.runtimeUpdate.problem.start_failed", manual: true },

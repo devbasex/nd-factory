@@ -56,7 +56,7 @@ export const LOCAL_ENV_OPERATIONS = [
     result: okList(localEnv),
     rowId: "project_id",
     reasons: [FEATURE_DISABLED],
-    examples: { normal: [list([RUNNING, STOPPED])], edge: [list([]), list([PREPARING]), list([{ ...RUNNING, opened_number: "2718281828459045" }]), list([{ ...RUNNING, tailnet_unavailable: "not_logged_in" }]), list([{ ...STOPPED, state: "failed", reason: null, storage_shortage_mb: 3200, requested: "start" }])] },
+    examples: { normal: [list([RUNNING, STOPPED])], edge: [list([]), list([PREPARING]), list([{ ...RUNNING, opened_number: "2718281828459045" }]), list([{ ...RUNNING, tailnet_unavailable: "not_logged_in" }]), list([{ ...STOPPED, state: "failed", reason: null, storage_shortage_mb: 3200, refused: { code: "storage_short", capacity: { now: 953.2, limit: 950, unit: "GB", reduce: "remove" } }, requested: "start" }]), list([{ ...PREPARING, waiting: { code: "too_many", resumes: true } }])] },
   }),
   // 開く先と合言葉。持ち主本人のログインだけが受け取れ、委任とミッションの証明には返さない。
   // 冪等キーを持たない（合言葉を応答の控えに残さない）。止まっている検証環境は起こさない

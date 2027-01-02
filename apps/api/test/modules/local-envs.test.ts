@@ -409,6 +409,20 @@ describe("nd ランタイムとの受け渡し", () => {
     expect(item).not.toHaveProperty("storage_shortage_mb");
   });
 
+  it("上限で始められなかった理由と、待っていることを一覧に出し、届かなくなったら消す", async () => {
+    const at = receiving();
+    const refused = { code: "memory_limit", capacity: { now: 4608, limit: 2048, unit: "MB", reduce: "shrink" } } as const;
+    await at.report({ ...STOPPED_ENV, state: "failed", reason: null, refused });
+    expect(await at.list()).toMatchObject([{ state: "failed", refused }]);
+    const waiting = { code: "storage_reserving", resumes: false } as const;
+    await at.report({ ...STOPPED_ENV, waiting });
+    const [item] = await at.list();
+    expect(item).toMatchObject({ waiting });
+    expect(item).not.toHaveProperty("refused");
+    await at.report(ENV);
+    expect((await at.list())[0]).not.toHaveProperty("waiting");
+  });
+
   it("serve の頼みは、渡してよい間だけ渡し、プロジェクトを使えなくなったら渡さない", async () => {
     const at = receiving();
     at.localEnv();

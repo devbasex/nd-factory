@@ -69,7 +69,8 @@
       "imageAlt": "会話の画像",
       "question": "質問",
       "questionWaiting": "回答を待っています",
-      "questionAnswered": "回答済み"
+      "questionAnswered": "回答済み",
+      "questionFailed": "この質問は届きませんでした。回答は不要です"
     }
   }
 }

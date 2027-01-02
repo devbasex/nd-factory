@@ -149,7 +149,7 @@ function machineSet({ auth, request, context, nowMs }: Beat, devRequests: Return
     terminals: request.terminals === undefined ? null : machineTerminals.strip().parse(request.terminals),
   };
   Object.assign(set, disconnectedSet(auth.row, nowMs));
-  const finished = finishedUpdate(auth.row.runtime_update, context.runtime.runtime_version, new Date(nowMs).toISOString());
+  const finished = finishedUpdate(auth.row, context.runtime.runtime_version, new Date(nowMs).toISOString());
   if (finished !== null) set["runtime_update"] = finished;
   if (devRequests.length < (auth.row.dev_container_requests?.length ?? 0)) set["dev_container_requests"] = devRequests;
   return set;

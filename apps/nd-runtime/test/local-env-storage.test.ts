@@ -70,7 +70,7 @@ describe("始める前の空きの確認", () => {
     expect(await envs.start("shop", given())).toMatchObject({ ok: false, code: "storage_short", details: ["あと 3.0 GB"], shortageMb: 3000 });
     expect(images()).toEqual([]);
     expect(fake.containers.size).toBe(0);
-    expect(await envs.status("shop")).toMatchObject({ state: "failed", storage_shortage_mb: 3000 });
+    expect(await envs.status("shop")).toMatchObject({ state: "failed", storage_shortage_mb: 3000, refused: { code: "storage_short", capacity: { now: disk.totalBytes / GB - 17, limit: disk.totalBytes / GB - 20, unit: "GB", reduce: "remove" } } });
   });
 
   it("ちょうど足りれば始め、前の不足の量は消える", async () => {
@@ -81,6 +81,7 @@ describe("始める前の空きの確認", () => {
     disk.freeBytes = 37 * GB;
     expect((await envs.start("shop", given())).ok).toBe(true);
     expect(await envs.status("shop")).not.toHaveProperty("storage_shortage_mb");
+    expect(await envs.status("shop")).not.toHaveProperty("refused");
   });
 
   it("もう PC にあるイメージと、ほかのイメージと同じ層は、見込みに足さない", async () => {
@@ -107,9 +108,18 @@ describe("始める前の空きの確認", () => {
     expect(await envs.status("shop")).toMatchObject({ state: "running" });
   });
 
-  it("段階が「停止」の間は、空きが戻っていても始めない。始めてもすぐ止まるためである", async () => {
+  it("段階が「停止」の間は、空きが戻っていても始めず、段階が戻るのを待たせる。始めてもすぐ止まるためである", async () => {
     disk.stage = "stop";
-    expect(await (await boot()).start("shop", given())).toMatchObject({ ok: false, code: "storage_short", shortageMb: 0 });
+    const envs = await boot();
+    expect(await envs.start("shop", given())).toMatchObject({ ok: false, code: "storage_recovering" });
+    expect((await envs.status("shop")).state).toBe("stopped");
+  });
+
+  it("写すコードが 2 GB を超えれば始めず、今の値・上限・減らし方を返す", async () => {
+    fake.state.codeBytes = 2 * 1024 ** 3 + 1;
+    const envs = await boot();
+    expect(await envs.start("shop", given())).toMatchObject({ ok: false, code: "code_too_large", capacity: { now: 2049, limit: 2048, unit: "MB", reduce: "shrink" } });
+    expect(await envs.status("shop")).toMatchObject({ state: "failed", refused: { code: "code_too_large" } });
   });
 
   it("空きを測れなければ、足りないとはみなさずに始める", async () => {
@@ -245,12 +255,15 @@ describe("作り直せるものの片付け", () => {
     expect(fake.state.volumes.get("nd-env_shop_web_cache_modules")!.bytes).toBe(GB);
   });
 
-  it("イメージの合計が 10 GB を超える環境定義は立てず、そのために取ったイメージを残さない", async () => {
+  it("イメージの合計が 10 GB を超える環境定義は立てず、そのために取ったサービスのイメージを残さない", async () => {
     const envs = await boot();
     present("node:24");
     fake.state.images.set("node:24", { id: "sha256:own", unique: 10 * GB, shared: 0 });
-    expect(await envs.start("shop", given())).toMatchObject({ ok: false, code: "images_too_large" });
-    expect(images()).toEqual(["node:24"]);
+    expect(await envs.start("shop", given())).toMatchObject({ ok: false, code: "images_too_large", capacity: { limit: 10, unit: "GB", reduce: "shrink" } });
+    const { refused } = await envs.status("shop");
+    expect(refused?.capacity.now).toBeGreaterThan(10);
+    // 受付のイメージは、どの検証環境も使うので、理由を出している間は残る
+    expect(images()).toEqual(["caddy:2", "node:24"]);
     // 共有する層は 1 回だけ数える
     fake.state.images.set("node:24", { id: "sha256:own", unique: GB, shared: 8 * GB });
     fake.state.images.set("postgres:17", { id: "sha256:own2", unique: GB / 2, shared: 8 * GB });

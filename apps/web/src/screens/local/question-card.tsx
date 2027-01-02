@@ -31,12 +31,15 @@ function QuestionList({ questions }: { questions: readonly LocalQuestion[] }) {
 
 export function QuestionCard({ block }: { block: Block }) {
   const { t } = useI18n();
-  const answered = block.result !== null;
+  const closed = block.result !== null;
+  // 失敗した結果（フックに断られたなど）は答えではない。答える先も無いので、答える欄も出さない（#3959）
+  const failed = block.result?.isError === true;
+  const answered = closed && !failed;
   const questions = useMemo(() => localQuestionsOf(block.input), [block.input]);
   return (
     <section className="nd-question-card" data-answered={answered} aria-label={t("local.render.question")}>
-      <p className="nd-note">{answered ? t("local.render.questionAnswered") : t("local.render.questionWaiting")}</p>
-      {answered ? (
+      <p className="nd-note">{t(failed ? "local.render.questionFailed" : answered ? "local.render.questionAnswered" : "local.render.questionWaiting")}</p>
+      {closed ? (
         <>
           <QuestionList questions={questions} />
           <UndeliveredAnswer questions={questions} />

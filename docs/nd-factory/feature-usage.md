@@ -72,6 +72,7 @@
 | `mfa_phone` | `mfa_phone_requests.create` |
 | `secret_shares` | `secret_shares.create` と、[会話のカード](mission-setting-plans.md#シークレットを別のプロジェクトへ渡す案) から渡した確定（`setting_plans.apply`。操作の記録もこの名前になるので、列 `feature` に残した名前で足す）。設定の案のほかの種類の確定は数えない |
 | `first_guide` | `unmeasured`: 始まりを選んだことは端末だけが覚え、始める操作はほかの道と同じなので、どちらの分かを見分けられない。案内から頼む文も会話の文として送る。案内だけの操作は閉じる・開き直す・結果を見るで、数が使われ方を表さない |
+| `cloud_setup` | `cloud_setups.create` |
 | `development_start` | `unmeasured`: 移行を進めるコマンドはコンテナの中で動く。[渡してよい印](detail/development-start.md#渡してよい印) を付ける操作は、オンボーディングの「作り始める」も使うので、どちらの分かを見分けられない |
 | `session_settings` | `unmeasured`: [読む口](mission-setting-plans.md#開発のセッションから読む設定) は、ミッションのセッションの読み取りと案の受け取りと同じ操作を使うので、どちらの分かを見分けられない |
 | `status_panel` | `unmeasured`: 中継を開く操作は、パネルが見えている間フロントがひとりでにくり返すので、数が使われ方を表さない |

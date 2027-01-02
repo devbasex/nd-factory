@@ -1,3 +1,4 @@
+import { cloudName } from "@nd-factory/contracts/cloud-federation";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import { ID_KINDS, UUID_V7_PATTERN } from "@nd-factory/contracts/ids";
@@ -199,6 +200,13 @@ function targetIdsOf(entry: AuditEntry, op: OperationDef | null): string[] {
   });
 }
 
+// 許した鍵に cloud がある操作（クラウドの自動設定）の、どのクラウドか。決めた名前だけを写す
+function cloudsOf(entry: AuditEntry, op: OperationDef | null): Pick<AuditRow, "clouds"> {
+  if (op === null || !op.auditKeys.includes("cloud")) return {};
+  const clouds = new Set([entry.targetIds["cloud"]].flat().flatMap((value) => cloudName.safeParse(value).data ?? []));
+  return clouds.size === 0 ? {} : { clouds: [...clouds] };
+}
+
 // 値の無い列を落とす。記録の省ける列は、undefined を持たせずに列ごと省く
 export const definedOnly = <T extends object>(fields: T) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
 
@@ -214,6 +222,7 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     channel: entry.channel,
     operation: entry.operation ?? "",
     target_ids: targetIdsOf(entry, op),
+    ...cloudsOf(entry, op),
     ...definedOnly({
       project_id: entry.projectId ?? undefined,
       owner_id: entry.ownerId,
