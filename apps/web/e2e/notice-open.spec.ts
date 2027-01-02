@@ -55,7 +55,13 @@ function press(page: Page, worker: Worker): Promise<string[]> {
   return worker.evaluate(async (url) => {
     const seen: string[] = [];
     const scope = self as unknown as { WindowClient: { prototype: object }; clients: object };
-    Object.assign(scope.WindowClient.prototype, { focus: async () => void seen.push("focus") });
+    Object.assign(scope.WindowClient.prototype, {
+      focus: async () => {
+        seen.push("focus");
+        // 本物と同じく、前に出た窓を返す
+        return { focused: true };
+      },
+    });
     Object.assign(scope.clients, { openWindow: async () => void seen.push("open") });
     let done: Promise<unknown> = Promise.resolve();
     const notification = { data: { url }, close: () => void seen.push("close") };

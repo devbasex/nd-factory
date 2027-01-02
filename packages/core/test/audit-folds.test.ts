@@ -126,6 +126,7 @@ describe("1 件ずつ残す記録", () => {
     ["つないだタブが変えた操作", tab(4), {}, projectsRename],
     ["接続中の本人が変えた操作", connected, {}, projectsRename],
     ["決まった事実を持つ読み取り", tab(4), { feature: "local_browser" }, projectsGet],
+    ["シークレットの値の表示", connected, { secretView: { name: "NPM_TOKEN" } }, projectsGet],
     ["委任の成功した読み取り", { kind: "delegation", userId: USER, delegationId: `dlg_${uuid(6)}`, scope: { projectIds: [PROJECT], operations: "read" }, clientName: "acme-agent" }, {}, projectsGet],
     ["ミッションの証明の成功した読み取り", { kind: "mission", userId: USER, sessionId: `ses_${uuid(4)}` }, {}, projectsGet],
   ] as const)("%s", async (_what, principal, over, op) => {

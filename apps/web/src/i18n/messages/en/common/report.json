@@ -24,11 +24,13 @@
       "place": "Project and repository names",
       "errors": "Errors on screen",
       "api_failures": "Recent API failures",
+      "notice_presses": "What happened after clicking a notification",
       "versions": "Versions"
     },
     "none": "{{item}}: none",
     "failure": "{{operation}} returned {{status}} ({{times}} times, last at {{at}})",
     "failureNetwork": "{{operation}} could not reach the server ({{times}} times, last at {{at}})",
+    "noticePress": "Clicked at {{at}} (open windows: {{windows}}, bring to front: {{focus}}, open new: {{opened}})",
     "versions": "Web app {{web}}, nd runtime {{runtime}}",
     "unknown": "unknown",
     "raw": "See the exact text sent to the AI",
