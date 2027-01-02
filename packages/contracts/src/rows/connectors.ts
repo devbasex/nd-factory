@@ -83,6 +83,8 @@ const connectorConnectionColumns = {
   chosen_project_ids: z.array(idOf("prj")).optional(),
   // 自分で足したコネクタだけが持つ宣言。用意した種類の接続と、列を足す前の行には無い
   custom: customConnector.optional(),
+  // つないだアカウントの会社のドメイン。会社を見分ける種類（宣言の company_claim）だけが持ち、列を足す前の行には無い
+  company_domain: hostName.optional(),
   connected_at: utcDateTime,
   updated_at: utcDateTime,
 };

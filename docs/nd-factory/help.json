@@ -820,6 +820,17 @@
       ]
     },
     {
+      "title": "進み具合の表に出る言葉の意味を調べる",
+      "summary": "表の running や queued などの言葉の意味と、自分がすることを調べる",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/progress-words.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/status.py",
+        "plugins/ndf/src/ndf/domains/queue/issue_rows.py"
+      ]
+    },
+    {
       "title": "まだ始まらない仕事が、何を待っているかを見分ける",
       "summary": "待つだけでよいか、自分がすることがあるかを、進み具合の表から見分ける",
       "section": "開発の手順",
@@ -1034,6 +1045,18 @@
       "section": "開発の手順",
       "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/setting-decisions.md",
+      "covers": [
+        "plugins/ndf/src/ndf/core/setting_decisions.py",
+        "plugins/ndf/src/ndf/domains/settings/decide.py",
+        "plugins/ndf/src/ndf/domains/settings/decisions.py"
+      ]
+    },
+    {
+      "title": "決めた設定が「まだ決めていない」に戻ったとき",
+      "summary": "何が変わったかを確かめ、今の値のまま記録し直すか、値を直す",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-returned.md",
       "covers": [
         "plugins/ndf/src/ndf/core/setting_decisions.py",
         "plugins/ndf/src/ndf/domains/settings/decide.py",
