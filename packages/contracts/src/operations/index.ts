@@ -133,6 +133,10 @@ export const UNSERVED_OPERATIONS = [
   "issue_requests.create",
 ] as const satisfies readonly OperationName[];
 
+// 利用者が呼ぶ操作のうち、api-fn が外から受けないもの。受けるコードの無い操作と、受けるコードだけがあり、まだ外へ開かない操作の記録の読み出し。
+// api-fn への経路は操作ごとに分けないので、ここにある操作は api-fn が 404 で断る
+export const UNROUTED_OPERATIONS = [...UNSERVED_OPERATIONS, "audit_records.list"] as const satisfies readonly OperationName[];
+
 export type OperationIndex = {
   readonly byName: ReadonlyMap<string, OperationDef>;
   readonly byRoute: ReadonlyMap<string, OperationDef>;
