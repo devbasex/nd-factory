@@ -43,6 +43,7 @@
 }
 @media (max-width: 639px) {
   .nd-terminal-keys {
+    position: relative;
     display: flex;
     gap: var(--space-1);
     padding: var(--space-1);
@@ -125,12 +126,15 @@
   }
   /* 中身の枠は、覆うパネルの中に収める */
   .nd-panel-body .nd-panel[data-panel="terminal"] {
-    position: static;
+    position: relative;
+    inset: auto;
+    z-index: auto;
     block-size: 100%;
   }
 }
 /* 入りきらなければ横に送る。縮めて題を「×」に重ねない */
 .nd-terminal-switch {
+  position: relative;
   display: flex;
   flex: 1;
   gap: var(--space-1);

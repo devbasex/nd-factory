@@ -8,6 +8,16 @@ import { beforeAll, describe, expect, it } from "vitest";
 const UI = resolve(import.meta.dirname, "../src/ui");
 const ENTRY = join(UI, "ui.css");
 
+/** 位置の基準を持たなくてよい、スクロールする規則。ページ自身は最も外側で、はみ出す先の箱が無い */
+const PAGE_SCROLL = [':root:has(.nd-frame[data-view="list"])'];
+
+/** スクロールするのに、同じ規則の中で position を static 以外にしていない規則のセレクター */
+const scrollersWithoutBase = (css: string) =>
+  [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{};]+)\{([^{}]*)\}/g)]
+    .filter(([, , body = ""]) => /(?:^|[\s;])overflow(?:-[a-z]+)?:[^;]*\b(?:auto|scroll)\b/.test(body))
+    .filter(([, , body = ""]) => !/(?:^|[\s;])position:\s*(?:relative|absolute|fixed|sticky)\b/.test(body))
+    .map(([, selector = ""]) => selector.trim().replace(/\s+/g, " "));
+
 /** 領域ごとの代表の規則。並びは、まとめた CSS に出る順 */
 const REGION_RULES = [
   ":root {",
@@ -77,5 +87,20 @@ describe("まとめた ui.css", () => {
 
   it("ブラウザーに読みに行かせる @import を残さない", () => {
     expect(bundled).not.toContain("@import");
+  });
+
+  // 基準を持たない箱は、中の見えない文字（.nd-visually-hidden。position: absolute）を切れず、外側の箱にもスクロールバーが出る（#4302）
+  it("スクロールする箱は、中の position: absolute の基準になる（position: relative を足す）", () => {
+    expect(scrollersWithoutBase(bundled)).toEqual(PAGE_SCROLL);
+  });
+});
+
+describe("スクロールする箱の検査", () => {
+  it.each(["overflow: auto", "overflow-y: scroll", "overflow: hidden auto", "overflow-x: auto; position: static"])("基準の無い箱を見つける: %s", (body) => {
+    expect(scrollersWithoutBase(`@media (min-width: 640px) { .nd-a,\n.nd-b { ${body}; } }`)).toEqual([".nd-a, .nd-b"]);
+  });
+
+  it.each(["overflow: auto; position: relative", "position: sticky; overflow-y: auto", "overflow: hidden", "overflow-wrap: anywhere"])("直さなくてよい箱を挙げない: %s", (body) => {
+    expect(scrollersWithoutBase(`.nd-a { ${body}; }`)).toEqual([]);
   });
 });

@@ -18,6 +18,7 @@
 }
 /* 送るのは候補の並びだけにし、下の残りの数は送らなくても見えるようにする */
 .nd-command-menu > [role="listbox"] {
+  position: relative;
   min-block-size: 0;
   overflow-y: auto;
 }

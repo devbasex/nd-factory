@@ -35,6 +35,7 @@
   content: "⌄" / "";
 }
 .nd-run-output {
+  position: relative;
   margin: 0;
   padding: var(--space-2);
   overflow-x: auto;

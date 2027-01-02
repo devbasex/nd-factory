@@ -101,10 +101,17 @@
   .nd-panels .nd-body:has(.nd-chat-dock) {
     scroll-padding-block-end: var(--space-2);
   }
+  /* 覆うパネル（conversation.css の .nd-panel）の位置と重なりの順は、ここでは使わない */
   .nd-panels .nd-panel {
-    position: static;
+    position: relative;
+    inset: auto;
+    z-index: auto;
     block-size: 100%;
     overflow-y: auto;
+  }
+  /* パネル自身にフォーカスがある間、上にはみ出すフォーカスの線を、選ばれているタブの前に出さない（パネルは position を持ち、タブより後に描かれる） */
+  .nd-panels .dv-groupview:has(.nd-panel:focus) .dv-tabs-and-actions-container > .dv-scrollable {
+    z-index: 1;
   }
   /* 実行の詳細は、会話から離して本文の欄の中に描く。スクロールは本文の欄が受け持ち、読んでいた位置を保つ（panel-layout.tsx の DetailSlot） */
   .nd-panels .nd-body .nd-panel {
