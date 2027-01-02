@@ -9,7 +9,7 @@ import { installLocks } from "./support/signout-env.ts";
 // Google につなぐページ（docs/nd-factory/google-connection.md の「つなぐ流れ」「様子」）。起動が戻りを受けて URL から認可コードを消すところは boot.test.ts、幅ごとの見え方は e2e/connect-google.spec.ts が見る
 
 type Item = Record<string, unknown>;
-type Answer = { ok: true; item: unknown } | { ok: true; items: unknown[]; next_cursor: null } | { ok: false; status: number; reason: string; missing_scopes?: string[] };
+type Answer = { ok: true; item: unknown } | { ok: true; items: unknown[]; next_cursor: null } | { ok: false; status: number; reason: string; missing_scopes?: string[]; account?: string | null; company_domains?: string[] };
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
@@ -179,6 +179,36 @@ describe("Google から戻ったとき", () => {
     expect(page.calls("connections.create")).toEqual([]);
     page.again();
     await left();
+  });
+
+  const mismatch = (account: string | null) => (): Answer => ({ ok: false, status: 409, reason: "connection_company_mismatch", account, company_domains: ["example.com", "example.org"] });
+  const facts = (page: Page) => [...page.host.querySelectorAll("dd")].map((dd) => dd.textContent);
+
+  it("会社が合わなければ、選んだアカウントと使える会社を出し、押すとつなぎ始める", async () => {
+    comeBack();
+    const page = open({ complete: mismatch("me@example.net") });
+    await shows(page, "会社の違うアカウントです");
+    expect(facts(page)).toEqual(["me@example.net", "example.com", "example.org"]);
+    page.again();
+    await left();
+  });
+
+  it("選んだアカウントが分からなければ、そのことと使える会社を出す", async () => {
+    comeBack();
+    const page = open({ complete: mismatch(null) });
+    await shows(page, "会社の違うアカウントです");
+    expect(facts(page)).toEqual(["確認できませんでした", "example.com", "example.org"]);
+  });
+
+  it.each<["owner" | "member", string, (string | null)[]]>([
+    ["member", "チームのオーナーに、設定の「チーム」の「コネクタ」での登録を頼んでください", ["会話へ戻る"]],
+    ["owner", "会社のドメイン（example.com など）をチーム「サンプル」に登録してください", ["会社のドメインを登録する"]],
+  ])("会社のドメインが空なら、%s に、オーナーが登録する案内を出す", async (role, text, links) => {
+    comeBack();
+    const page = open({ role, complete: () => refusal(409, "domain_missing") });
+    await shows(page, "会社のドメインの登録がまだありません");
+    expect(page.text()).toContain(text);
+    expect([...page.host.querySelectorAll("a")].map((a) => a.textContent)).toEqual(links);
   });
 
   it("選んだアカウントグループを覚えていて、やり直すときに選び直させない", async () => {

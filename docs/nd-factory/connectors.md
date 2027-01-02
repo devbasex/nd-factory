@@ -87,7 +87,7 @@ Claude Code への登録は、会話の Claude Code を起動するときの `--
 | `custom.ts` | 自分で足したコネクタの URL から、[許可の先を見つける](connector-connections.md#守りの作り)。`api-fn` が使う |
 | `clients.ts` | 接続を結んだ[アプリの ID と秘密](connector-connections.md#行の形) を読む。交換・更新・取り消しが使う |
 | `stored-tools.ts` | 保存した一覧に、読み直した一覧を重ねる。変わった説明を見分ける |
-| `connections.ts`・`authorization.ts`・`apps.ts`・`companies.ts`・`gate.ts` | 本人の [接続の操作](connector-connections.md#接続の操作)・相手へのアプリの登録・認可コードの交換・保存しない token の取り消し・チームのアプリの登録・チームの会社の値の保存・トグルの確かめ。`api-fn` が使う |
+| `connections.ts`・`authorization.ts`・`apps.ts`・`companies.ts`・`gate.ts` | 本人の [接続の操作](connector-connections.md#接続の操作)・相手へのアプリの登録・認可コードの交換・保存しない token の取り消し・チームのアプリの登録・チームの会社の値の保存と、つないだアカウントの会社との照合・トグルの確かめ。`api-fn` が使う |
 | `connection-tools.ts` | 本人が [道具を見て認める](connector-connections.md#道具を認める操作) 操作と、相手からの読み出し |
 | `confirmations.ts` | 本人が [書き込みの確認](connector-connections.md#書き込みの確認の操作) を読み、答える操作。`api-fn` が使う |
 | `removal.ts` | 接続 1 つの取り消しと削除。本人の切断と定期の削除が使う |
@@ -156,6 +156,7 @@ nd ランタイムの `session-connector-proofs.ts` が受け取り、コンテ�
 | `type` | `oauth`（相手の許可のページへ移る型）か `login`（本人のログインを預ける型） |
 | `app`（`oauth` だけ） | `auto`（自動の登録）・`team`（チームのオーナーが登録） |
 | `partial_grants`（`oauth` だけ） | 本人が許可のページで権限を 1 つずつ外せる相手（Google Workspace）の印。返った `scope` が求めた権限に足りなければ、接続を保存しない |
+| `company_claim`（`oauth` だけ） | つないだアカウントの会社を、ID token のどの値で見分けるか。Google Workspace では `hd`。あれば [チームの会社のドメインと照らし](connector-connections.md#接続の操作)、合わなければ接続を保存しない |
 | `revokes_all`（`oauth` だけ） | token 1 つの取り消しが、本人が同じアプリに与えた許可をすべて無効にする相手（Google Workspace）の印。切断のときに 1 回だけ送り、保存しない token では送らない |
 | `starts_writable`（`oauth` だけ） | 最初の許可が書く権限も含む相手（Google Workspace）の印。本人がつなぐときに範囲を選ばなければ、初めから「書く」として保存する |
 | `authorize_params`（`oauth` だけ） | 許可のページの URL に足す、相手だけの値。Google Workspace では `access_type` と `prompt` |

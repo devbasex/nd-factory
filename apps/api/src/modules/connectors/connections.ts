@@ -18,8 +18,9 @@ import { isOpenProject, type PrivateRepositoryCheck } from "../secrets/delivery.
 import { failed, pageOf } from "../teams/rules.ts";
 import { readTeam } from "../teams/teams.ts";
 import { readApp } from "./apps.ts";
-import { authorizeUrlOf, type Exchange, exchangeCode, isIssuer, registerClient, type ReturnedCode } from "./authorization.ts";
+import { authorizeUrlOf, type ConnectorAccount, type Exchange, exchangeCode, isIssuer, registerClient, type ReturnedCode } from "./authorization.ts";
 import type { ConnectorCipher, ConnectorTokens } from "./cipher.ts";
+import { companyDomainsOf } from "./companies.ts";
 import { customIdOf, customUrlOf, discoverCustom } from "./custom.ts";
 import { hasEndpoint, type PeerDeps } from "./endpoints.ts";
 import { isOffered, NOT_FOUND, OFF, type Offer, type OfferHandle, refused, whenOffered } from "./gate.ts";
@@ -65,6 +66,8 @@ const FLOW_INVALID = refused(409, "connection_flow_invalid");
 const CODE_REJECTED = refused(409, "connection_code_rejected");
 const DENIED = refused(409, "connection_denied");
 const scopeMissing = (missing_scopes: readonly string[]): HandlerOutput => ({ result: { ...failed(409, "connection_scope_missing"), missing_scopes }, writes: [] });
+const DOMAIN_MISSING = refused(409, "domain_missing");
+const companyMismatch = (account: string | null, company_domains: readonly string[]): HandlerOutput => ({ result: { ...failed(409, "connection_company_mismatch"), account, company_domains }, writes: [] });
 
 type Read = Loaded<ConnectorConnectionRow>;
 export const connectionsOf = (db: Db, userId: string): Promise<Read[]> => loadAll(db, connectorConnectionCodec, connectorConnectionKey({ holder_id: userId, connection_id: "" }).pk, "CONNECTION#", TABLE);
@@ -274,7 +277,7 @@ const create = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on)
 };
 
 /** 相手と交換し終えた許可。確定の組み直しで呼び直されても、1 回しか使えない認可コードを送り直さない */
-type Granted = { readonly flow: ConnectorFlowRow; readonly connector: OauthConnector; readonly tokens: ConnectorTokens; readonly ciphertext: Uint8Array<ArrayBuffer>; readonly expiresIn: number | undefined };
+type Granted = { readonly flow: ConnectorFlowRow; readonly connector: OauthConnector; readonly tokens: ConnectorTokens; readonly ciphertext: Uint8Array<ArrayBuffer>; readonly expiresIn: number | undefined; readonly account: ConnectorAccount | undefined };
 const GRANTED = Symbol("交換し終えた許可");
 function grantedOf({ requestScope }: HandlerContext): Map<string, Granted> {
   const found = (requestScope.get(GRANTED) as Map<string, Granted> | undefined) ?? new Map<string, Granted>();
@@ -324,10 +327,21 @@ async function placeOf(ctx: HandlerContext, flow: ConnectorFlowRow): Promise<Pla
   return { ok: false, refusal: place.refusal === TAKEN ? TAKEN : FLOW_INVALID };
 }
 
+type Company = Pick<ConnectorConnectionRow, "company_domain">;
+
+/** 許可したアカウントの会社を、つなぐアプリのチームの会社のドメインと照らす。会社を見分けない種類では照らさず、行にも残さない */
+async function companyOf({ log }: ConnectionModuleDeps, ctx: HandlerContext, { flow: { app }, connector, account }: Granted): Promise<{ readonly ok: true; readonly company: Company } | { readonly ok: false; readonly refusal: HandlerOutput }> {
+  if (connector.company_claim === undefined) return { ok: true, company: {} };
+  const domains = app.kind === "team" ? await companyDomainsOf(ctx, log, app.team_id as Id<"team">) : [];
+  if (domains.length === 0) return { ok: false, refusal: DOMAIN_MISSING };
+  const company_domain = domains.find((domain) => domain === account?.company);
+  return company_domain === undefined ? { ok: false, refusal: companyMismatch(account?.email ?? null, domains) } : { ok: true, company: { company_domain } };
+}
+
 /** 許可かログインを受けた接続の行 */
-function connectionWrite({ holder_id, connection_id, connector, app, access, account_group, scope, chosen_project_ids, custom }: Placing, before: Read | null, now: string): Written {
+function connectionWrite({ holder_id, connection_id, connector, app, access, account_group, scope, chosen_project_ids, custom }: Placing, before: Read | null, now: string, company: Company = {}): Written {
   if (before !== null) {
-    const next: ConnectorConnectionRow = { ...before.row, app, state: "connected", ...(custom === undefined || before.row.custom === undefined ? {} : { custom: { ...before.row.custom, ...custom } }), connected_at: now, updated_at: now };
+    const next: ConnectorConnectionRow = { ...before.row, ...company, app, state: "connected", ...(custom === undefined || before.row.custom === undefined ? {} : { custom: { ...before.row.custom, ...custom } }), connected_at: now, updated_at: now };
     return { row: next, write: replaceRead({ table: TABLE, codec: connectorConnectionWriterOf(next), read: before, next, onConflict: "rebuild" }) };
   }
   const row = {
@@ -337,6 +351,7 @@ function connectionWrite({ holder_id, connection_id, connector, app, access, acc
     // 本人が名前と説明を見て認めるまで、道具を 1 つも出さない
     ...(custom === undefined ? {} : { custom: { ...custom, tools: [] } }),
     ...groupColumn(account_group),
+    ...company,
     connected_at: now, updated_at: now,
   };
   return { row, write: putIfAbsent({ table: TABLE, item: rowToCreate(connectorConnectionWriterOf(row), row), onConflict: "rebuild" }) };
@@ -399,9 +414,9 @@ async function exchange(deps: ConnectionModuleDeps, ctx: HandlerContext, on: Off
   if (answer.kind === "insufficient") return scopeMissing(answer.missing);
   // 届かなかっただけなら、同じ戻りでもう一度試せるよう、途中の行を戻す
   if (answer.kind === "unreachable") return { ...UNREACHABLE, writes: [putIfAbsent({ table: TABLE, item: rowToCreate(connectorFlowCodec, flow), onConflict: "fail" })] };
-  const { tokens, expiresIn } = answer;
+  const { tokens, expiresIn, account } = answer;
   const ciphertext = await deps.seal(tokens, { holder_id: flow.holder_id, target_id: flow.connection_id, connector: connector.id });
-  return { flow, connector, tokens, ciphertext, expiresIn };
+  return { flow, connector, tokens, ciphertext, expiresIn, account };
 }
 
 const complete = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, on) => {
@@ -419,8 +434,13 @@ const complete = (deps: ConnectionModuleDeps): OfferHandle => async (raw, ctx, o
     await discard(deps, granted);
     return place.refusal;
   }
+  const checked = await companyOf(deps, ctx, granted);
+  if (!checked.ok) {
+    await discard(deps, granted);
+    return checked.refusal;
+  }
   const now = ctx.clock.iso();
-  const { row, write } = connectionWrite(granted.flow, place.before, now);
+  const { row, write } = connectionWrite(granted.flow, place.before, now, checked.company);
   return { result: changed(row as ConnectorConnectionRow, isDelegated, (place.before?.row.version ?? 0) + 1), writes: [write, await valueWrite(ctx, granted, now), ...place.guards] };
 };
 
