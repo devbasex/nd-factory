@@ -93,7 +93,7 @@ function registerScreen(o: ScreenOptions & { frame?: FrameState }) {
   return { ...view, calls, update: (over: Parameters<typeof screen>[0]) => view.rerender(screen(over)) };
 }
 
-function machinesScreen(o: ScreenOptions & { frame?: FrameState; containers?: readonly Row[]; sessionMove?: boolean; machineDetach?: boolean; localEnvironment?: boolean }) {
+function machinesScreen(o: ScreenOptions & { frame?: FrameState; containers?: readonly Row[]; sessionMove?: boolean; machineDetach?: boolean; localEnvironment?: boolean; locale?: "ja" | "en" }) {
   const { client, calls } = clientOf(o.handler);
   const view = render(
     <FeatureFlagsContext value={new Map([["session_move", o.sessionMove === true], ["machine_detach", o.machineDetach !== false], ["local_environment", o.localEnvironment === true]])}>
@@ -102,7 +102,7 @@ function machinesScreen(o: ScreenOptions & { frame?: FrameState; containers?: re
         <Url />
       </SessionFeedContext>
     </FeatureFlagsContext>,
-    createI18n("ja", "UTC", () => NOW),
+    createI18n(o.locale ?? "ja", "UTC", () => NOW),
     o.at ?? "/me/machines",
   );
   return { ...view, calls };
@@ -669,9 +669,9 @@ describe("R19 の nd ランタイムの更新（#700）", () => {
   const AT = new Date(NOW - 5_000).toISOString();
   const update = (over: Row = {}): Row => ({ available_version: "0.5.0", supported: true, auto: true, state: null, ...over });
   const at = (phase: string, over: Row = {}): Row => ({ phase, version: "0.5.0", problem: null, started_at: AT, at: AT, ...over });
-  const open = async (runtimeUpdate: Row, over: Row = {}) => {
+  const open = async (runtimeUpdate: Row, over: Row = {}, locale: "ja" | "en" = "ja") => {
     const rows = [machineRow({ runtime_version: "0.4.0", runtime_update: runtimeUpdate, ...over })];
-    const screen = machinesScreen({ handler: machinesHandler(rows, { "machine_runtime.update": () => ({ ok: true, item: { machine_id: MACHINE, version: "0.5.0" } }), "machine_auto_update.update": () => ({ ok: true, item: { machine_id: MACHINE, enabled: false } }) }) });
+    const screen = machinesScreen({ locale, handler: machinesHandler(rows, { "machine_runtime.update": () => ({ ok: true, item: { machine_id: MACHINE, version: "0.5.0" } }), "machine_auto_update.update": () => ({ ok: true, item: { machine_id: MACHINE, enabled: false } }) }) });
     await until(() => expect(machineItem(screen.host)).not.toBeNull());
     return { ...screen, item: machineItem(screen.host)!, rows };
   };
@@ -712,6 +712,18 @@ describe("R19 の nd ランタイムの更新（#700）", () => {
     expect(part(host)!.querySelector('[role="alert"]')!.textContent).toContain(reason);
     expect(buttonNamed(part(host)!, "更新する")).toBeDefined();
     expect(buttonNamed(host, "更新の手順") !== undefined).toBe(manual);
+  });
+
+  it.each<["ja" | "en", string, string, RegExp]>([
+    ["ja", "古いバージョンのため", "することはありません", /署名/],
+    ["en", "older than", "nothing you need to do", /signature/],
+  ])("版の条件で入れなかったときは、古いので入れなかったことと、することが無いことを %s で出し、署名の文もボタンも出さない（#4225）", async (locale, reason, nothing, signature) => {
+    const { host } = await open(update({ available_version: null, state: at("failed", { problem: "version_refused" }) }), {}, locale);
+    const text = part(host)!.querySelector('[role="alert"]')!.textContent;
+    expect(text).toContain(reason);
+    expect(text).toContain(nothing);
+    expect(text).not.toMatch(signature);
+    expect(part(host)!.querySelector("button")).toBeNull();
   });
 
   it("つながっていない PC に求めた更新は、断らずに受け、つながると始めることと、接続の確認へ進む一手を出す", async () => {

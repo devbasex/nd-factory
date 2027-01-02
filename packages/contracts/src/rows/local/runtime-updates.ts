@@ -8,9 +8,10 @@ import { utcDateTime } from "../../values.ts";
 export const runtimeUpdatePhase = z.enum(["requested", "fetching", "verifying", "replacing", "restarting", "succeeded", "failed"]);
 export type RuntimeUpdatePhase = z.infer<typeof runtimeUpdatePhase>;
 // 更新できなかった理由。fetch_failed は取得できない、signature_invalid と digest_mismatch は確かめられず入れなかった、
+// version_refused は署名は合うが、古いなど版の条件で入れなかった（これができる前の記録は signature_invalid）、
 // node_missing は常駐サービスの使う node が無い、start_failed は新しい版が動かず入れ替えなかった、replace_failed はファイルを置けない、
 // rolled_back は入れ替えた後に起きられず前の版へ戻した、not_installed は決まった場所に置かれた nd ランタイムで動いていない
-export const runtimeUpdateProblem = z.enum(["fetch_failed", "signature_invalid", "digest_mismatch", "node_missing", "start_failed", "replace_failed", "rolled_back", "not_installed"]);
+export const runtimeUpdateProblem = z.enum(["fetch_failed", "signature_invalid", "version_refused", "digest_mismatch", "node_missing", "start_failed", "replace_failed", "rolled_back", "not_installed"]);
 export type RuntimeUpdateProblem = z.infer<typeof runtimeUpdateProblem>;
 // 同梱の Node.js へ移れなかった理由（#2114。runtime-split.md の「1 段目: 同梱の Node.js へ移る」）。fetch_failed は配布物を取得できない、
 // digest_mismatch は中身が束ねた SHA-256 と違う、start_failed は同梱の Node.js がこの PC で動かない、replace_failed はファイルを置けない、

@@ -42552,6 +42552,7 @@
 "enum": [
 "fetch_failed",
 "signature_invalid",
+"version_refused",
 "digest_mismatch",
 "node_missing",
 "start_failed",
