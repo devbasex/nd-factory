@@ -30,7 +30,7 @@ async function setup({ on = true } = {}) {
   const logSink = (line: string) => void lines.push(line);
   const w = world({ encrypt: async (value: string) => ({ ciphertext: new Uint8Array(Buffer.from(value)) }), logSink });
   const toggle = (next: boolean) => w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "secret_shares", on: next, updated_at: "2026-12-01T00:00:00.000Z" }));
-  if (on) toggle(true);
+  if (!on) toggle(false);
   w.seat(OTHER_TEAM, OWNER, "owner");
   w.project(OTHER_PRJ, OTHER_TEAM, { name: "acme-other" });
   w.project(THIRD_PRJ, OTHER_TEAM, { name: "acme-third" });
@@ -176,7 +176,7 @@ describe("断る", () => {
     expect(w.shareRows()).toEqual([]);
   });
 
-  it("トグル secret_shares は既定で Off で、案を断る。前に出した案も、Off にした後は確定できない", async () => {
+  it("トグル secret_shares は既定で On で、Off にすると案を断る。前に出した案も、Off にした後は確定できない", async () => {
     const off = await setup({ on: false });
     expect(await off.plan()).toEqual({ result: "refused", reason: "feature_disabled", index: 0 });
     expect(off.planRows()).toEqual([]);
