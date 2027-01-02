@@ -70,7 +70,7 @@ export function PluginList(props: Props) {
 }
 
 function PluginsWithConnectors({ usable, ...props }: Props & { usable: UsableConnectors }) {
-  return <Plugins {...props} connectors={useConnectors(props.client, props.io, usable, props.group, props.teams, props.ready)} />;
+  return <Plugins {...props} connectors={useConnectors(props.client, props.io, usable, props.teams, props.ready)} />;
 }
 
 const READ_PLUGINS: ReadSpec<"R14", Plugin[]> = {

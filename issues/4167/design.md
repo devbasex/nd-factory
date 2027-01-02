@@ -287,7 +287,7 @@ ARN・プロバイダ・サービスアカウントを直に入れる欄は消�
 | `cloud_setups.confirm` | 人だけ | 確かめた内容（作る・この候補を使う）。見せた内容の番号を添え、古ければ断る |
 | `cloud_setups.cancel` | 人だけ | 取り消す |
 | `machine.cloud_setups.list` | PC | 受け取る指示 |
-| `machine.cloud_setup_reports.create` | PC | 段・選べる対象・調べた結果・失敗・結果。結果で保存まで行う |
+| `machine.cloud_setup_reports.create` | PC | 段・選べる対象と出していない件数・調べた結果・失敗と足りない権限の名前・結果。結果で保存まで行う。件数と権限の名前は省ける |
 
 - 人だけの操作は、どれもチームのオーナーで、かつ PC の持ち主のときだけ通す。委任からは 403 で断る。AI は `cloud_setups.get` で進み具合と、人が開く場所を読める（Value 4）
 - 行は `MACHINE#<PC>` / `CLOUD_SETUP#<ID>` に 1 つ置き、上書きし、期限の後に TTL で消す。期限は、ログインを待つ間は 10 分、全体で 30 分である。別の PC と重ねて始めないよう、プロジェクトとクラウドごとの最後の準備の ID を 1 行に持つ（[行](../../docs/nd-factory/detail/secrets.md#自動設定の操作と行)）。始めた・確かめた・保存した・断ったことは、操作の記録に残す
@@ -309,6 +309,9 @@ ARN・プロバイダ・サービスアカウントを直に入れる欄は消�
 | `apps/api/src/modules/local/cloud-setups.ts`・`cloud-setup-reports.ts`（新しく作る） | 人が呼ぶ操作と、PC の経路（指示・知らせ・保存）。保存は `modules/projects/cloud-federation.ts` の行の作り方を使う |
 | `apps/nd-runtime/src/cloud-setups.ts`・`cloud-setup-container.ts`・`cloud-setup-login.ts`・`login-parts.ts`（新しく作る）・`session-manager/one-off-args.ts` | 準備のコンテナ・ログイン・スクリプトの実行・片付け。段階の知らせと鍵は `ndf-auths.ts` から共通の部品（`login-parts.ts`）へ出す |
 | `apps/web/src/screens/cloud-federation.tsx` | 2 つの道・設定済みの値。値の欄を消す |
+| `apps/web/src/screens/cloud-auto-setup.tsx`（新しく作る） | 「自動設定」のボタンと、ログイン・対象の選択・確かめ・進み具合・結果 |
+| `apps/web/src/screens/cloud-candidates.tsx`（新しく作る） | 候補と今の権限の見せ方。「自動設定」と「管理者に頼む」が同じものを使う |
+| `packages/contracts/src/operations/machines.ts`・`apps/api/src/modules/machines/limits.ts` | `machines.list` に、PC が自動設定の準備を動かせるか（`cloud_setup`）を出す |
 | `apps/web/src/screens/cloud-admin-request.tsx`（新しく作る） | 「管理者に頼む」の中身。頼む文のコピーと、貼り付けた文字の確かめ |
 | `apps/web/src/screens/cloud-guide.ts` | 消す。頼む文は翻訳のファイルに、スクリプトは contracts に置く |
 | `apps/web/src/i18n/messages/{ja,en}/` | 文言と頼む文 |

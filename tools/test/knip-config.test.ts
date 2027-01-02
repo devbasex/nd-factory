@@ -127,12 +127,17 @@ function runKnip(root: string, args: string[] = ["--no-progress"]): KnipRun {
   return { status: run.status, files, issues: report.issues, output };
 }
 
-/** ルートの package.json のスクリプト `knip` が打つ knip の実行ごとの引数（`&&` でつないだ順） */
+/** 使い回しを捨てる前段（中身は knip-cache.test.ts が確かめる） */
+const CACHE_STEP = "node tools/checks/src/knip-cache.ts";
+
+/** ルートの package.json のスクリプト `knip` が、前段の後に打つ knip の実行ごとの引数（`&&` でつないだ順） */
 function knipScriptRuns(): string[][] {
   const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { scripts: Record<string, string> };
   const script = manifest.scripts.knip;
   if (script === undefined) throw new Error("ルートの package.json にスクリプト knip が無い");
-  return script.split("&&").map((command) => {
+  const [first, ...commands] = script.split(" && ");
+  if (first !== CACHE_STEP) throw new Error(`スクリプト knip が ${CACHE_STEP} から始まらない: ${script}`);
+  return commands.map((command) => {
     const [bin, ...args] = command.trim().split(/\s+/);
     if (bin !== "knip") throw new Error(`スクリプト knip が knip の外を打つ: ${command}`);
     return args;

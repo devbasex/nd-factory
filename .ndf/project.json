@@ -67,10 +67,14 @@
         "scope_command": "npx eslint {paths}",
         "needs": [],
         "paths": [
-          "*.ts",
-          "*.js",
-          "*.cjs",
-          "*.mjs"
+          "**/*.ts",
+          "**/*.tsx",
+          "**/*.js",
+          "**/*.cjs",
+          "**/*.mjs",
+          "packages/contracts/package.json",
+          "package.json",
+          "package-lock.json"
         ],
         "ci_jobs": [
           ".github/workflows/ci.yml#check"
@@ -83,9 +87,16 @@
         "command": "npm run typecheck",
         "needs": [],
         "paths": [
-          "*.ts",
-          "tsconfig.base.json",
-          "package.json"
+          "**/*.ts",
+          "**/*.tsx",
+          "**/tsconfig*.json",
+          "**/package.json",
+          "apps/browser-extension/public/**/*.json",
+          "apps/nd-runtime/test/fixtures/**/*.json",
+          "apps/web/src/**/*.json",
+          "packages/contracts/data/**/*.json",
+          "packages/contracts/generated/**/*.json",
+          "package-lock.json"
         ],
         "ci_jobs": [
           ".github/workflows/ci.yml#check"
@@ -98,7 +109,23 @@
         "command": "npm run generate:check",
         "needs": [],
         "paths": [
-          "packages/contracts"
+          "packages/contracts",
+          "packages/core/src",
+          "apps/api/scripts",
+          "apps/api/src",
+          "apps/nd-runtime/scripts",
+          "apps/nd-runtime/session",
+          "apps/nd-runtime/src",
+          "apps/web/scripts",
+          "apps/web/src/i18n",
+          "apps/web/src/routes",
+          "apps/web/src/ui",
+          "docs/nd-factory/fragments/detail/web-routes",
+          "docs/operations/setup.md",
+          "infra/settings.example.json",
+          "tools/checks/src/check-generated.ts",
+          "package.json",
+          "package-lock.json"
         ],
         "ci_jobs": [
           ".github/workflows/ci.yml#check"
@@ -121,7 +148,22 @@
         "kind": "lint",
         "command": "npx vitest run tools/test/ci-definition.test.ts tools/test/e2e-scope.test.ts tools/test/ci-schedule.test.ts",
         "needs": [],
-        "paths": [],
+        "paths": [
+          ".github",
+          ".ndf/project.json",
+          "tools",
+          "apps/web/playwright.config.ts",
+          "apps/web/playwright.speed.config.ts",
+          "apps/web/scripts",
+          "apps/web/src/screens/documents",
+          "apps/web/src/screens/help",
+          "apps/web/src/ui/parse-markdown.ts",
+          "packages/contracts",
+          "vitest.config.ts",
+          "tsconfig.base.json",
+          "package.json",
+          "package-lock.json"
+        ],
         "ci_jobs": [
           ".github/workflows/ci.yml#check"
         ]
@@ -132,7 +174,20 @@
         "kind": "lint",
         "command": "npx vitest run apps/nd-runtime/test/wording.test.ts apps/web/test/i18n.test.ts",
         "needs": [],
-        "paths": [],
+        "paths": [
+          "apps/nd-runtime/src",
+          "apps/nd-runtime/test/wording.test.ts",
+          "apps/web/scripts",
+          "apps/web/src",
+          "apps/web/test/i18n.test.ts",
+          "packages/contracts",
+          "packages/core/src",
+          "tools/test/support",
+          "vitest.config.ts",
+          "tsconfig.base.json",
+          "package.json",
+          "package-lock.json"
+        ],
         "ci_jobs": [
           ".github/workflows/ci.yml#check"
         ]
@@ -143,7 +198,13 @@
         "kind": "lint",
         "command": "npm run knip",
         "needs": [],
-        "paths": [],
+        "paths": [
+          "**",
+          "!docs/**",
+          "docs/nd-factory/mock/**",
+          "docs/nd-factory/help-page.json",
+          "docs/nd-factory/refusal-rules.md"
+        ],
         "ci_jobs": [
           ".github/workflows/ci.yml#check"
         ]

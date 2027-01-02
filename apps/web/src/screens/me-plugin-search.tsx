@@ -9,7 +9,7 @@ import type { MessageKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { fold, includesWords, wordsOf } from "./frame/search-candidates.ts";
-import { ConnectorNotes, ConnectorOffer, type Connectors, ConnectorsUnread, isAddMark, registryMark } from "./me-connectors.tsx";
+import { ConnectorNotes, ConnectorOffer, type Connectors, ConnectorsUnread, ConnectTeam, isAddMark, registryMark } from "./me-connectors.tsx";
 import { isSkillOnly, placeText, type PluginAdding, PluginAddingAsk, PluginOffer, refusedKey, useInView, usePluginAdding } from "./me-plugin-offer.tsx";
 import { type Entry, type Folder, type Place, placeKey, type PluginFolders, refusalOf, type RegistrySearch, useOfficialList, usePluginFolders, useRegistrySearch } from "./me-plugin-reads.ts";
 
@@ -252,10 +252,9 @@ function OfferGroup({ id, hasMore, onAll, children }: { id: GroupId; hasMore: bo
 }
 
 function ConnectorGroup({ types, connectors, isFew, online, onAll }: { types: readonly Connector[]; connectors: Connectors; isFew: boolean; online: boolean; onAll: OnAll }) {
-  const { t } = useI18n();
   return (
     <OfferGroup id="connectors" hasMore={isFew && types.length > FEW} onAll={onAll}>
-      {connectors.group === undefined ? null : <p data-part="connect-in">{t("screens.connectors.connectIn", { group: connectors.group.name })}</p>}
+      <ConnectTeam connectors={connectors} />
       <ConnectorsUnread {...{ connectors, online }} />
       {types.some(({ id }) => id === connectors.at) || isAddMark(connectors.at) ? null : <ConnectorNotes {...{ connectors, online }} />}
       <ul className="nd-plugin-rows">
@@ -274,7 +273,7 @@ function RegistryGroup({ registry: { entries, refused, isLoading, more, again },
   return (
     <OfferGroup id="registry" hasMore={false} onAll={onAll}>
       <p className="nd-note">{t("screens.plugins.add.registryNote")}</p>
-      {connectors.group === undefined ? null : <p data-part="connect-in">{t("screens.connectors.connectIn", { group: connectors.group.name })}</p>}
+      <ConnectTeam connectors={connectors} />
       <ul className="nd-plugin-rows">
         {entries.map((entry) => (
           <RegistryOffer key={entry.name} {...{ entry, connectors, online }} />
@@ -314,7 +313,7 @@ function RegistryOffer({ entry: { name, title, description, url }, connectors, o
             {t("screens.plugins.add.registryFrom", { name, host: new URL(url).host })}
           </p>
         </div>
-        <Button variant="primary" aria-label={t("screens.connectors.connectOf", { name: shown })} needsConnection={!online} busy={connectors.action.busy} onClick={() => connectors.connectUrl(url, mark)}>
+        <Button variant="primary" aria-label={t("screens.connectors.connectOf", { name: shown })} needsConnection={!online} busy={connectors.action.busy} disabled={connectors.into === undefined} onClick={() => connectors.connectUrl(url, mark)}>
           {t("screens.connectors.connect")}
         </Button>
       </div>

@@ -55,17 +55,22 @@
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
-| 接続する前。チームが 2 つ以上の人には「アプリを登録したチーム」が出る | [画像](../../manual/images/connectors-figma-teams.webp) | [画像](issue-2430-teams-phone.webp) |
-| 選んだチームがアプリを登録していない | [画像](issue-2430-missing-pc.webp) | [画像](issue-2430-missing-phone.webp) |
-| どのチームにも入っていない | [画像](issue-2430-noteam-pc.webp) | [画像](issue-2430-noteam-phone.webp) |
+| 選んだチームがアプリを登録していない | [画像](issue-4200-pc-missing.webp) | [画像](issue-4200-phone-missing.webp) |
+| どのチームにも入っていない。接続するボタンが出ない | [画像](issue-4200-pc-noteam.webp) | [画像](issue-4200-phone-noteam.webp) |
 | 接続した後に「⋯」を押した。「AI が行える範囲」は出ない | [画像](issue-2430-more-pc.webp) | [画像](issue-2430-more-phone.webp) |
 | 切断した。取り消しは相手に届かず、Figma の側での解除を案内する | [画像](../../manual/images/connectors-figma-disconnected.webp) | [画像](issue-2430-disconnected-phone.webp) |
 
-2 つ以上のチームに入っている人が、アプリの登録が要らない種類をつなごうとしたときは、次のとおりである。チームを選ぶ欄はまだ無い。
+使うチームを選ぶ所は次のとおりである。[出す条件](../../connector-connections.md#ページ) は設計が持つ。「選べるチームが無い」のほかは、チームが 2 つの人で撮った。
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
-| Notion の「接続する」を押した。使うチームが決まらないので断り、相手のページへ移らない | [画像](issue-4198-pc-team-required.webp) | [画像](issue-4198-phone-team-required.webp) |
+| 一覧。チームが決まっていない Notion に、使うチームを選ぶ欄が出る。Figma の行には使うチームの名前が出る | [画像](issue-4200-pc-undecided.webp) | [画像](issue-4200-phone-undecided.webp) |
+| 「このチームで使う」を押した直後 | [画像](issue-4200-pc-settled.webp) | [画像](issue-4200-phone-settled.webp) |
+| Google の接続のアカウントが、選んだチームの会社のものと確認できず、断られた | [画像](issue-4200-pc-mismatch.webp) | [画像](issue-4200-phone-mismatch.webp) |
+| 同じ種類をつないだチームしか無く、選べるチームが無い | [画像](issue-4200-pc-none-left.webp) | [画像](issue-4200-phone-none-left.webp) |
+| 追加のページ。選んだチームでは Notion が接続済み | [画像](issue-4200-pc-add-connected.webp) | [画像](issue-4200-phone-add-connected.webp) |
+| 追加のページで、まだつないでいないチームを選んだ | [画像](issue-4200-pc-add.webp) | [画像](issue-4200-phone-add.webp) |
+| 「URL でコネクタを追加」を押した | [画像](issue-4200-pc-url.webp) | [画像](issue-4200-phone-url.webp) |
 
 HubSpot の行と、書き込みの確認は次のとおりである。種類のトグル `connectors.hubspot` を On にして撮った。
 
@@ -76,7 +81,7 @@ HubSpot の行と、書き込みの確認は次のとおりである。種類の
 | チームのアプリが未登録のまま「接続する」を押した。オーナーに登録を頼むよう案内する | [画像](issue-3738-missing-pc.webp) | [画像](issue-3738-missing-phone.webp) |
 | 接続した直後 | [画像](issue-3738-connected-pc.webp) | [画像](issue-3738-connected-phone.webp) |
 | 「⋯」を押した。書く道具があるので、書く範囲を選べる | [画像](issue-3738-more-pc.webp) | [画像](issue-3738-more-phone.webp) |
-| 書き込みの確認。宛先の指定が無いことと、渡す値の全部が出る。渡す値は作り物である | [画像](../../manual/images/connectors-hubspot-confirm.webp) | [画像](issue-3738-confirm-phone.webp) |
+| 書き込みの確認。書く先の接続のチーム・宛先の指定が無いことと、渡す値の全部が出る。渡す値は作り物である | [画像](../../manual/images/connectors-hubspot-confirm.webp) | [画像](issue-4278-hubspot-confirm-phone.webp) |
 | 切断し、取り消しが届かなかった | [画像](../../manual/images/connectors-hubspot-disconnected.webp) | [画像](issue-3738-disconnected-phone.webp) |
 | 同じ場面の英語の表示 | [画像](issue-3738-disconnected-en-pc.webp) | [画像](issue-3738-disconnected-en-phone.webp) |
 
@@ -84,7 +89,7 @@ HubSpot の行と、書き込みの確認は次のとおりである。種類の
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
-| 「承認待ち・問い合わせ」で確認を開いた。「サービス」と「宛先」の代わりに「送信先のホスト」が出て、渡す値はすべて「中身」に出る。ホストも値も作り物である | [画像](../../manual/images/connectors-custom-confirm.webp) | [画像](issue-3776-confirm-phone.webp) |
+| 「承認待ち・問い合わせ」で確認を開いた。「サービス」と「宛先」の代わりに「送信先のホスト」が、操作の隣に接続のチームの名前が出て、渡す値はすべて「中身」に出る。ホストも値も作り物である | [画像](../../manual/images/connectors-custom-confirm.webp) | [画像](issue-4278-custom-confirm-phone.webp) |
 
 [ログインの型](../../connectors.md#ログインの型カオナビバクラク) の行は次のとおりである。この型の種類はまだ宣言に無く、利用者のページには出ない。作り物の種類「作り物の勤怠」を足し、拡張機能の答えも作り物にして撮った。
 

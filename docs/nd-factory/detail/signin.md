@@ -20,6 +20,7 @@ covers:
   - "apps/web/src/screens/mfa-banner.tsx"
   - "apps/web/src/screens/phone-check.tsx"
   - "apps/web/src/screens/shared/phone-check-state.ts"
+  - "apps/web/src/screens/shared/phone-requests.ts"
   - "packages/contracts/src/operations/mfa.ts"
   - "packages/contracts/src/rows/mfa.ts"
   - "packages/core/src/auth/verify-login-link.ts"
@@ -325,4 +326,4 @@ GitHub のサインインをやめるときは、設定から `login.github` を
 
 - 中身の残る利用者どうしを 1 人へまとめる方法
 - 仲介の書き込みの権限を、使った認可コードの行（`GHCODE#`）だけに限る条件（`dynamodb:LeadingKeys`）。今はテーブルの単位で許しており、同じテーブルに利用者の行がある
-- 多要素認証と追加認証を使えるようにすること。API とフロント（設定の「多要素認証」・本人の確認のダイアログ・変更の知らせ）、スマートフォンで確かめる API と確かめのページはあるが、フィーチャートグル `mfa` は Off である。決まったことと残りは [多要素認証と追加認証](../mfa.md) と [スマートフォンで確かめる](../mfa-phone.md) にあり、すべてを作ったらこの文書へ移す
+- 多要素認証と追加認証を使えるようにすること。API とフロント（設定の「多要素認証」・本人の確認のダイアログ・変更の知らせ）、スマートフォンで確かめる手段はあるが、フィーチャートグル `mfa` は Off である。決まったことと残りは [多要素認証と追加認証](../mfa.md) と [スマートフォンで確かめる](../mfa-phone.md) にあり、すべてを作ったらこの文書へ移す

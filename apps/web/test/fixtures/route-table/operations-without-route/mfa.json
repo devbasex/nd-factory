@@ -1,7 +1,0 @@
-{
-  "reason": "スマートフォンで確かめる PC の側（#3514）を作るときにページへ割り当て、ここから外す。トグル mfa_phone が Off の間はどれも断る",
-  "operations": [
-    "mfa_phone_requests.create",
-    "mfa_phone_requests.delete"
-  ]
-}

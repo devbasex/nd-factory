@@ -31,7 +31,8 @@ const ID = "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01";
 const ADD = "/me?item=plugins&add=1";
 const COOKIE: ServiceCookie = { name: "sid", value: "session-secret", domain: "hr.example.com", path: "/", expires: -1, httpOnly: true, secure: true, sameSite: "Lax" };
 const READ: ExtensionAnswer = { type: "nd-extension:cookies", connector: "notion", outcome: "read", cookies: [COOKIE] };
-const connection = (state: "connected" | "reauth_required"): Item => ({ connection_id: ID, connector: "notion", host: null, account_group: "default", state, access: "read", enabled: true, stopped_teams: [], project_ids: [], future_projects: true, owner_only: false, connected_at: "2026-01-01T00:00:00.000Z", version: 1 });
+const TEAM = { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme" };
+const connection = (state: "connected" | "reauth_required"): Item => ({ connection_id: ID, connector: "notion", host: null, team_id: TEAM.team_id, account_group: "default", state, access: "read", enabled: true, stopped_teams: [], project_ids: [], future_projects: true, owner_only: false, connected_at: "2026-01-01T00:00:00.000Z", version: 1 });
 
 beforeEach(() => {
   installLocks();
@@ -76,7 +77,7 @@ function open({ rows = [], at, isDown = () => false }: { rows?: Item[]; at?: str
   const flags = new Map([["connectors", true], ["connectors.notion", true]]);
   const { host } = render(
     <FeatureFlagsContext value={flags}>
-      <PluginList {...{ client, io, group: undefined, projects: new Map(), teams: [] }} ready onCount={() => undefined} />
+      <PluginList {...{ client, io, group: undefined, projects: new Map(), teams: [TEAM] }} ready onCount={() => undefined} />
     </FeatureFlagsContext>,
     createI18n("ja", "UTC", () => NOW),
     at,
@@ -102,7 +103,7 @@ describe("ログインの型の種類", () => {
     await pressConnect(page);
     await until(() => expect(page.note()).toContain("作り物の勤怠 に接続しました"));
     expect(asked).toEqual([{ type: "nd-extension:cookies-request", connector: "notion" }]);
-    expect(page.logins()).toEqual([{ connector: "notion", cookies: [COOKIE], idempotency_key: expect.any(String) }]);
+    expect(page.logins()).toEqual([{ connector: "notion", cookies: [COOKIE], team_id: TEAM.team_id, idempotency_key: expect.any(String) }]);
     expect(page.others()).toEqual([]);
     await until(() => expect(page.host.querySelector('[aria-label="作り物の勤怠 に接続する"]')).toBeNull());
     expect(page.host.innerHTML + JSON.stringify({ ...sessionStorage, ...localStorage })).not.toContain("session-secret");

@@ -7,6 +7,7 @@ import { routePath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { restOf } from "../local/machine-rest.ts";
+import { CapacityNote } from "./capacity-note.tsx";
 import { Order, OrderNotes, POLL_MS, useOrder, useSessionLabel } from "./machine-stop.tsx";
 import { usePollWhile } from "./poll.ts";
 import { ReasonStep } from "./refusal-next-step.tsx";
@@ -196,7 +197,7 @@ function DetachStep({ machine, progress, action, online, send, onStart }: StepPr
 }
 
 /** 切り離しの今の段と、進められなかった理由 */
-function DetachState({ progress: { phase, problem } }: { progress: Progress }) {
+function DetachState({ progress: { phase, problem, capacity } }: { progress: Progress }) {
   const { t } = useI18n();
   return (
     <>
@@ -204,6 +205,7 @@ function DetachState({ progress: { phase, problem } }: { progress: Progress }) {
         <strong>{t(STATE_KEYS[phase])}</strong>
       </p>
       {problem == null ? null : <p role="alert">{t(`local.detach.connected.problem.${problem}`)}</p>}
+      {capacity === undefined ? null : <CapacityNote capacity={capacity} />}
     </>
   );
 }

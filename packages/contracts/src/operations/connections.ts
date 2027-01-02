@@ -102,9 +102,9 @@ const AUDITED = { auditKeys: ["connection_id", "team_id"] } as const;
 const projectIds = z.array(idOf("prj")).min(1).max(100);
 
 export const CONNECTION_OPERATIONS = [
-  // account_group は受け取るが、絞るのに使わない（接続はチームで分ける）。まだつないでいない種類は返さない（種類の宣言とトグルから、フロントが並べる）
+  // まだつないでいない種類は返さない（種類の宣言とトグルから、フロントが並べる）
   read("connections.list", ["F2"], {
-    item: z.strictObject({ account_group: heldAccountGroupRef.optional(), ...pageItem }),
+    item: z.strictObject({ ...pageItem }),
     result: okList(listedRow),
     rowId: "connection_id",
     reasons: [FEATURE_DISABLED],
@@ -122,12 +122,11 @@ export const CONNECTION_OPERATIONS = [
   // つなぐか、つなぎ直すのを始め、相手の許可のページの URL を返す。接続の行は、connections.complete まで増えも変わりもしない。
   // つなぐときは、team_id で接続を入れるチームを指す。チームのアプリでつなぐ種類では、アプリを登録したチームでもある。
   // アプリを使わない種類では、チームが 1 つの人だけが省ける。つなぎ直すときは connection_id を指し、チームは今のまま（team_id は指さない）。
-  // account_group は受け取るが、使わない。
   // 自分で足したコネクタは、足すときに connector の代わりに url を指す（つなぎ直すときは connector と connection_id）。project_ids は使うプロジェクトで、本人のログインだけが、url と一緒に選べる。
   // 省けば、ほかの種類と同じく、公開のリポジトリを含まないプロジェクトで使う。フィーチャートグル connectors.custom が Off の間は断る。
   // access は、新しい接続の書く範囲で、本人のログインだけが選べる。省けば read（宣言に starts_writable のある種類を本人がつなぐときは write）。つなぎ直しは今の範囲のままなので指さない
   write("connections.create", ["F2"], "manage", { ...IDEMPOTENT, ...AUDITED }, {
-    item: z.strictObject({ connector: connectorId.optional(), url: customConnectorUrl.optional(), account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), team_id: idOf("team").optional(), project_ids: projectIds.optional(), access: access.optional(), idempotency_key: uuidValue }),
+    item: z.strictObject({ connector: connectorId.optional(), url: customConnectorUrl.optional(), connection_id: idOf("cnn").optional(), team_id: idOf("team").optional(), project_ids: projectIds.optional(), access: access.optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
     reasons: [FEATURE_DISABLED, SCOPE, TEAM_REQUIRED, TAKEN, APP_MISSING, URL_UNSUPPORTED, UNREACHABLE],
     // state は、相手がブラウザーを戻すときに付けて返す値。expires_at を過ぎた戻りは受け取らない
@@ -170,7 +169,7 @@ export const CONNECTION_OPERATIONS = [
   // ログインの型の種類を、本人の Chrome から受け取ったサービスの Cookie でつなぐ。チームの指し方は connections.create と同じ。つなぎ直す（再ログイン）ときは connection_id を指す。
   // 種類の宣言のオリジンへ送られる Cookie だけを、暗号化して保存する。呼べるのは本人だけ
   human("connections.login", ["F2"], "connections.list", { ...IDEMPOTENT, ...AUDITED, ...PERSON_ONLY, secretInput: true }, {
-    item: z.strictObject({ connector: connectorId, cookies: serviceCookies, team_id: idOf("team").optional(), account_group: heldAccountGroupRef.optional(), connection_id: idOf("cnn").optional(), idempotency_key: uuidValue }),
+    item: z.strictObject({ connector: connectorId, cookies: serviceCookies, team_id: idOf("team").optional(), connection_id: idOf("cnn").optional(), idempotency_key: uuidValue }),
     sameTarget: ["connector", "team_id", "connection_id"],
     secretFields: ["cookies"],
     reasons: [FEATURE_DISABLED, TEAM_REQUIRED, TAKEN],
@@ -178,9 +177,9 @@ export const CONNECTION_OPERATIONS = [
     after: [{ read: "connections.list", target: "result.item.connection_id" }],
     examples: { normal: CREATED.map(changed), edge: [] },
   }),
-  // 送った項目だけを変える。team_id は接続を入れるチームで、本人のログインだけが選べる。認証はやり直さない。account_group は受け取るが、使わない。access（書く範囲）は本人のログインだけ、future_projects は本人だけが変えられる。自分で足したコネクタを使うプロジェクトは、本人のログインだけが変えられる。同じプロジェクトを入れるのと外すのの両方に書けば、入れる
+  // 送った項目だけを変える。team_id は接続を入れるチームで、本人のログインだけが選べる。認証はやり直さない。access（書く範囲）は本人のログインだけ、future_projects は本人だけが変えられる。自分で足したコネクタを使うプロジェクトは、本人のログインだけが変えられる。同じプロジェクトを入れるのと外すのの両方に書けば、入れる
   write("connections.update", ["F2"], "manage", AUDITED, {
-    item: z.strictObject({ ...target, version, enabled: z.boolean().optional(), access: access.optional(), team_id: idOf("team").optional(), account_group: heldAccountGroupRef.optional(), future_projects: z.boolean().optional(), add_project_ids: projectIds.optional(), remove_project_ids: projectIds.optional() }),
+    item: z.strictObject({ ...target, version, enabled: z.boolean().optional(), access: access.optional(), team_id: idOf("team").optional(), future_projects: z.boolean().optional(), add_project_ids: projectIds.optional(), remove_project_ids: projectIds.optional() }),
     sameTarget: ["connection_id"],
     reasons: [FEATURE_DISABLED, SCOPE, TAKEN, TEAM_FIXED, COMPANY_MISMATCH, DOMAIN_MISSING],
     result: okItem(changedRow),

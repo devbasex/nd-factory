@@ -106,8 +106,7 @@ Google につなぐページ（R31）は `apps/web/src/screens/connect-google.ts
 
 - フィーチャートグルと自分のチームを先に確かめる。使えないか、入っていないチームなら、接続もアプリの登録も調べずに 404 を出す
 - 新しくつなぐ接続は、URL が指すチームに入れる（[接続とチーム](connector-connections.md#接続とチーム)）
-- アカウントグループが 2 つ以上の人には、Google へ移る前にグループを選ばせるが、選んだものは入れ先にも照合にも使わない。1 つの人には何も聞かない
-- 今のページは、前からの接続をチームで見分けない。ほかのチームに Google をつないでいる人が開くと、URL のチームにつながずに「つながった」と出すか、ほかのチームの接続をつなぎ直す。ほかのチームの接続がセッションから使われることは無い
+- 今の接続は、種類とチームの両方が URL と合うものだけを見る。ほかのチームで Google をつないでいる人が開いても、URL のチームの接続を新しく始める
 - 新しく結ぶ接続は、本人が選んだ範囲を「書く」として保存する。許可に `drive.file` を含むためである（[渡す権限を分ける](#渡す権限を分ける)）
 - もうつながっていれば、Google へ移らず「つながった」を出す。再認証が要る接続は、使う範囲を変えずにつなぎ直す
 - 始めた記録にチームを入れておき、戻りは始めたページだけが受け取る。「プラグイン」のページから始めた戻りとは混ざらない（[戻りの受け取り](connector-connections.md#戻りの受け取り)）
@@ -122,7 +121,6 @@ AI は、URL を会話に出したら、頼まれた読み取りを背景で 5 �
 | --- | --- | --- |
 | 会話に出た URL | URL・渡る権限・貼り返すものが無いこと | [PC](mock/google-connection/issue-3119-pc-chat.png)・[スマートフォン](mock/google-connection/issue-3119-phone-chat.png) |
 | Google へ移る途中 | 会社のアカウントを選ぶこと | [PC](mock/google-connection/issue-3955-pc-loading.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-loading.webp) |
-| アカウントグループが 2 つ以上ある | グループを選ぶボタン（入れ先には使わない） | [PC](mock/google-connection/issue-3955-pc-choose.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-choose.webp) |
 | つながった | 会話の AI が自動で続けること | [PC](mock/google-connection/issue-3955-pc-done.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-done.webp) |
 | 許可しなかった | 何も保存していないこと | [PC](mock/google-connection/issue-3955-pc-denied.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-denied.webp) |
 | 権限が足りない | 足りない権限の名前 | [PC](mock/google-connection/issue-3955-pc-missing.webp)・[スマートフォン](mock/google-connection/issue-3955-phone-missing.webp) |

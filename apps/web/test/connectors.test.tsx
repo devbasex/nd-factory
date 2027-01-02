@@ -3,7 +3,7 @@ import { itemReasonsOf } from "@nd-factory/contracts/operation";
 import { OPERATIONS } from "@nd-factory/contracts/operations";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CONNECTOR_FLOW_KEY, keepConnectorReturn, returnedGroup, saveConnectorFlow, takeConnectorReturn } from "../src/app/connector-flow.ts";
+import { CONNECTOR_FLOW_KEY, keepConnectorReturn, saveConnectorFlow, takeConnectorReturn } from "../src/app/connector-flow.ts";
 import { FeatureFlagsContext } from "../src/app/feature-flags.ts";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
@@ -21,12 +21,14 @@ type Answer = { ok: true; item: unknown } | { ok: true; items: unknown[]; next_c
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const STATE = "01935b4e-7c2a-7d10-8f3e-00000000fbf0";
+const [TEAM, TEAM_B] = [{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme" }, { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a002", name: "取引先 B" }];
 const B = "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01";
 const ISS = "https://mcp.example.com";
 const connection = (n: number, over: Item = {}): Item => ({
   connection_id: `cnn_01935b4e-7c2a-7d10-8f3e-00000000fb0${n}`,
   connector: "notion",
   host: null,
+  team_id: TEAM.team_id,
   account_group: "default",
   state: "connected",
   access: "read",
@@ -52,7 +54,7 @@ type Options = { rows?: Item[]; answers?: Record<string, (item: Item) => Answer>
 const [WEB, API] = ["prj_01935b4e-7c2a-7d10-8f3e-00000000a011", "prj_01935b4e-7c2a-7d10-8f3e-00000000a012"];
 const PROJECTS: ReadonlyMap<string, string> = new Map([[WEB, "acme-web"], [API, "acme-api"]]);
 
-function open({ rows = [], answers = {}, ready = true, selected, canList = () => true, plugins = [], online = true, noConnectors = false, off = [], on = [], custom = false, locale = "ja", at, projects = PROJECTS, teams = [] }: Options = {}) {
+function open({ rows = [], answers = {}, ready = true, selected, canList = () => true, plugins = [], online = true, noConnectors = false, off = [], on = [], custom = false, locale = "ja", at, projects = PROJECTS, teams = [TEAM] }: Options = {}) {
   const sent: { name: string; item: Item }[] = [];
   const counts: unknown[] = [];
   let isOnline = online;
@@ -95,14 +97,22 @@ function open({ rows = [], answers = {}, ready = true, selected, canList = () =>
 
 /** 許可のページから戻ったところ */
 const comeBack = (search = `?code=acme-code&state=${STATE}&iss=${encodeURIComponent(ISS)}`) => {
-  saveConnectorFlow(sessionStorage, { connector: "notion", state: STATE, group: B });
+  saveConnectorFlow(sessionStorage, { connector: "notion", state: STATE });
   keepConnectorReturn(sessionStorage, search);
 };
+
+/** 名前で欄を見つけて選ぶ */
+const choose = (host: ParentNode, label: string, value: string) =>
+  act(() => {
+    const id = [...host.querySelectorAll("label")].find(({ textContent }) => textContent === label)!.htmlFor;
+    const select = document.getElementById(id) as HTMLSelectElement;
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
 
 describe("戻りの保存", () => {
   it("始めた記録と合う戻りだけを、認可コードと発行元つきで 1 度だけ渡す", () => {
     comeBack();
-    expect(returnedGroup(sessionStorage)).toBe(B);
     expect(takeConnectorReturn(sessionStorage)).toEqual({ connector: "notion", returned: { state: STATE, code: "acme-code", iss: ISS } });
     expect(takeConnectorReturn(sessionStorage)).toBeNull();
     expect(sessionStorage.getItem(CONNECTOR_FLOW_KEY)).toBeNull();
@@ -120,9 +130,8 @@ describe("戻りの保存", () => {
   it("始めた記録が無くても、続けられなかったと分かる。戻る前は何も渡さない", () => {
     keepConnectorReturn(sessionStorage, "?code=stolen&state=x");
     expect(takeConnectorReturn(sessionStorage)).toEqual({ connector: null, returned: { failed: "lost" } });
-    saveConnectorFlow(sessionStorage, { connector: "notion", state: STATE, group: B });
+    saveConnectorFlow(sessionStorage, { connector: "notion", state: STATE });
     expect(takeConnectorReturn(sessionStorage)).toBeNull();
-    expect(returnedGroup(sessionStorage)).toBeNull();
   });
 });
 
@@ -196,7 +205,7 @@ it.each([undefined, "/me?item=plugins&add=1"])("今の宣言の種類では、�
 });
 
 describe("チームのアプリでつなぐ種類", () => {
-  const TEAMS = [{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme" }, { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a002", name: "取引先 B" }];
+  const TEAMS = [TEAM, TEAM_B];
   const ADD = "/me?item=plugins&add=1";
   const missing = { "connections.create": (): Answer => ({ ok: false, status: 409, reason: "connector_app_missing" }) };
   const offer = (page: ReturnType<typeof open>) => page.host.querySelector('[data-offer="figma"]')!;
@@ -209,25 +218,21 @@ describe("チームのアプリでつなぐ種類", () => {
     const page = open({ teams: TEAMS.slice(0, 1), at: ADD, answers: missing });
     await connect(page);
     await until(() => expect(page.note()).toContain("チームのオーナーに"));
-    expect(offer(page).querySelector("select")).toBeNull();
+    expect(page.host.querySelector("select")).toBeNull();
     expect(page.calls("connections.create")).toEqual([{ connector: "figma", team_id: TEAMS[0]!.team_id, idempotency_key: expect.any(String) }]);
   });
 
   it("チームが 2 つ以上なら、選んだチームのアプリでつなぐ", async () => {
     const page = open({ teams: TEAMS, at: ADD, answers: missing });
-    await until(() => expect(offer(page)?.querySelector("select")).not.toBeNull());
-    act(() => {
-      const select = offer(page).querySelector("select")!;
-      select.value = TEAMS[1]!.team_id;
-      select.dispatchEvent(new Event("change", { bubbles: true }));
-    });
+    await until(() => expect(offer(page)).not.toBeNull());
+    choose(page.host, "接続を使うチーム", TEAM_B.team_id);
     await connect(page);
     await until(() => expect(page.calls("connections.create")).toMatchObject([{ team_id: TEAMS[1]!.team_id }]));
   });
 
   it("チームが無ければ、接続のボタンの代わりに、チームに入ると接続できることを出す", async () => {
     const page = open({ teams: [], at: ADD });
-    await until(() => expect(offer(page)?.textContent).toContain("チームに入ると接続できます"));
+    await until(() => expect(page.host.textContent).toContain("チームに入ると接続できます"));
     expect(offer(page).querySelector("button")).toBeNull();
   });
 
@@ -297,10 +302,76 @@ describe("HubSpot", () => {
   });
 });
 
-it("選んでいるアカウントグループの行と、「どのグループでも使う」行だけを出す", async () => {
-  const page = open({ selected: B, rows: [connection(1), connection(2, { account_group: "any" }), connection(3, { account_group: B })] });
-  await until(() => expect(page.host.querySelectorAll('[data-connector="notion"]')).toHaveLength(2));
-  expect(page.host.textContent).toContain("どのグループでも使う");
+describe("接続とチーム", () => {
+  const ADD = "/me?item=plugins&add=1";
+  const undecided = (over: Item = {}) => connection(1, { team_id: null, account_group: "any", ...over });
+  const moved = (team_id: string): Answer => ({ ok: true, item: { connection_id: undecided()["connection_id"], connector: "notion", team_id, account_group: "default", state: "connected", enabled: true, version: 2 } });
+  const rowOf = (page: ReturnType<typeof open>, n: number) => page.host.querySelectorAll('[data-connector="notion"]')[n]!;
+  const ready = (page: ReturnType<typeof open>, rows = 1) => until(() => expect(page.host.querySelectorAll('[data-connector="notion"]')).toHaveLength(rows));
+  const choices = (host: ParentNode) => [...host.querySelectorAll<HTMLOptionElement>("option")].filter(({ disabled }) => !disabled).map(({ textContent }) => textContent);
+
+  it("選んでいるアカウントグループに関わらず、どのチームの行も、使うチームの名前と一緒に出す", async () => {
+    const page = open({ selected: B, teams: [TEAM, TEAM_B], rows: [connection(1), connection(2, { team_id: TEAM_B.team_id })] });
+    await ready(page, 2);
+    expect([rowOf(page, 0), rowOf(page, 1)].map((one) => one.querySelector('[data-part="team"]')?.textContent)).toEqual(["使うチーム: acme", "使うチーム: 取引先 B"]);
+    expect(page.host.querySelector('[data-part="team-choice"]')).toBeNull();
+  });
+
+  it("チームが 1 つの人には、行にも追加のページにもチームの名前を出さない", async () => {
+    const page = open({ rows: [connection(1)] });
+    await ready(page);
+    expect(page.host.textContent).not.toContain("acme");
+    const adding = open({ at: ADD });
+    await until(() => expect(adding.host.querySelector('[data-offer="notion"] button')).not.toBeNull());
+    expect(adding.host.querySelector("select")).toBeNull();
+  });
+
+  it("選ぶ前の接続は、使えないことを出し、選んだチームだけを送って、そのチームで使うようにする", async () => {
+    const page = open({ teams: [TEAM, TEAM_B], rows: [undecided()], answers: { "connections.update": () => moved(TEAM_B.team_id) } });
+    await ready(page);
+    expect(rowOf(page, 0).textContent).toContain("チームが未定");
+    expect(rowOf(page, 0).textContent).not.toContain("どのグループでも使う");
+    expect(rowOf(page, 0).querySelector('[role="switch"]')).toBeNull();
+    expect(choices(rowOf(page, 0))).toEqual(["acme", "取引先 B"]);
+    // 選ぶまでは押せない
+    expect(buttonNamed(page.host, "このチームで使う")!.disabled).toBe(true);
+    choose(page.host, "使うチーム", TEAM_B.team_id);
+    click(buttonNamed(page.host, "このチームで使う"));
+    await until(() => expect(rowOf(page, 0).textContent).toContain("Notion を「取引先 B」で使うようにしました"));
+    expect(page.calls("connections.update")).toEqual([{ connection_id: undecided()["connection_id"], version: 1, team_id: TEAM_B.team_id }]);
+    expect(rowOf(page, 0).querySelector('[data-part="team-choice"]')).toBeNull();
+    expect(rowOf(page, 0).querySelector('[role="switch"]')).not.toBeNull();
+    expect(buttonNamed(page.host, "元に戻す")).toBeUndefined();
+  });
+
+  it("同じ種類をもうつないであるチームは選ばせず、選べるチームが無ければ、選ぶ欄の代わりにそのことを出す", async () => {
+    const page = open({ teams: [TEAM, TEAM_B], rows: [undecided(), connection(2)] });
+    await ready(page, 2);
+    expect(choices(rowOf(page, 0))).toEqual(["取引先 B"]);
+    const full = open({ rows: [undecided(), connection(2)] });
+    await ready(full, 2);
+    expect(rowOf(full, 0).textContent).toContain("選べるチームがありません");
+    expect(rowOf(full, 0).querySelector("select")).toBeNull();
+  });
+
+  it("会社が合わずに断られたら、チームを選ぶ欄を残し、変わっていないことと次にすることを出す", async () => {
+    const page = open({ rows: [undecided()], answers: { "connections.update": () => ({ ok: false, status: 409, reason: "connection_company_mismatch" }) } });
+    await ready(page);
+    click(buttonNamed(page.host, "このチームで使う"));
+    await until(() => expect(rowOf(page, 0).textContent).toContain("使うチームを変更していません"));
+    expect(rowOf(page, 0).querySelector('[data-part="team-choice"]')).not.toBeNull();
+  });
+
+  it("つなぐ先のチームを要求に入れ、アカウントグループは送らない。つないであるかは、選んだチームで見る", async () => {
+    const page = open({ at: ADD, selected: B, teams: [TEAM, TEAM_B], rows: [connection(1)], answers: { "connections.create": () => ({ ok: false, status: 503, reason: "connector_unreachable" }) } });
+    const offer = () => page.host.querySelector('[data-offer="notion"]')!;
+    await until(() => expect(offer()?.textContent).toContain("接続済み"));
+    expect(offer().querySelector("button")).toBeNull();
+    expect(choices(page.host)).toEqual(["acme", "取引先 B"]);
+    choose(page.host, "接続を使うチーム", TEAM_B.team_id);
+    click(offer().querySelector("button"));
+    await until(() => expect(page.calls("connections.create")).toEqual([{ connector: "notion", team_id: TEAM_B.team_id, idempotency_key: expect.any(String) }]));
+  });
 });
 
 it("初めは読み取りだけで、「書き込みも」を選ぶとその範囲だけを送り、「元に戻す」で戻せる", async () => {
@@ -414,7 +485,6 @@ describe("プラグインの一覧", () => {
     const groups = () => [...page.host.querySelectorAll("section[data-group]")].map((group) => group.getAttribute("data-group"));
     await until(() => expect(page.host.querySelector('[data-offer="notion"] button')).not.toBeNull());
     expect(groups()).toEqual(["connectors"]);
-    expect(page.host.querySelector('[data-part="connect-in"]')?.textContent).toContain("取引先 B");
     click(kindButton(page.host, 2));
     expect(groups()).toEqual([]);
     click(kindButton(page.host, 1));
@@ -538,13 +608,14 @@ describe("新しいバージョンと使うプロジェクト", () => {
     expect(shown(page.host)).toEqual([["これから作成するプロジェクトでも使う", true]]);
   });
 
-  it("選んでいるアカウントグループを替えても、プラグインの一覧と使うプロジェクトは変わらない", async () => {
-    const page = open({ selected: "default", plugins: [{ ...TOOLS, project_ids: [WEB] }], rows: [connection(1), connection(2, { account_group: B, enabled: false })], answers: { "plugin_catalog.get": () => folderOf() } });
-    await until(() => expect(page.host.querySelectorAll("[data-plugin], [data-connector]")).toHaveLength(2));
+  it("選んでいるアカウントグループを替えても、プラグインとコネクタの一覧、使うプロジェクトは変わらない", async () => {
+    const page = open({ selected: "default", plugins: [{ ...TOOLS, project_ids: [WEB] }], rows: [connection(1), connection(2, { enabled: false })], answers: { "plugin_catalog.get": () => folderOf() } });
+    await until(() => expect(page.host.querySelectorAll("[data-plugin], [data-connector]")).toHaveLength(3));
     openMore(page.host);
     await until(() => expect(page.host.querySelector('[data-part="differences"]')).not.toBeNull());
     const before = page.host.querySelector("[data-plugin]")!.outerHTML;
     page.choose(B);
+    expect(page.host.querySelectorAll("[data-plugin], [data-connector]")).toHaveLength(3);
     expect(page.host.querySelector('[data-group="off"] [data-connector]')).not.toBeNull();
     expect(page.host.querySelector("[data-plugin]")!.outerHTML).toBe(before);
     expect(page.calls("plugins.list")).toEqual([expect.not.objectContaining({ account_group: expect.anything() })]);
@@ -724,8 +795,8 @@ describe("自分で足すコネクタ（#3755）", () => {
       const create = (): Answer => ({ ok: true, item: { state: STATE, authorize_url: "#allowed", expires_at: "2099-01-01T00:00:00.000Z" } });
       const page = open({ at: ADD, custom: true, selected: B, answers: { ...catalog(entry("weather")), "connections.create": create } });
       await enter(page, URL_);
-      await until(() => expect(JSON.parse(sessionStorage.getItem(CONNECTOR_FLOW_KEY) ?? "null")).toEqual({ connector: "", host: HOST, state: STATE, group: B }));
-      expect(page.calls("connections.create")).toEqual([{ url: URL_, account_group: B, idempotency_key: expect.any(String) }]);
+      await until(() => expect(JSON.parse(sessionStorage.getItem(CONNECTOR_FLOW_KEY) ?? "null")).toEqual({ connector: "", host: HOST, state: STATE }));
+      expect(page.calls("connections.create")).toEqual([{ url: URL_, team_id: TEAM.team_id, idempotency_key: expect.any(String) }]);
     });
   });
 

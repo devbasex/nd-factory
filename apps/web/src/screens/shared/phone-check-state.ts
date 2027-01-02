@@ -2,9 +2,10 @@ import { MFA_REQUEST_NOTICE } from "@nd-factory/contracts/rows/notices";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { startAuthentication, WebAuthnAbortService } from "@simplewebauthn/browser";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
+import type { RouteClient, ScreenIo } from "../../app/operations.ts";
 import { closeNotices } from "../../sw/close-notices.ts";
-import { callSigned, classifyRead, type ItemResult } from "./reply-verdict.ts";
+import { type PhoneRow, readPhoneRows } from "./phone-requests.ts";
+import { callSigned, type ItemResult } from "./reply-verdict.ts";
 
 // スマートフォンの確かめのページの状態（docs/nd-factory/mfa-phone.md の「スマートフォンの側」）。
 // 答えは、つながっているときに人が押した分だけを送り、送れなくても後で送る列に入れない
@@ -15,8 +16,7 @@ export type PhoneAsk = { readonly by: "pressed" | "arrived" };
 type Cause = PhoneAsk["by"] | "active" | "unsent";
 
 type Client = RouteClient<"R14">;
-type Row = ListRow<"mfa_phone_requests.list">;
-export type PhoneRequest = Extract<Row, { role: "answerer" }>;
+export type PhoneRequest = Extract<PhoneRow, { role: "answerer" }>;
 type Answering = { readonly kind: "enter" | "again" | "checking" | "sending"; readonly request: PhoneRequest; readonly digits: string; readonly isUnsent?: boolean };
 type Result = { readonly kind: "answered" | "wrong" | "refused" | "ended" };
 export type Shown = Answering | Result | { readonly kind: "loading" | "error" };
@@ -29,11 +29,8 @@ const isBusy = (shown: Shown | null): boolean => shown?.kind === "checking" || s
 
 /** 今答えられる依頼。無ければ null */
 async function readRequest(client: Client, io: ScreenIo): Promise<PhoneRequest | null | "unreadable"> {
-  const reply = await callSigned(() => client.call("mfa_phone_requests.list", [{}]), io, MFA_REQUEST_NOTICE.path);
-  const read = reply === null ? null : classifyRead(reply, "list");
-  if (read?.kind === "empty") return null;
-  if (read?.kind !== "rows") return "unreadable";
-  return (read.results as readonly { items: readonly Row[] }[])[0]?.items.find((row) => row.role === "answerer") ?? null;
+  const rows = await readPhoneRows(client, io, MFA_REQUEST_NOTICE.path);
+  return rows === null ? "unreadable" : (rows.find((row) => row.role === "answerer") ?? null);
 }
 
 type Answer = { readonly kind: "approve"; readonly number: string; readonly response_json: string } | { readonly kind: "refuse" };

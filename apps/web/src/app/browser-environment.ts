@@ -1,4 +1,5 @@
-import type { ListRow } from "./operations.ts";
+import type { ItemOf } from "@nd-factory/contracts/operation";
+import type { ListRow, OpNamed } from "./operations.ts";
 
 // 今のブラウザーの OS と端末の見分けと、受け入れテストの要る環境に合うかの判定（docs/nd-factory/human-checks.md の「実機に合うかの見分け」）。
 // フロントの OS の見分けは、どれもここを使う
@@ -48,7 +49,8 @@ export function browserEnvironment(info: BrowserInfo = navigator): BrowserEnviro
 }
 
 // 上から順に当てる。Chromium を元にしたブラウザーの userAgent は「Chrome」と「Safari」を、Chrome は「Safari」を含むので、先に見る
-const USER_AGENT_BROWSERS: readonly (readonly [RegExp, string])[] = [
+type BrowserName = NonNullable<ItemOf<OpNamed<"mfa_phone_requests.create">>["browser"]>;
+const USER_AGENT_BROWSERS: readonly (readonly [RegExp, BrowserName])[] = [
   [/Edg(e|A|iOS)?\//, "Edge"],
   [/OPR\/|OPiOS\//, "Opera"],
   [/SamsungBrowser\//, "Samsung Internet"],
@@ -58,7 +60,7 @@ const USER_AGENT_BROWSERS: readonly (readonly [RegExp, string])[] = [
 ];
 
 /** ブラウザーの名前。見分けられなければ null */
-export const browserName = ({ userAgent }: Pick<BrowserInfo, "userAgent"> = navigator): string | null => USER_AGENT_BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1] ?? null;
+export const browserName = ({ userAgent }: Pick<BrowserInfo, "userAgent"> = navigator): BrowserName | null => USER_AGENT_BROWSERS.find(([pattern]) => pattern.test(userAgent))?.[1] ?? null;
 
 /** Apple の OS（macOS・iOS・iPadOS）のブラウザーか */
 export const isAppleBrowser = (): boolean => ["macos", "ios"].includes(browserEnvironment().os ?? "");

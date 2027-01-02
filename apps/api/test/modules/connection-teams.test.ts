@@ -56,13 +56,13 @@ describe("接続をチームと種類の組に 1 つにする", () => {
     expect(w.rows("")).toEqual([]);
   });
 
-  it("今のフロントが送るアカウントグループは受け取るが、入れ先に使わず、行にも残さない", async () => {
+  it("アカウントグループを指す要求は、形の誤りとして断り、何も変えない", async () => {
     const w = setup();
-    const connection = await w.connected({ account_group: "any" });
-    expect(w.row(connection)).toMatchObject({ team_id: TEAM });
-    expect(w.row(connection)).not.toHaveProperty("account_group");
-    expect(await w.start({ account_group: await w.addGroup("取引先 B") })).toEqual(TAKEN);
-    expect(await w.update(connection, { account_group: "default" })).toEqual(CONNECTED);
+    const connection = await w.connected();
+    const before = w.row(connection);
+    expect(await w.start({ account_group: "any" })).toMatchObject({ status: 400 });
+    expect(await w.update(connection, { account_group: "default" })).toMatchObject({ status: 400 });
+    expect(w.row(connection)).toEqual(before);
   });
 
   it("始めた後に入れるチームの席を外れると、戻りを断り、接続を残さない", async () => {

@@ -407,6 +407,12 @@
         "other_product"
       ]
     },
+    "apps/web/src/i18n/messages/ja/common/mfa.json": {
+      "lines": 2,
+      "reasons": [
+        "physical"
+      ]
+    },
     "apps/web/src/i18n/messages/ja/local/message.json": {
       "lines": 1,
       "reasons": [
@@ -608,6 +614,12 @@
     },
     "apps/web/test/me-screen.test.tsx": {
       "lines": 5,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "apps/web/test/mfa-dialog-phone.test.tsx": {
+      "lines": 1,
       "reasons": [
         "physical"
       ]
@@ -954,6 +966,12 @@
       "lines": 2,
       "reasons": [
         "other_product"
+      ]
+    },
+    "docs/nd-factory/manual/mfa-phone.md": {
+      "lines": 1,
+      "reasons": [
+        "physical"
       ]
     },
     "docs/nd-factory/manual/secrets-and-logins.md": {
