@@ -7,6 +7,10 @@
     "mfa_methods.delete": { "sameTarget": ["method_id"] },
     "mfa_recovery_codes.create": { "sameTarget": "item" },
     "mfa_confirmations.create": { "sameTarget": ["kind"] },
-    "mfa_recoveries.create": { "sameTarget": "item" }
+    "mfa_recoveries.create": { "sameTarget": "item" },
+    "mfa_phone_requests.create": { "sameTarget": ["operation"] },
+    "mfa_phone_requests.list": {},
+    "mfa_phone_requests.delete": { "sameTarget": ["request_id"] },
+    "mfa_phone_answers.create": { "sameTarget": ["request_id"] }
   }
 }

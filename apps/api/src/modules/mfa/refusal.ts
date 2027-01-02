@@ -7,12 +7,12 @@ import { failed } from "../teams/rules.ts";
 /** トグル mfa が Off のときの答え */
 export const FLAG_OFF: HandlerOutput = { result: failed(FEATURE_DISABLED.status, FEATURE_DISABLED.code), writes: [] };
 
-type Reason = StepUpReject | "code_invalid" | "not_found";
+type Reason = StepUpReject | "code_invalid" | "phone_not_ready" | "not_found";
 
-const statusOf = (reason: Reason): number => (reason === "not_found" ? 404 : 403);
+const STATUS: Partial<Record<Reason, number>> = { not_found: 404, phone_not_ready: 409 };
 
 /** 書き込みの条件が外れたときの答え（HandlerOutput の conflicts） */
-export const refusal = (reason: Reason) => ({ result: failed(statusOf(reason), reason) });
+export const refusal = (reason: Reason) => ({ result: failed(STATUS[reason] ?? 403, reason) });
 
 /** コードを受けない間の答え。until は、また受ける時刻。パスキーか控えのコードで通るまで受けないときは null */
 export const codeLocked = (until: string | null): ItemResult => ({ ...failed(403, "code_locked"), locked_until: until });

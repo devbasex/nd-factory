@@ -54,7 +54,7 @@
 | `acceptance_tests` | `acceptance_tests.start`（「テスト開始」と「このテストは要らない」）。一覧の受け取りと読み取りは、ひとりでに呼ばれるので数えない |
 | `message_history` | `unmeasured`: 履歴は端末から読むだけで、開いても API に何も送らない |
 | `terminal_panel` | `session_terminals.open` |
-| `local_environment` | `local_envs.open`。トグルは既定で Off なので、On にするまで `recent` になる |
+| `local_environment` | `local_envs.open` |
 | `local_environment.serve` | `local_envs.serve`（`serve` を始める頼み） |
 | `machine_detach` | `machine_detaches.create` |
 | `session_pause` | `session_containers.pause`（一時停止）。再開は、一時停止したものへの操作なので数えない |
@@ -69,6 +69,7 @@
 | `change_marks` | `unmeasured`: 一覧の読み直し方が変わるだけで、人の操作が無い |
 | `account_groups` | `account_groups.create` |
 | `mfa` | `mfa_methods.create` |
+| `mfa_phone` | `mfa_phone_requests.create` |
 | `secret_shares` | `secret_shares.create` と、[会話のカード](mission-setting-plans.md#シークレットを別のプロジェクトへ渡す案) から渡した確定（`setting_plans.apply`。操作の記録もこの名前になるので、列 `feature` に残した名前で足す）。設定の案のほかの種類の確定は数えない |
 | `first_guide` | `unmeasured`: 始まりを選んだことは端末だけが覚え、始める操作はほかの道と同じなので、どちらの分かを見分けられない。案内から頼む文も会話の文として送る。案内だけの操作は閉じる・開き直す・結果を見るで、数が使われ方を表さない |
 | `development_start` | `unmeasured`: 移行を進めるコマンドはコンテナの中で動く。[渡してよい印](detail/development-start.md#渡してよい印) を付ける操作は、オンボーディングの「作り始める」も使うので、どちらの分かを見分けられない |

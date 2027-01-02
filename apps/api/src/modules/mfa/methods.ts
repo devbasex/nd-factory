@@ -26,7 +26,7 @@ const CHANGE_SHOWN_MS = ROW_KEEP_DAYS * 86_400_000;
 type Item<Name extends Operation["name"]> = ItemOf<Extract<Operation, { name: Name }>>;
 type CreateItem = Item<"mfa_methods.create">;
 
-type MethodDeps = { readonly stepUp: StepUpPorts; readonly passkeys: Passkeys; readonly totp: TotpVerifier };
+type MethodDeps = { readonly stepUp: StepUpPorts; readonly passkeys: Passkeys; readonly totp: TotpVerifier; readonly isPhoneReady: (ctx: HandlerContext, methods: readonly MfaMethodRow[]) => Promise<boolean> };
 
 type Registration = {
   readonly ok: true;
@@ -45,7 +45,7 @@ const deletionOf = ({ row, stored }: Loaded<MfaMethodRow>): TransactItem => dele
 
 const refuse = (output: HandlerOutput): Refused => ({ ok: false, output });
 
-export function createMethodHandlers({ stepUp, passkeys, totp }: MethodDeps) {
+export function createMethodHandlers({ stepUp, passkeys, totp, isPhoneReady }: MethodDeps) {
   const shown = ({ method_id, name, created_at, last_used_at, credential }: MfaMethodRow) => ({ method_id, kind: credential.kind, name, created_at, last_used_at, usable: passkeys.isUsable(credential) });
 
   /** どの条件で手段を足すか。足せなければ null。登録し直しの途中なら、確認済みでも登録し直す */
@@ -94,6 +94,7 @@ export function createMethodHandlers({ stepUp, passkeys, totp }: MethodDeps) {
       confirmed_until: untilMs > ctx.clock.epochMs() ? new Date(untilMs).toISOString() : null,
       // 帯は、変えた本人のサインインには出さない。通知と同じ日数を過ぎた変更も出さない
       recent_changes: (summary?.row.recent_changes ?? []).filter((c) => c.session_id !== me.sessionId && ctx.clock.epochMs() - Date.parse(c.at) < CHANGE_SHOWN_MS).map(({ at, change }) => ({ at, change })),
+      phone_ready: await isPhoneReady(ctx, methods.map(({ row }) => row)),
     };
     return { result: { ok: true, items: [item], next_cursor: null }, writes: [] };
   };

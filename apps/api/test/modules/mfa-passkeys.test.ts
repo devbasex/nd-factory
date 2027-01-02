@@ -58,11 +58,11 @@ describe("手段の登録・一覧・名前の変更・削除", () => {
     const w = setup();
     const { method_id } = await w.registered();
     const shown = { method_id, kind: "passkey", name: "Mac の Chrome", created_at: iso(T0), last_used_at: null, usable: true };
-    expect(await w.list()).toEqual({ methods: [shown], recovery_codes_left: 10, confirmed_until: iso(T0 + 120 * MINUTE), recent_changes: [] });
+    expect(await w.list()).toEqual({ methods: [shown], recovery_codes_left: 10, confirmed_until: iso(T0 + 120 * MINUTE), recent_changes: [], phone_ready: false });
     expect(await w.read(ME, "mfa_methods.update", { method_id, name: "仕事用の Mac" })).toMatchObject({ ok: true, item: { ...shown, name: "仕事用の Mac" } });
     expect((await w.list()).methods).toMatchObject([{ name: "仕事用の Mac" }]);
     expect(await w.remove(method_id)).toMatchObject({ ok: true });
-    expect(await w.list()).toEqual({ methods: [], recovery_codes_left: 0, confirmed_until: null, recent_changes: [] });
+    expect(await w.list()).toEqual({ methods: [], recovery_codes_left: 0, confirmed_until: null, recent_changes: [], phone_ready: false });
   });
 
   it("確かめに使うと、最後に使った日時が変わる", async () => {
