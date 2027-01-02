@@ -46,11 +46,17 @@ export const isAtRest = ({ phase }: Pick<LocalEnvRecord, "phase">): boolean => p
 export type LocalEnvStatus = z.infer<typeof localEnvStatus>;
 export type LocalEnvRecord = z.infer<typeof localEnvRecord>;
 
+const recordsText = async (dir: string): Promise<string | null> => await readTextOrNull(join(dir, RECORDS_FILE));
+const parseRecords = (text: string | null): readonly LocalEnvRecord[] => (text === null ? [] : z.array(localEnvRecord).parse(JSON.parse(text)));
+
+/** 無ければ空にし、あるのに読めなければ投げる */
+export const readLocalEnvRecordsOrThrow = async (dir: string): Promise<readonly LocalEnvRecord[]> => parseRecords(await recordsText(dir));
+
 /** 無いか読めなければ空にする */
 export async function readLocalEnvRecords(dir: string): Promise<readonly LocalEnvRecord[]> {
-  const text = await readTextOrNull(join(dir, RECORDS_FILE));
+  const text = await recordsText(dir);
   try {
-    return text === null ? [] : z.array(localEnvRecord).parse(JSON.parse(text));
+    return parseRecords(text);
   } catch {
     return [];
   }

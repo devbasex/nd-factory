@@ -15,11 +15,20 @@ export const localEnvLedger = z.object({
 type LedgerFile = z.infer<typeof localEnvLedger>;
 export type LedgerImage = LedgerFile["images"][number];
 
+const ledgerText = async (dir: string): Promise<string | null> => await readTextOrNull(join(dir, LEDGER_FILE));
+const parseLedger = (text: string): LedgerFile => localEnvLedger.parse(JSON.parse(text));
+
+/** 台帳のイメージ。台帳が無ければ null、あるのに読めなければ投げる */
+export async function readLedgerImages(dir: string): Promise<readonly LedgerImage[] | null> {
+  const text = await ledgerText(dir);
+  return text === null ? null : parseLedger(text).images;
+}
+
 /** 無いか読めなければ空にする。空なら、何も消さない */
 async function readLedger(dir: string): Promise<LedgerFile> {
-  const text = await readTextOrNull(join(dir, LEDGER_FILE));
+  const text = await ledgerText(dir);
   try {
-    if (text !== null) return localEnvLedger.parse(JSON.parse(text));
+    if (text !== null) return parseLedger(text);
   } catch {
     // 下で空にする
   }

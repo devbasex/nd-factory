@@ -152,7 +152,7 @@ type VerboseBreakdown = { readonly items: BreakdownItem[]; readonly running: rea
 
 /**
  * `docker system df -v --format '{{json .}}'` の 1 つの JSON から、nd-factory のラベルがあるものの量と、セッションごとの作業場所（`/work` のボリューム）・
- * サイドカーのデータのボリューム・コンテナの書き込みの層を読む。ndImages は nd-factory のラベルがあるイメージの ID。読めなければ null
+ * サイドカーのデータのボリューム・コンテナの書き込みの層を読む。ndImages は nd-factory のラベルがあるイメージの、`sha256:` から始まる長い ID。読めなければ null
  */
 function parseVerboseDf(stdout: string, ndImages: ReadonlySet<string>): VerboseBreakdown | null {
   let parsed: { Images?: unknown; Containers?: unknown; Volumes?: unknown };
@@ -369,15 +369,15 @@ const runningItems = async (docker: CommandRunner, sessionId: string): Promise<B
  * nd-factory の外は、PC 本体の使用量から、仮想ディスクのファイルの使用量（無ければ PC の Docker の合計）を引いた残り。
  * 細かい内訳（`docker system df -v`）を読めなくても、種類ごとの大きさと nd-factory の外は残す。検証環境の読めなかった所は `noteLocalEnvs` に渡す
  */
-const readBreakdown = async (docker: CommandRunner, usedBytes: number, vdisk: number | null, noteLocalEnvs: (unreadable: readonly unknown[]) => void): Promise<BreakdownItem[] | null> => {
+const readBreakdown = async ({ docker, dir }: Pick<StorageMonitorDeps, "docker" | "dir">, usedBytes: number, vdisk: number | null, noteLocalEnvs: (unreadable: readonly unknown[]) => void): Promise<BreakdownItem[] | null> => {
   const plain = await dockerText(docker, ["system", "df", "--format", "{{json .}}"], 120_000);
   if (plain === null) return null;
   const items = dfItems(plain, "docker:");
-  const ndImages = new Set((await dockerText(docker, ["image", "ls", "--all", "--filter", `label=${SESSION_IMAGE_LABEL}`, "--format", "{{.ID}}"], 60_000))?.split("\n").filter((id) => id !== "") ?? []);
+  const ndImages = new Set((await dockerText(docker, ["image", "ls", "--all", "--no-trunc", "--filter", `label=${SESSION_IMAGE_LABEL}`, "--format", "{{.ID}}"], 60_000))?.split("\n").filter((id) => id !== "") ?? []);
   const verboseText = await dockerText(docker, ["system", "df", "--verbose", "--format", "{{json .}}"], 120_000);
   const verbose = verboseText === null ? null : parseVerboseDf(verboseText, ndImages);
   if (verboseText !== null && verbose !== null) {
-    const localEnvs = await localEnvBytes(docker, verboseText);
+    const localEnvs = await localEnvBytes(docker, verboseText, dir);
     noteLocalEnvs(localEnvs.unreadable);
     items.push(...verbose.items, ...sumItems(localEnvs.items));
     for (const session of verbose.running) items.push(...(await runningItems(docker, session)));
@@ -396,7 +396,7 @@ export type ContainerSizes = { readonly work_bytes: number; readonly docker_byte
 const CAUSES_MAX = 3;
 
 /** 内訳を測り、直近の分を持って、増えた量とセッションごとの量を答える */
-function createBreakdowns({ docker, logger }: Pick<StorageMonitorDeps, "docker" | "logger">) {
+function createBreakdowns({ docker, dir, logger }: Pick<StorageMonitorDeps, "docker" | "dir" | "logger">) {
   let breakdowns: Breakdown[] = [];
   let lastReadAtMs: number | null = null;
   let hasFailed = false;
@@ -420,7 +420,7 @@ function createBreakdowns({ docker, logger }: Pick<StorageMonitorDeps, "docker" 
     /** 内訳を測る。読めなければ null で、次に測るのは 1 時間後か、空きが急に減ったとき */
     read: async (nowMs: number, usedBytes: number, vdisk: number | null): Promise<readonly BreakdownItem[] | null> => {
       lastReadAtMs = nowMs;
-      const items = await readBreakdown(docker, usedBytes, vdisk, noteLocalEnvs);
+      const items = await readBreakdown({ docker, dir }, usedBytes, vdisk, noteLocalEnvs);
       hasFailed = items === null;
       if (items !== null) breakdowns = [...breakdowns.filter((b) => b.atMs >= nowMs - 2 * HOUR_MS), { atMs: nowMs, items }];
       return items;

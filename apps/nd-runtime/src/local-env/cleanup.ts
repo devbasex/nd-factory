@@ -35,11 +35,17 @@ type CleanerDeps = {
 const megabytes = (bytes: number): number => Math.round(bytes / 1_000_000);
 const refsOf = (record: LocalEnvRecord): readonly string[] => imageRefs(record.name, servicesOf(record.definition));
 
+/** 台帳の `images` のうち、検証環境が使うものの ID */
+export function usedImageIds(record: LocalEnvRecord, images: readonly LedgerImage[]): ReadonlySet<string> {
+  const refs = new Set(refsOf(record));
+  return new Set(images.flatMap(({ ref, id }) => (refs.has(ref) ? [id] : [])));
+}
+
 /** 検証環境 1 つの、データと作り直せるもの。取る前からあったイメージは数えない */
-function measuredOf({ name, definition }: LocalEnvRecord, usage: DockerUsage, ledger: Ledger): Pick<LocalEnvRecord, "storage_mb" | "caches_mb"> {
+function measuredOf(record: LocalEnvRecord, usage: DockerUsage, ledger: Ledger): Pick<LocalEnvRecord, "storage_mb" | "caches_mb"> {
+  const { name } = record;
   const partBytes = (...kinds: readonly string[]): number => usage.parts.filter(({ env, kind }) => env === name && kinds.includes(kind)).reduce((sum, { bytes }) => sum + bytes, 0);
-  const refs = new Set(imageRefs(name, servicesOf(definition)));
-  const images = imageTotalBytes(usage, new Set(ledger.images().flatMap(({ ref, id }) => (refs.has(ref) ? [id] : []))));
+  const images = imageTotalBytes(usage, usedImageIds(record, ledger.images()));
   const owners = ledger.cache();
   const cache = usage.cache.filter(({ id }) => owners.get(id) === name).reduce((sum, { bytes }) => sum + bytes, 0);
   const caches = partBytes("cache", "layer");
