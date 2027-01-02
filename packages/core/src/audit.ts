@@ -235,8 +235,8 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     expire_at: Math.floor(clock.epochMs() / 1000) + AUDIT_RETENTION_DAYS * SECONDS_PER_DAY,
   };
   // 写した値にも秘密の形が紛れうる（ID の欄に token を入れた要素など）ため、行全体を redact へ通す
-  // secret_view は列の名前が秘密の鍵の名前に当たり、行ごと通すと丸ごと伏せられるので、中身だけを通す
-  const safe = { ...(redact(columns) as Omit<AuditRow, "schema_version">), ...(entry.secretView === undefined ? {} : { secret_view: redact(entry.secretView) as AuditSecretView }) };
+  // secret_view は列の名前が秘密の鍵の名前に当たり、通すと丸ごと伏せられるので、通さずに足す。中身はシークレットの名前とチームの ID だけで、形は writeRow が確かめる
+  const safe = { ...(redact(columns) as Omit<AuditRow, "schema_version">), ...(entry.secretView === undefined ? {} : { secret_view: entry.secretView }) };
   const item = writeRow(auditCodec, { ...safe, schema_version: auditCodec.latest.version }) as Row;
   return putIfAbsent({ table: "audit", item, onConflict: "fail" });
 }

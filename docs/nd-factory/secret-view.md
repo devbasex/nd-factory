@@ -216,6 +216,11 @@ sequenceDiagram
 ![読めなかった・スマートフォン](mock/secret-view/issue-3500-phone-error.webp)
 ![オフライン・スマートフォン](mock/secret-view/issue-3500-phone-offline.webp)
 
+値を見た記録は、チームの「監査ログ」に、シークレットの ID の右へ名前を添えて出す。次の 2 枚は実装したページで、記録は作り物である。
+
+![監査ログに出たシークレットの名前・PC](mock/secret-view/issue-3500-pc-audit.webp)
+![監査ログに出たシークレットの名前・スマートフォン](mock/secret-view/issue-3500-phone-audit.webp)
+
 ## 決めたことと理由
 
 ### 決定 1: 分かりやすい線にするため、書き換えられる人だけに見せる

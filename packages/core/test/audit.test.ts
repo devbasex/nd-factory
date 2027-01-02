@@ -219,6 +219,10 @@ describe("シークレットの値の表示の記録（#3500）", () => {
   ] as const)("名前と登録したチームを、伏せずに残す: %s", (_what, over, pk) => {
     expect(auditItem(entry(over), projectsGet, clock).item).toMatchObject({ pk, actor: { kind: "human", user_id: USER }, at: AT, secret_view: over.secretView });
   });
+
+  it("名前の形でない値は、記録に書かずに断る", () => {
+    expect(() => auditItem(entry({ secretView: { name: "ghp_value" } }), projectsGet, clock)).toThrow();
+  });
 });
 
 describe("isAuditKept", () => {
