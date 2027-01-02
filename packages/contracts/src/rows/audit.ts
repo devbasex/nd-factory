@@ -8,6 +8,7 @@ import { githubRepositoryId, NDF_PULL_CHANGES_MAX } from "./local.ts";
 import { contextExtensionAnswer, contextExtensionWait } from "./local/context-extension.ts";
 import { browserConnectionRow, browserEndReason } from "./local/browser-connections.ts";
 import { mfaMethodKind } from "./mfa.ts";
+import { secretName } from "./secrets.ts";
 import { auditRecordRow, expireAt, identifier, reasonCode, type RowKey } from "./common.ts";
 
 // db-audit の行（操作の記録）。追記だけ（I9）。列は全体の設計のとおりで、
@@ -73,6 +74,9 @@ export const auditMfa = z.discriminatedUnion("event", [
   z.strictObject({ event: z.enum(["codes_locked", "recovery_code_used", "recovery_codes_created"]) }),
 ]);
 export type AuditMfa = z.infer<typeof auditMfa>;
+// シークレットの値の表示（docs/nd-factory/secret-view.md の「記録」）。シークレットの名前と、プロジェクトとチームの置き場では登録したチーム。値と値の長さは書かない
+export const auditSecretView = z.strictObject({ name: secretName, team_id: idOf("team").optional() });
+export type AuditSecretView = z.infer<typeof auditSecretView>;
 // SaaS 管理の変更（docs/nd-factory/detail/saas-admin.md の「操作の記録」）。SaaS オーナーを足したか外したか、フラグのどの段を前のどの値から後のどの値へ変えたか、だれのどのプロジェクトの開発者モードを入れたか切ったか。
 // 値の無いこと（段の行が無い）は null。呼び名とメールアドレスは書かず、読むときに利用者の行から引く
 export const auditSaasChange = z.discriminatedUnion("kind", [
@@ -126,6 +130,8 @@ export const auditRow = auditRecordRow(1, {
   // 専用の操作を呼ばずに機能を使った行だけが持つ、フィーチャートグルの名前。機能の使われ方を数えるのに使う（docs/nd-factory/feature-usage.md）。
   // 表から外したトグルの名前を持つ前の行も読めるよう、名前の形だけを見る
   feature: flagName.optional(),
+  // シークレットの値を見た要素だけが持つ
+  secret_view: auditSecretView.optional(),
   // SaaS 管理の変更。持つ行は区切り SAAS に置き、SaaS オーナーだけが読む。成功した要素の行と移行の行だけが持つ
   saas: z.array(auditSaasChange).min(1).max(AUDIT_SAAS_CHANGES_MAX).optional(),
   // 同じ要求の続きを件数にまとめた行だけが持つ。無い行は 1 件の要求
@@ -138,11 +144,15 @@ export type AuditRow = z.infer<typeof auditRow>;
 // SaaS 管理の操作の記録の区切り
 export const SAAS_AUDIT_PK = "SAAS";
 
-// 区切りの鍵: SaaS 管理の変更 → 本人にだけ見せる対象の持ち主 → 見られたプロジェクト → 主体の利用者（手元のマシンは持ち主の利用者） → 結んだプロジェクト → 主体の決まらない日ごとの区切り
+// チームの操作の記録の区切り。プロジェクトに属さない、チームの置き場のシークレットの値を見た記録を置く
+export const teamAuditPk = (teamId: string): string => `TEAM#${teamId}`;
+
+// 区切りの鍵: SaaS 管理の変更 → 本人にだけ見せる対象の持ち主 → 見られたプロジェクト → 値を見たチームのシークレットのチーム → 主体の利用者（手元のマシンは持ち主の利用者） → 結んだプロジェクト → 主体の決まらない日ごとの区切り
 function auditPartition(row: AuditRow): string {
   if (row.saas !== undefined) return SAAS_AUDIT_PK;
   if (row.owner_id !== undefined) return `USER#${row.owner_id}`;
   if (row.project_id !== undefined) return `PROJECT#${row.project_id}`;
+  if (row.secret_view?.team_id !== undefined) return teamAuditPk(row.secret_view.team_id);
   const { actor } = row;
   if ((actor.kind === "human" || actor.kind === "delegation" || actor.kind === "mission" || actor.kind === "machine") && actor.user_id !== undefined) return `USER#${actor.user_id}`;
   if ((actor.kind === "runner" || actor.kind === "db_prep") && actor.project_id !== undefined) return `PROJECT#${actor.project_id}`;
