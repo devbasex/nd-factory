@@ -53,7 +53,7 @@ async function newestNotices(db: Db, userId: string, range: NoticeRange, accept:
   return out.slice(0, limit);
 }
 
-// 一覧に並べる通知。本人だけに作る知らせ（所有PC の知らせと多要素認証の変更）はプロジェクトを持たず、フロントの帯・所有PC・セッションの欄に出す
+// 一覧に並べる通知。本人だけに作る知らせ（所有PC の知らせと、多要素認証の変更と確かめの依頼）はプロジェクトを持たず、フロントの帯・所有PC・セッションの欄に出す
 type ListedNotice = NoticeRow & { readonly project_id: string; readonly kind: Exclude<NoticeRow["kind"], OwnNoticeKind> };
 const listed = (row: NoticeRow): row is ListedNotice => row.project_id !== undefined && !isOwnNotice(row.kind);
 
@@ -96,11 +96,12 @@ const markReadHandler =
     return via === undefined ? marked : { ...marked, auditFeature: NOTICE_FLAGS[via] };
   };
 
-const targetView = ({ destination_id, kind, last4, fingerprint, state, created_at, ...row }: DestinationRow) => ({
+const targetView = ({ destination_id, kind, last4, fingerprint, device, state, created_at, ...row }: DestinationRow) => ({
   destination_id,
   kind,
   last4,
   fingerprint,
+  device: device ?? null,
   state,
   ...receivingOf(row),
   created_at,
@@ -116,7 +117,7 @@ type CreateItem = { readonly idempotency_key: string; readonly show_details?: bo
   | { readonly kind: "slack"; readonly webhook_url: string }
 );
 
-type Settings = Partial<Pick<DestinationRow, "show_details" | "digest" | "digest_hours">>;
+type Settings = Partial<Pick<DestinationRow, "show_details" | "digest" | "digest_hours" | "device">>;
 
 // 渡した設定だけを書き換える。省いた設定は今のまま
 const withSettings = (read: Loaded<DestinationRow>, settings: Settings): HandlerOutput => {
@@ -128,17 +129,17 @@ const withSettings = (read: Loaded<DestinationRow>, settings: Settings): Handler
 const createHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
-    const { idempotency_key, kind, show_details, ...value } = raw as CreateItem;
+    const { idempotency_key, kind, show_details, device, ...value } = raw as CreateItem & Pick<DestinationRow, "device">;
     const user_id = personOf(ctx);
     const address = "endpoint" in value ? value.endpoint : value.webhook_url;
     const fingerprint = createHash("sha256").update(address).digest("hex");
     const destination_id = newId("dst", ctx.clock);
-    // 同じ宛先を 2 度足しても 1 つにする。詳しい内容を出すかは、後から選んだ方に従う
+    // 同じ宛先を 2 度足しても 1 つにする。詳しい内容を出すかと端末の種類は、後から渡した方に従う
     const known = (await destinationsOf(ctx.db, user_id)).find((d) => d.row.fingerprint === fingerprint);
-    if (known !== undefined) return show_details === undefined ? done(targetView(known.row)) : withSettings(known, { show_details });
+    if (known !== undefined) return show_details === undefined && device === undefined ? done(targetView(known.row)) : withSettings(known, { show_details, device });
     const secret_name = `${deps.secretPrefix}/${user_id}/${idempotency_key}`;
     await deps.secrets.put(secret_name, JSON.stringify(value));
-    const row = { version: 1, destination_id, user_id, kind, secret_name, fingerprint, last4: address.slice(-4), state: "active", show_details: show_details ?? false, created_at: ctx.clock.iso() } as const;
+    const row = { version: 1, destination_id, user_id, kind, secret_name, fingerprint, last4: address.slice(-4), ...(device === undefined ? {} : { device }), state: "active", show_details: show_details ?? false, created_at: ctx.clock.iso() } as const;
     return done(targetView(row as unknown as DestinationRow), [putIfAbsent({ table: "notices", item: rowToCreate(destinationCodec, row), onConflict: "rebuild" })]);
   };
 

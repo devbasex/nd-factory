@@ -15,10 +15,11 @@ import { expireAfterDays, expireAt, ISSUE_TITLE_MAX, overwriteRow, ROW_KEEP_DAYS
 // sprint_finished と sprint_stopped は、廃止したスプリントの通知（#632）。届いた通知を読むためだけに残し、新しい行には書かない。
 // storage は所有PC のストレージの通知（docs/nd-factory/disk-space.md の「知らせ方」）で、プロジェクトを持たず、「承認待ち・問い合わせ」と通知の一覧に並べない。
 // front は、フロントとの食い違いと、つながらない PC の知らせ（docs/nd-factory/detail/decisions.md の「持ち主への知らせ」）で、storage と同じ扱いにする。
-// mfa は、多要素認証の変更の知らせ（docs/nd-factory/mfa.md の「知らせと記録」）で、これも storage と同じ扱いにする
-export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question", "verification", "storage", "front", "mfa"]);
-/** プロジェクトを持たず、本人だけに作る知らせの種類（所有PC の知らせと、多要素認証の変更の知らせ） */
-export const OWN_NOTICE_KINDS = ["storage", "front", "mfa"] as const satisfies readonly z.infer<typeof noticeKind>[];
+// mfa は、多要素認証の変更の知らせ（docs/nd-factory/mfa.md の「知らせと記録」）で、これも storage と同じ扱いにする。
+// mfa_request は、PC の操作をスマートフォンで確かめる依頼の知らせ（docs/nd-factory/mfa-phone.md の「知らせる先」）で、扱いは storage と同じだが、送る先をスマートフォンとタブレットの Web Push に絞る
+export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped", "cap_reached", "question", "verification", "storage", "front", "mfa", "mfa_request"]);
+/** プロジェクトを持たず、本人だけに作る知らせの種類（所有PC の知らせと、多要素認証の変更と確かめの依頼の知らせ） */
+export const OWN_NOTICE_KINDS = ["storage", "front", "mfa", "mfa_request"] as const satisfies readonly z.infer<typeof noticeKind>[];
 export type OwnNoticeKind = (typeof OWN_NOTICE_KINDS)[number];
 export const isOwnNotice = (kind: z.infer<typeof noticeKind>): kind is OwnNoticeKind => (OWN_NOTICE_KINDS as readonly string[]).includes(kind);
 // 1 つの通知に載せる Issue の番号の数の上限
@@ -29,6 +30,8 @@ export const NOTICE_BEHAVIOR_MAX = 200;
 // ストレージの通知に載せる、多く使っているものの数の上限
 export const STORAGE_NOTICE_TOP_MAX = 3;
 export const destinationKind = z.enum(["web_push", "slack"]);
+// 通知先を登録した端末の種類
+export const destinationDevice = z.enum(["phone", "tablet", "pc"]);
 // 送れる・購読が切れた（Web Push）・相手が宛先の誤りを返した（Slack）
 export const destinationState = z.enum(["active", "invalid", "failed"]);
 // 印 digest_pending の値
@@ -70,7 +73,7 @@ export const noticeRow = overwriteRow(1, {
   // 本人だけに作る知らせ（OWN_NOTICE_KINDS）の行だけが持たない
   project_id: idOf("prj").optional(),
   kind: noticeKind,
-  // 承認の依頼の ID。spr は廃止したスプリントの通知の行だけが、mch（マシンの ID）は所有PC の知らせの行だけが、usr（本人の ID）は mfa の行だけが持つ
+  // 承認の依頼の ID。spr は廃止したスプリントの通知の行だけが、mch（マシンの ID）は所有PC の知らせの行だけが、usr（本人の ID）は mfa と mfa_request の行だけが持つ
   target_id: z.union([idOf("apr"), idOf("spr"), idOf("mch"), idOf("usr")]),
   // storage の行だけが持つ、文の材料。送る関数はマシンの行を読めないので、行を作るときに書いておく
   storage: storageNoticeFacts.extend({ notice: storedStorageNoticeKind }).optional(),
@@ -113,6 +116,8 @@ export const destinationRow = overwriteRow(1, {
   // 宛先の値の SHA-256
   fingerprint: sha256Hex,
   last4: z.string().min(1).max(4),
+  // Web Push の通知先を登録した端末の種類。フロントが書く。無い行（前からある通知先・見分けられない端末・Slack）へは mfa_request を送らない
+  device: destinationDevice.optional(),
   state: destinationState,
   // 詳しい内容（プロジェクトの名前と Issue の題と、承認資料の変わる動作の 1 文）を文に出すか。無ければ出さない
   show_details: z.boolean().optional(),
