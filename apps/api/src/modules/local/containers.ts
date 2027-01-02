@@ -3,7 +3,7 @@
 // 中身は session-containers/ の下に領域ごとに置く（#3087）。このファイルは、ほかのモジュールが使う名前の再輸出だけを持つ。
 // 操作やハートビートの部品を足すときは領域のファイルに足し、parts/session-containers.ts から領域のファイルを直に読む
 
-export { sessionsResume, restedResumes } from "./session-containers/auto-resumes.ts";
+export { freedResumes, sessionsResume, restedResumes } from "./session-containers/auto-resumes.ts";
 export { documentPlaceOf, readableSessions, sessionDocumentPlaces, sessionPlugins, sessionProjects, sessionNumberLists } from "./session-containers/deliveries.ts";
 export { sessionContainersHandlers } from "./session-containers/handlers.ts";
 export { containersHeartbeat, firstMessagesHeartbeat } from "./session-containers/heartbeats.ts";

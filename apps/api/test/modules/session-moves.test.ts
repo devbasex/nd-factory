@@ -5,12 +5,12 @@ import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import { writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Id } from "@nd-factory/core/ids";
 import { describe, expect, it } from "vitest";
-import { containersHeartbeat, sessionInstructions, sessionNumberLists, sessionReportsCreate } from "../../src/modules/local/containers.ts";
+import { containersHeartbeat, freedResumes, sessionInstructions, sessionNumberLists, sessionReportsCreate } from "../../src/modules/local/containers.ts";
 import { purgeLeftConsultations } from "../../src/modules/local/consultations.ts";
 import { claimSession } from "../../src/modules/local/session-moves.ts";
 import { bodyOf, MCH as ENDPOINT_MCH, newEnv, NOW, register, send } from "./machine-harness.ts";
 import { splitBranches } from "./machine-split.ts";
-import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OWNER, PRJ, refusal, refusalAtLimit, SES, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, mission, OWNER, PRJ, refusal, refusalAtLimit, SES, TEAM, uuid, world } from "./world.ts";
 
 // 停止中のセッションを別の PC で再開する（#2256。docs/nd-factory/session-move.md の「2 台で動かさない守り」）。MCH が元の PC、MCH2 が移す先
 
@@ -280,6 +280,30 @@ describe("取りやめと失敗", () => {
     expect(await at.move()).toMatchObject({ ok: true });
     expect(at.rowOf(MCH2)).toMatchObject({ state: "resuming", generation: 6 });
     expect(await at.claim(MCH2)).toBe("granted");
+  });
+
+  it("移す先のストレージが空くのを待つとき、AI の頼みは移す先が空いたら移し直し、人が押したものは始めない（#4254）", async () => {
+    for (const [who, isStarted] of [[mission(OWNER) as never, true], [human(OWNER), false]] as const) {
+      const at = setup();
+      const freed = () => freedResumes({}, { db: at.db, clock: at.clock }, { machineId: MCH2, userId: OWNER });
+      expect(await at.move(MCH2, MCH, who)).toMatchObject({ ok: true });
+      await at.report(MCH2, { kind: "failed", step: "image", problem: { code: "storage_low", text: "", waiting: true } });
+      expect(at.rowOf(MCH)).toMatchObject({ state: "stopped", problem: { waiting: { resumes: isStarted } } });
+      expect(await freed()).toBe(isStarted);
+      expect(at.rowOf(MCH2)).toMatchObject({ state: isStarted ? "resuming" : "moved" });
+      expect(await at.instructions(MCH2)).toHaveLength(isStarted ? 1 : 0);
+    }
+  });
+
+  it("移す先が空く前に元の PC で再開したか、取りやめたら、移し直さない（#4254）", async () => {
+    for (const kind of ["resume", "stop"]) {
+      const at = setup();
+      await at.move(MCH2, MCH, mission(OWNER) as never);
+      await at.report(MCH2, { kind: "failed", step: "image", problem: { code: "storage_low", text: "", waiting: true } });
+      expect(await at.change(kind, MCH)).toMatchObject({ ok: true });
+      expect(await freedResumes({}, { db: at.db, clock: at.clock }, { machineId: MCH2, userId: OWNER })).toBe(false);
+      expect(at.rowOf(MCH2)).toMatchObject({ state: "moved", problem: null });
+    }
   });
 
   it("移す先の準備が失敗すると、元の行は理由を持って停止中に戻り、元の PC で再開できる", async () => {

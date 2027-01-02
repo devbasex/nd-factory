@@ -261,7 +261,15 @@ async function settleSessions({ auth, request, deps, local, context, nowMs, sett
   const { row } = auth;
   const hasContainerInstructions = await settle("セッションのコンテナの状態を書けない", false, async () => {
     // 人の文か回答が再開を求めたセッション（#3599・#3834）。送信の一時停止の間は始めない
-    const resumeWanted = request.paused ? undefined : () => local.wantedResumes({ db: deps.db, clock: deps.clock }, auth, request.containers?.sessions !== undefined, context.askAudit);
+    // ストレージが空くのを待つセッション（#4254）は、コンテナを起こせて、停止の段階でもない回に続ける
+    const ctx = { db: deps.db, clock: deps.clock };
+    const isFreed = request.containers?.state === "ready" && request.containers.sessions !== undefined && request.storage?.stage !== "stop";
+    const resumeWanted = request.paused
+      ? undefined
+      : async () => {
+          const isWanted = await local.wantedResumes(ctx, auth, request.containers?.sessions !== undefined, context.askAudit);
+          return (isFreed && (await local.freedResumes(ctx, auth))) || isWanted;
+        };
     const has = await local.containersHeartbeat(deps.db, auth, request.containers?.sessions, nowMs, resumeWanted);
     // 席を外れた人のターミナルを閉じた後に、終わったものを片付け、渡していないターミナルの指示があるかを見る
     const hasTerminals = request.terminals !== undefined && (await local.settleTerminals(deps.db, auth.machineId, request.terminals.ids));

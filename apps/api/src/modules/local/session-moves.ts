@@ -12,7 +12,7 @@ import { patched, readContainer } from "./containers.ts";
 /** 移す先の行に写す欄。ほかは、元の PC のコンテナと、その指示だけの値である */
 const carriedColumns = ({ session_id, project_id, repository, branch, name, started_by, short_id, repository_facts, account_group, account_group_inherited, consultation, push, handover, secrets_noticed, dismissed_runs, dismissed_items, escalated_failures, continue_from, first_message, first_message_from, mission_session_id, connector_team_id, created_at }: SessionContainerRow) => ({ session_id, project_id, repository, branch, name, started_by, short_id, repository_facts, account_group, account_group_inherited, consultation, push, handover, secrets_noticed, dismissed_runs, dismissed_items, escalated_failures, continue_from, first_message, first_message_from, mission_session_id, connector_team_id, created_at });
 
-type Given = Pick<SessionContainerRow, "team_id" | "secret_ids" | "clouds" | "carried"> & Partial<Pick<SessionContainerRow, "repository_facts">>;
+type Given = Pick<SessionContainerRow, "team_id" | "secret_ids" | "clouds" | "carried"> & Partial<Pick<SessionContainerRow, "repository_facts" | "start_automatic">>;
 
 /**
  * 移す準備を始める書き込み。元の行に印を付けて前の失敗の理由を消し、移す先に始める指示を持つ行を作る。before は移す先に残る移動済みの行（前に移してきたことがある）で、置き換える。
