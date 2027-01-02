@@ -250,29 +250,38 @@ function issueText({ issues = [] }: Message, { issue }: Words, title = ""): stri
   return first === undefined ? "" : issue(first, title, others.length);
 }
 
+/** 題の頭。承認の区分に当たらない依頼は、承認と呼ばない */
+function headOf(gate: ApprovalGate, { head, reasked }: Words, isReasked: boolean): string {
+  const isApproval = APPROVAL_CATEGORIES[gate] !== null;
+  // 印だけで承認の依頼だと分かるので、決めることの長さを空けるために「承認: 」を省く
+  if (isApproval && isReasked) return reasked;
+  return `${isApproval ? head.approval : gate === "verify" ? head.verification : head.question}: `;
+}
+
+/** 依頼の中身を載せる通知先だけの、本文の材料。asked は、題に書いた「決めること」 */
+function detailsOf({ details, approval }: Message, asked: string, end: string): { readonly name: string; readonly behavior: string; readonly issueTitle: string } {
+  const { project = "", title = "" } = details ?? {};
+  const name = noticeLine(project, NOTICE_NAME_MAX);
+  const behavior = noticeLine(approval?.behavior ?? "");
+  const issueTitle = noticeLine(title);
+  return {
+    name: name === "" ? "" : `${name}: `,
+    behavior: behavior === "" || /[。．.!?！？]$/u.test(behavior) ? behavior : `${behavior}${end}`,
+    issueTitle: issueTitle === asked ? "" : issueTitle,
+  };
+}
+const NO_DETAILS = { name: "", behavior: "", issueTitle: "" };
+
 /** 依頼の通知の文。gate は依頼の区分 */
 function requestText(message: Message, gate: ApprovalGate, words: Words, { kind, show_details }: Pick<DestinationRow, "kind" | "show_details">): NoticeText {
-  const mark = message.reasked === true ? words.reasked : "";
-  if (message.hold === true) return { title: `${mark}${words.hold.title}`, body: words.hold.body };
+  const isReasked = message.reasked === true;
+  if (message.hold === true) return { title: `${isReasked ? words.reasked : ""}${words.hold.title}`, body: words.hold.body };
   const hidden = message.hidden === true || (kind === "slack" && show_details !== true);
-  const isApproval = APPROVAL_CATEGORIES[gate] !== null;
-  const head = isApproval ? words.head.approval : gate === "verify" ? words.head.verification : words.head.question;
-  const { project = "", title = "", subject = "" } = message.details ?? {};
-  const asked = hidden ? "" : noticeLine(subject);
+  const asked = hidden ? "" : noticeLine(message.details?.subject ?? "");
   const decide = asked === "" ? words.decide[gate](words.version(noticeLine(message.approval?.version ?? "", VERSION_MAX))) : asked;
-  // 印だけで承認の依頼だと分かるので、決めることの長さを空けるために「承認: 」を省く
-  const heading = `${mark === "" || !isApproval ? `${head}: ` : mark}${decide}`;
-  const detailed = show_details === true && !hidden;
-  const name = detailed ? noticeLine(project, NOTICE_NAME_MAX) : "";
-  const behavior = detailed ? noticeLine(message.approval?.behavior ?? "") : "";
-  const issueTitle = detailed && noticeLine(title) !== asked ? noticeLine(title) : "";
-  const sentences = [
-    `${name === "" ? "" : `${name}: `}${words.until[gate]}`,
-    hidden ? words.open : "",
-    behavior === "" || /[。．.!?！？]$/u.test(behavior) ? behavior : `${behavior}${words.end}`,
-    issueText(message, words, issueTitle),
-  ];
-  return { title: noticeLine(heading, NOTICE_TITLE_MAX), body: noticeLine(sentences.filter((part) => part !== "").join(words.gap), NOTICE_BODY_MAX) };
+  const { name, behavior, issueTitle } = show_details === true && !hidden ? detailsOf(message, asked, words.end) : NO_DETAILS;
+  const sentences = [`${name}${words.until[gate]}`, hidden ? words.open : "", behavior, issueText(message, words, issueTitle)];
+  return { title: noticeLine(`${headOf(gate, words, isReasked)}${decide}`, NOTICE_TITLE_MAX), body: noticeLine(sentences.filter((part) => part !== "").join(words.gap), NOTICE_BODY_MAX) };
 }
 
 /** 通知先 1 つへ送る題と本文 */

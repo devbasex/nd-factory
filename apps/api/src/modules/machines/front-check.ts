@@ -289,8 +289,46 @@ async function restart({ auth, deps, local, log }: FrontBeat, { session_id }: Se
   }
 }
 
+/** この回の照らし。送信の一時停止の間は、時間を進めずに前の候補を残す */
+async function roundOf(beat: FrontBeat, row: FrontWatchRow | null, sessions: Sessions, isNoticed: boolean): Promise<Round> {
+  const { auth, request, nowMs } = beat;
+  return request.paused ? { ...pausedRound(row, nowMs), writes: noticeMismatches(auth.row, [], nowMs, isNoticed).writes } : await compare(beat, row, sessions, isNoticed);
+}
+
+/** まだ PC が受け取っていない記録と、この回の記録のうち、新しいもの */
+function recordsToTell(row: FrontWatchRow | null, round: Round | null, takenIds: readonly string[] | undefined): FrontRecord[] {
+  const taken = new Set(takenIds);
+  return [...(row?.records ?? []).filter(({ record_id }) => !taken.has(record_id)), ...(round?.records ?? [])].slice(-FRONT_RECORDS_MAX);
+}
+
+/** 見張りの行と、頼む文と知らせの書き込み。照らさない回は、受け取ったと返った記録だけを消す */
+function writesOf(beat: FrontBeat, read: Loaded<FrontWatchRow> | null, round: Round | null, records: readonly FrontRecord[], outdated: FrontWatchRow["outdated"]): TransactItem[] {
+  const kept = { candidates: read?.row.candidates ?? [], isWaiting: read?.row.purge_pending !== undefined };
+  const write = watchWrite(beat, read, round ?? kept, records, outdated);
+  return [...(write === null ? [] : [write]), ...(round?.writes ?? [])];
+}
+
+/** 照らした結果を書いた後に行うこと。ログに残し、PC を起こし、終わった会話を始め直す */
+async function followUp(beat: FrontBeat, { records, remaining, isWoken, restarts }: Round): Promise<void> {
+  const { auth, deps, local, log } = beat;
+  logRecords(log, records);
+  if (remaining > 0) log.info("食い違いの頼みと知らせの一部を、次の回に回した", { machine_id: auth.machineId, remaining });
+  if (isWoken) await local.wakeForInput(deps.db, auth.userId, auth.machineId);
+  for (const row of restarts) await restart(beat, row);
+}
+
+/** 照らした回の応答。照らさない回は、まだ受け取られていない記録だけを返す */
+function replyOf(round: Round | null, records: readonly FrontRecord[], nowMs: number): FrontReply {
+  const told = records.length === 0 ? {} : { front_records: [...records] };
+  if (round === null) return { reply: told, checked: {} };
+  return {
+    reply: { ...(round.fixes.length === 0 ? {} : { front_fixes_wanted: [...round.fixes] }), ...told },
+    checked: { front_checked_at: isoOf(nowMs), ...(round.hasStates ? { front_states_checked_at: isoOf(nowMs) } : {}) },
+  };
+}
+
 async function check(beat: FrontBeat, isExpired: () => boolean): Promise<FrontReply> {
-  const { auth, request, deps, local, runtime, nowMs, log } = beat;
+  const { auth, request, deps, runtime, nowMs, log } = beat;
   if ((await deps.featureFlags?.isOn("front_check", auth.userId)) !== true) return NOT_CHECKED;
   const tells = supportsFeature(runtime, "front_check");
   const sessions: Sessions = new Map((await readContainers(deps.db, auth.machineId)).map((row) => [row.session_id, row]));
@@ -300,24 +338,15 @@ async function check(beat: FrontBeat, isExpired: () => boolean): Promise<FrontRe
   const read = await load(deps.db, frontWatchCodec, frontWatchKey({ machine_id: auth.machineId }), "local");
   const row = read?.row ?? null;
   const { outdated, isNoticed } = outdatedStep(row?.outdated, !tells, nowMs);
-  const round = !due ? null : request.paused ? { ...pausedRound(row, nowMs), writes: noticeMismatches(auth.row, [], nowMs, isNoticed).writes } : await compare(beat, row, sessions, isNoticed);
-  const taken = new Set<string>(request.front_records_taken);
+  const round = due ? await roundOf(beat, row, sessions, isNoticed) : null;
   // 受け取れない版には渡さないので、残さない
-  const records = tells ? [...(row?.records ?? []).filter(({ record_id }) => !taken.has(record_id)), ...(round?.records ?? [])].slice(-FRONT_RECORDS_MAX) : [];
+  const records = tells ? recordsToTell(row, round, request.front_records_taken) : [];
   if (isExpired()) return NOT_CHECKED;
-  // 照らさない回は、受け取ったと返った記録だけを消す
-  const write = watchWrite(beat, read, round ?? { candidates: row?.candidates ?? [], isWaiting: row?.purge_pending !== undefined }, records, outdated);
+  const writes = writesOf(beat, read, round, records, outdated);
   // 読んだ後に依頼が作られていれば外れる。この回は無かったことにし、次の回に同じ行から続ける
-  const writes = [...(write === null ? [] : [write]), ...(round?.writes ?? [])];
   if (writes.length > 0 && !(await writeAtomically(deps.db, writes, log)).ok) return NOT_CHECKED;
-  logRecords(log, round?.records ?? []);
-  if (round !== null && round.remaining > 0) log.info("食い違いの頼みと知らせの一部を、次の回に回した", { machine_id: auth.machineId, remaining: round.remaining });
-  if (round?.isWoken === true) await local.wakeForInput(deps.db, auth.userId, auth.machineId);
-  for (const row of round?.restarts ?? []) await restart(beat, row);
-  return {
-    reply: { ...(round === null || round.fixes.length === 0 ? {} : { front_fixes_wanted: [...round.fixes] }), ...(records.length === 0 ? {} : { front_records: records }) },
-    checked: { ...(round === null ? {} : { front_checked_at: isoOf(nowMs) }), ...(round?.hasStates === true ? { front_states_checked_at: isoOf(nowMs) } : {}) },
-  };
+  if (round !== null) await followUp(beat, round);
+  return replyOf(round, records, nowMs);
 }
 
 /** 照らす段。失敗しても長くかかっても、応答と短い道の控えを変えないよう、何もしなかった結果を返す */

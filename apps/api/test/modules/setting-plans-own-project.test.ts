@@ -310,3 +310,34 @@ describe("ミッションのセッション", () => {
     for (const [change] of CHANGES.filter(([{ kind }]) => /^(secret_(update|delete)|repository_(remove|documents)|seat_|cloud_)/.test(kind))) expect(await w.plan(role, change), change.kind).toEqual(refused("not_in_mission"));
   });
 });
+
+// 現状固定（#4232）。期待値は settingPlansCreate と isOwn を分ける前の出力である
+describe("案を受けるときの現状", () => {
+  it("プロジェクトを書かないリポジトリの追加は、自分のプロジェクトのものとして受ける", async () => {
+    const w = await setup();
+    await w.planned("organizer", { kind: "repository_add", github_repo: "acme/guide" });
+    expect((await w.listed())[0]?.changes[0]?.change).toEqual({ kind: "repository_add", project_id: PRJ, github_repo: "acme/guide" });
+  });
+
+  it("チームのシークレットは、自分のチームのもので、渡すのが自分のプロジェクトだけのときに限る", async () => {
+    const w = await setup();
+    const entry = (team_id: string, project_ids: string[]) => ({ ...ENTRY, place: { holder: "team", team_id, project_ids } });
+    for (const change of [entry(OTHER_TEAM, [PRJ]), entry(TEAM, [PRJ, SEEN_PRJ])]) expect(await w.plan("organizer", change)).toEqual(refused("not_found"));
+    expect(await w.plan("organizer", { kind: "secret_delete", target: { holder: "team", team_id: OTHER_TEAM }, name: NAME })).toEqual(refused("not_found"));
+  });
+
+  it("本人がプロジェクトを見られなくなっていれば、番号を付けずに not_found で断る", async () => {
+    const w = await setup();
+    w.project(PRJ, OTHER_TEAM, { name: "acme-web" });
+    expect(await w.plan("organizer", { kind: "project_archive", project_id: PRJ })).toEqual(refused("not_found", null));
+    expect(await w.plan("organizer")).toEqual(refused("not_found", null));
+  });
+
+  it("役の無い案は role_read_only で断り、変更の無い依頼はどの役にも今の設定を返す", async () => {
+    const w = await setup();
+    for (const role of [undefined, "other"] as const) {
+      expect(await w.plan(role, { kind: "project_archive", project_id: PRJ })).toEqual(refused("role_read_only", null));
+      expect(await w.plan(role)).toMatchObject({ result: "project_settings", settings: { project: { project_id: PRJ } } });
+    }
+  });
+});

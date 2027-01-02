@@ -4,7 +4,7 @@ import { delegationCodec, delegationKey, type DelegationRow } from "@nd-factory/
 import { utcDateTime } from "@nd-factory/contracts/values";
 import type { AuditChannel } from "@nd-factory/core/audit";
 import type { Db } from "@nd-factory/core/db";
-import type { Handler, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, parseId } from "@nd-factory/core/ids";
 import { createProjectsOfTeams, loadProject, personOf, projectPk } from "../projects/rows.ts";
 import { DEFAULT_PAGE_LIMIT, failed } from "../teams/rules.ts";
@@ -128,65 +128,83 @@ function viewOf(rows: readonly AuditRow[], facts: ActorFacts, reader: Id<"usr">,
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: failed(status, reason), writes: [] });
 
-// 認可は、project_id があればそのプロジェクトを、無ければチームを照らし終えている。持ち主はすべて、メンバーは自分と、自分の委任と、自分のミッションのセッションの AI の記録だけを読む
-const auditRecordsListHandler: Handler = async (raw, ctx) => {
-  const item = raw as ListItem;
-  if (item.cursor !== undefined && !isCursor(item.cursor)) return refuse(400, "item_invalid");
+// 読むプロジェクト。指したプロジェクトがチームのものでなければ null
+async function projectIdsOf({ db, principal }: HandlerContext, { team_id, project_id }: ListItem): Promise<readonly Id<"prj">[] | null> {
+  // 認可が照らしたのはプロジェクトだけなので、指したチームのものかはここで照らす
+  if (project_id !== undefined) return (await loadProject(db, project_id))?.row.current_team_id === team_id ? [project_id] : null;
+  const projectIds = (await createProjectsOfTeams(db)([team_id])).map((p) => p.projectId);
+  // 認可の後に割り当てられたプロジェクトを、範囲の外の委任へ見せない
+  return principal.kind === "delegation" ? projectIds.filter((id) => principal.scope.projectIds.includes(id)) : projectIds;
+}
 
-  let projectIds: readonly Id<"prj">[];
-  if (item.project_id !== undefined) {
-    // 認可が照らしたのはプロジェクトだけなので、指したチームのものかはここで照らす
-    if ((await loadProject(ctx.db, item.project_id))?.row.current_team_id !== item.team_id) return refuse(404, "not_found");
-    projectIds = [item.project_id];
-  } else {
-    projectIds = (await createProjectsOfTeams(ctx.db)([item.team_id])).map((p) => p.projectId);
-    // 認可の後に割り当てられたプロジェクトを、範囲の外の委任へ見せない
-    const { principal } = ctx;
-    if (principal.kind === "delegation") projectIds = projectIds.filter((id) => principal.scope.projectIds.includes(id));
-  }
+// 返す記録か。self は、自分の分だけを読む人（メンバー）。持ち主なら null
+function isWanted(row: AuditRow, { actor, entry }: ListItem, self: Id<"usr"> | null): boolean {
+  const user = userOf(row);
+  const isReadable = self === null || user === self || row.owner_id === self;
+  return isReadable && (actor === undefined || user === actor) && (entry === undefined || ENTRY_OF[row.channel as Exclude<AuditChannel, "migration">] === entry);
+}
 
-  const self = ctx.authz.role === "owner" ? null : personOf(ctx);
-  const wanted = (row: AuditRow): boolean => {
-    const user = userOf(row);
-    return (self === null || user === self || row.owner_id === self) && (item.actor === undefined || user === item.actor) && (item.entry === undefined || ENTRY_OF[row.channel as Exclude<AuditChannel, "migration">] === item.entry);
-  };
-
-  // 本人にだけ見せる対象は、本人の委任とミッションの AI にも見せない（decisions の canRead と同じ）
-  const reader = ctx.principal.kind === "human" ? ctx.principal.userId : null;
-  const partitions: readonly Partition[] = [
-    ...projectIds.map((id) => ({ pk: projectPk(id), has: () => true })),
+// 読む区切り。本人にだけ見せる対象は、本人の委任とミッションの AI にも見せない（decisions の canRead と同じ）
+function partitionsOf({ principal }: HandlerContext, item: ListItem, projectIds: readonly Id<"prj">[], self: Id<"usr"> | null): readonly Partition[] {
+  const projects = projectIds.map((id) => ({ pk: projectPk(id), has: () => true }));
+  if (principal.kind !== "human") return projects;
+  const reader = principal.userId;
+  return [
+    ...projects,
     // チームの区切りは、チームのオーナー本人にだけ返す。委任とミッションの AI には返さない。プロジェクトで絞ったときは当たらない
-    ...(reader === null || self !== null || item.project_id !== undefined ? [] : [{ pk: teamAuditPk(item.team_id), has: () => true }]),
-    ...(reader === null ? [] : [{ pk: `USER#${reader}`, has: (row: AuditRow) => row.owner_id === reader && projectIds.some((id) => id === row.project_id) }]),
+    ...(self !== null || item.project_id !== undefined ? [] : [{ pk: teamAuditPk(item.team_id), has: () => true }]),
+    { pk: `USER#${reader}`, has: (row: AuditRow) => row.owner_id === reader && projectIds.some((id) => id === row.project_id) },
   ];
+}
 
-  const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
+// 読む範囲の、並びの鍵の下端と上端。続きのカーソルがあれば、上端をそこまで下げる
+function rangeOf({ from, to, cursor }: ListItem): { readonly low: string; readonly before: string } {
   const iso = (at: string): string => new Date(at).toISOString();
-  const low = item.from === undefined ? "0" : iso(item.from);
-  let before = item.to === undefined ? AFTER_ALL : `${iso(item.to)}#${AFTER_ALL}`;
-  if (item.cursor !== undefined && item.cursor < before) before = item.cursor;
+  const low = from === undefined ? "0" : iso(from);
+  const before = to === undefined ? AFTER_ALL : `${iso(to)}#${AFTER_ALL}`;
+  return { low, before: cursor !== undefined && cursor < before ? cursor : before };
+}
 
+// 当たる記録を 1 ページ分だけ読む。next は続きのカーソルで、続きが無ければ null
+async function readShown(db: Db, partitions: readonly Partition[], item: ListItem, isShown: (row: AuditRow) => boolean): Promise<{ readonly shown: readonly AuditRow[][]; readonly next: string | null }> {
+  const limit = item.limit ?? DEFAULT_PAGE_LIMIT;
+  const range = rangeOf(item);
+  let { before } = range;
   const found: AuditRow[][] = [];
   let more = true;
   for (let reads = 0; more && reads < MAX_READS && found.length <= limit; reads += 1) {
-    const page = await readRequests(ctx.db, partitions, low, before);
-    found.push(...page.requests.filter((rows) => wanted(rows[0]!)));
+    const page = await readRequests(db, partitions, range.low, before);
+    found.push(...page.requests.filter((rows) => isShown(rows[0]!)));
     more = page.next !== null;
     before = page.next ?? before;
   }
   const shown = found.slice(0, limit);
-  const next = found.length > limit ? requestKey(shown.at(-1)![0]!) : more ? before : null;
+  return { shown, next: found.length > limit ? requestKey(shown.at(-1)![0]!) : more ? before : null };
+}
 
-  const userIds = [...new Set(shown.flatMap((rows) => userOf(rows[0]!) ?? []))];
-  const names = new Map(await Promise.all(userIds.map(async (id) => [id, await displayNameOf(ctx.db, id)] as const)));
-  const delegations = new Map(shown.flatMap((rows) => {
-    const user = userOf(rows[0]!);
-    const delegationId = delegationOf(rows[0]!);
+// 記録の要約の行から、主体の表示の材料を引く
+async function actorFactsOf(db: Db, rows: readonly AuditRow[]): Promise<ActorFacts> {
+  const userIds = [...new Set(rows.flatMap((row) => userOf(row) ?? []))];
+  const names = new Map(await Promise.all(userIds.map(async (id) => [id, await displayNameOf(db, id)] as const)));
+  const delegations = new Map(rows.flatMap((row) => {
+    const user = userOf(row);
+    const delegationId = delegationOf(row);
     return user === null || delegationId === null ? [] : [[delegationId, user] as const];
   }));
-  const clients = new Map(await Promise.all([...delegations].map(async ([delegationId, user]) => [delegationId, await clientNameOf(ctx.db, user, delegationId)] as const)));
-  const numbers = await missionNumbersOf(ctx.db, shown.map((rows) => rows[0]!));
-  return { result: { ok: true, items: shown.map((rows) => viewOf(rows, { names, clients, numbers }, personOf(ctx), item.team_id)), next_cursor: next }, writes: [] };
+  const clients = new Map(await Promise.all([...delegations].map(async ([delegationId, user]) => [delegationId, await clientNameOf(db, user, delegationId)] as const)));
+  return { names, clients, numbers: await missionNumbersOf(db, rows) };
+}
+
+// 認可は、project_id があればそのプロジェクトを、無ければチームを照らし終えている。持ち主はすべて、メンバーは自分と、自分の委任と、自分のミッションのセッションの AI の記録だけを読む
+const auditRecordsListHandler: Handler = async (raw, ctx) => {
+  const item = raw as ListItem;
+  if (item.cursor !== undefined && !isCursor(item.cursor)) return refuse(400, "item_invalid");
+  const projectIds = await projectIdsOf(ctx, item);
+  if (projectIds === null) return refuse(404, "not_found");
+  const self = ctx.authz.role === "owner" ? null : personOf(ctx);
+  const { shown, next } = await readShown(ctx.db, partitionsOf(ctx, item, projectIds, self), item, (row) => isWanted(row, item, self));
+  const facts = await actorFactsOf(ctx.db, shown.map((rows) => rows[0]!));
+  return { result: { ok: true, items: shown.map((rows) => viewOf(rows, facts, personOf(ctx), item.team_id)), next_cursor: next }, writes: [] };
 };
 
 export const createAuditHandlers = (): Readonly<Record<string, Handler>> => ({ "audit_records.list": auditRecordsListHandler });

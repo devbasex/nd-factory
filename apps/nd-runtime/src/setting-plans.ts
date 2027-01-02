@@ -151,8 +151,11 @@ function refusedChangeOf(raw: unknown): Extract<SettingPlanOutcome, { result: "r
   return null;
 }
 
+/** コマンドを進めずに終わるときの、終了コードと、標準エラーに出す文 */
+type Stopped = { readonly code: 1 | 2; readonly lines: readonly string[] };
+
 /** 案のファイルを読む。読めないか形が違えば、終了コードと理由の文 */
-async function readPlanFile(file: string): Promise<{ readonly changes: ProposedSettingChange[] } | { readonly code: 1 | 2; readonly lines: readonly string[] }> {
+async function readPlanFile(file: string): Promise<{ readonly changes: ProposedSettingChange[] } | Stopped> {
   let raw: unknown;
   try {
     raw = JSON.parse(await readFile(file, "utf8"));
@@ -199,6 +202,11 @@ async function withHeldBytes(changes: readonly ProposedSettingChange[], heldDir:
     checked.push({ ...change, held_bytes });
   }
   return checked;
+}
+
+/** 受けられた案が使う預けた値を、案の期限まで残す */
+async function keepEntries(changes: readonly ProposedSettingChange[], heldDir: string | undefined): Promise<void> {
+  for (const change of changes) if (change.kind === "secret_entry" && change.held !== undefined) await keepHeld(change.held, heldDir);
 }
 
 /** 案を受けたことと、利用者に頼むこと */
@@ -250,90 +258,90 @@ function readArgs(args: readonly string[]): { readonly action: "show" | "plan" |
   return os.success ? { action, file: values.file, os: os.data } : { error: null };
 }
 
+/** 頼まれたこと。source は、預ける値の出どころ（hold だけ）。file は案のファイル（plan だけ）、os は追加する PC の OS（add-pc だけ） */
+type Command = { readonly source: HeldSource } | { readonly file: string | undefined; readonly os: MachineOs | undefined };
+
+/** 引数から、頼まれたことを決める */
+function commandOf(args: readonly string[]): Command | Stopped {
+  // どの役でもできない頼みは、使い方の誤りでなく、理由と別の道を返して断る
+  const asked = refusedAskOf(args[0] ?? "");
+  if (asked !== null) return { code: 1, lines: [reasonText(asked)] };
+  if (args[0] === "hold") {
+    const source = readHoldArgs(args.slice(1));
+    return source === null ? { code: 2, lines: [reasonText("hold_args_invalid")] } : { source };
+  }
+  const parsed = readArgs(args);
+  return "error" in parsed ? { code: 2, lines: parsed.error === null ? [USAGE] : [parsed.error, USAGE] } : parsed;
+}
+
+/** 依頼に載せる変更。案のファイルが無い下位のコマンドでは空 */
+async function changesOf(file: string | undefined, heldDir: string | undefined): Promise<{ readonly changes: ProposedSettingChange[] } | Stopped> {
+  if (file === undefined) return { changes: [] };
+  const read = await readPlanFile(file);
+  if ("code" in read) return read;
+  const checked = await withHeldBytes(read.changes, heldDir);
+  return "result" in checked ? { code: 1, lines: [refusalText(checked)] } : { changes: checked };
+}
+
+/** コマンドの終わり方。終了コードが 0 なら標準出力に、ほかは標準エラーに、文を出す */
+type Ending = Stopped | { readonly code: 0; readonly lines: readonly string[] };
+
+/** 読んだ設定か、PC を追加する OS があれば、追加の案内 */
+function settingsEnding(outcome: Extract<SettingPlanOutcome, { result: "settings" | "project_settings" }>, os: MachineOs | undefined, sessionId: string): Ending {
+  if (os === undefined) return { code: 0, lines: [JSON.stringify(outcome.settings, null, 2)] };
+  // 開発のセッションの応答。PC の追加は、ミッションのセッションだけで案内する
+  if (outcome.result === "project_settings") return { code: 1, lines: [reasonText("not_mission")] };
+  const { machine_id, conversation_id } = outcome.settings.session;
+  if (conversation_id === null) return { code: 1, lines: ["この会話が、まだサーバーに届いていません。少し待ってから、もう一度実行してください"] };
+  return { code: 0, lines: [addPcGuide(os, sessionId, { machine_id, conversation_id })] };
+}
+
+/** 依頼の結果から決まる終わり方 */
+function endingOf(outcome: z.infer<typeof resultFile>, changes: readonly ProposedSettingChange[], os: MachineOs | undefined, sessionId: string): Ending {
+  switch (outcome.result) {
+    case "settings":
+    case "project_settings":
+      return settingsEnding(outcome, os, sessionId);
+    case "planned":
+      return { code: 0, lines: plannedLines(changes) };
+    // 確認なしの変更の結果。この版は mode を送らないので届かない（#3977）
+    case "changed":
+      throw new Error("頼んでいない変更の結果が届いた");
+    case "refused":
+      return { code: 1, lines: [refusalText(outcome)] };
+    case "failed":
+      return { code: 1, lines: [`送れませんでした: ${outcome.text}`] };
+  }
+}
+
+/** 終わり方の文を出し、終了コードを返す */
+function finish(io: Io, { code, lines }: Ending): number {
+  for (const line of lines) {
+    if (code === 0) io.out(line);
+    else io.err(line);
+  }
+  return code;
+}
+
 /**
  * `nd-settings show|plan|add-pc|hold`。
  * 終了コード: 0 できた・1 断られたか届かなかった・2 引数の誤り
  */
 export async function ndSettingsCommand(args: readonly string[], io: Io, deps: SettingsDeps = {}): Promise<number> {
-  // どの役でもできない頼みは、使い方の誤りでなく、理由と別の道を返して断る
-  const asked = refusedAskOf(args[0] ?? "");
-  if (asked !== null) {
-    io.err(reasonText(asked));
-    return 1;
-  }
-  const source = args[0] === "hold" ? readHoldArgs(args.slice(1)) : undefined;
-  if (source === null) {
-    io.err(reasonText("hold_args_invalid"));
-    return 2;
-  }
-  const parsed = source === undefined ? readArgs(args) : { file: undefined, os: undefined };
-  if ("error" in parsed) {
-    if (parsed.error !== null) io.err(parsed.error);
-    io.err(USAGE);
-    return 2;
-  }
-  const { file, os } = parsed;
+  const command = commandOf(args);
+  if ("code" in command) return finish(io, command);
   const place = await containerPlace(io.home, deps.relayRoot ?? RELAY_ROOT);
-  if (place === null) {
-    io.err("nd-settings は、セッションのコンテナの中で実行します");
-    return 1;
-  }
-  if (source !== undefined) return await holdCommand(source, io, join(place.dir, PLANS_DIR), deps);
-  let changes: ProposedSettingChange[] = [];
-  if (file !== undefined) {
-    const read = await readPlanFile(file);
-    if ("code" in read) {
-      for (const line of read.lines) io.err(line);
-      return read.code;
-    }
-    const checked = await withHeldBytes(read.changes, deps.heldDir);
-    if ("result" in checked) {
-      io.err(refusalText(checked));
-      return 1;
-    }
-    changes = checked;
-  }
+  if (place === null) return finish(io, { code: 1, lines: ["nd-settings は、セッションのコンテナの中で実行します"] });
+  const dir = join(place.dir, PLANS_DIR);
+  if ("source" in command) return await holdCommand(command.source, io, dir, deps);
+  const read = await changesOf(command.file, deps.heldDir);
+  if ("code" in read) return finish(io, read);
+  const { changes } = read;
   const request: z.infer<typeof requestFile> = { request_id: newIdempotencyKey(createClock()), changes };
-  const outcome = await relayAndWait(join(place.dir, PLANS_DIR), request, resultFile, deps);
-  if (outcome === null) {
-    io.err(NOT_DELIVERED);
-    return 1;
-  }
-  switch (outcome.result) {
-    case "settings":
-      if (os !== undefined) {
-        const { machine_id, conversation_id } = outcome.settings.session;
-        if (conversation_id === null) {
-          io.err("この会話が、まだサーバーに届いていません。少し待ってから、もう一度実行してください");
-          return 1;
-        }
-        io.out(addPcGuide(os, place.id, { machine_id, conversation_id }));
-        return 0;
-      }
-      io.out(JSON.stringify(outcome.settings, null, 2));
-      return 0;
-    case "project_settings":
-      // 開発のセッションの応答。PC の追加は、ミッションのセッションだけで案内する
-      if (os !== undefined) {
-        io.err(reasonText("not_mission"));
-        return 1;
-      }
-      io.out(JSON.stringify(outcome.settings, null, 2));
-      return 0;
-    case "planned":
-      for (const change of changes) if (change.kind === "secret_entry" && change.held !== undefined) await keepHeld(change.held, deps.heldDir);
-      for (const line of plannedLines(changes)) io.out(line);
-      return 0;
-    // 確認なしの変更の結果。この版は mode を送らないので届かない（#3977）
-    case "changed":
-      throw new Error("頼んでいない変更の結果が届いた");
-    case "refused":
-      io.err(refusalText(outcome));
-      return 1;
-    case "failed":
-      io.err(`送れませんでした: ${outcome.text}`);
-      return 1;
-  }
+  const outcome = await relayAndWait(dir, request, resultFile, deps);
+  if (outcome === null) return finish(io, { code: 1, lines: [NOT_DELIVERED] });
+  if (outcome.result === "planned") await keepEntries(changes, deps.heldDir);
+  return finish(io, endingOf(outcome, changes, command.os, place.id));
 }
 
 // ---- nd ランタイムの側 ----
