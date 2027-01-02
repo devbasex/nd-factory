@@ -29,13 +29,16 @@ type Held = { readonly connections: readonly Connection[]; readonly groups: read
 
 /** ページの様子。leaving と checking のほかは、人が次を選ぶまで変わらない */
 type Scene =
-  | { readonly kind: "leaving" | "checking" | "choose" | "done" | "denied" | "expired" | "unregistered" | "offline" | "gone" }
+  | { readonly kind: "leaving" | "checking" | "choose" | "done" | "denied" | "expired" | "unregistered" | "offline" | "gone" | "domainMissing" }
   | { readonly kind: "missing"; readonly scopes: readonly string[] }
+  | { readonly kind: "mismatch"; readonly account: string | null; readonly domains: readonly string[] }
   | { readonly kind: "failed"; readonly text: MessageKey };
 
 const SCOPE = "https://www.googleapis.com/auth/";
 /** 権限の、利用者に出す名前。種類の宣言の権限がすべてあることは、テストが見る @internal */
 export const SCOPE_NAMES: Readonly<Partial<Record<string, MessageKey>>> = {
+  openid: "screens.connectGoogle.scopes.identity",
+  [`${SCOPE}userinfo.email`]: "screens.connectGoogle.scopes.email",
   [`${SCOPE}drive.readonly`]: "screens.connectGoogle.scopes.driveRead",
   [`${SCOPE}drive.metadata.readonly`]: "screens.connectGoogle.scopes.driveMetadata",
   [`${SCOPE}documents.readonly`]: "screens.connectGoogle.scopes.documents",
@@ -49,6 +52,7 @@ const REFUSED: Readonly<Partial<Record<string, Scene>>> = {
   connection_denied: { kind: "denied" },
   connection_flow_invalid: { kind: "expired" },
   connector_app_missing: { kind: "unregistered" },
+  domain_missing: { kind: "domainMissing" },
   feature_disabled: { kind: "gone" },
   not_found: { kind: "gone" },
 };
@@ -58,6 +62,7 @@ function sceneOf(outcome: Exclude<WriteOutcome, { kind: "confirmed" }>): Scene {
   if (outcome.kind === "offline") return { kind: "offline" };
   if (outcome.kind !== "rejected") return { kind: "failed", text: "screens.connectGoogle.failed.unknown" };
   if (outcome.reason === "connection_scope_missing") return { kind: "missing", scopes: outcome.missing_scopes ?? [] };
+  if (outcome.reason === "connection_company_mismatch") return { kind: "mismatch", account: outcome.account ?? null, domains: outcome.company_domains ?? [] };
   return REFUSED[outcome.reason] ?? { kind: "failed", text: reasonKey(outcome.reason) };
 }
 
@@ -239,8 +244,22 @@ function SceneCard({ scene, team, onAgain }: { scene: Scene; team: Team; onAgain
           </ul>
         </Card>
       );
+    case "mismatch":
+      return (
+        <Card scene="mismatch" tone="failed" title="screens.connectGoogle.mismatch.title" body={t("screens.connectGoogle.mismatch.body", { team: team.name })} acts={again}>
+          <dl>
+            <dt>{t("screens.connectGoogle.mismatch.account")}</dt>
+            <dd>{scene.account ?? t("screens.connectGoogle.mismatch.unknown")}</dd>
+            <dt>{t("screens.connectGoogle.mismatch.domains")}</dt>
+            {scene.domains.map((domain) => (
+              <dd key={domain}>{domain}</dd>
+            ))}
+          </dl>
+        </Card>
+      );
     case "unregistered":
-      return <Unregistered team={team} />;
+    case "domainMissing":
+      return <OwnerNeeded scene={scene.kind} team={team} />;
     case "failed":
       return <Card scene="failed" tone="failed" title="screens.connectGoogle.failed.title" body={t(scene.text)} acts={again} />;
     case "expired":
@@ -253,16 +272,16 @@ function SceneCard({ scene, team, onAgain }: { scene: Scene; team: Team; onAgain
   }
 }
 
-/** チームがアプリを登録していない。オーナーには登録する所を、メンバーにはだれに頼むかを出す */
-function Unregistered({ team: { team_id, name, my_role } }: { team: Team }) {
+/** チームが、アプリか会社のドメインを登録していない。オーナーには登録する所を、メンバーにはだれに頼むかを出す */
+function OwnerNeeded({ scene, team: { team_id, name, my_role } }: { scene: "unregistered" | "domainMissing"; team: Team }) {
   const { t } = useI18n();
   const isOwner = my_role === "owner";
   const register = (
     <Link className="nd-button" data-variant="primary" to={teamConnectorsPath(team_id)}>
-      {t("screens.connectGoogle.unregistered.register")}
+      {t(`screens.connectGoogle.${scene}.register`)}
     </Link>
   );
-  return <Card scene="unregistered" title="screens.connectGoogle.unregistered.title" body={t(`screens.connectGoogle.unregistered.${isOwner ? "owner" : "member"}`, { team: name })} acts={isOwner ? register : <Back isPrimary />} />;
+  return <Card scene={scene} title={`screens.connectGoogle.${scene}.title`} body={t(`screens.connectGoogle.${scene}.${isOwner ? "owner" : "member"}`, { team: name })} acts={isOwner ? register : <Back isPrimary />} />;
 }
 
 type CardProps = { scene: Scene["kind"]; tone?: "done" | "failed"; title: MessageKey; body: string; acts?: ReactNode; children?: ReactNode };

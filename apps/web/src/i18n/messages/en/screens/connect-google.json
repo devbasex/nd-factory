@@ -36,6 +36,19 @@
         "owner": "Once only, create an app in your company's Google Cloud and register it with the team \"{{team}}\". After that, members connect just by giving permission.",
         "register": "Register the app"
       },
+      "mismatch": {
+        "title": "This account is from a different company",
+        "body": "The account you chose does not belong to a company that the team \"{{team}}\" can use, so nothing was connected. Connect again and choose an account from a company listed here.",
+        "account": "Account you chose",
+        "unknown": "Could not be confirmed",
+        "domains": "Companies you can use"
+      },
+      "domainMissing": {
+        "title": "Your team has not registered a company domain yet",
+        "member": "The team \"{{team}}\" has not registered its company domain (such as example.com), so nothing was connected. Only a team owner can register it. Ask a team owner to register it in Settings, under Team, Connectors.",
+        "owner": "To keep accounts from other companies out, register your company domain (such as example.com) with the team \"{{team}}\". Until then, no one can connect to Google.",
+        "register": "Register the company domain"
+      },
       "offline": {
         "title": "You are offline",
         "body": "Once you are online, press the button again."
@@ -47,6 +60,8 @@
       "again": "Connect again",
       "back": "Back to the conversation",
       "scopes": {
+        "identity": "Confirm the company of your account",
+        "email": "Confirm the email address of your account",
         "driveRead": "Read files in Drive",
         "driveMetadata": "Read names and locations of files in Drive",
         "documents": "Read documents",

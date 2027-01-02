@@ -123,6 +123,16 @@
 {
 "ok": false,
 "status": 409,
+"reason": "connection_company_mismatch"
+},
+{
+"ok": false,
+"status": 409,
+"reason": "domain_missing"
+},
+{
+"ok": false,
+"status": 409,
 "reason": "connection_taken"
 },
 {
