@@ -149,6 +149,26 @@ describe("移している途中と失敗", () => {
     expect([shown.part("move-stages")!.dataset["stage"], shown.control("move-cancel")]).toEqual(["wake", null]);
   });
 
+  it.each([
+    [true, "自動で続けます"],
+    [false, "「もう一度試す」を押すと、始められます"],
+  ])("移す先が空くのを待つ間は、失敗でなく待ちとして 1 か所にだけ出し、もう一度試せる（自動で続く: %s。#4265）", async (resumes, next) => {
+    const problem = { code: "storage_reserving", text: "", waiting: { resumes } };
+    const shown = await show(feedOf([container({ problem }), target({ state: "moved", moved_to: OFFICE, step: "container", problem })]));
+    expect([shown.part("move-failed"), shown.part("control-problem")]).toEqual([null, null]);
+    expect(shown.part("move-waiting")!.getAttribute("role")).toBe("status");
+    expect(shown.textOf("move-waiting")).toContain("家の Mac mini での再開を待っています");
+    expect(shown.textOf("move-waiting")).toContain(next);
+    await shown.press(shown.control("move-retry"));
+    expect(shown.sent("session_containers.resume")).toEqual([{ ...AT_OFFICE, to_machine_id: HOME }]);
+  });
+
+  it("移す先が待っても通らない上限なら、失敗として、今の値・上限・減らし方を出す（#4265）", async () => {
+    const problem = { code: "storage_low", text: "", capacity: { now: 95, limit: 90, unit: "GB", reduce: "remove" } };
+    const shown = await show(feedOf([container({ problem }), target({ state: "moved", moved_to: OFFICE, step: "container", problem })]));
+    expect(shown.textOf("move-failed")).toMatch(/再開できませんでした.*今の値: 95.*上限: 90.*使わないものを削除/u);
+  });
+
   it("失敗の理由を 1 か所にだけ出し、もう一度は同じ PC へ、元の PC でも再開できる", async () => {
     const problem = { code: "carry_invalid", text: "" };
     const shown = await show(feedOf([container({ problem }), target({ state: "moved", moved_to: OFFICE, step: "carry", problem })]));

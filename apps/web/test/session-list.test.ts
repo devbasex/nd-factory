@@ -103,6 +103,14 @@ describe("セッションのコンテナの状態", () => {
     expect(byMachine([machine("pc")], rows).map((m) => [m.active, idsOf(m.live), idsOf(m.stopped)])).toEqual([[0, ["talk"], []]]);
   });
 
+  it.each(["failed", "stopped"] as const)("ストレージが空くのを待つセッション（%s）は、失敗とも停止中とも分けて開始待ちにする。上限で断られたものと、欄の無い行は今までどおりにする（#4265）", (state) => {
+    const before = stateOf([talk("working")], state);
+    const withProblem = (over: object) => stateOf([talk("working")], state, false, { code: "storage_low", text: "", ...over });
+    for (const resumes of [true, false]) expect(withProblem({ waiting: { resumes } })).toEqual({ talk: "startWaiting" });
+    expect(withProblem({ capacity: { now: 95, limit: 90, unit: "GB", reduce: "remove" } })).toEqual(before);
+    expect(withProblem({})).toEqual(before);
+  });
+
   it("同じコンテナで始め直した会話では、最後に始まったものだけにコンテナとキューの動きを当てる", () => {
     const past = talk("ended", { session_id: "past", started_at: "2026-01-01T00:00:00.000Z" });
     expect(stateOf([past, talk("waiting")], "running", true)).toEqual({ talk: "running", past: "stopped" });

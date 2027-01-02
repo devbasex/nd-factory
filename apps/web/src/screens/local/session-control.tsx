@@ -4,7 +4,7 @@ import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatShortDateTime } from "../../i18n/format.ts";
-import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
+import type { MessageKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { ConfirmDialog } from "../../ui/confirm-dialog.tsx";
 import { MenuGroup, type MenuIcon, MenuItem, MenuToggle } from "../../ui/menu.tsx";
@@ -26,6 +26,7 @@ import { HandoffOffer, MoveNotice, MovePicker, type SessionMove, useSessionMove 
 import { useGive, useResume } from "./session-secrets.tsx";
 import { UnsavedCounts } from "./unsaved-counts.tsx";
 import type { SessionQueue } from "./queue-view.ts";
+import { StartProblem } from "./start-problem.tsx";
 import { SubProblemsNote } from "./sub-problems-note.tsx";
 import { SessionFrontNotices } from "./session-front-notices.tsx";
 import { SessionRefusalsNote } from "./session-refusals-note.tsx";
@@ -548,8 +549,8 @@ export function ProgressNotices({ control }: { control: SessionControl }) {
       {/* 再起動を取りやめたときと、再起動の停止の後に再開を断られたときは、停止中のまま理由を出す。止めるのに失敗した後に動いている扱いに戻ったセッションも、理由を残す（#1602） */}
       {/* 別の PC での再開に失敗した理由は、MoveNotice が次の操作と一緒に出す */}
       {PROBLEM_STATES.includes(container.state) && container.problem !== null && move?.phase?.kind !== "failed" ? (
-        <div role="alert" data-part="control-problem" data-code={container.problem.code}>
-          <p>{t(reasonKey(container.problem.code))}</p>
+        <div role={container.problem.waiting === undefined ? "alert" : "status"} data-part="control-problem" data-code={container.problem.code}>
+          <StartProblem problem={container.problem} again="local.control.resume" />
           {refusal === null ? null : <p>{t(refusal)}</p>}
           {container.problem.code === "repository_broken" ? <BrokenRepositories problem={container.problem} /> : null}
           {/* 止めるのに失敗したら、次にすることとして、もう一度止めるボタンを添える */}

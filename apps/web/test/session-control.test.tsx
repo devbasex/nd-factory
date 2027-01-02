@@ -78,6 +78,33 @@ describe("停止・再開・削除のボタン", () => {
     expect(refused.querySelector('[data-part="control-problem"]')!.textContent).toMatch(/再開できませんでした.*チームがオフです/u);
   });
 
+  describe("ストレージの上限で始められなかったとき（#4265）", () => {
+    const noticeOf = (over: object) => {
+      const host = show(container({ state: "failed", problem: { code: "storage_reserving", text: "", ...over } }));
+      return { notice: host.querySelector<HTMLElement>('[data-part="control-problem"]')!, buttons: buttons(host) };
+    };
+    it.each([
+      [true, "自動で続けます", "もう一度"],
+      [false, "「再開」を押すと、始められます", "自動で"],
+    ])("空くのを待つ間は、失敗でなく待ちとして出し、「再開」を押せる（自動で続く: %s）", (resumes, next, other) => {
+      const shown = noticeOf({ waiting: { resumes } });
+      expect(shown.notice.getAttribute("role")).toBe("status");
+      expect(shown.notice.textContent).toContain("頼んだものは残っています");
+      expect(shown.notice.textContent).toContain(next);
+      expect(shown.notice.textContent).not.toContain(other);
+      expect(shown.buttons).toContainEqual(["resume", false]);
+    });
+    it("待っても通らないときは、今の値・上限・減らし方を出し、待てば始められるとは書かない", () => {
+      const { notice } = noticeOf({ capacity: { now: 95, limit: 90, unit: "GB", reduce: "remove" } });
+      expect(notice.getAttribute("role")).toBe("alert");
+      expect(notice.textContent).toMatch(/待っても、このままでは始められません.*今の値: 95.*上限: 90.*使わないものを削除/u);
+    });
+    it("どちらの欄も無い行では、理由だけを失敗として出す", () => {
+      const { notice } = noticeOf({});
+      expect([notice.getAttribute("role"), notice.textContent]).toEqual(["alert", "PC のディスクの空き容量を確保しているため、コンテナを起動しませんでした。確保が終わってから、やり直してください"]);
+    });
+  });
+
   it("壊れたリポジトリの名前を理由の下に出し、載せきれなかったら、残りの数と全部を見る方法を出す（#4047）", () => {
     const notice = (over: object) => show(container({ state: "stopped", problem: { code: "repository_broken", text: "web\nweb/tools", ...over } })).querySelector('[data-part="control-problem"]')!;
     const cut = notice({ repositories_remaining: 1200 });

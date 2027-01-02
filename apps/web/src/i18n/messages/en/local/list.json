@@ -6,11 +6,16 @@
         "attention": "Needs attention",
         "stopFailed": "Stop failed",
         "startFailed": "Start failed",
+        "startWaiting": "Waiting to start",
         "running": "Running",
         "idle": "Awaiting input",
         "paused": "Paused",
         "unknown": "Unknown state",
         "stopped": "Stopped"
+      },
+      "startWaiting": {
+        "resumes": "Continues automatically when there is room",
+        "again": "You can start it again once there is room"
       },
       "mode": {
         "label": "Arrange the list",

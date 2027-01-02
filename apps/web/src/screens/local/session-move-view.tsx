@@ -4,7 +4,6 @@ import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
 import { formatDateTime } from "../../i18n/format.ts";
-import { reasonKey } from "../../i18n/translate.ts";
 import { machineSettingsPath } from "../../routes/route-table.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
@@ -16,6 +15,7 @@ import type { SessionFeed } from "./session-feed.ts";
 import { type HandoffStart, useHandoffs } from "./session-handoffs.tsx";
 import { LeftDelete, OmittedList } from "./session-left.tsx";
 import { chosenOf, leftBehind, MOVE_BLOCK_KEYS, MOVE_FIXES, MOVE_STAGES, type MoveChoice, moveChoices, type MovePhase, movePhase, needsHandoff } from "./session-move.ts";
+import { StartProblem } from "./start-problem.tsx";
 import { containerPath } from "./session-nav.tsx";
 
 // 停止中のセッションを別の PC で再開する操作（docs/nd-factory/session-move.md の「フロント」）。「再開」の横の PC の選択と、押した後の段階・取りやめ・失敗と、再開した後に引き継がなかったもの。
@@ -256,7 +256,7 @@ type NoticeProps = {
   sourceBlocked: boolean;
 };
 
-/** 移している段階と取りやめ・失敗の理由と次の操作・移した先への案内・移ってきた後の知らせ */
+/** 移している段階と取りやめ・失敗か待ちの理由と次の操作・移した先への案内・移ってきた後の知らせ */
 export function MoveNotice({ move, disabled, onCancel, onResume, sourceBlocked }: NoticeProps) {
   const { t } = useI18n();
   const { phase } = move;
@@ -273,12 +273,13 @@ export function MoveNotice({ move, disabled, onCancel, onResume, sourceBlocked }
   if (phase.kind === "failed") {
     const target = move.choices.find((c) => c.machine.machine_id === phase.machineId);
     const block = target?.block ?? null;
+    const isWaiting = phase.problem.waiting !== undefined;
     return (
-      <div role="alert" data-part="move-failed" data-code={phase.code}>
+      <div role={isWaiting ? "status" : "alert"} data-part={isWaiting ? "move-waiting" : "move-failed"} data-code={phase.problem.code}>
         <p>
-          <strong>{t("local.move.failed", { name })}</strong>
+          <strong>{t(isWaiting ? "local.move.waiting" : "local.move.failed", { name })}</strong>
         </p>
-        <p>{t(reasonKey(phase.code))}</p>
+        <StartProblem problem={phase.problem} again="local.move.retry" />
         <p className="nd-note">{t("local.move.kept")}</p>
         {block === null ? null : (
           <p className="nd-note" data-part="move-retry-block">
