@@ -1,5 +1,5 @@
 import secretsListDoc from "@nd-factory/contracts/generated/dummy/secrets.list.json";
-import { decideFlag } from "@nd-factory/core/feature-flags";
+import { FEATURE_FLAGS } from "@nd-factory/contracts/feature-flags";
 import { act } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { listOf, type LocalWorld, newWorld } from "../e2e/support/local-server.ts";
@@ -32,8 +32,8 @@ const numberOf = (n: number) => `${n}7`;
 const failed = (status: number, reason: string, more: Row = {}) => ({ ok: false, status, reason, ...more });
 const done = (item: Row) => ({ ok: true, item });
 
-// mfa だけを On にした環境。mfa_phone の設定は変えず、定義の既定値で決める
-const ONLY_MFA = { mfa: true, mfa_phone: decideFlag("mfa_phone", { global: new Map([["mfa", true]]) }) };
+// mfa だけを On にした環境。mfa_phone の設定は変えず、定義の既定値のままにする（段の判定は packages/core/test/feature-flags.test.ts）
+const ONLY_MFA = { mfa: true, mfa_phone: FEATURE_FLAGS.mfa_phone.defaultValue };
 
 /** 依頼を持つ API の代わり。決まりは docs/nd-factory/mfa-phone.md の「依頼の決まり」に合わせる */
 class FakeApi {
