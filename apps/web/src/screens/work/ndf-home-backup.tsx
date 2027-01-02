@@ -40,6 +40,22 @@ function isListedAtOnce(value: Backup): boolean {
   return isOwn ? backup.state === "written" && differences.length > 0 : hasRemaining(value);
 }
 
+/**
+ * つながっている PC があっても、控えを書ける nd ランタイムの PC が 1 台も無いことと、更新へ進む一手。つながっていない間は OfflineNote が出す。
+ * 書けるかの分からない PC（前の版のフロントが残した写し）があれば出さない
+ */
+function OutdatedNote() {
+  const { t } = useI18n();
+  const { kind, machines } = useContext(SessionFeedContext);
+  if (kind !== "ready" || !machines.some(({ state }) => state === "online") || !machines.every(({ settings_backup }) => settings_backup === false)) return null;
+  return (
+    <div data-part="backup-outdated">
+      <p className="nd-note">{t("screens.work.backup.outdated")}</p>
+      <ReasonStep reason="runtime_outdated" />
+    </div>
+  );
+}
+
 /** 控えの状態と、最後に書いた時刻。children は、その状態で行える操作 */
 function BackupState({ backup: { state, written_at }, children }: { backup: Backup["backup"]; children: ReactNode }) {
   const { t } = useI18n();
@@ -54,7 +70,12 @@ function BackupState({ backup: { state, written_at }, children }: { backup: Back
         </p>
       )}
       <p className="nd-note">{t(`screens.work.backup.note.${state}`)}</p>
-      {state === "pending" ? <OfflineNote /> : null}
+      {state === "pending" ? (
+        <>
+          <OfflineNote />
+          <OutdatedNote />
+        </>
+      ) : null}
       {children}
     </>
   );
