@@ -23,6 +23,7 @@
       "step_up_required": "Confirm it is you before doing this",
       "mfa_not_registered": "Register a passkey or an authenticator app before doing this",
       "code_invalid": "That code is not correct. Wait for the next code and enter it",
+      "phone_not_ready": "Your phone is not set up for confirmation. Add a phone or tablet to your notification destinations, and register a passkey",
       "code_locked": "Codes are not accepted right now because of repeated wrong codes",
       "mfa_method_limit": "You have reached the limit. Delete a passkey or an authenticator app you do not use",
       "audit_unavailable": "This cannot be done now because it cannot be recorded. Please wait a moment and try again",

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { rowCodec } from "../row-codec.ts";
 import { utcDateTime } from "../values.ts";
+import { deviceOs } from "./local/acceptance-environments.ts";
 import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "./common.ts";
 
 // db-users の、多要素認証の行（docs/nd-factory/mfa.md の「保存する行」）。どの行も #3499 で足した行で、前の版の行が無いため旧形式の補いを持たない。
@@ -10,6 +11,9 @@ import { expireAt, overwriteRow, type RowKey, sha256Hex, versionlessRow } from "
 // 手段の種類。passkey はパスキー、totp は認証アプリ（6 桁のコード）
 export const mfaMethodKind = z.enum(["passkey", "totp"]);
 export type MfaMethodKind = z.infer<typeof mfaMethodKind>;
+
+// 追加認証を通す確かめ方。phone は、スマートフォンで答えた依頼の引き換え（docs/nd-factory/mfa-phone.md）で、使う手段はパスキーである
+export const mfaConfirmKind = z.enum([...mfaMethodKind.options, "phone"]);
 
 // 1 人が持てる手段の数（docs/nd-factory/mfa.md の「手段」）
 export const MFA_METHOD_LIMITS: Readonly<Record<MfaMethodKind, number>> = { passkey: 10, totp: 2 };
@@ -39,6 +43,17 @@ export const MFA_RECENT_CHANGES_MAX = 10;
 
 const signIn = { cognito_sub: z.string().min(1), session_id: z.string().min(1) };
 
+// スマートフォンで確かめる依頼を出せる操作。印 stepUp の付いた操作と、手段の追加
+export const MFA_PHONE_OPERATIONS = ["mfa_methods.create", "mfa_methods.delete", "mfa_recovery_codes.create"] as const;
+// 依頼の、何の操作か・どの PC か。PC の申告で、スマートフォンのページに出すため、決めた値だけを受ける。見分けられない OS とブラウザーは null
+export const mfaPhoneSubject = {
+  operation: z.enum(MFA_PHONE_OPERATIONS),
+  os: deviceOs.nullable(),
+  browser: z.enum(["Chrome", "Edge", "Firefox", "Opera", "Safari", "Samsung Internet"]).nullable(),
+};
+// PC に出す 2 桁の番号
+export const mfaPhoneNumber = z.string().regex(/^\d{2}$/);
+
 // まとめ（USER#<利用者> / MFA）。利用者に 1 行。method_count は手段の数で、最初の登録は 0 を条件にする
 export const mfaSummaryRow = overwriteRow(1, {
   user_id: idOf("usr"),
@@ -50,6 +65,9 @@ export const mfaSummaryRow = overwriteRow(1, {
   recovery_code_hashes: z.array(sha256Hex).max(MFA_RECOVERY_CODES),
   // 直近の変更（新しい順）。session_id は変えたサインインで、そのほかのサインインの帯に出す。この項目を足す前の行には無い
   recent_changes: z.array(z.strictObject({ at: utcDateTime, session_id: z.string().min(1), change: mfaChange })).max(MFA_RECENT_CHANGES_MAX).optional(),
+  // スマートフォンで確かめる依頼。1 度も出していない人の行には無い。current は最後に出した依頼で、依頼の行が無ければ、もう使えない。
+  // failed_requests は続けて通らなかった依頼の数、locked_until は新しい依頼をまた受ける時刻
+  phone: z.strictObject({ current: z.strictObject({ ...signIn, request_id: idOf("mfp") }), failed_requests: z.int().min(0), locked_until: utcDateTime.nullable() }).optional(),
 });
 export type MfaSummaryRow = z.infer<typeof mfaSummaryRow>;
 export const mfaSummaryKey = (row: Pick<MfaSummaryRow, "user_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: "MFA" });
@@ -117,3 +135,24 @@ export const mfaRecoveryRow = versionlessRow(1, {
 export type MfaRecoveryRow = z.infer<typeof mfaRecoveryRow>;
 export const mfaRecoveryKey = (row: SignInRef): RowKey => ({ pk: `COGNITO#${row.cognito_sub}`, sk: `MFA_RECOVERY#${row.session_id}` });
 export const mfaRecoveryCodec = rowCodec({ latest: { version: 1, schema: mfaRecoveryRow }, writeVersion: 1, keyOf: mfaRecoveryKey });
+
+// スマートフォンで確かめる依頼（COGNITO#<Cognito の sub> / MFA_PHONE_REQUEST#<origin_jti>）。依頼を出したサインインに 1 行で、次の依頼が置き換える。
+// サインアウトと、手元の Chrome をつないだときに、有無を読まずに消す。番号は平文で持つ。100 通りしか無く、要約値にしても元の値をすぐ当てられる
+export const mfaPhoneRequestRow = overwriteRow(1, {
+  ...signIn,
+  request_id: idOf("mfp"),
+  user_id: idOf("usr"),
+  ...mfaPhoneSubject,
+  number: mfaPhoneNumber,
+  // パスキーの問い
+  challenge: z.string().min(1),
+  state: z.enum(["waiting", "answered", "refused", "wrong"]),
+  // 答えたパスキー。答えるまでは null
+  method_id: idOf("mfa").nullable(),
+  created_at: utcDateTime,
+  expires_at: utcDateTime,
+  expire_at: expireAt,
+});
+export type MfaPhoneRequestRow = z.infer<typeof mfaPhoneRequestRow>;
+export const mfaPhoneRequestKey = (row: SignInRef): RowKey => ({ pk: `COGNITO#${row.cognito_sub}`, sk: `MFA_PHONE_REQUEST#${row.session_id}` });
+export const mfaPhoneRequestCodec = rowCodec({ latest: { version: 1, schema: mfaPhoneRequestRow }, writeVersion: 1, keyOf: mfaPhoneRequestKey });

@@ -72,6 +72,10 @@ import mfaMethodsCreate from "@nd-factory/contracts/generated/dummy/mfa_methods.
 import mfaMethodsDelete from "@nd-factory/contracts/generated/dummy/mfa_methods.delete.json";
 import mfaMethodsList from "@nd-factory/contracts/generated/dummy/mfa_methods.list.json";
 import mfaMethodsUpdate from "@nd-factory/contracts/generated/dummy/mfa_methods.update.json";
+import mfaPhoneAnswersCreate from "@nd-factory/contracts/generated/dummy/mfa_phone_answers.create.json";
+import mfaPhoneRequestsCreate from "@nd-factory/contracts/generated/dummy/mfa_phone_requests.create.json";
+import mfaPhoneRequestsDelete from "@nd-factory/contracts/generated/dummy/mfa_phone_requests.delete.json";
+import mfaPhoneRequestsList from "@nd-factory/contracts/generated/dummy/mfa_phone_requests.list.json";
 import mfaRecoveriesCreate from "@nd-factory/contracts/generated/dummy/mfa_recoveries.create.json";
 import mfaRecoveryCodesCreate from "@nd-factory/contracts/generated/dummy/mfa_recovery_codes.create.json";
 import ndfAuthLoginsCancel from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.cancel.json";
@@ -380,6 +384,10 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "mfa_methods.delete": mfaMethodsDelete as DummyDoc,
   "mfa_methods.list": mfaMethodsList as DummyDoc,
   "mfa_methods.update": mfaMethodsUpdate as DummyDoc,
+  "mfa_phone_answers.create": mfaPhoneAnswersCreate as DummyDoc,
+  "mfa_phone_requests.create": mfaPhoneRequestsCreate as DummyDoc,
+  "mfa_phone_requests.delete": mfaPhoneRequestsDelete as DummyDoc,
+  "mfa_phone_requests.list": mfaPhoneRequestsList as DummyDoc,
   "mfa_recoveries.create": mfaRecoveriesCreate as DummyDoc,
   "mfa_recovery_codes.create": mfaRecoveryCodesCreate as DummyDoc,
   "connector_confirmations.answer": connectorConfirmationsAnswer as DummyDoc,

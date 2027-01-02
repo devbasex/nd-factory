@@ -68,7 +68,7 @@ describe("本人のほかの主体", () => {
     const { stepUp, calls } = ports();
     const decision = await judge(principal, op, stepUp);
     // 委任には、一覧が在ることも見せない
-    if (principal.kind === "delegation" && op.name === "mfa_methods.list") expect(decision).toEqual({ items: [{ decision: "deny", status: 404, reason: "not_found" }] });
+    if (principal.kind === "delegation" && op.name.endsWith(".list")) expect(decision).toEqual({ items: [{ decision: "deny", status: 404, reason: "not_found" }] });
     else expect(decision).toEqual({ reject: principal.kind === "machine" ? "scope_insufficient" : "human_only" });
     expect(calls).toEqual([]);
   });

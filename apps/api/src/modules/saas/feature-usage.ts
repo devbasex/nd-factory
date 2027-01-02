@@ -63,6 +63,7 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   pc_diagnosis_guide: "unmeasured",
   account_groups: ["account_groups.create"],
   mfa: ["mfa_methods.create"],
+  mfa_phone: ["mfa_phone_requests.create"],
   // 会話のカードから渡した分は setting_plans.apply の記録になるので、そこに残した名前で足す
   secret_shares: ["secret_shares.create"],
   // 選んだことは端末だけが覚え、始める操作はほかの道と同じなので、API では見分けられない
@@ -76,7 +77,7 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
 // 使われ方が少なくて当たり前なので判定しない操作。後始末の動詞と、初めの設定・メンバーと権限・運営の対象の操作。新しく足した操作は、ここに当たらなければ判定される
 const SELDOM_VERBS: ReadonlySet<string> = new Set(["delete", "remove", "revoke", "withdraw", "cancel", "dismiss", "leave", "archive", "close"]);
 const SELDOM_ENTITIES: ReadonlySet<string> = new Set([
-  "sessions", "users", "logins", "login_links", "mfa_methods", "mfa_challenges", "mfa_recovery_codes", "mfa_confirmations", "mfa_recoveries", "allowed_domains", "local_browsers", "first_guides",
+  "sessions", "users", "logins", "login_links", "mfa_methods", "mfa_challenges", "mfa_recovery_codes", "mfa_confirmations", "mfa_recoveries", "mfa_phone_requests", "mfa_phone_answers", "allowed_domains", "local_browsers", "first_guides",
   "teams", "seats", "connector_apps", "connector_limits", "invitations", "projects", "project_transfers", "delegations",
   "github_installations", "repositories", "work_repositories", "shared_document_places", "cloud_federations", "settings_backups", "notification_targets",
   "machines", "machine_teams", "machine_concurrency", "machine_runtime", "machine_auto_update", "machine_session_carry", "machine_stops", "machine_starts", "machine_storage_alerts", "machine_registrations",

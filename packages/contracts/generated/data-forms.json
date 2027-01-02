@@ -1,7 +1,7 @@
 {
-  "digest": "ba55653813d6bd1e",
+  "digest": "c7600f2fbc9963ca",
   "forms": {
-    "db-audit/audit": {"written":"2601e2229b3cd8a0","readable":["2601e2229b3cd8a0"]},
+    "db-audit/audit": {"written":"ac4d15b3249a5abc","readable":["ac4d15b3249a5abc"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
     "db-connectors/connector_confirmation": {"written":"e70cc5f2e2dd8872","readable":["e70cc5f2e2dd8872"]},
     "db-connectors/connector_connection": {"written":"43556c65bb417e6c","readable":["fc7b4a938bcc363f","43556c65bb417e6c"]},
@@ -138,8 +138,9 @@
     "db-users/mfa_challenge": {"written":"98b272c933ae32e6","readable":["98b272c933ae32e6"]},
     "db-users/mfa_confirmation": {"written":"b252112135f062a7","readable":["b252112135f062a7"]},
     "db-users/mfa_method": {"written":"a6d4d538b325de52","readable":["a6d4d538b325de52"]},
+    "db-users/mfa_phone_request": {"written":"80bd864973e5cc76","readable":["80bd864973e5cc76"]},
     "db-users/mfa_recovery": {"written":"259b7fe28e422f5e","readable":["259b7fe28e422f5e"]},
-    "db-users/mfa_summary": {"written":"213550cc667f94c3","readable":["213550cc667f94c3"]},
+    "db-users/mfa_summary": {"written":"45e7565b0a00e0f5","readable":["45e7565b0a00e0f5"]},
     "db-users/plugin": {"written":"516fca94508b100d","readable":["516fca94508b100d"]},
     "db-users/session_revocation": {"written":"21e9a7448dc941eb","readable":["21e9a7448dc941eb"]},
     "db-users/understanding": {"written":"a4bdb8bc0ef11a3b","readable":["a4bdb8bc0ef11a3b"]},

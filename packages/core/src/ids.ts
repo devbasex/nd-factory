@@ -75,14 +75,21 @@ export function newTokenSecret(): string {
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
-// フロントに出し、人が打つ 6 桁の確認コード（コマンド 1 つの登録）。偏りが出ないよう、10^6 の倍数に収まる値だけを使う
-export function newConfirmCode(): string {
-  const limit = Math.floor(0x1_0000_0000 / 1_000_000) * 1_000_000;
+// 決めた桁の乱数の数字。偏りが出ないよう、10^digits の倍数に収まる値だけを使う
+function randomDigits(digits: number): string {
+  const size = 10 ** digits;
+  const limit = Math.floor(0x1_0000_0000 / size) * size;
   for (;;) {
     const value = globalThis.crypto.getRandomValues(new Uint32Array(1))[0] ?? limit;
-    if (value < limit) return String(value % 1_000_000).padStart(6, "0");
+    if (value < limit) return String(value % size).padStart(digits, "0");
   }
 }
+
+// フロントに出し、人が打つ 6 桁の確認コード（コマンド 1 つの登録）
+export const newConfirmCode = (): string => randomDigits(6);
+
+// PC に出し、スマートフォンで入れる 2 桁の番号（docs/nd-factory/mfa-phone.md の「依頼の決まり」）
+export const newPhoneNumber = (): string => randomDigits(2);
 
 const schemas = new Map<IdKind, ReturnType<typeof idOf>>();
 
