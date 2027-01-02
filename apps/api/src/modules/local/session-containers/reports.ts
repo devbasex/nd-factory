@@ -126,7 +126,8 @@ function afterFailed(row: SessionContainerRow, report: ReportOf<"failed">, now: 
   // 一時停止と、そこからの再開に失敗したら、nd ランタイムは元の形へ戻している。戻せなかったときは、ハートビートの実際の状態で行を合わせる
   if (row.instruction === "pause") return { ...ENDED, state: "running", problem };
   if (row.instruction === "unpause") return { ...ENDED, state: "paused", problem };
-  return { state: "failed", step: report.step, problem, instruction: null };
+  const { waiting, capacity } = report.problem;
+  return { state: "failed", step: report.step, problem: { ...problem, ...(capacity === undefined ? {} : { capacity }), ...(waiting === undefined ? {} : { waiting: { resumes: row.start_automatic === true } }) }, instruction: null };
 }
 
 // 再起動の途中に止まった知らせを受けたら、止めている間に変わりうる席・プロジェクト・使用するチームを今の値で照らす（session-restarts.md）

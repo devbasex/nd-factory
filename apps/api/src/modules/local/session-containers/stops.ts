@@ -30,7 +30,9 @@ const stop = (row: SessionContainerRow, now: string, force?: true): HandlerOutpu
   const wanted = wantedMarks(row);
   if (isRestarting(row)) return accepted(row, [patched(row, cancelled, now, ["restart_at", ...wanted])]);
   if (row.state === "stopping") return accepted(row, [patched(row, declined, now, wanted)]);
-  if (row.state === "stopped") return accepted(row, wanted.length === 0 ? [] : [patched(row, {}, now, wanted)]);
+  // 別の PC で再開する頼みが、移す先のストレージの空くのを待っていれば、取りやめる
+  const unwaited = row.problem?.waiting === undefined ? {} : { problem: null };
+  if (row.state === "stopped") return accepted(row, wanted.length === 0 && row.problem?.waiting === undefined ? [] : [patched(row, unwaited, now, wanted)]);
   return instruct(row, { state: "stopping", step: "stop", instruction: "stop", ...forced(force) }, now);
 };
 

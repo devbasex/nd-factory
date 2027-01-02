@@ -9,7 +9,7 @@ import { createLogger, type Logger } from "@nd-factory/core/log";
 import { describe, expect, it } from "vitest";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
-import { containersHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, restedResumes, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate, sessionsResume } from "../../src/modules/local/containers.ts";
+import { containersHeartbeat, freedResumes, queueOrderResults, queueOrdersWanted, queuesHeartbeat, restedResumes, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionProjects, sessionReportsCreate, sessionsResume } from "../../src/modules/local/containers.ts";
 import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
 import { readInputs } from "../../src/modules/local/inputs.ts";
 import { markQueueViewed, queueRunViewed } from "../../src/modules/local/queue-views.ts";
@@ -18,7 +18,7 @@ import { createMachineHandler } from "../../src/modules/machines/endpoint.ts";
 import { machineAuditItem } from "../../src/modules/machines/machine-auth.ts";
 import { bodyOf, fakeConnections, heartbeatBody, machineRowNow, MCH as ENDPOINT_MCH, newEnv, send, serverNonceOf } from "./machine-harness.ts";
 import { splitBranches } from "./machine-split.ts";
-import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
+import { delegation, human, INC, MCH, MCH2, MEMBER, MEMBER_MCH, mission, OTHER_PRJ, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // セッションのコンテナの操作と、マシンとの受け渡し（session-containers.md の「セッションのコンテナ」）
 
@@ -323,6 +323,16 @@ describe("再起動（#1494）", () => {
   };
   const restart = (at: ReturnType<typeof setup>, session_id: string, principal = human(OWNER)) => at.call(principal, "session_containers.restart", { machine_id: MCH, session_id }, false);
 
+  it.each([["人が押した", human(OWNER), false], ["AI が頼んだ", mission(OWNER) as never, true]] as const)("%s再起動の再開がストレージの空くのを待つとき、空いたら続けるかは頼んだ側で決まる（#4254）", async (_name, principal, isStarted) => {
+    const at = setup();
+    const session = await at.running();
+    expect(await restart(at, session, principal)).toMatchObject({ ok: true });
+    await reportAs(at, session, { kind: "stopped" });
+    await reportAs(at, session, { kind: "failed", step: "image", problem: { code: "storage_low", text: "", waiting: true } });
+    expect(await at.list()).toMatchObject([{ problem: { waiting: { resumes: isStarted } } }]);
+    expect(await freedResumes({}, { db: at.db, clock: at.clock }, OWNED)).toBe(isStarted);
+  });
+
   it("再起動の止める指示にだけ、印を知る nd ランタイムへ restart を付ける（#2948）", async () => {
     const at = setup();
     const session = await at.running();
@@ -592,6 +602,111 @@ describe("満杯で Docker が止まる前に動いていたセッションの�
     const body = bodyOf(await send(e, { body: heartbeatBody({ containers: { state: "ready", sessions: [{ session_id: session, state: "stopped" }] }, resume_sessions: [session] }, e.key) }));
     expect(body).toMatchObject({ has_session_instructions: true, resumes_settled: [session] });
     expect(e.table.row("local", key)).toMatchObject({ state: "resuming", instruction: "start", generation: 2 });
+  });
+});
+
+describe("ストレージの空くのを待つ開始と再開（#4254）", () => {
+  type At = ReturnType<typeof setup>;
+  const AGENT = mission(OWNER);
+  const CAPACITY = { now: 447.7, limit: 435, unit: "GB", reduce: "remove" };
+  const held = (at: At, session: string, over: object = { waiting: true }) => at.report(session, { kind: "failed", step: "image", problem: { code: "storage_low", text: "", ...over } });
+  /** 空いたと分かったハートビート */
+  const freed = (at: At) => freedResumes({}, { db: grantedDb(at.db), clock: at.clock }, OWNED);
+  const made = async (at: At, principal?: ReturnType<typeof human>): Promise<string> => (await at.create({}, principal)).item["session_id"] as string;
+  const resumed = async (at: At, principal?: ReturnType<typeof human>): Promise<string> => {
+    const session = await at.running();
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    await at.change("resume", session, {}, principal);
+    return session;
+  };
+
+  it.each([["開始", made], ["再開", resumed]])("人が押した%sは、空いても始めず、もう一度押すと通る", async (_name, ask) => {
+    const at = setup();
+    const session = await ask(at);
+    await held(at, session);
+    expect(await at.list()).toMatchObject([{ problem: { code: "storage_low", waiting: { resumes: false } } }]);
+    expect(await freed(at)).toBe(false);
+    expect(await at.instructions()).toEqual([]);
+    expect(await at.change("resume", session)).toMatchObject({ ok: true });
+    expect(await at.instructions()).toMatchObject([{ session_id: session, kind: "start" }]);
+    expect(await at.list()).toMatchObject([{ state: "resuming", problem: null }]);
+  });
+
+  it.each([["開始", made], ["再開", resumed]])("AI が頼んだ%sは、頼み直さなくても、空いたら始める", async (_name, ask) => {
+    const at = setup();
+    const session = await ask(at, AGENT as never);
+    await held(at, session);
+    expect(await at.list()).toMatchObject([{ problem: { waiting: { resumes: true } } }]);
+    expect(await freed(at)).toBe(true);
+    expect(await at.instructions()).toMatchObject([{ session_id: session, kind: "start" }]);
+    // 始めた後は、もう一度頼まない。また上限に達したら、また待つ
+    expect(await freed(at)).toBe(false);
+    await held(at, session);
+    expect(await freed(at)).toBe(true);
+  });
+
+  it("仕組みが頼んだ再開（休ませた PC を戻した後）も、空いたら始める", async () => {
+    const at = setup();
+    const session = await at.running();
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    expect(await restedResumes(at.db, at.machineRow(), { sessions: [session as Id<"ses">] }, at.now.ms)).toBe(true);
+    await held(at, session);
+    expect(await freed(at)).toBe(true);
+  });
+
+  it("AI の頼みが待っている間に人が再開を押しても、その頼みは残る。停止を押すと取りやめる", async () => {
+    const at = setup();
+    const session = await made(at, AGENT as never);
+    await held(at, session);
+    await at.change("resume", session);
+    await held(at, session);
+    expect(await at.list()).toMatchObject([{ problem: { waiting: { resumes: true } } }]);
+    await at.change("stop", session);
+    await at.report(session, { kind: "stopped" });
+    expect(await freed(at)).toBe(false);
+    expect(await at.list()).toMatchObject([{ state: "stopped", problem: null }]);
+  });
+
+  it("待っても通らない上限なら、今の値・上限・減らし方を残し、空いても始めない。前の版の知らせは理由だけを残す", async () => {
+    for (const over of [{ capacity: CAPACITY }, {}]) {
+      const at = setup();
+      await held(at, await made(at, AGENT as never), over);
+      expect((await at.list())[0]).toMatchObject({ state: "failed", problem: { code: "storage_low", text: "" } });
+      expect((await at.list())[0]!["problem"]).toEqual({ code: "storage_low", text: "", ...over });
+      expect(await freed(at)).toBe(false);
+    }
+  });
+
+  it("続けるときの照らしで断ったら、理由を残して待つのをやめる。コンテナを使えない間は待ち続ける", async () => {
+    const at = setup();
+    const session = await made(at, AGENT as never);
+    await held(at, session);
+    at.machine(MCH, OWNER, { containers: "storage_reserving" });
+    expect(await freed(at)).toBe(false);
+    expect(await at.list()).toMatchObject([{ problem: { waiting: { resumes: true } } }]);
+    at.machine(MCH, OWNER, { containers: "ready" });
+    await at.use(TEAM, "off_keep");
+    expect(await freed(at)).toBe(false);
+    expect(await at.list()).toMatchObject([{ problem: { code: "resume_refused", text: "team_not_enabled" } }]);
+  });
+
+  it.each([
+    ["停止の段階", "stop", "ready", false],
+    ["予備タンクの確保の途中", "normal", "storage_reserving", false],
+    ["空いた", "throttle", "ready", true],
+  ] as const)("HTTP の経路で、%sのハートビートを受けたときに続けるかを決める", async (_name, stage, state, isStarted) => {
+    const at = setup();
+    await held(at, await made(at, AGENT as never));
+    const e = await newEnv();
+    for (const table of ["teams", "projects"] as const) for (const row of at.table.rows(table)) e.table.seed(table, row);
+    const [row] = at.table.rows("local").filter(({ sk }) => String(sk).startsWith("CONTAINER#"));
+    e.table.seed("local", row as never);
+    const storage = { stage, reasons: [], kind: "other", free_bytes: 1, total_bytes: 2, forecast_seconds: null, top: [], measured_at: "2026-12-21T03:30:00.000Z" };
+    const body = bodyOf(await send(e, { body: heartbeatBody({ containers: { state, sessions: [] }, storage }, e.key) }));
+    expect(body["has_session_instructions"] === true).toBe(isStarted);
+    expect(e.table.row("local", { pk: row!["pk"], sk: row!["sk"] } as never)).toMatchObject({ instruction: isStarted ? "start" : null });
   });
 });
 
