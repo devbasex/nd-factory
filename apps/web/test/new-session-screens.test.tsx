@@ -496,6 +496,21 @@ describe("新しいセッションのダイアログ", () => {
       expect(asked(call)).toEqual([[{ branches: true }]]);
     });
 
+    it("候補を切っていれば、残りの数と、全部を見るリンクを出す。残りの数が届いていなければ出さない（#4163）", async () => {
+      const repositories = ["acme/web", "acme/api"].map((github_repo, i) => ({ project_id: PROJECT, github_repo, primary: i === 0 }));
+      const read = [
+        apart(["main"], { repository_facts: { ndf: true, branches: ["main"], branches_remaining: 12 } }),
+        apart(["api"], { session_id: "ses_api", repository: "acme/api" }),
+      ];
+      const { host, field } = await showWith(feedOf({ machines, repositories: repositories as never }), async () => read);
+      const remaining = () => host.querySelector('[data-part="remaining"]');
+      expect(remaining()?.textContent).toContain("12");
+      expect(remaining()?.querySelector("a")?.getAttribute("href")).toBe("https://github.com/acme/web/branches/all");
+      await pick(field("リポジトリ"), "acme/api");
+      expect(candidates(host)).toEqual(["api"]);
+      expect(remaining()).toBeNull();
+    });
+
     it("読めなければ、セッションの一覧にある候補を出す", async () => {
       const { host } = await showWith(feedOf({ machines, containers: [apart(["main"])] as never }), async () => null);
       expect(candidates(host)).toEqual(["main"]);

@@ -67,6 +67,22 @@ describe("始める・停止・再開・削除", () => {
     expect(facts?.ndf).toBe(false);
     expect(facts?.branches).toHaveLength(30);
     expect(facts?.branches.slice(0, 2)).toEqual(["main", "feature/0"]);
+    // 全部の数を出さない前の版のコンテナでは、残りの数を付けない
+    expect(facts).not.toHaveProperty("branches_remaining");
+  });
+
+  it.each([
+    ["31 個あれば、残りは 1", 31, 31, 1],
+    ["コンテナが 31 個で切っても、全部の数から数える", 31, 45, 15],
+    ["ちょうど 30 個なら付けない", 30, 30, undefined],
+    ["0 個なら付けない", 0, 0, undefined],
+  ])("候補に載せなかったブランチの残りの数を知らせる: %s（#4163）", async (_name, listed, total, remaining) => {
+    const docker = fakeDocker();
+    docker.scripts["clone"] = ok(["docker: no", "ndf: no", `branches: ${total}`, ...Array.from({ length: listed }, (_, n) => `branch: feature/${n}`)].join("\n"));
+    const [report] = await process(manager(docker), instruction());
+    const facts = report?.kind === "running" ? report.repository : undefined;
+    expect(facts?.branches).toHaveLength(Math.min(listed, 30));
+    expect(facts?.branches_remaining).toBe(remaining);
   });
 
   it.each([

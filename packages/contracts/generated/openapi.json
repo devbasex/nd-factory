@@ -72203,6 +72203,11 @@
 "pattern": "^(?![-/.])(?!.*(?:\\.\\.|\\/\\/|@\\{|\\.lock$|[/.]$))[A-Za-z0-9._/@{}#+=-]+$"
 }
 },
+"branches_remaining": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+},
 "github_login": {
 "type": "string",
 "pattern": "^[A-Za-z0-9_-]{1,100}$"
