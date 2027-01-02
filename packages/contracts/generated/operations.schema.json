@@ -28913,7 +28913,11 @@
 "organization",
 "login",
 "billing",
-"other"
+"other",
+"owner_changed",
+"project_changed",
+"setting_changed",
+"result_mismatch"
 ]
 },
 {
@@ -103061,6 +103065,22 @@
 },
 
 "machine.browser_connections.get.result": {
+"not": {}
+},
+
+"machine.cloud_setups.list.item": {
+"not": {}
+},
+
+"machine.cloud_setups.list.result": {
+"not": {}
+},
+
+"machine.cloud_setup_reports.create.item": {
+"not": {}
+},
+
+"machine.cloud_setup_reports.create.result": {
 "not": {}
 },
 

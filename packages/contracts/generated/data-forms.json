@@ -1,5 +1,5 @@
 {
-  "digest": "2c204f8a353a6d66",
+  "digest": "696f9a83568e2fec",
   "forms": {
     "db-audit/audit": {"written":"80c1ebf217464fc6","readable":["80c1ebf217464fc6"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -27,7 +27,7 @@
     "db-local/auth_states": {"written":"f336ce297ea52a08","readable":["f336ce297ea52a08"]},
     "db-local/browser_connection": {"written":"51bd96edcd5bf1c9","readable":["51bd96edcd5bf1c9"]},
     "db-local/chunk": {"written":"e81fa7bea5f65493","readable":["e81fa7bea5f65493"]},
-    "db-local/cloud_setup": {"written":"e6319a02b844a213","readable":["e6319a02b844a213"]},
+    "db-local/cloud_setup": {"written":"f5d5f769ed19b7f6","readable":["f5d5f769ed19b7f6"]},
     "db-local/cloud_setup_latest": {"written":"6e1510340287f630","readable":["6e1510340287f630"]},
     "db-local/connection": {"written":"f56932af3e489214","readable":["f56932af3e489214"]},
     "db-local/consultation_diff": {"written":"923dd4215e7aa8d5","readable":["923dd4215e7aa8d5"]},

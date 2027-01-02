@@ -551,6 +551,10 @@
 
 "machine.browser_connections.get": null,
 
+"machine.cloud_setups.list": null,
+
+"machine.cloud_setup_reports.create": null,
+
 "machine.cloud_tokens.list": null,
 
 "machine.connector_proofs.create": null,

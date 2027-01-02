@@ -368,6 +368,8 @@
 | `/v1/machine/auth_reports/create` |
 | `/v1/machine/browser_connections/create` |
 | `/v1/machine/browser_connections/get` |
+| `/v1/machine/cloud_setups/list` |
+| `/v1/machine/cloud_setup_reports/create` |
 | `/v1/machine/cloud_tokens/list` |
 | `/v1/machine/connector_proofs/create` |
 | `/v1/machine/consultation_diffs/create` |
@@ -485,6 +487,7 @@
 | F43 の渡してよい印（`development_confirmations.*`） | #3763 |
 | F44 のクラウドの連携（`cloud_federations.*`）と、1 時間の証明を渡すルート `/v1/machine/cloud_tokens/list` | #1019 |
 | F44 のクラウドの自動設定（`cloud_setups.*`） | #4208 |
+| クラウドの自動設定の指示を渡し知らせを受ける 2 つのルート（`/v1/machine/cloud_setups/list`・`/v1/machine/cloud_setup_reports/create`） | #4220 |
 | F30 の [ミッションの証明](../../../../docs/nd-factory/mission-freedom.md#証明の発行) を発行するルート `/v1/machine/mission_tokens/create` | #2498 |
 | F30 の [コネクタの証明](../../../../docs/nd-factory/connectors.md#コネクタの証明) を発行するルート `/v1/machine/connector_proofs/create` | #2537 |
 | 前のセッションから続ける（`session_handoffs.*`）と、引継ぎ文書の写しを受け渡す 2 つのルート（`/v1/machine/session_handoffs/create`・`/v1/machine/session_handoffs/get`） | #1162 |
@@ -537,6 +540,7 @@
 | `machine.runtime_updates.create` | 更新の報告 |
 | `machine.approval_answers.list` | 承認の答えの受け取り |
 | `machine.auth_reports.create` | 認証の状態の報告 |
+| `machine.cloud_setup_reports.create` | クラウドの自動設定の段の知らせ |
 | `machine.consultation_diffs.create` | 相談の差分 |
 | `machine.receiving_keys.create` | 受け取りキーの登録 |
 | `machine.browser_connections.get` | 接続の状態の読み取り |

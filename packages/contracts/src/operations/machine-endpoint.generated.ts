@@ -5,6 +5,7 @@ import { APPROVAL_TRIAGES_OPERATIONS } from "./machine/approval-triages.ts";
 import { APPROVALS_OPERATIONS } from "./machine/approvals.ts";
 import { AUTH_LOGINS_OPERATIONS } from "./machine/auth-logins.ts";
 import { BROWSER_CONNECTIONS_OPERATIONS } from "./machine/browser-connections.ts";
+import { CLOUD_SETUPS_OPERATIONS } from "./machine/cloud-setups.ts";
 import { CLOUD_TOKENS_OPERATIONS } from "./machine/cloud-tokens.ts";
 import { CONNECTOR_PROOFS_OPERATIONS } from "./machine/connector-proofs.ts";
 import { CONSULTATION_DIFFS_OPERATIONS } from "./machine/consultation-diffs.ts";
@@ -36,6 +37,7 @@ export * from "./machine/approval-triages.ts";
 export * from "./machine/approvals.ts";
 export * from "./machine/auth-logins.ts";
 export * from "./machine/browser-connections.ts";
+export * from "./machine/cloud-setups.ts";
 export * from "./machine/cloud-tokens.ts";
 export * from "./machine/collector.ts";
 export * from "./machine/connector-proofs.ts";
@@ -77,6 +79,7 @@ export const MACHINE_ENDPOINT_OPERATIONS = [
   ...APPROVALS_OPERATIONS,
   ...AUTH_LOGINS_OPERATIONS,
   ...BROWSER_CONNECTIONS_OPERATIONS,
+  ...CLOUD_SETUPS_OPERATIONS,
   ...CLOUD_TOKENS_OPERATIONS,
   ...CONNECTOR_PROOFS_OPERATIONS,
   ...CONSULTATION_DIFFS_OPERATIONS,

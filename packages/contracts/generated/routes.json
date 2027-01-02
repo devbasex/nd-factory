@@ -1933,6 +1933,20 @@
 
 {
 "method": "POST",
+"path": "/v1/machine/cloud_setups/list",
+"operation": "machine.cloud_setups.list",
+"endpoint": "machine"
+},
+
+{
+"method": "POST",
+"path": "/v1/machine/cloud_setup_reports/create",
+"operation": "machine.cloud_setup_reports.create",
+"endpoint": "machine"
+},
+
+{
+"method": "POST",
 "path": "/v1/machine/cloud_tokens/list",
 "operation": "machine.cloud_tokens.list",
 "endpoint": "machine"
