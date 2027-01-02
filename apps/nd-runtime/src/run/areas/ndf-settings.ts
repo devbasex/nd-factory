@@ -86,7 +86,8 @@ function createChanges({ base: { dir, io, log, now, signal, waker }, link: { exc
   /** フロントで変えた ndf設定を受け取り、裏で書く */
   const doSettingChanges = async (): Promise<Step> => {
     settingChangesDue = false;
-    const { data, failed } = await exchange("setting_changes", "ndf_settings/list", {}, ndfSettingsResponse);
+    // 断られても、ここでは何もしない: 受け取りの要求で失うものは無く、繰り返さないことは下で settingChangesDue に残す
+    const { data, failed } = await exchange("setting_changes", "ndf_settings/list", {}, ndfSettingsResponse, [], () => undefined);
     if (failed !== null) {
       settingChangesDue = isUnanswered(failed);
       return handleFailure(failed);
@@ -100,7 +101,8 @@ function createChanges({ base: { dir, io, log, now, signal, waker }, link: { exc
   const doSettingResults = async (): Promise<Step> => {
     const request = settingResults();
     if (request === null) return {};
-    const { failed } = await exchange("setting_results", "ndf_setting_results/create", request, ndfSettingResultsResponse);
+    // 断られても、ここでは何もしない: 受けられたときと同じく、下で結果を片付けて送り直さない
+    const { failed } = await exchange("setting_results", "ndf_setting_results/create", request, ndfSettingResultsResponse, [], () => undefined);
     if (isSettled(failed)) {
       settingsWriter.sent(request);
       settingPulls.sent(request.pulls ?? []);
@@ -158,7 +160,8 @@ export function createArea(context: RunContext): RunArea {
   const doSettings = async (): Promise<Step> => {
     const request = ndfSettings.due();
     if (request === null) return {};
-    const { data, failed } = await exchange("settings", "ndf_setting_reports/create", request, ndfSettingReportResponse, [request.reading.place]);
+    // 断られても、ここでは何もしない: 受けられたときと同じく、下で読み取りを片付けて送り直さない。会話への知らせは要求の列が出す
+    const { data, failed } = await exchange("settings", "ndf_setting_reports/create", request, ndfSettingReportResponse, [request.reading.place], () => undefined);
     if (isSettled(failed)) ndfSettings.sent(request, data);
     return await finish(failed);
   };

@@ -21548,6 +21548,21 @@
 "type": "string",
 "pattern": "^[0-9a-f]{64}$"
 },
+"device": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"phone",
+"tablet",
+"pc"
+]
+},
+{
+"type": "null"
+}
+]
+},
 "state": {
 "type": "string",
 "enum": [
@@ -21583,6 +21598,7 @@
 "kind",
 "last4",
 "fingerprint",
+"device",
 "state",
 "show_details",
 "digest",

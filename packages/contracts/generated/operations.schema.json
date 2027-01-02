@@ -37865,6 +37865,21 @@
 "type": "string",
 "pattern": "^[0-9a-f]{64}$"
 },
+"device": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"phone",
+"tablet",
+"pc"
+]
+},
+{
+"type": "null"
+}
+]
+},
 "state": {
 "type": "string",
 "enum": [
@@ -37900,6 +37915,7 @@
 "kind",
 "last4",
 "fingerprint",
+"device",
 "state",
 "show_details",
 "digest",
@@ -38038,6 +38054,14 @@
 "type": "string",
 "pattern": "^[A-Za-z0-9_-]{22}$"
 },
+"device": {
+"type": "string",
+"enum": [
+"phone",
+"tablet",
+"pc"
+]
+},
 "show_details": {
 "type": "boolean"
 },
@@ -38116,6 +38140,21 @@
 "type": "string",
 "pattern": "^[0-9a-f]{64}$"
 },
+"device": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"phone",
+"tablet",
+"pc"
+]
+},
+{
+"type": "null"
+}
+]
+},
 "state": {
 "type": "string",
 "enum": [
@@ -38151,6 +38190,7 @@
 "kind",
 "last4",
 "fingerprint",
+"device",
 "state",
 "show_details",
 "digest",
@@ -38398,6 +38438,14 @@
 "minimum": 0,
 "maximum": 23
 }
+},
+"device": {
+"type": "string",
+"enum": [
+"phone",
+"tablet",
+"pc"
+]
 }
 },
 "required": [
@@ -38438,6 +38486,21 @@
 "type": "string",
 "pattern": "^[0-9a-f]{64}$"
 },
+"device": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"phone",
+"tablet",
+"pc"
+]
+},
+{
+"type": "null"
+}
+]
+},
 "state": {
 "type": "string",
 "enum": [
@@ -38473,6 +38536,7 @@
 "kind",
 "last4",
 "fingerprint",
+"device",
 "state",
 "show_details",
 "digest",

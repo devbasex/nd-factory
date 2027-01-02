@@ -12,8 +12,9 @@ import {
   OUTDATED_FILE,
   REQUEST_NONCE_HEADER,
   REREGISTER_FLAG_FILE,
-  sendSigned,
+  sendSigned as send,
   type ClientContext,
+  type OnRejected,
 } from "../src/client.ts";
 import { makeInstallation, type Installation } from "../../../packages/core/test/fakes/response-keys.ts";
 import { createDeviceKey, loadSigner } from "../src/keystore.ts";
@@ -49,6 +50,9 @@ function context(over: Partial<ClientContext> = {}): ClientContext {
 }
 
 const BODY = { sessions: [], paused: false };
+
+/** 断られたときの処理を見ないテストは、何もしない処理を渡す */
+const sendSigned = (route: Parameters<typeof send>[0], body: unknown, ctx: ClientContext, onRejected: OnRejected = () => undefined) => send(route, body, ctx, onRejected);
 
 describe("sendSigned", () => {
   it("どの要求にも ND-Runtime-Version と、照合を通る proof を載せる", async () => {

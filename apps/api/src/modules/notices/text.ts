@@ -131,7 +131,7 @@ const WORDS: Readonly<Record<Language, Words>> = {
 };
 
 // 依頼でない通知の本文。sprint_ の 2 つと cap_reached は、廃止した通知（#632）で、廃止の前にできてまだ送っていない通知だけが使う
-type PlainKind = Exclude<Message["kind"], "approval" | "question" | "verification" | "storage" | "front" | "mfa">;
+type PlainKind = Exclude<Message["kind"], "approval" | "question" | "verification" | "storage" | "front" | "mfa" | "mfa_request">;
 const PLAIN: Readonly<Record<Language, Readonly<Record<PlainKind, (issue: string, count: number) => string>>>> = {
   ja: {
     sprint_finished: (issue) => `スプリントが終わりました${issue}`,
@@ -233,6 +233,12 @@ function mfaText({ change, at, timeZone }: NonNullable<Message["mfa"]>, language
   return { title: noticeLine(words.title, NOTICE_TITLE_MAX), body: noticeLine(`${timeOf(at)}: ${happened()}`, NOTICE_BODY_MAX) };
 }
 
+// 確かめの依頼の文。操作・シークレットの名前と値・番号は、どの通知先にも載せない（docs/nd-factory/mfa-phone.md の「知らせる先」）
+const MFA_REQUEST: Readonly<Record<Language, NoticeText>> = {
+  ja: { title: "PC の操作を確かめてください", body: "開いて、PC に出ている番号を入れてください" },
+  en: { title: "Confirm the action on your PC", body: "Open this and enter the number shown on your PC" },
+};
+
 const WIDE: Readonly<Record<string, string>> = { "&": "&amp;", "<": "＜", ">": "＞", "*": "＊", _: "＿", "~": "～", "`": "｀", "@": "＠" };
 
 /** Slack が書式・メンション・リンクとして読まない文にする。記号は幅の広い字に替え、URL とドメインの名前は見えない字で切る */
@@ -279,6 +285,8 @@ export function noticeText(message: Message, language: Language, to: Pick<Destin
       return message.front === undefined ? { title: null, body: "" } : frontText(message.front, language);
     case "mfa":
       return message.mfa === undefined ? { title: null, body: "" } : mfaText(message.mfa, language);
+    case "mfa_request":
+      return MFA_REQUEST[language];
     case "approval":
       return requestText(message, message.approval?.gate ?? "other", words, to);
     case "question":

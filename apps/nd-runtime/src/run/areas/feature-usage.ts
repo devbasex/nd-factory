@@ -13,7 +13,8 @@ export function createArea({ base: { log }, link: { exchange, finish }, sessions
   const doFeatureUsage = async (): Promise<Step> => {
     const item = asks.next();
     if (item === null) return {};
-    const { data, failed } = await exchange("feature_usage", "feature_usage/get", {}, featureUsageResponse, [item.session_id]);
+    // 断られても、ここでは何もしない: 下で、送れなかった結果をコマンドへ書き戻し、依頼を片付ける
+    const { data, failed } = await exchange("feature_usage", "feature_usage/get", {}, featureUsageResponse, [item.session_id], () => undefined);
     const outcome: FeatureUsageOutcome | null = data !== null ? readOutcomeOf(data) : failed.kind === "rejected" ? failedOf(failed) : null;
     if (outcome !== null) {
       const place = (await sessions.places()).find((p) => p.container_id === item.session_id);

@@ -14,6 +14,7 @@ import { useProjectsEntry } from "../screens/frame/projects-entry.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { type WatchedMachines, WatchMachineContext, withWatched } from "../screens/shared/machine-messages.tsx";
 import { ChangeMarksContext, ChangeMarksReader, createChangeMarks } from "../screens/shared/change-marks.ts";
+import { useDestinationDevice } from "../screens/shared/push-subscription.ts";
 import { SetupContext, useSetupState } from "../screens/setup/setup-feed.ts";
 import { AllowedDomainsContext } from "../ui/external-link.ts";
 import { createSystemMessageHistory, SystemMessageHistoryContext } from "../ui/system-message-history.ts";
@@ -101,6 +102,8 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [history] = useState(() => createSystemMessageHistory(clock));
   const [systemMessages] = useState(() => createSystemMessages(undefined, history.record));
   useNoticePage({ deps, state, feed, route: routeId as RouteId | undefined, go: (to) => void router.navigate(to), messages: systemMessages });
+  const [targetsClient] = useState(() => routeClientOf("R14", deps.sender(state.api)));
+  useDestinationDevice(targetsClient, !frameless && online);
   const side = useSidePane();
   const newSessionDraft = useState<NewSessionDraft | null>(null);
   const choice = useMemo(() => ({ mode, setMode, teamId, setTeam, side }), [mode, teamId, setTeam, side]);

@@ -34,7 +34,8 @@ export function createArea({ base: { log, signal, waker }, link: { exchange, fin
       log("settings_backup_not_written", { reason: "container_unavailable" });
       return {};
     }
-    const { data, failed } = await exchange("settings_backup", "settings_backups/get", {}, settingsBackupGetResponse);
+    // 断られても、ここでは何もしない: 受け取りの要求で失うものは無く、繰り返さないことは下で isWanted に残す
+    const { data, failed } = await exchange("settings_backup", "settings_backups/get", {}, settingsBackupGetResponse, [], () => undefined);
     if (failed !== null) {
       isWanted = isUnanswered(failed);
       return handleFailure(failed);
@@ -46,7 +47,8 @@ export function createArea({ base: { log, signal, waker }, link: { exchange, fin
 
   const doUpdate = async (): Promise<Step> => {
     if (result === null) return {};
-    const { failed } = await exchange("settings_backup_result", "settings_backups/update", result, settingsBackupUpdateResponse);
+    // 断られても、ここでは何もしない: 受けられたときと同じく、下で結果を片付けて送り直さない
+    const { failed } = await exchange("settings_backup_result", "settings_backups/update", result, settingsBackupUpdateResponse, [], () => undefined);
     if (isSettled(failed)) result = null;
     return await finish(failed);
   };

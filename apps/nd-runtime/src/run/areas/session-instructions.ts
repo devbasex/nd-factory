@@ -62,7 +62,8 @@ export function createArea({ base: { deps, io, log, machineId, now, persist, sle
   /** セッションのコンテナの指示を受け取り、裏で処理を始める */
   const doSessionInstructions = async (): Promise<Step> => {
     sessionInstructionsDue = false;
-    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, languages: true, handoffs: true, editors: true, terminals: true, browsers: true, handovers: true, materials: true, forces: true, machine_statuses: true }, sessionInstructionsResponse);
+    // 断られても、ここでは何もしない: 受け取りの要求で失うものは無く、繰り返さないことは下で sessionInstructionsDue に残す
+    const { data, failed } = await exchange("session_instructions", "session_instructions/list", { teams: true, secrets: true, consultations: true, runs: true, clis: true, cloud_tokens: true, languages: true, handoffs: true, editors: true, terminals: true, browsers: true, handovers: true, materials: true, forces: true, machine_statuses: true }, sessionInstructionsResponse, [], () => undefined);
     if (failed !== null) {
       sessionInstructionsDue = isUnanswered(failed);
       return handleFailure(failed);
@@ -83,7 +84,8 @@ export function createArea({ base: { deps, io, log, machineId, now, persist, sle
   /** セッションのコンテナの知らせを送る。閉じたと返った知らせ（前の世代・もう無いセッション）も、片付ける */
   const doSessionReports = async (): Promise<Step> => {
     const reports = sessionContainers.reports().slice(0, SESSION_CONTAINERS_MAX);
-    const { data, failed } = await exchange("session_reports", "session_reports/create", { reports }, sessionReportsResponse, reports.map((r) => r.session_id));
+    // 断られても、ここでは何もしない: 受けられたときと同じく、下で知らせを片付けて送り直さない。会話への知らせは要求の列が出す
+    const { data, failed } = await exchange("session_reports", "session_reports/create", { reports }, sessionReportsResponse, reports.map((r) => r.session_id), () => undefined);
     if (isSettled(failed)) sessionContainers.sent(reports);
     // 止まったとサーバーが受けてから、別の PC で再開するためのコピーを裏で作る
     for (const [at, report] of reports.entries()) if (report.kind === "stopped" && data?.results[at] === "recorded") sessions.carries.make(report.session_id, report.generation);

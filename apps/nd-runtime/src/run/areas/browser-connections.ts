@@ -27,7 +27,8 @@ export function createArea({ base: { log }, link: { exchange, finish }, sessions
 
   type Answer = { readonly outcome: BrowserConnectionOutcome | null; readonly failed: SendFailure | null };
   const readStatus = async (session_id: string): Promise<Answer> => {
-    const { data, failed } = await exchange("browser_connections", "browser_connections/get", { session_id }, browserConnectionsGetResponse, [session_id]);
+    // 断られても、ここでは何もしない: 断られた理由を結果にして返し、呼び手がコマンドへ書き戻す
+    const { data, failed } = await exchange("browser_connections", "browser_connections/get", { session_id }, browserConnectionsGetResponse, [session_id], () => undefined);
     if (data === null) return { outcome: refusalOf(failed), failed };
     return { outcome: { result: "status", ended: data.ended, waiting: data.waiting }, failed };
   };
@@ -45,7 +46,8 @@ export function createArea({ base: { log }, link: { exchange, finish }, sessions
       await settle(item, { result: "restart" });
       return {};
     }
-    const { data, failed } = await exchange("browser_connections", "browser_connections/create", { session_id: item.session_id, generation, purpose: item.purpose, origins: item.origins }, browserConnectionsCreateResponse, [item.session_id]);
+    // 断られても、ここでは何もしない: 下で、送れなかった結果をコマンドへ書き戻し、依頼を片付ける
+    const { data, failed } = await exchange("browser_connections", "browser_connections/create", { session_id: item.session_id, generation, purpose: item.purpose, origins: item.origins }, browserConnectionsCreateResponse, [item.session_id], () => undefined);
     const outcome = data !== null ? ({ result: "asked", connection_id: data.connection_id } as const) : refusalOf(failed);
     if (outcome !== null) await settle(item, outcome);
     // 使えないと分かった答えは失敗に数えず、次の頼みを待たせない

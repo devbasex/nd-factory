@@ -181,7 +181,8 @@ type Pushed = { title?: string; body?: string; url?: string; tag?: string; kind?
 
 // 届いたら必ず 1 つ出す（出さないと、ブラウザーが購読を取り消す）。題は送る側が決めた依頼の題（「承認: …」）で、前の版の送り手は持たない。
 // tag は依頼の ID で、同じ依頼の送り直しは 1 つにまとまり、答えたページがこの tag で閉じる。
-// 送った後に答えられた依頼も出し、すぐ閉じる。人が閉じるまで残す指定は、対応しないブラウザーは読み飛ばす
+// 送った後に答えられた依頼も出し、すぐ閉じる。人が閉じるまで残す指定は、対応しないブラウザーは読み飛ばす。
+// 確かめの依頼は前の依頼と同じ tag で置き換わるので、置き換えるときも鳴らす
 async function showNotice({ title, body, url, tag, kind }: Pushed): Promise<void> {
   const asking = ASKING_KINDS.has(kind);
   const listed = asking && tag !== undefined ? await askListed(tag) : null;
@@ -189,7 +190,7 @@ async function showNotice({ title, body, url, tag, kind }: Pushed): Promise<void
   const windows = await openWindows();
   const client = (windows.find((w) => w.focused) ?? windows.find((w) => w.visibilityState === "visible") ?? windows[0])?.id;
   const data: NoticeData = { url, client, tab: client === undefined ? undefined : await tabOf(client) };
-  await sw.registration.showNotification(title ?? "nd-factory", { body, tag, data, icon: "/icon.svg", ...(asking ? { requireInteraction: true } : {}) });
+  await sw.registration.showNotification(title ?? "nd-factory", { body, tag, data, icon: "/icon.svg", ...(asking ? { requireInteraction: true } : {}), ...(kind === "mfa_request" ? { renotify: true } : {}) });
   if (listed === "closed" && tag !== undefined) for (const shown of await sw.registration.getNotifications({ tag })) shown.close();
 }
 
