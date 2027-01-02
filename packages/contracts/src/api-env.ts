@@ -73,3 +73,6 @@ export const SERVICE_VERSION_PATH = "/version";
 // 応答キーの証明と配布キーの切り替えの宣言（パラメーター ResponseKeyChain の値そのもの）を、アプリのスタックが置くオブジェクトのキー。
 // マシンの API の関数は、ここから宣言を読む。宣言は公開してよい（公開鍵のフィンガープリントと署名だけ）ので、配信の /downloads/ の下に置く
 export const RESPONSE_CHAIN_OBJECT_KEY = "downloads/nd-response-chain.txt";
+
+// Google の hd（アカウントの会社のドメイン）を写す、利用者プールの独自の属性の名前。Cognito では custom: を付けて読み書きする
+export const HOSTED_DOMAIN_ATTRIBUTE = "hd";
