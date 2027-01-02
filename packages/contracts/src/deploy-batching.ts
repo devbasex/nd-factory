@@ -26,5 +26,5 @@ export const NO_DEPLOY_PATHS = [
   "{docs,issues,tools,.github,.claude,.ndf,.githooks}/**",
   "{apps,packages}/*/{test,e2e}/**",
   "infra/test/**",
-  "{.dependency-cruiser.cjs,.gitignore,.gitleaks.toml,AGENTS.md,LICENSE,README.md,SECURITY.md,eslint.config.js,knip.jsonc,vitest.config.ts,vitest.integration.config.ts}",
+  "{.dependency-cruiser.cjs,.gitattributes,.gitignore,.gitleaks.toml,AGENTS.md,LICENSE,README.md,SECURITY.md,eslint.config.js,knip.jsonc,vitest.config.ts,vitest.integration.config.ts}",
 ] as const;
