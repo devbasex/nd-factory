@@ -1,5 +1,6 @@
 // 設定の案（docs/nd-factory/detail/api.md の「設定の案」）の操作の形。ファイルの名前に plan を使わない。packages/contracts で名前に plan を含むファイルは、料金プランの値とみなされる（.dependency-cruiser.cjs の PLAN_VALUE_FILES）
 import { z } from "zod";
+import { capacity } from "../capacity.ts";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
@@ -67,8 +68,9 @@ const importResult = z.strictObject({
   // 書いた案。案にできる変更が 1 つも無ければ null で、前の案も置き換えない
   plan_id: idOf("spl").nullable(),
   // 案に入れなかったもの。change は、項目のうち入れなかった変更の種類で、項目の全体なら null。reason は理由の符号だけで、値を含まない。
-  // 控えとの差分・案の作成（detail/settings-backup.md の「差分から案を作る」）・確定で呼ぶ操作の理由のどれかで、操作が理由を足しても応答を捨てないよう、文字列で受ける
-  refused: z.array(z.strictObject({ ...backupRef.shape, change: importKind.nullable(), reason: z.string() })),
+  // 控えとの差分・案の作成（detail/settings-backup.md の「差分から案を作る」）・確定で呼ぶ操作の理由のどれかで、操作が理由を足しても応答を捨てないよう、文字列で受ける。
+  // capacity は、待っても通らない上限で入れなかったときの、今の値・上限・減らし方。前の版の API は返さない
+  refused: z.array(z.strictObject({ ...backupRef.shape, change: importKind.nullable(), reason: z.string(), capacity: capacity.optional() })),
   // 選んだうちの、登録し直すシークレット。案に入れない
   secrets: z.array(secretToRegister),
 });

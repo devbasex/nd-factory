@@ -35,7 +35,7 @@ const exists = async (path: string): Promise<boolean> => await access(path).then
 type Listed = Extract<DetachChangesUpdateRequest, { phase: "choosing" }>;
 
 /** 常駐の側。`replyTo` は、送った進みへのサーバーの返事 */
-function daemon(docker: FakeDocker, replyTo: (body: DetachChangesUpdateRequest) => "recorded" | "refused" = () => "recorded") {
+function daemon(docker: FakeDocker, replyTo: (body: DetachChangesUpdateRequest) => "recorded" | "refused" | null = () => "recorded") {
   let now = Date.parse("2026-12-27T03:30:00.000Z");
   const parts = { dir, machineId: MACHINE_ID, docker: docker.runner, now: () => now };
   const rest = { ...parts, collectorName: COLLECTOR, out: () => undefined, wait: async (ms: number) => void (now += ms), reserveReady: async () => true };
@@ -102,6 +102,14 @@ describe("止めて、一覧を送る", () => {
     const many = daemon(fakeDocker({ [A]: Array.from({ length: 201 }, (_, i): Row => ["repo", `r${i}`, "", 1, 0, 0, 0, "d"]) }));
     await many.receive(null);
     expect(many.phases()).toEqual(["failed:too_many_changes"]);
+    expect(many.sent[0]?.body).toMatchObject({ capacity: { now: 201, limit: 200, unit: "items", reduce: "remove" } });
+  });
+
+  it("今の値・上限・減らし方を受けない前の版の API には、理由だけを送り直す", async () => {
+    const many = daemon(fakeDocker({ [A]: Array.from({ length: 201 }, (_, i): Row => ["repo", `r${i}`, "", 1, 0, 0, 0, "d"]) }), (body) => ("capacity" in body ? null : "recorded"));
+    await many.receive(null);
+    expect(many.sent.map(({ body }) => "capacity" in body)).toEqual([true, false]);
+    expect(many.sent.at(-1)?.body).toMatchObject({ phase: "failed", problem: "too_many_changes" });
   });
 });
 

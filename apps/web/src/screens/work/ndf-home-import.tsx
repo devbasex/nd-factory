@@ -1,3 +1,4 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import { SETTING_IMPORT_ITEMS_MAX } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { type ReactNode, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
@@ -10,6 +11,7 @@ import { SelectField } from "../../ui/select-field.tsx";
 import { accountValueText, applyInOrder, ChangedValues, PlanChangeRow, titleOf, useAccountChanges } from "../local/setting-plans.tsx";
 import type { DisplaySettings } from "../me.tsx";
 import { digestText, KIND_KEYS } from "../me-notifications.tsx";
+import { CapacityNote } from "../shared/capacity-note.tsx";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
@@ -23,8 +25,8 @@ type Plan = ListRow<"setting_plans.list">;
 type PlanChange = Plan["changes"][number];
 type Target = ListRow<"notification_targets.list">;
 type Receiving = Pick<Target, "show_details" | "digest" | "digest_hours">;
-/** 出せない項目と、その理由 */
-type Left = { readonly title: string; readonly reason: string };
+/** 出せない項目と、その理由。上限で断られたものは、今の値・上限・減らし方も持つ */
+type Left = { readonly title: string; readonly reason: string; readonly capacity?: Capacity | undefined };
 
 const REASONS = {
   not_json: "screens.work.import.reason.not_json",
@@ -100,6 +102,9 @@ const refusedOf = (t: I18n["t"], { files, refused }: Backup): Left[] => [
 /** 書き直すと控えから消えるものが残っているか。サーバーが取り込みの終わりを断る条件と同じものを数える */
 export const hasRemaining = ({ files, differences, secrets, refused }: Backup): boolean => differences.length + secrets.length + refused.length > 0 || files.some(({ state }) => state === "refused");
 
+/** 同じ上限で断られた行が続くときは、終わりの行にだけ数を出す */
+const isLastOfLimit = ({ reason, capacity }: Left, next: Left | undefined): boolean => next?.reason !== reason || next.capacity?.now !== capacity?.now || next.capacity?.limit !== capacity?.limit;
+
 function LeftList({ title, part, rows }: { title: MessageKey; part: string; rows: readonly Left[] }) {
   const { t } = useI18n();
   return rows.length === 0 ? null : (
@@ -107,7 +112,10 @@ function LeftList({ title, part, rows }: { title: MessageKey; part: string; rows
       <h4>{t(title)}</h4>
       <ul>
         {rows.map((row, index) => (
-          <li key={index}>{t("screens.work.import.refused.row", { title: row.title, reason: t(importReasonKey(row.reason)) })}</li>
+          <li key={index}>
+            {t("screens.work.import.refused.row", { title: row.title, reason: t(importReasonKey(row.reason)) })}
+            {row.capacity !== undefined && isLastOfLimit(row, rows[index + 1]) ? <CapacityNote capacity={row.capacity} /> : null}
+          </li>
         ))}
       </ul>
     </div>
@@ -326,7 +334,7 @@ export function NdfHomeImport({ client, io, frame, backup, isListed, onApplied, 
     const titles = new Map(chosen.map((difference) => [refKey(difference), differenceTitle(i18n, difference)]));
     importing.run("setting_plans.import", { commit, items: chosen.map(({ file, index }) => ({ file, index })) }, { ids: {} }, "screens.work.import.planned", (item) => {
       const made = item as Partial<OneItem<"setting_plans.import">>;
-      setLeft((made.refused ?? []).map((ref) => ({ title: titles.get(refKey(ref)) ?? refTitle(t, ref), reason: ref.reason })));
+      setLeft((made.refused ?? []).map((ref) => ({ title: titles.get(refKey(ref)) ?? refTitle(t, ref), reason: ref.reason, capacity: ref.capacity })));
       if (made.plan_id === null) importing.setNote({ key: "screens.work.import.nothingPlanned", alert: false });
     });
   };

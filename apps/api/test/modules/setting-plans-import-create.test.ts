@@ -198,10 +198,12 @@ describe("案に入れない項目", () => {
     expect((await s.importItems(at("projects", 0))).item).toMatchObject({ plan_id: null, refused: [{ file: "projects", index: 0, change: null, reason: "nothing_to_change" }] });
   });
 
-  it("1 つの案の上限を超えた変更は、超えたと返す", async () => {
-    const teams = Array.from({ length: 11 }, (_, k) => ({ team_id: id("team", 0xa00 + k), name: `acme-${k}` }));
+  it("1 つの案の上限を超えた変更は、超えたことと、今の値・上限・減らし方を返す", async () => {
+    const teams = Array.from({ length: 12 }, (_, k) => ({ team_id: id("team", 0xa00 + k), name: `acme-${k}` }));
     const s = await server({ teams });
-    expect((await s.importItems(at("teams", ...teams.keys()))).item["refused"]).toEqual([{ file: "teams", index: 10, change: "team_create", reason: "too_many_changes" }]);
+    expect((await s.importItems(at("teams", ...teams.keys()))).item["refused"]).toEqual(
+      [10, 11].map((index) => ({ file: "teams", index, change: "team_create", reason: "too_many_changes", capacity: { now: 12, limit: 10, unit: "items", reduce: "split" } })),
+    );
     expect(await s.changes()).toHaveLength(10);
   });
 });
