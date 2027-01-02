@@ -11,7 +11,7 @@ import { createConnectorStore } from "../../src/modules/connectors/store.ts";
 import { type ConnectorCaller, readUsableConnector } from "../../src/modules/local/connector-proofs.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { AT, base, CAP, CNN, fakeKms, flagRows } from "./connector-harness.ts";
-import { delegation, human, MEMBER, mission, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, world } from "./world.ts";
+import { delegation, human, MEMBER, mission, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, world } from "./world.ts";
 
 // チームのアプリの登録の操作（docs/nd-factory/connector-connections.md の「チームのアプリの操作」）。偽にするのは表の中身と KMS だけである
 
@@ -44,17 +44,17 @@ function setup({ on = ["connectors", "connectors.notion"] }: { on?: readonly str
 
   /** 今の登録で接続を結ぶ */
   const connect = () => {
-    const connection: ConnectorConnectionRow = { ...base, connection_id: CNN, holder_id: OWNER, connector: "notion", app: { kind: "team", team_id: TEAM, app_id: app().app_id }, access: "read", state: "connected", connected_at: AT, updated_at: AT };
+    const connection: ConnectorConnectionRow = { ...base, connection_id: CNN, holder_id: OWNER, connector: "notion", app: { kind: "team", team_id: TEAM, app_id: app().app_id }, access: "read", state: "connected", team_id: TEAM, connected_at: AT, updated_at: AT };
     w.table.seed("connectors", writeRow(connectorConnectionWriterOf(connection), connection));
     return connection;
   };
-  // 中継が呼び出しのたびに行う確かめを、2 つのチームのセッションから行う
+  // 中継が呼び出しのたびに行う確かめを、ミッションでそのチームを選んだセッションと、プロジェクトのセッションから行う
   const flags = featureFlagsOf(w.db, w.clock, w.log);
   const usable = () =>
     Promise.all(
-      [TEAM, OTHER_TEAM].map(async (teamId) => {
-        const caller: ConnectorCaller = { userId: OWNER, sessionId: SES, teamId, projectId: PRJ, accountGroup: undefined, isMission: false };
-        const found = await readUsableConnector(w.db, flags, caller, "notion", async () => false);
+      [true, false].map(async (isMission) => {
+        const caller: ConnectorCaller = { userId: OWNER, sessionId: SES, team: { kind: "team", teamId: TEAM }, projectId: PRJ, isMission };
+        const found = await readUsableConnector(w.db, w.log, flags, caller, "notion", async () => false);
         return found.ok ? "ok" : found.refusal;
       }),
     );

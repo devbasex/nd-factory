@@ -31,7 +31,8 @@ export const MACHINE_API_GRANTS: TableGrants = {
 export const CONNECTOR_FN_GRANTS: TableGrants = {
   connectors: ["GetItem", "Query", "PutItem", "DeleteItem", "Scan"],
   users: ["GetItem"],
-  teams: ["GetItem"],
+  // 索引は、前からの接続をチームに入れるために、本人の席を引く（#4198）
+  teams: ["GetItem", "QueryIndex"],
   projects: ["GetItem", "Query"],
   local: ["GetItem"],
   saas: ["Query"],

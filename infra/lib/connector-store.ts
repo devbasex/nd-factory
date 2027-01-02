@@ -60,6 +60,8 @@ export function addConnectorFunction(stack: Stack, { names, webOrigin, connector
   allow(["GetItem", "Query", "Scan", "PutItem", "DeleteItem"], connectors.table);
   // 証明の確かめと、残せない接続の見分け
   allow(["GetItem"], tables.users, tables.teams, tables.local);
+  // 前からの接続を入れるチームを決めるために、本人が席を持つチームを引く
+  fn.addToRolePolicy(new PolicyStatement({ actions: ["dynamodb:Query"], resources: [`${tables.teams.table.tableArn}/index/user-seats`] }));
   // 区切りの読みは、プロジェクトのリポジトリに公開のものがあるかを確かめるため
   allow(["GetItem", "Query"], tables.projects);
   allow(["Query"], tables.saas);

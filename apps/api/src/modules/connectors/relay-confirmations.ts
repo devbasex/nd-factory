@@ -64,7 +64,7 @@ export function createConfirmedWrites({ store, clock, log, cipher, settingsUrl }
     if (grant === undefined || accessOf(grant, row.tool) === undefined) return failure("refused", NO_TOOL_TEXT);
     const usable = usableConnection(grant, settingsUrl);
     if ("outcome" in usable) return usable;
-    // 確認を待つ間に、接続を別のアカウントグループへ移したか、つなぐ先を替えた
+    // 確認を待つ間に、接続を別のチームへ移したか、つなぐ先を替えた
     if (usable.connection_id !== row.connection_id) return failure("refused", `The ${grant.connector.name.en} connection this session uses has changed since the user confirmed. ${AGAIN_TEXT}`);
     if (grant.access !== "write") return failure("refused", readOnlyText(settingsUrl));
     return withTool(grant.connector, usable, row.tool, sendConfirmed(grant.connector, row));

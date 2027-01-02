@@ -2,6 +2,7 @@ import type { OauthConnector } from "@nd-factory/contracts/connectors";
 import type { ConnectorConnectionRow } from "@nd-factory/contracts/rows/connectors";
 import { errorNameOf } from "@nd-factory/core/log";
 import type { Admission, ConnectorCallRecord, ConnectorGrant, ConnectorRelayDeps } from "./ports.ts";
+import { NO_TEAM_TEXT } from "./relay-offers.ts";
 import { createTokenSource, dataScopesOf, ReauthRequiredError, ScopeRefusedError, scopesOf, type WantedScopes } from "./tokens.ts";
 
 // セッションの gwscli に、Google の access token だけを渡す（docs/nd-factory/google-connection.md の「gwscli のコマンド」「渡す権限を分ける」）。
@@ -15,7 +16,7 @@ const wantedOf = ({ scopes }: OauthConnector, access: ConnectorConnectionRow["ac
 
 type GoogleGrant = ConnectorGrant & { readonly connector: OauthConnector };
 /** 通した要求。grant が null なら、コネクタか種類のトグルが Off。isOpen は、プロジェクトが公開のリポジトリを含むか、非公開と確かめられないか */
-export type GwscliAdmission = Omit<Admission, "grants"> & { readonly teamId: string; readonly grant: GoogleGrant | null; readonly isOpen: () => Promise<boolean> };
+export type GwscliAdmission = Omit<Admission, "grants"> & { readonly teamId: string | null; readonly grant: GoogleGrant | null; readonly isOpen: () => Promise<boolean> };
 type GwscliDeps = Pick<ConnectorRelayDeps, "store" | "cipher" | "record" | "clock" | "log" | "fetch" | "wait"> & {
   readonly admit: (proof: string) => Promise<GwscliAdmission | null>;
   readonly webOrigin: string;
@@ -50,6 +51,7 @@ export function createGwscliTokens(deps: GwscliDeps): (request: Request) => Prom
   }
 
   async function give({ grant, teamId, isOpen }: GwscliAdmission & { readonly grant: GoogleGrant }): Promise<Given> {
+    if (grant.noTeam !== undefined) return refused(NO_TEAM_TEXT[grant.noTeam]);
     const connectText = `Ask the user to open this URL and allow access: ${webOrigin}/connect/google-workspace?team=${teamId}`;
     if (grant.stopped) return refused("Google Workspace is stopped by the team. The team owner can allow it again.");
     if (grant.turnedOff === true) return refused(`The user has not turned on Google Workspace for this project. ${(await isOpen()) ? OPEN_PROJECT : "The user can turn it on in the plugins page of their nd-factory account."}`);
