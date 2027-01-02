@@ -75,6 +75,8 @@
 | `connector_apps.create` | `/v1/connector_apps/create` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
 | `connector_apps.update` | `/v1/connector_apps/update` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
 | `connector_apps.delete` | `/v1/connector_apps/delete` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
+| `connector_companies.get` | `/v1/connector_companies/get` | F3 | ツール | — | 読む（read） |
+| `connector_companies.update` | `/v1/connector_companies/update` | F3 | 依頼と材料の読み出しだけ（`connector_companies.get`） | `human_only` | 書く |
 | `connector_limits.list` | `/v1/connector_limits/list` | F3 | ツール | — | 読む（read） |
 | `connector_limits.update` | `/v1/connector_limits/update` | F3 | 依頼と材料の読み出しだけ（`connector_limits.list`） | `human_only` | 書く |
 | `projects.list` | `/v1/projects/list` | F4・F7 | ツール | — | 読む（read） |
@@ -328,6 +330,8 @@
 | `connection_tools.list` | 閉じる | `/me?item=plugins` |
 | `connection_tools.accept` | 閉じる | `/me?item=plugins` |
 | `connector_confirmations.answer` | 閉じる | `/approvals` |
+| `connector_apps.create` | 要素ごと | `/t/{team_id}?item=connectors` |
+| `connector_companies.update` | 閉じる | `/t/{team_id}?item=connectors` |
 | `consultations.push` | 閉じる | `/` |
 | `consultations.hand` | 閉じる | `/` |
 | `github_requests.answer` | 閉じる | `/` |
@@ -413,6 +417,7 @@
 | F2 の理解の記録（`understandings.*`） | #1710 |
 | F37 の最初の 1 件の案内（`first_guides.*`） | #4002 |
 | F3 のチームが登録するコネクタのアプリ（`connector_apps.*`） | #3404 |
+| F3 のチームの会社のドメインと使ってよい先（`connector_companies.*`） | #4088 |
 | F3 のコネクタのチームの上限（`connector_limits.*`） | #2421 |
 | F4〜F6・F8（`projects.*`・`shared_document_places.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
 | F38（`documents.*`） | #721 |

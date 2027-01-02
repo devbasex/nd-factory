@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useContext, useEffect, useMemo, useState, 
 import { RouterProvider } from "react-router";
 import { type SaasAdmin, SaasAdminContext } from "../screens/admin/saas-admin.ts";
 import { connectorsOn, customConnectorsOn } from "@nd-factory/contracts/connectors";
+import { MFA_REQUEST_NOTICE } from "@nd-factory/contracts/rows/notices";
 import { createClock } from "@nd-factory/core/clock";
 import type { RouteId } from "../routes/route-table.ts";
 import { createAppRouter } from "../routes/router.tsx";
@@ -14,6 +15,7 @@ import { useProjectsEntry } from "../screens/frame/projects-entry.ts";
 import { useSelectedTeam } from "../screens/frame/selected-team.ts";
 import { type WatchedMachines, WatchMachineContext, withWatched } from "../screens/shared/machine-messages.tsx";
 import { ChangeMarksContext, ChangeMarksReader, createChangeMarks } from "../screens/shared/change-marks.ts";
+import type { PhoneAsk } from "../screens/shared/phone-check-state.ts";
 import { useDestinationDevice } from "../screens/shared/push-subscription.ts";
 import { SetupContext, useSetupState } from "../screens/setup/setup-feed.ts";
 import { AllowedDomainsContext } from "../ui/external-link.ts";
@@ -33,7 +35,7 @@ import { GuideWording } from "./guide-wording.tsx";
 import { MovedRoute } from "./moved-route.tsx";
 import { useNoticePage } from "./notice-page.tsx";
 import { ProblemReport } from "./problem-report.tsx";
-import { ChromePresence, ContextExtension, SessionCleanupProvider, SessionFeedReader, StatusSourceProvider, TerminalKeeper, ThemeSaver } from "./resident-parts.tsx";
+import { ChromePresence, ContextExtension, PhoneCheckPage, SessionCleanupProvider, SessionFeedReader, StatusSourceProvider, TerminalKeeper, ThemeSaver } from "./resident-parts.tsx";
 import { SaasLeftContext } from "./saas-left.ts";
 import { FRAMELESS, Screen } from "./screen.tsx";
 import { GuideModeContext, LinkContext } from "./settings-context.ts";
@@ -51,6 +53,17 @@ function useRoutePlace(router: ReturnType<typeof createAppRouter>) {
     () => router.state.location.key,
   );
   return { routeId, location };
+}
+
+const isPhoneCheckAsked = ({ state: { location } }: ReturnType<typeof createAppRouter>): boolean => `${location.pathname}${location.search}` === MFA_REQUEST_NOTICE.path;
+
+/** 確かめのページを出すきっかけ。通知から新しく開いたときは、URL の印で知る。読み直しでまた出さないよう、印は消す */
+function usePhoneAsk(router: ReturnType<typeof createAppRouter>) {
+  const asks = useState<PhoneAsk | null>(() => (isPhoneCheckAsked(router) ? { by: "pressed" } : null));
+  useEffect(() => {
+    if (isPhoneCheckAsked(router)) void router.navigate("/", { replace: true });
+  }, [router]);
+  return asks;
 }
 
 /** SaaS オーナーかは、起動が読んだ users.get で決める。自分を外したら区分を消す */
@@ -101,7 +114,8 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
   const [changeMarks] = useState(() => createChangeMarks({ client: linkClient, clock, online: () => deps.connectivity.online() }));
   const [history] = useState(() => createSystemMessageHistory(clock));
   const [systemMessages] = useState(() => createSystemMessages(undefined, history.record));
-  useNoticePage({ deps, state, feed, route: routeId as RouteId | undefined, go: (to) => void router.navigate(to), messages: systemMessages });
+  const [phoneAsk, askPhone] = usePhoneAsk(router);
+  useNoticePage({ deps, state, feed, route: routeId as RouteId | undefined, go: (to) => void router.navigate(to), messages: systemMessages, askPhone });
   const [targetsClient] = useState(() => routeClientOf("R14", deps.sender(state.api)));
   useDestinationDevice(targetsClient, !frameless && online);
   const side = useSidePane();
@@ -147,6 +161,7 @@ export function Ready({ deps, state }: { deps: AppDeps; state: ReadyState }) {
                                     <SystemMessagesContext value={systemMessages}>
                                       <SystemMessageHistoryContext value={history}>
                                         <ContextExtension deps={deps} state={state} />
+                                        {frameless || flags.get("mfa") !== true || flags.get("mfa_phone") !== true ? null : <PhoneCheckPage deps={deps} state={state} online={online} ask={phoneAsk} />}
                                         {frameless ? null : <TerminalKeeper deps={deps} state={state} online={online} />}
                                         {frameless || flags.get("local_browser") !== true ? null : <ChromePresence deps={deps} state={state} />}
                                         <WatchedMachinesProvider>

@@ -22,6 +22,8 @@ export const noticeKind = z.enum(["approval", "sprint_finished", "sprint_stopped
 export const OWN_NOTICE_KINDS = ["storage", "front", "mfa", "mfa_request"] as const satisfies readonly z.infer<typeof noticeKind>[];
 export type OwnNoticeKind = (typeof OWN_NOTICE_KINDS)[number];
 export const isOwnNotice = (kind: z.infer<typeof noticeKind>): kind is OwnNoticeKind => (OWN_NOTICE_KINDS as readonly string[]).includes(kind);
+// 確かめの依頼の通知の印と、押したときに開く所（docs/nd-factory/mfa-phone.md の「スマートフォンの側」）。どの依頼でも同じにし、フロントはこの 2 つで見分ける
+export const MFA_REQUEST_NOTICE = { tag: "mfa-request", path: "/?mfa=phone" } as const;
 // 1 つの通知に載せる Issue の番号の数の上限
 const NOTICE_ISSUES_MAX = 20;
 // 承認の通知に書いておくリリースの版と、変わる動作の 1 文の上限

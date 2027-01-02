@@ -53,6 +53,7 @@ import type { CatalogCopies } from "../modules/plugins/catalog.ts";
 import { createCatalogCopies } from "../modules/plugins/catalog-copies.ts";
 import { createConnectorCipher } from "../modules/connectors/cipher.ts";
 import { createConnectorAppHandlers } from "../modules/connectors/apps.ts";
+import { createConnectorCompanyHandlers } from "../modules/connectors/companies.ts";
 import { createConnectorLimitHandlers } from "../modules/connectors/limits.ts";
 import { createConfirmationHandlers } from "../modules/connectors/confirmations.ts";
 import { createConnectionHandlers } from "../modules/connectors/connections.ts";
@@ -640,6 +641,7 @@ export function defaultApiDeps(env: Readonly<Record<string, string | undefined>>
     ...createConnectionToolHandlers({ flags, clock, log, readTools: createToolsReader(env[API_ENV.connectorFunctionName]) }),
     ...createConfirmationHandlers({ flags, openArguments: createArgumentsOpener(env[API_ENV.connectorFunctionName]) }),
     ...createConnectorAppHandlers({ flags, sealAppSecret: connectorCipher.sealAppSecret }),
+    ...createConnectorCompanyHandlers({ flags }),
     ...createConnectorLimitHandlers({ flags }),
     ...createUnderstandingHandlers(flags),
     ...firstGuideHandlers(localDeps),

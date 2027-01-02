@@ -17,7 +17,7 @@ const noticePress = z.object({
 /** 通知を押した後の段階 */
 export type NoticePress = z.infer<typeof noticePress>;
 
-/** Service Worker からページへ。listed は依頼の行を一覧に出すよう頼み（返事は添えた port へ送る）、open は押した通知の指すページを開くよう頼む。presses は通知を押した後の段階を知らせる */
+/** Service Worker からページへ。listed は依頼の行を一覧に出すよう頼み（返事は添えた port へ送る。確かめの依頼は、その場に出すよう頼むだけで port を添えない）、open は押した通知の指すページを開くよう頼む。presses は通知を押した後の段階を知らせる */
 export const noticeRequest = z.discriminatedUnion("type", [
   z.object({ type: z.literal("notice-listed"), tag: z.string() }),
   z.object({ type: z.literal("notice-open"), url: z.string() }),

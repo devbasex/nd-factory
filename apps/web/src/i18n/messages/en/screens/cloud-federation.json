@@ -9,19 +9,91 @@
         "aws": "AWS",
         "gcp": "Google Cloud"
       },
-      "guide": "How to prepare your cloud",
-      "guides": {
-        "aws": "Run these commands in order in your AWS account. Replace <…> with your own values. Enter the ARN printed by the second command in the field below",
-        "gcp": "Run these commands in order in Google Cloud. Replace <…> with your own values. Enter the name printed by the last command in the field below"
-      },
       "save": "Save",
       "remove": "Remove",
       "saved": "Saved the cloud federation",
       "removed": "Removed the cloud federation",
       "undone": "Undone. Applies the next time a session starts or resumes",
-      "current": "Current setting",
       "removeNote": "Removing this keeps the role and trust settings in your cloud. Delete them there if you no longer need them",
-      "transferNote": "The cloud federation settings are not carried over. The role and trust settings in your cloud remain"
+      "transferNote": "The cloud federation settings are not carried over. The role and trust settings in your cloud remain",
+      "admin": {
+        "open": "Ask an administrator",
+        "reopen": "Ask an administrator to set it up again",
+        "send": "1. Send to your administrator",
+        "sendLead": "Copies the request and the script together. Paste them as they are into an email or chat. If you are the administrator, you can run the script yourself",
+        "copy": "Copy the request",
+        "show": "View the request",
+        "paste": "2. Paste the reply",
+        "pasted": "Text from your administrator",
+        "read": "✓ Read",
+        "account": "Account",
+        "project": "Project",
+        "projectValue": "{{number}} ({{id}})",
+        "permissions": "Current permissions",
+        "noPermissions": "None found",
+        "inline": "Inline policy ({{name}})",
+        "morePermissions": "{{number}} more",
+        "notOnlyRead": "This may allow more than reading. The AI and code in a session can use all of these permissions",
+        "hidden": "There may be other permissions. Some places, such as folders or the organization, could not be read",
+        "checkAccount": "After you save, sessions connect to the account or project with this number. Check that it is yours",
+        "choose": "More than one can be used. Choose one",
+        "moreCandidates": "{{number}} more exist but cannot be shown here",
+        "undecided": "Could not tell whether {{number}} of them can be used",
+        "refusals": {
+          "missing": "No result found. Paste everything from “nd-factory-result” to “.end”",
+          "broken": "The result is incomplete or was changed. Copy everything from “nd-factory-result” to “.end” and paste it again",
+          "version": "This page cannot read this kind of result. Reload the page, then send the request again with “Copy the request”",
+          "cloud": "Not saved, because this result is for another cloud. Paste it in the section for that cloud",
+          "project": "Not saved, because this result is for another project. Paste the reply to the request you copied on this page"
+        }
+      },
+      "request": {
+        "intro": "Please prepare {{cloud}} so that the nd-factory project “{{project}}” can use it.",
+        "aws": "What it creates\n- A registration that trusts nd-factory (an OIDC identity provider). An existing one is reused\n- One role that only this project can use\n\nPermissions it grants\n- Read only (ReadOnlyAccess). This includes the contents of data stored in S3 and DynamoDB\n- If a usable role already exists, no role is created, and you are shown that role and its current permissions\n\nSteps\n1. Sign in to AWS with the account to prepare, and open https://console.aws.amazon.com/cloudshell/home (AWS CloudShell)\n2. Paste the whole script below and press Enter (there is nothing to edit)\n3. Reply with the text that starts with “nd-factory-result” at the end (it contains no secrets)",
+        "gcp": "What it creates\n- Turns on the APIs it needs (only those that are off)\n- A registration that trusts nd-factory (one Workload Identity pool and one provider)\n\nPermissions it grants\n- Read only (roles/viewer), for this project only. This includes the contents of some stored data\n- If a usable provider already exists, nothing new is created, and you are shown that provider and its current permissions\n\nSteps\n1. Open https://console.cloud.google.com/?cloudshell=true and choose the project to prepare at the top (Google Cloud Shell)\n2. Paste the whole script below and press Enter (there is nothing to edit). If no project is chosen, you can pick one by number\n3. Reply with the text that starts with “nd-factory-result” at the end (it contains no secrets)",
+        "from": "----- Start -----",
+        "to": "----- End -----"
+      },
+      "notes": {
+        "title": "nd-factory: prepares {{cloud}} for the project “{{project}}”",
+        "makes": {
+          "aws": "Creates: an OIDC identity provider (only if missing) and one role (only if missing)",
+          "gcp": "Creates: turns on the APIs it needs (only those that are off), one Workload Identity pool and one provider (only if missing)"
+        },
+        "grants": {
+          "aws": "Grants: ReadOnlyAccess (read only, including the contents of data stored in S3 and DynamoDB)",
+          "gcp": "Grants: roles/viewer (read only, including the contents of some stored data)"
+        }
+      },
+      "script": {
+        "stepStart": "Check before starting",
+        "stepLook": "Look for what already exists (can take a few minutes)",
+        "stepServices": "Turn on the APIs",
+        "stepPool": "Create the pool",
+        "stepProvider": "Create the identity provider",
+        "stepRole": "Create the role",
+        "stepPermission": "Grant read access",
+        "progress": "- {{step}}",
+        "stopped": "Stopped at: {{step}}",
+        "detail": "Message from the cloud:",
+        "denied": "Permission is missing: {{permissions}}. Ask someone who has it to run the same script. It continues from what is already done",
+        "organization": "An organization rule blocks this. Ask the cloud administrator of your organization which rule it is",
+        "login": "Your sign-in has expired. Sign in again, then run the same script",
+        "billing": "Cannot continue because billing is off for {{account}}. Turn on billing, then run the same script",
+        "other": "Check the message above and run the same script again. It continues from what is already done",
+        "missingTool": "{{tool}} was not found. Run this in the browser shell named in the request",
+        "audience": "{{provider}} does not have {{audience}} in its audiences. It may be in use elsewhere, so it was not changed. Check whether you can add the audience, add it, then run the same script",
+        "changed": "Something changed in the cloud after the check. Nothing was created. Start again from the check",
+        "noProject": "No project is chosen. Choose a project at the top, then run the same script",
+        "chooseProject": "Type the number of the project to use and press Enter",
+        "account": "Target: {{account}}",
+        "made": "Ready: {{value}}",
+        "found": "Using what already exists: {{value}}",
+        "permissions": "Current permissions: {{permissions}}",
+        "undecided": "Could not tell whether {{number}} of them can be used",
+        "hidden": "There may be other permissions. Some places, such as folders or the organization, could not be read",
+        "reply": "Done. Copy all of the following text and reply with it"
+      }
     }
   }
 }
