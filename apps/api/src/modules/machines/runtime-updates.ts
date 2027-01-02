@@ -27,15 +27,15 @@ export function releaseOf(value: string | null, downloadUrl: string | null): Rel
   return manifest === "" || downloadUrl === null ? { version, manifest: null, url: null } : { version, manifest, url: new URL(`/${runtimeReleaseFiles(manifest)[0]}`, downloadUrl).href };
 }
 
-// dev のチャンネルが指す Release Manifest。url は署名したものの置き場、version はその nd ランタイムの版
-export type PointedRelease = Pick<ReleaseManifestOffer, "version" | "url">;
+// チャンネルが指す Release Manifest。url は署名したものの置き場、version はその nd ランタイムの版、switched は本人がチャンネルを替えたか
+export type PointedRelease = ReleaseManifestOffer;
 
 // 環境変数 RELEASE_CHANNEL_DEV の値（<通し番号>,<nd ランタイムの版>）を読む。置き場は配布物と同じ配信の下にある。
-// 版が年月日の番号の間は、まだ渡さないので null
+// 版が年月日の番号の間は、まだ渡さないので null。本人がリリースチャンネルを替える操作はまだ無いので、switched は false
 export function pointedReleaseOf(value: string | null, downloadUrl: string | null): PointedRelease | null {
   const [sequence, version = ""] = (value ?? "").split(",");
   if (downloadUrl === null || !(Number(sequence) > 0) || !isReleaseNumber(version)) return null;
-  return { version, url: new URL(`/${releaseManifestKey(Number(sequence))}`, downloadUrl).href };
+  return { version, url: new URL(`/${releaseManifestKey(Number(sequence))}`, downloadUrl).href, switched: false };
 }
 
 export type Releases = Pick<MachineDeps, "release" | "pointedRelease">;
@@ -44,15 +44,15 @@ type Runtime = Pick<MachineRow, "runtime_version" | "runtime_features">;
 // そのマシンに Release Manifest を渡すなら、渡すもの。渡さなければ null で、年月日の版（release）を渡す
 export const releaseManifestFor = (machine: Runtime, { pointedRelease }: Releases): PointedRelease | null => (supportsFeature(machine, "release_manifest") ? pointedRelease : null);
 
-// そのマシンに入れる版。更新が無ければ null。Release Manifest を渡すマシンでは、番号の大小で比べず、指し先と違えば更新がある
-// （新しいかは、nd ランタイムが通し番号で確かめる）
+// そのマシンに入れる版。更新が無ければ null。反映が失敗すると指し先は古い版へ戻るので、今の版より新しいときだけ更新がある（#4225）。
+// 本人がチャンネルを替えたときだけは、番号が小さくても、違う版なら入れ替える
 function newVersionFor(machine: Runtime, releases: Releases): string | null {
   const current = machine.runtime_version;
   if (current === undefined) return null;
   const pointed = releaseManifestFor(machine, releases);
-  if (pointed !== null) return pointed.version === current ? null : pointed.version;
-  const { release } = releases;
-  return release !== null && isOlder(current, release.version) ? release.version : null;
+  if (pointed?.switched === true) return pointed.version === current ? null : pointed.version;
+  const offered = pointed ?? releases.release;
+  return offered !== null && isOlder(current, offered.version) ? offered.version : null;
 }
 
 // 求めたか始めた更新が、この長さのあいだ進まなければ、応答が無いとフロントに出す。取得できなかった自動の更新をやり直すまでの長さにも使う
@@ -70,12 +70,19 @@ type UpdateView = {
   state: { phase: RuntimeUpdate["phase"]; version: string; problem: NonNullable<RuntimeUpdate["problem"]> | "no_response" | null; started_at: string; at: string } | null;
 };
 
+// 入れる版が無くなって、もうすることの無い記録か。始まる前に指し先が戻った求めと、今の版より新しくない版の失敗（#4225）
+const isMoot = (update: RuntimeUpdate, current: string | undefined): boolean => update.phase === "requested" || (update.phase === "failed" && current !== undefined && !isOlder(current, update.version));
+// PC が版の条件で断った版か。求め直しても、同じ理由で断る
+const isRefused = (update: RuntimeUpdate | undefined, version: string | null): boolean => update?.phase === "failed" && update.problem === "version_refused" && update.version === version;
+
 // machines.list の runtime_update
 export function runtimeUpdateView(row: MachineRow, releases: Releases, nowMs: number): UpdateView {
-  const update = row.runtime_update;
+  const version = newVersionFor(row, releases);
+  const last = row.runtime_update;
+  const update = last !== undefined && version === null && isMoot(last, row.runtime_version) ? undefined : last;
   const stalled = update !== undefined && underway(update) && quiet(update, nowMs);
   return {
-    available_version: newVersionFor(row, releases),
+    available_version: isRefused(update, version) ? null : version,
     supported: supportsFeature(row, "runtime_update"),
     auto: row.runtime_auto_update ?? true,
     state:
@@ -102,9 +109,11 @@ export function reportedUpdate(last: RuntimeUpdate | undefined, report: NonNulla
   return { phase: report.phase, version: report.version, ...(report.problem === undefined ? {} : { problem: report.problem }), started_at: last !== undefined && underway(last) ? last.started_at : nowIso, at: nowIso };
 }
 
-// 入れるはずだった版以上でハートビートが届いたら、更新は済んだ（手順で入れ直したときも）。変わらなければ null
-export function finishedUpdate(last: RuntimeUpdate | undefined, runtimeVersion: string, nowIso: string): RuntimeUpdate | null {
+// 入れるはずだった版以上で届いたら、更新は済んだ（手順で入れ直したときも）。変わらなければ null。row は届く前の行。
+// 失敗した更新は、前に届いた版がその版より古かったときだけ済んだとする。初めからその版以上の PC が断った失敗を、済んだことにしない（#4225）
+export function finishedUpdate({ runtime_update: last, runtime_version: before }: MachineRow, runtimeVersion: string, nowIso: string): RuntimeUpdate | null {
   if (last === undefined || last.phase === "succeeded" || isOlder(runtimeVersion, last.version)) return null;
+  if (last.phase === "failed" && before !== undefined && !isOlder(before, last.version)) return null;
   return { phase: "succeeded", version: last.version, started_at: last.started_at, at: nowIso };
 }
 

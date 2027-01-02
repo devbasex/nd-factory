@@ -27,7 +27,7 @@
 
 ## 実装したページ
 
-設定の「チーム」の [「コネクタ」](../../connector-connections.md#チームのページ) を、作り物の値で動かして撮ったものである。登録の様子は、作り物の種類「Acme Drive」「Acme Chat」を足して撮った。今、登録が要るのは Figma と HubSpot である。
+設定の「チーム」の [「コネクタ」](../../connector-connections.md#チームのページ) を、作り物の値で動かして撮ったものである。登録の様子は、作り物の種類「Acme Drive」「Acme Chat」を足して撮った。今、登録が要るのは Figma・HubSpot・Google Workspace である。
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
@@ -42,6 +42,8 @@
 | Figma のアプリを登録した後 | [画像](issue-2430-team-registered-pc.webp) | [画像](issue-2430-team-registered-phone.webp) |
 | 種類のトグル `connectors.hubspot` を On にした。Figma と HubSpot がどちらも未登録で並ぶ | [画像](../../manual/images/connectors-team-hubspot.webp) | [画像](issue-3738-team-phone.webp) |
 | HubSpot のアプリを登録した直後 | [画像](issue-3738-registered-pc.webp) | [画像](issue-3738-registered-phone.webp) |
+| Google Workspace の「アプリを登録」を押した。アプリを作って登録する手順が順に出る | [画像](issue-3988-pc-steps.webp) | [画像](issue-3988-phone-steps.webp) |
+| 登録済みの Google Workspace で「入れ替える」を押した。同じ手順の下に、入れ替えの説明が出る | [画像](issue-3988-pc-replace.webp) | 撮っていない |
 | Notion で「停止」を選んだ直後 | [画像](../../manual/images/connectors-team-stopped.webp) | [画像](issue-2421-phone-stopped.webp) |
 | Notion で「読み取りだけ」を選んだ直後 | [画像](issue-2421-pc-readonly.webp) | [画像](issue-2421-phone-readonly.webp) |
 | Notion を停止したチームを、メンバーが開いた | [画像](issue-2421-pc-member.webp) | [画像](issue-2421-phone-member.webp) |
