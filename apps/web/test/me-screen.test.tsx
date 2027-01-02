@@ -950,9 +950,11 @@ describe("R14 の通知先（F15）", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     Reflect.deleteProperty(navigator, "serviceWorker");
+    vi.restoreAllMocks();
   });
 
-  it("この端末を足すと、押した後にだけ許可を求め、購読の値を送る", async () => {
+  it("この端末を足すと、押した後にだけ許可を求め、購読の値と端末の種類を送る", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)");
     const browser = pushBrowser("granted");
     let rows: Row[] = [];
     const own = target({ kind: "web_push", last4: "vice", fingerprint: await fingerprintOf(ENDPOINT) });
@@ -965,7 +967,7 @@ describe("R14 の通知先（F15）", () => {
     click(dialogButton("追加"));
     await until(() => expect(targets(host).textContent).toContain("通知先を追加しました"));
     expect(browser.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: PUBLIC_KEY });
-    expect(sentOf(calls, "notification_targets.create")).toEqual([{ kind: "web_push", endpoint: ENDPOINT, p256dh: "A".repeat(87), auth: "A".repeat(22), show_details: false, idempotency_key: expect.any(String) }]);
+    expect(sentOf(calls, "notification_targets.create")).toEqual([{ kind: "web_push", endpoint: ENDPOINT, p256dh: "A".repeat(87), auth: "A".repeat(22), device: "phone", show_details: false, idempotency_key: expect.any(String) }]);
     await until(() => expect(targets(host).querySelector("[data-target]")?.textContent).toContain("この端末"));
     // この端末の通知先を外したら、ブラウザーの購読も外す
     click(buttonNamed(targets(host).querySelector<HTMLElement>("[data-target]")!, "削除"));

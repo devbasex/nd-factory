@@ -242,6 +242,12 @@ describe("Service Worker", () => {
     expect(sw.shown).toEqual([expect.objectContaining({ title: "nd-factory", tag: "ntc_z" })]);
   });
 
+  it("確かめの依頼は、前の依頼の通知を置き換えるときも鳴らす（#3514）", async () => {
+    const sw = await load(online("first"));
+    for (const kind of ["mfa_request", "storage"]) await sw.lifecycle("push", { data: { json: () => ({ body: "b", url: ORIGIN, tag: kind, kind }) } });
+    expect(sw.shown.filter((n) => "renotify" in n)).toEqual([expect.objectContaining({ tag: "mfa_request", renotify: true })]);
+  });
+
   it("承認の依頼の通知だけを、人が閉じるまで残す", async () => {
     const sw = await load(online("first"));
     for (const kind of ["approval", "sprint_stopped", "sprint_finished", "test", undefined]) {

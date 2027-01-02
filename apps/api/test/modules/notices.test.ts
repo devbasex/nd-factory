@@ -165,6 +165,68 @@ describe("所有PC のストレージの通知（#1763）", () => {
   });
 });
 
+describe("確かめの依頼の通知（#3514）", () => {
+  const MINUTE = 60_000;
+  /** 端末の種類ごとの通知先を足す。device を省くと、種類の無い前からの通知先になる */
+  const addDevice = async (s: ReturnType<typeof setup>, name: string, kind?: "phone" | "tablet" | "pc") => {
+    const own = device();
+    const endpoint = `${own.item.endpoint}-${name}`;
+    const { item } = await s.add({ ...own.item, endpoint, show_details: true, ...(kind === undefined ? {} : { device: kind }) });
+    return { id: item["destination_id"] as string, endpoint, open: own.open };
+  };
+  const ask = (s: ReturnType<typeof setup>, n: number) =>
+    s.w.table.seed("notices", writeRow(noticeCodec, { schema_version: 1, version: 1, incarnation: INC, notice_id: `ntc_${uuid(0x3514 + n)}`, user_id: OWNER, kind: "mfa_request", target_id: OWNER, occurred_at: new Date(s.w.now.ms).toISOString(), deliveries: {} }));
+
+  it("スマートフォンとタブレットの Web Push のすべてに、まとめて受け取る設定でも待たせずに送る。PC・種類の無い通知先・Slack には送らない", async () => {
+    const s = setup();
+    const phone = await addDevice(s, "phone", "phone");
+    const tablet = await addDevice(s, "tablet", "tablet");
+    await addDevice(s, "pc", "pc");
+    await addDevice(s, "old");
+    await s.slack();
+    await s.w.call(human(OWNER), "notification_targets.update", { destination_id: phone.id, digest: true }, false);
+    ask(s, 0);
+    await s.deliver();
+    expect(s.sent.map((r) => r.url).sort()).toEqual([phone.endpoint, tablet.endpoint].sort());
+    expect(s.rows()[0]?.["deliveries"]).toEqual({ [phone.id]: { state: "sent", attempts: 1 }, [tablet.id]: { state: "sent", attempts: 1 } });
+    expect(await s.w.read(human(OWNER), "notices.list", {})).toMatchObject({ ok: true, items: [] });
+  });
+
+  it("詳しい内容を出す通知先でも、決まった文だけを送る。操作・シークレットの名前と値・番号を入れない", async () => {
+    const s = setup();
+    const phone = await addDevice(s, "phone", "phone");
+    ask(s, 0);
+    await s.deliver();
+    // 文は docs/nd-factory/mfa-phone.md の「知らせる先」。ほかの項目が増えても落ちるよう、全体を比べる
+    expect(phone.open(s.sent[0]?.body as Buffer)).toEqual({ title: "PC の操作を確かめてください", body: "開いて、PC に出ている番号を入れてください", url: `${ORIGIN}/`, tag: "mfa-request", kind: "mfa_request" });
+  });
+
+  it("配信の側に 5 分で捨てさせ、できてから 5 分を過ぎた依頼は送らない", async () => {
+    const s = setup();
+    await addDevice(s, "phone", "phone");
+    ask(s, 0);
+    s.w.now.ms += 5 * MINUTE;
+    await s.deliver();
+    expect(s.sent.map((r) => r.headers.get("ttl"))).toEqual(["300"]);
+    ask(s, 1);
+    s.w.now.ms += 5 * MINUTE + 1;
+    await s.deliver();
+    expect(s.sent).toHaveLength(1);
+  });
+
+  it("次の依頼の通知は、前の依頼の通知と同じ印で送り、端末で置き換える", async () => {
+    const s = setup();
+    const phone = await addDevice(s, "phone", "phone");
+    ask(s, 0);
+    await s.deliver();
+    ask(s, 1);
+    await s.deliver();
+    const tags = s.sent.map((r) => (phone.open(r.body) as { tag: string }).tag);
+    expect(tags).toHaveLength(2);
+    expect(new Set(tags).size).toBe(1);
+  });
+});
+
 describe("人を待つものを知らせる（S5-1）", () => {
   it("承認の依頼ができると、始めた人の Web Push と Slack に届き、URL は承認のページを指す", async () => {
     const s = setup();
@@ -760,6 +822,23 @@ describe("通知先（F15）", () => {
     expect((await s.add({ kind: "slack", webhook_url: SLACK_URL, show_details: false })).item).toMatchObject({ show_details: false });
     expect(s.rows("DEST#")).toHaveLength(1);
     expect([...s.secrets.values()]).toEqual([JSON.stringify({ webhook_url: SLACK_URL })]);
+  });
+
+  it("端末の種類を、足すときに書き、種類の無い前からの通知先には後から書き足せる。値の器には入れない（#3514）", async () => {
+    const s = setup();
+    const own = device().item;
+    const { item } = await s.add(own);
+    expect(item["device"]).toBeNull();
+    const change = (who = OWNER) => s.w.call(human(who), "notification_targets.update", { destination_id: item["destination_id"], device: "tablet" }, false);
+    expect(await change(MEMBER)).toEqual(refusal(404, "not_found"));
+    expect(await change()).toEqual({ ok: true, item: { ...item, device: "tablet" } });
+    // 足し直したら、後から渡した種類に従う。渡さなければ変えない
+    expect((await s.add(own)).item).toMatchObject({ device: "tablet" });
+    expect((await s.add({ ...own, device: "phone" })).item).toMatchObject({ device: "phone" });
+    expect((await s.w.read(human(OWNER), "notification_targets.list", {})).items).toEqual([{ ...item, device: "phone" }]);
+    const added = await s.add({ ...own, endpoint: `${own.endpoint}-2`, device: "pc" });
+    expect(added.item).toMatchObject({ device: "pc" });
+    expect([...s.secrets.values()].some((value) => value.includes("device\":"))).toBe(false);
   });
 
   it.each(["https://example.com/push/1", "http://fcm.googleapis.com/fcm/send/1", "https://push.apple.com.example.com/1"])("ブラウザーの提供元でない受け口 %s は受けない", async (endpoint) => {
