@@ -120,6 +120,7 @@ nd ランタイムと、nd ランタイムが使う API が、依頼・質問・
 | --- | --- | --- |
 | 理由の表 | `ground` の無い理由か、表に無い理由のコードがある。待てば通る理由（`ground` が `wait`）で断る（`refused`） | 契約の型（`packages/contracts/src/refusal.ts` の `RefusalCause`）と、契約のテスト（`packages/contracts/test/refusal.test.ts`） |
 | 次の一手の表 | [押した所に出す次の一手](#押した所に出す次の一手) の表と、フロントの対応（`refusal-next.ts`）で、理由のコードか一手が食い違う。理由を足すときは両方に足す | フロントのテスト（`apps/web/test/refusal-next-doc.test.ts`） |
+| 断られた要求の扱い | nd ランタイムが API へ要求を送る呼び出しに、[断られたときの処理](#断られた要求の扱い) を渡さない | 送り口の型（`apps/nd-runtime/src/client.ts` の `sendSigned` と、`apps/nd-runtime/src/run/link.ts` の `request`・`exchange`）と、型のテスト（`apps/nd-runtime/test/run-refusal-handling.test.ts`） |
 | 「読めない」の扱い | 読み取りの失敗を、空の一覧（`[]`）か `false` にして返す | `tools/checks/src/refusal-rules.ts` の `unread` |
 | 伏せ字 | 項目の名前から伏せる関数（`redact`・`isSecretKey`）を、記録を書くファイルのほかで使う | 同じファイルの `redact` |
 | 切った一覧 | 一覧を上限の定数で切って、そばで残りの数も「全部ではない」の印も作らない | 同じファイルの `cut` |
@@ -129,3 +130,12 @@ nd ランタイムと、nd ランタイムが使う API が、依頼・質問・
 - 決まりに合う使い方で増えるときは、同じファイルの `allowed` に、数と理由を書いて足す。理由が空だと落ちる
 - 落ちたときの文に、この決まりの場所と、当たった行と、直し方が出る。手元では `node tools/checks/src/refusal-rules.ts` で確かめる
 - 下の 4 つは語で見つけるので、書き方を変えると漏れる。漏れは、[組み合わせのテスト](#1-台の-pc-で起きる組み合わせ) と型で受ける
+
+### 断られた要求の扱い
+
+nd ランタイムが API へ要求を送る呼び出しは、[API が要求を断った](detail/machines.md#異常系)（401・409・426・429 のほかの 4xx）ときの処理を、必ず引数（`onRejected`）で渡す。扱いを忘れたまま、断られたことが誰にも届かずに消えるのを防ぐためである。渡さなければ、型の検査（`npm run typecheck`）が落ちる。直し方は次の 2 つのどちらかである。
+
+- 同じものをもう送らないようにするなど、その呼び出しだけの後始末があれば、それを渡す
+- 何もしなくてよければ、何もしない処理（`() => undefined`）を渡し、その理由を呼び出しのそばのコメントに書く
+
+会話への知らせは要求の列が出すので、処理には書かない。処理を呼ぶ時と呼ばない時は、[PC の側の決めたこと](detail/machines.md#決めたことと理由) にある。

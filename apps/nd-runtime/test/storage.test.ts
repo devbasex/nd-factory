@@ -523,8 +523,8 @@ describe("内訳・ハートビート・NDF への受け渡し", () => {
   // A は動いていて、B は止まっている。ラベルの無いボリュームとイメージは nd-factory の外の Docker のもの
   const verbose = JSON.stringify({
     Images: [
-      { ID: "aaaaaaaaaaaa", Repository: "nd-session", UniqueSize: "6GB", Size: "8GB" },
-      { ID: "bbbbbbbbbbbb", Repository: "postgres", UniqueSize: "1GB", Size: "1GB" },
+      { ID: `sha256:${"a".repeat(64)}`, Repository: "nd-session", UniqueSize: "6GB", Size: "8GB" },
+      { ID: `sha256:${"b".repeat(64)}`, Repository: "postgres", UniqueSize: "1GB", Size: "1GB" },
     ],
     Containers: [
       { Names: `nd-${SES_A}`, Labels: label(SES_A, "session"), State: "running", Size: "4GB (virtual 12GB)" },
@@ -548,7 +548,8 @@ describe("内訳・ハートビート・NDF への受け渡し", () => {
     if (args[0] === "info") return { code: 0, stdout: JSON.stringify({ OperatingSystem: "Docker Desktop", DockerRootDir: "/var/lib/docker" }), stderr: "" };
     if (text.startsWith("system df --verbose")) return { code: 0, stdout: verbose, stderr: "" };
     if (text.startsWith("system df")) return { code: 0, stdout: plain, stderr: "" };
-    if (text.startsWith("image ls")) return { code: 0, stdout: "aaaaaaaaaaaa\n", stderr: "" };
+    // `--no-trunc` が無ければ、Docker は 12 文字の短い ID を返す
+    if (text.startsWith("image ls")) return { code: 0, stdout: args.includes("--no-trunc") ? `sha256:${"a".repeat(64)}\n` : `${"a".repeat(12)}\n`, stderr: "" };
     // 読めないファイルがあっても、読めた分の合計を出す
     if (text === `exec nd-${SES_A} du -skx /tmp`) return { code: 1, stdout: "3906250\t/tmp\n", stderr: "du: cannot read" };
     if (text.startsWith(`exec nd-${SES_A}-docker docker`)) return { code: 0, stdout: [JSON.stringify({ Type: "Images", Size: "3GB" }), JSON.stringify({ Type: "Build Cache", Size: "15.46GB" })].join("\n"), stderr: "" };
@@ -668,6 +669,7 @@ describe("ローカル検証環境の内訳", () => {
     Images: [
       { ID: "sha256:built", UniqueSize: "1GB", SharedSize: "350MB" },
       { ID: "sha256:postgres", UniqueSize: "700MB", SharedSize: "0B" },
+      { ID: "sha256:unused", UniqueSize: "900MB", SharedSize: "0B" },
     ],
     Containers: [{ Names: "nd-env_shop_web", Labels: `${ENV}=shop`, State: "running", Size: "50MB (virtual 1GB)" }],
     Volumes: [volume("shop", "data", "2GB"), volume("shop", "cache", "300MB"), volume("shop", "code", "80MB"), volume("blog", "data", "6GB"), { Name: "pgdata", Labels: "", Size: "2GB" }],
@@ -680,8 +682,9 @@ describe("ローカル検証環境の内訳", () => {
     { StartedAt: "2026-12-20T02:00:00Z", CompletedAt: "2026-12-20T02:00:10Z", Labels: null },
   ];
   const out = (stdout: string) => ({ code: 0, stdout, stderr: "" });
-  /** `docker` の偽物で 1 回測り、内訳のうち検証環境の行と、打ったコマンドを返す。fails で始まるコマンドは失敗する */
-  const measured = async (df: object, fails = "never") => {
+  /** `docker` の偽物で 1 時間おきに `times` 回測り、最後の内訳の検証環境の行とほかの行、打ったコマンド、警告のログを返す。fails で始まるコマンドは失敗する。`before` は、測る前に何回目か（0 から）を渡して呼ぶ */
+  const measured = async (df: object, fails = "never", times = 1, before: (round: number) => Promise<void> = async () => undefined) => {
+    let now = T0;
     const calls: string[] = [];
     const warned: unknown[] = [];
     const docker: CommandRunner = async (args) => {
@@ -701,15 +704,20 @@ describe("ローカル検証環境の内訳", () => {
       dir: root,
       io: { platform: "linux", home: "/home/u", env: {}, exec: async () => ({ code: 1, output: "" }) },
       docker,
-      now: () => T0,
+      now: () => now,
       logger: { info: () => undefined, warn: (event, fields) => void warned.push([event, fields]) },
       procVersion: async () => "Linux version 6.8.0-generic",
       statfs: async () => ({ bavail: (400 * GB) / 4096, bsize: 4096, blocks: (460 * GB) / 4096 }),
     });
-    await monitor.tick();
+    for (let round = 0; round < times; round += 1) {
+      now = T0 + round * HOUR;
+      await before(round);
+      await monitor.tick();
+    }
     const rows = (await readFile(join(root, "storage", "storage-2026-12-21.jsonl"), "utf8")).split("\n").filter(Boolean).map((line) => JSON.parse(line) as { type: string; items?: { name: string; bytes: number }[] });
-    const items = rows.find((row) => row.type === "breakdown")?.items ?? [];
-    return { envs: Object.fromEntries(items.filter(({ name }) => name.startsWith("local_env:")).map(({ name, bytes }) => [name, bytes])), top: monitor.report()?.top.map(({ name }) => name), calls, warned };
+    const items = rows.findLast((row) => row.type === "breakdown")?.items ?? [];
+    const rowsOf = (isEnv: boolean) => Object.fromEntries(items.filter(({ name }) => name.startsWith("local_env:") === isEnv).map(({ name, bytes }) => [name, bytes]));
+    return { envs: rowsOf(true), others: rowsOf(false), top: monitor.report()?.top.map(({ name }) => name), calls, warned };
   };
 
   it("検証環境ごとに、データと作り直せるもの（イメージ・ビルドキャッシュ・コードの写し・caches・書き込みの層）を分けて残し、上位に載せる", async () => {
@@ -737,5 +745,66 @@ describe("ローカル検証環境の内訳", () => {
     expect(envs).toEqual({});
     expect(warned).toEqual([]);
     expect(calls.filter((call) => call.startsWith("buildx"))).toEqual([]);
+  });
+
+  describe("取ってきたイメージ（#3948）", () => {
+    const LEDGER = "local-env-storage.json";
+    const RECORDS = "local-envs.json";
+    const web = { dockerfile: "Dockerfile", port: 3000 };
+    const db = { image: "postgres:17" };
+    const record = (name: string, services: object) => ({
+      name,
+      project_id: "prj_0190a0b0-0000-7000-8000-000000000001",
+      phase: "stopped",
+      reason: null,
+      definition: { version: 1, open: "web", services },
+      started_at: 0,
+      used_at: 0,
+      gate_started_at: null,
+      code_at: null,
+      memory_mb: null,
+    });
+    const image = (ref: string, id: string) => ({ ref, id: `sha256:${id}`, added_at: 0 });
+    const write = async (file: string, content: unknown): Promise<void> => await writeFile(join(root, file), typeof content === "string" ? content : JSON.stringify(content));
+    const withoutPulled = { "local_env:shop:data": 2 * GB, "local_env:shop:rebuildable": 1530e6, "local_env:blog:data": 6 * GB };
+
+    it("ほかと共有しない分を、使う検証環境のすべての作り直せるものに足し、ほかの行は変えない。組み立てたイメージは 1 回だけ、使う検証環境の無いイメージはどこにも数えない", async () => {
+      const before = await measured(withEnvs);
+      expect(before.envs).toEqual(withoutPulled);
+      await rm(join(root, "storage"), { recursive: true });
+
+      await write(LEDGER, { images: [image("postgres:17", "postgres"), image("nd-local-env/shop:web", "built"), image("node:22", "unused")], build_cache: {} });
+      await write(RECORDS, [record("shop", { web, db }), record("blog", { web: { image: "node:24", port: 3000 }, db })]);
+      const { envs, others, warned } = await measured(withEnvs);
+      expect(envs).toEqual({ ...withoutPulled, "local_env:shop:rebuildable": 1530e6 + 700e6, "local_env:blog:rebuildable": 700e6 });
+      expect(others).toEqual(before.others);
+      expect(others).toMatchObject({ "docker:Images": 9 * GB, outside: expect.any(Number) as number });
+      expect(warned).toEqual([]);
+    });
+
+    it.each([
+      ["台帳", LEDGER, RECORDS],
+      ["覚え書き", RECORDS, LEDGER],
+    ])("%sのファイルがあるのに読めなければ、内訳は今までどおり出し、読めるようになるまで 1 回だけログに残す", async (_, broken, intact) => {
+      const good: Record<string, unknown> = { [LEDGER]: { images: [image("postgres:17", "postgres")], build_cache: {} }, [RECORDS]: [record("shop", { web, db })] };
+      await write(intact, good[intact]);
+      const warning = ["storage_local_env_unreadable", { reason: "error" }];
+      const twice = await measured(withEnvs, "never", 2, async () => await write(broken, "{"));
+      expect(twice.envs).toEqual(withoutPulled);
+      expect(twice.others).toMatchObject({ "docker:Images": 9 * GB });
+      expect(twice.warned).toEqual([warning]);
+      await rm(join(root, "storage"), { recursive: true });
+
+      // 2 回目だけ読めると、3 回目に読めなくなったときにもう 1 回残す
+      const again = await measured(withEnvs, "never", 3, async (round) => await write(broken, round === 1 ? good[broken] : "{"));
+      expect(again.warned).toEqual([warning, warning]);
+    });
+
+    it("台帳のファイルが無いだけなら、内訳は今までどおり出し、ログに残さない", async () => {
+      await write(RECORDS, [record("shop", { web, db })]);
+      const { envs, warned } = await measured(withEnvs);
+      expect(envs).toEqual(withoutPulled);
+      expect(warned).toEqual([]);
+    });
   });
 });

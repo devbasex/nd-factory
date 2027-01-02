@@ -3,8 +3,9 @@ import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
 import { Button } from "../ui/button.tsx";
 import { refusedKey } from "./me-plugin-offer.tsx";
-import { type Folder, placeKey, usePluginFolders } from "./me-plugin-reads.ts";
+import { type Folder, placeKey, refusalOf, usePluginFolders } from "./me-plugin-reads.ts";
 import { changesTo, type Used } from "./plugin-removal.ts";
+import { CapacityNote } from "./shared/capacity-note.tsx";
 import { type Change, type InstantSave, SaveResult } from "./shared/instant-save.tsx";
 import type { DoneNote } from "./shared/settings-action.ts";
 
@@ -83,7 +84,7 @@ export function NewVersion({ client, io, plugin, sha, busy, onUpdate }: { client
   });
   const found = place === null ? undefined : folders.known[placeKey(place)];
   const folder = found === undefined || "refused" in found ? null : found;
-  const refused = folder !== null ? folder.problem : found !== undefined && "refused" in found ? found.refused : null;
+  const refused = refusalOf(found);
   return (
     <div data-part="new-version">
       <p>
@@ -105,9 +106,12 @@ export function NewVersion({ client, io, plugin, sha, busy, onUpdate }: { client
           </Button>
         </>
       ) : (
-        <p className="nd-error" data-reason={refused}>
-          {t("screens.plugins.version.cannot")} {t(refusedKey(refused))}
-        </p>
+        <>
+          <p className="nd-error" data-reason={refused.refused}>
+            {t("screens.plugins.version.cannot")} {t(refusedKey(refused.refused))}
+          </p>
+          {refused.capacity === undefined ? null : <CapacityNote capacity={refused.capacity} />}
+        </>
       )}
     </div>
   );

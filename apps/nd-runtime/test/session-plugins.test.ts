@@ -262,7 +262,7 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
     const SHA = "a".repeat(40);
     const named = (name: string) => plugin(SHA, { name, path: name });
     /** 手順はどれも動かさず、取得を失敗させるか、置けたことにする */
-    const many = async (sessions: number, pluginsOf: (n: number) => SessionPlugin[], { fetched = false, remaining }: { fetched?: boolean; remaining?: number } = {}) => {
+    const many = async (sessions: number, pluginsOf: (n: number) => SessionPlugin[], { fetched = false, remaining, isLastFirst = false }: { fetched?: boolean; remaining?: number; isLastFirst?: boolean } = {}) => {
       const docker = fakeDocker();
       const runner: CommandRunner = async (args, opts) => {
         const step = args[args.indexOf("/opt/nd-session/session.sh") + 1] ?? "";
@@ -273,7 +273,11 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
       const m = manager({ ...docker, runner }, { usesPlugins: () => true, now: () => now });
       const ids = Array.from({ length: sessions }, (_, n) => idOf(n + 1));
       seedSessions(docker, sessions);
-      await m.placeSessionPlugins(ids.map((session_id, n) => ({ session_id, plugins: pluginsOf(n), ...(remaining === undefined ? {} : { plugins_remaining: remaining }) })), ids.map((session_id) => ({ session_id, state: "running" as const })));
+      const lists = ids.map((session_id, n) => ({ session_id, plugins: pluginsOf(n), ...(remaining === undefined ? {} : { plugins_remaining: remaining }) }));
+      const running = ids.map((session_id) => ({ session_id, state: "running" as const }));
+      // 最後のセッションの配置を、ほかより先に終わらせる
+      if (isLastFirst) await m.placeSessionPlugins(lists, running.slice(-1));
+      await m.placeSessionPlugins(lists, running);
       return m;
     };
 
@@ -285,6 +289,11 @@ describe("プラグインの配置（#2969）", SCRIPT_TIMEOUT, () => {
       expect([cut.unplacedPlugins().length, cut.unplacedPluginsRemaining()]).toEqual([PLUGINS_MAX, [{ session_id: idOf(2), remaining: 2 }]]);
       const full = await many(2, namesOf(half));
       expect([full.unplacedPlugins().length, full.unplacedPluginsRemaining()]).toEqual([PLUGINS_MAX, []]);
+    });
+
+    it("配置がどの順に終わっても、受け取った一覧の順に載せ、後ろのセッションの分を残りに数える", async () => {
+      const m = await many(2, (n) => Array.from({ length: PLUGINS_MAX / 2 + 1 }, (_, k) => named(`p${n}-${k}`)), { isLastFirst: true });
+      expect(m.unplacedPluginsRemaining()).toEqual([{ session_id: idOf(2), remaining: 2 }]);
     });
 
     it("セッションを上限で切ったら、載せなかったセッションの分を返す", async () => {

@@ -12,7 +12,9 @@ import { openLedger } from "./ledger.ts";
 import { type EnvContainer, hasCrashed, isIdle, lastRequestAt, lastSessionEnded, machineRestarted, type ProjectSession, readContainers, readMemory } from "./lifetime.ts";
 import { gatePorts } from "./port.ts";
 import { isUnstarted, type LocalEnvRecord, type LocalEnvStatus, servicesOf } from "./records.ts";
+import { createServeKeeper, type ServeKeeper } from "./serve.ts";
 import { type LocalEnvDeps, type LocalEnvStart, startLocalEnv } from "./start.ts";
+import { type ServeRefusal, tailnetUrl } from "./tailscale.ts";
 
 // 検証環境を起こす・止める・消す・状態を読む所と、寿命の決まり（docs/nd-factory/local-environment.md の「持ち主と寿命」「メモリ」「ストレージ」）。
 // `nd-app`・API の頼み・セッションと PC の停止とは、run/local-envs.ts がつなぐ
@@ -23,7 +25,7 @@ const RUNNING_MAX = 2;
 const CACHES_MB_MAX = 5000;
 
 /** 覚え書きが無い検証環境の、初めの値 */
-const BLANK = { gate_started_at: null, code_at: null, memory_mb: null, definition: null, stopped_at: null, storage_mb: null, caches_mb: 0, shortage_mb: null, refused: null, waiting: null } as const;
+const BLANK = { serve: null, tailnet_unavailable: null, gate_started_at: null, code_at: null, memory_mb: null, definition: null, stopped_at: null, storage_mb: null, caches_mb: 0, shortage_mb: null, refused: null, waiting: null } as const;
 
 export type StopReason = NonNullable<LocalEnvStatus["reason"]>;
 export type LocalEnvWaiting = NonNullable<LocalEnvStatus["waiting"]>;
@@ -46,19 +48,21 @@ function createOrder() {
 }
 
 /** 覚え書きと Docker の今を突き合わせ、止め、状態を組み立てる */
-function createKeeper(docker: CommandRunner, { records, patch, forget }: Book) {
-  /** 覚え書きを Docker の今に合わせる。動いているときだけ、そのコンテナを返す */
+function createKeeper(docker: CommandRunner, { records, patch, forget }: Book, serves: Pick<ServeKeeper, "release" | "tidy">) {
+  /** 覚え書きを Docker の今に合わせ、動いていない検証環境の `serve` を外す。動いているときだけ、そのコンテナを返す */
   const settle = async (name: string): Promise<ReadonlyMap<string, EnvContainer> | null> => {
     const record = records.get(name);
     if (record?.phase === "starting") {
       await removeContainers(docker, name);
       await patch(name, { phase: "failed" });
     }
+    if (record?.serve != null) await serves.tidy(name);
     if (record?.phase !== "running") return null;
     const containers = await readContainers(docker, name);
     if (!machineRestarted(containers.get(gateContainer(name)), record.gate_started_at)) return containers;
     await removeContainers(docker, name);
     await patch(name, { phase: "stopped", reason: "machine" });
+    await serves.release(name);
     return null;
   };
 
@@ -73,6 +77,7 @@ function createKeeper(docker: CommandRunner, { records, patch, forget }: Book) {
     if (containers !== null) await measure(name, containers).catch(() => undefined);
     await removeContainers(docker, name);
     await patch(name, { phase: "stopped", reason });
+    await serves.release(name);
   };
 
   const view = async (name: string, state: LocalEnvStatus["state"]): Promise<LocalEnvStatus> => {
@@ -85,7 +90,8 @@ function createKeeper(docker: CommandRunner, { records, patch, forget }: Book) {
       reason: state === "stopped" ? (record?.reason ?? null) : null,
       memory_mb: record?.memory_mb ?? null,
       storage_mb: record?.storage_mb ?? null,
-      urls: { local: port === undefined ? null : localEnvUrl(name, port), tailnet: null },
+      urls: { local: port === undefined ? null : localEnvUrl(name, port), tailnet: state === "running" && record?.serve?.phase === "on" ? tailnetUrl(record.serve) : null },
+      ...(state !== "running" || record?.tailnet_unavailable == null ? {} : { tailnet_unavailable: record.tailnet_unavailable }),
       code_at: codeAt === null ? null : new Date(codeAt).toISOString(),
       ...(record === undefined ? {} : { last_used_at: new Date(record.used_at).toISOString() }),
       ...(state !== "failed" || record?.shortage_mb == null ? {} : { storage_shortage_mb: record.shortage_mb }),
@@ -188,10 +194,10 @@ function createRaiser(deps: LocalEnvDeps, { records, put, patch, forget }: Book,
     if (others !== null) return { ...refused, code: "too_many", details: others };
 
     const startedAt = now();
-    await put({ ...BLANK, used_at: startedAt, started_at: startedAt, ...previous, name, project_id, phase: "starting", reason: null, shortage_mb: null, refused: null });
+    await put({ ...BLANK, used_at: startedAt, started_at: startedAt, ...previous, name, project_id, phase: "starting", reason: null, shortage_mb: null, refused: null, tailnet_unavailable: null });
     onPreparing();
     const dropCaches = (previous?.caches_mb ?? 0) > CACHES_MB_MAX;
-    const result = await startLocalEnv(deps, { env: name, definition, source: given?.source ?? null, dropCaches });
+    const result = await startLocalEnv(deps, { env: name, definition, source: given?.source ?? null, dropCaches, tailnetHost: previous?.serve?.phase === "on" ? previous.serve.host : null });
     if (!result.ok && !result.replaced) {
       await putBack(name, previous, definition, result);
       // 大きすぎるイメージは、期限まで残さない
@@ -201,6 +207,8 @@ function createRaiser(deps: LocalEnvDeps, { records, put, patch, forget }: Book,
     const isCopied = result.ok ? given !== null : result.copied;
     await putResult(name, result.ok, { definition, started_at: startedAt, refused: refusedOf(result), ...(dropCaches ? { caches_mb: 0 } : {}), ...(isCopied ? { code_at: startedAt } : {}) });
     if (result.ok) await cleaner.dropReplaced(name, [...imageRefs(name, servicesOf(previous?.definition)), ...imageRefs(name, services)]);
+    // 起き直せなかったので、前に張った `serve` を外す
+    else await settle(name);
     return result;
   };
   return { raise, hasRoom };
@@ -234,13 +242,14 @@ function createJudge({ docker, now, space }: LocalEnvDeps, { records, markUsed }
 
 export type LocalEnvs = Awaited<ReturnType<typeof createLocalEnvs>>;
 /** `dir` は状態ディレクトリ。名前がプロジェクトごとに違うことは、呼ぶ側が守る */
-export async function createLocalEnvs(given: Omit<LocalEnvDeps, "onImageAdded"> & { readonly dir: string }) {
-  const { dir, docker, now } = given;
+export async function createLocalEnvs(given: Omit<LocalEnvDeps, "onImageAdded"> & { readonly dir: string; readonly tailscale: CommandRunner }) {
+  const { dir, docker, tailscale, now } = given;
   const book = await openBook(dir, now);
   const ledger = await openLedger(dir, now);
   const deps: LocalEnvDeps = { ...given, onImageAdded: ledger.addImage };
   const { records, put, patch, forget, markUsed } = book;
-  const keeper = createKeeper(docker, book);
+  const serves = createServeKeeper(deps, tailscale, book);
+  const keeper = createKeeper(docker, book, serves);
   const { settle, halt, view, statusNow, release } = keeper;
   // 自動で続く待ちは、nd-app の頼みが共有の場所に残っていて、読み直したときに待ち直す
   for (const { name, waiting } of [...book.records.values()]) if (waiting?.resumes === true) await release(name);
@@ -310,10 +319,20 @@ export async function createLocalEnvs(given: Omit<LocalEnvDeps, "onImageAdded"> 
       await inOrder(name, async () => {
         await removeContainers(docker, name);
         await patch(name, { phase: "stopped", reason: "user" });
+        await serves.release(name);
         await removeLabeled(docker, name, ["volume", "ls"], ["volume", "rm"]);
         await removeLabeled(docker, name, ["network", "ls"], ["network", "rm"]);
         await removeLabeled(docker, name, ["image", "ls"], ["image", "rm"]);
+        // 外せないまま覚え書きを消すと、張った `serve` が残り続ける
+        await serves.mustRelease(name);
         await forget(name);
+      }),
+
+    /** 動いている検証環境に、Tailscale の `serve` を張る。張れたか、もう張ってあれば null。張れなければ、その理由 */
+    serve: async (name: string): Promise<ServeRefusal | null> =>
+      await inOrder(name, async () => {
+        await settle(name);
+        return await serves.start(name);
       }),
 
     /** `nd-app status --json` の形の状態。起こしている間は、終わるのを待たずに preparing を返す */

@@ -1,6 +1,6 @@
 # ほかの端末から開く道: 手元にあるもので、簡単な順に試す
 
-所有PC で動く [ローカル検証環境](local-environment.md) のアプリを、別の PC とスマートフォンから開く設計である。手元の端末にすでにあるもので済む道から順に試すので、多くの人は新しいソフトを入れずに開ける。別の PC では SSH のポートフォワードが最初で、押すだけにしたい人は小さな補助プログラムを足せる。[PR #2873](https://github.com/devbasex/nd-factory/pull/2873) で承認済みである。今あるのは、試す順と SSH のコマンドを出す [`nd-app open`](detail/local-environments.md#ほかの端末への案内) と、手元の番号を替えても通す受付と、[受付に届いた番号](detail/local-environments.md#開けたかの見分け)を返す API と、Tailscale の `serve` を[始める頼みを受ける API](detail/local-environments.md#操作) である。フロントの案内・`serve` を張る処理・補助プログラムはまだ作っていないので、今の版の PC では `serve` を始められない。
+所有PC で動く [ローカル検証環境](local-environment.md) のアプリを、別の PC とスマートフォンから開く設計である。手元の端末にすでにあるもので済む道から順に試すので、多くの人は新しいソフトを入れずに開ける。別の PC では SSH のポートフォワードが最初で、押すだけにしたい人は小さな補助プログラムを足せる。[PR #2873](https://github.com/devbasex/nd-factory/pull/2873) で承認済みである。今あるのは、試す順と SSH のコマンドを出す [`nd-app open`](detail/local-environments.md#ほかの端末への案内) と、手元の番号を替えても通す受付と、[受付に届いた番号](detail/local-environments.md#開けたかの見分け)を返す API と、API の頼みで [Tailscale の `serve`](detail/local-environments.md#tailscale-の-serve) を張る・外す処理である。フロントの案内と補助プログラムはまだ作っていないので、フロントからは `serve` を始められない。
 
 nd-factory が回す開発（B）のための機能である。Issue は [#2857](https://github.com/devbasex/nd-factory/issues/2857)、見た目は [モック](mock/local-environment/README.md) にある。検証環境の置き場・寿命・受付と、脅威と守りの表は [ローカル検証環境](local-environment.md) が持つ。
 
@@ -156,7 +156,7 @@ if (Get-NetTCPConnection -State Listen -LocalPort 18081 -ErrorAction SilentlyCon
 | 決まり | 理由 |
 | --- | --- |
 | 入れるのは本人で、ほかの道で開けなかったときだけ勧める。両方の端末で同じアカウントにログインする | 手元にあるもので開ける人に、手間をかけない |
-| nd ランタイムは `tailscale serve --bg --https=<ポート> http://127.0.0.1:<ポート>` だけを打つ。止めるときに外す。**インターネットに公開する `funnel` は使わない** | 開くのは、選んだ検証環境の受付だけになる |
+| nd ランタイムが張るときに打つのは `tailscale serve --bg --https=<ポート> http://127.0.0.1:<ポート>` だけで、止めるときに外す。本人がほかの用で張った `serve` には触れない。**インターネットに公開する `funnel` は使わない** | 開くのは、選んだ検証環境の受付だけになる |
 | nd ランタイムは Tailscale のログイン情報を持たない。API の頼みと状態の形にも、入れる項目を置かない | 渡すと、本人のほかの端末にも届く |
 | `https` の証明書を使うと、PC の名前が[公開の台帳に載る](https://tailscale.com/docs/how-to/set-up-https-certificates)ことを、始める前に伝える | 名前に本名や会社名が入っていることがある。載ると取り消せない |
 | `serve` は、本人がログインして頼むまで始めない。AI ができるのは、開き方の案内までである | 上の公開を、伝えられた本人が決めるため |

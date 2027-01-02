@@ -7,6 +7,7 @@ import { cacheToDrop } from "../src/local-env/cleanup.ts";
 import { createLocalEnvs, type LocalEnvGiven } from "../src/local-env/envs.ts";
 import { fakeEnvDocker } from "./fixtures/env-docker.ts";
 import { ok } from "./fixtures/fake-docker.ts";
+import { fakeTailscale } from "./fixtures/fake-tailscale.ts";
 
 // ローカル検証環境のストレージの決まり（#2906。docs/nd-factory/local-environment.md の「ストレージ」）。Docker・時計・空きは偽物を使う
 
@@ -49,7 +50,7 @@ async function pipe() {
   return { from: ok(), to: ok() };
 }
 const boot = async () =>
-  await createLocalEnvs({ dir, docker: fake.docker, pipe, now: () => clock, sleep: async () => undefined, space: { stage: () => disk.stage, measure: async () => (isMeasured ? disk : null) }, freeHosts: async () => ["127.0.0.1"] });
+  await createLocalEnvs({ dir, docker: fake.docker, tailscale: fakeTailscale().run, pipe, now: () => clock, sleep: async () => undefined, space: { stage: () => disk.stage, measure: async () => (isMeasured ? disk : null) }, freeHosts: async () => ["127.0.0.1"] });
 /** PC に残るボリュームの種類 */
 const kinds = (): string[] => [...fake.state.volumes.values()].map(({ kind }) => kind).sort();
 const images = (): string[] => [...fake.state.images.keys()].sort();
@@ -275,7 +276,7 @@ describe("作り直せるものの片付け", () => {
     await envs.start("blog", given(BLOG));
     await envs.stop("shop", "user");
     await envs.stop("blog", "user");
-    const broken = await createLocalEnvs({ dir, docker: async (args, opts) => (args[1] === "rm" && args.some((arg) => arg.includes("shop")) ? { code: 1, stdout: "", stderr: "volume is in use" } : await fake.docker(args, opts)), pipe, now: () => clock, sleep: async () => undefined, space: { stage: () => "attention", measure: async () => disk } });
+    const broken = await createLocalEnvs({ dir, docker: async (args, opts) => (args[1] === "rm" && args.some((arg) => arg.includes("shop")) ? { code: 1, stdout: "", stderr: "volume is in use" } : await fake.docker(args, opts)), tailscale: fakeTailscale().run, pipe, now: () => clock, sleep: async () => undefined, space: { stage: () => "attention", measure: async () => disk } });
     expect(await broken.clean(true)).toMatchObject({ failed: 1 });
     expect([...fake.state.volumes.values()].filter(({ kind }) => kind === "cache").map(({ env }) => env)).toEqual(["shop"]);
   });

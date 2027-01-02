@@ -6,7 +6,7 @@ import { readDockerMemory } from "../concurrency.ts";
 import { SHORT_MS, START_MS, textOf } from "../session-containers.ts";
 import { type CodeSource, copyCode } from "./code.ts";
 import { checked, gateContainer, guardArgs, LocalEnvFailure, type LocalEnvFailureCode, localEnvNetwork, removeContainers, removeLabeled, serviceContainer, serviceRunArgs, serviceVolumes, StorageShort, volumeCreateArgs } from "./containers.ts";
-import { GATE_IMAGE, GATE_PORT, gateRunArgs, localEnvUrl } from "./gate.ts";
+import { type Gate, GATE_IMAGE, GATE_PORT, gateRunArgs, localEnvUrl } from "./gate.ts";
 import { checkImageSize, ensureServiceImage, type ImageDeps, imageFacts, imageOwner, pullImage, undeclaredVolumes } from "./images.ts";
 import { ensureGatePort, type freeHosts } from "./port.ts";
 import { checkSpace, type DiskSpace } from "./space.ts";
@@ -38,6 +38,8 @@ export type LocalEnvRequest = {
   readonly source: CodeSource | null;
   /** `caches` が上限を超えていたので、空にして起こす */
   readonly dropCaches?: boolean;
+  /** 張ってある `serve` の名前。起こし直しても、受付に受けさせ続ける */
+  readonly tailnetHost?: string | null;
 };
 export type LocalEnvStarted = {
   readonly ok: true;
@@ -126,6 +128,23 @@ async function checkMemory({ docker }: LocalEnvDeps, { services }: LocalEnvDefin
   if (total > limit) throw new LocalEnvFailure("memory_limit", [], { now: total, limit, unit: "MB", reduce: "shrink" });
 }
 
+const targetOf = ({ open, services }: LocalEnvDefinition): Gate["target"] => ({ service: open, port: services[open]!.port! });
+
+/** 受付を起こし、応えるまで待つ */
+async function startGate(deps: LocalEnvDeps, gate: Gate, hosts: readonly string[]): Promise<void> {
+  checked(await deps.docker(gateRunArgs(gate, hosts), { timeoutMs: START_MS }), "start_failed");
+  await waitForPort(deps, gate.env, { container: gateContainer(gate.env), label: "gate", port: GATE_PORT }, deps.now() + START_MS);
+}
+
+/** 動いている検証環境の受付だけを、新しい設定で起こし直す。ポートは替えず、サービスには触れない */
+export async function replaceGate(deps: LocalEnvDeps, { definition, ...gate }: Pick<Gate, "env" | "key" | "tailnetHost"> & { readonly definition: unknown }): Promise<void> {
+  const parsed = parseLocalEnvDefinition(definition);
+  if (!parsed.ok) throw new LocalEnvFailure("definition", parsed.violations.map(violationText));
+  checked(await deps.docker(["rm", "--force", gateContainer(gate.env)], { timeoutMs: SHORT_MS }), "docker_failed");
+  const { port, hosts } = await ensureGatePort(deps.docker, gate.env, deps.freeHosts);
+  await startGate(deps, { ...gate, port, target: targetOf(parsed.definition) }, hosts);
+}
+
 async function raise(deps: LocalEnvDeps, request: LocalEnvRequest, definition: LocalEnvDefinition, progress: Progress): Promise<LocalEnvStarted> {
   const env = localEnvName.parse(request.env);
   await checkMemory(deps, definition);
@@ -138,11 +157,9 @@ async function raise(deps: LocalEnvDeps, request: LocalEnvRequest, definition: L
   for (const service of prepared) await prepareVolumes(deps, request, definition, service);
   progress.copied = request.source !== null;
   const key = newTokenSecret();
-  const target = { service: definition.open, port: definition.services[definition.open]!.port! };
   try {
     await startServices(deps, env, definition, prepared);
-    checked(await deps.docker(gateRunArgs({ env, port: gatePort.port, key, target }, gatePort.hosts), { timeoutMs: START_MS }), "start_failed");
-    await waitForPort(deps, env, { container: gateContainer(env), label: "gate", port: GATE_PORT }, deps.now() + START_MS);
+    await startGate(deps, { env, port: gatePort.port, key, target: targetOf(definition), tailnetHost: request.tailnetHost ?? null }, gatePort.hosts);
   } catch (error) {
     // 起きかけのものにメモリを持たせ続けない。元の失敗を伝えるため、ここの失敗は投げない
     await removeContainers(deps.docker, env).catch(() => undefined);

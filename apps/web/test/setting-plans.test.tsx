@@ -28,7 +28,7 @@ const INVITE_TITLE = "ops@example.com をチーム「acme」に招待（メン�
 const inviting = () => entry(INVITE, {}, { team: "acme" });
 const archiving = () => entry({ kind: "project_archive", project_id: WORK }, { name: "acme-web" }, { project: "acme-web" });
 
-type Reply = () => unknown;
+type Reply = (item: Row) => unknown;
 type Options = { secrets?: Reply; seats?: Reply; allowed?: string[]; refused?: { index: number; reason: string }; frame?: FrameState; groups?: Row[]; onDeleted?: () => void };
 async function open(changes: Row[], { allowed = [], refused, frame = FRAME, groups = [], onDeleted, secrets = () => list([]), seats = () => list([]) }: Options = {}) {
   let rows = changes;
@@ -124,6 +124,33 @@ describe("カードに出す変更", () => {
     expect(applied()).toEqual([]);
     await confirm(host, 7);
     expect(applied().map((item) => item["index"])).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+});
+
+describe("移しと永久のアーカイブの案に出す、使えなくなる渡し先（#3888）", () => {
+  const SEEN = id("prj", "a104");
+  const frame = { ...FRAME, projectNames: new Map([[SEEN, "acme-batch"]]) } as FrameState;
+  const secret = (name: string, shared?: Row) => ({ secret_id: id("sec", "f431"), name, kind: "env", delivery: "always", ...(shared === undefined ? {} : { shared }) });
+  const transferring = () => entry({ kind: "project_transfer", project_id: WORK, to_team_id: LAB }, { name: "acme-web" }, { project: "acme-web", team: "acme-lab" });
+  const CARDS: [string, () => Row][] = [["project_transfer", transferring], ["project_archive", archiving]];
+  const partOf = (host: HTMLElement, kind: string, part: string) => [...host.querySelectorAll(`[data-change="${kind}"] [data-part="${part}"]`)].map((one) => one.textContent);
+
+  it.each(CARDS)("%s のカードに、見える渡し先の名前を出し、見えない渡し先は外でも使えなくなることだけを出す", async (kind, change) => {
+    const asked: Row[] = [];
+    const secrets = (item: Row) => {
+      asked.push(item);
+      return list([secret("ACME_SEEN", { project_ids: [SEEN], has_unseen: false }), secret("ACME_UNSEEN", { project_ids: [], has_unseen: true }), secret("ACME_OWN")]);
+    };
+    const { host } = await open([change()], { frame, secrets });
+    expect(asked).toEqual([expect.objectContaining({ holder: "project", project_id: WORK })]);
+    expect(partOf(host, kind, "lost-shares")).toEqual(["次の渡し先でも使えなくなります: acme-batch", "このプロジェクトの外でも使えなくなります"]);
+  });
+
+  it.each(CARDS)("%s のカードは、渡し先を読めなければ、シークレットが無いときと違い、読めなかったことを出す", async (kind, change) => {
+    const unread = await open([change()], { frame, secrets: () => ({ ok: false, status: 503, reason: "unavailable" }) });
+    expect(partOf(unread.host, kind, "secret-names-unread")).toEqual([expect.stringContaining("読めませんでした")]);
+    const none = await open([change()], { frame });
+    expect(partOf(none.host, kind, "secret-names-unread")).toEqual([]);
   });
 });
 

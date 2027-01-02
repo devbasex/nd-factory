@@ -14,7 +14,8 @@ import { gateContainer, LOCAL_ENV_LABEL, removeContainers, serviceContainer } fr
 import { createLocalEnvs } from "../src/local-env/envs.ts";
 import { hasCrashed, lastRequestAt, machineRestarted, readContainers, readMemory } from "../src/local-env/lifetime.ts";
 import { createOpenedWatch } from "../src/local-env/opened.ts";
-import { startLocalEnv, type LocalEnvStarted } from "../src/local-env/start.ts";
+import { replaceGate, startLocalEnv, type LocalEnvStarted } from "../src/local-env/start.ts";
+import { fakeTailscale } from "./fixtures/fake-tailscale.ts";
 
 // ローカル検証環境の部品を、本物の Docker と Caddy で通す（#2903）。検証環境を 1 つ立て、受付の守りを外から確かめる
 
@@ -152,6 +153,30 @@ describe("本物の Docker に立てたローカル検証環境", () => {
     expect((await ask(port, "/", { host: "example.com:28081", cookie, origin: "http://example.com:28081" })).status).toBe(421);
   });
 
+  it("serve を張っている間だけ、この PC の ts.net の名前と https のオリジンを受け、合言葉の無い要求は断る", async () => {
+    const tailnetHost = "pc.tail1234.ts.net";
+    const tailnet = `${tailnetHost}:${port}`;
+    const upgrade = { connection: "Upgrade", upgrade: "websocket" };
+    const status = async (headers: Record<string, string>, path = "/") => (await ask(port, path, headers)).status;
+    expect(await status({ host: tailnet, cookie })).toBe(421);
+    await replaceGate(deps, { env: ENV, definition: definition(), key: started.gateKey, tailnetHost });
+    try {
+      expect(await status({ host: tailnet })).toBe(403);
+      expect(await status({ host: tailnet }, `/__nd/open?key=${started.gateKey}`)).toBe(303);
+      expect(await status({ host: tailnet, cookie })).toBe(200);
+      expect(await status({ host: tailnet, cookie, origin: `https://${tailnet}` })).toBe(200);
+      expect(await status({ host: tailnet, cookie, origin: `https://${tailnet}`, ...upgrade })).toBe(101);
+      for (const origin of [`http://${tailnet}`, started.url, "https://other.tail1234.ts.net", "https://example.com", "null"]) expect(await status({ host: tailnet, cookie, origin })).toBe(403);
+      for (const other of ["other.tail1234.ts.net", "pc.tail9999.ts.net", `${tailnetHost}.example.com`]) expect(await status({ host: `${other}:${port}`, cookie })).toBe(421);
+      // 同じ PC から開く道は、今までどおり
+      expect(await status({ host, cookie, origin: started.url })).toBe(200);
+      for (const origin of [`https://${host}`, `https://${tailnet}`]) expect(await status({ host, cookie, origin })).toBe(403);
+    } finally {
+      await replaceGate(deps, { env: ENV, definition: definition(), key: started.gateKey, tailnetHost: null });
+    }
+    expect(await status({ host: tailnet, cookie })).toBe(421);
+  }, 120_000);
+
   it("開く URL の番号だけを記録に残して読み、合言葉・Cookie・ほかの URL は残さない", async () => {
     const watch = createOpenedWatch(run, undefined);
     const arrived = new Promise<void>((resolve) => void watch.follow(ENV, (number) => number === "31415926" && resolve()));
@@ -267,7 +292,7 @@ describe("本物の Docker に立てたローカル検証環境", () => {
     try {
       // 前のテストが、断られる Dockerfile に替えている
       await inWork("printf 'FROM node:24-slim\\nRUN echo storage > /storage\\nUSER node\\n' > docker/Dockerfile");
-      const envs = await createLocalEnvs({ ...deps, dir });
+      const envs = await createLocalEnvs({ ...deps, dir, tailscale: fakeTailscale().run });
       const app = { project_id: "prj_0190a0b0-0000-7000-8000-000000000001", definition: definition(), source };
       expect(await envs.start(ENV, app)).toMatchObject({ ok: true });
       // 覚え書きの無い検証環境（前のテストの実行）のビルドキャッシュも、ここで消える
@@ -275,7 +300,7 @@ describe("本物の Docker に立てたローカル検証環境", () => {
       expect((await envs.status(ENV)).storage_mb).toMatchObject({ data: expect.any(Number) as number, rebuildable: expect.any(Number) as number });
       expect((await envs.status(ENV)).storage_mb!.data).toBeGreaterThan(20);
       expect((await ownCache()).length).toBeGreaterThan(0);
-      const { items: counted, unreadable } = await localEnvBytes(run, await must(["system", "df", "--verbose", "--format", "{{json .}}"]));
+      const { items: counted, unreadable } = await localEnvBytes(run, await must(["system", "df", "--verbose", "--format", "{{json .}}"]), dir);
       expect(unreadable).toEqual([]);
       const sumOf = (part: string): number => counted.filter(([name]) => name === `local_env:${ENV}:${part}`).reduce((sum, [, bytes]) => sum + bytes, 0);
       expect(sumOf("data")).toBeGreaterThan(20_000_000);
@@ -294,7 +319,7 @@ describe("本物の Docker に立てたローカル検証環境", () => {
   it("消すと、コンテナ・データ・ネットワーク・組み立てたイメージが残らない", async () => {
     const dir = await mkdtemp(join(tmpdir(), "nd-local-env-it-"));
     try {
-      const envs = await createLocalEnvs({ ...deps, dir });
+      const envs = await createLocalEnvs({ ...deps, dir, tailscale: fakeTailscale().run });
       const app = { version: 1, open: "web", services: { web: { image: "node:24-slim", command: ["node", "-e", "require('http').createServer((q, s) => s.end()).listen(3000)"], port: 3000 } } };
       expect((await envs.start(ENV, { project_id: "prj_0190a0b0-0000-7000-8000-000000000001", definition: app, source })).ok).toBe(true);
       expect(await envs.status(ENV)).toMatchObject({ state: "running", urls: { local: started.url } });

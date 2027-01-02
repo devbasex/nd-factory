@@ -11,8 +11,9 @@ import { Menu, MenuGroup, MenuItem } from "../ui/menu.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { ConnectorNotes, type Connectors, URL_FORM } from "./me-connectors.tsx";
 import { placeText, PluginAddingAsk, PluginOffer, refusedKey, usePluginAdding } from "./me-plugin-offer.tsx";
-import { type Catalog, readCatalog } from "./me-plugin-reads.ts";
+import { type Catalog, readCatalog, refusalOf, type Refused } from "./me-plugin-reads.ts";
 import { PluginSearch } from "./me-plugin-search.tsx";
+import { CapacityNote } from "./shared/capacity-note.tsx";
 
 // プラグインを追加するページ（/me?item=plugins&add=1。docs/nd-factory/plugins.md の「検索して追加するページ」と「追加の前に見せるもの」）。
 // 検索の一覧から足すのと、「追加」のメニューから GitHub のリポジトリを読んで足すのは、見せたのと同じ SHA で足す。
@@ -128,7 +129,7 @@ function FromRepository({ client, io, plugins, onCancel }: Props & { onCancel: (
   const [folder, setFolder] = useState("");
   const [errors, setErrors] = useState<{ repository?: MessageKey; folder?: MessageKey }>({});
   const [reading, setReading] = useState(false);
-  const [refused, setRefused] = useState<string | null>(null);
+  const [refused, setRefused] = useState<Refused | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const hint = useId();
   const form = useRef<HTMLFormElement>(null);
@@ -148,7 +149,7 @@ function FromRepository({ client, io, plugins, onCancel }: Props & { onCancel: (
     setReading(true);
     const answer = await readCatalog(client, io, { repository: query.repository, path: query.path });
     setReading(false);
-    if ("refused" in answer) setRefused(answer.refused);
+    if ("refused" in answer) setRefused(answer);
     else setCatalog(answer);
   };
 
@@ -169,9 +170,12 @@ function FromRepository({ client, io, plugins, onCancel }: Props & { onCancel: (
       </form>
       {reading ? <p role="status">{t("screens.plugins.add.reading")}</p> : null}
       {refused === null ? null : (
-        <p className="nd-error" role="alert" data-reason={refused}>
-          {t(refusedKey(refused))}
-        </p>
+        <div role="alert">
+          <p className="nd-error" data-reason={refused.refused}>
+            {t(refusedKey(refused.refused))}
+          </p>
+          {refused.capacity === undefined ? null : <CapacityNote capacity={refused.capacity} />}
+        </div>
       )}
       {catalog === null ? null : <Found key={`${catalog.repository}/${catalog.commit_sha}`} {...{ client, io, plugins, catalog }} />}
     </div>
@@ -198,7 +202,7 @@ function Found({ client, io, plugins, catalog }: Props & { catalog: Catalog }) {
             from={t("screens.plugins.source", { repository: placeText(repository, folder.path) })}
             kind={folder.kind}
             place={{ repository, path: folder.path, commit_sha }}
-            refused={folder.problem}
+            refused={refusalOf(folder)}
             {...{ folder, adding }}
             online={io.online()}
           />

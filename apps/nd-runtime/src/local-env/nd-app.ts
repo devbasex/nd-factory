@@ -73,6 +73,7 @@ const REFUSALS: Readonly<Record<z.infer<typeof refusal>, string>> = {
   storage_recovering: "PC のストレージの空きは足りましたが、段階が戻るのを待っています",
   code_missing: "写したコードがありません。nd-app up で、今のコードを写してください",
   docker_failed: "PC の Docker の操作に失敗しました",
+  serve_left: "検証環境に張った Tailscale の serve を外せませんでした。PC の Tailscale を動かしてから、もう一度実行してください",
   feature_off: "検証環境の機能は、まだ使えません",
   no_project: "このセッションのプロジェクトがまだ分かりません。始めた直後なら、1 分ほど待ってもう一度実行してください",
   machine_stopped: "PC を休ませているので、立ち上げられません",

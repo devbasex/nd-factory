@@ -18,7 +18,8 @@ export function createArea({ base: { muted, now }, link: { exchange, finish }, c
   const doRunTalk = async (): Promise<Step> => {
     const request = await runTalks.next();
     if (request === null) return {};
-    const { data, failed } = await exchange("run_talk", "run_talk_messages/create", request, runTalkChunkResponse, [request.session_id]);
+    // 断られても、ここでは何もしない: 送った位置を進めないので、間隔を空けて同じ所から読み直す。会話への知らせは要求の列が出す
+    const { data, failed } = await exchange("run_talk", "run_talk_messages/create", request, runTalkChunkResponse, [request.session_id], () => undefined);
     runTalks.sent(data);
     return await finish(failed);
   };

@@ -4,6 +4,7 @@ import { useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
+import { CapacityNote } from "./shared/capacity-note.tsx";
 import { isReadFailed, type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
 import { type DoneNote, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
@@ -82,6 +83,7 @@ function ToolList({ client, io, connectionId, isCustom }: Omit<Props, "name">) {
       {isReadFailed(read, online) ? (
         <div role="alert" data-part="tools-unread">
           <p>{t(read.kind === "error" && read.reason !== undefined ? reasonKey(read.reason) : "screens.connectors.tools.unread")}</p>
+          {read.kind === "error" && read.capacity !== undefined ? <CapacityNote capacity={read.capacity} /> : null}
           <Button needsConnection={!online} onClick={read.reload}>
             {t("screens.plugins.readAgain")}
           </Button>
