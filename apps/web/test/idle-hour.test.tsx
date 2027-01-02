@@ -82,10 +82,18 @@ const turns = async (count: number): Promise<void> => {
   for (let n = 0; n < count; n += 1) await new Promise((resolve) => setImmediate(resolve));
 };
 
-/** 端末のデータベースの取引と暗号の計算のうち、まだ終わっていないものを数える。どちらも本物の時間で動き、偽の時計では終わらない */
-function trackDevice(): () => number {
+/**
+ * 端末のデータベースの取引と暗号の計算、track に渡した処理のうち、まだ終わっていないものを数える。どれも本物の時間で動き、偽の時計では終わらない。
+ * 端末のデータを開く処理は、鍵の生成とデータベースの接続を待つので、track に渡す。数えないと、開き終わる前に偽の時計だけが進み、
+ * 開いた直後の読み直しが、数える 1 時間へずれ込む
+ */
+function trackDevice() {
   let running = 0;
   const end = () => void (running -= 1);
+  const track = <T,>(work: Promise<T>): Promise<T> => {
+    running += 1;
+    return work.finally(end);
+  };
   const open = IDBDatabase.prototype.transaction;
   vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (this: IDBDatabase, ...args) {
     const transaction = open.apply(this, args);
@@ -95,12 +103,9 @@ function trackDevice(): () => number {
   });
   for (const name of ["encrypt", "decrypt", "sign", "digest"] as const) {
     const compute = crypto.subtle[name].bind(crypto.subtle) as (...args: unknown[]) => Promise<ArrayBuffer>;
-    vi.spyOn(crypto.subtle, name).mockImplementation((...args: unknown[]) => {
-      running += 1;
-      return compute(...args).finally(end);
-    });
+    vi.spyOn(crypto.subtle, name).mockImplementation((...args: unknown[]) => track(compute(...args)));
   }
-  return () => running;
+  return { running: () => running, track };
 }
 
 /** 少しずつ進める。進めるたびに、端末のデータベース・暗号・錠がすべて空くまで待つ。待たずに進めると、読み直しが混み具合だけ遅れ、数える 1 時間の端をまたぐ */
@@ -141,17 +146,17 @@ it.each([
   ["会話を開いていないページ", "other", "/"],
 ])("変化が無い 1 時間に%sが送る操作は、上限を確かめた一覧のとおりである", async (_name, page, url) => {
   const { sender, reset, sent } = recorder();
-  const running = trackDevice();
+  const { running, track } = trackDevice();
   await openApp(url, (deps) => ({
     clock: createClock(),
     sender: () => sender,
     // ダミーの端末のデータは、見られる範囲の読み直しを送り手へ渡さない。本物と同じ読み手につなぐ
     offlineData: {
-      open: async () => {
+      open: () => track((async () => {
         const { db, keys } = await prepareDummyKeys();
         await db.put("login", { id: "login", userTag: keys.ownerTag, fingerprintTag: await tagOf(keys.tagKey, DUMMY_SESSION.fingerprint), ...(await seal(keys.key, {})) });
         return createDeviceView({ db, clock: createClock(), ...deviceBrowser(), owner: { ...DUMMY_SESSION, flagged: () => false }, send: sender, readers: createReaders(sender), connectivity: deps.connectivity, onAuth: () => {}, onStale: () => {} });
-      },
+      })()),
     },
   }));
   // 開いた直後の読み出しを落ち着かせてから、1 時間を数える
