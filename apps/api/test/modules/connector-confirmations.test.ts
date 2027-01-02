@@ -316,9 +316,22 @@ describe("本人が読んで答える", () => {
   it("待っている確認を一覧で、相手へ送る値を中身で読める", async () => {
     const w = await setup();
     const id = await w.ask();
-    const row = { confirmation_id: id, connector: "notion", connection_id: w.connection, account_group: "default", session_id: SES, tool: "notion-update-page", host: null };
+    const row = { confirmation_id: id, connector: "notion", connection_id: w.connection, team_id: TEAM, account_group: "default", session_id: SES, tool: "notion-update-page", host: null };
     expect(await w.waiting()).toEqual([{ ...row, created_at: expect.any(String), expires_at: new Date(w.now.ms + 10 * MINUTE).toISOString() }]);
     expect(await w.get(id)).toMatchObject({ ok: true, item: { ...row, state: "waiting", arguments_json: JSON.stringify(ARGS) } });
+  });
+
+  it("チームが決まっていない接続と、本人が席を外れたチームの接続では、チームを null にする", async () => {
+    const w = await setup();
+    const id = await w.ask();
+    const teams = async () => [(await w.waiting()).map((one) => one["team_id"]), (await w.get(id)).item["team_id"]];
+    w.makeOld(w.connection);
+    expect(await teams()).toEqual([[null], null]);
+    // 席の無いチーム
+    w.makeOld(w.connection, { team_id: TEAM_B });
+    expect(await teams()).toEqual([[null], null]);
+    w.joinTeamB();
+    expect(await teams()).toEqual([[TEAM_B], TEAM_B]);
   });
 
   it("答えたもの・期限を過ぎたもの・接続を切断したものは、一覧に出さない", async () => {

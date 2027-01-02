@@ -8,6 +8,7 @@ import { at } from "./fields.ts";
 import { missionClosed, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, one, uuid } from "./samples.ts";
+import { TEAM_A } from "./team-scope.ts";
 
 // F2: コネクタの書き込みの確認（docs/nd-factory/connectors.md の「書き込みの確認」）。確認は、セッションの AI が書く道具を呼んだときに中継が作る。
 // 読めるのも答えられるのも本人のログインだけ。トグルが Off の種類の確認は、無いものとする。使える種類も自分で足したコネクタも無ければ、どの操作も 404 feature_disabled で断る
@@ -19,7 +20,9 @@ const listedRow = z.strictObject({
   confirmation_id: idOf("cnf"),
   connector,
   connection_id,
-  // 書く先の接続が、今入っているアカウントグループ
+  // 書く先の接続のチーム。まだ決まっていないか、本人が席を外れたチームなら null
+  team_id: idOf("team").nullable(),
+  // 書く先の接続が、今入っているアカウントグループ。前の版のフロントだけが読む
   account_group: heldAccountGroupRef,
   // 頼んだセッション
   session_id,
@@ -38,6 +41,7 @@ const LISTED: z.infer<typeof listedRow> = {
   confirmation_id: `cnf_${uuid(0xfc01)}`,
   connector: "notion",
   connection_id: `cnn_${uuid(0xfb01)}`,
+  team_id: TEAM_A,
   account_group: "default",
   session_id: `ses_${uuid(0xe401)}`,
   tool: "notion-update-page",

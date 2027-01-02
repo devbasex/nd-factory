@@ -76,7 +76,7 @@ HubSpot の行と、書き込みの確認は次のとおりである。種類の
 | チームのアプリが未登録のまま「接続する」を押した。オーナーに登録を頼むよう案内する | [画像](issue-3738-missing-pc.webp) | [画像](issue-3738-missing-phone.webp) |
 | 接続した直後 | [画像](issue-3738-connected-pc.webp) | [画像](issue-3738-connected-phone.webp) |
 | 「⋯」を押した。書く道具があるので、書く範囲を選べる | [画像](issue-3738-more-pc.webp) | [画像](issue-3738-more-phone.webp) |
-| 書き込みの確認。宛先の指定が無いことと、渡す値の全部が出る。渡す値は作り物である | [画像](../../manual/images/connectors-hubspot-confirm.webp) | [画像](issue-3738-confirm-phone.webp) |
+| 書き込みの確認。書く先の接続のチーム・宛先の指定が無いことと、渡す値の全部が出る。渡す値は作り物である | [画像](../../manual/images/connectors-hubspot-confirm.webp) | [画像](issue-4278-hubspot-confirm-phone.webp) |
 | 切断し、取り消しが届かなかった | [画像](../../manual/images/connectors-hubspot-disconnected.webp) | [画像](issue-3738-disconnected-phone.webp) |
 | 同じ場面の英語の表示 | [画像](issue-3738-disconnected-en-pc.webp) | [画像](issue-3738-disconnected-en-phone.webp) |
 
@@ -84,7 +84,7 @@ HubSpot の行と、書き込みの確認は次のとおりである。種類の
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
-| 「承認待ち・問い合わせ」で確認を開いた。「サービス」と「宛先」の代わりに「送信先のホスト」が出て、渡す値はすべて「中身」に出る。ホストも値も作り物である | [画像](../../manual/images/connectors-custom-confirm.webp) | [画像](issue-3776-confirm-phone.webp) |
+| 「承認待ち・問い合わせ」で確認を開いた。「サービス」と「宛先」の代わりに「送信先のホスト」が、操作の隣に接続のチームの名前が出て、渡す値はすべて「中身」に出る。ホストも値も作り物である | [画像](../../manual/images/connectors-custom-confirm.webp) | [画像](issue-4278-custom-confirm-phone.webp) |
 
 [ログインの型](../../connectors.md#ログインの型カオナビバクラク) の行は次のとおりである。この型の種類はまだ宣言に無く、利用者のページには出ない。作り物の種類「作り物の勤怠」を足し、拡張機能の答えも作り物にして撮った。
 
