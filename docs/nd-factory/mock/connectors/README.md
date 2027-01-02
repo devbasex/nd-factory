@@ -125,3 +125,13 @@ HubSpot の行と、書き込みの確認は次のとおりである。種類の
 | 確認を省く印を付けて、1 つを認めた | [画像](../../manual/images/connectors-tools-accepted.webp) | [画像](issue-3755-accepted-phone.webp) |
 | 相手が説明を変えたツールがある | [画像](../../manual/images/connectors-tools-changed.webp) | [画像](issue-3755-changed-phone.webp) |
 | 認めるのと同時に、相手が説明を変えた。認めずに読み直す | [画像](issue-3755-mismatch-pc.webp) | [画像](issue-3755-mismatch-phone.webp) |
+
+### 認証の依頼
+
+「承認待ち・問い合わせ」に出る [認証の依頼](../../connector-auth-requests.md#ページ) である。`connectors` と `connectors.notion` を On にして撮った。セッションとチームの名前は作り物である。
+
+| 場面 | 1280 px | 390 px |
+| --- | --- | --- |
+| 一覧とベルに 1 件で出る | [画像](issue-4299-list-pc.webp) | [画像](issue-4299-list-phone.webp) |
+| 詳細を開いた。セッションが 2 つ待っている。会話が一覧にあるセッションだけ、名前から会話を開ける | [画像](../../manual/images/connectors-auth-request.webp) | [画像](issue-4299-detail-phone.webp)・[英語](issue-4299-detail-en-phone.webp) |
+| 「今回は認証しない」を押した直後 | [画像](issue-4299-declined-pc.webp) | [画像](issue-4299-declined-phone.webp) |

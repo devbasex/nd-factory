@@ -99,7 +99,7 @@ describe("待たせている依頼の回答と並べ方", () => {
     const place = HELD.place!;
     const itemsOf = (row: ApprovalRow) =>
       bellItems({
-        rows: [], containers: [], failures: [], confirmations: [], now: NOW, approvals: [row], teams: [{ team_id: "team_a" }], projects: [PROJECT],
+        rows: [], containers: [], failures: [], confirmations: [], authRequests: [], now: NOW, approvals: [row], teams: [{ team_id: "team_a" }], projects: [PROJECT],
         machines: [{ machine_id: place.machine_id, name: "acme-pc", dev_container_input: true }] as never,
       })!.map(({ about }) => about);
     expect(itemsOf(HELD)).toMatchObject([{ type: "approval", approvalId: HELD.approval_id, hold: HOLD }]);

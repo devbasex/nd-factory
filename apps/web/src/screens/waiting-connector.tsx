@@ -1,4 +1,4 @@
-import { CONNECTORS, connectorToolOf } from "@nd-factory/contracts/connectors";
+import { connectorToolOf } from "@nd-factory/contracts/connectors";
 import { type ReactNode, useContext, useMemo } from "react";
 import type { ListRow, OneItem, RouteClient, ScreenIo } from "../app/operations.ts";
 import { useI18n } from "../i18n/context.ts";
@@ -9,6 +9,7 @@ import { DetailList } from "../ui/detail-list.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
+import { connectorTypeOf, serviceNameOf } from "./shared/connector-connecting.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
@@ -22,9 +23,9 @@ type Detail = OneItem<"connector_confirmations.get">;
 
 /** 確認に出す名前。自分で足したコネクタは、送る先のホストを出す。宣言から外れた種類と道具は、ID のまま出す */
 export function confirmationNames({ connector: id, tool: name, host }: Pick<Confirmation, "connector" | "tool" | "host">, locale: "ja" | "en") {
-  const connector = CONNECTORS.find((one) => one.id === id);
+  const connector = connectorTypeOf(id);
   const tool = connector === undefined ? null : connectorToolOf(connector, name);
-  return { service: host ?? connector?.name[locale] ?? id, operation: tool?.label[locale] ?? name, target: tool?.target };
+  return { service: serviceNameOf({ connector: id, host }, locale), operation: tool?.label[locale] ?? name, target: tool?.target };
 }
 
 // これより深い入れ子は、JSON の文字のまま出す

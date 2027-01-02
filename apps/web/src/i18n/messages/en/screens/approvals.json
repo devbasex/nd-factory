@@ -61,7 +61,9 @@
         "login": "Log in again",
         "interrupted": "Interrupted run",
         "resume": "No conversation to handle failures",
-        "connector": "Write to {{service}}: {{operation}}"
+        "connector": "Write to {{service}}: {{operation}}",
+        "auth": "Your {{service}} sign-in has expired",
+        "authFirst": "{{service}} needs you to sign in"
       },
       "blocks": {
         "requirement": "Work on this issue does not start until you answer",
@@ -81,14 +83,17 @@
         "loginExpired": "The plan does not start new work until you log in again",
         "interrupted": "This issue does not continue until you act. The conversation can continue",
         "resume": "Failures in this session will not be handled until you resume it",
-        "connector": "This write is not sent until you answer. The conversation can continue"
+        "connector": "This write is not sent until you answer. The conversation can continue",
+        "auth": "After you sign in, the waiting sessions can use it. If a conversation has stopped, tell it to continue"
       },
       "notes": {
         "answered": "\"{{title}}\" has been answered",
         "sent": "Answer to \"{{title}}\" sent",
         "dismissed": "Removed \"{{title}}\" from the list",
         "connectorApproved": "You allowed \"{{title}}\". The AI sends it next. If the conversation has stopped, tell it to continue",
-        "connectorDeclined": "You declined \"{{title}}\". Nothing is sent"
+        "connectorDeclined": "You declined \"{{title}}\". Nothing is sent",
+        "authDone": "You signed in, and the waiting sessions can use it now. If a conversation has stopped, tell it to continue",
+        "authDeclined": "You answered \"Not this time\". The sessions that were waiting will not ask again until you sign in"
       },
       "detail": {
         "back": "Back to the list",
@@ -165,6 +170,17 @@
         "failed": "Your answer was not sent. Try again",
         "late": "This expired or was already answered. If you still need the write, ask again in the conversation",
         "offline": "You can't read the contents or answer while offline"
+      },
+      "auth": {
+        "sessions": "Waiting sessions",
+        "unnamed": "Session with an unknown name",
+        "target": "Sign in to",
+        "ofTeam": "{{service}} for the team \"{{team}}\"",
+        "waited": "Waiting for",
+        "loginBefore": "Sign in to {{name}} in this Chrome first, then click \"Sign in\". The extension passes only the sign-in (cookies) for {{host}}, and nd-factory keeps it encrypted.",
+        "authenticate": "Sign in",
+        "decline": "Not this time",
+        "late": "This request is already done, or a new request replaced it. Check the list"
       },
       "session": {
         "haltedCount_one": "{{count}} session isn't running",

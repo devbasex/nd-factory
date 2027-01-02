@@ -77,7 +77,8 @@
         "interrupted": "Interrupted",
         "resume": "Resume",
         "toolPermission": "Tool permission",
-        "connector": "Connector write"
+        "connector": "Connector write",
+        "auth": "Sign-in request"
       }
     },
     "account": {

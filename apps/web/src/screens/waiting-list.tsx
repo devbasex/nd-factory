@@ -22,6 +22,7 @@ import { type Hold, HoldBadge, HoldNext, holdReasonKey } from "./shared/approval
 import { GATE_KEYS } from "./shared/approval-material.tsx";
 import { repositoriesOf } from "./shared/approval-answer.tsx";
 import { approvalTitle } from "./shared/approval-title.ts";
+import { serviceNameOf } from "./shared/connector-connecting.ts";
 import { isInputRefused } from "./shared/dev-container-input.tsx";
 import { SearchLink, usePlace } from "./shared/place.tsx";
 import type { ProjectsCheck, ReadSpec, ReadState } from "./shared/read.ts";
@@ -50,9 +51,10 @@ const KIND_KEYS = {
   login: "frame.bell.kinds.login",
   resume: "frame.bell.kinds.resume",
   connector: "frame.bell.kinds.connector",
+  auth: "frame.bell.kinds.auth",
 } as const satisfies Record<BellKind, MessageKey>;
 
-const KIND_TONES = { approval: "waiting", question: "waiting", verification: "waiting", permission: "waiting", browser: "waiting", failure: "failed", interrupted: "stopped", login: "failed", resume: "stopped", connector: "waiting" } as const satisfies Record<BellKind, string>;
+const KIND_TONES = { approval: "waiting", question: "waiting", verification: "waiting", permission: "waiting", browser: "waiting", failure: "failed", interrupted: "stopped", login: "failed", resume: "stopped", connector: "waiting", auth: "waiting" } as const satisfies Record<BellKind, string>;
 
 // 見られるプロジェクトの読み出し（projects.list の全ページ）。枠の操作なので、組み立てが渡す
 export type ProjectsSource = () => Promise<PagesRead<ListRow<"projects.list">>>;
@@ -409,6 +411,10 @@ export function entryTitle(entry: Entry, questions: ReadonlyMap<string, readonly
   if (about?.type === "connector") {
     const { service, operation } = confirmationNames(about.confirmation, locale);
     return t("screens.approvals.titles.connector", { service, operation });
+  }
+  if (about?.type === "auth") {
+    const { request } = about;
+    return t(request.connection_id === null ? "screens.approvals.titles.authFirst" : "screens.approvals.titles.auth", { service: serviceNameOf(request, locale) });
   }
   if (entry.title !== null) return approvalTitle({ title: entry.title, reasked: entry.reasked }, t);
   return questions.get(entry.key)?.[0]?.questions[0]?.question ?? t(`screens.approvals.titles.${entry.kind}`);

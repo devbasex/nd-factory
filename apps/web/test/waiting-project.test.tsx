@@ -171,6 +171,6 @@ it("英語でも、プロジェクトだと分かる語を出す", async () => {
 
 it("会話が残っていない再ログインの行にも、もとのセッションのコンテナが付く", () => {
   const failed = { ...CONTAINER, state: "failed", problem: { code: "claude_login_required" } } as unknown as typeof CONTAINER;
-  const items = bellItems({ rows: [], machines: [{ machine_id: PC, name: "acme-pc" }] as never, containers: [failed], failures: [], approvals: [], confirmations: [confirmation], teams: [{ team_id: "team_a" }], projects: [{ project_id: PROJECT, team_id: "team_a" }], now: NOW });
+  const items = bellItems({ rows: [], machines: [{ machine_id: PC, name: "acme-pc" }] as never, containers: [failed], failures: [], approvals: [], confirmations: [confirmation], authRequests: [], teams: [{ team_id: "team_a" }], projects: [{ project_id: PROJECT, team_id: "team_a" }], now: NOW });
   expect(items?.map(({ kind, container }) => [kind, container])).toEqual([["login", SES], ["connector", SES]]);
 });

@@ -1,19 +1,19 @@
-import { type Connector, CONNECTORS } from "@nd-factory/contracts/connectors";
+import type { Connector } from "@nd-factory/contracts/connectors";
 import { customConnectorUrl } from "@nd-factory/contracts/rows/connectors";
 import { useEffect, useId, useRef, useState } from "react";
-import { askCookies, type CookiesRefusal } from "../app/browser-extension.ts";
-import { type ConnectorReturn, saveConnectorFlow, takeConnectorReturn } from "../app/connector-flow.ts";
+import { type ConnectorReturn, takeConnectorReturn } from "../app/connector-flow.ts";
 import type { ListRow, OneItem, RouteClient, ScreenIo } from "../app/operations.ts";
 import { type I18n, useI18n } from "../i18n/context.ts";
-import { type MessageKey, reasonKey } from "../i18n/translate.ts";
+import type { MessageKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { ConnectorTools } from "./me-connector-tools.tsx";
 import { ProjectChoice, projectChange, type UseSpot } from "./me-plugin-more.tsx";
+import { connectorTypeOf, connectRejectedKey, leaveToConnect, type Pressing, startConnecting, usePressing } from "./shared/connector-connecting.ts";
 import { type Change, type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { isReadFailed, type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
-import { type SettingsAction, usePressed, useSettingsAction } from "./shared/settings-action.ts";
+import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
 
 // 「プラグイン」のページのコネクタ（docs/nd-factory/connector-connections.md の「ページ」）。つないだ種類の行と、追加のページの「つなぐ」、相手の許可のページからの戻りを受け持つ。
@@ -31,29 +31,12 @@ const CONNECTIONS: ReadSpec<"R14", Connection[]> = {
   select: (parts) => rowsOf<Connection>(parts["connections.list"]),
 };
 
-// 共通の文では、つなぐ操作で何が起きたかが伝わらない理由
-const REFUSED: Readonly<Partial<Record<string, MessageKey>>> = {
-  feature_disabled: "screens.connectors.refused.disabled",
-};
-const rejectedKey = (_status: number, reason: string): MessageKey => REFUSED[reason] ?? reasonKey(reason);
-
 /** 取り消しが相手へ届かなかったときに出す、相手のページで取り消す手順。種類ごとに 1 つ持つ @internal */
 export const REVOKE_STEPS: Readonly<Partial<Record<string, MessageKey>>> = { notion: "screens.connectors.revokeSteps.notion", figma: "screens.connectors.revokeSteps.figma", hubspot: "screens.connectors.revokeSteps.hubspot", google_workspace: "screens.connectors.revokeSteps.googleWorkspace" };
-
-/** 本人の Chrome からログインを受け取れなかったときの文。empty は、サービスの Cookie が 1 つも無い */
-const LOGIN_REFUSED: Readonly<Record<CookiesRefusal | "empty", MessageKey>> = {
-  missing: "screens.connectors.login.missing",
-  outdated: "screens.connectors.login.outdated",
-  failed: "screens.connectors.login.failed",
-  empty: "screens.connectors.login.empty",
-};
 
 type ConnectorTeam = { readonly team_id: string; readonly name: string };
 /** 本人のチーム。読めていなければ null */
 export type ConnectorTeams = readonly ConnectorTeam[] | null;
-
-const typeOf = (connector: string) => CONNECTORS.find(({ id }) => id === connector);
-const isLoginType = (connector: string): boolean => typeOf(connector)?.type === "login";
 
 /** 自分で足したコネクタの行か。相手のホストは、自分で足したものだけが持つ */
 const isCustom = ({ host }: Connection): boolean => typeof host === "string";
@@ -120,68 +103,21 @@ function useConnectionsRead(client: RouteClient<"R14">, io: ScreenIo): ScreenRea
   return read;
 }
 
-/** 押した操作の送信と、結果を出す行 */
-function usePressing(client: RouteClient<"R14">, io: ScreenIo, save: InstantSave<Connection>) {
-  const sent = useSettingsAction(client, io, { returnTo: RETURN_TO, failed: "screens.connectors.failed", rejectedKey });
-  const { run, recheck } = usePressed(sent);
-  // 認可コードは秘密の値なので、結果の分からない記録に残らず、書き込みの部品は送り直せない。戻りの分は、ここで覚えた値で送り直す
-  const resend = useRef<(() => void) | null>(null);
-  // 拡張機能の答えを待つ間も、続けて押させない
-  const [asking, setAsking] = useState(false);
-  const action: SettingsAction = { ...sent, busy: sent.busy || asking, recheck: () => (resend.current ?? recheck)() };
-  const [at, setAt] = useState<string | null>(null);
-  const press = (where: string | null, go: () => void) => {
-    save.clear();
-    resend.current = null;
-    setAt(where);
-    go();
-  };
-  return { sent, run, resend, setAsking, action, at, setAt, press };
-}
-type Pressing = ReturnType<typeof usePressing>;
-
-/** つなぐ相手。つなぎ直すなら接続の ID、新しくつなぐなら入れるチーム */
-type Target = { connection_id: string } | { team_id: string };
-
-/** 本人の Chrome からログインを受け取って送る */
-async function takeLogin({ sent, run, resend, setAsking }: Pressing, connector: string, name: string, target: Target): Promise<void> {
-  const params = { name };
-  setAsking(true);
-  sent.setNote(null);
-  const cookies = await askCookies(connector).finally(() => setAsking(false));
-  const refusal = typeof cookies === "string" ? cookies : cookies.length === 0 ? "empty" : null;
-  if (refusal !== null) return sent.setNote({ key: LOGIN_REFUSED[refusal], alert: true, params });
-  const values = { connector, cookies, ...target };
-  const done = { key: "screens.connectors.connected", params } as const;
-  run("connections.login", values, { ids: {} }, done);
-  resend.current = () => sent.runAnew("connections.login", values, { ids: {} }, done);
-}
-
 /** つなぐ・つなぎ直す操作 */
 function connectingOf(pressing: Pressing, nameOf: NameOf, into: ConnectorTeam | undefined): Pick<Connectors, "connect" | "connectUrl" | "reconnect"> {
-  const { sent, run, press } = pressing;
-  // 相手の許可のページへ移る。started は、戻ったときに相手の名前を出すための値
-  const leave = (where: string, started: { connector: string; host?: string }, values: { connector: string; connection_id?: string; team_id?: string } | { url: string; team_id: string }) =>
-    press(where, () =>
-      run("connections.create", values, { ids: {} }, { key: "screens.connectors.leaving", params: { name: started.host ?? nameOf(started.connector) } }, (item) => {
-        const { state, authorize_url } = item as OneItem<"connections.create">;
-        saveConnectorFlow(window.sessionStorage, { ...started, state });
-        window.location.assign(authorize_url);
-      }),
-    );
-  const begin = (where: string, connector: string, target: Target) => (isLoginType(connector) ? press(where, () => void takeLogin(pressing, connector, nameOf(connector), target)) : leave(where, { connector }, { connector, ...target }));
+  const { sent, press } = pressing;
   const connect = (connector: string) => {
-    if (into !== undefined) begin(connector, connector, { team_id: into.team_id });
+    if (into !== undefined) startConnecting(pressing, connector, { connector, name: nameOf(connector) }, { team_id: into.team_id });
   };
   const connectUrl = (text: string, where: string) => {
     if (into === undefined) return;
     // 必ず断られる形は、何を直せばよいかを出して送らない。つなぐ先のアドレスは、サーバーが確かめる
     const url = customConnectorUrl.safeParse(text.trim()).data;
-    if (url === undefined) press(where, () => sent.setNote({ key: "screens.connectors.custom.urlInvalid", alert: true }));
-    else leave(where, { connector: "", host: new URL(url).hostname }, { url, team_id: into.team_id });
+    if (url === undefined) return press(where, () => sent.setNote({ key: "screens.connectors.custom.urlInvalid", alert: true }));
+    const host = new URL(url).hostname;
+    leaveToConnect(pressing, where, { connector: "", name: host, host }, { url, team_id: into.team_id });
   };
-  const reconnect = ({ connection_id, connector, host }: Connection) =>
-    typeof host === "string" ? leave(connection_id, { connector, host }, { connector, connection_id }) : begin(connection_id, connector, { connection_id });
+  const reconnect = ({ connection_id, connector, host }: Connection) => startConnecting(pressing, connection_id, { connector, name: host ?? nameOf(connector), host }, { connection_id });
   return { connect, connectUrl, reconnect };
 }
 
@@ -286,12 +222,13 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types,
     stateOf: (id) => listed?.find(({ connection_id }) => connection_id === id),
     versionOf: ({ version }) => version,
     confirmed: ({ version }, after) => ({ ...after, version: version as number }),
-    rejectedKey: (status, reason) => (reason === "connection_company_mismatch" ? "screens.connectors.ofTeam.mismatch" : rejectedKey(status, reason)),
+    rejectedKey: (status, reason) => (reason === "connection_company_mismatch" ? "screens.connectors.ofTeam.mismatch" : connectRejectedKey(status, reason)),
   });
-  const pressing = usePressing(client, io, save);
-  const { sent, action, at } = pressing;
+  const sent = useSettingsAction(client, io, { returnTo: RETURN_TO, failed: "screens.connectors.failed", rejectedKey: connectRejectedKey });
+  const pressing = usePressing(sent, save.clear);
+  const { action, at } = pressing;
   // 自分で足したコネクタは、相手のホストを名前にする
-  const nameOf = (connector: string) => typeOf(connector)?.name[locale] ?? listed?.find((row) => row.connector === connector)?.host ?? connector;
+  const nameOf = (connector: string) => connectorTypeOf(connector)?.name[locale] ?? listed?.find((row) => row.connector === connector)?.host ?? connector;
   // 戻りの受け取りは、フロントの送信の口がそろい、つながっている時の 1 度だけ（渡すと消える）
   const reviewing = useConnectorReturn(pressing, nameOf, ready && io.online());
 
@@ -372,7 +309,7 @@ const STATES: Readonly<Record<"off" | "undecided" | Connection["state"], StatusB
 
 /** 相手からツールを読み、本人が見て認められるか。説明を宣言が持つ種類には無い */
 function hasTools(row: Connection): boolean {
-  const type = typeOf(row.connector);
+  const type = connectorTypeOf(row.connector);
   return isCustom(row) || (type?.type === "oauth" && type.endpoints.some(({ use }) => use === "mcp"));
 }
 
@@ -424,7 +361,7 @@ export function ConnectorItem({ client, io, row, connectors, projects, online }:
   const isUndecided = row.team_id === null;
   const team = connectors.teams?.find(({ team_id }) => team_id === row.team_id);
   const isBusy = action.busy || ["enabled", "access", "projects", "team"].some((part) => save.saving(id, part));
-  const isLogin = isLoginType(connector);
+  const isLogin = connectorTypeOf(connector)?.type === "login";
   const reconnect = (primary: boolean) => (
     <Button {...(primary ? { variant: "primary" as const } : {})} aria-label={t(isLogin ? "screens.connectors.login.againOf" : "screens.connectors.reconnectOf", { name })} needsConnection={!online} busy={isBusy} onClick={() => connectors.reconnect(row)}>
       {t(isLogin ? "screens.connectors.login.again" : "screens.connectors.reconnect")}
@@ -476,7 +413,7 @@ export function ConnectorItem({ client, io, row, connectors, projects, online }:
         <div id={more} className="nd-plugin-more" data-part="more">
           {needsLogin || !hasTools(row) ? null : <ConnectorTools {...{ client, io, name }} connectionId={id} isCustom={isCustom(row)} />}
           {/* 書く道具の無い種類では、書く範囲を選ばせない */}
-          {typeOf(connector)?.tools.some(({ access }) => access === "write") !== true ? null : (
+          {connectorTypeOf(connector)?.tools.some(({ access }) => access === "write") !== true ? null : (
             <div data-save-part="access">
               <fieldset className="nd-field nd-plugin-projects" data-part="access">
                 <legend>{t("screens.connectors.scope.title")}</legend>

@@ -34,6 +34,7 @@ import { AnswerProject, AnswerProjectContext, ProjectHead, type ShownProject } f
 import { CommandBlock, RunOnMachine } from "./shared/run-on-machine.tsx";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
+import { AuthWaiting } from "./waiting-auth.tsx";
 import { ConnectorWaiting } from "./waiting-connector.tsx";
 import { ResumeWaiting, StoppedWaiting } from "./waiting-run.tsx";
 
@@ -350,6 +351,7 @@ export function ItemWaiting({ client, io, item, asked, onSent, onDismissed, onAn
       {about.type === "browser" ? <BrowserWaiting approval={about.approval} now={io.clock.epochMs()} /> : null}
       {about.type === "failure" || about.type === "interrupted" ? <RunWaiting client={client} io={io} item={item} about={about} onDismissed={onDismissed} /> : null}
       {about.type === "connector" ? <ConnectorWaiting client={client} io={io} confirmation={about.confirmation} session={item.session} onAnswered={onAnswered} /> : null}
+      {about.type === "auth" ? <AuthWaiting client={client} io={io} request={about.request} sessions={about.sessions} onAnswered={onAnswered} /> : null}
       {about.type === "resume" ? <ResumeWaiting client={client} io={io} item={{ ...item, about }} /> : null}
       {about.type === "login" ? <LoginWaiting reason={about.reason} to={item.to} /> : null}
     </>

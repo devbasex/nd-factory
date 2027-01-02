@@ -90,7 +90,7 @@ const PROJECTS = [
 const MACHINES = [machine(PC, "acme-pc")];
 
 function sourceOf(sessions: SessionRow[], over: Partial<BellSource> = {}): BellSource {
-  return { rows: listSessions({ machines: MACHINES, sessions, now: NOW }), machines: MACHINES, containers: [], failures: [], approvals: [], confirmations: [], teams: TEAMS, projects: PROJECTS, now: NOW, ...over };
+  return { rows: listSessions({ machines: MACHINES, sessions, now: NOW }), machines: MACHINES, containers: [], failures: [], approvals: [], confirmations: [], authRequests: [], teams: TEAMS, projects: PROJECTS, now: NOW, ...over };
 }
 
 describe("ベルに並べるもの", () => {
@@ -132,6 +132,24 @@ describe("ベルに並べるもの", () => {
     // 答えを待つ間も会話は続けられるが、一覧では要対応にする
     expect(items.some(blocksConversation)).toBe(false);
     expect(withAttention(source.rows, items)[0]!.state).toBe("attention");
+  });
+
+  it("コネクタの認証の依頼は、待つセッションが 2 つあっても 1 件にし、どちらの会話も要対応にする。会話が一覧に無くても出す（#4299）", () => {
+    const [ONE, TWO] = ["ses_00000000-0000-4000-8000-0000000000e1", "ses_00000000-0000-4000-8000-0000000000e2"];
+    const request = (id: string, ...sessions: string[]) => ({ request_id: id, connector: "notion", team_id: "team_a", connection_id: null, host: null, waiting: sessions.map((session_id) => ({ session_id, asked_at: AT })), created_at: "2026-01-02T11:55:00.000Z" }) as never;
+    const running = (id: string) => container(id, { state: "running", step: null, problem: null } as never);
+    const source = sourceOf([session("work", "waiting", { container_id: ONE, place: { name: "web" } } as never), session("more", "waiting", { container_id: TWO, place: { name: "web" } } as never)], {
+      containers: [running(ONE), running(TWO)],
+      authRequests: [request("car_1", ONE, TWO), request("car_2", "ses_gone")],
+    });
+    const items = bellItems(source)!;
+    expect(items.map((item) => [item.kind, item.machine, item.since, item.to, item.about.type === "auth" ? item.about.sessions.map(({ name }) => name) : null])).toEqual([
+      ["auth", "acme-pc", "2026-01-02T11:55:00.000Z", "/approvals?item=auth%3Acar_1", ["work", "more"]],
+      ["auth", null, "2026-01-02T11:55:00.000Z", "/approvals?item=auth%3Acar_2", [null]],
+    ]);
+    // 認証の要らない作業は続けられるので、会話を止めるものにはしない
+    expect(items.some(blocksConversation)).toBe(false);
+    expect(withAttention(source.rows, items).map(({ state }) => state)).toEqual(["attention", "attention"]);
   });
 
   it("端末の許可とブラウザーでの承認を並べ、期限の切れた承認と `ndf run` の会話の印は並べない（#763）", () => {

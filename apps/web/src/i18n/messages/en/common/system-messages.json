@@ -34,7 +34,9 @@
       "kept": "The details stay open because they contain your unfinished draft",
       "othersShown": "What you see now is a different request that you have not answered yet",
       "connectorApproved": "You allowed this. The AI sends it next. If the conversation has stopped, tell it to continue",
-      "connectorDeclined": "You declined this. Nothing is sent"
+      "connectorDeclined": "You declined this. Nothing is sent",
+      "authDone": "You signed in, and the waiting sessions can use it now. If a conversation has stopped, tell it to continue",
+      "authDeclined": "You answered \"Not this time\". The sessions that were waiting will not ask again until you sign in"
     },
     "history": {
       "title": "System message history",

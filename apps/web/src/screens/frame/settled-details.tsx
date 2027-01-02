@@ -46,6 +46,8 @@ const NOTE_RESULTS: Readonly<Partial<Record<MessageKey, MessageKey>>> = {
   "screens.approvals.notes.dismissed": "systemMessages.settledRequest.handledHere",
   "screens.approvals.notes.connectorApproved": "systemMessages.settledRequest.connectorApproved",
   "screens.approvals.notes.connectorDeclined": "systemMessages.settledRequest.connectorDeclined",
+  "screens.approvals.notes.authDone": "systemMessages.settledRequest.authDone",
+  "screens.approvals.notes.authDeclined": "systemMessages.settledRequest.authDeclined",
 };
 
 /** 期限のある種類の期限。ほかは null */
@@ -92,7 +94,7 @@ function recordOf({ approval, kind, item }: Entry, title: string, lines: readonl
   const place = item?.place ?? null;
   return {
     // コネクタの題はサービスの名前を差し込むので、結果だけを残す
-    ...(kind === "connector" ? {} : { title: { key: `screens.approvals.titles.${kind}` as const } }),
+    ...(kind === "connector" || kind === "auth" ? {} : { title: { key: `screens.approvals.titles.${kind}` as const } }),
     lines,
     targets: place === null ? [] : [{ machine_id: place.machine_id, session_id: place.container_id }],
   };

@@ -27,6 +27,7 @@ function confirming({ row: over = {}, args = ARGS, tool = ROW.tool, flags = { co
   const answered = () => answer === undefined && world.calls.some((c) => c.name === "connector_confirmations.answer");
   Object.assign(world.replies, {
     "feature_flags.get": { ok: true, item: { flags: Object.entries(flags).map(([name, on]) => ({ name, on })) } },
+    "connector_auth_requests.list": listOf([]),
     "connector_confirmations.list": () => listOf(answered() ? [] : [row]),
     "connector_confirmations.get": get ?? { ok: true, item: { ...row, state: "waiting", arguments_json: JSON.stringify(args) } },
     "connector_confirmations.answer": answer ?? (({ answer: value }: Item) => ({ ok: true, item: { confirmation_id: ID, state: value === "approve" ? "approved" : "declined" } })),

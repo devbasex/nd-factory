@@ -126,7 +126,7 @@ export async function closeApp(): Promise<void> {
 }
 
 /** 作り物のサーバー（e2e と同じ world）に答えさせて開く。world に無い操作は、samples ならダミーの mode の見本で答え、でなければ、本人（users.get）のほかを 404 にする */
-export function openWorld(url: string, world: LocalWorld, { samples = true, self }: { samples?: boolean; self?: Self } = {}): Promise<HTMLElement> {
+export function openWorld(url: string, world: LocalWorld, { samples = true, self, languages }: { samples?: boolean; self?: Self; languages?: readonly string[] } = {}): Promise<HTMLElement> {
   return openApp(url, (deps) => ({
     sender: (api) => {
       const dummy = deps.sender(api);
@@ -138,5 +138,5 @@ export function openWorld(url: string, world: LocalWorld, { samples = true, self
         return results === null ? { ...base, status: 404, result: { ok: false, status: 404, reason: "not_found" } } : { ...base, status: 200, result: { ok: true, results: results as never } };
       };
     },
-  }), undefined, self);
+  }), languages, self);
 }

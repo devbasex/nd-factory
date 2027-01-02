@@ -164,7 +164,7 @@ describe("一覧と見出しの状態", () => {
   it("会話の最後の状態にも、実行中の Issue にも、待っている承認にもよらず、一時停止中にする。凍らせている途中は、まだ動いている", () => {
     for (const kind of ["working", "waiting", "ended"]) expect(stateOf({ state: "paused" }, { talk: { state: { kind, at: AT } }, running: true })).toBe("paused");
     const asked = listed({ state: "paused" }, { talk: { state: { kind: "asking", at: AT }, open_questions: ["q_1"] } });
-    const waiting = asked.map(({ key }) => ({ sessionKey: key })) as unknown as Parameters<typeof withAttention>[1];
+    const waiting = asked.map(({ key }) => ({ sessionKey: key, about: { type: "approval" } })) as unknown as Parameters<typeof withAttention>[1];
     expect(withAttention(asked, waiting).map(({ state }) => state)).toEqual(["paused"]);
     expect([stateOf({ state: "pausing" }), stateOf({ state: "unpausing" })]).toEqual(["running", "paused"]);
   });

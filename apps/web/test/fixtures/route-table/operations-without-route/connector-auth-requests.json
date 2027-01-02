@@ -1,4 +1,4 @@
 {
-  "reason": "コネクタの認証の依頼を読む・断る操作（#4090）。「承認待ち・問い合わせ」に出す所（#4090 から分けた Issue）がまだ無く、フロントから呼ばない。足す Pull Request でページの表に載せ、ここから外す",
-  "operations": ["connector_auth_requests.list", "connector_auth_requests.get", "connector_auth_requests.decline"]
+  "reason": "コネクタの認証の依頼を 1 件読む操作（#4090）。「承認待ち・問い合わせ」の詳細は、一覧の行が持つ値だけで描くので、フロントから呼ばない",
+  "operations": ["connector_auth_requests.get"]
 }

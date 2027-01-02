@@ -41,7 +41,6 @@ type ProjectRow = Pick<ListRow<"projects.list">, "project_id" | "team_id"> & { n
 type RepositoryRow = Pick<ListRow<"repositories.list">, "project_id" | "github_repo"> & { primary?: boolean };
 type ContainerRow = ListRow<"session_containers.list">;
 type ApprovalRow = ListRow<"approvals.list">;
-type ConfirmationRow = ListRow<"connector_confirmations.list">;
 type Listed = { machines: MachineRow[]; sessions: SessionRow[]; containers: ContainerRow[] };
 
 export type SessionFeed = {
@@ -255,8 +254,10 @@ function useWaitingApprovals(client: RouteClient<"R2">, io: ScreenIo, projects: 
   return { approvals: held.key === key ? held.rows : rows, reload };
 }
 
-// 待っているコネクタの書き込みの確認。使える種類があるとき（isOn）だけ読む。読めなければ、前に読めた値のままにする（コネクタの不具合で、ほかの承認待ちまで隠さない）
-function useWaitingConfirmations(client: RouteClient<"R2">, isOn: boolean): { confirmations: readonly ConfirmationRow[]; reload: () => void } {
+type WaitingOp = "connector_confirmations.list" | "connector_auth_requests.list";
+
+// 待っているコネクタの書き込みの確認か、認証の依頼。使える種類があるとき（isOn）だけ読む。読めなければ、前に読めた値のままにする（コネクタの不具合で、ほかの承認待ちまで隠さない）
+function useWaitingRows<N extends WaitingOp>(client: RouteClient<"R2">, op: N, isOn: boolean): { rows: readonly ListRow<N>[]; reload: () => void } {
   // 読み直すたびに枠を描き直さないよう、中身の文字で比べる
   const [held, setHeld] = useState("[]");
   const [asked, setAsked] = useState(0);
@@ -264,7 +265,7 @@ function useWaitingConfirmations(client: RouteClient<"R2">, isOn: boolean): { co
     if (!isOn) return;
     let alive = true;
     const read = async (_resumed: boolean, signal: AbortSignal) => {
-      const reply = await client.call("connector_confirmations.list", [{}]);
+      const reply = await client.call<WaitingOp>(op, [{}]);
       const page = reply.kind === "response" && reply.result.ok ? reply.result.results[0] : undefined;
       if (page?.ok !== true) throw new Error("read");
       if (alive && !signal.aborted) setHeld(JSON.stringify(page.items));
@@ -274,9 +275,9 @@ function useWaitingConfirmations(client: RouteClient<"R2">, isOn: boolean): { co
       alive = false;
       stop();
     };
-  }, [client, isOn, asked]);
+  }, [client, op, isOn, asked]);
   const reload = useCallback(() => setAsked((n) => n + 1), []);
-  return { confirmations: useMemo(() => (isOn ? (JSON.parse(held) as ConfirmationRow[]) : []), [isOn, held]), reload };
+  return { rows: useMemo(() => (isOn ? (JSON.parse(held) as ListRow<N>[]) : []), [isOn, held]), reload };
 }
 
 type Queues = { running: ReadonlySet<string>; interrupted: ReadonlySet<string>; failures: readonly QueueFailure[]; progress: readonly QueueProgress[] | null };
@@ -540,7 +541,8 @@ export function useSessionFeed({ client, io, online, teams, projects, failed = f
   const teamOf = useMemo(() => (places === null ? () => null : teamFinder(places.teams, places.projects, places.repositories)), [places]);
   // つながらず枠の一覧が読めない間は、端末に残したプロジェクトで写しを読む
   const { approvals, reload: reloadApprovals } = useWaitingApprovals(client, io, projects ?? (teams === null ? (places?.projects ?? null) : null), approvalsMark);
-  const { confirmations, reload: reloadConfirmations } = useWaitingConfirmations(client, hasConnectors && online);
+  const { rows: confirmations, reload: reloadConfirmations } = useWaitingRows(client, "connector_confirmations.list", hasConnectors && online);
+  const { rows: authRequests, reload: reloadAuthRequests } = useWaitingRows(client, "connector_auth_requests.list", hasConnectors && online);
   const { running: queueRunning, interrupted, failures, progress } = useQueues(client, marks, held, online, io.clock);
   useWatchPastForQueues(activeOnly?.sessions ?? null, failures, past.watch);
   // 答えた後に、一覧・入口の件数・会話から一度に消えるよう、待っている承認も読み直す
@@ -548,7 +550,8 @@ export function useSessionFeed({ client, io, online, teams, projects, failed = f
     reload();
     reloadApprovals();
     reloadConfirmations();
-  }, [reload, reloadApprovals, reloadConfirmations]);
+    reloadAuthRequests();
+  }, [reload, reloadApprovals, reloadConfirmations, reloadAuthRequests]);
   const accountGroups = useAccountGroups(client, io);
   const clock = io.clock;
   const kind = kindOf(value !== null, read);
@@ -562,7 +565,7 @@ export function useSessionFeed({ client, io, online, teams, projects, failed = f
     const listed = all.filter(isHeld);
     const withoutSession = containersWithoutSession({ ...source, containers: held });
     const bell =
-      value === null ? null : bellItems({ rows: listed, machines, containers: held, failures, approvals, confirmations, teams: places?.teams ?? null, projects: places?.projects ?? [], now });
+      value === null ? null : bellItems({ rows: listed, machines, containers: held, failures, approvals, confirmations, authRequests, teams: places?.teams ?? null, projects: places?.projects ?? [], now });
     // 一覧の要対応は、「承認待ち・問い合わせ」に並ぶものと同じ値で決める
     const rows = withAttention(listed, bell);
     return {
@@ -591,5 +594,5 @@ export function useSessionFeed({ client, io, online, teams, projects, failed = f
       reload: reloadAll,
       reloadApprovals,
     };
-  }, [kind, value, machines, sessions, containers, accountGroups, held, followsMoves, names, branches, teamOf, places, projectsRead, approvals, confirmations, queueRunning, interrupted, failures, progress, clock, tick, failedAt, live, isFresh, past.kind, past.watch, reloadAll, reloadApprovals, approvalsMark]);
+  }, [kind, value, machines, sessions, containers, accountGroups, held, followsMoves, names, branches, teamOf, places, projectsRead, approvals, confirmations, authRequests, queueRunning, interrupted, failures, progress, clock, tick, failedAt, live, isFresh, past.kind, past.watch, reloadAll, reloadApprovals, approvalsMark]);
 }

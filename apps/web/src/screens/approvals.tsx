@@ -261,7 +261,8 @@ function WaitingDetail({ client, io, frame, entry, text, project, back, asked, o
       ) : entry.item !== null ? (
         <ItemWaiting client={client} io={io} item={entry.item} asked={asked} onSent={() => onAnswered("screens.approvals.notes.sent")} onDismissed={() => onAnswered("screens.approvals.notes.dismissed")} onAnswered={onAnswered} />
       ) : null}
-      <ConversationLink place={entry.item?.place ?? null} />
+      {/* 認証の依頼は、待っているセッションの名前から、それぞれの会話を開く */}
+      <ConversationLink place={entry.kind === "auth" ? null : (entry.item?.place ?? null)} />
     </AnswerProjectContext>
   );
 }

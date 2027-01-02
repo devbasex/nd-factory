@@ -45,7 +45,7 @@ afterEach(unmountAll);
 
 const bellOf = (rows: readonly ApprovalRow[]): readonly BellItem[] =>
   bellItems({
-    rows: [], containers: [], failures: [], confirmations: [], now: NOW, approvals: rows, teams: [{ team_id: "team_a" }], projects: [PROJECT],
+    rows: [], containers: [], failures: [], confirmations: [], authRequests: [], now: NOW, approvals: rows, teams: [{ team_id: "team_a" }], projects: [PROJECT],
     machines: [{ machine_id: PLACE.machine_id, name: "acme-pc", dev_container_input: true }] as never,
   })!;
 
