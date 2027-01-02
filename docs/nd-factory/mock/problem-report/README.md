@@ -43,9 +43,9 @@
 | --- | --- | --- |
 | 入口: アカウントのメニュー | [画像](../../manual/images/problem-report-menu.webp) | [画像](issue-3027-phone-menu.png) |
 | 入口: エラーの表示の横 | [画像](../../manual/images/problem-report-error.webp) | [画像](issue-3027-phone-error.png) |
-| 送る前（メニューから） | [画像](issue-4121-pc-report.png) | [画像](../../test-procedure/images/problem-report-phone.png) |
+| 送る前（メニューから） | [画像](issue-4121-pc-report.webp) | [画像](../../test-procedure/images/problem-report-phone.webp) |
 | 送る前（エラーから。添えるものを見て外す） | [画像](../../manual/images/problem-report-dialog.webp) | [画像](issue-3027-phone-report-error.png) |
-| 送る前（通知を押した後の動きを添える） | [画像](issue-4121-pc-report-notice.png) | [画像](issue-4121-phone-report-notice.png) |
+| 送る前（通知を押した後の動きを添える） | [画像](issue-4121-pc-report-notice.webp) | [画像](issue-4121-phone-report-notice.webp) |
 | 違うプロジェクトのセッションを選んだ | [画像](../../manual/images/problem-report-other.webp) | [画像](issue-3027-phone-other.png) |
 | AI に渡す文を開いた | [画像](issue-3027-pc-raw.png) | [画像](issue-3027-phone-raw.png) |
 | 動いているセッションが無い | [画像](issue-3027-pc-none.png) | [画像](issue-3027-phone-none.png) |
