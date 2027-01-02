@@ -1,0 +1,10 @@
+{
+  "order": 380,
+  "description": "クラウドの自動設定（docs/nd-factory/detail/secrets.md の「自動設定の操作と行」）。「管理者に頼む」での設定は入れない",
+  "descriptionKey": "feature_flag.cloud_setup",
+  "defaultValue": false,
+  "offReason": "nd ランタイムの準備とフロントがそろうまで通して使えない（#4167）",
+  "kind": "release",
+  "removeBy": "2027-04-02",
+  "issue": "#4208"
+}

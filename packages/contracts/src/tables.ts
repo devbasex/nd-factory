@@ -14,6 +14,7 @@ import { secretCodec, secretDeletedCodec, secretNameCodec, secretShareCodec, sec
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
 import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionFormsCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionBranchesCodec, sessionCommandsCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionPositionCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, projectPurgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
+import { cloudSetupCodec, cloudSetupLatestCodec } from "./rows/local/cloud-setups.ts";
 import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
 import { firstGuideViewCodec } from "./rows/local/first-guide-views.ts";
@@ -323,6 +324,8 @@ export const TABLES = defineTables([
       { name: "ndf_pull", skPattern: new RegExp(`^NDF_PULL#${ID}$`), codec: ndfPullCodec, writes: "overwrite" },
       { name: "sub_patrol_pointer", skPattern: /^SUB_PATROL#[a-z0-9-]+\/[a-z0-9._-]+$/, codec: subPatrolPointerCodec, writes: "overwrite" },
       { name: "auth_login", skPattern: new RegExp(`^AUTH#${ID}$`), codec: authLoginCodec, writes: "overwrite" },
+      { name: "cloud_setup", skPattern: new RegExp(`^CLOUD_SETUP#${ID}$`), codec: cloudSetupCodec, writes: "overwrite" },
+      { name: "cloud_setup_latest", skPattern: /^CLOUD_SETUP_LATEST#(?:aws|gcp)$/, codec: cloudSetupLatestCodec, writes: "overwrite" },
       { name: "auth_states", skPattern: /^AUTHS$/, codec: authStatesCodec, writes: "overwrite" },
       { name: "github_request", skPattern: new RegExp(`^GITHUB#${ID}#${ID}$`), codec: githubRequestCodec, writes: "overwrite" },
       { name: "secret_scan", skPattern: new RegExp(`^SECRET_SCAN#${ID}$`), codec: secretScanCodec, writes: "overwrite" },

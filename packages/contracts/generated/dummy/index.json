@@ -179,6 +179,18 @@
 
 "issue_candidates.list": "issue_candidates.list.json",
 
+"cloud_setups.get": "cloud_setups.get.json",
+
+"cloud_setups.create": "cloud_setups.create.json",
+
+"cloud_setups.code": "cloud_setups.code.json",
+
+"cloud_setups.target": "cloud_setups.target.json",
+
+"cloud_setups.confirm": "cloud_setups.confirm.json",
+
+"cloud_setups.cancel": "cloud_setups.cancel.json",
+
 "documents.list": "documents.list.json",
 
 "documents.get": "documents.get.json",

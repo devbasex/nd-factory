@@ -46,14 +46,14 @@ describe("行の種類と番号の対応の表", () => {
   // 種類を足したら、PC が受け取るかを決めてどちらかの一覧に足す
   const RECEIVED = [
     "machine", "detach_changes", "session_container", "session_editor", "session_terminal", "machine_status_link", "machine_status_read", "session_carry", "local_input", "github_request", "browser_connection",
-    "queue_view", "talk_view", "first_guide_view", "own_issues", "acceptance_tests", "local_env", "ndf_view", "ndf_change", "ndf_pull", "auth_login", "secret_scan", "secret_transfer", "open_approval", "answered_digest",
+    "queue_view", "talk_view", "first_guide_view", "own_issues", "acceptance_tests", "local_env", "ndf_view", "ndf_change", "ndf_pull", "auth_login", "cloud_setup", "secret_scan", "secret_transfer", "open_approval", "answered_digest",
   ];
   // 利用者とプロジェクトの区切りにあり、行から PC が決まらない種類。書き手が、渡る PC の asks を進める
   const RECEIVED_BY_OWNER = ["ndf_user_settings", "secret_check", "settings_backup", "acceptance_start", "approval", "answer"];
   const NOT_RECEIVED = [
     "machine_auth", "machine_pulse", "machine_bytes", "machine_proof", "machine_proofs_before", "machine_count", "registration", "retired_key", "connection", "receiving_key", "session_branches", "session_queue",
     "session_handoff", "local_session", "session_commands", "session_position", "status", "chunk", "talk_chunk", "tail", "setting_plan", "setting_change", "development_confirmation", "consultation_diff", "acceptance_test", "ndf_user_receipt", "ndf_values", "ndf_schema",
-    "auth_states", "dev_containers", "runs", "read_mark", "storage_watch", "front_watch", "storage_record", "sub_patrol_pointer", "purge_mark", "user_purge_mark", "team_purge_mark", "project_purge_mark", "machine_mark", "session_mark",
+    "auth_states", "cloud_setup_latest", "dev_containers", "runs", "read_mark", "storage_watch", "front_watch", "storage_record", "sub_patrol_pointer", "purge_mark", "user_purge_mark", "team_purge_mark", "project_purge_mark", "machine_mark", "session_mark",
     "approval_ref", "approval_material", "mission_token", "session_number",
   ];
 

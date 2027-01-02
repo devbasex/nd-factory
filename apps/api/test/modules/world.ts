@@ -44,6 +44,7 @@ import { withMembersVersioned } from "../../src/modules/local/session-members.ts
 import { closeChromeLinks, closeLoginLinks, withDeveloperLinksClosed } from "../../src/modules/local/relay-links.ts";
 import type { CarryAccess } from "../../src/modules/local/session-carries.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
+import type { CloudSigner } from "../../src/modules/cloud-oidc/tokens.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
 import { createProjectsOfTeams } from "../../src/modules/projects/rows.ts";
@@ -153,7 +154,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
   // Cognito の利用者は、もう消えているものとする
   const closeEditors: UserModuleDeps["closeEditors"] = (db, userId, opener) => closeLoginLinks({ access: options.editors, db, nowMs: now.ms }, userId, opener);
   const users = createUserHandlers({ cognito: { getUser: async () => null, ...options.cognito }, clock, log, closeEditors, releaseSeats: releaseSeatsOf } as never);
-  const localDeps = { ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), ...(options.stableReads === undefined ? {} : { stableReads: options.stableReads }), isPrivateRepository };
+  const localDeps = { ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), ...(options.stableReads === undefined ? {} : { stableReads: options.stableReads }), isPrivateRepository, ...(options.cloudIssuer === undefined ? {} : { cloudSigner: { config: { issuer: options.cloudIssuer, signingKeys: [], activeSlot: "k1" }, signer: {} } as unknown as CloudSigner }) };
   const handlers: DispatchDeps["handlers"] = withMembersVersioned(withDeveloperLinksClosed({
     ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
     ...createDecisionHandlers({ ...modules, flags, answerResume: createAnswerResume(localDeps), ...(options.connections === undefined ? {} : { connections: options.connections }) }),

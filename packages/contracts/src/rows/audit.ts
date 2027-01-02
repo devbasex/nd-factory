@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { flagName } from "../feature-flags.ts";
+import { cloudName } from "../cloud-federation.ts";
 import { rowCodec } from "../row-codec.ts";
 import { idOf } from "../ids.ts";
 import { PLUGINS_MAX, pluginName, pluginPath } from "../plugins.ts";
@@ -107,6 +108,8 @@ export const auditRow = auditRecordRow(1, {
   // 操作の表の名前。表に無い HTTP の経路は空の文字列
   operation: z.string(),
   target_ids: z.array(z.string()),
+  // クラウドの自動設定の操作だけが持つ、どのクラウドの準備か。ID でないので target_ids と分ける
+  clouds: z.array(cloudName).min(1).optional(),
   // 主体がそのプロジェクトを見られたときだけ
   project_id: idOf("prj").optional(),
   // 持ち主本人にだけ見せる対象（登録していないリポジトリの依頼）の行だけが持つ、その持ち主。行は、プロジェクトでなく持ち主の区切りに置く（#3796）

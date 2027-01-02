@@ -147,6 +147,12 @@ import projectsGet from "@nd-factory/contracts/generated/dummy/projects.get.json
 import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import projectsUpdate from "@nd-factory/contracts/generated/dummy/projects.update.json";
 import cloudFederationsUpdate from "@nd-factory/contracts/generated/dummy/cloud_federations.update.json";
+import cloudSetupsCancel from "@nd-factory/contracts/generated/dummy/cloud_setups.cancel.json";
+import cloudSetupsCode from "@nd-factory/contracts/generated/dummy/cloud_setups.code.json";
+import cloudSetupsConfirm from "@nd-factory/contracts/generated/dummy/cloud_setups.confirm.json";
+import cloudSetupsCreate from "@nd-factory/contracts/generated/dummy/cloud_setups.create.json";
+import cloudSetupsGet from "@nd-factory/contracts/generated/dummy/cloud_setups.get.json";
+import cloudSetupsTarget from "@nd-factory/contracts/generated/dummy/cloud_setups.target.json";
 import sharedDocumentPlacesUpdate from "@nd-factory/contracts/generated/dummy/shared_document_places.update.json";
 import repositoriesAdd from "@nd-factory/contracts/generated/dummy/repositories.add.json";
 import repositoriesGet from "@nd-factory/contracts/generated/dummy/repositories.get.json";
@@ -303,6 +309,12 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "projects.create": projectsCreate as DummyDoc,
   "projects.update": projectsUpdate as DummyDoc,
   "cloud_federations.update": cloudFederationsUpdate as DummyDoc,
+  "cloud_setups.get": cloudSetupsGet as DummyDoc,
+  "cloud_setups.create": cloudSetupsCreate as DummyDoc,
+  "cloud_setups.code": cloudSetupsCode as DummyDoc,
+  "cloud_setups.target": cloudSetupsTarget as DummyDoc,
+  "cloud_setups.confirm": cloudSetupsConfirm as DummyDoc,
+  "cloud_setups.cancel": cloudSetupsCancel as DummyDoc,
   "shared_document_places.update": sharedDocumentPlacesUpdate as DummyDoc,
   "projects.archive": projectsClose as DummyDoc,
   "github_installations.list": githubInstallationsList as DummyDoc,

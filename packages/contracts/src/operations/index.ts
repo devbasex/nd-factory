@@ -3,6 +3,7 @@ import { ACCOUNT_GROUP_OPERATIONS, ACCOUNT_GROUPS_HIDDEN_FROM_DELEGATION } from 
 import { type OperationDef, OperationDefinitionError } from "../operation.ts";
 import { ALLOWED_DOMAIN_OPERATIONS } from "./allowed-domains.ts";
 import { BROWSER_CONNECTION_OPERATIONS, BROWSER_CONNECTIONS_HIDDEN_FROM_DELEGATION } from "./browser-connections.ts";
+import { CLOUD_SETUP_OPERATIONS } from "./cloud-setups.ts";
 import { CONNECTION_TOOL_OPERATIONS, CONNECTION_TOOLS_HIDDEN_FROM_DELEGATION } from "./connection-tools.ts";
 import { CONNECTION_OPERATIONS } from "./connections.ts";
 import { CONNECTOR_APP_OPERATIONS } from "./connector-apps.ts";
@@ -74,6 +75,7 @@ export const OPERATIONS = [
   ...CONNECTOR_APP_OPERATIONS,
   ...CONNECTOR_LIMIT_OPERATIONS,
   ...PROJECT_OPERATIONS,
+  ...CLOUD_SETUP_OPERATIONS,
   ...DOCUMENT_OPERATIONS,
   ...THEME_OPERATIONS,
   ...SETTINGS_BACKUP_OPERATIONS,

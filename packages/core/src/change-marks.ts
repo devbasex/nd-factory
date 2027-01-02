@@ -91,6 +91,8 @@ export const MARK_RULES: Readonly<Record<string, MarkRule>> = {
   ndf_values: { none: NOT_LISTED },
   ndf_schema: { none: NOT_LISTED },
   auth_login: { machine: ["asks"] },
+  cloud_setup: { machine: ["asks"] },
+  cloud_setup_latest: { none: NOT_LISTED },
   auth_states: { none: NOT_LISTED },
   secret_scan: { machine: ["asks"] },
   secret_transfer: { machine: ["asks"] },

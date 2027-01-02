@@ -631,6 +631,48 @@
 
 {
 "method": "POST",
+"path": "/v1/cloud_setups/get",
+"operation": "cloud_setups.get",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/cloud_setups/create",
+"operation": "cloud_setups.create",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/cloud_setups/code",
+"operation": "cloud_setups.code",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/cloud_setups/target",
+"operation": "cloud_setups.target",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/cloud_setups/confirm",
+"operation": "cloud_setups.confirm",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/cloud_setups/cancel",
+"operation": "cloud_setups.cancel",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/documents/list",
 "operation": "documents.list",
 "endpoint": "user"

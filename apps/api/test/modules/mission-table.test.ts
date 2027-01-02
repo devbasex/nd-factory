@@ -247,6 +247,7 @@ const SIGN_OUT = "sessions.delete";
 const PLAN = `spl_${uuid(0x70)}`;
 const REQUEST = uuid(0x71);
 const HAND = { project_id: PRJ, repository: "acme/web", private: true, texts: { issues: [{ title: "題", body: "本文" }], mvv: null } };
+const CLOUD_SETUP = { project_id: PRJ, cloud: "gcp", setup_id: `cst_${uuid(0x4208)}` };
 const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["approvals.answer", { approval_id: `apr_${uuid(0x72)}`, version: 1, material_digest: "a".repeat(64), answer: "approved" }],
   ["sessions.create", {}],
@@ -264,6 +265,11 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["users.delete", { version: 1 }],
   ["teams.delete", { team_id: TEAM, version: 1 }],
   ["machines.delete", { machine_id: MCH2, removal_kind: "no_longer_used" }],
+  ["cloud_setups.create", { project_id: PRJ, cloud: "gcp", machine_id: MCH }],
+  ["cloud_setups.code", { ...CLOUD_SETUP, sealed: { epk: "A".repeat(87), iv: "A".repeat(16), data: "A".repeat(40) } }],
+  ["cloud_setups.target", { ...CLOUD_SETUP, target_id: "acme-project", role: null }],
+  ["cloud_setups.confirm", { ...CLOUD_SETUP, revision: 1, candidate: null }],
+  ["cloud_setups.cancel", CLOUD_SETUP],
   ["secret_shares.create", { project_id: PRJ, name: "ACME_API_KEY", to_project_id: OTHER_PRJ }],
   ["secret_shares.delete", { side: "to", project_id: PRJ, secret_id: `sec_${uuid(0x3854)}` }],
   ["account_groups.create", { name: "取引先 B" }],
