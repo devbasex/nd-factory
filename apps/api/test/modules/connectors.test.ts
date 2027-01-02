@@ -84,8 +84,10 @@ async function world({ expiresInMs = 60 * MINUTE, connection = {}, value = {}, s
   const deps: ConnectorRelayDeps = {
     admit: async (proof) => {
       const grants: ConnectorGrant[] = [{ connector: notion, connection: rows.connection, access: rows.connection?.access ?? "read", stopped }];
-      return proof === "proof-1" ? { userId: HOLDER, sessionId: SESSION, projectId: PROJECT, grants } : null;
+      return proof === "proof-1" ? { userId: HOLDER, sessionId: SESSION, projectId: PROJECT, teamId: "team_a", isOpen: async () => false, grants } : null;
     },
+    // 依頼の行は、本物の表の部品で connector-auth-requests.test.ts が見る
+    askForAuth: async () => ({ kind: "requested", requestId: "car_1" }),
     store,
     cipher,
     record: async (call) => void records.push(call),
@@ -415,10 +417,18 @@ describe("token の更新", () => {
     expect(w.rows.connection!.state).toBe("reauth_required");
   });
 
+  it("認証の依頼を書けなくても、つなぎ直す場所を AI に返し、例外の文は出さない", async () => {
+    const w = await world({ connection: { state: "reauth_required" } });
+    const result = await w.search(await w.session({ askForAuth: () => Promise.reject(new Error("secret-detail")) }));
+    expect([result.isError, textsOf(result).includes(SETTINGS_URL)]).toEqual([true, true]);
+    expect(JSON.stringify([w.seen, w.lines])).not.toContain("secret-detail");
+    expect(w.records.map(({ outcome }) => outcome)).toEqual(["reauth_required"]);
+  });
+
   it("更新の URL を持たない相手には、更新用の token を送らずに「再認証が要る」にする", async () => {
     const w = await world({ expiresInMs: 0 });
     const connector = { ...notion, endpoints: notion.endpoints.filter(({ use }) => use !== "token" && use !== "refresh") };
-    const client = await w.session({ admit: async () => ({ userId: HOLDER, sessionId: SESSION, projectId: PROJECT, grants: [{ connector, connection: w.rows.connection, access: "read", stopped: false }] }) as never });
+    const client = await w.session({ admit: async () => ({ userId: HOLDER, sessionId: SESSION, projectId: PROJECT, teamId: "team_a", isOpen: async () => false, grants: [{ connector, connection: w.rows.connection, access: "read", stopped: false }] }) as never });
     expect(textsOf(await w.search(client))).toContain(SETTINGS_URL);
     expect(w.upstream.refreshes).toEqual([]);
     expect(w.rows.connection!.state).toBe("reauth_required");

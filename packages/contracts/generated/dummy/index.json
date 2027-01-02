@@ -89,6 +89,12 @@
 
 "connector_confirmations.answer": "connector_confirmations.answer.json",
 
+"connector_auth_requests.list": "connector_auth_requests.list.json",
+
+"connector_auth_requests.get": "connector_auth_requests.get.json",
+
+"connector_auth_requests.decline": "connector_auth_requests.decline.json",
+
 "understandings.list": "understandings.list.json",
 
 "understandings.advance": "understandings.advance.json",

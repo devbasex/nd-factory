@@ -88,7 +88,7 @@ describe("道筋 1: プロジェクトの取り違え", () => {
     const w = inTwoTeams();
     await w.connected({ team_id: TEAM_B });
     const client = await w.session();
-    expect(await w.sentBy(async () => expect(await w.use(client)).toBe("Notion is not connected. Ask the user to connect it at https://app.example.com/me?item=plugins"))).toEqual([]);
+    expect(await w.sentBy(async () => expect(await w.use(client)).toMatch(/^Notion is not connected\. Ask the user to connect it at https:\/\/app\.example\.com\/me\?item=plugins\nAn authentication request/))).toEqual([]);
   });
 });
 

@@ -24,6 +24,7 @@ import type { CatalogCopies } from "../../src/modules/plugins/catalog.ts";
 import { type ConnectorAppModuleDeps, createConnectorAppHandlers } from "../../src/modules/connectors/apps.ts";
 import { createConnectorCompanyHandlers } from "../../src/modules/connectors/companies.ts";
 import { createConnectorLimitHandlers } from "../../src/modules/connectors/limits.ts";
+import { createAuthRequestHandlers } from "../../src/modules/connectors/auth-requests.ts";
 import { type ConfirmationModuleDeps, createConfirmationHandlers } from "../../src/modules/connectors/confirmations.ts";
 import { type ConnectionToolModuleDeps, createConnectionToolHandlers } from "../../src/modules/connectors/connection-tools.ts";
 import { type ConnectionModuleDeps, createConnectionHandlers } from "../../src/modules/connectors/connections.ts";
@@ -174,6 +175,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
     ...createPluginHandlers({ flags, github, log, ...(options.copies === undefined ? {} : { copies: options.copies }), ...(options.startRegistryFetch === undefined ? {} : { startRegistryFetch: options.startRegistryFetch }) }),
     ...(options.connectors === undefined ? {} : createConnectionHandlers({ ...options.connectors, flags, webOrigin: "https://app.example.com", log, clock })),
     ...createConnectionToolHandlers({ readTools: options.connectors?.readTools ?? (async () => ({ kind: "unreachable" })), flags, log, clock }),
+    ...createAuthRequestHandlers({ flags, log }),
     ...createConfirmationHandlers({ flags, openArguments: options.connectors?.openArguments ?? (async () => null) }),
     ...createConnectorCompanyHandlers({ flags }),
     ...createConnectorLimitHandlers({ flags }),

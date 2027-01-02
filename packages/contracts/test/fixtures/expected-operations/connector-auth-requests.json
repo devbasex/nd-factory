@@ -1,0 +1,7 @@
+{
+  "operations": {
+    "connector_auth_requests.list": {},
+    "connector_auth_requests.get": {},
+    "connector_auth_requests.decline": { "sameTarget": ["request_id"] }
+  }
+}

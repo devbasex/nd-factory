@@ -221,6 +221,24 @@ export const connectorConfirmationRow = overwriteRow(1, {
 export type ConnectorConfirmationRow = z.infer<typeof connectorConfirmationRow>;
 export const connectorConfirmationKey = (row: Pick<ConnectorConfirmationRow, "holder_id" | "confirmation_id">): RowKey => ({ pk: holderPk(row), sk: `CONFIRMATION#${row.confirmation_id}` });
 
+// 認証の依頼（HOLDER#<利用者> / AUTH_REQUEST#<チーム>#<種類>）。接続と同じく本人・チーム・種類の組に 1 つで、待っているセッションを中に並べる。
+// 認証が済むと行ごと消える。待つセッションが無い行は、本人が「今回は認証しない」と答えた後のもの
+export const connectorAuthRequestRow = overwriteRow(1, {
+  request_id: idOf("car"),
+  holder_id: idOf("usr"),
+  team_id: idOf("team"),
+  connector: connectorId,
+  waiting: z.array(z.strictObject({ session_id: idOf("ses"), asked_at: utcDateTime })),
+  // 「今回は認証しない」と答えたときに待っていたセッション。本人が認証するまで、ここからは依頼を作らない
+  declined_session_ids: z.array(idOf("ses")),
+  created_at: utcDateTime,
+  updated_at: utcDateTime,
+  // 使われなくなった行を片付けるためだけの期限。依頼の期限ではない
+  expire_at: expireAt,
+});
+export type ConnectorAuthRequestRow = z.infer<typeof connectorAuthRequestRow>;
+export const connectorAuthRequestKey = (row: Pick<ConnectorAuthRequestRow, "holder_id" | "team_id" | "connector">): RowKey => ({ pk: holderPk(row), sk: `AUTH_REQUEST#${row.team_id}#${row.connector}` });
+
 // コネクタの証明（PROOF#<証明の SHA-256> / PROOF）。証明の値は持たない。証明は意味の無い乱数で持ち主を読めないので、ハッシュを区切りの鍵にして引く。
 // 入れ替えは行を足すだけで、前の証明は期限で消える
 export const connectorProofRow = versionlessRow(1, {
@@ -245,6 +263,7 @@ export const connectorAppCodec = rowCodec({ latest: { version: 1, schema: connec
 export const connectorLimitCodec = rowCodec({ latest: { version: 1, schema: connectorLimitRow }, writeVersion: 1, keyOf: connectorLimitKey });
 export const connectorCompanyCodec = rowCodec({ latest: { version: 1, schema: connectorCompanyRow }, writeVersion: 1, keyOf: connectorCompanyKey });
 export const connectorConfirmationCodec = rowCodec({ latest: { version: 1, schema: connectorConfirmationRow }, writeVersion: 1, keyOf: connectorConfirmationKey });
+export const connectorAuthRequestCodec = rowCodec({ latest: { version: 1, schema: connectorAuthRequestRow }, writeVersion: 1, keyOf: connectorAuthRequestKey });
 export const connectorProofCodec = rowCodec({ latest: { version: 1, schema: connectorProofRow }, writeVersion: 1, keyOf: connectorProofKey });
 
 export const CONNECTOR_ROWS: readonly RowSpec[] = [
@@ -257,5 +276,6 @@ export const CONNECTOR_ROWS: readonly RowSpec[] = [
   { name: "connector_limit", skPattern: /^LIMIT#[^#]+$/, codec: connectorLimitCodec, writes: "overwrite" },
   { name: "connector_company", skPattern: /^COMPANY$/, codec: connectorCompanyCodec, writes: "overwrite" },
   { name: "connector_confirmation", skPattern: /^CONFIRMATION#[^#]+$/, codec: connectorConfirmationCodec, writes: "overwrite" },
+  { name: "connector_auth_request", skPattern: /^AUTH_REQUEST#[^#]+#[^#]+$/, codec: connectorAuthRequestCodec, writes: "overwrite" },
   { name: "connector_proof", skPattern: /^PROOF$/, codec: connectorProofCodec, writes: "append" },
 ];

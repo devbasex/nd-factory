@@ -4,7 +4,7 @@ import { errorNameOf } from "@nd-factory/core/log";
 import type { ToolArguments } from "./cipher.ts";
 import { createLoginCalls } from "./login.ts";
 import type { ConnectorGrant, ConnectorRelayDeps } from "./ports.ts";
-import { type Answer, changedText, EXTERNAL_NOTE, failure, reauthText, textOf } from "./relay-answers.ts";
+import { type Answer, changedText, EXTERNAL_NOTE, failure, needsAuth, reauthText, textOf } from "./relay-answers.ts";
 import { createRestCall, ToolArgumentsError } from "./rest.ts";
 import { mergeTools, toolsAreDue, toolsOf } from "./stored-tools.ts";
 import { createTokenSource, ReauthRequiredError } from "./tokens.ts";
@@ -52,7 +52,7 @@ export function createRelaySending(deps: ConnectorRelayDeps) {
       if (tool.changed !== undefined) return failure("refused", changedText(toolName, settingsUrl));
       return await run(fresh);
     } catch (error) {
-      if (error instanceof ReauthRequiredError) return failure("reauth_required", reauthText(connector, settingsUrl));
+      if (error instanceof ReauthRequiredError) return needsAuth("reauth_required", reauthText(connector, settingsUrl));
       if (error instanceof ToolArgumentsError) return failure("refused", `The arguments do not match the input_schema of ${toolName}, so nothing was sent.`, error.message);
       if (error instanceof UpstreamProtocolError) return failure("tool_error", EXTERNAL_NOTE, error.message);
       // 例外の文は相手の応答の本文を含みうるので、名前だけを残す

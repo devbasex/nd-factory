@@ -314,6 +314,7 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["connector_apps.create", { team_id: TEAM, connector: "figma", client_id: "acme-client", client_secret: "acme-secret", company_domains: ["example.com"] }],
   ["connector_companies.update", { team_id: TEAM, company_domains: ["example.com"], google_cloud_projects: [], aws_accounts: [], version: null }],
   ["connector_confirmations.answer", { confirmation_id: `cnf_${uuid(0x77)}`, answer: "approve" }],
+  ["connector_auth_requests.decline", { request_id: `car_${uuid(0x77)}` }],
   ["session_terminals.open", on(DEV)],
   ["session_terminals.close", on(DEV, { terminal_id: `trm_${uuid(0x75)}` })],
   ["session_messages.dismiss", { machine_id: MCH, input_id: `inp_${uuid(0x74)}` }],

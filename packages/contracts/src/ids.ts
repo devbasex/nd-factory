@@ -15,6 +15,7 @@ import { z } from "zod";
 // lbr は、アカウントに登録した手元の Chrome 1 つの ID（docs/nd-factory/local-browser.md の「接続の保存」）
 // bcn は、手元の Chrome への接続 1 つの ID。nd ランタイムが接続を頼んだときに作る（docs/nd-factory/local-browser.md の「nd ランタイムとの間の形」）
 // cnn はコネクタの接続、cap はチームが登録したコネクタのアプリ、cnf はコネクタの書き込みの確認の ID（docs/nd-factory/connectors.md の「保管と更新」）
+// car はコネクタの認証の依頼の ID（docs/nd-factory/connector-auth-requests.md）
 // trm は、ターミナルパネルのターミナル 1 つの ID（docs/nd-factory/terminal-panel.md の「API の操作」）
 // plg は、アカウントに入れたプラグインか Skill 1 つの選択の ID（docs/nd-factory/plugins.md の「保存するもの」）
 // acg は、2 つ目から後のアカウントグループの ID（docs/nd-factory/work-teams.md の「保存する形と操作」）
@@ -23,7 +24,7 @@ import { z } from "zod";
 // hld は、預けた値 1 つの ID。行を持たず、値は PC の中のメモリだけにある（issues/3877/design.md の「値を出さずに登録の案へ渡す」）
 // cst は、クラウドの自動設定の準備 1 回の ID（docs/nd-factory/detail/secrets.md の「自動設定の操作と行」）
 // scg は、確認なしで変えた設定 1 つの変更の記録の ID（issues/3877/design.md の「データ構造」）
-export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn", "sck", "cnn", "cap", "cnf", "trm", "plg", "acg", "mfa", "mfc", "mfp", "dcf", "hld", "scg", "cst"] as const;
+export const ID_KINDS = ["usr", "team", "inv", "prj", "repo", "trf", "spr", "lane", "apr", "ntc", "dst", "dlg", "mch", "aud", "org", "msg", "inp", "ses", "aul", "sec", "thm", "doc", "nsc", "clt", "img", "edt", "scn", "stf", "spl", "lbr", "bcn", "sck", "cnn", "cap", "cnf", "car", "trm", "plg", "acg", "mfa", "mfc", "mfp", "dcf", "hld", "scg", "cst"] as const;
 
 export type IdKind = (typeof ID_KINDS)[number];
 
