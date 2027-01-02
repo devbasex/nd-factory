@@ -1,4 +1,4 @@
 {
-  "announced": false,
+  "announced": true,
   "description": "ローカル検証環境の serve を始める頼みの受け取り（#4111。知らせない版には頼みを残さず、渡さない）。今の版はまだ扱えないので知らせない"
 }
