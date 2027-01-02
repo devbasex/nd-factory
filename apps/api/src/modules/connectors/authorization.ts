@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { CONNECTOR_RETURN_PATH, type OauthConnector } from "@nd-factory/contracts/connectors";
 import type { ConnectorFlowRow } from "@nd-factory/contracts/rows/connectors";
+import { decodeJwt } from "jose";
 import { z } from "zod";
 import type { ConnectorTokens } from "./cipher.ts";
 import type { PeerClient } from "./clients.ts";
@@ -56,12 +57,28 @@ export const isIssuer = (connector: OauthConnector, iss: string | undefined): bo
 
 /** 本人が持ち帰った認可コードと、始めたときの PKCE の値・求めた範囲 */
 export type ReturnedCode = Pick<ConnectorFlowRow, "code_verifier" | "access"> & { readonly code: string };
-export type Exchange = { readonly kind: "issued"; readonly tokens: ConnectorTokens; readonly expiresIn: number | undefined } | { readonly kind: "insufficient"; readonly missing: string[] } | { readonly kind: "rejected" } | { readonly kind: "unreachable" };
+/** 許可したアカウント。相手が返さない値は null。会社は、会社のアカウントでなければ（個人の Gmail など）null */
+export const connectorAccount = z.object({ company: z.string().nullable(), email: z.string().nullable() });
+export type ConnectorAccount = z.infer<typeof connectorAccount>;
+/** account は、会社を見分ける種類（宣言の company_claim）だけが持つ */
+export type Exchange = { readonly kind: "issued"; readonly tokens: ConnectorTokens; readonly expiresIn: number | undefined; readonly account?: ConnectorAccount | undefined } | { readonly kind: "insufficient"; readonly missing: string[] } | { readonly kind: "rejected" } | { readonly kind: "unreachable" };
 
 /** 求めた権限のうち、返った scope に無いもの。権限を 1 つずつ外せる相手でだけ見る。scope が返らなければ、どれも許可されたと確かめられない */
 function missingScopes({ partial_grants, scopes }: OauthConnector, access: ConnectorFlowRow["access"], scope = ""): string[] {
   const granted = new Set(scope.split(" "));
   return partial_grants === true ? scopes[access].filter((one) => !granted.has(one)) : [];
+}
+
+const claim = z.string().min(1).nullable().catch(null);
+
+/** ID token が示すアカウント。token の URL から TLS で直に受け取った値なので、署名は確かめない（OpenID Connect Core の 3.1.3.7）。読めなければ、会社は分からないとする */
+function accountOf(companyClaim: string, idToken: string | undefined): ConnectorAccount {
+  try {
+    const claims = decodeJwt(idToken ?? "");
+    return { company: claim.parse(claims[companyClaim])?.toLowerCase() ?? null, email: claim.parse(claims["email"]) };
+  } catch {
+    return { company: null, email: null };
+  }
 }
 
 /** 認可コードを token に交換する。コードは 1 回しか使えないので、冪等でない要求として送る */
@@ -78,8 +95,8 @@ export async function exchangeCode(deps: PeerDeps, connector: OauthConnector, cl
   if (status === 0 || status === 429 || status >= 500) return { kind: "unreachable" };
   const response = tokenResponse.safeParse(body);
   if (status !== 200 || !response.success) return { kind: "rejected" };
-  const { access_token, refresh_token, expires_in, scope } = response.data;
+  const { access_token, refresh_token, expires_in, scope, id_token } = response.data;
   const missing = missingScopes(connector, access, scope);
   if (missing.length > 0) return { kind: "insufficient", missing };
-  return { kind: "issued", tokens: { access_token, ...(refresh_token === undefined ? {} : { refresh_token }), ...(scope === undefined ? {} : { scope }) }, expiresIn: expires_in };
+  return { kind: "issued", tokens: { access_token, ...(refresh_token === undefined ? {} : { refresh_token }), ...(scope === undefined ? {} : { scope }) }, expiresIn: expires_in, ...(connector.company_claim === undefined ? {} : { account: accountOf(connector.company_claim, id_token) }) };
 }

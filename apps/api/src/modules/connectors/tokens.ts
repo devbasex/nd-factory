@@ -25,10 +25,14 @@ export class ScopeRefusedError extends Error {
   override name = "ScopeRefusedError";
 }
 
-/** access token に求める権限。narrow なら、更新のときに、許可のうちこの権限だけを求める */
+/** access token に求める、データに届く権限。narrow なら、更新のときに、許可のうちこの権限だけを求める */
 export type WantedScopes = { readonly scopes: readonly string[]; readonly narrow: boolean };
-/** 相手が返した scope を、権限の並びにする */
-export const scopesOf = ({ scope = "" }: Pick<ConnectorTokens, "scope">): string[] => scope.split(" ").filter((one) => one !== "");
+// つないだアカウントを見分けるためだけの権限。ファイルなどには届かない
+const IDENTITY_SCOPES: ReadonlySet<string> = new Set(["openid", "https://www.googleapis.com/auth/userinfo.email"]);
+/** アカウントを見分けるための権限を除いた、相手のデータに届く権限。この権限を求める前につないだ接続も、後の接続と同じに扱える */
+export const dataScopesOf = (scopes: readonly string[]): string[] => scopes.filter((one) => !IDENTITY_SCOPES.has(one));
+/** 相手が返した scope を、データに届く権限の並びにする */
+export const scopesOf = ({ scope = "" }: Pick<ConnectorTokens, "scope">): string[] => dataScopesOf(scope.split(" ").filter((one) => one !== ""));
 
 const REFRESH_BEFORE_MS = 5 * 60_000;
 // 印がこれより古ければ、更新の途中で落ちたとみなす。更新の要求の全体の期限（http-connector-token の 20 秒）より長くする
@@ -38,7 +42,7 @@ const WAIT_MS = 250;
 type TokenDeps = Pick<ConnectorRelayDeps, "store" | "cipher" | "clock" | "log" | "fetch" | "customFetch" | "wait">;
 
 /** 相手の token の応答（認可コードの交換と更新で同じ形） */
-export const tokenResponse = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive().optional(), scope: z.string().optional() });
+export const tokenResponse = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive().optional(), scope: z.string().optional(), id_token: z.string().optional() });
 
 /** 暗号文の行に残す、access token の期限の列。相手が期限を返さなければ持たない */
 export const expiryOf = (expiresIn: number | undefined, clock: Clock): Pick<ConnectorValueRow, "token_expires_at"> => (expiresIn === undefined ? {} : { token_expires_at: new Date(clock.epochMs() + expiresIn * 1000).toISOString() });

@@ -14,13 +14,18 @@ export type ReadVerdict =
   | { kind: "auth"; reason: string; owner: SessionOwner }
   | { kind: "aborted" };
 
-export type ItemResult = { ok: true; item?: unknown; items?: unknown[]; next_cursor?: string | null } | { ok: false; status: number; reason: string; capacity?: Capacity; missing_scopes?: readonly string[] };
+export type ItemResult = { ok: true; item?: unknown; items?: unknown[]; next_cursor?: string | null } | ({ ok: false; status: number; reason: string; capacity?: Capacity } & ConnectionDetails);
 
 // 待っても通らない上限で断られたときの、今の値・上限・減らし方。API が返したときだけ持つ
 export const capacityOf = ({ capacity }: { capacity?: Capacity }): { capacity?: Capacity } => (capacity === undefined ? {} : { capacity });
 
-// 本人が許可しなかった権限の、相手での名前。API が返したときだけ持つ
-export const missingScopesOf = ({ missing_scopes }: { missing_scopes?: readonly string[] }): { missing_scopes?: readonly string[] } => (missing_scopes === undefined ? {} : { missing_scopes });
+// コネクタの接続を断られたときの、本人に見せる値。missing_scopes は許可しなかった権限の相手での名前、account は許可したアカウント、company_domains は使える会社のドメイン。API が返したときだけ持つ
+export type ConnectionDetails = { missing_scopes?: readonly string[]; account?: string | null; company_domains?: readonly string[] };
+export const connectionDetailsOf = ({ missing_scopes, account, company_domains }: ConnectionDetails): ConnectionDetails => ({
+  ...(missing_scopes === undefined ? {} : { missing_scopes }),
+  ...(account === undefined ? {} : { account }),
+  ...(company_domains === undefined ? {} : { company_domains }),
+});
 
 // 応答を行あり・空・エラー・見つからない・認証・送っていないに分ける。1 つでもアイテムの 404 があれば見つからない。
 // SaaS 管理ページが利用者を 1 回だけ引く読み出しも、この分け方で読む
