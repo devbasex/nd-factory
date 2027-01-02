@@ -37,6 +37,13 @@
   font-family: var(--font-family-mono);
   font-size: 12px;
 }
+/* スマートフォンに入力する 2 桁の番号 */
+.nd-mfa-number {
+  padding-inline-start: 0.15em;
+  font: 700 64px/1.2 var(--font-family-mono);
+  letter-spacing: 0.15em;
+  text-align: center;
+}
 /* 暗い配色でも読み取れるよう、地を白にする */
 .nd-mfa-qr {
   justify-self: center;

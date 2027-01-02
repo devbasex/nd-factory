@@ -172,6 +172,54 @@
       "renamed": "The name was changed.",
       "left": "{{left}} left. Use them if you lose all your methods.",
       "few": "Few codes are left. Recreate them."
+    },
+    "phone": {
+      "use": "Confirm on your phone",
+      "what": "A notification is sent to your registered phone. There is no QR code to scan.",
+      "title": {
+        "wait": "Confirm on your phone",
+        "refused": "Declined on your phone",
+        "wrong": "Wrong number",
+        "expired": "The request timed out",
+        "replaced": "Replaced by a new request",
+        "gone": "The request can no longer be used",
+        "unsent": "The request could not be sent",
+        "limited": "Requests cannot be sent to your phone right now"
+      },
+      "sending": "Sending to your phone…",
+      "enter": "Open the notification on your phone and enter this number.",
+      "number": "Number {{digits}}",
+      "waiting": "Waiting for the answer from your phone",
+      "left": "{{left}} left",
+      "redeeming": "The answer arrived. Continuing your action…",
+      "notArrived": "If no notification arrives, open nd-factory on your phone. The same page appears.",
+      "others": "You can also confirm another way.",
+      "again": "Send a new request",
+      "newNumber": "Send with a new number",
+      "ended": {
+        "refused": "The action was not performed. This request can no longer be used.",
+        "wrong": "The request was not confirmed, for example because the number entered on your phone was wrong. This request can no longer be used. You can send it again with a new number.",
+        "expired": "There was no answer within 5 minutes, so the request was canceled.",
+        "replaced": "A new request was sent from another browser or tab, so this request can no longer be used.",
+        "gone": "Your action cannot continue with this request. Send it again if you still need it.",
+        "unsent": "No result was received for the request. Send it again."
+      },
+      "limited": "Five requests in a row were not confirmed, so no request can be sent until {{until}}. If you are in a hurry, confirm another way.",
+      "prepare": {
+        "needed": "Confirming on your phone needs some setup.",
+        "open": "Show the setup steps",
+        "apple": {
+          "name": "iPhone and iPad",
+          "home": "Open nd-factory in Safari and choose \"Add to Home Screen\" from the share menu.",
+          "signIn": "Open it from the Home Screen icon and sign in."
+        },
+        "android": {
+          "name": "Android"
+        },
+        "notice": "In Settings, open \"Notifications\" and add this device.",
+        "passkey": "In Settings, open \"Multi-factor authentication\" and register a passkey.",
+        "synced": "If the passkey on your computer is already synced to your phone, you do not need to register another one."
+      }
     }
   }
 }

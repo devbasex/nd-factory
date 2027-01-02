@@ -102,6 +102,9 @@ export const STALE_READS = {
   "mfa_recovery_codes.create": ["mfa_methods.list"],
   // 確かめのページが答えの結果をその場に出し、依頼は自分で読み直す
   "mfa_phone_answers.create": [],
+  // 依頼を出した PC のダイアログも、依頼を自分で読み直す
+  "mfa_phone_requests.create": [],
+  "mfa_phone_requests.delete": [],
   "ndf_auth_logins.cancel": ["ndf_auths.get"],
   "ndf_auth_logins.code": ["ndf_auths.get"],
   "ndf_auth_logins.create": ["ndf_auths.get"],

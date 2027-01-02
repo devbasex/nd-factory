@@ -9,7 +9,7 @@ import { announceWritten } from "./stale-reads.ts";
 /** サインインの戻り先 */
 export const MFA_PATH = "/me";
 
-type MfaWrite = "mfa_challenges.create" | "mfa_methods.create" | "mfa_methods.update" | "mfa_methods.delete" | "mfa_recovery_codes.create" | "mfa_confirmations.create" | "mfa_recoveries.create";
+type MfaWrite = "mfa_challenges.create" | "mfa_methods.create" | "mfa_methods.update" | "mfa_methods.delete" | "mfa_recovery_codes.create" | "mfa_confirmations.create" | "mfa_recoveries.create" | "mfa_phone_requests.create" | "mfa_phone_requests.delete";
 
 /** lockedUntil は、コードを止めたときだけ持つ。解ける時刻が無ければ null */
 export type MfaSent<N extends MfaWrite> = { readonly ok: true; readonly item: OneItem<N> } | { readonly ok: false; readonly reason: string; readonly lockedUntil: string | null };
