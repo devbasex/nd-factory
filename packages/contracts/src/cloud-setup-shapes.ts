@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { gcpServiceAccount } from "./cloud-federation.ts";
+import { awsRoleArn, cloudName, gcpProvider, gcpServiceAccount } from "./cloud-federation.ts";
 
-// 準備のスクリプトが調べた様子の形。返す文字（cloud-setup.ts）と、自動設定の行と操作（rows/local/cloud-setups.ts）が同じものを使う
+// 準備のスクリプトが調べた様子と結果の形。返す文字（cloud-setup.ts）と、自動設定の行と操作（rows/local/cloud-setups.ts）が同じものを使う
 
 const count = z.int().nonnegative();
 const permission = z.string().min(1).max(700);
@@ -30,3 +30,21 @@ export const setupFindings = {
 
 /** 候補の数の上限。超えた分は件数だけを持つ */
 export const SETUP_CANDIDATES_MAX = 20;
+
+/** 準備のスクリプトの結果。管理者が返す文字の中身と、自動設定で PC が知らせる結果 */
+export const setupResult = z
+  .object({
+    cloud: cloudName,
+    issuer: z.string(),
+    subject: z.string(),
+    ...setupFindings,
+    candidates: z.array(setupCandidate).min(1).max(SETUP_CANDIDATES_MAX),
+  })
+  // 確かめに出す番号と、保存する値の番号が食い違う文字を通さない
+  .refine(({ cloud, account, candidates }) =>
+    candidates.every(({ value, service_account }) =>
+      cloud === "aws"
+        ? service_account === null && awsRoleArn.safeParse(value).success && value.startsWith(`arn:aws:iam::${account.number}:`)
+        : gcpProvider.safeParse(value).success && value.startsWith(`//iam.googleapis.com/projects/${account.number}/`),
+    ),
+  );

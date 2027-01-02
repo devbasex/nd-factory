@@ -15,7 +15,8 @@ import type { LocalDeps } from "./deps.ts";
 import { ownerMachine } from "./inputs.ts";
 
 // クラウドの自動設定の、人が呼ぶ操作（docs/nd-factory/detail/secrets.md の「自動設定の操作と行」）。
-// 操作は行に指示を残すだけで、ログインと作ることは PC の nd ランタイムが行う。コードは暗号文だけを受け、応答にもログにも出さない
+// 操作は行に指示を残すだけで、ログインと作ることは PC の nd ランタイムが行う。コードは暗号文だけを受け、応答にもログにも出さない。
+// PC が指示を受け取り、知らせる側は cloud-setup-reports.ts にある
 
 type Refusal = { readonly result: ReturnType<typeof failed>; readonly writes: readonly [] };
 const refuse = (status: number, reason: string): Refusal => ({ result: failed(status, reason), writes: [] });
@@ -25,10 +26,10 @@ const NOT_NOW = refuse(409, "state_mismatch");
 const IN_PROGRESS = refuse(409, "cloud_setup_in_progress");
 
 const CLOSED: readonly CloudSetupRow["state"][] = ["saved", "failed", "cancelled"];
-const isClosed = (row: CloudSetupRow): boolean => CLOSED.includes(row.state);
+export const isClosed = (row: CloudSetupRow): boolean => CLOSED.includes(row.state);
 // 期限。ログインを待つ間は短い方
 const expiryMs = (row: CloudSetupRow): number => Math.min(row.expire_at * 1000, row.state === "waiting" && row.waiting !== null ? Date.parse(row.waiting.until) : Infinity);
-const isOpen = (row: CloudSetupRow, nowMs: number): boolean => !isClosed(row) && nowMs < expiryMs(row);
+export const isOpen = (row: CloudSetupRow, nowMs: number): boolean => !isClosed(row) && nowMs < expiryMs(row);
 
 type Latest = { readonly pointer: Loaded<CloudSetupLatestRow> | null; readonly setup: Loaded<CloudSetupRow> | null };
 
@@ -80,8 +81,8 @@ const getHandler: Handler = async (raw, ctx) => {
   return { result: { ok: true, item: { project_id, setups } }, writes: [] };
 };
 
-// 始めた時の連携の値。「渡すとき」を変えても、つなぐ先は変わらないので含めない
-function settingOf({ cloud_federation }: ProjectRow, cloud: CloudName): CloudSetupRow["before"] {
+// 照らすための、連携の今の値。「渡すとき」を変えても、つなぐ先は変わらないので含めない
+export function settingOf({ cloud_federation }: ProjectRow, cloud: CloudName): CloudSetupRow["before"] {
   const { aws, gcp } = cloud_federation ?? {};
   if (cloud === "aws") return aws === undefined ? null : { role_arn: aws.role_arn };
   return gcp === undefined ? null : { provider: gcp.provider, service_account: gcp.service_account ?? null };
