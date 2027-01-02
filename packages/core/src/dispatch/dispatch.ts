@@ -183,8 +183,9 @@ type Owner = { readonly element: number | null; readonly role: "write" | "audit"
 
 type Entry = OwnedItem<Owner>;
 
-// もう一方のプロジェクトの区切りに置く、同じ要素の記録。対象のプロジェクトをその側に替え、元の側のプロジェクトを書かない
-function counterpartItems(req: Request, op: OperationDef, entry: AuditEntry, counterparts: NonNullable<HandlerOutput["auditCounterparts"]>): TransactItem[] {
+// もう一方のプロジェクトの区切りに置く、同じ要素の記録。対象のプロジェクトをその側に替え、元の側のプロジェクトを書かない。
+// 機能の名前は元の行だけに残す。1 回の使用を、機能の使われ方で 2 回に数えないため
+function counterpartItems(req: Request, op: OperationDef, { feature: _, ...entry }: AuditEntry, counterparts: NonNullable<HandlerOutput["auditCounterparts"]>): TransactItem[] {
   return counterparts.map(({ projectId, hidesActor }) =>
     auditItem({ ...entry, projectId, targetIds: { ...entry.targetIds, project_id: projectId }, ...(hidesActor ? { actor: { principal: { kind: "system" }, mcpClientName: null } } : {}) }, op, req.deps.clock),
   );

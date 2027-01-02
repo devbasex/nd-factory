@@ -2,7 +2,7 @@
 
 クラウドを使う許可が下りる前でも、開発中のアプリを所有PC の中で動かし、本人と AI が開いて試せるようにする設計である。アプリは、セッションの中ではなく、nd ランタイムが PC の Docker に立てる。動くのは必要なときだけで、同じプロジェクトの最後のセッションが止まるか、1 時間使わなければ止まり、データは残る。同じ PC からはそのまま開く。別の PC とスマートフォンからは、手元にあるもので済む道から順に試す。PC では SSH のポートフォワードが最初で、すでに入っている Tailscale が次になる。コマンドを打ちたくない人は、SSH を張る[補助プログラム](local-environment-routes.md#ssh-を張る補助プログラム)を足せる。開く道と補助プログラム（[#2857](https://github.com/devbasex/nd-factory/issues/2857)）は [PR #2873](https://github.com/devbasex/nd-factory/pull/2873) で、ほか（#2791 の分）は [PR #2850](https://github.com/devbasex/nd-factory/pull/2850) で承認済みである。
 
-nd-factory が回す開発（B）のための機能である。Issue は [#2791](https://github.com/devbasex/nd-factory/issues/2791)、要望の原文は [#2790](https://github.com/devbasex/nd-factory/issues/2790)、見た目は [モック](mock/local-environment/README.md) にある。フィーチャートグル `local_environment` で隠して、[API とフロント](detail/local-environments.md)と、`nd-app` と API の頼みで検証環境を動かし、決まりのとおりに止める [nd ランタイムの側](detail/local-environments.md#つなぐ所)と、始める前の空きの確認と[片付け](detail/local-environments.md#ストレージの部品)を作ってある。[PC のストレージの内訳](detail/storage-measurement.md)には、検証環境の行が出る。検証環境のカードにストレージの量を出すことと、止まっている検証環境のデータを片付けの候補に出すことは、まだ作っていない。ほかの端末から開く道は、[`nd-app open` が出す案内](detail/local-environments.md#ほかの端末への案内)だけを作ってある。
+nd-factory が回す開発（B）のための機能である。Issue は [#2791](https://github.com/devbasex/nd-factory/issues/2791)、要望の原文は [#2790](https://github.com/devbasex/nd-factory/issues/2790)、見た目は [モック](mock/local-environment/README.md) にある。フィーチャートグル `local_environment` で隠して、[API とフロント](detail/local-environments.md)と、`nd-app` と API の頼みで検証環境を動かし、決まりのとおりに止める [nd ランタイムの側](detail/local-environments.md#つなぐ所)と、始める前の空きの確認と[片付け](detail/local-environments.md#ストレージの部品)を作ってある。[PC のストレージの内訳](detail/storage-measurement.md)には、検証環境の行が出る。検証環境のカードにストレージの量を出すことと、止まっている検証環境のデータを片付けの候補に出すことは、まだ作っていない。ほかの端末から開く道は、[`nd-app open` が出す案内](detail/local-environments.md#ほかの端末への案内)と、手元の番号を替えた URL を通す受付と、[受付に届いた番号](detail/local-environments.md#開けたかの見分け)を返す API までを作ってある。
 
 ## 今の姿
 
@@ -102,9 +102,9 @@ nd ランタイムが付ける引数は決まっていて、環境定義から�
 | --- | --- |
 | 決めた名前（`Host`）のほかには 421 を返す | ほかのサイトが、名前の向き先を 127.0.0.1 に変えて読むのを防ぐ |
 | 合言葉の Cookie が無ければ 403 を返す | `127.0.0.1` と tailnet には、本人のほかのプログラムや端末も届く |
-| ほかのオリジンからの要求には 403 を返す | 本人のブラウザーで開いた別のサイトから、操作させない |
+| `Origin` が、届いた `Host` と違う要求には 403 を返す | 本人のブラウザーで開いた別のサイトから、操作させない。決まったポートと比べないのは、[SSH の転送で手元の番号を替えた](local-environment-routes.md#ポートがぶつかったとき)ときも開けるようにするためである。名前は、先に `Host` の検査で絞ってある |
 | 合言葉の Cookie を取り除いてからアプリに渡す。Cookie の名前は `nd_gate_<名前>` | `ts.net` の名前はポートが違っても同じ Cookie を送るので、別の検証環境のアプリに合言葉が渡る |
-| `/__nd/open` で合言葉を Cookie に替え、`/` へ移す。URL と Cookie は記録しない | 合言葉を、開いた後の URL と記録に残さない |
+| `/__nd/open` で合言葉を Cookie に替え、`/` へ移す。URL と Cookie は記録せず、URL に付いた番号だけを残す | 合言葉を、開いた後の URL と記録に残さない。番号は、[開けたかを見分ける](detail/local-environments.md#開けたかの見分け)のに使う |
 
 Caddyfile の指示は `route` の中に並べる。外に置くと、Caddy が決まった順に並べ替え、Cookie を消してから合言葉を調べる。移す指示は `redir * / 303` と書く。`redir / 303` では移らず、URL に合言葉が残る。どちらも試作で実際に起きた。
 

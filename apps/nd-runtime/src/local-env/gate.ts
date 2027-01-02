@@ -1,4 +1,4 @@
-import { localEnvGateKey, localEnvName } from "@nd-factory/contracts/rows/local/local-envs";
+import { LOCAL_ENV_OPENED_NUMBER, localEnvGateKey, localEnvName } from "@nd-factory/contracts/rows/local/local-envs";
 import type { CommandRunner } from "../command.ts";
 import { SHORT_MS } from "../session-containers.ts";
 import { envLabel, gateContainer, localEnvNetwork, longRunArgs } from "./containers.ts";
@@ -10,6 +10,8 @@ export const GATE_IMAGE = "caddy:2";
 /** 受付がコンテナの中で待つポート */
 export const GATE_PORT = 8080;
 const GATE_MEMORY_MB = 256;
+/** 受付の記録のうち、届いた番号の項目 */
+export const OPENED_FIELD = "opened_number";
 
 export type Gate = {
   readonly env: string;
@@ -26,9 +28,10 @@ export const localEnvUrl = (env: string, port: number): string => `http://${env}
 /**
  * 受付の設定。指示は `route` の中に、調べる順に並べる。外に置くと Caddy が並べ替え、Cookie を消してから合言葉を調べる。
  * 名前と合言葉はそのまま埋めるので、形に合わなければ投げる。失敗の記録は URL を含むので出さない。
- * 要求の記録は、使っているかを見るための時刻だけにする（lifetime.ts が読む）。URL・Cookie・応答のヘッダーは落とし、断った要求と、WebSocket とそのつなぎ直しは残さない
+ * 要求の記録は、使っているかを見るための時刻（lifetime.ts が読む）と、開く URL に付いた番号（opened.ts が読む）だけにする。URL・Cookie・応答のヘッダーは落とし、断った要求と、WebSocket とそのつなぎ直しは残さない。
+ * オリジンは、届いた `Host` と同じかを見る。SSH の転送で手元の番号を替えると、ブラウザーは替えた番号を両方に付ける。名前は、その前の `host` の検査が決まったものに限っている
  */
-export function gateConfig({ env, port, key, target }: Gate): string {
+export function gateConfig({ env, key, target }: Omit<Gate, "port">): string {
   const name = localEnvName.parse(env);
   const secret = localEnvGateKey.parse(key);
   return `{
@@ -59,7 +62,7 @@ http://:${GATE_PORT} {
 		respond @other_host 421
 		@other_origin {
 			header Origin *
-			not header Origin ${localEnvUrl(name, port)}
+			not vars {http.request.header.Origin} http://{http.request.hostport}
 		}
 		log_skip @other_origin
 		respond @other_origin 403
@@ -67,6 +70,8 @@ http://:${GATE_PORT} {
 		route @open {
 			@key query key=${secret}
 			route @key {
+				@number vars_regexp {http.request.uri.query.number} ${LOCAL_ENV_OPENED_NUMBER.source}
+				log_append @number ${OPENED_FIELD} {http.request.uri.query.number}
 				header Set-Cookie "nd_gate_${name}=${secret}; Path=/; HttpOnly; SameSite=Lax"
 				header Cache-Control no-store
 				header Referrer-Policy no-referrer

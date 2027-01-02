@@ -288,6 +288,29 @@ describe("nd ランタイムとの受け渡し", () => {
     expect(item).not.toHaveProperty("storage_shortage_mb");
   });
 
+  it("届いた番号を本人の一覧に出し、委任・ミッションの証明・ほかの人には見せない", async () => {
+    const at = receiving();
+    await at.report({ ...ENV, opened_number: "2718281828459045" });
+    const items = await at.list();
+    expect(items).toMatchObject([{ state: "running", opened_number: "2718281828459045" }]);
+    expect(JSON.stringify(items)).not.toContain(GATE_KEY);
+    for (const who of [localMachines([PRJ]), mission(OWNER)]) {
+      const [item] = await at.list(who);
+      expect(item).toMatchObject({ name: "shop" });
+      expect(item).not.toHaveProperty("opened_number");
+    }
+    for (const who of [human(MEMBER), human(OUTSIDER)]) expect(await at.list(who)).toEqual([]);
+  });
+
+  it("番号を知らせない版の nd ランタイムの知らせも受け、前の番号は残さない", async () => {
+    const at = receiving();
+    await at.report({ ...ENV, opened_number: "2718281828459045" });
+    await at.report(ENV);
+    const [item] = await at.list();
+    expect(item).toMatchObject({ state: "running" });
+    expect(item).not.toHaveProperty("opened_number");
+  });
+
   it("動いていない検証環境の合言葉は残さない", async () => {
     const at = receiving();
     await at.report(ENV);

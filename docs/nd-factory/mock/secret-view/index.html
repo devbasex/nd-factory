@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>登録したシークレットの値を見るモック</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 色と寸法は apps/web/src/ui/tokens.generated.css を写した */
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#faf9f5, #262624); --surface: light-dark(#fff, #30302d); --side: light-dark(#ebe7db, #383733);
+  --ink: light-dark(#1f1e1c, #f2f0e8); --mute: light-dark(#5f5c54, #b3afa3); --line: light-dark(#e2dfd4, #3f3e3a);
+  --soft: light-dark(#f6e6dd, #45332b); --pri: light-dark(#b04f2c, #eb9a7b); --onpri: light-dark(#fff, #262624);
+  --link: light-dark(#9c4424, #eb9a7b); --focus: light-dark(#2563eb, #93c5fd);
+  --okbg: light-dark(#dcfce7, #14532d); --ok: light-dark(#14532d, #dcfce7);
+  --warnbg: light-dark(#fef9c3, #713f12); --warn: light-dark(#713f12, #fef9c3);
+  --badbg: light-dark(#fee2e2, #7f1d1d); --bad: light-dark(#7f1d1d, #fee2e2);
+}
+:root[data-theme=light] { color-scheme: light }
+:root[data-theme=dark] { color-scheme: dark }
+* { box-sizing: border-box; min-width: 0 }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 14px/1.6 system-ui, 'Hiragino Sans', 'Noto Sans JP', sans-serif; overflow-wrap: anywhere }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0 }
+h1 { font-size: 18px } h2 { font-size: 16px } h3 { font-size: 14px }
+small { color: var(--mute); font-size: 12px }
+a { color: var(--link) }
+button, input, select { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-height: 44px; padding: 0 14px }
+button { cursor: pointer }
+button:disabled { cursor: not-allowed; opacity: .55 }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--onpri); font-weight: 600 }
+.text { border: 0; background: none; color: var(--link); text-decoration: underline; padding: 0 4px }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+.mocknote { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 4px 14px; background: var(--ink); color: var(--ground); font-size: 12px }
+.mocknote select { color: var(--ink) }
+.mocknote label { display: flex; gap: 6px; align-items: center }
+.page { max-width: 900px; margin: 0 auto; padding: 16px; display: grid; gap: 12px }
+.item { border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; padding: 10px 8px }
+.item > div { flex: 1 }
+.open { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); margin: 8px 0; overflow: hidden }
+.open > .item { background: var(--soft) }
+.body { padding: 14px 16px 16px 34px; display: grid; gap: 14px }
+.acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+.chip { display: inline-block; font-size: 12px; border-radius: 8px; padding: 1px 8px; background: var(--side) }
+.note { padding: 10px 14px; border-radius: 8px; background: var(--side) }
+.note.ok { background: var(--okbg); color: var(--ok) } .note.warn { background: var(--warnbg); color: var(--warn) } .note.bad { background: var(--badbg); color: var(--bad) }
+.shade { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / .45); overflow: auto }
+.dialog { width: 100%; max-width: 440px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: grid; gap: 14px }
+.dialog:focus { outline: none }
+.wide { width: 100% }
+.mono { font-family: ui-monospace, monospace }
+.mockop { border-style: dashed; font-size: 12px }
+.device { border: 1px dashed var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 8px; text-align: center }
+@media (min-width: 640px) { .phone-only { display: none } }
+.secret { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden }
+.secret > button { display: grid; gap: 2px; width: 100%; border: 0; border-radius: 0; text-align: left; padding: 10px 14px; background: var(--surface) }
+.secret > button[aria-expanded=true] { background: var(--soft) }
+.secrets { display: grid; gap: 8px; list-style: none; padding: 0 }
+.part { display: grid; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--line) }
+.part:last-child { border: 0; padding: 0 }
+.value { display: flex; align-items: center; min-height: 44px; margin: 0; padding: 9px 12px; background: var(--side); border-radius: 8px; font: 14px/1.6 ui-monospace, monospace; white-space: pre-wrap; max-height: 260px; overflow: auto }
+.value.lines { display: block }
+.icon { width: 44px; padding: 0; display: inline-grid; place-items: center }
+.icon svg { width: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+.line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: start }
+textarea { font: 14px/1.6 ui-monospace, monospace; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; width: 100%; min-height: 150px }
+.edit { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 8px }
+@media (max-width: 639px) {
+  .body { padding-left: 16px }
+  .line { grid-template-columns: 44px auto 1fr } .line .value { grid-column: 1 / -1 }
+  .shade { place-items: end center; padding: 0 } .dialog { max-width: none; border-radius: 12px 12px 0 0 }
+}
+</style>
+</head>
+<body>
+<div class="mocknote"><span>モックの操作（実際のフロントには出さない）</span>
+<label>場面 <select id="scene"></select></label>
+<label>配色 <select id="color"><option value="light">明るい</option><option value="dark">暗い</option></select></label></div>
+<main id="main"></main>
+<script>
+// 名前・値・日時はすべて作り物。サーバーには何も送らない
+const SCENES = { hidden: '伏せた形', confirm: '追加認証', shown: '見えた形', file: '複数行のファイル', copied: 'コピーした後', edit: '今の値を入れて直す', covered: '編集の途中で伏せた', member: '書き換えられない人', team: 'チームのオーナー', limit: '続けて見た上限', error: '読めなかった', fetching: '値の読み込み中', offline: 'オフライン', empty: '登録が無い', loading: '一覧の読み込み中', off: 'トグルが Off' };
+const query = new URLSearchParams(location.search);
+const scene = query.get('scene') in SCENES ? query.get('scene') : 'hidden';
+document.documentElement.dataset.theme = query.get('color') === 'dark' ? 'dark' : 'light';
+const FILE = ['[sso-session example]', 'sso_start_url = https://example.com/start', 'sso_region = ap-northeast-1', '', ...Array.from({ length: 8 }, (_, i) => `[profile sample-${i + 1}]\nsso_session = example\nsso_account_id = 00000000000${i}\nsso_role_name = ReadOnly\n`)].join('\n');
+const SECRETS = [
+  { id: 'npm', name: 'NPM_TOKEN', kind: '環境変数', use: 'npm の非公開パッケージを読む', value: 'EXAMPLE_ONLY_npm_token_value' },
+  { id: 'aws', name: 'AWS_CONFIG_FILE', kind: 'ファイル', use: 'AWS の検証環境へのログイン', value: FILE },
+];
+const MASK = '••••••••';
+const isTeam = ['team', 'member'].includes(scene), canSee = !['member', 'off'].includes(scene), offline = scene === 'offline';
+let confirmed = ['shown', 'file', 'copied', 'edit', 'covered', 'team', 'limit', 'error', 'fetching'].includes(scene);
+let openId = ['file', 'edit', 'covered'].includes(scene) ? 'aws' : 'npm';
+let shownId = scene === 'shown' ? 'npm' : scene === 'file' ? 'aws' : null;
+let editing = ['edit', 'covered'].includes(scene) ? { text: FILE, filled: true, covered: scene === 'covered' } : null;
+let ask = scene === 'confirm' ? { act: 'eye', id: 'npm' } : null;
+let said = scene === 'copied' ? 'コピーしました' : '', timer;
+const esc = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const btn = (act, text, cls = '', disabled = false, label = '') => `<button type="button" class="${cls}" data-act="${act}" ${label ? `aria-label="${label}"` : ''} ${disabled ? 'disabled' : ''}>${text}</button>`;
+const eye = (shown) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6"/>${shown ? '<path d="M4 4l16 16"/>' : ''}</svg>`;
+const notice = () => scene === 'limit' ? '<p class="note warn" role="alert">◆ 続けて表示できる回数（10 分で 30 件）に達しました。14:32 から、また表示できます。</p>'
+  : scene === 'error' ? '<p class="note bad" role="alert">✕ 値を読めませんでした。もう一度、目のアイコンを押してください。</p>'
+  : offline ? '<p class="note warn" role="status">オフラインです。値は、オンラインになると表示できます。</p>'
+  : scene === 'fetching' ? '<p role="status">値を読み込んでいます…</p>' : '';
+const edit = (s) => `<div class="edit"><b>新しい値</b>${editing.covered
+  ? `<p class="value" aria-label="入力中の値は伏せています">${MASK}</p><p>1 分間入力が無かったので伏せました。入力した内容は残っています。</p><div class="acts">${btn('uncover', '編集を続ける', 'pri')}${btn('cancel', 'やめる')}</div>`
+  : `<textarea id="text" aria-label="新しい値" autocomplete="off" spellcheck="false">${esc(editing.text)}</textarea>
+${editing.filled ? '<small role="status">今の値を入力しました。変更するところだけを直してください。</small>' : `<div class="acts">${btn('fill', '今の値を入れて直す', '', offline)}</div>`}
+<small>入れ替えると、前の値には戻せません。</small><div class="acts">${btn('swap', '入れ替える', 'pri', editing.text === '' || editing.text === s.value)}${btn('cancel', 'やめる')}</div>`}</div>`;
+const value = (s) => {
+  const shown = shownId === s.id, busy = offline || scene === 'fetching';
+  if (!canSee) return `<p>${scene === 'off' ? '登録済み（表示できません）' : '登録済み'}</p>`;
+  return `<div class="line"><p class="value ${shown && s.value.includes('\n') ? 'lines' : ''}" id="value" ${shown ? 'tabindex="0" role="region" aria-label="値"' : 'aria-label="値は伏せています"'}>${shown ? esc(s.value) : MASK}</p>${btn('eye', eye(shown), 'icon', busy, `${s.name} の値を${shown ? '隠す' : '表示'}`)}${btn('copy', 'コピー', '', busy)}</div>
+${shown ? '<small>1 分たつか、このページを離れると伏せます。</small>' : ''}${said ? `<p role="status">✓ ${said}</p>` : ''}${notice()}`;
+};
+const detail = (s) => `<div class="body"><section class="part" aria-label="値"><h3>値</h3>${value(s)}
+<small>最後に入れ替えた日時: 2026/12/24 10:15 JST</small>
+${scene === 'member' ? '' : editing ? edit(s) : `<div class="acts">${btn('replace', '値を入れ替える', '', offline)}</div>`}</section>
+<section class="part" aria-label="何に使うか"><h3>何に使うか</h3><p>${s.use}</p></section></div>`;
+const row = (s) => `<li class="secret"><button type="button" data-act="open" data-id="${s.id}" aria-expanded="${openId === s.id}"><b class="mono">${s.name}</b><small>${s.use} ・ ${s.kind}</small></button>${openId === s.id ? detail(s) : ''}</li>`;
+const dialog = () => `<div class="shade"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1"><h2 id="dialog-title">本人の確認</h2>
+<p>「${SECRETS.find((s) => s.id === ask.id).name}」の値を${ask.act === 'copy' ? 'コピーする' : ask.act === 'fill' ? '入力欄に入れる' : '表示する'}前に、本人であることを確かめます。</p>
+<div class="device"><p>端末の案内に従い、指紋・顔・PIN のどれかで答えてください。</p>${btn('pass', '（モック）指紋で答えた', 'mockop')}</div>
+${btn('pass', '認証アプリのコードを使う', 'wide')}<small>一度確かめると、このブラウザーでは、最後の重要な操作から 2 時間は確かめません。</small><div class="acts">${btn('close', 'キャンセル')}</div></div></div>`;
+const list = () => scene === 'loading' ? '<p role="status">読み込んでいます…</p>' : scene === 'empty' ? '<p>シークレットはまだありません</p>' : `<ul class="secrets">${SECRETS.map(row).join('')}</ul>`;
+const render = () => {
+  document.querySelector('#main').innerHTML = `<div class="page"><h1>${isTeam ? 'チーム「サンプル」のシークレット' : 'シークレット'}</h1>
+${scene === 'team' ? '<p class="note">このチームのオーナーは、登録済みの値を、本人の確認の後に表示できます。以前に登録した値も対象です。表示したことは「監査ログ」に残ります。</p>' : scene === 'member' ? '<p class="note">値の表示と変更ができるのは、チームのオーナーだけです。</p>' : ''}
+${list()}<div class="acts">${scene === 'member' ? '' : btn('noop', 'シークレットを登録', '', offline)}</div></div>${ask ? dialog() : ''}`;
+  if (ask) document.querySelector('.dialog').focus({ preventScroll: true });
+};
+// 見せた値は 1 分で伏せる
+const hideLater = () => { clearTimeout(timer); timer = setTimeout(() => { shownId = null; render(); }, 60000); };
+const run = ({ act, id }) => {
+  if (act === 'eye') { shownId = id; hideLater(); }
+  if (act === 'copy') said = 'コピーしました';
+  if (act === 'fill') editing = { text: SECRETS.find((s) => s.id === id).value, filled: true, covered: false };
+};
+const need = (act) => { said = ''; if (confirmed) run({ act, id: openId }); else ask = { act, id: openId }; };
+const ACTS = {
+  eye: () => { if (shownId === openId) { shownId = null; said = ''; } else if (!['limit', 'error'].includes(scene)) need('eye'); },
+  copy: () => need('copy'), fill: () => need('fill'),
+  pass: () => { const wanted = ask; confirmed = true; ask = null; run(wanted); }, close: () => { ask = null; },
+  open: (id) => { openId = openId === id ? null : id; shownId = null; editing = null; said = ''; },
+  replace: () => { shownId = null; said = ''; editing = { text: '', filled: false, covered: false }; }, cancel: () => { editing = null; },
+  swap: () => { SECRETS.find((s) => s.id === openId).value = editing.text; editing = null; said = '値を入れ替えました'; },
+  uncover: () => { editing.covered = false; }, noop: () => {},
+};
+document.querySelector('#main').addEventListener('click', (event) => {
+  const el = event.target.closest('[data-act]');
+  if (!el) return;
+  ACTS[el.dataset.act](el.dataset.id);
+  render();
+  document.querySelector(`[data-act="${el.dataset.act}"]`)?.focus({ preventScroll: true });
+});
+document.querySelector('#main').addEventListener('input', (event) => {
+  editing.text = event.target.value;
+  document.querySelector('[data-act=swap]').disabled = editing.text === '' || editing.text === SECRETS.find((s) => s.id === openId).value;
+});
+const go = (key, chosen) => { query.set(key, chosen); location.search = query; };
+document.querySelector('#scene').innerHTML = Object.entries(SCENES).map(([key, name]) => `<option value="${key}" ${key === scene ? 'selected' : ''}>${name}</option>`).join('');
+document.querySelector('#color').value = document.documentElement.dataset.theme;
+document.querySelector('#scene').onchange = (event) => go('scene', event.target.value);
+document.querySelector('#color').onchange = (event) => go('color', event.target.value);
+render();
+</script>
+</body>
+</html>

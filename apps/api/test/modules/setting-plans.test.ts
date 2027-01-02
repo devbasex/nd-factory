@@ -1,8 +1,10 @@
 import { developmentSettingChange, importSettingChange, sessionSettingChange, settingChange, settingPlanCodec, type SettingPlanChange, type SettingPlanRow } from "@nd-factory/contracts/rows/local/setting-proposals";
 import { githubInstallationCodec } from "@nd-factory/contracts/rows/projects";
+import { globalFlagCodec, type UsageCount } from "@nd-factory/contracts/rows/saas";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { describe, expect, it } from "vitest";
 import type { GithubApp } from "../../src/modules/projects/github-app.ts";
+import { countFeatureUsage } from "../../src/modules/saas/feature-usage.ts";
 import { delegation, human, INC, MCH, MEMBER, MEMBER_MCH, OTHER_PRJ, OTHER_TEAM, OWNER, PRJ, refusal, SES, T0, TEAM, uuid, world } from "./world.ts";
 
 // 設定の案の読み出し・確定（#1598。docs/nd-factory/detail/api.md の「設定の案」）。案の受け取りのテストは setting-plans-create.test.ts にあり、ここでは案の行を直に置く
@@ -55,6 +57,19 @@ describe("設定の案を確定する", () => {
     const targets = w.audits().filter((row) => row["operation"] === "setting_plans.apply").map((row) => row["target_ids"]);
     expect(targets).toEqual(expect.arrayContaining([expect.arrayContaining([PLAN, (made as unknown as { item: { project_id: string } }).item.project_id])]));
     for (const text of ["acme-shop", "ops@example.com"]) expect(JSON.stringify([w.audits(), w.logs])).not.toContain(text);
+  });
+
+  it("シークレットの渡しでない種類を確定しても、機能の使われ方の secret_shares は増えない（#3913）", async () => {
+    const w = setup();
+    w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "secret_shares", on: true, updated_at: at(T0) }));
+    w.plan([CREATE, INVITE]);
+    for (const [index, [change]] of [CREATE, INVITE].entries()) expect(await w.apply(index, change)).toMatchObject({ ok: true });
+    w.now.ms += 86_400_000;
+    await countFeatureUsage(w);
+    const days = w.table.rows("saas").filter((row) => String(row["sk"]).startsWith("DAY#"));
+    const usesOf = (kind: "flags" | "operations", name: string) => days.flatMap((row) => row[kind] as UsageCount[]).filter((count) => count.name === name).reduce((sum, { uses }) => sum + uses, 0);
+    expect(usesOf("operations", "setting_plans.apply")).toBe(2);
+    expect(usesOf("flags", "secret_shares")).toBe(0);
   });
 
   it("無い番号・案と違う種類や対象・もう確定した変更は、確定しない", async () => {

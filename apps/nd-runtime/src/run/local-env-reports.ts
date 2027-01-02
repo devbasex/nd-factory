@@ -8,13 +8,24 @@ export function createReports() {
   const sent = new Map<string, string>();
   /** すぐ知らせるもの。量と使った時刻だけの変化は、次のハートビートに載せる */
   const urgent = new Set<string>();
+  /** 受付に最後に届いた番号 */
+  const openedNumbers = new Map<string, string>();
   const unsent = (): LocalEnvReport[] => [...latest.values()].filter((report) => sent.get(report.project_id) !== JSON.stringify(report));
+  const put = ({ project_id, env }: LocalEnvReport): void => {
+    const number = openedNumbers.get(project_id);
+    const report: LocalEnvReport = { project_id, env: env === null || number === undefined ? env : { ...env, opened_number: number } };
+    const shape = ({ env: shown }: LocalEnvReport): string => JSON.stringify(shown === null ? null : { ...shown, memory_mb: null, storage_mb: null, last_used_at: null });
+    const before = latest.get(project_id);
+    if (before === undefined || shape(before) !== shape(report)) urgent.add(project_id);
+    latest.set(project_id, report);
+  };
   return {
-    put: (report: LocalEnvReport): void => {
-      const shape = ({ env }: LocalEnvReport): string => JSON.stringify(env === null ? null : { ...env, memory_mb: null, storage_mb: null, last_used_at: null });
-      const before = latest.get(report.project_id);
-      if (before === undefined || shape(before) !== shape(report)) urgent.add(report.project_id);
-      latest.set(report.project_id, report);
+    put,
+    /** 受付に番号が届いた。状態の読み直しを待たずに、前に知らせた状態へ添えて、すぐ知らせる */
+    opened: (projectId: string, number: string): void => {
+      openedNumbers.set(projectId, number);
+      const report = latest.get(projectId);
+      if (report !== undefined) put(report);
     },
     unsent,
     /** 在ると知らせたか、知らせるところか */
@@ -28,6 +39,7 @@ export function createReports() {
         urgent.delete(report.project_id);
         if (report.env !== null) continue;
         latest.delete(report.project_id);
+        openedNumbers.delete(report.project_id);
         sent.delete(report.project_id);
       }
     },

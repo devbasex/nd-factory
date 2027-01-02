@@ -13,6 +13,7 @@ import { copyCode } from "../src/local-env/code.ts";
 import { gateContainer, LOCAL_ENV_LABEL, removeContainers, serviceContainer } from "../src/local-env/containers.ts";
 import { createLocalEnvs } from "../src/local-env/envs.ts";
 import { hasCrashed, lastRequestAt, machineRestarted, readContainers, readMemory } from "../src/local-env/lifetime.ts";
+import { createOpenedWatch } from "../src/local-env/opened.ts";
 import { startLocalEnv, type LocalEnvStarted } from "../src/local-env/start.ts";
 
 // ローカル検証環境の部品を、本物の Docker と Caddy で通す（#2903）。検証環境を 1 つ立て、受付の守りを外から確かめる
@@ -136,6 +137,36 @@ describe("本物の Docker に立てたローカル検証環境", () => {
     }
     expect((await ask(port, "/", { host, cookie, origin: started.url })).status).toBe(200);
     expect((await ask(port, "/", { host, cookie, origin: started.url, ...upgrade })).status).toBe(101);
+  });
+
+  it("手元の番号を替えた URL でも通し、ほかのサイトのオリジンと違う名前は断る", async () => {
+    const upgrade = { connection: "Upgrade", upgrade: "websocket" };
+    const moved = `${ENV}.localhost:${port === 28_081 ? 38_081 : 28_081}`;
+    expect((await ask(port, `/__nd/open?key=${started.gateKey}`, { host: moved })).status).toBe(303);
+    expect((await ask(port, "/", { host: moved, cookie, origin: `http://${moved}` })).status).toBe(200);
+    expect((await ask(port, "/", { host: moved, cookie, origin: `http://${moved}`, ...upgrade })).status).toBe(101);
+    expect((await ask(port, "/", { host: moved, origin: `http://${moved}` })).status).toBe(403);
+    for (const origin of ["http://example.com", "null", started.url, `https://${moved}`]) expect((await ask(port, "/", { host: moved, cookie, origin })).status).toBe(403);
+    // Host に埋めた印を、どのポートとも合う形に読まない
+    expect((await ask(port, "/", { host: `${ENV}.localhost:*`, cookie, origin: `http://${moved}` })).status).not.toBe(200);
+    expect((await ask(port, "/", { host: "example.com:28081", cookie, origin: "http://example.com:28081" })).status).toBe(421);
+  });
+
+  it("開く URL の番号だけを記録に残して読み、合言葉・Cookie・ほかの URL は残さない", async () => {
+    const watch = createOpenedWatch(run, undefined);
+    const arrived = new Promise<void>((resolve) => void watch.follow(ENV, (number) => number === "31415926" && resolve()));
+    const open = async (query: string, key = started.gateKey) => (await ask(port, `/__nd/open?key=${key}${query}`, { host, cookie })).status;
+    expect(await open("&number=27182818")).toBe(303);
+    // 違う合言葉の番号と、番号の形でない値は残さない。開くことは妨げない
+    expect(await open("&number=99999999", "x".repeat(43))).toBe(403);
+    for (const value of [started.gateKey, "private-value", "1234567", "12345678&number=87654321", ""]) expect(await open(`&number=${value}`)).toBe(303);
+    await ask(port, "/private-path?number=88888888", { host, cookie });
+    expect(await open("&number=31415926")).toBe(303);
+    await arrived;
+    watch.close();
+    const logs = await run(["logs", gateContainer(ENV)]);
+    expect([...logs.stdout.matchAll(/"opened_number":"([^"]*)"/g)].map(([, number]) => number)).toEqual(["27182818", "31415926"]);
+    expect(`${logs.stdout}${logs.stderr}`).not.toMatch(new RegExp(`${started.gateKey}|private-|nd_gate_|99999999|88888888|87654321`));
   });
 
   it("アプリのほかのポートとほかのサービスには、どの書き方でも届かない。PC にポートを出すのは受付だけ", async () => {

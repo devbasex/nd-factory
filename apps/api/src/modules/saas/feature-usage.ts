@@ -15,7 +15,7 @@ import { readOwners } from "./owners.ts";
 // 機能の使われ方（docs/nd-factory/feature-usage.md）。操作の記録（db-audit）から、操作とフィーチャートグルごとの使われた回数と使った人の数を日ごとに数え、
 // db-saas に 1 日 1 行で置く。読むのは SaaS オーナーとその委任だけ。利用者・チーム・プロジェクトの ID は行にも応答にもログにも出さない
 
-// トグルの機能を使ったことになる操作。recorded は、使っても専用の操作が呼ばれないので、機能を使った要求の記録の行に残した名前（列 feature）で数えるもの。
+// トグルの機能を使ったことになる操作。ほかの操作の中で使った分は、その記録の行に残した名前（列 feature）で足す。recorded は、使っても専用の操作が呼ばれないので、その名前だけで数えるもの。
 // unmeasured は、端末の中だけで済んで API に何も届かないもの。数えられないので、使われ方を判定しない。
 // ひとりでに呼ばれる操作（停止のたびのコピーの作成・押さずにつなぎ直す browser_connections.open など）は、使ったことにならないので書かない
 const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[] | "recorded" | "unmeasured">> = {
@@ -62,6 +62,7 @@ const FLAG_OPERATIONS: Readonly<Record<FeatureFlagName, readonly OperationName[]
   pc_diagnosis_guide: "unmeasured",
   account_groups: ["account_groups.create"],
   mfa: ["mfa_methods.create"],
+  // 会話のカードから渡した分は setting_plans.apply の記録になるので、そこに残した名前で足す
   secret_shares: ["secret_shares.create"],
   // 選んだことは端末だけが覚え、始める操作はほかの道と同じなので、API では見分けられない
   first_guide: "unmeasured",
@@ -132,8 +133,8 @@ function createUsageCounter() {
     found.people.add(person);
     tallies.set(name, found);
   };
-  const countOf = (name: string, tallies: ReadonlyMap<string, Tally>, keys: readonly string[]): UsageCount => {
-    const found = keys.flatMap((key) => tallies.get(key) ?? []);
+  const countOf = (name: string, tallies: readonly (Tally | undefined)[]): UsageCount => {
+    const found = tallies.filter((t) => t !== undefined);
     // 同じ人が 2 つの操作を使っても 1 人
     return { name, uses: found.reduce((sum, t) => sum + t.uses, 0), people: new Set(found.flatMap((t) => [...t.people])).size };
   };
@@ -143,10 +144,11 @@ function createUsageCounter() {
       if (row.feature !== undefined) tally(byFeature, row.feature, personWhoUsedFeature(row));
     },
     result: (flagsOn: readonly FeatureFlagName[]): Pick<UsageDayRow, "operations" | "flags"> => ({
-      operations: COUNTED.map(({ name }) => countOf(name, byOperation, [name])),
+      operations: COUNTED.map(({ name }) => countOf(name, [byOperation.get(name)])),
       flags: flagsOn.map((name) => {
         const counted = FLAG_OPERATIONS[name];
-        return typeof counted === "string" ? countOf(name, byFeature, [name]) : countOf(name, byOperation, counted);
+        const operations = typeof counted === "string" ? [] : counted;
+        return countOf(name, [byFeature.get(name), ...operations.map((operation) => byOperation.get(operation))]);
       }),
     }),
   };

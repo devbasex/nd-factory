@@ -2,7 +2,7 @@ import { z } from "zod";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { okItem, okList } from "../operation.ts";
-import { localEnvGateKey, localEnvRequestKind, type LocalEnvRequestKind, localEnvStatus } from "../rows/local/local-envs.ts";
+import { localEnvGateKey, localEnvOpenedNumber, localEnvRequestKind, type LocalEnvRequestKind, localEnvStatus } from "../rows/local/local-envs.ts";
 import { at } from "./fields.ts";
 import { TEAM_NOT_ENABLED } from "./machines.ts";
 import { missionClosed, ownedBy } from "./marks.ts";
@@ -15,8 +15,9 @@ const { read, human } = ownedBy("#2792");
 const TARGET = { machine_id: idOf("mch"), project_id: idOf("prj") };
 const AUDIT = { auditKeys: ["machine_id", "project_id"] } as const;
 
-// requested は、頼んだまま nd ランタイムがまだ済ませていないこと。reported_at は nd ランタイムから最後に受けた時刻
-const localEnv = z.strictObject({ ...TARGET, ...localEnvStatus.shape, requested: localEnvRequestKind.nullable(), reported_at: at });
+// requested は、頼んだまま nd ランタイムがまだ済ませていないこと。reported_at は nd ランタイムから最後に受けた時刻。
+// opened_number は、受付に最後に届いた番号。フロントは、開く URL に付けた番号と同じなら、開けたと分かる。本人のログインにだけ返し、まだ届いていなければ省く
+const localEnv = z.strictObject({ ...TARGET, ...localEnvStatus.shape, opened_number: localEnvOpenedNumber.optional(), requested: localEnvRequestKind.nullable(), reported_at: at });
 type LocalEnv = z.infer<typeof localEnv>;
 
 const RUNNING: LocalEnv = {
@@ -52,7 +53,7 @@ export const LOCAL_ENV_OPERATIONS = [
     result: okList(localEnv),
     rowId: "project_id",
     reasons: [FEATURE_DISABLED],
-    examples: { normal: [list([RUNNING, STOPPED])], edge: [list([]), list([PREPARING]), list([{ ...STOPPED, state: "failed", reason: null, storage_shortage_mb: 3200, requested: "start" }])] },
+    examples: { normal: [list([RUNNING, STOPPED])], edge: [list([]), list([PREPARING]), list([{ ...RUNNING, opened_number: "2718281828459045" }]), list([{ ...STOPPED, state: "failed", reason: null, storage_shortage_mb: 3200, requested: "start" }])] },
   }),
   // 開く先と合言葉。持ち主本人のログインだけが受け取れ、委任とミッションの証明には返さない。
   // 冪等キーを持たない（合言葉を応答の控えに残さない）。止まっている検証環境は起こさない
