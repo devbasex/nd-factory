@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "node ../node_modules/typescript-for-typecheck/bin/tsc --noEmit -p ."
   },
   "dependencies": {
     "@faker-js/faker": "10.6.0",

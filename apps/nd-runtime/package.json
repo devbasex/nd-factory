@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "bundle": "node scripts/bundle.ts",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "node ../../node_modules/typescript-for-typecheck/bin/tsc --noEmit -p ."
   },
   "devDependencies": {
     "@types/ws": "8.18.2",
