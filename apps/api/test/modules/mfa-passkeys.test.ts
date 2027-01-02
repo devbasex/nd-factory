@@ -374,3 +374,18 @@ describe("トグル mfa が Off の間", () => {
     expect(w.table.row("users", mfaConfirmationKey({ cognito_sub: ME.cognitoSub, session_id: ME.sessionId }))).toMatchObject({ version: 1 });
   });
 });
+
+// 現状固定（#4232）。期待値は createMethodHandlers を分ける前の出力である
+describe("問いの現状", () => {
+  it("手段が無い人のパスキーの確かめの問いは、mfa_not_registered で断る", async () => {
+    const w = setup();
+    expect(await w.call(ME, "mfa_challenges.create", { purpose: "confirm_passkey" })).toMatchObject({ ok: false, reason: "mfa_not_registered" });
+    expect(w.mfaRows()).toEqual([]);
+  });
+
+  it("無い問いへの認証アプリのコードは、code_invalid で断り、手段を足さない", async () => {
+    const w = setup();
+    expect(await w.call(ME, "mfa_methods.create", { kind: "totp", challenge_id: `mfc_${uuid(0xfe)}`, name: "認証アプリ", code: "123456" })).toMatchObject(CODE_INVALID);
+    expect(w.mfaRows()).toEqual([]);
+  });
+});
