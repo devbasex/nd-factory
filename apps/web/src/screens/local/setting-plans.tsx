@@ -19,6 +19,7 @@ import { usePlace } from "../shared/place.tsx";
 import { useMarkedReload } from "../shared/change-marks.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "../shared/settings-action.ts";
+import { SecretNames } from "../shared/secret-names.tsx";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
 import type { KeptDrafts } from "./kept-draft.ts";
 import { HeldEntries, hasHeldEntry, hasOpenHeldEntry, heldDuesOf } from "./held-entry.tsx";
@@ -200,6 +201,9 @@ export function SettingPlans({ client, io, frame, machineId, sessionId, ready, k
               projectTeams={frame.projectTeams}
               connection={(need) => <PlanGithub key={need.teamId} client={client} io={io} need={need} returnTo={pathname} ready={ready} onLinked={onLinked} />}
               shareField={(field) => <SecretShareNote client={client} io={io} returnTo={pathname} {...field} />}
+              lostSecrets={(projectId) => (
+                <SecretNames client={client} io={io} target={{ op: "secrets.list", item: { holder: "project", project_id: projectId }, frame }} returnTo={pathname} lead="screens.projectSettings.lostSecrets" />
+              )}
               moveField={(field) => <SecretMoveField client={client} io={io} returnTo={pathname} {...field} />}
               onConfirm={(chosen) => {
                 const { ordered, leaves } = leavingLast(chosen);
@@ -343,11 +347,13 @@ type OpenPlanProps = {
   moveField: (field: MoveField) => ReactNode;
   // シークレットを別のプロジェクトへ渡す前に読むもの
   shareField: (field: ShareField) => ReactNode;
+  // 移すかアーカイブするプロジェクトの、使えなくなるシークレットと渡し先
+  lostSecrets: (projectId: string) => ReactNode;
   onConfirm: (chosen: readonly Pick<Entry, "index" | "change">[]) => void;
 };
 
 /** 確定を待つ案 1 つ。はじめはすべて選んであり、外した変更は確定しない。接続を待つプロジェクトの作成とリポジトリの追加は、そろうまで送らない */
-function OpenPlan({ plan, online, busy, linked, kept, teams, projectTeams, connection, moveField, shareField, onConfirm }: OpenPlanProps) {
+function OpenPlan({ plan, online, busy, linked, kept, teams, projectTeams, connection, moveField, shareField, lostSecrets, onConfirm }: OpenPlanProps) {
   const { t } = useI18n();
   const [edits, setEdits] = useEdits(kept, plan.plan_id);
   const [readShares, onShareRead] = useReadShares();
@@ -367,6 +373,7 @@ function OpenPlan({ plan, online, busy, linked, kept, teams, projectTeams, conne
           <PlanChangeRow key={index} title={titleOf(t, entry)} kind={change.kind} state={entry.state} isSelected={isSelected} disabled={busy} onSelect={(on) => toggle(index, on)}>
             <ChangedValues entry={entry} />
             <LostNote entry={entry} />
+            {entry.state === "open" && (change.kind === "project_transfer" || change.kind === "project_archive") ? lostSecrets(change.project_id) : null}
             <ReadersNote entry={entry} />
             <ReachNote entry={entry} />
             <SessionNote entry={entry} />
