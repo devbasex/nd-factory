@@ -280,7 +280,7 @@ describe("追加のページの検索", () => {
 
   // 種類の宣言にまだ無い Slack も、作り物の種類で見る
   const typeOf = (id: string, name: string) => ({ id, name: { ja: name, en: name }, use: { ja: name, en: name } });
-  const CONNECTED = { types: [typeOf("slack", "Slack"), typeOf("notion", "Notion")], rows: [], group: undefined, read: { kind: "rows", failedAt: null }, action: { note: null, asked: null, busy: false }, at: null, nameOf: (id: string) => id, isConnected: () => false } as unknown as ComponentProps<typeof PluginAdd>["connectors"];
+  const CONNECTED = { types: [typeOf("slack", "Slack"), typeOf("notion", "Notion")], rows: [], teams: [{ team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme" }], into: { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme" }, read: { kind: "rows", failedAt: null }, action: { note: null, asked: null, busy: false }, at: null, nameOf: (id: string) => id, isConnected: () => false } as unknown as ComponentProps<typeof PluginAdd>["connectors"];
   const named = (name: string) => ({ ...entry(0), name, title: { en: name, ja: null } });
 
   it.each([

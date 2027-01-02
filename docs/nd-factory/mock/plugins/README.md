@@ -78,7 +78,6 @@
 | チームで停止中 | [画像](../../manual/images/connectors-stopped.webp) | [画像](issue-3320-phone-stopped.png) |
 | 切断したが、取り消しが相手に届かなかった | [画像](../../manual/images/connectors-not-revoked.webp) | [画像](issue-3320-phone-not-revoked.png) |
 | 始めた記録と合わない戻り | [画像](issue-3320-pc-lost.png) | [画像](issue-3320-phone-lost.png) |
-| アカウントグループが 2 つの人が接続する前 | [画像](../../test-procedure/images/connectors-group.webp) | [画像](../connectors/issue-2430-group-phone.webp) |
 | アカウントグループが 2 つの人の「シークレット」 | [画像](issue-3254-pc-two-secrets.png) | [画像](issue-3254-phone-two-secrets.png) |
 | 同じ人の「プラグイン」（追加した直後） | [画像](issue-3254-pc-two-plugins.png) | [画像](issue-3254-phone-two-plugins.png) |
 | 同じ人が、シークレットを登録する欄 | [画像](issue-3254-pc-two-register.png) | [画像](issue-3254-phone-two-register.png) |

@@ -9,10 +9,6 @@
         "title": "Checking the connection",
         "body": "Google sent back your permission. Please wait."
       },
-      "choose": {
-        "title": "Which account group should this connect to?",
-        "body": "After you choose, the Google permission page opens."
-      },
       "done": {
         "title": "Connected to Google",
         "body": "The AI in your conversation continues on its own. You can close this page.",
