@@ -8,6 +8,7 @@ import { load, loadAll, ownedTeam } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/index.ts";
 import { pageOf } from "../teams/rules.ts";
 import type { ConnectorCipher } from "./cipher.ts";
+import { companyDomainsWrite } from "./companies.ts";
 import { type Handle, NOT_FOUND, OFF, refused, whenConnectorsOn } from "./gate.ts";
 
 // チームのアプリの登録の操作（docs/nd-factory/connector-connections.md の「チームのアプリの操作」）。
@@ -53,10 +54,12 @@ const create = (deps: ConnectorAppModuleDeps): Handle => async (raw, ctx, on) =>
   if (!owned.ok) return owned.refused;
   const ref = refOf(item);
   if ((await readApp(ctx, ref)) !== null) return TAKEN;
-  const row = { version: 1, ...ref, app_id: newId("cap", ctx.clock), client_id: item.client_id, updated_by: owned.person, updated_at: ctx.clock.iso() };
+  const written = { holder_id: ref.holder_id, updated_by: owned.person, updated_at: ctx.clock.iso() };
+  const row = { version: 1, ...ref, ...written, app_id: newId("cap", ctx.clock), client_id: item.client_id };
+  const domainWrites = item.company_domains === undefined ? [] : [await companyDomainsWrite(ctx, written, item.company_domains)];
   return {
     result: { ok: true, item: { connector: row.connector, updated_at: row.updated_at, version: 1 } },
-    writes: [owned.seatCheck, putIfAbsent({ table: TABLE, item: rowToCreate(connectorAppCodec, row), onConflict: "rebuild" }), await newSecret(deps, row, item.client_secret)],
+    writes: [owned.seatCheck, putIfAbsent({ table: TABLE, item: rowToCreate(connectorAppCodec, row), onConflict: "rebuild" }), await newSecret(deps, row, item.client_secret), ...domainWrites],
   };
 };
 

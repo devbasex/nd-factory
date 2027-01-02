@@ -1,0 +1,6 @@
+{
+  "operations": {
+    "connector_companies.get": {},
+    "connector_companies.update": { "ownerOnly": true, "sameTarget": ["team_id"] }
+  }
+}

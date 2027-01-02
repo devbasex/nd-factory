@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
+import connectorsFlag from "../data/feature-flags/connectors.json" with { type: "json" };
+import googleFlag from "../data/feature-flags/connectors.google_workspace.json" with { type: "json" };
 import { cookiesOf } from "../src/connector-login.ts";
 import { CONNECTORS, connectors, connectorsOn, connectorToolOf, customConnectorOf, customConnectorsOn, isConnectorEndpoint, type OauthConnector } from "../src/connectors.ts";
 import { FEATURE_DISABLED, FEATURE_FLAG_NAMES } from "../src/feature-flags.ts";
@@ -193,5 +195,15 @@ describe("表 connectors の行", () => {
       const { codec } = CONNECTOR_ROWS.find((spec) => spec.name === name)!;
       expect(JSON.stringify(writeRow(codec, { ...ROW_CASES[name]!.sample, ...leaked }))).not.toContain("example-token");
     }
+  });
+});
+
+describe("会社の取り違えを止め終えるまで Off にするトグル（#4088）", () => {
+  it("connectors は、既定が Off", () => {
+    expect(connectorsFlag.defaultValue).toBe(false);
+  });
+
+  it("connectors.google_workspace は、既定が Off で、手元の中継の反映まで On にしない理由を持つ", () => {
+    expect(googleFlag).toMatchObject({ defaultValue: false, offReason: "`connectors.google_workspace` は、順の 7（手元の中継）の反映まで、利用者に On にしない。" });
   });
 });
