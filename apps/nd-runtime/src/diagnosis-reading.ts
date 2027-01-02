@@ -1,7 +1,10 @@
 import { open } from "node:fs/promises";
 import { RUNTIME_LOG_KINDS, RUNTIME_LOG_LINES, RUNTIME_LOG_PC_REQUESTS, type RuntimeLogLine } from "@nd-factory/contracts/runtime-log";
+import { createClock } from "@nd-factory/core/clock";
+import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { z } from "zod";
 import { logFiles } from "./logs.ts";
+import { treeCpuMs } from "./processes.ts";
 import { orMissing, readState } from "./state.ts";
 import { statusReport } from "./status.ts";
 
@@ -135,6 +138,25 @@ export async function readLastTrouble(dir: string, sessionId: string, hidden: re
   return null;
 }
 
+/** この nd ランタイムの回の印。起き直すと変わる */
+const RUN_ID = newIdempotencyKey(createClock());
+
+/** nd ランタイムとその子のプロセスの CPU の使用時間の累計。プロセスの数は、ほかのセッションの様子が分かるので持たない */
+const runtimeCpu = z.object({
+  run_id: z.string(),
+  /** 起きてからの長さ。時計の補正で動かない */
+  uptime_ms: z.number(),
+  used_ms: z.number(),
+});
+export type RuntimeCpu = z.infer<typeof runtimeCpu>;
+
+/** 読めなければ null。0 とは区別する */
+const readRuntimeCpu = async (): Promise<RuntimeCpu | null> =>
+  await treeCpuMs(process.pid).then(
+    (used_ms) => ({ run_id: RUN_ID, uptime_ms: Math.round(process.uptime() * 1000), used_ms }),
+    () => null,
+  );
+
 export const diagnosedStatus = z.object({
   version: z.string().nullable(),
   started_at: z.string().nullable(),
@@ -150,6 +172,8 @@ export const diagnosedStatus = z.object({
   signing_failed_at: z.string().nullable(),
   log_error: z.boolean(),
   collector: z.string().nullable(),
+  /** 読めなければ null。この項目を知らない版の nd ランタイムの答えも null にする */
+  cpu: runtimeCpu.nullable().default(null),
   /** 自分のセッションの会話の受け渡し */
   conversations: z.array(z.object({ conversation_id: z.string(), name: z.string().optional(), role: z.string().optional(), state: z.string(), reason: z.string().optional() })),
 });
@@ -172,6 +196,7 @@ export async function readDiagnosedStatus(dir: string, machineId: string, contai
     signing_failed_at: report.signing_failed?.at ?? null,
     log_error: report.log_error,
     collector: report.collector.state,
+    cpu: await readRuntimeCpu(),
     conversations: report.sessions
       .filter(({ container_id }) => container_id === containerId)
       .map(({ session_id, name, role, state, reason }) => ({

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { isErrno } from "./state.ts";
 
@@ -42,6 +42,47 @@ export async function startedWithEnv(pid: number, name: string): Promise<string 
   const text = await readFile(`/proc/${pid}/environ`, "utf8").catch(() => "");
   const found = text.split("\0").find((one) => one.startsWith(`${name}=`));
   return found === undefined ? null : found.slice(name.length + 1);
+}
+
+/** 1 刻みの長さ。Linux が `/proc` に出す CPU の時間は、いつも 1 秒に 100 刻み */
+const TICK_MS = 10;
+/** 読んでいる間にプロセスが終わるか始まったとき、読み直す回数 */
+const TREE_READS = 5;
+
+type ProcessCpu = { readonly pid: number; readonly parent: number; readonly cpuMs: number };
+
+/** プロセスと、その下で動いているすべてのプロセス。CPU の時間には、終わって片付けた子の分（cutime と cstime）も入る */
+async function readTree(root: number): Promise<ProcessCpu[]> {
+  const pids = (await readdir("/proc")).filter((name) => /^\d+$/.test(name)).map(Number);
+  const all = await Promise.all(
+    pids.map(async (pid): Promise<ProcessCpu[]> => {
+      const text = await readStat(pid);
+      if (text === null) return [];
+      const fields = statFields(text);
+      return [{ pid, parent: Number(fields[1]), cpuMs: fields.slice(11, 15).reduce((sum, ticks) => sum + Number(ticks), 0) * TICK_MS }];
+    }),
+  );
+  const found = all.flat();
+  const tree = new Set([root]);
+  // 足した子も、続けてこの繰り返しで回る
+  for (const parent of tree) for (const one of found) if (one.parent === parent) tree.add(one.pid);
+  return found.filter(({ pid }) => tree.has(pid));
+}
+
+/**
+ * プロセスとその子のプロセスが、始まってから使った CPU の時間（ミリ秒）。終わった子の分も入る。
+ * `/proc` の無い OS（macOS）か、読めなければ投げる。子が終わると時間は親へ移るので、顔ぶれが 2 回続けて同じになるまで読み直し、数え漏れと二重を避ける
+ */
+export async function treeCpuMs(root: number): Promise<number> {
+  const pidsOf = (tree: readonly ProcessCpu[]): string => tree.map(({ pid }) => pid).toSorted((a, b) => a - b).join(" ");
+  let before = await readTree(root);
+  for (let i = 0; i < TREE_READS; i += 1) {
+    const after = await readTree(root);
+    const total = after.reduce((sum, { cpuMs }) => sum + cpuMs, 0);
+    if (pidsOf(before) === pidsOf(after) && total > 0) return total;
+    before = after;
+  }
+  throw new Error("プロセスの CPU の時間を読めない");
 }
 
 /** `/proc/<番号>/stat` の中身。プロセスが無ければ null */
