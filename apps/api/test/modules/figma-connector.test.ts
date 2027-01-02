@@ -5,7 +5,7 @@ import type { Principal } from "@nd-factory/core/auth";
 import { describe, expect, it } from "vitest";
 import { UndeclaredEndpointError } from "../../src/modules/connectors/endpoints.ts";
 import { restUrlOf, ToolArgumentsError } from "../../src/modules/connectors/rest.ts";
-import { AI, CONNECTED, FLOW_INVALID, ME, NOT_FOUND, setup } from "./connection-harness.ts";
+import { AI, CONNECTED, FLOW_INVALID, ME, MISSION, NOT_FOUND, setup } from "./connection-harness.ts";
 import { textsOf } from "./connector-harness.ts";
 import { human, OTHER_TEAM, OUTSIDER, OWNER, refusal, type Result, TEAM } from "./world.ts";
 
@@ -187,6 +187,7 @@ describe("つなぐ所から読み取りまで", () => {
   it("ミッションのセッションの AI も、同じ範囲でつなげる", async () => {
     const w = world();
     await w.register();
+    w.relayFor({ ...MISSION, connector_team_id: TEAM });
     expect(await w.finish(w.approve(await w.start(undefined, AI)), AI)).toEqual(CONNECTED);
   });
 });

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { type Loaded, personOf } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/index.ts";
 import { failedAtLimit, pageOf } from "../teams/rules.ts";
-import { connectionsOf } from "./connections.ts";
+import { connectionsOf } from "./connection-teams.ts";
 import { hasEndpoint } from "./endpoints.ts";
 import { isOffered, NOT_FOUND, OFF, type Offer, type OfferHandle, refused, whenOffered } from "./gate.ts";
 import type { ConnectorRelayDeps } from "./ports.ts";

@@ -13,8 +13,8 @@ import { grantedDb } from "../../../packages/core/test/fakes/granted-db.ts";
 import type { ConnectorFnDeps } from "../src/entries/connector-fn.ts";
 import { createConnectorCipher } from "../src/modules/connectors/cipher.ts";
 import { FLAG_CACHE_MS, featureFlagsOf } from "../src/modules/saas/flags.ts";
-import { AT, base, CAP, CNN, GROUP_A, GROUP_B, fakeKms, fakeNotion, MCP_URL, nextTurn, seedTeamApp, setup, STORED, TEAM_APP, TEAM_CLIENT, textsOf } from "./modules/connector-harness.ts";
-import { OWNER, PRJ, SES, TEAM, uuid } from "./modules/world.ts";
+import { AT, base, CAP, CNN, fakeKms, fakeNotion, MCP_URL, nextTurn, seedTeamApp, setup, STORED, TEAM_APP, TEAM_CLIENT, textsOf } from "./modules/connector-harness.ts";
+import { OTHER_TEAM, OWNER, PRJ, SES, TEAM, uuid } from "./modules/world.ts";
 
 // コネクタの中継の起点を通した結合テスト（docs/nd-factory/connectors.md の「コネクタの中継」「コネクタの証明」）。証明の発行・表・トグル・
 // 操作の記録は本物の部品で、偽にするのは表の中身・KMS・相手の MCP サーバー・Lambda の実行環境だけである
@@ -224,41 +224,12 @@ describe("次の呼び出しから効く取り消し", () => {
   });
 });
 
-describe("アカウントグループ（#3252）", () => {
-  const OTHER = "cnn_01890a5d-ac96-774b-bcce-000000000063";
-
-  it("B だけにつないだ人が A のセッションから呼ぶと、つなぐ場所だけを返し、相手へ要求が届かない", async () => {
-    const w = await world({ connection: { account_group: GROUP_B } });
-    w.groups(GROUP_A, GROUP_B);
-    w.setSession({ account_group: GROUP_A });
-    const result = await w.search(await w.session((await w.issue()).proof));
-    expect([result.isError, textsOf(result).includes(SETTINGS_URL)]).toEqual([true, true]);
-    expect(w.upstream.requests).toEqual([]);
-    expect(w.seen.join()).not.toContain(GROUP_B);
-  });
-
-  it("両方につなぐと、A のセッションでは A の token だけが付く。B へ移した後の呼び出しは送らない", async () => {
-    const w = await world({ connection: { account_group: GROUP_A } });
-    w.groups(GROUP_A, GROUP_B);
-    // B の接続には、読める token の行を置かない。選ばれれば呼び出しが失敗する
-    w.connect({ connection_id: OTHER, account_group: GROUP_B });
-    w.setSession({ account_group: GROUP_A });
-    const client = await w.session((await w.issue()).proof);
-    expect((await w.search(client)).isError).toBe(false);
-    expect(new Set(w.upstream.requests.map(({ authorization }) => authorization))).toEqual(new Set([`Bearer ${TOKENS.access_token}`]));
-    const sent = w.upstream.requests.length;
-    w.connect({ account_group: GROUP_B });
-    expect((await w.search(client)).isError).toBe(true);
-    expect(w.upstream.requests).toHaveLength(sent);
-  });
-
-  it("token の更新を断られて接続の行を書き直しても、アカウントグループは変わらない", async () => {
-    const w = await world({ connection: { account_group: GROUP_A }, expiresInMs: 60_000 });
-    w.groups(GROUP_A);
-    w.setSession({ account_group: GROUP_A });
+describe("接続のチーム（#4198）", () => {
+  it("token の更新を断られて接続の行を書き直しても、チームは変わらない", async () => {
+    const w = await world({ expiresInMs: 60_000 });
     w.upstream.refresh = "other";
     await w.search(await w.session((await w.issue()).proof));
-    expect(w.stored()).toMatchObject({ schema_version: 2, state: "reauth_required", account_group: GROUP_A });
+    expect(w.stored()).toMatchObject({ state: "reauth_required", team_id: TEAM });
   });
 });
 
@@ -441,7 +412,7 @@ describe("自分で足したコネクタ（#2965）", () => {
   const MISSION = { consultation: { theme_id: `thm_${uuid(1)}`, web: false, mission: true } as never };
   it.each([
     ["公開のリポジトリを含むプロジェクト", { isPrivate: false }, {}],
-    ["ミッションのセッション", {}, MISSION],
+    ["ミッションのセッション", {}, { ...MISSION, connector_team_id: TEAM }],
   ])("%sでは、本人が選んだときだけ使う", async (_name, options, session) => {
     const results = [];
     for (const chosen of [{}, { chosen_project_ids: [PRJ] }] as Partial<ConnectorConnectionRow>[]) {
@@ -461,10 +432,12 @@ describe("自分で足したコネクタ（#2965）", () => {
     expect(w.upstream.requests).toEqual([]);
   });
 
-  it("ほかのアカウントグループのものは、在ることも出さない", async () => {
-    const w = await customWorld(custom("read", { account_group: GROUP_B }));
-    w.groups(GROUP_A, GROUP_B);
-    w.setSession({ account_group: GROUP_A });
+  it.each([
+    ["ほかのチームの", { team_id: OTHER_TEAM }, {}],
+    ["チームを選ばずに始めたミッションのセッションでは、どの", {}, MISSION],
+  ] as const)("%sものも、在ることも出さない", async (_name, over, session) => {
+    const w = await customWorld(custom("read", over));
+    w.setSession(session);
     expect(textsOf(await (await open(w)).callTool({ name: "connectors_list" }))).toBe("[]");
   });
 

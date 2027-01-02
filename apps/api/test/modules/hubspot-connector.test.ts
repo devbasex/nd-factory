@@ -3,7 +3,7 @@ import type { Client } from "@modelcontextprotocol/client";
 import { createMcpHandler, Server, type Tool } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import definition from "../../../../packages/contracts/data/feature-flags/connectors.hubspot.json" with { type: "json" };
-import { CONNECTED, ME, OFF, setup, SES_B, TAKEN } from "./connection-harness.ts";
+import { CONNECTED, ME, OFF, setup, SES_B, TAKEN, TEAM_B, TEAM_B_PRJ } from "./connection-harness.ts";
 import { textsOf } from "./connector-harness.ts";
 import { refusal, type Result, TEAM } from "./world.ts";
 
@@ -150,12 +150,12 @@ describe("つなぐ所から読み書きまで", () => {
     expect(w.hubspot.calls).toEqual([]);
   });
 
-  it("別のアカウントグループを選んだセッションからは使えない", async () => {
+  it("別のチームのセッションからは使えない", async () => {
     const w = world();
-    const b = await w.addGroup("取引先 B");
+    w.joinTeamB();
     await w.register();
-    await w.connected({ account_group: "default" });
-    const other = await w.session({ session_id: SES_B, account_group: b });
+    await w.connected();
+    const other = await w.session({ session_id: SES_B, project_id: TEAM_B_PRJ, team_id: TEAM_B });
     expect(await w.use(other, "search_crm_objects")).toEqual({ isError: true, text: expect.stringContaining("not connected") });
     expect(w.hubspot.calls).toEqual([]);
     expect((await w.use(await w.session(), "search_crm_objects")).isError).toBe(false);

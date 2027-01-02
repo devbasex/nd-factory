@@ -21,7 +21,7 @@ async function open(page: Page) {
   const world = newWorld();
   const server = { role: "member", groups: GROUPS.slice(0, 1), create: null as Reply | null, complete: null as Reply | null };
   const started = { ok: true, item: { state: FLOW, authorize_url: `${GOOGLE}?state=${FLOW}`, expires_at: "2099-01-01T00:00:00.000Z" } };
-  const saved = { ok: true, item: { connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", connector: "google_workspace", account_group: "default", state: "connected", enabled: true, version: 1 } };
+  const saved = { ok: true, item: { connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", connector: "google_workspace", team_id: TEAM, account_group: "default", state: "connected", enabled: true, version: 1 } };
   world.replies = {
     "users.get": { ok: true, item: { ...SELF, locale: "en" } },
     "feature_flags.get": { ok: true, item: { flags: ["connectors", "connectors.google_workspace", "account_groups"].map((name) => ({ name, on: true })) } },

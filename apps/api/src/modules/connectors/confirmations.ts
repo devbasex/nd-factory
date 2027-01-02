@@ -8,7 +8,7 @@ import type { FeatureFlags } from "../saas/index.ts";
 import { refOf } from "../secrets/account-group-choices.ts";
 import { pageOf } from "../teams/rules.ts";
 import type { ToolArguments } from "./cipher.ts";
-import { connectionsOf } from "./connections.ts";
+import { connectionsOf } from "./connection-teams.ts";
 import { NOT_FOUND, OFF, refused } from "./gate.ts";
 
 // 書き込みの確認を本人が読み、答える操作（docs/nd-factory/connectors.md の「書き込みの確認」）。確認を作るのも、答えの後に相手へ送るのも中継（relay-confirmations.ts）で、

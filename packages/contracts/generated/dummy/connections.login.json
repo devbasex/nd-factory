@@ -6,6 +6,7 @@
 "item": {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb10",
 "connector": "notion",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01",
 "state": "connected",
 "enabled": true,
@@ -17,6 +18,7 @@
 "item": {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb11",
 "connector": "notion",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa02",
 "state": "connected",
 "enabled": true,
@@ -28,6 +30,7 @@
 "item": {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb12",
 "connector": "notion",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa03",
 "state": "connected",
 "enabled": true,
@@ -39,6 +42,7 @@
 "item": {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb13",
 "connector": "notion",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa04",
 "state": "connected",
 "enabled": true,
@@ -50,6 +54,7 @@
 "item": {
 "connection_id": "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb14",
 "connector": "notion",
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
 "account_group": "acg_01935b4e-7c2a-7d10-8f3e-00000000fa05",
 "state": "connected",
 "enabled": true,
@@ -103,7 +108,7 @@
 {
 "ok": false,
 "status": 400,
-"reason": "account_group_required"
+"reason": "connection_team_required"
 },
 {
 "ok": false,

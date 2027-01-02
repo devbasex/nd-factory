@@ -27,14 +27,14 @@ const companyWrite = (read: Loaded<ConnectorCompanyRow> | null, next: Values & W
     ? putIfAbsent({ table: TABLE, item: rowToCreate(connectorCompanyCodec, { version: 1, ...next }), onConflict })
     : replaceRead({ table: TABLE, codec: connectorCompanyCodec, read, next: { ...read.row, ...next }, onConflict });
 
-/** 照合に使う、チームの会社のドメイン。まだ決めていないか、行を読めなければ空で、どのアカウントも合わない */
-export async function companyDomainsOf({ db }: Pick<HandlerContext, "db">, log: Pick<Logger, "warn">, holder_id: ConnectorCompanyRow["holder_id"]): Promise<readonly string[]> {
+/** 照合に使う、チームの会社のドメイン。まだ決めていなければ空、行を読めなければ null */
+export async function companyDomainsOf({ db }: Pick<HandlerContext, "db">, log: Pick<Logger, "warn">, holder_id: ConnectorCompanyRow["holder_id"]): Promise<readonly string[] | null> {
   const raw = await db.get(TABLE, connectorCompanyKey({ holder_id }), true);
   if (raw === null) return [];
   const read = readRow(connectorCompanyCodec, raw);
   if (read.ok) return read.row.company_domains;
   log.warn("チームの会社の行を読めない", { reason: read.reason });
-  return [];
+  return null;
 }
 
 const valuesOf = (read: Loaded<ConnectorCompanyRow> | null) => ({

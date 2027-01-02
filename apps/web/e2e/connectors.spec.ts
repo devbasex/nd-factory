@@ -19,6 +19,7 @@ const connection = (n: number, over: Row = {}): Row => ({
   connection_id: `cnn_01935b4e-7c2a-7d10-8f3e-00000000fb0${n}`,
   connector: "notion",
   host: null,
+  team_id: TEAM.team_id,
   account_group: "default",
   state: "connected",
   access: "read",
@@ -39,7 +40,7 @@ async function open(page: Page, { rows = [], groups = [FIRST], flags = {}, local
   const world = newWorld({ session: sessionRow() });
   pushLines(world, [humanLine(1)]);
   const server = { world, rows, started: {} as Row };
-  const changed = ({ connection_id, connector, account_group, state, enabled, version }: Row) => ({ ok: true, item: { connection_id, connector, account_group, state, enabled, version } });
+  const changed = ({ connection_id, connector, team_id, account_group, state, enabled, version }: Row) => ({ ok: true, item: { connection_id, connector, team_id, account_group, state, enabled, version } });
   world.replies = {
     "users.get": { ok: true, item: { ...SELF, locale } },
     "feature_flags.get": { ok: true, item: { flags: Object.entries({ plugins: true, account_groups: true, connectors: true, "connectors.notion": true, ...flags }).map(([name, on]) => ({ name, on })) } },
