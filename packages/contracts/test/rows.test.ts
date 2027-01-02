@@ -67,7 +67,7 @@ const SECRET_SHARE_ROWS = ["secret_share", "secret_share_target"];
 // フィーチャートグルの値（#1750）と SaaS オーナー（#1751）と開発者モード（#2209）と機能の使われ方（#2580）
 const SAAS_ROWS = ["global_flag", "user_flag", "notice_flag_mark", "archived_projects_mark", "saas_owner_mark", "saas_owner", "developer_mode", "usage_day"];
 // コネクタ（#2412）
-const CONNECTOR_ROW_NAMES = ["connector_connection", "connector_flow", "connector_value", "connector_login", "connector_turn", "connector_app", "connector_limit", "connector_confirmation", "connector_proof"];
+const CONNECTOR_ROW_NAMES = ["connector_connection", "connector_flow", "connector_value", "connector_login", "connector_turn", "connector_app", "connector_limit", "connector_company", "connector_confirmation", "connector_proof"];
 // 作った後に書き換えるため、行の書き手の設計の決定 2 で version を持たせた行の種類
 const REWRITTEN_ROWS = ["login", "login_subject", "login_link", "idempotency", "answer"];
 

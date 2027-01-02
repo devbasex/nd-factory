@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { MFA_REQUEST_NOTICE } from "@nd-factory/contracts/rows/notices";
 import { SAMPLE_SELF_ID } from "@nd-factory/contracts/operations";
 import usersGetDoc from "@nd-factory/contracts/generated/dummy/users.get.json";
 import { requestProblem } from "@nd-factory/contracts/reasons";
@@ -365,6 +366,17 @@ describe("コネクタの相手の許可のページからの戻り（#3320）",
     s.session.set("nd.connector", FLOW);
     as(await boot(s.deps), "restore_unavailable");
     expect(s.deps.history.replaceState).not.toHaveBeenCalled();
+  });
+});
+
+describe("確かめの依頼の通知（#4173）", () => {
+  it("サインインが切れているときに押すと、サインインを済ませた後に、通知の指す所へ戻る", async () => {
+    const before = setup({ href: `https://app.example.com${MFA_REQUEST_NOTICE.path}` });
+    await as(await boot(before.deps), "signin").signin("google");
+    const [sent] = before.auth.signinRedirect.mock.calls[0] as [{ state: { returnTo: string } }];
+    const after = setup({ href: "https://app.example.com/?code=c&state=s", returnTo: sent.state.returnTo });
+    as(await boot(after.deps), "ready");
+    expect(after.deps.history.replaceState).toHaveBeenLastCalledWith(null, "", MFA_REQUEST_NOTICE.path);
   });
 });
 

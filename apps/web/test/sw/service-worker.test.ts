@@ -332,6 +332,13 @@ describe("通知と、開いているページの一覧（#2290）", () => {
     expect(storage.calls).toEqual([]);
   });
 
+  it("確かめの依頼は、開いているすべてのページに知らせ、返事を待たずに通知も出す（#4173）", async () => {
+    const sw = await load(online("first"), [{ id: "a", visible: true }, { id: "b" }]);
+    await sw.lifecycle("push", pushOf({ kind: "mfa_request", tag: "mfa-request" }));
+    expect(sw.calls).toEqual(["notice-listed a mfa-request", "notice-listed b mfa-request"]);
+    expect(sw.shown).toHaveLength(1);
+  });
+
   it("送った後に答えられた依頼の通知は、出してすぐ閉じる", async () => {
     const sw = await load(online("first"), [{ id: "a", visible: true, reply: Promise.resolve("closed") }]);
     await sw.lifecycle("push", pushOf());

@@ -48,6 +48,7 @@ export const OPERATION_CLASSES: Record<string, OperationClass> = {
   "connector_apps.create": ONLINE,
   "connector_apps.update": ONLINE,
   "connector_apps.delete": ONLINE,
+  "connector_companies.update": ONLINE,
   "connector_limits.update": ONLINE,
   "seats.update": ONLINE,
   "seats.delete": ONLINE,

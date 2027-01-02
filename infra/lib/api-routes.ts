@@ -48,6 +48,11 @@ export function loadRoutes(raw: unknown): readonly ApiRoute[] {
   });
 }
 
+// api-fn へつなぐ 1 件の経路のパス。操作ごとに経路を作ると、操作が増えて HTTP API の経路の数の上限（既定で 300 件）を超え、反映が止まる（#4217）。
+// HTTP API は、より細かく書いた経路を先に選ぶので、ほかの関数へつなぐ操作の経路はこれに取られない
+// eslint-disable-next-line no-restricted-syntax -- 操作の経路でなく、すべての操作の経路を受ける 1 件のパス
+export const USER_ROUTE_PATH = "/v1/{proxy+}";
+
 const ROUTES: readonly ApiRoute[] = loadRoutes(routesData);
 
 export class ApiRoutes extends Construct {

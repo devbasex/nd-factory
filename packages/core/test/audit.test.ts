@@ -203,6 +203,34 @@ describe("auditItem", () => {
     expect(actorOfCreatedUser(unknown, USER)).toBe(unknown);
   });
 
+  // 現状固定: 省ける事実は、渡したものだけが決まった名前の列になる
+  const WAIT = "a".repeat(64);
+  const SHA = "b".repeat(40);
+  const SESSION = "ses_01890a5d-ac96-774b-bcce-b302099a8061";
+  const setting = { scope: "repo", key: "queue", action: "change" } as const;
+  it.each([
+    ["owner_id", { ownerId: USER }, USER],
+    ["setting", { setting }, setting],
+    ["settings", { settings: [setting] }, [setting]],
+    ["github", { github: { repository_id: null, kind: "push", outcome: "refused" } }, { repository_id: null, kind: "push", outcome: "refused" }],
+    ["browser", { browser: { event: "connected", origins: ["https://example.com"], reason: null } }, { event: "connected", origins: ["https://example.com"], reason: null }],
+    ["context_extension", { contextExtension: { wait_id: WAIT, answer: "extend" } }, { wait_id: WAIT, answer: "extend" }],
+    ["connector", { connector: { connector: null, tool: null, outcome: "done" } }, { connector: null, tool: null, outcome: "done" }],
+    ["placed_plugins", { placedPlugins: [{ session_id: SESSION, plugins: [] }] }, [{ session_id: SESSION, plugins: [] }]],
+    ["plugin", { plugin: { name: "acme", repository: "acme/web", path: "plugins/acme", before_commit_sha: null, after_commit_sha: SHA } }, { name: "acme", repository: "acme/web", path: "plugins/acme", before_commit_sha: null, after_commit_sha: SHA }],
+    ["mfa", { mfa: { event: "codes_locked" } }, { event: "codes_locked" }],
+    ["feature", { feature: "session_move" }, "session_move"],
+    ["saas", { saas: [{ kind: "owner", user_id: USER, action: "add" }] }, [{ kind: "owner", user_id: USER, action: "add" }]],
+  ] as const)("事実の列 %s は、渡したときだけ足す", (column, over, value) => {
+    const { pk: _pk, ...plain } = auditItem(entry(), projectsRename, clock).item!;
+    const { pk: _with, ...row } = auditItem(entry(over as Partial<AuditEntry>), projectsRename, clock).item!;
+    expect(row).toEqual({ ...plain, [column]: value });
+  });
+
+  it("SaaS 管理の変更の並びが空なら、列を持たない", () => {
+    expect(auditItem(entry({ saas: [] }), projectsRename, clock)).toEqual(auditItem(entry(), projectsRename, clock));
+  });
+
   it("UTC でない時刻と負の要素の番号は投げる", () => {
     expect(() => auditItem(entry({ at: "2026-11-21T12:04:05+09:00" }), projectsGet, clock)).toThrow();
     expect(() => auditItem(entry({ itemIndex: -1 }), projectsGet, clock)).toThrow();

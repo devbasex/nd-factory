@@ -328,8 +328,8 @@ describe("authorize: ミッションの証明", () => {
   const CLOSED = new Map([...table.matchAll(/^\| `([a-z_.]+)` \| (閉じる|要素ごと) \|/gm)].map((m) => [m[1]!, m[2]!]));
   const HUMAN_ONLY = OPERATIONS.filter((op) => op.humanOnly !== "never");
 
-  it("期待の表は、設計のいつも閉じる 21 個と後から足した 42 個と、要素ごとに決める 6 個を持つ", () => {
-    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(63);
+  it("期待の表は、設計のいつも閉じる 21 個と後から足した 43 個と、要素ごとに決める 7 個を持つ", () => {
+    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(64);
     // 後から足した閉じる操作。開発のセッションで変わった設定を本人が戻すもので、ミッションのセッションでできることを増やさないため（docs/nd-factory/mission-setting-plans.md の「会話の行と本人の「元に戻す」」）
     expect(CLOSED.get("setting_changes.revert")).toBe("閉じる");
     // 後から足した閉じる操作。本人のログインを預けるもので、本人だけがつなぐため（docs/nd-factory/mission-freedom.md と docs/nd-factory/connectors.md の「ログインの型」）
@@ -365,8 +365,10 @@ describe("authorize: ミッションの証明", () => {
     expect([...CLOSED].filter(([name, how]) => name.startsWith("mfa_") && how === "閉じる")).toHaveLength(12);
     // 後から足した閉じる操作。道具の説明は相手が書いた文で、AI に読ませず、AI に認めさせないため（docs/nd-factory/connector-connections.md の「道具を認める操作」）
     expect([CLOSED.get("connection_tools.list"), CLOSED.get("connection_tools.accept")]).toEqual(["閉じる", "閉じる"]);
+    // 後から足した閉じる操作。会社のドメインと使ってよい先は AI の書き込みを止める値なので、AI が自分で緩められないようにするため（docs/nd-factory/connector-connections.md の「チームの会社の操作」）
+    expect(CLOSED.get("connector_companies.update")).toBe("閉じる");
     // projects.create は、設計ではいつも閉じる操作だったが、分離の範囲の承認があり、見られる人が変わらない要素だけを通すようにした（docs/nd-factory/mission-setting-plans.md の「確定のカードを出さずに作るプロジェクト」）
-    expect([...CLOSED].flatMap(([name, how]) => (how === "要素ごと" ? [name] : [])).toSorted()).toEqual(["local_inputs.create", "projects.create", "session_containers.delete", "session_editors.close", "session_editors.extend", "session_editors.open"]);
+    expect([...CLOSED].flatMap(([name, how]) => (how === "要素ごと" ? [name] : [])).toSorted()).toEqual(["connector_apps.create", "local_inputs.create", "projects.create", "session_containers.delete", "session_editors.close", "session_editors.extend", "session_editors.open"]);
     expect(HUMAN_ONLY.map((op) => op.name)).toEqual(expect.arrayContaining([...CLOSED.keys()]));
   });
 
@@ -469,9 +471,19 @@ describe("authorize: 割り当てを移す途中（I2 の例外）", () => {
     const scope = fakeScope(table, { nameOnlyOperations: ["projects.get"] });
     expect(items(await authorize(delegation(OWNER, [P_MOVING]), projectsGet, [{ project_id: P_MOVING }], scope))).toEqual([NOT_FOUND]);
   });
+
+  it("読み手がほかのプロジェクトの移す先を返しても通さない", async () => {
+    const scope = { ...fakeScope(world()), transferTargetOf: async () => ({ projectId: P_MOVING, toTeamId: TEAM_A }) };
+    expect(items(await authorize(human(OWNER), projectsGet, [{ project_id: P_B }, { project_id: P_MOVING }], scope))).toEqual([NOT_FOUND, { decision: "allow", projectId: P_MOVING, role: "owner" }]);
+  });
 });
 
 describe("authorize: チームと本人の対象", () => {
+  it("委任がチームを指す読み出しは、読み手が返したほかのチームのプロジェクトを数えない", async () => {
+    const scope = { ...fakeScope(world()), projectsOfTeams: async () => [{ projectId: P_A, teamId: TEAM_A }, { projectId: P_B, teamId: TEAM_B }] };
+    expect(items(await authorize(delegation(OWNER, [P_A]), operationByName("usage.get")!, [{ team_id: TEAM_A }], scope))).toEqual([{ decision: "allow", projectId: null, role: "owner" }]);
+  });
+
   it("チームの操作は席で判定し、席の無いチームは 404、メンバーの持ち主だけの操作は 403", async () => {
     const table = world();
     const scope = fakeScope(table);

@@ -193,41 +193,52 @@ async function viewOf(principal: Principal, scope: ScopeReader): Promise<View> {
 
 type Seen = { readonly projectId: ProjectId | null; readonly role: SeatRole | null };
 
+type BoundSight = Extract<View, { kind: "bound" }>;
+type PersonSight = Extract<View, { kind: "person" }>;
+type TargetOf<K extends Target["kind"]> = Extract<Target, { kind: K }>;
+
+// 人でない主体に見えるか。役割は持たない
+function boundVisibility(view: BoundSight, target: Target): Seen | null {
+  if (target.kind === "project") return view.visible.has(target.projectId) ? { projectId: target.projectId, role: null } : null;
+  return target.kind === "none" ? { projectId: null, role: null } : null;
+}
+
+async function projectVisibility(view: PersonSight, op: OperationDef, item: unknown, target: TargetOf<"project">, scope: ScopeReader): Promise<Seen | null> {
+  // 見える集まりに入り、かつ本体の今の割り当てのチームに席がある（索引の値だけで通さない）
+  const role = target.teamId === null ? undefined : view.seats.get(target.teamId);
+  if (view.visible.has(target.projectId) && role !== undefined) return { projectId: target.projectId, role };
+  // I2 の例外: 割り当てを移す途中のプロジェクトの名前だけを読む要素は、移す先のチームの持ち主の本人にだけ通す。
+  // 持ち主の委任には通さない（受け入れの前のプロジェクトは、まだ割り当てたチームの中身ではない。Value 9）
+  if (view.principal.kind === "delegation") return null;
+  const transfer = await scope.transferTargetOf(op, item);
+  const isReceiver = transfer !== null && transfer.projectId === target.projectId && view.seats.get(transfer.toTeamId) === "owner";
+  return isReceiver ? { projectId: target.projectId, role: "owner" } : null;
+}
+
+async function teamVisibility(view: PersonSight, { teamId }: TargetOf<"team">, scope: ScopeReader): Promise<Seen | null> {
+  const role = view.seats.get(teamId);
+  if (role === undefined) return null;
+  // 委任は、委任した人の今の範囲と委任の範囲との重なりまで（docs/nd-factory/detail/api.md の「認可」）。チームの読み書きは
+  // そのチームに割り当てたプロジェクトの全部に及ぶ（月の使った額・上限額・既定の実行の設定など）ため、チームに今割り当てた
+  // プロジェクトが 1 件以上あり、その全部が委任の範囲に入るときだけ通す。1 つでも範囲の外にあるとき、0 件のときは、存在しない
+  // ときと同じに扱う（1 つのプロジェクトに絞った委任が、範囲の外のプロジェクトも合わせたチームの値を読めないように。0 件の
+  // チームは委任の範囲のどのプロジェクトも含まないので範囲の外であり、移したプロジェクト・永久にアーカイブしたプロジェクトのその月の額も
+  // 合計に入る。Value 9）
+  if (view.principal.kind === "delegation") {
+    const assigned = (await scope.projectsOfTeams([teamId])).filter((p) => p.teamId === teamId);
+    if (assigned.length === 0 || assigned.some((p) => !view.visible.has(p.projectId))) return null;
+  }
+  return { projectId: null, role };
+}
+
 // 見えるか。見えれば対象のプロジェクトと役割、見えなければ null
 async function visibility(view: View, op: OperationDef, item: unknown, target: Target, scope: ScopeReader): Promise<Seen | null> {
-  if (view.kind === "bound") {
-    if (target.kind === "project") return view.visible.has(target.projectId) ? { projectId: target.projectId, role: null } : null;
-    return target.kind === "none" ? { projectId: null, role: null } : null;
-  }
+  if (view.kind === "bound") return boundVisibility(view, target);
   switch (target.kind) {
-    case "project": {
-      // 見える集まりに入り、かつ本体の今の割り当てのチームに席がある（索引の値だけで通さない）
-      const role = target.teamId === null ? undefined : view.seats.get(target.teamId);
-      if (view.visible.has(target.projectId) && role !== undefined) return { projectId: target.projectId, role };
-      // I2 の例外: 割り当てを移す途中のプロジェクトの名前だけを読む要素は、移す先のチームの持ち主の本人にだけ通す。
-      // 持ち主の委任には通さない（受け入れの前のプロジェクトは、まだ割り当てたチームの中身ではない。Value 9）
-      if (view.principal.kind === "delegation") return null;
-      const transfer = await scope.transferTargetOf(op, item);
-      if (transfer !== null && transfer.projectId === target.projectId && view.seats.get(transfer.toTeamId) === "owner") {
-        return { projectId: target.projectId, role: "owner" };
-      }
-      return null;
-    }
-    case "team": {
-      const role = view.seats.get(target.teamId);
-      if (role === undefined) return null;
-      // 委任は、委任した人の今の範囲と委任の範囲との重なりまで（docs/nd-factory/detail/api.md の「認可」）。チームの読み書きは
-      // そのチームに割り当てたプロジェクトの全部に及ぶ（月の使った額・上限額・既定の実行の設定など）ため、チームに今割り当てた
-      // プロジェクトが 1 件以上あり、その全部が委任の範囲に入るときだけ通す。1 つでも範囲の外にあるとき、0 件のときは、存在しない
-      // ときと同じに扱う（1 つのプロジェクトに絞った委任が、範囲の外のプロジェクトも合わせたチームの値を読めないように。0 件の
-      // チームは委任の範囲のどのプロジェクトも含まないので範囲の外であり、移したプロジェクト・永久にアーカイブしたプロジェクトのその月の額も
-      // 合計に入る。Value 9）
-      if (view.principal.kind === "delegation") {
-        const assigned = (await scope.projectsOfTeams([target.teamId])).filter((p) => p.teamId === target.teamId);
-        if (assigned.length === 0 || assigned.some((p) => !view.visible.has(p.projectId))) return null;
-      }
-      return { projectId: null, role };
-    }
+    case "project":
+      return projectVisibility(view, op, item, target, scope);
+    case "team":
+      return teamVisibility(view, target, scope);
     case "user":
       return target.userId === view.principal.userId ? { projectId: null, role: null } : null;
     case "none":

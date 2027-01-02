@@ -61,6 +61,7 @@ const userOnly: readonly string[] = [
   API_ENV_NAMES.tokenUrl,
   API_ENV_NAMES.idpNames,
   API_ENV_NAMES.enabledIdps,
+  API_ENV_NAMES.servedEndpoint,
   API_ENV_NAMES.notifySecretPrefix,
   API_ENV_NAMES.vapidPublicKey,
   API_ENV_NAMES.vapidPrivateKeyId,

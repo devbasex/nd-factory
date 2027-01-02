@@ -2,9 +2,9 @@ import { z } from "zod";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { uuid as uuidValue } from "../rows/common.ts";
-import { connectorAppRow, connectorId } from "../rows/connectors.ts";
+import { companyDomains, connectorAppRow, connectorId } from "../rows/connectors.ts";
 import { at, version } from "./fields.ts";
-import { OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
+import { missionClosed, OWNER_ONLY, OWNER_ONLY_IDEMPOTENT, ownedBy } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, one } from "./samples.ts";
 import { teamScopeItem } from "./team-scope.ts";
@@ -43,9 +43,11 @@ export const CONNECTOR_APP_OPERATIONS = [
     reasons: [FEATURE_DISABLED],
     examples: { normal: [list(APPS)], edge: [list([])], after: { "connector_apps.create": CREATED, "connector_apps.update": REPLACED } },
   }),
-  human("connector_apps.create", ["F3"], "connector_apps.list", { ...OWNER_ONLY_IDEMPOTENT, ...AUDITED, secretInput: true }, {
+  // company_domains は、チームの会社のドメイン（connector_companies の同じ行）を書き換える。省けば変えない。
+  // 添えた要素は、connector_companies.update と同じ理由でミッションの証明に閉じる
+  human("connector_apps.create", ["F3"], "connector_apps.list", { ...OWNER_ONLY_IDEMPOTENT, ...AUDITED, secretInput: true, ...missionClosed("/t/{team_id}?item=connectors", "per_item") }, {
     fields: CREATE_FIELDS,
-    item: itemWith(CREATE_FIELDS, { ...target, idempotency_key: uuidValue }),
+    item: itemWith(CREATE_FIELDS, { ...target, company_domains: companyDomains.optional(), idempotency_key: uuidValue }),
     sameTarget,
     secretFields: ["client_secret"],
     reasons: [

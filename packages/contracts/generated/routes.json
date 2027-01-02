@@ -470,6 +470,20 @@
 
 {
 "method": "POST",
+"path": "/v1/connector_companies/get",
+"operation": "connector_companies.get",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
+"path": "/v1/connector_companies/update",
+"operation": "connector_companies.update",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/connector_limits/list",
 "operation": "connector_limits.list",
 "endpoint": "user"

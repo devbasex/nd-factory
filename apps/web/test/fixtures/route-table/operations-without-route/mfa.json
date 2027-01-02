@@ -1,5 +1,5 @@
 {
-  "reason": "多要素認証の操作。トグル mfa が Off の間はどれも断る。設定の「多要素認証」と確認のダイアログ（#3717）と、スマートフォンの確かめのページ（#3514）を作るときにページへ割り当て、ここから外す",
+  "reason": "多要素認証の操作。トグル mfa が Off の間はどれも断る。設定の「多要素認証」と確認のダイアログ（#3717）と、スマートフォンで確かめる PC の側（#3514）を作るときにページへ割り当て、ここから外す",
   "operations": [
     "mfa_challenges.create",
     "mfa_methods.create",
@@ -9,8 +9,6 @@
     "mfa_confirmations.create",
     "mfa_recoveries.create",
     "mfa_phone_requests.create",
-    "mfa_phone_requests.list",
-    "mfa_phone_requests.delete",
-    "mfa_phone_answers.create"
+    "mfa_phone_requests.delete"
   ]
 }

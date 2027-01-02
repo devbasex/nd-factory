@@ -16,7 +16,7 @@ function Page(props: Props) {
   useNoticeRequests(props);
   return null;
 }
-const pageOf = (over: Partial<Props> = {}): Props => ({ listed: new Set(), reload: vi.fn(), isClosed: async () => false, open: vi.fn(), ...over });
+const pageOf = (over: Partial<Props> = {}): Props => ({ listed: new Set(), reload: vi.fn(), isClosed: async () => false, open: vi.fn(), phoneAsked: vi.fn(), ...over });
 const send = async (data: unknown) => {
   const port = { postMessage: vi.fn() };
   await act(async () => void worker.dispatchEvent(Object.assign(new Event("message"), { data, ports: [port] })));
