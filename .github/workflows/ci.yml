@@ -112,7 +112,7 @@ jobs:
           "$dir/plugins/ndf/bin/ndf" --version
           echo "$dir/plugins/ndf/bin" >> "$GITHUB_PATH"
       - name: 文書の断片と用語集とヘルプの目次と定期の回の知らせの結合のテスト
-        run: npm run test:integration -- assembled-docs help-catalog ci-schedule
+        run: npm run test:integration -- assembled-docs help-catalog ci-schedule data-form-number
 
   # 単体テストとスタックのテストを 3 つのシャードに分けて打つ。1 つのジョブでは単体テストだけで 397〜521 秒かかり、7 分に収まらない（#1953）
   check-test:

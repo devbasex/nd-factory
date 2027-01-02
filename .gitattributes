@@ -1,0 +1,3 @@
+# 両側が違う値へ変えたら、行ごとに混ぜず、衝突として残す（マーカーは入れない）。npm run generate が番号を決め直す
+# （docs/nd-factory/detail/ci.md の「データの形の番号を上げる」）
+packages/contracts/data/data-form.json merge=binary
