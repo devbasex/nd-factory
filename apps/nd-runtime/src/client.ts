@@ -73,7 +73,11 @@ export type SendResult =
   | { kind: "rejected"; status: number; reason: string; response?: ResponseNote };
 
 export type Rejected = Extract<SendResult, { kind: "rejected" }>;
-/** 要求ごと断られた（`rejected`）ときの処理。結果を返す前に 1 回呼ぶ。止まる・待つ・送り直すは、返した結果から呼び手が決める */
+/**
+ * 要求ごと断られた（`rejected`）ときの処理。結果を返す前に 1 回呼ぶ。止まる・待つ・送り直すは、返した結果から呼び手が決める。
+ * 渡さない呼び出しは型の検査で落ちる。決まりは docs/nd-factory/refusal-rules.md の「断られた要求の扱い」にある。
+ * 直し方: 同じものをもう送らないようにするなど、その呼び出しだけの後始末を渡す。何もしなくてよければ `() => undefined` を渡し、その理由を呼び出しのそばのコメントに書く
+ */
 export type OnRejected = (failed: Rejected) => void;
 
 /** サーバーの値から、リクエストの間隔（秒）を決める。2 秒より短い値と読めない値は 2 秒 */
@@ -190,7 +194,8 @@ async function unauthorized(ctx: ClientContext, state: RuntimeState, got: Receiv
   return retries.proof >= PROOF_RETRY_LIMIT ? await reregister() : null;
 }
 
-export async function sendSigned(route: MachineRoute, body: unknown, ctx: ClientContext, onRejected?: OnRejected): Promise<SendResult> {
+/** 署名つきの要求を 1 つ送り、結果を分けて返す。`onRejected` は、要求ごと断られたときの、呼び手の処理で、省けない（決まりは docs/nd-factory/refusal-rules.md の「断られた要求の扱い」、直し方は `OnRejected` の説明） */
+export async function sendSigned(route: MachineRoute, body: unknown, ctx: ClientContext, onRejected: OnRejected): Promise<SendResult> {
   // 署名つきの要求は転送に従わず、状態ごとに結果を分けて返す（401・426・429 の本文を読む）。横断の部品の `callHttp` は https だけで 429・5xx を自動で繰り返すので通さない
   // eslint-disable-next-line no-restricted-globals -- nd ランタイムの署名つきの要求は自分で再送の方針を持つ
   const doFetch = ctx.fetch ?? fetch;
@@ -215,7 +220,7 @@ export async function sendSigned(route: MachineRoute, body: unknown, ctx: Client
     const result = refused ?? (got.status === 401 ? await unauthorized(ctx, state, got, retries, now()) : await settled(ctx, state, got, now()));
     if (result?.kind === "rejected") {
       const failed = { ...result, response: noteOf(got, isSigned) };
-      onRejected?.(failed);
+      onRejected(failed);
       return failed;
     }
     if (result !== null) return result.kind === "retry" ? { ...result, response: noteOf(got, isSigned) } : result;

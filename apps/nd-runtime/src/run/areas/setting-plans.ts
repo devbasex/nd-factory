@@ -24,7 +24,8 @@ export function createArea({ base: { log }, link: { exchange, finish }, readings
     const item = plans.next();
     if (item === null) return {};
     const sender: Pick<SettingPlanRequest, "role"> = await roleOf(item);
-    const { data, failed } = await exchange("setting_plans", "setting_plans/create", { session_id: item.container_id, changes: item.changes, ...sender }, settingPlanResponse, [item.container_id]);
+    // 断られても、ここでは何もしない: 下で、送れなかった結果をコマンドへ書き戻し、依頼を片付ける
+    const { data, failed } = await exchange("setting_plans", "setting_plans/create", { session_id: item.container_id, changes: item.changes, ...sender }, settingPlanResponse, [item.container_id], () => undefined);
     const result: SettingPlanResult | null = data !== null ? (item.hold === true ? holdResultOf(data.result, sender.role) : data.result) : failed.kind === "rejected" ? { result: "failed", text: rejectedText(failedOf(failed)) } : null;
     if (result !== null) {
       const place = (await sessions.places()).find((p) => p.container_id === item.container_id);

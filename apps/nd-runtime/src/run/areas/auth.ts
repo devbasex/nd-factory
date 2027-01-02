@@ -22,7 +22,8 @@ export function createArea({ base: { log, now, waker }, link: { exchange, finish
   /** NDF の認証のログイン・取り消し・認証を外す指示を受け取り、裏で進める */
   const doAuthLogins = async (): Promise<Step> => {
     authLoginsDue = false;
-    const { data, failed } = await exchange("auth_logins", "auth_logins/list", { removals: true }, authLoginsResponse);
+    // 断られても、ここでは何もしない: 受け取りの要求で失うものは無く、繰り返さないことは下で authLoginsDue に残す
+    const { data, failed } = await exchange("auth_logins", "auth_logins/list", { removals: true }, authLoginsResponse, [], () => undefined);
     if (failed !== null) {
       authLoginsDue = isUnanswered(failed);
       return handleFailure(failed);
@@ -35,7 +36,8 @@ export function createArea({ base: { log, now, waker }, link: { exchange, finish
   const doAuthReports = async (): Promise<Step> => {
     const reports = ndfAuths.reports().slice(0, NDF_AUTHS_MAX);
     const statuses = ndfAuths.statuses();
-    const { failed } = await exchange("auth_reports", "auth_reports/create", { reports, ...(statuses === undefined ? {} : { statuses }) }, authReportsResponse);
+    // 断られても、ここでは何もしない: 受けられたときと同じく、下で知らせを片付けて送り直さない
+    const { failed } = await exchange("auth_reports", "auth_reports/create", { reports, ...(statuses === undefined ? {} : { statuses }) }, authReportsResponse, [], () => undefined);
     if (isSettled(failed)) ndfAuths.sent(reports, statuses);
     return await finish(failed);
   };

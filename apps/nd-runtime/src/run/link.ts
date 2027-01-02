@@ -64,10 +64,10 @@ type LinkState = {
 export type Link = LinkState & {
   /** これから送る種類と時刻と、特定のセッションの分を運ぶ要求なら、運ぶセッション（コンテナ）の ID を覚える。ID は失敗の行に残す */
   mark(kind: RequestKind, sessions?: readonly string[]): void;
-  /** 1 回送り、応答を読む。形の違う応答は `UNREADABLE` にする。運ぶセッションが `mark` の後に決まるときは `sessions` で渡す。`onRejected` は、要求ごと断られたときの、呼び手の処理 */
-  request<T>(route: MachineRoute, body: unknown, shape: z.ZodType<T>, sessions?: readonly string[], onRejected?: OnRejected): Promise<Answer<T>>;
-  /** 種類を覚えて 1 回送り、応答を読む。束で送るときの `sessions` は、件ごとに同じ順で並べ、どのセッションの分か分からない件は null にする。`onRejected` は `request` と同じで、束の中の 1 件だけが断られたときは呼ばない */
-  exchange<T>(kind: RequestKind, route: MachineRoute, body: unknown, shape: z.ZodType<T>, sessions?: readonly (string | null)[], onRejected?: OnRejected): Promise<Answer<T>>;
+  /** 1 回送り、応答を読む。形の違う応答は `UNREADABLE` にする。運ぶセッションが `mark` の後に決まるときは `sessions` で渡す。`onRejected` は、要求ごと断られたときの、呼び手の処理で、省けない（決まりは docs/nd-factory/refusal-rules.md の「断られた要求の扱い」、直し方は `OnRejected` の説明） */
+  request<T>(route: MachineRoute, body: unknown, shape: z.ZodType<T>, sessions: readonly string[] | undefined, onRejected: OnRejected): Promise<Answer<T>>;
+  /** 種類を覚えて 1 回送り、応答を読む。束で送るときの `sessions` は、件ごとに同じ順で並べ、どのセッションの分か分からない件は null にする。`onRejected` は、要求ごと断られたときの、呼び手の処理で、省けない（決まりは docs/nd-factory/refusal-rules.md の「断られた要求の扱い」、直し方は `OnRejected` の説明）。束の中の 1 件だけが断られたときは呼ばない */
+  exchange<T>(kind: RequestKind, route: MachineRoute, body: unknown, shape: z.ZodType<T>, sessions: readonly (string | null)[], onRejected: OnRejected): Promise<Answer<T>>;
   /** 1 回のやり取りを終える */
   finish(failed: SendFailure | null): Promise<Step>;
   /** 直前に送った要求（`lastRequestKind`）の、送れなかった結果を扱う。止めるときは終了コードを返す */
@@ -227,7 +227,7 @@ export function createLink(base: RunBase, sendTimes: readonly number[] | null, o
     if (sessions !== undefined) streaks.carry(sessions);
     const result = await sendSigned(route, body, ctx, (failed) => {
       onRefused({ route, body, sessions: streaks.carried(), failed });
-      onRejected?.(failed);
+      onRejected(failed);
     });
     if (result.kind !== "ok") return { data: null, failed: result };
     const parsed = shape.safeParse(result.body);
@@ -243,7 +243,7 @@ export function createLink(base: RunBase, sendTimes: readonly number[] | null, o
   return Object.assign(state, {
     mark,
     request,
-    exchange: async (kind, route, body, shape, sessions = [], onRejected) => {
+    exchange: async (kind, route, body, shape, sessions, onRejected) => {
       mark(kind, sessions.filter((id) => id !== null));
       const answer = await request(route, body, shape, undefined, onRejected);
       if (answer.failed === null) for (const item of refusedItems(route, body, answer.data, sessions)) onRefused(item);
