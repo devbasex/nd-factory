@@ -7,7 +7,7 @@ import type { ChangeMarks } from "../shared/change-marks.ts";
 import { onStaleReads } from "../shared/stale-reads.ts";
 import { SESSION_CONTAINER } from "./session-list.ts";
 
-// 枠の一覧の 3 つの読み出し（PC・動いている会話・セッションのコンテナ）を、変わった分だけ送る（docs/nd-factory/detail/web-data.md の「変化の印での読み直し」）。
+// 枠の一覧の 3 つの読み出し（PC・動いている会話・セッションのコンテナ）を、変わった分だけ送る（docs/nd-factory/detail/web-reload.md の「変化の印での読み直し」）。
 // 前に読めた行を持ち、変わった分だけを読んで重ね、一覧の全部を読んだときと同じ形の応答で返す。
 // 読み出しの部品（useScreenRead）は、端末への写しと失効の確かめを今のまま行う
 

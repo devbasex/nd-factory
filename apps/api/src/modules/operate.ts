@@ -7,7 +7,7 @@ import type { Db } from "@nd-factory/core/db";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { type Id, newId } from "@nd-factory/core/ids";
 
-// サーバーの中から、フロントがふだん呼ぶ操作を、同じ形の検証・同じ認可・同じハンドラーで呼ぶ（docs/nd-factory/detail/api.md の「設定の案」）。
+// サーバーの中から、フロントがふだん呼ぶ操作を、同じ形の検証・同じ認可・同じハンドラーで呼ぶ（docs/nd-factory/detail/setting-plans.md の「設定の案」）。
 // 書き込みは返すだけで、確定するのは呼び手である
 
 /** 操作を 1 件呼ぶ。形に合わないか、認可が断ったものは、dispatch と同じ理由で返す */

@@ -18,7 +18,7 @@ import { branchName, sessionName, unsavedWork } from "./session-containers.ts";
 
 // 設定の案の行。ファイルの名前に plan を使わない（理由は operations/setting-proposals.ts の先頭と同じ）
 
-// ---- 設定の案（#1598。docs/nd-factory/detail/api.md の「設定の案」） ----
+// ---- 設定の案（#1598。docs/nd-factory/detail/setting-plans.md の「設定の案」） ----
 
 // 1 つの案の変更の数の上限
 export const SETTING_PLAN_CHANGES_MAX = 10;

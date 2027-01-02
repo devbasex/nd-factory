@@ -1,4 +1,4 @@
-// 設定の案（docs/nd-factory/detail/api.md の「設定の案」）の操作の形。ファイルの名前に plan を使わない。packages/contracts で名前に plan を含むファイルは、料金プランの値とみなされる（.dependency-cruiser.cjs の PLAN_VALUE_FILES）
+// 設定の案（docs/nd-factory/detail/setting-plans.md の「設定の案」）の操作の形。ファイルの名前に plan を使わない。packages/contracts で名前に plan を含むファイルは、料金プランの値とみなされる（.dependency-cruiser.cjs の PLAN_VALUE_FILES）
 import { z } from "zod";
 import { capacity } from "../capacity.ts";
 import { FEATURE_DISABLED } from "../feature-flags.ts";
@@ -13,7 +13,7 @@ import { IDEMPOTENT, missionClosed, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { list, MACHINE, one, PROJECT_A, uuid } from "./samples.ts";
 import { secretToRegister, settingsBackupFile, settingsBackupIndex } from "./settings-backups.ts";
 
-// F43: 会話の AI が書いた設定の案と設定の控えの取り込みの案と、その確定（#1598。docs/nd-factory/detail/api.md の「設定の案」）。読むのも確定するのも、本人のログインだけ。
+// F43: 会話の AI が書いた設定の案と設定の控えの取り込みの案と、その確定（#1598。docs/nd-factory/detail/setting-plans.md の「設定の案」）。読むのも確定するのも、本人のログインだけ。
 // 確定は、変更の種類ごとに、フロントがふだん呼ぶ同じ操作を同じ認可で呼ぶ。設定ごとの書き込みの道を別に作らない（I14・I46・I47）
 const { read, human } = ownedBy("#1598");
 

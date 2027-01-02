@@ -17,7 +17,7 @@ import { containerPlace } from "./hook.ts";
 import type { Io } from "./io.ts";
 import { SUB_ISSUE_RULE } from "./sub-patrols.ts";
 
-// 本人が確定する変更の「設定の案」（#2078。docs/nd-factory/detail/api.md の「設定の案」）。ほかの設定は、AI がミッションの証明で API を直に呼ぶ。ミッションのセッションの中の `nd-settings` は、
+// 本人が確定する変更の「設定の案」（#2078。docs/nd-factory/detail/setting-plans.md の「設定の案」）。ほかの設定は、AI がミッションの証明で API を直に呼ぶ。ミッションのセッションの中の `nd-settings` は、
 // 今の設定を読むことと、案を書くことと、PC を追加する手順を読むことだけができ、確定する下位のコマンドを持たない。開発のセッションでは、自分のプロジェクトの設定を読むこと（#3877）と、自分のプロジェクトに関わる案を書くこと（#3673・#3975）と、登録する値を預けること（#4071）だけができる。コンテナはマシンの鍵を持たないので、共有の場所（`/nd-relay/<コンテナ>/setting-plans/`）へ依頼を書き、
 // nd ランタイムがマシンの鍵で API へ送り、結果を書き戻す。どちらのセッションかと、本人の権限を確かめるのは API である
 

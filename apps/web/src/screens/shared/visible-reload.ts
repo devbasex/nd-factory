@@ -4,7 +4,7 @@ import { RELOAD_INTERVAL_MS } from "../../offline/sync.ts";
 import { PollingShownContext } from "./foreground-polling.ts";
 import { usePollWhile } from "./poll.ts";
 
-// ページが見えている間、そろえ方と同じ間隔で読み直す（web-data.md の「つながったときのそろえ方」）。
+// ページが見えている間、そろえ方と同じ間隔で読み直す（web-reload.md の「つながったときのそろえ方」）。
 // 隠れている間とつながっていない間は読まない
 export function useVisibleReload(reload: () => void, io: ScreenIo): void {
   usePollWhile(reload, true, RELOAD_INTERVAL_MS, io);

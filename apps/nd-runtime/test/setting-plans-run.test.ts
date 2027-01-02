@@ -11,7 +11,7 @@ import { createHarness, type Harness } from "./fixtures/run-harness.ts";
 import { jsonlLine } from "./fixtures/sessions.ts";
 import { fakeIo } from "./support.ts";
 
-// コンテナの中の `nd-settings` が共有の場所へ書いた依頼を、nd ランタイムがサーバーへ送り、結果をコマンドが出すまで（docs/nd-factory/detail/api.md の「設定の案」）。
+// コンテナの中の `nd-settings` が共有の場所へ書いた依頼を、nd ランタイムがサーバーへ送り、結果をコマンドが出すまで（docs/nd-factory/detail/setting-plans.md の「設定の案」）。
 // コンテナの中の `sh` は、共有の場所を一時のディレクトリに読み替えて、本物を動かす
 
 const SES = "ses_01890a5d-ac96-774b-bcce-0000000000a1";

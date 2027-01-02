@@ -295,7 +295,7 @@ export async function migrateSaas(deps: MigrateDeps, migrateId: string): Promise
   deps.log.info("saas_first_owner", { result });
 }
 
-// 前に永久にアーカイブしたプロジェクトへ、削除待ちの行を足す 1 回の移行（docs/nd-factory/detail/database.md の「永久にアーカイブしたプロジェクトの片付け」）。
+// 前に永久にアーカイブしたプロジェクトへ、削除待ちの行を足す 1 回の移行（docs/nd-factory/detail/data-retention.md の「永久にアーカイブしたプロジェクトの片付け」）。
 // 割り当ての履歴のアーカイブの行（team_id の無い行）を表 projects の全走査で探し、その確定の時刻をアーカイブの時刻にする。もう削除待ちの行があれば変えない。
 // 最後まで走査して読めない行が無かったときだけ、終えた印を書く。印が無ければ、次の回が初めからやり直す
 export async function markArchivedProjects(deps: MigrateDeps): Promise<void> {
