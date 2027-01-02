@@ -10,7 +10,7 @@ import { CapacityNote } from "../shared/capacity-note.tsx";
 import type { ScreenReadView } from "../shared/read.ts";
 import type { PickSource } from "./attach-target.ts";
 import { useDocumentLocation } from "./document-url.ts";
-import { HtmlFrame, RunnableHtmlFrame } from "./html-frame.tsx";
+import { HtmlFrame, RemovedNote, RunnableHtmlFrame } from "./html-frame.tsx";
 import { ID_PREFIX } from "./id-prefix.ts";
 import type { OpenDocument } from "./links.ts";
 import { type Heading, markdownTree } from "./markdown.ts";
@@ -125,7 +125,10 @@ export function DocumentView({ text, format, title, source, open, documentTo, ru
         {tree !== null ? (
           <MarkdownView tree={tree} open={open} documentTo={documentTo} />
         ) : format === "html" && !source ? (
-          runnable ? <RunnableHtmlFrame key={frameKey} {...frame} source={pickSource} /> : <HtmlFrame key={frameKey} {...frame} />
+          <>
+            <RemovedNote html={text} />
+            {runnable ? <RunnableHtmlFrame key={frameKey} {...frame} source={pickSource} /> : <HtmlFrame key={frameKey} {...frame} />}
+          </>
         ) : (
           <p className="nd-plain">{text}</p>
         )}

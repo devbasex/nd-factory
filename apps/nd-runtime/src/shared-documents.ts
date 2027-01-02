@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { DOCUMENT_MAX_BYTES, sharedDocumentIdOf } from "@nd-factory/contracts/document-outline";
+import { DOCUMENT_MAX_BYTES, REMOVED_HTML_ELEMENTS, sharedDocumentIdOf } from "@nd-factory/contracts/document-outline";
 import { type ProjectDocumentPlace, projectDocumentPlace, type SharedDocumentPlace, sharedDocumentPlace } from "@nd-factory/contracts/machine-endpoint";
 import { createClock } from "@nd-factory/core/clock";
 import { type DocumentFormat, formatOf, titleOf } from "@nd-factory/core/document-title";
@@ -45,12 +45,22 @@ const USAGE = `使い方: nd-doc <コマンド>
   remove <URL>                     共有文書を削除する
 自分で作成したコンテナでは、現在のリポジトリの origin からプロジェクトを選ぶ。1 つに決まらないときは、どのコマンドにも --project <プロジェクトの ID> を付ける`;
 
-/** フロントの枠の中で動かない書き方（shared-documents.md の「残る危険と、受け入れる理由」）。見つけても公開は止めない */
+/** フロントの枠の中で動かない書き方（shared-documents.md の「残る危険と、受け入れる理由」） */
 const NOT_RUNNING: readonly { readonly pattern: RegExp; readonly text: string }[] = [
   { pattern: /\bsrc\s*=\s*["']?(?:https?:)?\/\//i, text: "外部の画像・スクリプトはフロントで読み込めません。ファイルの中に埋め込んでください" },
   { pattern: /<link\b[^>]*\bhref\s*=\s*["']?(?:https?:)?\/\//i, text: "外部の CSS はフロントで読み込めません。ファイルの中に埋め込んでください" },
   { pattern: /\blocalStorage\b/, text: "localStorage はフロントで動きません" },
 ];
+const REMOVED_TAG = new RegExp(`<(?:${REMOVED_HTML_ELEMENTS.join("|")})(?=[\\s/>])`, "i");
+/** コメントとスクリプトの中は要素にならず、フロントも取り除かない */
+const NOT_ELEMENTS = /<!--[\s\S]*?-->|<script\b[\s\S]*?<\/script\s*>/gi;
+
+/** フロントの枠の中で動かないものへの注意。見つけても公開は止めない */
+function warningsOf(html: string): readonly string[] {
+  const warnings = NOT_RUNNING.filter(({ pattern }) => pattern.test(html)).map(({ text }) => text);
+  if (!REMOVED_TAG.test(html.replace(NOT_ELEMENTS, ""))) return warnings;
+  return [...warnings, `${REMOVED_HTML_ELEMENTS.join("・")} の要素は、フロントで取り除かれます。場面を切り替えるモックなら、場面を同じページの中に並べてください`];
+}
 
 /** 理由のコードと、次にすることを添えて止める */
 class Refusal extends Error {
@@ -290,7 +300,7 @@ async function readDocument(file: string, io: Io): Promise<{ readonly name: stri
   if (text.includes("\0")) throw notDocument;
   const secret = secretShapeIn(text);
   if (secret !== null) throw new Refusal("document_has_secret", `${secret.line} 行目に、秘密の値の形をした文字（${secret.name}）があります。削除してから公開してください`);
-  if (format === "html") for (const { pattern, text: warning } of NOT_RUNNING) if (pattern.test(text)) io.err(`注意: ${warning}`);
+  if (format === "html") for (const warning of warningsOf(text)) io.err(`注意: ${warning}`);
   return { name: FILE_NAMES[format], text };
 }
 

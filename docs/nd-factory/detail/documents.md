@@ -143,6 +143,8 @@ mermaid は文書の文字から SVG を作るので、フロントの中で動�
 HTML は見た目を変えずに、`sandbox` の iframe の `srcdoc` で描く。文書のスクリプトは動かさない。動かすのは、[共有文書で「動かす」を押した間](#共有文書の-html-を動かす) だけである。その間と、[要素を選ぶ間](#共有文書の要素を選ぶ) は、別の枠を使う。
 
 - フロントが `DOMParser` で読み、`script`・`base`・`meta http-equiv`・`iframe`・`frame`・`object`・`embed` を外してリンクを書き直す。これはリンクを働かせるためで、守りは次の 2 つが持つ
+- 外す要素のうち、`script` と `meta` を除く `base`・`iframe`・`frame`・`object`・`embed` のどれかがあれば、表示できない部分があることを文書の上に 1 行で出す。黙って外すと、書き忘れなのか表示できないのかを、読む人が見分けられないためである。リポジトリの文書でも出し、ソースの表示では出さない
+- この 5 つの一覧は `packages/contracts/src/document-outline.ts` だけに置き、[`nd-doc publish` の注意](session-claude.md#共有文書を出す) も同じものを読む。別々に持つと、フロントで外れるのに、公開した AI には伝わらない要素ができる
 - `sandbox` に `allow-scripts`・`allow-same-origin`・`allow-forms` を付けない。付けるのは、押したリンクを開くための許可だけ
 - 先頭に CSP と `<base href="about:srcdoc">` を入れる。CSP は、ファイルに埋め込んだ CSS・画像・フォントのほかを読ませず、フォームも送らせない。base が無いと、HTML の中の目次を押したときに枠の中で nd-factory のフロントが開く
 - リンクの行き先の判定は [Markdown](#markdown-の描き方) と同じである。一覧にある文書はページの全体で、外の `https:` は新しいタブで開く。枠の中からフロントのダイアログを出せないので、外のリンクに確認を挟まない

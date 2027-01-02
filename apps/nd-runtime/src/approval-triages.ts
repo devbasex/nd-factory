@@ -72,6 +72,7 @@ const USAGE = `使い方:
       ref は owner/name#番号[:節の見出し]・owner/name:<パス>[:行[-行]]・owner/name@<SHA>。リンクと中身（変わるファイル・CI の結果・
       節や行の抜粋）は ref から取るので、url と抜粋は書かない。note に points と同じ文は書けない）
       要求の承認では、モックを nd-doc publish で共有文書に出し、evidence の先頭に kind を mock、ref を共有文書の URL にして置く。
+      フロントは「動かす」を押すまでスクリプトを動かさない。モックは、スクリプトを動かさなくても主な場面が見える形（場面を同じページの中に並べるなど）で出す。
       モックが無ければ no_mock に無い理由（見た目を変えないなら、そのこと）を書く。
       どちらも無ければ断られる。
       premise・problem・to_decide は必ず書く。元の依頼にあった承認の対象は target に、資料（ファイル・Issue・PR・コミット）は evidence に残す
