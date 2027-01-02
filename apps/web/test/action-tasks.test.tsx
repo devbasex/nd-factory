@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { setupResultText } from "../../../packages/contracts/test/fixtures/cloud-setup-result.ts";
 import { ACTION_TASKS, type ActionCounter, type ActionTarget, type ActionTaskName, assertActions, countTaskActions } from "../e2e/support/action-tasks.ts";
 import { listOf, type LocalWorld, newWorld, sessionRow } from "../e2e/support/local-server.ts";
 import { changesOf, MACHINE, ndfSettingsWorld, PROJECT as NDF_PROJECT, SES as NDF_SESSION, TURNS } from "../e2e/support/ndf-settings-world.ts";
@@ -319,14 +320,18 @@ const TASKS: Record<Task, (user: ActionCounter) => Promise<void>> = {
     await registerSecret(user, () => setting("secrets"));
     expect(sentItems(world, "secrets.create")).toEqual([expect.objectContaining({ holder: "project", project_id: SECRETS_PROJECT, name: SECRET_NAME })]);
   },
-  // まだ設定していないので、準備の手順は開いている。ロールの ARN は AWS のコンソールから写す（数えない）
+  // まだ設定していないので、「管理者に頼む」は開いている。依頼文のコピーと、管理者の返事を写すことは数えない
   "T6 プロジェクトに AWS の連携を設定する": async (user) => {
     const world = await openProjectFromTalk(user);
     world.replies["cloud_federations.update"] = { ok: true, item: { project_id: SECRETS_PROJECT, version: 2 } };
     await user.press(on(() => one(".nd-settings-head", setting("cloud-federation"))));
     const aws = () => one('[data-cloud="aws"]', setting("cloud-federation"));
-    await settle(() => void one('[data-part="cloud-guide"]', aws()));
-    await user.fill(on(() => field(/^ロールの ARN/, aws())), "arn:aws:iam::123456789012:role/acme-deploy");
+    // 管理者は、届いた依頼文のスクリプトの値で答える
+    await settle(() => void one('[data-part="cloud-admin"] pre', aws()));
+    const sent = one('[data-part="cloud-admin"] pre', aws()).textContent;
+    const valueOf = (name: string) => new RegExp(`^${name}='(.+)'$`, "m").exec(sent)![1]!;
+    const reply = setupResultText({ cloud: "aws", issuer: valueOf("issuer"), subject: valueOf("subject"), account: { number: "123456789012", id: null }, candidates: [{ value: "arn:aws:iam::123456789012:role/acme-deploy" }] });
+    await user.fill(on(() => field(/^管理者から届いた文字/, aws())), reply);
     await user.press(on(() => button("保存", aws())));
     await settle(() => expect(sentItems(world, "cloud_federations.update")).toEqual([expect.objectContaining({ project_id: SECRETS_PROJECT, cloud: "aws", role_arn: "arn:aws:iam::123456789012:role/acme-deploy" })]));
   },

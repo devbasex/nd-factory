@@ -132,7 +132,7 @@
         "invalid": "//iam.googleapis.com/projects/ で始まる名前を、プロジェクトの番号で入力してください"
       },
       "service_account": {
-        "label": "サービスアカウント（任意）",
+        "label": "サービスアカウント",
         "tooLong": "サービスアカウントが長すぎます",
         "invalid": "サービスアカウントのメールアドレスを入力してください"
       },

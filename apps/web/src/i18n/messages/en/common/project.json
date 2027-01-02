@@ -132,7 +132,7 @@
         "invalid": "Enter a name that starts with //iam.googleapis.com/projects/ and uses the project number"
       },
       "service_account": {
-        "label": "Service account (optional)",
+        "label": "Service account",
         "tooLong": "The service account is too long",
         "invalid": "Enter the email address of a service account"
       },
