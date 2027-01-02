@@ -15212,6 +15212,17 @@
 "type": "string",
 "pattern": "^cnn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
+"team_id": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "null"
+}
+]
+},
 "account_group": {
 "anyOf": [
 {
@@ -15263,6 +15274,7 @@
 "confirmation_id",
 "connector",
 "connection_id",
+"team_id",
 "account_group",
 "session_id",
 "tool",
@@ -15448,6 +15460,17 @@
 "type": "string",
 "pattern": "^cnn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
+"team_id": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "null"
+}
+]
+},
 "account_group": {
 "anyOf": [
 {
@@ -15512,6 +15535,7 @@
 "confirmation_id",
 "connector",
 "connection_id",
+"team_id",
 "account_group",
 "session_id",
 "tool",
@@ -45243,6 +45267,46 @@
 "type": "null"
 }
 ]
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB",
+"percent"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink",
+"raise"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 },
 "at": {
 "type": "string",
@@ -94813,6 +94877,46 @@
 },
 "reason": {
 "type": "string"
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB",
+"percent"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink",
+"raise"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
 }
 },
 "required": [

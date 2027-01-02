@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { capacityFor } from "@nd-factory/contracts/capacity";
 import { act } from "react";
 import { useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +14,7 @@ import { MachinesScreen } from "../src/screens/me-machines.tsx";
 import { RESTED_SESSION, stopOf } from "./support/machine-stop.ts";
 import { announceWritten } from "../src/screens/shared/stale-reads.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
+import { capacityTextOf, capacityWords } from "./support/capacity.ts";
 import { buttonNamed, click, NOW, render, typeInto, unmountAll, until } from "./support/render.tsx";
 
 // R19 設定の「自分のマシン」（#399・#621）と、R20 のマシンの登録（コマンド 1 つの登録と前の手順。#668）
@@ -350,6 +352,17 @@ describe("R19 の自分のマシン", () => {
       click(buttonNamed(host, "このPC を切り離す"));
       await until(() => expect(sent(calls)).toEqual([{ machine_id: MACHINE, removal_kind: "no_longer_used", connected: { step: "start" }, idempotency_key: expect.any(String) }]));
       expect(dialog()).toBeNull();
+    });
+
+    it.each([
+      ["届いていれば、今の値・上限・減らし方も出す", capacityFor("machine_detach_changes", 201, 200)],
+      ["前の版の nd ランタイムの知らせなら、理由の文だけを出す", undefined],
+    ])("残っている変更が多すぎて断られたとき、%s", async (_label, capacity) => {
+      const detach = detaching("failed");
+      const progress = { ...(detach["progress"] as Row), problem: "too_many_changes", ...(capacity === undefined ? {} : { capacity }) };
+      const { host } = machinesScreen({ handler: machinesHandler([machineRow({ state: "online", detach: { ...detach, progress } })]) });
+      await until(() => expect(part(host)?.querySelector('[role="alert"]')?.textContent).toMatch(/残っている変更が多すぎます/));
+      expect(capacityTextOf(part(host)!)).toBe(capacity === undefined ? undefined : capacityWords(capacity));
     });
 
     it("すべて選んで確認するまで答えを送らず、選べない残し方は出さない", async () => {

@@ -10,7 +10,7 @@ import { closeApp, openWorld, settle } from "./support/whole-app.tsx";
 
 type Item = Record<string, unknown>;
 const ID = "cnf_01935b4e-7c2a-7d10-8f3e-00000000fc01";
-const ROW = { confirmation_id: ID, connector: "notion", connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", account_group: "default", session_id: CONTAINER, tool: "notion-update-page", host: null };
+const ROW = { confirmation_id: ID, connector: "notion", connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a002", account_group: "default", session_id: CONTAINER, tool: "notion-update-page", host: null };
 const ARGS: Item = { page_id: "acme-page-1", command: "replace_content", new_str: "1 行目\n2 行目", properties: { タグ: ["設計", "公開"], count: 3, done: false } };
 const PAGE = `/approvals?item=connector%3A${ID}`;
 const KEY = `connector:${ID}`;
@@ -81,6 +81,35 @@ describe.each([["PC", 1280], ["スマートフォン", 360]])("%s の幅", (_nam
     expect(callsOf(world, "connector_confirmations.answer").map((c) => c.item)).toEqual([{ confirmation_id: ID, answer }]);
     await settle(() => expect(bellCount()).toBe(String(OPEN.length)));
     expect(all(`[data-row="${KEY}"]`)).toEqual([]);
+  });
+});
+
+describe("書く先の接続のチーム", () => {
+  const GROUPS = listOf([{ account_group: "default", name: "仕事" }, { account_group: "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01", name: "副業" }]);
+  const names = () => all("dt", detail()).map(textOf);
+  const opened = async (row: Item) => {
+    const world = confirming({ row });
+    Object.assign(world.replies, { "account_groups.list": GROUPS });
+    await openWorld(PAGE, world);
+    await settle(() => void button("行う", detail()));
+    // 枠がチームとアカウントグループを読み終えてから見る
+    await settle(() => expect(callsOf(world, "account_groups.list")).not.toEqual([]));
+  };
+
+  it("チームの名前を出し、アカウントグループの名前は出さない", async () => {
+    await opened({});
+    await settle(() => expect(names()).toContain("チーム"));
+    expect(textOf(detail())).toContain("acme-lab");
+    expect(textOf(detail())).not.toContain("仕事");
+    expect(names()).not.toContain("アカウントグループ");
+  });
+
+  it.each([["チームが決まっていない接続", { team_id: null, account_group: "any" }], ["team_id の無い前の版の API の応答", { team_id: undefined, account_group: "any" }]])("%s では、チームの行だけを出さず、答えられる", async (_name, row) => {
+    await opened(row);
+    expect(names()).not.toContain("チーム");
+    expect(names()).toEqual(expect.arrayContaining(["サービス", "操作", "期限"]));
+    expect(textOf(detail())).not.toContain("どのグループでも使う");
+    expect(part("contents")).toContain("replace_content");
   });
 });
 

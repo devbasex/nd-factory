@@ -155,6 +155,7 @@
         "service": "Service",
         "host": "Destination host",
         "operation": "Action",
+        "team": "Team",
         "target": "Destination",
         "contents": "Contents",
         "noTarget": "No destination is given. Read the contents to decide",

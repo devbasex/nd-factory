@@ -16,7 +16,7 @@ export type Capacity = z.infer<typeof capacity>;
 
 type CapacityRule = { readonly reduce: Capacity["reduce"]; readonly units: readonly [Capacity["unit"], ...Capacity["unit"][]] };
 
-// 理由の表で ground が capacity の理由ごとの、減らし方と、今の値・上限を出す単位。行の無い理由は packages/contracts/test/refusal.test.ts が落とす。
+// 理由の表で ground が capacity の理由と、表の終わりの 2 つの断る所ごとの、減らし方と、今の値・上限を出す単位。行の無い理由は packages/contracts/test/refusal.test.ts が落とす。
 // 今の値は、足す前に断る上限では今ある数（上限と同じか、上限を下げた後なら超える）、送られたものか読んだものを見て断る上限では、その数か大きさ（上限を超える）にする。
 // 全部を数える前に断る所では、分かっている下限を出す。実際の値はそれより大きいことがある
 export const CAPACITY_RULES = {
@@ -44,6 +44,11 @@ export const CAPACITY_RULES = {
   document_too_large: { reduce: "shrink", units: ["bytes"] },
   // 金額は通貨と離せないので、上限額に対する使った額の割合で出す（端数は切り捨て、上限額が 0 なら 100）
   monthly_cap_reached: { reduce: "raise", units: ["percent"] },
+  // ここから下は理由の表に無い。どちらも too_many_changes を結果か進みの中で返すが、減らし方が違うので、断る所ごとに分ける
+  // 設定の取り込み。今の値は、案に入れた変更と、上限で確かめずに残した変更を足した数
+  setting_import_changes: { reduce: "split", units: ["items"] },
+  // つながっている PC の切り離し。今の値は、PC に残っている変更の数
+  machine_detach_changes: { reduce: "remove", units: ["items"] },
 } as const satisfies Readonly<Record<string, CapacityRule>>;
 
 export type CapacityCode = keyof typeof CAPACITY_RULES;

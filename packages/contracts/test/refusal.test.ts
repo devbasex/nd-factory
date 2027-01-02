@@ -113,7 +113,8 @@ describe("待っても通らない上限で断るときの、今の値・上限�
   it("ground が capacity の理由は、どれも減らし方と、今の値・上限の単位が表で決まっている", () => {
     const codes = new Set([...REQUEST_REASONS, ...ITEM_REASONS, ...OPERATIONS.flatMap((op) => op.reasons)].filter(({ ground }: ReasonDef) => ground === "capacity").map(({ code }) => code));
     expect(codes).toContain("monthly_cap_reached");
-    expect(Object.keys(CAPACITY_RULES).sort()).toEqual([...codes].sort());
+    // 結果か進みの中で too_many_changes を返す 2 つの断る所は、理由の表に無い
+    expect(Object.keys(CAPACITY_RULES).sort()).toEqual([...codes, "machine_detach_changes", "setting_import_changes"].sort());
     for (const [code, { reduce, units }] of Object.entries(CAPACITY_RULES)) {
       expect(units.length, code).toBeGreaterThan(0);
       for (const unit of units) expect(capacity.parse(capacityFor(code as CapacityCode, 2, 1, unit as never)), code).toEqual({ now: 2, limit: 1, unit, reduce });
