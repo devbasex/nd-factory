@@ -35261,6 +35261,7 @@
 ],
 "additionalProperties": false
 },
+
 {
 "oneOf": [
 {
@@ -35604,6 +35605,76 @@
 }
 },
 "missing_scopes": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "connection_company_mismatch"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+},
+"account": {
+"type": [
+"string",
+"null"
+]
+},
+"company_domains": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "domain_missing"
+},
+"fields": {
 "type": "array",
 "items": {
 "type": "string"

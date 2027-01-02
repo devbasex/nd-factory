@@ -149,6 +149,10 @@ export const CONNECTION_OPERATIONS = [
       { code: "connection_denied", status: 409, when: "always", ground: "identity" },
       // 本人が一部の権限を外して許可した。足りない権限を missing_scopes で返す
       { code: "connection_scope_missing", status: 409, when: "always", ground: "identity" },
+      // 許可したアカウントの会社が、チームの会社のドメインのどれとも違うか、会社のアカウントでない。許可したアカウントを account で、使える会社を company_domains で返す
+      { code: "connection_company_mismatch", status: 409, when: "always", ground: "identity" },
+      // チームのオーナーが、まだ会社のドメインを登録していない
+      { code: "domain_missing", status: 409, when: "always", ground: "identity" },
       TAKEN,
       UNREACHABLE,
     ],
