@@ -43,6 +43,7 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   handoff: true,
   session_move: true,
   secret_check: false,
+  settings_backup: false,
   session_carry: true,
   min_runtime_version: "0.1.0",
   quota_state: "none",

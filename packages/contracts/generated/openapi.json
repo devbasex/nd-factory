@@ -59427,6 +59427,10 @@
 "type": "boolean"
 },
 
+"settings_backup": {
+"type": "boolean"
+},
+
 "session_carry": {
 "type": "boolean"
 },
@@ -60524,6 +60528,7 @@
 "handoff",
 "session_move",
 "secret_check",
+"settings_backup",
 "session_carry",
 "quota_state",
 "stored_bytes_30d",
@@ -81575,6 +81580,35 @@
 "reason": {
 "type": "string",
 "const": "runtime_outdated"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 409
+},
+"reason": {
+"type": "string",
+"const": "machine_stopped"
 },
 "fields": {
 "type": "array",

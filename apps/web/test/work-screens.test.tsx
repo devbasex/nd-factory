@@ -6,6 +6,7 @@ import themesListDoc from "@nd-factory/contracts/generated/dummy/themes.list.jso
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameState, RouteClient } from "../src/app/operations.ts";
+import { machineSettingsPath } from "../src/routes/route-table.ts";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { onStaleReads } from "../src/screens/shared/stale-reads.ts";
 import { fillOf } from "../src/screens/work/mission-start.tsx";
@@ -281,6 +282,36 @@ describe("設定の控えの状態", () => {
     unmountAll();
     const written = await openWith(() => backup("written"), FEED);
     expect(section(written.host)?.querySelector('[data-part="machine-offline"]')).toBeNull();
+  });
+
+  const pcs = (...machines: [state: string, settings_backup: boolean | undefined][]) =>
+    ({ ...FEED, machines: machines.map(([state, settings_backup], n) => ({ machine_id: `mch_${n}`, name: `acme-pc-${n}`, state, settings_backup })) }) as unknown as SessionFeed;
+  const outdated = (host: HTMLElement) => section(host)?.querySelector('[data-part="backup-outdated"]') ?? null;
+
+  it("つながっている PC があり、控えを書ける PC が 1 台も無ければ、更新が要ることと、更新する所を出す", async () => {
+    const { host } = await openWith(() => backup("pending", null), pcs(["online", false], ["offline", false]));
+    expect(outdated(host)?.textContent).toContain("nd ランタイムが古いため");
+    expect(outdated(host)?.querySelector('[data-next="update"] a')?.getAttribute("href")).toBe(machineSettingsPath(undefined));
+    expect(section(host)?.querySelector('[data-part="machine-offline"]')).toBeNull();
+  });
+
+  it.each<[string, string, SessionFeed]>([
+    ["つながっている PC が書ける", "pending", pcs(["online", true], ["online", false])],
+    ["書ける PC がつながっていない", "pending", pcs(["online", false], ["offline", true])],
+    ["書けるか分からない PC がある", "pending", pcs(["online", undefined])],
+    ["控えを書いてある", "written", pcs(["online", false])],
+    ["控えが止まっている", "stopped", pcs(["online", false])],
+  ])("%s ときは、更新が要る表示を出さない", async (_name, state, feed) => {
+    const { host } = await openWith(() => backup(state), feed);
+    expect(stateOf(host)).toBe(state);
+    expect(outdated(host)).toBeNull();
+  });
+
+  it("つながっている PC が無ければ、書けない PC だけでも、更新でなく接続の確認を出す", async () => {
+    const { host } = await openWith(() => backup("pending"), pcs(["offline", false]));
+    expect(outdated(host)).toBeNull();
+    expect(section(host)?.querySelector('[data-part="machine-offline"]')?.textContent).toContain("PC に接続できません");
+    expect(section(host)?.querySelector('[data-part="machine-offline"] [data-next="connect"] a')).not.toBeNull();
   });
 
   it("上書きをほかの理由で断られたら、その理由を出す", async () => {

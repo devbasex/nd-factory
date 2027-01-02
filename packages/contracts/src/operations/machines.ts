@@ -65,6 +65,8 @@ const machineRow = z.strictObject({
   session_move: z.boolean(),
   // 最後のハートビートの nd ランタイムが、シークレットの接続を確認できるか（docs/nd-factory/detail/secrets.md の「接続の確認」）。偽のマシンだけなら、入力のカードは確認を勧めず、更新を案内する
   secret_check: z.boolean(),
+  // 最後のハートビートの nd ランタイムが、設定の控えを書けるか（docs/nd-factory/detail/settings-backup.md の「フロントの表示」）。偽のマシンだけなら、更新を案内する
+  settings_backup: z.boolean(),
   // 停止したときに、別の PC で再開するためのコピーを作るか（持ち主が決めていなければ真）
   session_carry: z.boolean(),
   quota_state: z.enum(["storage_full", "requests_limited", "none"]),
@@ -169,6 +171,7 @@ const machine = (n: number, over: Partial<MachineRow>): MachineRow => ({
   handoff: true,
   session_move: true,
   secret_check: false,
+  settings_backup: true,
   session_carry: true,
   quota_state: "none",
   stored_bytes_30d: 1_048_576,
