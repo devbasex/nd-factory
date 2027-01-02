@@ -3,6 +3,7 @@ import plansDoc from "@nd-factory/contracts/generated/dummy/setting_plans.list.j
 import backupDoc from "@nd-factory/contracts/generated/dummy/settings_backups.get.json";
 import themesGetDoc from "@nd-factory/contracts/generated/dummy/themes.get.json";
 import themesListDoc from "@nd-factory/contracts/generated/dummy/themes.list.json";
+import { capacityFor } from "@nd-factory/contracts/capacity";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameState, RouteClient } from "../src/app/operations.ts";
@@ -12,6 +13,7 @@ import { onStaleReads } from "../src/screens/shared/stale-reads.ts";
 import { fillOf } from "../src/screens/work/mission-start.tsx";
 import { MyWork } from "../src/screens/work/my-work.tsx";
 import { ThemeScreen } from "../src/screens/work/theme.tsx";
+import { capacityTextOf, capacityWords } from "./support/capacity.ts";
 import { buttonNamed, click, render, unmountAll } from "./support/render.tsx";
 import { clientOf, io, settle } from "./support/screen-io.ts";
 import { installLocks } from "./support/signout-env.ts";
@@ -484,6 +486,16 @@ describe("控えからの取り込み", () => {
     await settle();
     expect(host.querySelector('[data-part="import-left"] li')?.textContent).toMatch(/acme-web.*このリポジトリは登録できません/);
     expect(host.querySelector('[data-part="import-plan"]')).toBeNull();
+  });
+
+  it("上限で案に入れなかった項目が続いたら、終わりの行に、今の値・上限・減らし方を 1 回だけ出す", async () => {
+    const capacity = capacityFor("setting_import_changes", 12, 10);
+    const refused = [0, 1].map((index) => ({ file: "teams", index, change: "team_create", reason: "too_many_changes", capacity }));
+    const { host } = await open({}, { "setting_plans.import": () => ({ ok: true, item: { plan_id: null, refused, secrets: [] } }) });
+    click(submit(host));
+    await settle();
+    const rows = [...host.querySelectorAll('[data-part="import-left"] li')];
+    expect(rows.map(capacityTextOf)).toEqual([undefined, capacityWords(capacity)]);
   });
 
   it("見た後に控えが進んで断られたら、理由を出し、読み直した控えのコミットで選び直せる", async () => {

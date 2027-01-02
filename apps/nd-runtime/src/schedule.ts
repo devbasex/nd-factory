@@ -8,7 +8,7 @@ const HEARTBEAT_MAX_DELAY_MS = 70_000;
 /** WebSocket が切れている間のリクエストの間隔の上限（ミリ秒） */
 export const DISCONNECTED_INTERVAL_MS = 15_000;
 
-type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "feature_usage" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "mission_tokens" | "connector_proofs" | "session_handoff" | "session_handoffs" | "acceptance_tests" | "consultation_diffs" | "auth_logins" | "auth_reports" | "secret_scans" | "secret_checks" | "secret_check_results" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "session_carry" | "detach_changes" | "wait";
+type SendKind = "connect" | "heartbeat" | "chunk" | "inputs" | "results" | "approval" | "answers" | "answer_results" | "triages" | "secret_plans" | "setting_plans" | "session_messages" | "browser_connections" | "feature_usage" | "session_instructions" | "session_reports" | "session_secrets" | "cloud_tokens" | "mission_tokens" | "connector_proofs" | "session_handoff" | "session_handoffs" | "acceptance_tests" | "consultation_diffs" | "auth_logins" | "auth_reports" | "cloud_setups" | "cloud_setup_reports" | "secret_scans" | "secret_checks" | "secret_check_results" | "secret_scan_results" | "secret_transfers" | "secret_deliveries" | "runtime_update" | "settings" | "setting_changes" | "setting_results" | "run_talk" | "settings_backup" | "settings_backup_result" | "receiving_key" | "session_carry" | "detach_changes" | "wait";
 
 /** 失敗が続いている種類の、次に送ってよい時刻と、今の間隔 */
 export type SendBackoff = { untilMs: number; delayMs: number };
@@ -89,6 +89,10 @@ export type SendView = {
   authLoginsDue?: boolean;
   /** まだ送っていない、NDF の認証の知らせか状態がある */
   authReportsDue?: boolean;
+  /** クラウドの自動設定の指示があると知らされて、まだ受け取っていない。NDF の認証のログインと同じ扱いにする */
+  cloudSetupsDue?: boolean;
+  /** まだ送っていない、クラウドの自動設定の知らせがある */
+  cloudSetupReportsDue?: boolean;
   /** PC の認証情報を探す依頼があると知らされて、まだ受け取っていない。一時停止の間は偽にして渡す */
   secretScansDue?: boolean;
   /** まだ返していない、探した候補がある */
@@ -168,6 +172,8 @@ const BEFORE_CONVERSATIONS: SendOrder = [
   // フロントの人が待っているので、承認資料より先に送る
   ["authReportsDue", "auth_reports"],
   ["authLoginsDue", "auth_logins"],
+  ["cloudSetupReportsDue", "cloud_setup_reports"],
+  ["cloudSetupsDue", "cloud_setups"],
   // フロントを開いている人が、候補の一覧を待っている
   ["secretScanResultsDue", "secret_scan_results"],
   ["secretScansDue", "secret_scans"],

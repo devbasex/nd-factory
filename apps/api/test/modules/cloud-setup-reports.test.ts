@@ -1,6 +1,7 @@
 import type { CloudName } from "@nd-factory/contracts/cloud-federation";
 import { cloudSetupReportResponse, cloudSetupsResponse, heartbeatResponse } from "@nd-factory/contracts/machine-endpoint";
 import { writeRow } from "@nd-factory/contracts/row-codec";
+import { connectionCodec } from "@nd-factory/contracts/rows/local";
 import { cloudSetupCodec, cloudSetupKey, type CloudSetupRow } from "@nd-factory/contracts/rows/local/cloud-setups";
 import { projectCodec } from "@nd-factory/contracts/rows/projects";
 import { createOpeningKey, sealCode } from "@nd-factory/core/sealed-code";
@@ -8,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { hasCloudSetups } from "../../src/modules/local/cloud-setup-reports.ts";
 import type { LocalDeps } from "../../src/modules/local/index.ts";
 import { pcOf } from "./short-heartbeat-harness.ts";
-import { human, MCH, MCH2, MEMBER, OTHER_TEAM, OWNER, PRJ, TEAM, uuid, world } from "./world.ts";
+import { human, INC, MCH, MCH2, MEMBER, OTHER_TEAM, OWNER, PRJ, TEAM, uuid, world } from "./world.ts";
 
 // クラウドの自動設定の、PC が指示を受け取り、知らせる側（docs/nd-factory/detail/secrets.md の「自動設定の PC の経路」）。
 // 人の操作は振り分けから、PC の要求は署名と照合から通し、同じ偽の表の上で動かす。値はすべて作り物
@@ -37,7 +38,9 @@ const refused = (reason: string) => expect.objectContaining({ result: "refused",
 async function setup({ isOn = true, features = ["cloud_setup"] }: { readonly isOn?: boolean; readonly features?: readonly string[] } = {}) {
   const logs: string[] = [];
   const logSink = (line: string): void => void logs.push(line);
-  const w = world({ cloudIssuer: ISSUER, logSink });
+  const woken: string[] = [];
+  const connections = { post: async (_id: string, data: string) => (woken.push(data), "sent" as const), delete: async () => undefined };
+  const w = world({ cloudIssuer: ISSUER, logSink, connections });
   const cloudSigner = { config: { issuer: ISSUER, signingKeys: [], activeSlot: "k1" }, signer: {} } as unknown as NonNullable<LocalDeps["cloudSigner"]>;
   const pc = await pcOf(w, { features, logSink, local: { cloudSigner } });
   pc.flag("cloud_setup", isOn);
@@ -91,7 +94,7 @@ async function setup({ isOn = true, features = ["cloud_setup"] }: { readonly isO
   const federate = async (fields: object) => expect(await w.read(ME, "cloud_federations.update", { project_id: PRJ, version: project()["version"], ...fields })).toMatchObject({ ok: true });
   const audits = () => w.table.rows("audit").filter((one) => one["operation"] === "machine.cloud_setup_reports.create");
   const isTold = async () => heartbeatResponse.parse((await pc.beat()).body).has_cloud_setups;
-  return { ...w, pc, logs, row, change, create, started, step, list, report, told, waiting, shown, confirming, choose, running, changeProject, federation, federate, audits, isTold };
+  return { ...w, pc, logs, woken, row, change, create, started, step, list, report, told, waiting, shown, confirming, choose, running, changeProject, federation, federate, audits, isTold };
 }
 type At = Awaited<ReturnType<typeof setup>>;
 
@@ -132,6 +135,20 @@ describe("PC へ知らせる", () => {
     await tells({ setup_id: id, kind: "stop" });
     await at.told(id, "stopped");
     await isQuiet();
+  });
+
+  it("進み具合を読むと、人が進めたばかりで PC がまだ受け取っていない間だけ、PC を起こす", async () => {
+    const at = await setup();
+    at.table.seed("local", writeRow(connectionCodec, { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER, machine_id: MCH, connection_id: "conn-1", connected_at: new Date(at.now.ms).toISOString(), expire_at: 1_900_000_000 }));
+    at.woken.length = 0;
+    const id = await at.started();
+    await at.shown();
+    expect(at.woken).toEqual([JSON.stringify({ type: "auth" })]);
+    at.now.ms += 11_000;
+    await at.shown();
+    await at.told(id, "preparing");
+    await at.shown();
+    expect(at.woken).toHaveLength(1);
   });
 
   it("機能を知らせない PC と、途中でトグルが Off になったときは、知らせない", async () => {

@@ -116,6 +116,7 @@ export const RUNTIME_FEATURES = [
   "authored_issues",
   "browser_finished",
   "carry_list",
+  "cloud_setup",
   "cloud_tokens",
   "consultation",
   "consultation_diff",

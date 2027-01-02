@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capacity } from "../../capacity.ts";
 import { uuid } from "../../rows/common.ts";
 import { DETACH_CHANGES_MAX, detachAnswer, detachChanges, detachFailure, detachRelistCause } from "../../rows/local/machine-detaches.ts";
 import { ownedBy } from "../marks.ts";
@@ -18,11 +19,11 @@ export const MACHINE_DETACHES_OPERATIONS = [
 export const detachWanted = z.object({ detach_id: uuid, answers: z.array(detachAnswer).max(DETACH_CHANGES_MAX).nullable() });
 export type DetachWanted = z.infer<typeof detachWanted>;
 
-/** choosing は止めて数えた一覧の全部、saving は答えのとおりに残し始める、failed は一覧を作れなかった */
+/** choosing は止めて数えた一覧の全部、saving は答えのとおりに残し始める、failed は一覧を作れなかった。capacity は too_many_changes の今の値・上限・減らし方で、前の版の nd ランタイムは送らない */
 export const detachChangesUpdateRequest = z.discriminatedUnion("phase", [
   z.strictObject({ phase: z.literal("choosing"), detach_id: uuid, changes: detachChanges, problem: detachRelistCause.nullable() }),
   z.strictObject({ phase: z.literal("saving"), detach_id: uuid }),
-  z.strictObject({ phase: z.literal("failed"), detach_id: uuid, problem: detachFailure }),
+  z.strictObject({ phase: z.literal("failed"), detach_id: uuid, problem: detachFailure, capacity: capacity.optional() }),
 ]);
 export type DetachChangesUpdateRequest = z.infer<typeof detachChangesUpdateRequest>;
 /** refused は、この切り離しがもう無い（利用者が戻した・始め直した）か、答えを待つ所へ戻っている。PC は、saving に recorded が返るまで何も残さず、何も消さない */

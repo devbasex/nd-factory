@@ -1,5 +1,6 @@
 ---
 covers:
+  - "apps/nd-runtime/src/login-parts.ts"
   - "apps/nd-runtime/src/ndf-auths.ts"
   - "apps/nd-runtime/src/ndf-auth-outputs.ts"
   - "apps/nd-runtime/src/session-jobs/auth-logins.ts"
@@ -81,6 +82,7 @@ CLI は、認証ボリュームだけをマウントした一時のコンテナ�
 | 置き場 | 持つもの |
 | --- | --- |
 | 本体（`src/ndf-auths.ts`） | サービスとの受け渡し・段階の知らせ・ログインごとの秘密鍵と認証コードの復号・期限と取り消し・イメージの用意（組み立ての段を知らせるため） |
+| 共通の部品（`src/login-parts.ts`） | まだ送っていない知らせの控え・イメージの用意の待ち・ログインごとの鍵。[クラウドの自動設定](secrets.md#自動設定の準備のコンテナ) も使う |
 | コンテナの部分（`src/session-jobs/auth-logins.ts`・`src/ndf-auth-outputs.ts`） | CLI を決めた操作で動かすこと・出力からの URL とコードと状態の読み取り・止まった理由の分類 |
 | Docker の決めた操作（`src/docker-operations/auth.ts`） | 認証のコンテナのひな形。本体だけが行い、イメージ・マウント・コマンドは引数で選べない |
 

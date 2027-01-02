@@ -107,7 +107,7 @@
 
 | 操作 | すること |
 | --- | --- |
-| `connector_confirmations.list` | 今答えれば進む確認の一覧。答えたもの・期限を過ぎたもの・接続の無くなったもの・接続を読むだけに戻したものは返さない |
+| `connector_confirmations.list` | 今答えれば進む確認の一覧。答えたもの・期限を過ぎたもの・接続の無くなったもの・接続を読むだけに戻したものは返さない。`team_id` は書く先の [接続のチーム](#接続とチーム) で、まだ決まっていないか、本人が席を外れたチームなら null。フロントはこのチームの名前を詳細に出し、null なら出さない |
 | `connector_confirmations.get` | 確認 1 つと、相手へ送る値（`arguments_json`）。`api-fn` は復号できないので、本人の確認であることを確かめてから `connector-fn` に頼む。期限を過ぎたもの・接続の無くなったもの・接続を読むだけに戻したものは 404 にする |
 | `connector_confirmations.answer` | `approve`（行う）か `decline`（行わない）。同じ答えの送り直しは通し、違う答えと期限の後の答えは 409 `state_mismatch` にする |
 

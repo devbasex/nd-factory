@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "3097cd6c2adeb3d8c61b9d6f8c60bdd55db82b69",
-    "tag": "ndf--v14.0.0"
+    "commit": "4e66f1d66f3caa482365cbcb7bddf94a509c26b1",
+    "tag": "ndf--v14.0.2"
   },
   "sections": [
     {
@@ -673,6 +673,16 @@
       "en": {
         "title": "Release a new version",
         "summary": "Ask for a release of merged changes, or have some of them fixed first"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/new-version-question.md",
+      "id": "ndf-new-version-question",
+      "audience": "user",
+      "en": {
+        "title": "Understand the approval question for a new version",
+        "summary": "See whether you will be asked, what approving changes, and what to do if the question disappears"
       }
     },
     {

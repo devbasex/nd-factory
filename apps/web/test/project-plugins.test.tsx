@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { KIT_SHA, pluginRow } from "../e2e/support/plugins-world.ts";
 import { buttonNamed, click, unmountAll } from "./support/render.tsx";
-import { handlerOf, list, PROJECT_ID, resetBrowser, type Row, section, settingsScreen, TEAM_A, until } from "./support/project-settings-world.tsx";
+import { handlerOf, list, PROJECT_ID, resetBrowser, type Row, section, settingsScreen, TEAM_A, TEAM_B, until } from "./support/project-settings-world.tsx";
 
 // プロジェクトの設定の「プラグイン」（docs/nd-factory/connectors.md の「コネクタの出し方」。#2423）
 
@@ -9,17 +9,20 @@ beforeEach(resetBrowser);
 afterEach(unmountAll);
 
 const OTHER = "prj_01935b4e-7c2a-7d10-8f3e-00000000a099";
+const TEAMS = [{ team_id: TEAM_A, name: "acme" }, { team_id: TEAM_B, name: "acme-lab" }];
+// 2 つ以上あると、前はその名前を出していた
+const GROUPS = { read: "read", groups: [{ account_group: "default", name: "仕事" }, { account_group: "acg_1", name: "副業" }], reload: () => {} } as never;
 const ON = new Map([["plugins", true], ["connectors", true], ["connectors.notion", true]]);
 const TOOLS = pluginRow(1, { name: "tools", kind: "plugin", project_ids: [PROJECT_ID, OTHER], commit_sha: KIT_SHA });
 const NOTES = pluginRow(2, { name: "notes", enabled: false, project_ids: [PROJECT_ID] });
-const NOTION: Row = { connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", connector: "notion", host: null, account_group: "default", state: "connected", access: "read", enabled: true, stopped_teams: [], project_ids: [OTHER], future_projects: true, owner_only: false, connected_at: "2026-01-01T00:00:00.000Z", version: 1 };
+const NOTION: Row = { connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", connector: "notion", host: null, team_id: TEAM_A, account_group: "default", state: "connected", access: "read", enabled: true, stopped_teams: [], project_ids: [OTHER], future_projects: true, owner_only: false, connected_at: "2026-01-01T00:00:00.000Z", version: 1 };
 
 type Options = { plugins?: Row[]; connections?: Row[]; flags?: ReadonlyMap<string, boolean>; role?: "owner" | "member"; over?: Partial<Record<string, (item: Row) => unknown>> };
 
 function open({ plugins = [TOOLS, NOTES], connections = [NOTION], flags = ON, role = "owner", over = {} }: Options = {}) {
   let version = 1;
   const updated = (row: Row) => () => ({ ok: true, item: { ...row, version: (version += 1) } });
-  const view = settingsScreen(handlerOf({ "plugins.list": () => list(plugins), "connections.list": () => list(connections), "secrets.list": () => list([]), "plugins.update": updated(TOOLS), "connections.update": updated(NOTION), ...over }), { flags, role, at: `/p/${PROJECT_ID}/settings?item=plugins` });
+  const view = settingsScreen(handlerOf({ "plugins.list": () => list(plugins), "connections.list": () => list(connections), "secrets.list": () => list([]), "plugins.update": updated(TOOLS), "connections.update": updated(NOTION), ...over }), { flags, role, feed: { teams: TEAMS, accountGroups: GROUPS }, at: `/p/${PROJECT_ID}/settings?item=plugins` });
   const area = () => section(view.host, "plugins");
   const box = (name: string) => area().querySelector<HTMLInputElement>(`[data-use="${name}"] input`);
   return {
@@ -63,7 +66,15 @@ describe("プロジェクトの「プラグイン」", () => {
     const page = open({ connections: [{ ...NOTION, stopped_teams: [{ team_id: TEAM_A, name: "acme" }] }] });
     await until(() => expect(page.value()).toBe("3 件中 1 件を使う"));
     const badges = (name: string) => [...page.area().querySelectorAll(`[data-use="${name}"] .nd-badge`)].map((badge) => badge.textContent);
-    expect([badges("tools"), badges("notes"), badges("Notion")]).toEqual([["プラグイン"], ["無効", "Skill"], ["コネクタ", "チームで停止中"]]);
+    expect([badges("tools"), badges("notes"), badges("Notion")]).toEqual([["プラグイン"], ["無効", "Skill"], ["コネクタ", "acme", "チームで停止中"]]);
+  });
+
+  it("コネクタの行は接続のチームの名前で見分けさせ、アカウントグループの名前は出さない。チームが決まっていなければ何も添えない", async () => {
+    const rows = [NOTION, { ...NOTION, connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb02", team_id: TEAM_B }, { ...NOTION, connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb03", team_id: null, account_group: "any" }];
+    const page = open({ connections: rows });
+    await until(() => expect(page.area().querySelectorAll('[data-use="Notion"]')).toHaveLength(3));
+    const badges = [...page.area().querySelectorAll('[data-use="Notion"]')].map((row) => [...row.querySelectorAll(".nd-badge")].map((badge) => badge.textContent));
+    expect(badges).toEqual([["コネクタ", "acme"], ["コネクタ", "acme-lab"], ["コネクタ"]]);
   });
 
   it("何も入れていなければ、そう出して追加する所へ案内し、足りないものには数えない", async () => {

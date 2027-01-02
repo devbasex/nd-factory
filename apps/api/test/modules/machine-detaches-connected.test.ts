@@ -226,6 +226,17 @@ describe("一覧と答え", () => {
     expect(await at.report({ detach_id: first, phase: "saving" })).toBe("refused");
   });
 
+  it("変更が多すぎて断られたら、今の値・上限・減らし方を返し、前の版の nd ランタイムの知らせでは理由だけを返す", async () => {
+    const at = await connected();
+    await at.begin();
+    const capacity = { now: 201, limit: 200, unit: "items", reduce: "remove" };
+    expect(await at.report({ phase: "failed", problem: "too_many_changes", capacity })).toBe("recorded");
+    expect((await at.view()).progress).toMatchObject({ phase: "failed", problem: "too_many_changes", capacity });
+    expect(await at.report({ phase: "failed", problem: "too_many_changes" })).toBe("recorded");
+    expect((await at.view()).progress).toMatchObject({ phase: "failed", problem: "too_many_changes" });
+    expect((await at.view()).progress).not.toHaveProperty("capacity");
+  });
+
   it("委任には、見せないセッションの変更を返さない", async () => {
     const at = await choosing();
     at.e.table.seed("local", writeRow(sessionContainerCodec, { ...SESSION_ROW, consultation: { theme_id: "thm_01890a5d-ac96-774b-bcce-0000000000c1", web: true } }));

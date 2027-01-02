@@ -83,38 +83,33 @@ export async function ownProjectOf(db: Db, userId: Id<"usr">, { project_id, acco
 /** シークレットを渡すプロジェクトが、自分のプロジェクトだけか */
 const isOnly = (projectIds: readonly string[], projectId: string): boolean => projectIds.length > 0 && projectIds.every((id) => id === projectId);
 
+type ChangeKind = RequestedSettingChange["kind"];
+/** 対象がプロジェクトの ID で決まる変更。シークレットの渡し先はほかのプロジェクトなので、照らすのは元だけ */
+const PROJECT_TARGETED = ["secret_share", "project_rename", "project_transfer", "project_archive", "shared_document_place", "repository_remove", "repository_documents", "cloud_federation"] as const satisfies readonly ChangeKind[];
+/** 対象がチームの ID で決まる変更 */
+const TEAM_TARGETED = ["invitation_create", "seat_update", "seat_delete"] as const satisfies readonly ChangeKind[];
+
+const isOneOf = <K extends ChangeKind>(kinds: readonly K[], change: RequestedSettingChange): change is Extract<RequestedSettingChange, { kind: K }> => kinds.some((kind) => kind === change.kind);
+
+/** 変えるか消すシークレットの置き場が、自分のものか */
+function isOwnTarget(target: Extract<RequestedSettingChange, { kind: "secret_update" | "secret_delete" }>["target"], { projectId, teamId }: OwnProject): boolean {
+  if (target.holder === "user") return true;
+  return target.holder === "project" ? target.project_id === projectId : target.team_id === teamId;
+}
+
+/** 登録するシークレットの置き場が自分のもので、渡す先が自分のプロジェクトだけか */
+function isOwnPlace(place: Extract<RequestedSettingChange, { kind: "secret_entry" }>["place"], { projectId, teamId }: OwnProject): boolean {
+  if (place.holder === "project") return place.project_id === projectId;
+  return isOnly(place.project_ids, projectId) && (place.holder === "user" || place.team_id === teamId);
+}
+
 /** 変更の対象が自分のプロジェクトのものか。プロジェクトの外の設定（アカウント・PC・ndf-home など）は null */
-function isOwn(change: RequestedSettingChange, { projectId, teamId }: OwnProject): boolean | null {
-  switch (change.kind) {
-    case "repository_add":
-      return (change.project_id ?? projectId) === projectId;
-    // 渡し先はほかのプロジェクトなので、照らすのは元だけ
-    case "secret_share":
-    case "project_rename":
-    case "project_transfer":
-    case "project_archive":
-    case "shared_document_place":
-    case "repository_remove":
-    case "repository_documents":
-    case "cloud_federation":
-      return change.project_id === projectId;
-    case "invitation_create":
-    case "seat_update":
-    case "seat_delete":
-      return change.team_id === teamId;
-    case "secret_update":
-    case "secret_delete": {
-      const { target } = change;
-      return target.holder === "user" || (target.holder === "project" ? target.project_id === projectId : target.team_id === teamId);
-    }
-    case "secret_entry": {
-      const { place } = change;
-      if (place.holder === "project") return place.project_id === projectId;
-      return isOnly(place.project_ids, projectId) && (place.holder === "user" || place.team_id === teamId);
-    }
-    default:
-      return null;
-  }
+function isOwn(change: RequestedSettingChange, own: OwnProject): boolean | null {
+  if (change.kind === "repository_add") return (change.project_id ?? own.projectId) === own.projectId;
+  if (isOneOf(PROJECT_TARGETED, change)) return change.project_id === own.projectId;
+  if (isOneOf(TEAM_TARGETED, change)) return change.team_id === own.teamId;
+  if (change.kind === "secret_update" || change.kind === "secret_delete") return isOwnTarget(change.target, own);
+  return change.kind === "secret_entry" ? isOwnPlace(change.place, own) : null;
 }
 
 /** 変えるか消すシークレット。nd-settings show が出すものだけを対象にし、ほかは無いものと同じに断る */

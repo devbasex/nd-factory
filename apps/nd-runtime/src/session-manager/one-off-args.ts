@@ -1,4 +1,5 @@
-import { AUTH_HOLD_ROLE, authMounts, LABEL, refuseUnsafeArgs, SCRIPT, SessionFailure, type SessionManager, sessionNames, volume } from "../session-containers.ts";
+import { AUTH_HOLD_ROLE, authMounts, CLOUD_SETUP_ROLE, LABEL, refuseUnsafeArgs, SCRIPT, SessionFailure, type SessionManager, sessionNames, volume } from "../session-containers.ts";
+import { SECRETS_TMPFS } from "../session-secrets.ts";
 import { type ManagerDeps, script, type SessionHost } from "./host.ts";
 import type { SessionImages } from "./images.ts";
 
@@ -66,11 +67,22 @@ export function createOneOffArgs(deps: ManagerDeps, { run, must, launch, version
 
   const authExecArgs: SessionManager["authExecArgs"] = (name, command) => ["exec", "--interactive", name, ...SCRIPT, ...command];
 
-  const authHolds: SessionManager["authHolds"] = async () => {
-    const result = await run(["ps", "--all", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=${AUTH_HOLD_ROLE}`, "--format", "{{.Names}}"]).catch(() => null);
+  /** このマシンの、役目のラベルが `role` のコンテナの名前 */
+  const namesOf = async (role: string): Promise<string[] | null> => {
+    const result = await run(["ps", "--all", "--filter", `label=${LABEL}.machine=${machineId}`, "--filter", `label=${LABEL}.role=${role}`, "--format", "{{.Names}}"]).catch(() => null);
     if (result === null || result.code !== 0) return null;
     return result.stdout.split("\n").flatMap((line) => (line.trim() === "" ? [] : [line.trim()]));
   };
 
-  return { prepareLogin, authArgs, settingsArgs, settingsPullArgs, authHoldArgs, authExecArgs, authHolds };
+  const authHolds: SessionManager["authHolds"] = async () => await namesOf(AUTH_HOLD_ROLE);
+
+  const cloudSetupArgs: SessionManager["cloudSetupArgs"] = async (name, seconds) => {
+    const args = oneOff(await ensureImage(), ["--detach", "--name", name, ...labels("shared", CLOUD_SETUP_ROLE), "--tmpfs", SECRETS_TMPFS], ["hold", String(seconds)]);
+    refuseUnsafeArgs(args);
+    return args;
+  };
+
+  const cloudSetups: SessionManager["cloudSetups"] = async () => await namesOf(CLOUD_SETUP_ROLE);
+
+  return { prepareLogin, authArgs, settingsArgs, settingsPullArgs, authHoldArgs, authExecArgs, authHolds, cloudSetupArgs, cloudSetups };
 }

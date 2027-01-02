@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capacity } from "../../capacity.ts";
 import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
 import { githubRepo, utcDateTime } from "../../values.ts";
@@ -63,6 +64,8 @@ export const machineDetach = z.strictObject({
   detach_id: uuid,
   phase: z.enum(["stopping", "choosing", "answered", "saving", "failed"]),
   problem: z.enum([...detachRelistCause.options, ...detachFailure.options]).nullable(),
+  // problem が too_many_changes のときの、今の値・上限・減らし方。前の版の nd ランタイムが知らせた進みには無い
+  capacity: capacity.optional(),
   removal_kind: ownerRemovalKind,
   // 最後に進んだ時刻
   at: utcDateTime,
