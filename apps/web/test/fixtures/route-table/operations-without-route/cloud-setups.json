@@ -1,0 +1,11 @@
+{
+  "reason": "クラウドの自動設定の操作。トグル cloud_setup が Off の間はどれも断る。「自動設定」のフロント（#4167 の「作る順」の 3）を作るときにページへ割り当て、ここから外す",
+  "operations": [
+    "cloud_setups.get",
+    "cloud_setups.create",
+    "cloud_setups.code",
+    "cloud_setups.target",
+    "cloud_setups.confirm",
+    "cloud_setups.cancel"
+  ]
+}

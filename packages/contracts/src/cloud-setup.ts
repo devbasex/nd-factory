@@ -1,6 +1,7 @@
 import { z } from "zod";
 import files from "../generated/cloud-setup-files.json" with { type: "json" };
-import { awsRoleArn, type CloudName, cloudName, gcpProvider, gcpServiceAccount } from "./cloud-federation.ts";
+import { awsRoleArn, type CloudName, cloudName, gcpProvider } from "./cloud-federation.ts";
+import { SETUP_CANDIDATES_MAX, setupCandidate, setupFindings } from "./cloud-setup-shapes.ts";
 import { sha256 } from "./sha256.ts";
 
 // 準備のスクリプト（docs/nd-factory/detail/secrets.md の「準備のスクリプト」）へ値を埋める関数と、スクリプトが返す結果の文字の読み取り。
@@ -85,27 +86,13 @@ export function setupScript({ cloud, issuer, subject, mode, seen = "", notes, te
   ].join("\n");
 }
 
-const count = z.int().nonnegative();
-const permission = z.string().min(1).max(700);
-const candidate = z.object({
-  value: z.string(),
-  service_account: gcpServiceAccount.nullable(),
-  /** この準備が作ったか。作りかけの続きも含む */
-  created: z.boolean(),
-  permissions: z.array(permission).max(20),
-  more_permissions: count,
-});
 const setupResult = z
   .object({
     cloud: cloudName,
     issuer: z.string(),
     subject: z.string(),
-    account: z.object({ number: z.string().regex(/^\d{1,20}$/), id: z.string().regex(/^[a-z0-9.:-]{1,64}$/).nullable() }),
-    candidates: z.array(candidate).min(1).max(20),
-    more_candidates: count,
-    undecided: count,
-    /** 読めなかった範囲があり、ほかにも権限があるかもしれない */
-    hidden: z.boolean(),
+    ...setupFindings,
+    candidates: z.array(setupCandidate).min(1).max(SETUP_CANDIDATES_MAX),
   })
   // 確かめに出す番号と、保存する値の番号が食い違う文字を通さない
   .refine(({ cloud, account, candidates }) =>

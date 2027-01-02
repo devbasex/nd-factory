@@ -3,6 +3,7 @@ import { firstGuideKey, firstGuideRow } from "../../src/rows/first-guides.ts";
 import { firstGuideViewKey, firstGuideViewRow } from "../../src/rows/local/first-guide-views.ts";
 import { mfaChallengeKey, mfaChallengeRow, mfaConfirmationKey, mfaConfirmationRow, mfaMethodKey, mfaMethodRow, mfaPhoneRequestKey, mfaPhoneRequestRow, mfaRecoveryKey, mfaRecoveryRow, mfaSummaryKey, mfaSummaryRow } from "../../src/rows/mfa.ts";
 import { subPatrolPointerKey, subPatrolPointerRow } from "../../src/rows/local/sub-patrols.ts";
+import { cloudSetupKey, cloudSetupLatestKey, cloudSetupLatestRow, cloudSetupRow } from "../../src/rows/local/cloud-setups.ts";
 import { acceptanceStartKey, acceptanceStartRow, acceptanceTestKey, acceptanceTestRow, acceptanceTestsKey, acceptanceTestsRow } from "../../src/rows/local/acceptance-tests.ts";
 import type { z } from "zod";
 import type { RowKey } from "../../src/rows/common.ts";
@@ -1219,6 +1220,50 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     keyOf: acceptanceTestsKey,
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), session_id: id("ses", 9), github: "acme/web", digest: "a".repeat(64), read_at: AT, total: 1, url: "https://github.com/acme/web/issues", test_ids: ["EXAMPLE-test-1"], expire_at: 1_900_000_000 },
+  },
+  cloud_setup: {
+    schema: cloudSetupRow,
+    keyOf: cloudSetupKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      setup_id: id("cst", 1),
+      machine_id: id("mch", 9),
+      user_id: USR,
+      project_id: PRJ,
+      cloud: "aws",
+      portal: null,
+      before: null,
+      state: "confirming",
+      waiting: null,
+      sealed: null,
+      code_sent_at: AT,
+      signed_in_as: "ops@example.com",
+      targets: [{ target_id: "123456789012", role: "Admin", name: "acme" }],
+      target: { target_id: "123456789012", role: "Admin" },
+      check: {
+        revision: 1,
+        seen: "a".repeat(64),
+        account: { number: "123456789012", id: null },
+        candidates: [{ value: "arn:aws:iam::123456789012:role/example", service_account: null, created: false, permissions: ["ReadOnlyAccess"], more_permissions: 0 }],
+        more_candidates: 0,
+        undecided: 0,
+        hidden: false,
+      },
+      confirmed: null,
+      problem: null,
+      created_at: AT,
+      updated_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  cloud_setup_latest: {
+    schema: cloudSetupLatestRow,
+    keyOf: cloudSetupLatestKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, project_id: PRJ, cloud: "aws", machine_id: id("mch", 9), setup_id: id("cst", 1), expire_at: 1_900_000_000 },
   },
   acceptance_start: {
     schema: acceptanceStartRow,

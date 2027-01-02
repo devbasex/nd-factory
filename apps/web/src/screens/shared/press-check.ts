@@ -131,6 +131,8 @@ export const PRESS_CHECKS: Readonly<Record<string, PressCheck>> = {
   // 2 つ付いても、同じ中身と渡す先の印が 2 つ残るだけである
   "development_confirmations.create": REPEATABLE,
   "machine_registrations.confirm_code": REPEATABLE,
+  // 動いている準備があれば、2 回目は断られる
+  "cloud_setups.create": REPEATABLE,
   "ndf_auths.delete": REPEATABLE,
   // もう止まっていれば、2 回目は何もしない
   "local_inputs.interrupt": REPEATABLE,
