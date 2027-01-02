@@ -56,7 +56,7 @@ export function findPins(file: string, text: string): Pin[] {
 export type RenovateConfig = {
   enabledManagers?: string[];
   customManagers?: { managerFilePatterns?: string[]; matchStrings?: string[]; datasourceTemplate?: string; depNameTemplate?: string; packageNameTemplate?: string }[];
-  packageRules?: { matchPackageNames?: string[]; matchManagers?: string[]; allowedVersions?: string; groupName?: string; versioning?: string }[];
+  packageRules?: { enabled?: boolean; matchPackageNames?: string[]; matchDepNames?: string[]; matchManagers?: string[]; allowedVersions?: string; groupName?: string; versioning?: string }[];
 };
 
 /** Renovate の `/…/` の形の正規表現を、JavaScript の正規表現にする */
@@ -65,13 +65,26 @@ function renovateRegex(source: string, flags = ""): RegExp {
   return new RegExp(slashed ? (slashed[1] ?? "") : source, flags);
 }
 
-/** Renovate が上げる固定か。customManagers の正規表現が値を含んで当たるか、github-actions・nodenv が受け持つ形か */
+/** package.json の別名の依存（`"別名": "npm:本当の名前@版"`）のうち、Renovate の規則が別名を名指して上げるものか */
+function managedNpmAlias(pin: Pin, config: RenovateConfig): boolean {
+  const alias = /^"([^"]+)":\s*"npm:/.exec(pin.line)?.[1];
+  if (alias === undefined || !(config.enabledManagers ?? []).includes("npm")) return false;
+  // Renovate は規則を上から順に当て、後に当たった値を使う
+  const rule = (config.packageRules ?? []).findLast(
+    ({ enabled, matchManagers, matchPackageNames, matchDepNames }) =>
+      enabled !== undefined && (matchManagers?.includes("npm") ?? true) && matchPackageNames === undefined && (matchDepNames?.includes(alias) ?? true),
+  );
+  return rule?.enabled ?? true;
+}
+
+/** Renovate が上げる固定か。customManagers の正規表現が値を含んで当たるか、github-actions・nodenv・npm の別名が受け持つ形か */
 export function managedByRenovate(pin: Pin, text: string, config: RenovateConfig): boolean {
   const managers = config.enabledManagers ?? [];
   if (pin.kind === "node-version") return managers.includes("nodenv");
   if (pin.kind === "commit" && /^\.github\/workflows\/[^/]+\.ya?ml$/.test(pin.file) && new RegExp(`\\buses:\\s*[^\\s@#]+@${pin.value}\\b`).test(pin.line)) {
     return managers.includes("github-actions");
   }
+  if (pin.file === "package.json" && managedNpmAlias(pin, config)) return true;
   if (!managers.includes("custom.regex")) return false;
   return (config.customManagers ?? []).some(
     (manager) =>
@@ -159,6 +172,19 @@ describe("版の固定を見つける", () => {
     const file = { file: ".node-version", text: "24.1.0\n" };
     expect(unmanagedPins([file], { enabledManagers: ["nodenv"] })).toEqual([]);
     expect(unmanagedPins([file], {})).toEqual([".node-version: 24.1.0"]);
+  });
+});
+
+describe("npm の別名の依存", () => {
+  const file = { file: "package.json", text: '    "acme-alias": "npm:acme@1.2.3",\n' };
+  const off = { matchManagers: ["npm"], enabled: false };
+  const on = { matchManagers: ["npm"], matchDepNames: ["acme-alias"], enabled: true };
+
+  it("別名を名指して上げる規則が後にあるときだけ許す", () => {
+    expect(unmanagedPins([file], { enabledManagers: ["npm"], packageRules: [off, on] })).toEqual([]);
+    expect(unmanagedPins([file], { enabledManagers: ["npm"], packageRules: [off] })).toHaveLength(1);
+    expect(unmanagedPins([file], { enabledManagers: ["npm"], packageRules: [on, off] })).toHaveLength(1);
+    expect(unmanagedPins([file], { enabledManagers: [], packageRules: [on] })).toHaveLength(1);
   });
 });
 

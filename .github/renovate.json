@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "CI と開発の道具の版を、新しい版が出たら Pull Request で上げ、CI が通れば自動でマージする（#1364）。設計は docs/nd-factory/detail/ci.md の「道具とイメージの版」。npm のライブラリは、Playwright のイメージと組で動く @playwright/test と playwright-core のほかは扱わない",
+  "description": "CI と開発の道具の版を、新しい版が出たら Pull Request で上げ、CI が通れば自動でマージする（#1364）。設計は docs/nd-factory/detail/ci.md の「道具とイメージの版」。npm のライブラリは、Playwright のイメージと組で動く @playwright/test と playwright-core、型検査の TypeScript のほかは扱わない",
   "enabledManagers": ["github-actions", "nodenv", "npm", "custom.regex"],
   "dependencyDashboard": { "enabled": true },
   "automerge": true,
@@ -17,6 +17,12 @@
       "description": "@playwright/test は、Playwright のイメージと版が合わないと動かないので、イメージと組で上げる。同じ版の playwright-core もそろえる",
       "matchManagers": ["npm"],
       "matchPackageNames": ["@playwright/test", "playwright-core"],
+      "enabled": true
+    },
+    {
+      "description": "型検査の TypeScript（typescript の別名）は、最新へ上げる。lint などが読む typescript は、typescript-eslint が受け付ける版に合わせるので扱わない",
+      "matchManagers": ["npm"],
+      "matchDepNames": ["typescript-for-typecheck"],
       "enabled": true
     },
     {

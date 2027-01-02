@@ -10,7 +10,7 @@
     "e2e:speed": "playwright test --config playwright.speed.config.ts",
     "e2e:screens": "playwright test --config playwright.screens.config.ts",
     "e2e:verify": "playwright test --config playwright.verify.config.ts",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "node ../../node_modules/typescript-for-typecheck/bin/tsc --noEmit -p ."
   },
   "dependencies": {
     "@codemirror/commands": "6.11.2",
