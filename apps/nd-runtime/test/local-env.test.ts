@@ -52,19 +52,20 @@ describe("undeclaredVolumes", () => {
 });
 
 describe("受付", () => {
-  const gate = { env: "shop", port: 18_081, key: "k".repeat(43), target: { service: "web", port: 3000 } };
+  const gate = { env: "shop", port: 18_081, key: "k".repeat(43), target: { service: "web", port: 3000 }, tailnetHost: null };
   it("ポートを、PC の中のアドレスだけに出す", () => {
     expect(valuesOf(gateRunArgs(gate, ["127.0.0.1", "::1"]), "--publish")).toEqual(["127.0.0.1:18081:8080", "[::1]:18081:8080"]);
   });
   it("設定に埋める名前と合言葉の形が違えば、作らない", () => {
     expect(() => gateConfig({ ...gate, env: "shop\n respond 200" })).toThrow();
     expect(() => gateConfig({ ...gate, key: `${"k".repeat(43)}\n` })).toThrow();
+    for (const tailnetHost of ["example.com", "ts.net", "*.tail1234.ts.net", "pc.tail1234.ts.net\n"]) expect(() => gateConfig({ ...gate, tailnetHost })).toThrow();
   });
   // 受付が設定のとおりに断る・残すことは、本物の Caddy で local-env.integration.test.ts が確かめる
   it("オリジンは、決まったポートでなく、届いた Host と比べる", () => {
     const config = gateConfig(gate);
     expect(config).not.toContain(String(gate.port));
-    expect(config).toContain("not vars {http.request.header.Origin} http://{http.request.hostport}");
+    expect(config).toContain("vars {http.request.header.Origin} http://{http.request.hostport}");
     expect(config).toContain("@other_host not host shop.localhost");
   });
   it("番号として記録に残す形に、合言葉は当てはまらない", () => {

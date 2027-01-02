@@ -31,7 +31,7 @@ async function setup({ on = true } = {}) {
   const lines: string[] = [];
   const encrypt = async (value: string) => ({ ciphertext: new Uint8Array(Buffer.from(value)) });
   const w = world({ encrypt, logSink: (line) => lines.push(line) });
-  if (on) w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "secret_shares", on, updated_at: "2026-12-01T00:00:00.000Z" }));
+  if (!on) w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name: "secret_shares", on, updated_at: "2026-12-01T00:00:00.000Z" }));
   for (const user_id of [SOURCE_ID, STRANGER_ID]) w.table.seed("users", writeRow(cognitoSubjectCodec, { schema_version: 1, version: 1, incarnation: INC, cognito_sub: `sub-${user_id}`, cognito_username: `google_${user_id}`, idp: "google", subject: user_id, user_id, bound_auth_time: "2026-12-01T00:00:00.000Z" }));
   w.seat(OTHER_TEAM, OWNER, "owner");
   w.seat(TEAM, SOURCE_ID, "owner");
@@ -307,7 +307,12 @@ describe("一覧と操作の記録に、もう一方を見せない", () => {
 });
 
 describe("トグル secret_shares", () => {
-  it("既定の Off では渡す操作を feature_disabled で断り、行を書かない", async () => {
+  it("既定は On で、何も決めていなくても渡せる", async () => {
+    const w = await setup();
+    expect(await w.give()).toEqual(OK);
+  });
+
+  it("Off にすると渡す操作を feature_disabled で断り、行を書かない", async () => {
     const w = await setup({ on: false });
     expect(await w.give()).toEqual(refusal(404, "feature_disabled"));
     expect(w.shareRows()).toEqual([]);

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { idOf } from "@nd-factory/contracts/ids";
 import { type LocalEnvDefinition, parseLocalEnvDefinition } from "@nd-factory/contracts/local-env-definition";
-import { localEnvName, localEnvStatus } from "@nd-factory/contracts/rows/local/local-envs";
+import { localEnvName, localEnvStatus, localEnvTailnetHost } from "@nd-factory/contracts/rows/local/local-envs";
 import { z } from "zod";
 import { readTextOrNull, writeSmall } from "../state.ts";
 
@@ -35,6 +35,10 @@ export const localEnvRecord = z.object({
   caches_mb: time.default(0),
   /** 最後に始めようとしたとき、空きが足りなかった量 */
   shortage_mb: time.nullable().default(null),
+  /** 自分で張った Tailscale の `serve`。adding は張る途中、removing は外せずに残っている。本人がほかの用で張ったものは書かない */
+  serve: z.object({ host: localEnvTailnetHost, port: z.int().min(1).max(65_535), phase: z.enum(["adding", "on", "removing"]) }).nullable().default(null),
+  /** 頼まれた `serve` を張れなかった理由 */
+  tailnet_unavailable: localEnvStatus.shape.tailnet_unavailable.unwrap().nullable().default(null),
 });
 /** 環境定義のサービス。検査に外れる環境定義なら空 */
 export function servicesOf(definition: unknown): LocalEnvDefinition["services"] {
