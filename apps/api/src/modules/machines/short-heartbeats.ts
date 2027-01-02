@@ -7,7 +7,7 @@ import { load } from "../projects/rows.ts";
 import { seatOf } from "../teams/seats-of.ts";
 import type { RuntimeFacts } from "./features.ts";
 import type { MachineAuthChecked, MachineEndpointDeps } from "./machine-auth.ts";
-import { seenWrite, type SplitCheck, withoutSeenAt } from "./machine-form.ts";
+import { isSeenRecently, seenWrite, type SplitCheck, withoutSeenAt } from "./machine-form.ts";
 import { commitCheckedRequest, sha256Hex } from "./rows.ts";
 
 // ハートビートの道を選び、報告も PC への頼みも変わっていない回を短い道で終える（docs/nd-factory/detail/machines.md の「短い道」）
@@ -113,7 +113,7 @@ const hasChanges = (request: HeartbeatRequest): boolean => hasPart(request, "cha
  * 入力の行は、どの書き込みも行の種類の決まり（packages/core の MARK_RULES）で asks を進めるので、asks が控えと同じ間は増えない
  */
 export type HeartbeatPath =
-  | { readonly kind: "short"; readonly check: SplitCheck; readonly interval: number; readonly beat: SettledBeat }
+  | { readonly kind: "short"; readonly check: SplitCheck; readonly interval: number; readonly beat: SettledBeat; readonly lastHeartbeatAt: string | undefined }
   | { readonly kind: "report"; readonly base: BeatBase }
   | { readonly kind: "full"; readonly base: BeatBase | null; readonly hasNoInputs?: true };
 type BeatBase = Pick<SettledBeat, "report_sha256" | "asks" | "read_at">;
@@ -154,7 +154,7 @@ async function choose(given: CheckedBeat): Promise<HeartbeatPath> {
   const { check } = auth;
   // 照合の行だけで確かめられない回（止めた直後など）は、PC の行を読む
   if (check.auth === null || check.state !== "online" || !(await isSeated(given, mark))) return full;
-  return { kind: "short", check: { ...check, auth: check.auth }, interval, beat };
+  return { kind: "short", check: { ...check, auth: check.auth }, interval, beat, lastHeartbeatAt: mark.last_heartbeat_at };
 }
 
 /** この回の道を選ぶ。フィーチャートグル change_marks が Off の間と、選べなかった回は、全部を読む */
@@ -167,9 +167,9 @@ export async function chooseHeartbeatPath(given: CheckedBeat): Promise<Heartbeat
   }
 }
 
-/** 短い道の確定。照合の行・proof の行と、最後のハートビートの時刻だけを書く */
-export const commitShort = ({ auth, request, deps, nowMs, log }: CheckedBeat, check: SplitCheck, newSha256: string): Promise<"ok" | "conflict"> =>
-  commitCheckedRequest(deps.db, check, auth.accept, { nowMs, aliveMs: nowMs, rotation: "replace", newSha256, advanceNonce: true }, [seenWrite(check, request.places, nowMs)], log);
+/** 短い道の確定。照合の行・proof の行と、しばらく進めていなければ最後のハートビートの時刻だけを書く */
+export const commitShort = ({ auth, request, deps, nowMs, log }: CheckedBeat, { check, lastHeartbeatAt }: Extract<HeartbeatPath, { kind: "short" }>, newSha256: string): Promise<"ok" | "conflict"> =>
+  commitCheckedRequest(deps.db, check, auth.accept, { nowMs, aliveMs: nowMs, rotation: "replace", newSha256, advanceNonce: true }, isSeenRecently(lastHeartbeatAt, nowMs) ? [] : [seenWrite(check, request.places, nowMs)], log);
 
 // 載っていても、受け取るものが残っていない応答の項目。どの回の応答にも載せるものと、省けば nd ランタイムが前の値を使い続けるもの
 const SETTLED_PARTS: ReadonlySet<string> = new Set([

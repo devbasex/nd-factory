@@ -2,7 +2,7 @@ import { readRow, sameValue } from "@nd-factory/contracts/row-codec";
 import { TAIL_BYTES, type ChunkItem, type HeartbeatRequest, type HeartbeatSession, type StatusItem } from "@nd-factory/contracts/machine-endpoint";
 import { parseLocalSessionStatus } from "@nd-factory/contracts/local-session-status";
 import type { RowKey } from "@nd-factory/contracts/rows/common";
-import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localInputCodec, type LocalInputRow, localSessionCodec, localSessionFormsCodec, localSessionRowV2, readMarkCodec, sessionCommandsCodec, sessionCommandsKey, type SessionCommandsRow, statusCodec, statusRow, tailCodec, type SessionContainerRow, type StatusRow, type TailRow } from "@nd-factory/contracts/rows/local";
+import { chunkCodec, HOST_CONTAINER_ID, LOCAL_STATUS_ROWS_MAX, localInputCodec, type LocalInputRow, localSessionCodec, localSessionFormsCodec, localSessionRowV2, readMarkCodec, sessionCommandsCodec, sessionCommandsKey, type SessionCommandsRow, statusCodec, statusRow, type SessionContainerRow, type StatusRow } from "@nd-factory/contracts/rows/local";
 import { cond, putIfAbsent, rowToCreate, type TransactItem, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Db, Page, StoredRow } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
@@ -422,13 +422,36 @@ const FILES_MAX = 32;
 
 const tailSortOf = (containerId: string, sessionId: string, fileId: string): string => `TAIL#${containerId}#${sessionId}#${fileId}`;
 
-// その会話ログの ID の末尾の行を強整合で読む。無い行・読めない行・TTL を過ぎてまだ消えていない行は null
-export async function readTail(db: Db, machineId: Id<"mch">, containerId: string, sessionId: string, fileId: string, nowMs: number): Promise<TailRow | null> {
-  const raw = await db.get("local", { pk: partitionOf(machineId), sk: tailSortOf(containerId, sessionId, fileId) }, true);
-  if (raw === null) return null;
-  const read = readRow(tailCodec, raw);
-  return read.ok && !isExpired(read.row.expire_at, nowMs) ? read.row : null;
+// 末尾を組み直すときに 1 度に読む本文の行の数と、さかのぼる回数の上限。続く本文はふつう最も新しい数行にあるので、少しずつ読む
+const TAIL_PAGE_ROWS = 8;
+const TAIL_PAGES_MAX = 16;
+
+/**
+ * 会話ログの next の直前の、最大 4 KB。受けた本文の行を、新しい方から途切れずにつながる所まで強整合で読んで組み直す。
+ * 末尾だけの行を別に書くと、どの送信も 4 KB の行を丸ごと書き直すことになる。欠落範囲・期限を過ぎた行・読む上限に当たったら、そこまでを返す
+ */
+export async function readTail(db: Db, machineId: Id<"mch">, { container_id, session_id, agent_id }: Pick<Conversation, "container_id" | "session_id" | "agent_id">, fileId: string, next: number, nowMs: number): Promise<Uint8Array> {
+  const prefix = `${sessionSortOf(container_id, session_id, agent_id ?? null)}#CHUNK#`;
+  let tail: Uint8Array = new Uint8Array();
+  let startKey: StoredRow | null = null;
+  for (let page = 0; page < TAIL_PAGES_MAX; page += 1) {
+    const read: Page = await db.query("local", { partition: { column: "pk", value: partitionOf(machineId) }, sort: { column: "sk", op: "begins_with", value: prefix } }, { consistent: true, descending: true, limit: TAIL_PAGE_ROWS, startKey });
+    for (const raw of read.items) {
+      if (raw["file_id"] !== fileId) continue;
+      const chunk = readRow(chunkCodec, raw);
+      if (!chunk.ok || chunk.row.body === undefined || isExpired(chunk.row.expire_at, nowMs) || chunk.row.offset + chunk.row.length !== next - tail.length) return tail;
+      tail = Buffer.concat([chunk.row.body, tail]).subarray(-TAIL_BYTES);
+      if (tail.length === Math.min(next, TAIL_BYTES)) return tail;
+    }
+    startKey = read.lastKey;
+    if (startKey === null) return tail;
+  }
+  return tail;
 }
+
+/** 前の版が書いた末尾の行が残っているか。反映の途中と戻した後に、前の版が古い末尾で照らさないよう、次に受けるときに消す。前の版の行は 30 日で消えるので、その後はこの読みを外せる */
+export const hasTailRow = async (db: Db, machineId: Id<"mch">, { container_id, session_id, file_id }: Pick<ChunkItem, "container_id" | "session_id" | "file_id">): Promise<boolean> =>
+  (await db.get("local", { pk: partitionOf(machineId), sk: tailSortOf(container_id, session_id, file_id) }, true)) !== null;
 
 type Files = HeldPosition["files"];
 
@@ -465,26 +488,13 @@ function nextFiles(files: Files, fileId: string, entry: Files[string], nowMs: nu
   return { files: { ...Object.fromEntries(kept.filter(([id]) => id !== fileId)), [fileId]: entry }, dropped };
 }
 
-// 受けた後の末尾の 4 KB とその最も古いバイトを受けた時刻。欠落範囲のマーカーでは空にする（null。末尾の行を消す）
-function nextTail(prev: TailRow | null, body: Uint8Array<ArrayBuffer> | null, nowIso: string): { readonly tail: Uint8Array<ArrayBuffer>; readonly since: string } | null {
-  if (body === null) return null;
-  const before = prev?.tail ?? new Uint8Array();
-  const joined = new Uint8Array(before.length + body.length);
-  joined.set(before, 0);
-  joined.set(body, before.length);
-  const tail = joined.slice(Math.max(0, joined.length - TAIL_BYTES));
-  // 新しい末尾がこのチャンクの本文だけでできていれば今の時刻。前のバイトが残るなら前の時刻のまま（早めに捨てる側へ倒す）
-  const since = prev === null || before.length === 0 || body.length >= TAIL_BYTES ? nowIso : prev.tail_since;
-  return { tail, since };
-}
-
 /** 本文を受ける会話と、その送り済みの位置 */
 export type Accepting = { readonly session: Conversation; readonly held: HeldPosition };
 
 // 受けるチャンクの書き込み。手元の会話の行の版を条件に files・連番・最後に受けた時刻・TTL を進め、チャンクの行を作り、末尾の行を上書きする（欠落範囲のマーカーでは消す）。
 // 落とす ID の末尾の行を消す書き込みも同じ並びに入れる。行が無ければ「無いときだけ作る」書き込みにし、連番を nowMs から始める。自分では書かない。
 // body は本文のバイト列（欠落範囲のマーカーは null）。手元の会話の行の TTL は今から、末尾の行の TTL は tail_since から、keepSeconds の長さにする
-export function buildAccept(machineId: Id<"mch">, accepting: Accepting | null, tail: TailRow | null, item: ChunkItem, body: Uint8Array<ArrayBuffer> | null, nowMs: number, keepSeconds: number): readonly TransactItem[] {
+export function buildAccept(machineId: Id<"mch">, accepting: Accepting | null, hasTail: boolean, item: ChunkItem, body: Uint8Array<ArrayBuffer> | null, nowMs: number, keepSeconds: number): readonly TransactItem[] {
   const nowIso = new Date(nowMs).toISOString();
   const expireAt = Math.floor(nowMs / 1000) + keepSeconds;
   const agentId = item.agent_id ?? null;
@@ -557,28 +567,7 @@ export function buildAccept(machineId: Id<"mch">, accepting: Accepting | null, t
     }),
   );
 
-  const tailKey = { pk: partitionOf(machineId), sk: tailSortOf(item.container_id, item.session_id, item.file_id) };
-  const next = nextTail(tail, body, nowIso);
-  if (next === null) {
-    writes.push({ table: "local", op: "delete", key: tailKey, condition: ANY, onConflict: "fail" });
-  } else {
-    const created = putIfAbsent({
-      table: "local",
-      item: rowToCreate(tailCodec, {
-        version: 1,
-        machine_id: machineId,
-        container_id: item.container_id,
-        session_id: item.session_id,
-        file_id: item.file_id,
-        tail: next.tail,
-        tail_since: next.since,
-        expire_at: Math.floor(Date.parse(next.since) / 1000) + keepSeconds,
-      }),
-      onConflict: "fail",
-    });
-    writes.push({ ...created, condition: ANY });
-  }
-  for (const id of dropped) {
+  for (const id of hasTail ? [...dropped, item.file_id] : dropped) {
     writes.push({ table: "local", op: "delete", key: { pk: partitionOf(machineId), sk: tailSortOf(item.container_id, item.session_id, id) }, condition: ANY, onConflict: "fail" });
   }
   return writes;

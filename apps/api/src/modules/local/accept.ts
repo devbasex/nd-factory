@@ -10,14 +10,14 @@ import type { Machine } from "../machines/machine-form.ts";
 import { addStoredBytes, judgeStorage, storedBytesIn30Days } from "./quota.ts";
 import { retentionOf, type Retention } from "./consultations.ts";
 import { moveConversation, readPosition } from "./conversation-form.ts";
-import { buildAccept, machineStatusWrites, liveFile, readSession, readTail } from "./rows.ts";
+import { buildAccept, hasTailRow, liveFile, machineStatusWrites, readSession, readTail } from "./rows.ts";
 
 // チャンクの受け取り（エンドポイント machine の machine.local_messages.create）。本文の中身は読まない。読むのはメタデータと、本文の長さと SHA-256 だけ（決定 4）。
 // チャンクごとに位置と直前の 4 KB の要約値で照合し、受けるチャンクの書き込みを返す。自分では書かない（手元のマシンのモジュールがマシンの行の照合の書き込みと 1 回で書く）
 
 // 1 つのトランザクションの大きさの上限（DynamoDB の 4 MB）
 const TRANSACT_MAX_BYTES = 4 * 1024 * 1024;
-// 本文と末尾のほかに 1 項目が持つ列（鍵・メタデータ・files の写像）の見積もり
+// 本文のほかに 1 項目が持つ列（鍵・メタデータ・files の写像）の見積もり
 const ITEM_OVERHEAD_BYTES = 8 * 1024;
 // 手元のマシンのモジュールが同じトランザクションに入れる項目（新しい形のマシンの、照合の行・proof の行・保存した量の行・マシンの行と、操作の記録と、PC の変化の印の行）
 const RESERVED_ITEMS = 6;
@@ -32,14 +32,14 @@ export type OffsetVerdict =
 
 const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-// 位置と、末尾の 4 KB（末尾の行が無いか TTL を過ぎていれば空）の要約値で、チャンクを受けるかを決める。行を読み書きしない
+// 位置と、末尾の 4 KB（続く本文の行が無いか TTL を過ぎていれば空）の要約値で、チャンクを受けるかを決める。行を読み書きしない
 export function judgeOffset(file: FileCursor | undefined, tail: Uint8Array, env: { readonly offset: number; readonly length: number; readonly sha256: string; readonly prev_tail_sha256: string }, gap: boolean): OffsetVerdict {
   // 行に無い ID（新しい ID と、行から落とした ID の続き）は要約値を照合せずに受ける
   if (file === undefined) return { kind: "accept" };
   const next = file.next_offset;
   if (env.offset === next) {
     if (gap) return { kind: "accept" };
-    // 直前のバイト列がそろっていなければ照合しない（欠落範囲の後・落とした ID の続き・末尾の行が TTL で消えた後）
+    // 直前のバイト列がそろっていなければ照合しない（欠落範囲の後・落とした ID の続き・本文の行が TTL で消えた後）
     if (tail.length < Math.min(next, TAIL_BYTES)) return { kind: "accept" };
     return sha256Of(tail) === env.prev_tail_sha256 ? { kind: "accept" } : { kind: "changed", expectedOffset: next };
   }
@@ -77,8 +77,8 @@ export type MessagesCreateResult =
 // 本文つきのチャンクの本文のバイト列（欠落範囲のマーカーは null）
 const bodyOf = (item: ChunkItem): Uint8Array<ArrayBuffer> | null => ("body" in item ? new Uint8Array(Buffer.from(item.body, "base64")) : null);
 
-// 書き込みの大きさの見積もり（本文と末尾のバイト列と、項目ごとの列）
-const sizeOf = (writes: readonly TransactItem[], body: Uint8Array | null): number => writes.length * (ITEM_OVERHEAD_BYTES + TAIL_BYTES) + (body?.length ?? 0);
+// 書き込みの大きさの見積もり（本文のバイト列と、項目ごとの列）
+const sizeOf = (writes: readonly TransactItem[], body: Uint8Array | null): number => writes.length * ITEM_OVERHEAD_BYTES + (body?.length ?? 0);
 
 // 受けたバイト列の長さと SHA-256 が、どのチャンクのメタデータとも合うか（欠落範囲のマーカーは照合しない）
 const bodiesMatch = (chunks: readonly ChunkItem[], bodies: readonly (Uint8Array | null)[]): boolean =>
@@ -127,12 +127,14 @@ async function acceptChunk(ctx: ChunkContext, batch: Batch, item: ChunkItem, bod
   const { db, machineId, nowMs, retention } = ctx;
   const session = await readSession(db, machineId, item.container_id, item.session_id, item.agent_id ?? null);
   const accepting = session === null ? null : { session, held: await readPosition(db, session) };
-  const tail = await readTail(db, machineId, item.container_id, item.session_id, item.file_id, nowMs);
-  const verdict = judgeOffset(liveFile(accepting?.held ?? null, item.file_id, nowMs, retention(item.container_id)), tail?.tail ?? new Uint8Array(), item, body === null);
+  const file = liveFile(accepting?.held ?? null, item.file_id, nowMs, retention(item.container_id));
+  // 末尾は、前の本文にそのまま続く本文を照らすときだけ読む
+  const tail = session === null || file?.next_offset !== item.offset || body === null ? new Uint8Array() : await readTail(db, machineId, session, item.file_id, item.offset, nowMs);
+  const verdict = judgeOffset(file, tail, item, body === null);
   if (verdict.kind !== "accept") return refusedResult(verdict);
   // 前の形の会話は、受けると決めてから移す。移した会話の位置の行は、版 1 から始まる
   const moved = accepting === null || accepting.session.whole === null ? accepting : { session: await moveConversation(db, accepting.session), held: { ...accepting.held, version: 1 } };
-  const accepted = buildAccept(machineId, moved, tail, item, body, nowMs, retention(item.container_id));
+  const accepted = buildAccept(machineId, moved, await hasTailRow(db, machineId, item), item, body, nowMs, retention(item.container_id));
   return addToBatch(batch, accepted, body) ? { result: "stored", next_offset: item.offset + item.length } : { result: "deferred" };
 }
 

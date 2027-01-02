@@ -606,7 +606,8 @@ describe("処理が投げたときの応答とログ（#917）", () => {
   const failing = async (thrown: Error) => {
     const e = await newEnv();
     const lines: string[] = [];
-    const db = { ...e.deps.db, transactWrite: async () => Promise.reject(thrown) };
+    const refuse = async () => Promise.reject(thrown);
+    const db = { ...e.deps.db, transactWrite: refuse, writeOne: refuse };
     const deps = { ...e.deps, db, logFor: (context: Parameters<typeof createLogger>[0]) => createLogger(context, (line) => lines.push(line)) };
     const response = await send({ ...e, handler: createMachineHandler(deps, createLocalMachineRoutes(e.localDeps), createApprovalMachineRoutes({ github: null })) }, { body: heartbeatBody({}, e.key) });
     return { response, logged: lines.map((line) => JSON.parse(line) as Record<string, unknown>).find((line) => line["msg"] === "エンドポイント machine の処理が投げた") };

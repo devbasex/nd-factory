@@ -410,10 +410,11 @@ function newToken({ userId, machineId }: MachineAuthChecked): { readonly token: 
 }
 
 /** 短い道のハートビート。応答に載せるのは、どの回にも載せる値だけ（feature_flags を省くと、nd ランタイムはどれも Off と読む） */
-export async function shortHeartbeat(checked: CheckedBeat, { check, interval, beat }: Extract<HeartbeatPath, { kind: "short" }>): Promise<HeartbeatResult> {
+export async function shortHeartbeat(checked: CheckedBeat, path: Extract<HeartbeatPath, { kind: "short" }>): Promise<HeartbeatResult> {
   const { auth, deps } = checked;
+  const { interval, beat } = path;
   const { token, newSha256 } = newToken(auth);
-  if ((await commitShort(checked, check, newSha256)) === "conflict") return { kind: "conflict" };
+  if ((await commitShort(checked, path, newSha256)) === "conflict") return { kind: "conflict" };
   const { guide_mode, concurrency } = beat;
   return {
     kind: "ok",

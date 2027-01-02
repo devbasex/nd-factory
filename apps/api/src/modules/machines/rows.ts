@@ -13,13 +13,13 @@ import {
   retiredKeyKey,
 } from "@nd-factory/contracts/rows/local";
 import { machineAuthKey, machineBytesKey, machinePulseKey } from "@nd-factory/contracts/rows/local/machine-parts";
-import { cond, type Condition, type MarkChange, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction, writeAtomically } from "@nd-factory/core/conditional-write";
+import { cond, type Condition, type MarkChange, putIfAbsent, rowToCreate, type TransactItem, type UpdateAction, writeAtomically, writeOne } from "@nd-factory/core/conditional-write";
 import type { Logger } from "@nd-factory/core/log";
 import type { Db, RowKey, StoredRow } from "@nd-factory/core/db";
 import { DPOP_JTI_LIMIT, type DpopVerdict } from "@nd-factory/core/dpop";
 import type { Id } from "@nd-factory/core/ids";
 import { displayNameOf } from "../teams/seats.ts";
-import { ANY, assembleMachine, assembleMachines, authWrites, checkOf, checkOfAuth, createWrites, encodeJti, isMachineChanged, isSplit, type Machine, type MachineCheck, moveWrites, type NewMachine, proofWrite, recentProofs, setsOf, sha256Hex, type SplitCheck, splitWrites, stateWrites, wholeCondition } from "./machine-form.ts";
+import { ANY, assembleMachine, assembleMachines, authWrite, checkOf, checkOfAuth, createWrites, encodeJti, isMachineChanged, isSplit, type Machine, type MachineCheck, moveWrites, type NewMachine, proofWrite, recentProofs, setsOf, sha256Hex, type SplitCheck, splitWrites, stateWrites, wholeCondition } from "./machine-form.ts";
 
 // 手元のマシンの行の読み書き。マシンの行は持ち主のパーティション（USER#<持ち主>）に置き、チームの席も役割も見ない（machines.md の決定 218）
 
@@ -226,10 +226,19 @@ const authSets = (check: Pick<MachineCheck, "token_sha256">, accept: MachineAcce
   ...(patch.rotation === "keep" ? {} : { token_sha256: rotateTokens(check.token_sha256, accept.tokenUse, patch.rotation, patch.newSha256) }),
 });
 
+// 受けた proof を 1 行の書き込みで先に控え、控えられたときだけ要求の書き込みを確定する。控える条件は 1 行だけで決まるので、並んだ同じ proof は片方しか通らない。
+// 後の確定が外れるか失敗しても、控えた proof は使えないままにする（PC は送り直しのたびに新しい proof を作る）。1 つのトランザクションにまとめると、どちらの行の費用も 2 倍になる
+async function commitProven(db: Db, { machine_id }: Pick<MachineRow, "machine_id">, jti: string, nowMs: number, writes: readonly TransactItem[], log?: Logger): Promise<"ok" | "conflict"> {
+  if (!(await writeOne(db, proofWrite(machine_id, jti, nowMs), log)).ok) return "conflict";
+  const [first, ...rest] = writes;
+  const outcome = first !== undefined && rest.length === 0 ? await writeOne(db, first, log) : await writeAtomically(db, writes, log);
+  return outcome.ok ? "ok" : "conflict";
+}
+
 /** マシンの値を変えない要求を、マシンの行を読まずに確定する。ハートビートは、token の期限の起点を aliveMs へ進める。条件は commitMachineRequest と同じで、読んだ後に止めたか解除したマシンは照合の行の版で外れる */
 export async function commitCheckedRequest(db: Db, check: SplitCheck, accept: MachineAccept, patch: AuthPatch & { readonly nowMs: number; readonly aliveMs?: number }, also: readonly TransactItem[], log?: Logger): Promise<"ok" | "conflict"> {
-  const writes = authWrites(check, { nowMs: patch.nowMs, jti: accept.jti, set: authSets(check, accept, patch), next: { ...check, aliveMs: patch.aliveMs ?? check.aliveMs } });
-  return (await writeAtomically(db, [...writes, ...also], log)).ok ? "ok" : "conflict";
+  const write = authWrite(check, { nowMs: patch.nowMs, set: authSets(check, accept, patch), next: { ...check, aliveMs: patch.aliveMs ?? check.aliveMs } });
+  return commitProven(db, check, accept.jti, patch.nowMs, [write, ...also], log);
 }
 
 // 版と token の組と状態を条件に、jti・サーバーの nonce・token の差し替え・経路ごとの列を 1 回で書く（machine-security.md の「要求の検証の判定」）。前の形（版 1）の行は、moves なら同じ確定で分けた形へ移し、書く形を選べなかったときだけ前の形のまま書く。
@@ -246,11 +255,10 @@ export async function commitMachineRequest(db: Db, row: Machine, accept: Machine
     log?.warn("マシンの行の形に合わない値を書かない", { machine_id: row.machine_id });
     return "invalid";
   }
-  const commit = { nowMs: patch.nowMs, jti: accept.jti, expectState: patch.expectState, set: sets, remove: removed, next: next.data, ...(patch.marks === undefined ? {} : { marks: patch.marks }) };
-  const inPlace = () => (isSplit(row) ? splitWrites(row, commit) : [{ ...wholeWrite(row, patch.expectState, sets, row.status_keys === undefined ? removed : [...removed, "status_keys"]), ...(isMachineChanged(row, commit) ? {} : { marks: [] }) }, proofWrite(row.machine_id, accept.jti, patch.nowMs)]);
+  const commit = { nowMs: patch.nowMs, expectState: patch.expectState, set: sets, remove: removed, next: next.data, ...(patch.marks === undefined ? {} : { marks: patch.marks }) };
+  const inPlace = () => (isSplit(row) ? splitWrites(row, commit) : [{ ...wholeWrite(row, patch.expectState, sets, row.status_keys === undefined ? removed : [...removed, "status_keys"]), ...(isMachineChanged(row, commit) ? {} : { marks: [] }) }]);
   const writes = patch.moves && !isSplit(row) ? moveWrites(row, commit) : inPlace();
-  const outcome = await writeAtomically(db, [...writes, ...also], log);
-  return outcome.ok ? "ok" : "conflict";
+  return commitProven(db, row, accept.jti, patch.nowMs, [...writes, ...also], log);
 }
 
 // 照合を通った要求 1 つの、版 1 のマシンの行への書き込み。状態の行の一覧（status_keys）はもう書き足さないので、古くなる前に外す

@@ -314,27 +314,23 @@ function checkedOf(at_version: number, machine: { readonly state: MachineRow["st
   return { checked: { at_version, fingerprint: machine.fingerprint, alive_ms: machine.aliveMs, ...(beforeUntilMs > nowMs ? { proofs_before_until_ms: beforeUntilMs } : {}) } };
 }
 
-/** 照合を通った要求がいつも書く 2 行（照合の行と proof の行）。next は、書いた後のマシンの値 */
-export function authWrites({ auth, user_id, machine_id }: Pick<SplitCheck, "auth" | "user_id" | "machine_id">, { nowMs, jti, set, next, marks }: Pick<SplitCommit, "nowMs" | "jti" | "set" | "marks"> & { readonly next: Parameters<typeof checkedOf>[1] }): TransactItem[] {
+/** 照合を通った要求がいつも書く照合の行。next は、書いた後のマシンの値 */
+export function authWrite({ auth, user_id, machine_id }: Pick<SplitCheck, "auth" | "user_id" | "machine_id">, { nowMs, set, next, marks }: Pick<SplitCommit, "nowMs" | "set" | "marks"> & { readonly next: Parameters<typeof checkedOf>[1] }): TransactItem {
   const authSet = { ...pick(set, ["token_sha256", "server_nonce"]), request_counts: countedRequests(auth.request_counts, nowMs), ...checkedOf(auth.version + 1, next, proofsBeforeUntil(auth, nowMs), nowMs) };
-  return [
-    {
-      table: "local",
-      op: "update",
-      key: machineAuthKey({ user_id, machine_id }),
-      update: [...setsOf(authSet), raise],
-      condition: cond.and(cond.exists("pk"), cond.eq("version", auth.version), cond.eq("token_sha256.current", auth.token_sha256.current)),
-      onConflict: "fail",
-      ...(marks === undefined ? {} : { marks }),
-    },
-    proofWrite(machine_id, jti, nowMs),
-  ];
+  return {
+    table: "local",
+    op: "update",
+    key: machineAuthKey({ user_id, machine_id }),
+    update: [...setsOf(authSet), raise],
+    condition: cond.and(cond.exists("pk"), cond.eq("version", auth.version), cond.eq("token_sha256.current", auth.token_sha256.current)),
+    onConflict: "fail",
+    ...(marks === undefined ? {} : { marks }),
+  };
 }
 
 /** 照合を通った要求 1 つの、マシンへの書き込み */
 export type SplitCommit = {
   readonly nowMs: number;
-  readonly jti: string;
   readonly expectState: MachineRow["state"];
   /** この要求が変える列（分ける前の列の名前）と、書いた後の値 */
   readonly set: Readonly<Record<string, unknown>>;
@@ -350,7 +346,6 @@ export function moveWrites(machine: Machine, commit: SplitCommit): TransactItem[
   return [
     { table: "local", op: "update", key: machineKey(machine), update: [...update, raise], condition: wholeCondition(machine, commit.expectState), onConflict: "fail" },
     ...writes,
-    proofWrite(machine.machine_id, commit.jti, commit.nowMs),
   ];
 }
 
@@ -382,6 +377,15 @@ export function isMachineChanged(machine: MachineRow, commit: Changing): boolean
   return changed.length + removed.length > 0 || !sameValue(shownOf(machine), shownOf(commit.next));
 }
 
+/** 様子の行の時刻を、この長さ（ミリ秒）より短い間では進めない。見ている人がいる間の 2 秒ごとのハートビートで、毎回は書かないため */
+const SEEN_EVERY_MS = 10_000;
+/** 最後のハートビートの時刻を、まだ進めなくてよいか */
+export const isSeenRecently = (lastHeartbeatAt: string | undefined, nowMs: number): boolean => lastHeartbeatAt !== undefined && nowMs - Date.parse(lastHeartbeatAt) < SEEN_EVERY_MS;
+
+// 様子の行に、すぐ書く変化があるか。時刻・時計のずれ・空きメモリだけの変化は、時刻を進める回にまとめる
+const isPulseDue = (machine: MachineRow, next: MachineRow, nowMs: number): boolean =>
+  !isSeenRecently(machine.last_heartbeat_at, nowMs) || !sameValue({ ...shownOf(machine), free_memory_bytes: null }, { ...shownOf(next), free_memory_bytes: null });
+
 /** 報告が前と同じハートビートで、様子の行に書く時刻。ほかの列は変えず、一覧の番号も進めない */
 export const seenWrite = (ids: Parameters<typeof machinePulseKey>[0], places: MachineRow["places"], nowMs: number): TransactItem => {
   const { seenAt } = withoutSeenAt(places ?? []);
@@ -396,15 +400,15 @@ export const seenWrite = (ids: Parameters<typeof machinePulseKey>[0], places: Ma
   };
 };
 
-/** 照合の行と proof の行をいつも書き、様子の行・保存した量の行・マシンの行は、値が変わったときだけ書く */
+/** 照合の行をいつも書き、様子の行・保存した量の行・マシンの行は、値が変わったときだけ書く */
 export function splitWrites(machine: SplitMachine, commit: SplitCommit): TransactItem[] {
   const { next } = commit;
   const { auth, pulse, bytes } = machine.split;
   const { user_id, machine_id } = machine;
-  const writes = authWrites({ auth, user_id, machine_id }, { ...commit, next: checkOf({ ...next, split: null }) });
+  const writes = [authWrite({ auth, user_id, machine_id }, { ...commit, next: checkOf({ ...next, split: null }) })];
 
   const seen = pulseOf(next);
-  if (!sameValue(seen, pick(pulse ?? {}, [...PULSE_COLUMNS, "places_seen_at"]))) {
+  if (!sameValue(seen, pick(pulse ?? {}, [...PULSE_COLUMNS, "places_seen_at"])) && isPulseDue(machine, next, commit.nowMs)) {
     const item = overwrite(rowToCreate(machinePulseCodec, { version: (pulse?.version ?? 0) + 1, user_id, machine_id, ...seen }));
     writes.push(sameValue(shownOf(machine), shownOf(next)) ? { ...item, marks: [] } : item);
   }

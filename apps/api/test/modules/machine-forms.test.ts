@@ -145,12 +145,14 @@ describe("前の形で保存済みのマシンを移す", () => {
 
   it("移す書き込みが確定しなければ前の形のまま残り、次の要求で移る", async () => {
     const { e, inputs } = await pc("前の形", OLD);
-    const before = localRows(e);
+    // 控えた proof の行は、後の確定が外れても残る
+    const rows = () => [...localRows(e)].filter(([key]) => !key.startsWith("PROOF#"));
+    const before = rows();
     const { db } = e.deps;
     const { transactWrite } = db;
     Object.assign(db, { transactWrite: async (items: Parameters<typeof transactWrite>[0]) => transactWrite(items.map((item) => (item.key.sk?.startsWith("MACHINE_BYTES#") === true ? { ...item, condition: cond.exists("pk") } : item))) });
     expect((await inputs()).statusCode).not.toBe(200);
-    expect(localRows(e)).toEqual(before);
+    expect(rows()).toEqual(before);
     Object.assign(db, { transactWrite });
     expect((await inputs()).statusCode).toBe(200);
     expect(storedMachine(e)).toMatchObject({ schema_version: 2 });
@@ -326,6 +328,20 @@ describe.each(FORMS)("同じ要求の使い回しを断る守り（%s）", (form
     expect(statuses.sort()).toEqual([200, expect.toBeOneOf([401, 409])]);
   });
 
+  it("後の確定が外れた要求の proof も、もう一度は通さない", async () => {
+    const { e, inputs } = await pc(form);
+    const { transactWrite, writeOne } = e.userDb;
+    const isProof = (key: { readonly pk: string }) => key.pk.startsWith("PROOF#");
+    Object.assign(e.userDb, {
+      transactWrite: async (items: Parameters<typeof transactWrite>[0]) => transactWrite(items.map((item) => ({ ...item, condition: cond.eq("pk", "none") }))),
+      writeOne: async (item: Parameters<typeof writeOne>[0]) => writeOne(isProof(item.key) ? item : { ...item, condition: cond.eq("pk", "none") }),
+    });
+    expect((await inputs({ jti: "burned" })).statusCode).toBe(409);
+    Object.assign(e.userDb, { transactWrite, writeOne });
+    const replay = await inputs({ jti: "burned" });
+    expect([replay.statusCode, bodyOf(replay)["reason"]]).toEqual([401, "dpop_replayed"]);
+  });
+
   it("600 秒に 450 件を受けた後の要求でマシンを止める", async () => {
     const recent_jtis = Array.from({ length: 448 }, (_, i) => `${NOW - 590_000 + i * 1_000}:old-${i}`);
     const { e, inputs } = await pc(form, { recent_jtis });
@@ -364,8 +380,8 @@ describe.each(FORMS)("同じ要求の使い回しを断る守り（%s）", (form
         return transactWrite(items.map((item) => (item.table === "audit" ? { ...item, condition: cond.exists("pk") } : item)));
       },
     });
-    // 前の形のマシンは、値を変えずに移すところまでは進む
-    const rest = () => [...localRows(e)].filter(([key]) => !/\/(MACHINE(_AUTH|_PULSE|_BYTES)?#|BEFORE$)/.test(key));
+    // 前の形のマシンは、値を変えずに移すところまでは進む。控えた proof の行も残る
+    const rest = () => [...localRows(e)].filter(([key]) => !/^PROOF#|\/MACHINE(_AUTH|_PULSE|_BYTES)?#/.test(key));
     const before = [await valuesOf(e), rest()];
     expect((await request("registrations/delete", {})).statusCode).not.toBe(200);
     expect(refused).toBeGreaterThan(0);
@@ -377,12 +393,11 @@ describe.each(FORMS)("同じ要求の使い回しを断る守り（%s）", (form
 });
 
 describe("前の形のまま書く間の proof の控え", () => {
-  it("前の列と proof の行の両方に、同じトランザクションで書き、新しい形の行を作らない", async () => {
+  it("前の列と proof の行の両方に書き、新しい形の行を作らない", async () => {
     const { e, inputs } = await pc("前の形のまま");
     expect((await inputs({ jti: "both" })).statusCode).toBe(200);
     expect(storedMachine(e)?.["recent_jtis"]).toContain(`${NOW}:both`);
-    const keys = e.table.transactions.at(-1)?.map(({ key }) => `${key.pk}/${key.sk}`);
-    expect(keys).toEqual(expect.arrayContaining([`USER#${OWNER}/MACHINE#${MCH}`, `PROOF#${MCH}/${sha256Hex("both")}`]));
+    expect(localRows(e).has(`PROOF#${MCH}/${sha256Hex("both")}`)).toBe(true);
     expect([storedMachine(e)?.["schema_version"], splitRowsOf(e)]).toEqual([1, []]);
   });
 

@@ -7,6 +7,7 @@ import { queuesHeartbeat } from "../../src/modules/local/session-containers/queu
 import { bodyOf, type Env, heartbeatBody, MCH, newEnv, NOW, OWNER, register, send, serverNonceOf } from "./machine-harness.ts";
 import { joinConversations } from "./conversation-split.ts";
 import { joinStored } from "./machine-split.ts";
+import { pcOf } from "./short-heartbeat-harness.ts";
 import { busyMachine, DAY, isoOf, sesOf } from "./read-units-harness.ts";
 import { SES, world } from "./world.ts";
 
@@ -109,18 +110,18 @@ async function pc() {
 }
 
 describe("手元のマシンの要求 1 回の書き込み単位", () => {
-  it("自分では何も書かない要求は、照合の行と proof の行だけの 4 単位（ハートビートの直後の 1 回は 6 単位）に収まる", async () => {
+  it("自分では何も書かない要求は、照合の行と proof の行だけの 2 単位（ハートビートの直後の 1 回は 3 単位）に収まる", async () => {
     const { e, post } = await pc();
     // ハートビートの直後の 1 回だけは、送った未使用の token の分で照合の行が 1 KB を超える
     const first = await post("local_inputs/list", {});
-    expect([kindsOf(first), unitsOf(first) <= 6]).toEqual([["MACHINE_AUTH", "PROOF"], true]);
+    expect([kindsOf(first), unitsOf(first) <= 3]).toEqual([["MACHINE_AUTH", "PROOF"], true]);
     const written = await post("local_inputs/list", {});
     expect(e.table.row("local", { pk: `USER#${OWNER}`, sk: `MACHINE_AUTH#${MCH}` })?.["request_counts"]).toHaveLength(5);
     expect(kindsOf(written)).toEqual(["MACHINE_AUTH", "PROOF"]);
-    expect(unitsOf(written)).toBeLessThanOrEqual(4);
+    expect(unitsOf(written)).toBeLessThanOrEqual(2);
   });
 
-  it("中身の変わらないハートビートは、短い道の控えを含めて 11 単位に、会話 10 本の確かめた時刻を進める回も 31 単位に収まり、マシンの行と送り済みの位置の行を書かない", async () => {
+  it("中身の変わらないハートビートは、短い道の控えを含めて 10 単位に、会話 10 本の確かめた時刻を進める回も 30 単位に収まり、マシンの行と送り済みの位置の行を書かない", async () => {
     const { e, post } = await pc();
     const beat = async (ms: number) => {
       e.clock.ms = NOW + ms;
@@ -128,21 +129,49 @@ describe("手元のマシンの要求 1 回の書き込み単位", () => {
     };
     const still = await beat(30_000);
     expect(kindsOf(still)).toEqual(["MACHINE_AUTH", "MACHINE_PULSE", "MARK", "MARK", "PROOF"]);
-    expect(unitsOf(still)).toBeLessThanOrEqual(11);
+    expect(unitsOf(still)).toBeLessThanOrEqual(10);
     const checked = await beat(MIN);
     expect(kindsOf(checked)).toEqual(["MACHINE_AUTH", "MACHINE_PULSE", "MARK", "MARK", "PROOF", ...Array.from({ length: 10 }, () => "SESSION")]);
-    expect(unitsOf(checked)).toBeLessThanOrEqual(31);
+    expect(unitsOf(checked)).toBeLessThanOrEqual(30);
   });
 
-  it("3 KB の本文 1 つの会話の送信は、末尾が上限の 4 KB でも 30 単位に収まり、マシンの行を書かない", async () => {
+  it("見ている間の 2 秒ごとの、中身の変わらないハートビートは、30 秒の 15 回で 45 単位に収まり、様子の行を 10 秒に 1 回だけ書く", async () => {
+    const w = world();
+    const take = writesOf(w.db, w.table);
+    const at = await pcOf(w, { on: true });
+    await at.quiet();
+    take();
+    for (let n = 0; n < 15; n += 1) {
+      expect((await at.beat()).status).toBe(200);
+      expect(w.now.ms - Date.parse(String(at.pulse()["last_heartbeat_at"]))).toBeLessThan(10_000);
+      expect(at.mark()["last_heartbeat_at"]).toBe(at.pulse()["last_heartbeat_at"]);
+    }
+    const written = take();
+    expect(kindsOf(written).filter((kind) => kind === "MACHINE_PULSE").length).toBeLessThanOrEqual(3);
+    expect(unitsOf(written)).toBeLessThanOrEqual(45);
+  });
+
+  it("様子の行を書かない回でも、会話の状態の変化は次のハートビートで保存する", async () => {
+    const w = world();
+    w.session();
+    const at = await pcOf(w, { on: true });
+    const talk = (kind: string) => ({ sessions: [{ container_id: SES, session_id: "talk-0", name: "acme", role: "organizer", started_at: isoOf(NOW), open_questions: [], state: { kind, at: isoOf(w.now.ms) } }] });
+    for (let n = 0; n < 6; n += 1) await at.beat(talk("working"));
+    const seen = at.pulse()["last_heartbeat_at"];
+    expect((await at.beat(talk("waiting"))).status).toBe(200);
+    expect(at.pulse()["last_heartbeat_at"]).toBe(seen);
+    expect(w.table.row("local", { pk: `MACHINE#${MCH}`, sk: `SESSION#${SES}#talk-0` })).toMatchObject({ state: { kind: "waiting" } });
+  });
+
+  it("3 KB の本文 1 つの会話の送信は、19 単位に収まり、マシンの行と末尾の行を書かない", async () => {
     const { post } = await pc();
     await post("local_messages/create", { chunks: [chunk(0, 8 * KB)] });
     const written = await post("local_messages/create", { chunks: [chunk(8 * KB, 3 * KB)] });
-    expect(kindsOf(written)).toEqual(["CHUNK", "FILES", "MACHINE_AUTH", "MACHINE_BYTES", "MARK", "PROOF", "SESSION", "TAIL"]);
-    expect(unitsOf(written)).toBeLessThanOrEqual(30);
+    expect(kindsOf(written)).toEqual(["CHUNK", "FILES", "MACHINE_AUTH", "MACHINE_BYTES", "MARK", "PROOF", "SESSION"]);
+    expect(unitsOf(written)).toBeLessThanOrEqual(19);
   });
 
-  it("約 23 KB の ndf設定の写しの報告は 28 単位に収まり、マシンの行を書かない", async () => {
+  it("約 23 KB の ndf設定の写しの報告は 25 単位に収まり、マシンの行を書かない", async () => {
     const { e, post } = await pc();
     const values = Array.from({ length: 100 }, (_, n) => ({ key: `acme.setting_${n}`, value: "v".repeat(135), scope: "project", path: "/work/acme/.ndf/settings.json", merged: [], unused: [] }));
     const reading = { place: "pc", ndf_version: "12.4.2", definitions_digest: null, values, unknown: [], problem: null, read_at: isoOf(NOW) };
@@ -150,7 +179,7 @@ describe("手元のマシンの要求 1 回の書き込み単位", () => {
     const written = await post("ndf_setting_reports/create", { reading });
     expect(kindsOf(written)).toEqual(["MACHINE_AUTH", "NDF_VALUES", "PROOF"]);
     expect(rowBytes(e.table.row("local", { pk: `MACHINE#${MCH}`, sk: "NDF_VALUES#pc" }) ?? {})).toBeGreaterThan(22 * KB);
-    expect(unitsOf(written)).toBeLessThanOrEqual(28);
+    expect(unitsOf(written)).toBeLessThanOrEqual(25);
   });
 
   it("前の形のマシンと会話は、次の 1 回だけ大きい行を書いて移り、その次からは上限に収まる", async () => {
@@ -163,7 +192,7 @@ describe("手元のマシンの要求 1 回の書き込み単位", () => {
     e.clock.ms = NOW + 2 * MIN;
     const next = await post("heartbeats/create", beatAt(e.clock.ms));
     expect(kindsOf(next)).not.toContain("MACHINE");
-    expect(unitsOf(next)).toBeLessThanOrEqual(31);
+    expect(unitsOf(next)).toBeLessThanOrEqual(30);
   });
 });
 

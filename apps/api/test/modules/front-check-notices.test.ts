@@ -59,7 +59,8 @@ const itemsOf = (writes: readonly TransactItem[]) => writes.map(({ item }) => it
 describe("つながらない PC", () => {
   it("60 分を超えると、持ち主に 1 回だけ知らせ、つながらない間は増やさない", async () => {
     const at = await pc();
-    await at.beat();
+    // 最後のハートビートの時刻は 10 秒に 1 回だけ進むので、進む回で切る
+    await at.beat({}, 10_000);
     at.w.now.ms += 60 * MINUTE;
     await at.sweep();
     expect(at.notices()).toEqual([]);

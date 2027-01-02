@@ -1174,7 +1174,6 @@ const chunkRows = (e: mh.Env, ses?: Ses) =>
     .rows("local")
     .filter((row) => String(row["sk"]).includes("#CHUNK#") && (ses === undefined || String(row["sk"]).startsWith(`SESSION#${ses.container_id}#${ses.session_id}#${ses.agent_id === undefined ? "CHUNK" : `SUB#${ses.agent_id}#CHUNK`}`))) as Record<string, unknown>[];
 const results = (body: Record<string, unknown>) => body["results"] as Record<string, unknown>[];
-const tailBytes = (e: mh.Env, ses: Ses, fileId: string) => new Uint8Array((tailRowOf(e, ses, fileId)?.["tail"] as Uint8Array | undefined) ?? new Uint8Array());
 
 describe("messagesCreate（チャンクの受け取り）", () => {
   it("3 つのコンテナの 4 本の会話をまとめた要求で、4 つとも stored になり、コンテナの ID のキーに行ができる（conductor も）", async () => {
@@ -1261,7 +1260,7 @@ describe("messagesCreate（チャンクの受け取り）", () => {
     expect(chunkRows(s.e, MAIN)).toHaveLength(1);
   });
 
-  it("4,096 バイトより短いチャンクが続いても、末尾の 4 KB が元のファイルの直前の 4 KB と同じになり、照合が通る", async () => {
+  it("4,096 バイトより短いチャンクが続いても、続く本文は照合を通り、直前の 4 KB が違えば log_changed。末尾の行は書かない", async () => {
     const s = await online();
     const content = filler(10_000, 3);
     let at = 0;
@@ -1269,8 +1268,30 @@ describe("messagesCreate（チャンクの受け取り）", () => {
       const response = await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, at, at + size)] });
       expect(results(response.body)[0]).toEqual({ result: "stored", next_offset: at + size });
       at += size;
-      expect(Buffer.from(tailBytes(s.e, MAIN, FILE(1))).equals(Buffer.from(content.slice(Math.max(0, at - 4096), at)))).toBe(true);
+      const changed = await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, at, at + 10, { prev_tail_sha256: "f".repeat(64) })] });
+      expect(results(changed.body)[0]).toEqual({ result: "log_changed", expected_offset: at });
     }
+    expect(tailRowOf(s.e, MAIN, FILE(1))).toBeUndefined();
+  });
+
+  it("別の会話ログの本文が間に 20 行入っても、元の会話ログの直前の 4 KB で照合する", async () => {
+    const s = await online();
+    const content = filler(10_000, 3);
+    await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, 0, 3000)] });
+    await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, 3000, 5000)] });
+    for (let n = 0; n < 20; n += 1) await s.post({ chunks: [sliceChunk(MAIN, FILE(2), content, n * 10, n * 10 + 10)] });
+    const changed = await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, 5000, 6000, { prev_tail_sha256: "f".repeat(64) })] });
+    expect(results(changed.body)[0]).toEqual({ result: "log_changed", expected_offset: 5000 });
+    expect(results((await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, 5000, 6000)] })).body)[0]).toEqual({ result: "stored", next_offset: 6000 });
+  });
+
+  it("前の版が書いた末尾の行は、次に本文を受けるときに消し、古い末尾では照らさない", async () => {
+    const s = await online();
+    const content = filler(10_000, 3);
+    await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, 0, 5000)] });
+    s.e.table.seed("local", writeRow(tailCodec, { schema_version: 1, version: 1, incarnation: mh.INCARNATION, machine_id: mh.MCH, container_id: MAIN.container_id, session_id: MAIN.session_id, file_id: FILE(1), tail: filler(10), tail_since: new Date(mh.NOW).toISOString(), expire_at: Math.floor(mh.NOW / 1000) + 86_400 }));
+    expect(results((await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, 5000, 6000)] })).body)[0]).toEqual({ result: "stored", next_offset: 6000 });
+    expect(tailRowOf(s.e, MAIN, FILE(1))).toBeUndefined();
   });
 
   it("256 KB ちょうどのチャンクを受ける", async () => {
@@ -1304,7 +1325,7 @@ describe("messagesCreate（チャンクの受け取り）", () => {
     expect(results(ok.body)[0]).toEqual({ result: "stored", next_offset: 14_000 });
   });
 
-  it("33 個目の ID で最も古い ID が落ち、その末尾の行も消え、新しい ID を受ける", async () => {
+  it("33 個目の ID で最も古い ID が落ち、新しい ID を受ける", async () => {
     const s = await online();
     const content = filler(100);
     for (let i = 0; i < 32; i += 1) {
@@ -1320,8 +1341,6 @@ describe("messagesCreate（チャンクの受け取り）", () => {
     expect(Object.keys(files)).toHaveLength(32);
     expect(files[FILE(1)]).toBeUndefined();
     expect(files[FILE(33)]).toBeDefined();
-    expect(tailRowOf(s.e, MAIN, FILE(1))).toBeUndefined();
-    expect(tailRowOf(s.e, MAIN, FILE(2))).toBeDefined();
   });
 
   it("最後に受けてから 30 日ちょうどの ID は残り、過ぎた ID は次のチャンクで落ち、その続きを照合せずに受けてから、4 KB がそろって照合する", async () => {
@@ -1347,23 +1366,22 @@ describe("messagesCreate（チャンクの受け取り）", () => {
     expect(results(strict.body)[0]).toEqual({ result: "log_changed", expected_offset: 9500 });
   });
 
-  it("4 KB を受けた 20 日後と 40 日後に 100 バイトずつ足すと、tail_since は最初の受信のまま残り、末尾の行と手元の会話の行の TTL が分かれる", async () => {
+  it("4 KB を受けた 20 日後と 40 日後に 100 バイトずつ足すと、20 日後は照合し、40 日後は期限を過ぎた本文で照合せずに受ける", async () => {
     const s = await online();
     const content = filler(5000);
     await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, 0, 4096)] });
     s.e.clock.ms = mh.NOW + 20 * DAY;
+    const strict = await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, 4096, 4196, { prev_tail_sha256: "f".repeat(64) })] });
+    expect(results(strict.body)[0]).toEqual({ result: "log_changed", expected_offset: 4096 });
     await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, 4096, 4196)] });
-    expect(tailRowOf(s.e, MAIN, FILE(1))).toMatchObject({ tail_since: new Date(mh.NOW).toISOString(), expire_at: Math.floor(mh.NOW / 1000) + RETENTION_S });
     expect(sessionRow(s.e, MAIN)?.expire_at).toBe(Math.floor((mh.NOW + 20 * DAY) / 1000) + RETENTION_S);
-    // 40 日後には末尾の行が TTL を過ぎている（消えていなくても空として扱い、照合せずに受ける）
+    // 40 日後には初めの本文の行が TTL を過ぎている（消えていなくても無いものとして扱い、照合せずに受ける）
     s.e.clock.ms = mh.NOW + 40 * DAY;
     const late = await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, 4196, 4296, { prev_tail_sha256: "f".repeat(64) })] });
     expect(results(late.body)[0]).toEqual({ result: "stored", next_offset: 4296 });
-    expect(tailRowOf(s.e, MAIN, FILE(1))).toMatchObject({ tail_since: new Date(mh.NOW + 40 * DAY).toISOString() });
-    expect(tailBytes(s.e, MAIN, FILE(1))).toHaveLength(100);
   });
 
-  it("1 日目に会話ログ A、29 日目に B を受けると、A の末尾の行だけが期限を迎え、手元の会話の行は残り、B の最後のチャンクの送り直しは duplicate", async () => {
+  it("1 日目に会話ログ A、29 日目に B を受けると、手元の会話の行は残り、B の最後のチャンクの送り直しは duplicate", async () => {
     const s = await online();
     const content = filler(5000);
     await s.post({ chunks: [sliceChunk(MAIN, FILE(1), content, 0, 4096)] });
@@ -1371,7 +1389,6 @@ describe("messagesCreate（チャンクの受け取り）", () => {
     const b = sliceChunk(MAIN, FILE(2), content, 0, 4096);
     await s.post({ chunks: [b] });
     expect(sessionRow(s.e, MAIN)?.expire_at).toBe(Math.floor((mh.NOW + 28 * DAY) / 1000) + RETENTION_S);
-    expect(tailRowOf(s.e, MAIN, FILE(1))?.["expire_at"]).toBe(Math.floor(mh.NOW / 1000) + RETENTION_S);
     s.e.clock.ms = mh.NOW + 31 * DAY;
     const again = await s.post({ chunks: [b] });
     expect(results(again.body)).toEqual([{ result: "duplicate", next_offset: 4096 }]);
