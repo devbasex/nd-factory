@@ -86,7 +86,7 @@ describe("要求の列から、出した側の会話まで", () => {
           return body.session_refusals;
         },
         send: async (route: MachineRoute, body: unknown = bodyOf(route), sessions: readonly (string | null)[] = [SES]) => {
-          const answer = await link.exchange("heartbeat", route, body, z.unknown(), sessions);
+          const answer = await link.exchange("heartbeat", route, body, z.unknown(), sessions, () => undefined);
           await link.finish(answer.failed);
           await settle();
           return answer;

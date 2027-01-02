@@ -24,7 +24,8 @@ export function createArea({ link: { exchange, finish }, sessions: { jobs, manag
   const doConsultationDiffs = async (): Promise<Step> => {
     const request = diffSender.next();
     if (request === null) return {};
-    const { failed } = await exchange("consultation_diffs", "consultation_diffs/create", request, consultationDiffsResponse, [request.session_id]);
+    // 断られても、ここでは何もしない: 受けられたときと同じく、下で差分を片付けて送り直さない。会話への知らせは要求の列が出す
+    const { failed } = await exchange("consultation_diffs", "consultation_diffs/create", request, consultationDiffsResponse, [request.session_id], () => undefined);
     if (isSettled(failed)) diffSender.sent(request);
     return await finish(failed);
   };

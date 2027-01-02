@@ -241,7 +241,10 @@ export function createPlacedPlugins(deps: ManagerDeps, host: SessionHost) {
     type Failure = UnplacedPlugins[number];
     const found = new Map<string, Failure>();
     const rest = new Map(undelivered);
-    for (const [id, reasons] of unplaced) {
+    // 配置が終わった順でなく、受け取った一覧の順に読む。上限で切るセッションが、取得の速さで変わらない
+    for (const id of received?.keys() ?? []) {
+      const reasons = unplaced.get(id);
+      if (reasons === undefined) continue;
       const sessionId = id as Failure["session_ids"][number];
       for (const plugin of wantedOf(sessionId)) {
         const reason = reasons.get(copyOf(plugin));

@@ -24,7 +24,8 @@ export function createArea({ base: { deps, io, log }, link: { exchange, finish, 
   /** 本人が確定した転送を受け取る。受け取るのは候補の読み方だけで、値はまだ読まない（secret-transfer.md の「値の届け方」） */
   const doSecretTransfers = async (): Promise<Step> => {
     secretTransfersDue = false;
-    const { data, failed } = await exchange("secret_transfers", "secret_transfers/list", {}, secretTransfersResponse);
+    // 断られても、ここでは何もしない: 受け取りの要求で失うものは無く、繰り返さないことは下で secretTransfersDue に残す
+    const { data, failed } = await exchange("secret_transfers", "secret_transfers/list", {}, secretTransfersResponse, [], () => undefined);
     if (failed !== null) {
       secretTransfersDue = isUnanswered(failed);
       return handleFailure(failed);
@@ -39,7 +40,8 @@ export function createArea({ base: { deps, io, log }, link: { exchange, finish, 
     const [order] = secretDeliveries;
     if (order === undefined) return await finish(null);
     const values = "held" in order ? [await readHeldValue(await heldPlaceOf(order), order)] : await readTransferValues(io.home, order.entries, secretShell);
-    const { data, failed } = await exchange("secret_deliveries", "secret_transfers/deliver", { transfer_id: order.transfer_id, values }, secretTransferDeliverResponse);
+    // 断られても、ここでは何もしない: 受けられたときと同じく、下で確定を片付けて送り直さない
+    const { data, failed } = await exchange("secret_deliveries", "secret_transfers/deliver", { transfer_id: order.transfer_id, values }, secretTransferDeliverResponse, [], () => undefined);
     if (isSettled(failed)) secretDeliveries = secretDeliveries.filter((other) => other !== order);
     if ("held" in order && data?.entries[0]?.reason === null && !(await dropHeldValue(await heldPlaceOf(order), order))) log("held_value_not_removed");
     log("secret_transferred", { entries: values.length, unread: values.filter((value) => "problem" in value).length, result: data?.result ?? null });
