@@ -180,7 +180,7 @@ describe("PC への頼みを読む条件と順（現状固定）", () => {
   const ALWAYS = ["hasInputs", "hasAuthLogins", "ndfSettingsViewed", "queueRunViewed"];
   const LAST = ["hasNdfSettingChanges", "hasSecretScans", "hasSecretTransfers", "hasGithubRequests"];
 
-  async function beat({ features = FEATURES, isOn = true, over = {} }: { features?: string; isOn?: boolean; over?: object }) {
+  async function beat({ features = FEATURES, isOn = true, over = {} }: { features?: string; isOn?: boolean; over?: Record<string, unknown> }) {
     const e = await newEnv();
     const read: string[] = [];
     const asks = Object.fromEntries(Object.entries(ASKS).map(([name, value]) => [name, async () => (read.push(name), value)]));
