@@ -12,6 +12,11 @@
       "missionNoHome": "ミッションモードには ndf-home（あなた専用の private のリポジトリ）が必要です。GitHub で作成してから、設定の「アカウント」の「ndf-home」で接続してください",
       "missionConnect": "ndf-home を接続",
       "missionReading": "ndf-home を確認しています",
+      "connectorTeam": {
+        "label": "外部サービスに使うチーム",
+        "none": "なし",
+        "note": "ここから始めたプロジェクトのセッションは、そのプロジェクトのチームのアカウントを使います"
+      },
       "repository": "リポジトリ",
       "handoff": {
         "all": "表示していない、古い引継ぎ文書の数です。全部は、前の各セッションの会話で「.ndf/handoff/ の引継ぎ文書を一覧にして」と送ると見られます。停止中のセッションは、再開してから送ります。",

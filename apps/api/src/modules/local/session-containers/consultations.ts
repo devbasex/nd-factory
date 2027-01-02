@@ -5,6 +5,7 @@ import { type Id, newId } from "@nd-factory/core/ids";
 import { supportsFeature } from "../../machines/features.ts";
 import { readOwnerMachines } from "../../machines/rows.ts";
 import { repositoriesOf, workProjectOf } from "../../projects/rows.ts";
+import { seatOf } from "../../teams/seats-of.ts";
 import type { LocalDeps } from "../deps.ts";
 import { readContainers } from "../consultations.ts";
 import { ownMachine } from "../inputs.ts";
@@ -14,6 +15,7 @@ import { type HandItem, handoverOf } from "../handovers.ts";
 import { materialsVisible } from "../consultation-materials.ts";
 import { type Change, changeHandler } from "./changes.ts";
 import { NOT_FOUND, STATE_MISMATCH, accepted, instruct, refuse } from "./rows.ts";
+import { whenFlagOn } from "../../saas/index.ts";
 import { columnsToStart, whenGroupsOn } from "../../secrets/account-group-choices.ts";
 import { accountSeen } from "./secrets.ts";
 import { addContainer, consultationRefused, startable } from "./starts.ts";
@@ -21,12 +23,18 @@ import { resume } from "./resumes.ts";
 
 // 相談の操作
 
-type ConsultItem = { readonly project_id: string; readonly theme_id?: string; readonly name?: string; readonly machine_id: string; readonly folder?: string; readonly materials?: readonly string[]; readonly account_group?: AccountGroupRef };
+type ConsultItem = { readonly project_id: string; readonly theme_id?: string; readonly name?: string; readonly machine_id: string; readonly folder?: string; readonly materials?: readonly string[]; readonly account_group?: AccountGroupRef; readonly connector_team_id?: string };
 
 /** 相談の印から、選んだ材料を除いたもの */
 export const withoutMaterials = ({ materials: _materials, ...rest }: Consultation): Consultation => rest;
 
 type Grouped = NonNullable<Awaited<ReturnType<typeof columnsToStart>>>;
+
+// コネクタに使うチームの列。省くと「なし」で、列を付けない。席の無いチームは、あることを知らせないよう、無いチームと同じに断る
+async function connectorTeamColumns(ctx: HandlerContext, userId: string, teamId: string | undefined): Promise<Pick<SessionContainerRow, "connector_team_id"> | null> {
+  if (teamId === undefined) return {};
+  return (await seatOf(ctx.db, teamId as Id<"team">, userId as Id<"usr">)) === null ? null : { connector_team_id: teamId as Id<"team"> };
+}
 
 // 相談を始めるマシンと、仕事のプロジェクトの版と、指したアカウントグループの列。どれかを指せなければ null
 async function placeToConsult(ctx: HandlerContext, item: ConsultItem): Promise<{ readonly machine: MachineRow; readonly projectVersion: number; readonly grouped: Grouped } | null> {
@@ -71,6 +79,10 @@ const consultHandler =
     if (place === null) return NOT_FOUND;
     const { machine, projectVersion, grouped } = place;
     const isMission = item.theme_id === undefined;
+    // コネクタに使うチームを持つのは、ミッションのセッションだけ
+    if (!isMission && item.connector_team_id !== undefined) return STATE_MISMATCH;
+    const connectorTeam = await connectorTeamColumns(ctx, machine.user_id, item.connector_team_id);
+    if (connectorTeam === null) return NOT_FOUND;
     if (isMission && !supportsFeature(machine, "mission")) return refuse(409, "runtime_outdated");
     const found = isMission ? null : await continued(deps, ctx, machine.user_id, item, grouped);
     if (found !== null) return found;
@@ -85,8 +97,16 @@ const consultHandler =
     if (refused !== null) return refused;
     const { theme, consultation } = consultationToStart(ctx, item);
     const seen = await accountSeen(ctx.db, machine.user_id, { consultation: theme, ...grouped });
-    return addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, ...(item.name === undefined ? {} : { name: item.name }), ...grouped, ...seen, consultation });
+    return addContainer(ctx, machine, can, { project_id: item.project_id, branch: branch.data, ...(item.name === undefined ? {} : { name: item.name }), ...grouped, ...seen, ...connectorTeam, consultation });
   };
+
+// コネクタに使うチームを指す要求だけを、トグル connectors の下に置く。指さない分は前と同じに通す
+function startConsultation(deps: LocalDeps): Handler {
+  const flags = deps.flags ?? { isOn: async () => false };
+  const plain = whenGroupsOn(flags, consultHandler(deps));
+  const withTeam = whenFlagOn(flags, "connectors", plain);
+  return (raw, ctx) => ((raw as ConsultItem).connector_team_id === undefined ? plain : withTeam)(raw, ctx);
+}
 
 // 人が確かめたコミットを push する指示を残す。動いている相談だけが受ける。人が読んだのは最後に届いた差分なので、そのコミットと違えば読み直しを求め、
 // GitHub のブランチが先へ進んでいれば、取り込んで作り直すまで書かない。nd ランタイムは、GitHub の先端が差分の元と同じときだけ push する
@@ -117,7 +137,7 @@ const hand = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
 };
 
 export const consultationHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
-  "consultations.create": whenGroupsOn(deps.flags ?? { isOn: async () => false }, consultHandler(deps)),
+  "consultations.create": startConsultation(deps),
   "consultations.push": changeHandler(push),
   "consultations.hand": changeHandler(hand(deps)),
 });
