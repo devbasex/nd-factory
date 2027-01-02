@@ -142,6 +142,17 @@ describe("共有文書のページ", () => {
     expect(host.querySelector("iframe")?.getAttribute("sandbox")).not.toContain("allow-scripts");
   });
 
+  it.each([
+    ["ある", "<p>場面</p><iframe id='scene'></iframe>", true],
+    ["無い", "<p>場面</p><meta http-equiv='refresh' content='0'>", false],
+  ])("iframe の%s文書では、表示できない部分があることを文書の上に出すか（#4072）", async (_name, text, shown) => {
+    const html = (item: Row) => ({ ok: true, item: { project_id: PROJECT_ID, repository: REPO, ...BODIES[[item["document_id"], item["commit"]].filter(Boolean).join(" ")], text } });
+    const { host } = await open(`doc=${REPORT}`, { "documents.get": html });
+    const note = [...host.querySelectorAll(".nd-docs-note")].find((element) => element.textContent?.includes("表示できない部分があります"));
+    expect(note !== undefined).toBe(shown);
+    if (note !== undefined) expect(note.compareDocumentPosition(host.querySelector("iframe")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("スクリプトの無い HTML には「動かす」を出さない", async () => {
     const { host } = await open(`doc=${REPORT}`);
     expect(host.querySelector("iframe")).not.toBeNull();

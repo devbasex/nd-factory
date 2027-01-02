@@ -1,3 +1,4 @@
+import { REMOVED_HTML_ELEMENTS } from "@nd-factory/contracts/document-outline";
 import pickerCode from "virtual:nd-element-picker";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -18,7 +19,7 @@ import { type DocumentLink, type OpenDocument, resolveDocumentLink } from "./lin
 // 枠に許すのは、押したリンクを開くことだけ。allow-scripts・allow-same-origin・allow-forms は付けない
 const SANDBOX = "allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation";
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'";
-const REMOVED = "base, meta[http-equiv], iframe, frame, object, embed";
+const REMOVED = REMOVED_HTML_ELEMENTS.join(", ");
 // 動かす枠（docs/nd-factory/shared-documents.md の「隔離の形」）。中の枠は外の枠の CSP を引き継ぐので、2 枚とも同じ値にする
 const LIVE_SANDBOX = "allow-scripts";
 const scriptPolicy = (source: string) => `${POLICY}; script-src ${source}`;
@@ -49,7 +50,7 @@ const parse = (html: string) => new DOMParser().parseFromString(html, "text/html
 
 // 枠の中で働かない要素を外し、リンクの属性を付け直す
 function prepare(parsed: Document, attributesFor: (href: string) => Record<string, string> | null): void {
-  for (const element of parsed.querySelectorAll(REMOVED)) element.remove();
+  for (const element of parsed.querySelectorAll(`${REMOVED}, meta[http-equiv]`)) element.remove();
   for (const link of parsed.querySelectorAll("a, area")) {
     const href = link.getAttribute("href") ?? link.getAttributeNS(XLINK, "href");
     for (const name of ["href", "target", "rel", "ping", "download"]) link.removeAttribute(name);
@@ -110,6 +111,13 @@ export function pickHtml(html: string, title: string): string {
 
 // 動かすと変わりうる文書か。スクリプトの要素か、イベントの属性を持つ
 const hasScript = (html: string) => [...parse(html).querySelectorAll("*")].some((element) => element.localName === "script" || element.getAttributeNames().some((name) => name.startsWith("on")));
+
+/** 取り除く要素があり、表示できない部分のある文書の上に出す注意 */
+export function RemovedNote({ html }: { html: string }) {
+  const { t } = useI18n();
+  const removed = useMemo(() => parse(html).querySelector(REMOVED) !== null, [html]);
+  return removed ? <p className="nd-docs-note">{t("screens.documents.removed")}</p> : null;
+}
 
 export type HtmlFrameProps = { html: string; title: string; open: OpenDocument; documentTo: DocumentTo };
 

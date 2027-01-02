@@ -42,6 +42,7 @@
         "changed": "Changed",
         "changesTruncated": "This pull request has many changes or is being updated, so some \"Changed\" marks and documents outside the document folders are missing"
       },
+      "removed": "Some parts of this document cannot be shown. Embedded content, such as other pages, is not displayed here",
       "fromFork": "This pull request comes from a fork. The document may have been written by someone outside the team",
       "live": {
         "start": "Run",

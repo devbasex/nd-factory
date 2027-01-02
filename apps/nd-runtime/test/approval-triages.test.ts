@@ -80,6 +80,12 @@ const command = (args: string[], deps: Parameters<typeof ndApprovalsTriageComman
 };
 
 describe("コンテナの中の nd-approvals answer・escalate・withdraw", () => {
+  it("使い方に、モックはスクリプトを動かさなくても主な場面が見える形で出すことを書く（#4072）", async () => {
+    const { code, err } = await command(["escalate"]);
+    expect(code).toBe(2);
+    expect(err.join("\n")).toContain("スクリプトを動かさなくても主な場面が見える形");
+  });
+
   it("自分で答える返しを共有の場所に書き、nd ランタイムが書き戻した結果を出して 0 で終わり、ファイルを片付ける", async () => {
     const runtime = fakeRuntime({ result: "recorded" });
     const { code, out } = await command(["answer", DIGEST, "--word", "reply", "--option", "足さない", "--text", "待ちは 1 日"], { sleep: runtime.sleep });

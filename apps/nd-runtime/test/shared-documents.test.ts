@@ -207,6 +207,23 @@ describe("nd-doc publish", () => {
     expect(result.err).toContain("埋め込んで");
   });
 
+  it.each(["iframe", "frame", "object", "embed", "base"])("フロントが取り除く %s は、置き換え方を添えて伝え、公開は止めない（#4072）", async (name) => {
+    const result = await ndDoc(["publish", await file("a.html", `<h1>場面</h1><${name.toUpperCase()} id="scene">`)]);
+    expect([result.code, result.out.length]).toEqual([0, 1]);
+    expect(result.err).toContain("フロントで取り除かれます");
+    expect(result.err).toContain("同じページの中に並べ");
+  });
+
+  it.each([
+    ["場面を並べただけの HTML", "<section>場面 1</section><section>場面 2</section>"],
+    ["名前の似た要素", "<base-card></base-card><object-list></object-list>"],
+    ["文字として書いた要素", "<code>&lt;iframe&gt;</code><!-- <iframe> -->"],
+    ["スクリプトの中の文字", "<script>const tag = '<iframe>';</script>"],
+  ])("%sでは、取り除かれる注意を出さない（#4072）", async (_name, html) => {
+    const result = await ndDoc(["publish", await file("a.html", html)]);
+    expect([result.code, result.err]).toEqual([0, ""]);
+  });
+
   it("終わった後に、一時の clone を残さない", async () => {
     const before = (await readdir(tmpdir())).filter((name) => name.startsWith("nd-doc-"));
     await published(await file("report.html", "1"));
