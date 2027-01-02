@@ -1076,6 +1076,18 @@ describe("シークレットの渡し先", () => {
     expect(exact(host, "取りやめる")).toBeUndefined();
   });
 
+  // API は、見えない渡し先があることをメンバーに返さない。渡し先が無い応答は、メンバーには「ほかに渡していない」を意味しない（#3896）
+  it.each([
+    ["持ち主には、このプロジェクトだけに渡すと出す", true, "このプロジェクトだけに渡します"],
+    ["持ち主でない人には、ほかに渡しているかを断定しない", false, "このプロジェクトに渡します"],
+  ])("渡し先が返らないとき、%s", async (_name, editable, text) => {
+    const { host } = screen(PROJECT, [[own()]], { editable });
+    await open(host);
+    expect(secretOf(host, "ACME_API_KEY")!.querySelector('[data-part="where"]')!.textContent).toContain(text);
+    expect(partOf(host).textContent).toContain(text);
+    expect(host.textContent).not.toContain("外でも使われています");
+  });
+
   it("取りやめを断られたら理由を出し、渡し先を残す", async () => {
     const { host } = screen(PROJECT, [[own(SHARED)]], { frame: frameAs("owner"), flags: ON, answer: { ok: false, status: 403, reason: "role_insufficient" } });
     await open(host);

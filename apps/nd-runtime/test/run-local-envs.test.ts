@@ -201,6 +201,16 @@ describe("立ち上げる", () => {
     expect((await at.beat()).local_envs).toEqual([{ project_id: SHOP, env: null }]);
   });
 
+  it("まだ扱えない serve の頼みが届いても、動いている検証環境を止めない", async () => {
+    const at = await boot();
+    await at.app("up");
+    await at.beat();
+    const running = fake.alive();
+    await at.beat([ask("serve")]);
+    expect(running).not.toEqual([]);
+    expect(fake.alive()).toEqual(running);
+  });
+
   it("この PC に無い検証環境への頼みは、無いと知らせて終える", async () => {
     const at = await boot();
     await at.beat([ask("start")]);

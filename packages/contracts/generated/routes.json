@@ -1205,6 +1205,13 @@
 
 {
 "method": "POST",
+"path": "/v1/local_envs/serve",
+"operation": "local_envs.serve",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/local_envs/remove",
 "operation": "local_envs.remove",
 "endpoint": "user"

@@ -180,6 +180,7 @@
 | `local_envs.open` | `/v1/local_envs/open` | F49 | 依頼と材料の読み出しだけ（`local_envs.list`） | `human_only` | 書く |
 | `local_envs.start` | `/v1/local_envs/start` | F49 | 依頼と材料の読み出しだけ（`local_envs.list`） | `human_only` | 書く |
 | `local_envs.stop` | `/v1/local_envs/stop` | F49 | 依頼と材料の読み出しだけ（`local_envs.list`） | `human_only` | 書く |
+| `local_envs.serve` | `/v1/local_envs/serve` | F49 | 依頼と材料の読み出しだけ（`local_envs.list`） | `human_only` | 書く |
 | `local_envs.remove` | `/v1/local_envs/remove` | F49 | 依頼と材料の読み出しだけ（`local_envs.list`） | `human_only` | 書く |
 | `machine_status.open` | `/v1/machine_status/open` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
 | `machine_status.close` | `/v1/machine_status/close` | F18 | 依頼と材料の読み出しだけ（`machines.list`） | `human_only` | 書く |
@@ -311,6 +312,7 @@
 | `browser_connections.choose` | 閉じる | `/m/{machine_id}/c/{session_id}/sessions/{session_id}` |
 | `acceptance_tests.start` | 閉じる | `/m/{machine_id}/c/{session_id}/sessions/{session_id}` |
 | `local_envs.open` | 閉じる | `/me/machines?machine={machine_id}` |
+| `local_envs.serve` | 閉じる | `/me/machines?machine={machine_id}` |
 | `local_envs.remove` | 閉じる | `/me/machines?machine={machine_id}` |
 | `machine_status.open` | 閉じる | `/me/machines?machine={machine_id}` |
 | `machine_status.close` | 閉じる | `/me/machines?machine={machine_id}` |

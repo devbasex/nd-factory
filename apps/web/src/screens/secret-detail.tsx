@@ -42,9 +42,9 @@ export function SecretRow({ secret, holder, frame, editable, online, open, onTog
   const tool = registeredTool(secret.tool);
   const label = tool === null ? undefined : tool.names.length === 1 ? tool.labels[0] : tool.labels[tool.names.indexOf(secret.name)];
   const projects = secret.project_ids ?? [];
-  const sharedText = useSharedText(secret, frame);
+  const sharedText = useSharedText(secret, frame, editable);
   const where =
-    holder.holder === "project" ? (sharedText ?? t("screens.secrets.detail.thisProject")) : projects.length === 0 ? t("screens.secrets.noProjects") : t("screens.secrets.projects", { names: projects.map((id) => projectNameOf(frame, id)).join("・") });
+    holder.holder === "project" ? sharedText : projects.length === 0 ? t("screens.secrets.noProjects") : t("screens.secrets.projects", { names: projects.map((id) => projectNameOf(frame, id)).join("・") });
   return (
     <li className="nd-secret" data-secret={secret.name}>
       <div className="nd-secret-row">

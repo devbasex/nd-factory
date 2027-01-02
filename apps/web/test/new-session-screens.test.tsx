@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { act, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FrameSourceContext } from "../src/app/frame-data.ts";
 import { NewSessionDialog, type NewSessionDraft, NewSessionDraftContext, NewSessionWriterContext } from "../src/screens/local/new-session-dialog.tsx";
 import { NO_FEED, type SessionFeed, SessionFeedContext } from "../src/screens/local/session-feed.ts";
 import { type SessionCleanup, SessionCleanupContext } from "../src/screens/local/session-cleanup.tsx";
@@ -277,6 +278,49 @@ describe("新しいセッションのダイアログ", () => {
       expect(guide.querySelector("a.nd-link-block")).not.toBeNull();
       expect(buttonNamed(host, "開始")?.disabled).toBe(true);
       expect(calls.map(({ name }) => name)).not.toContain("consultations.create");
+    });
+
+    it("ndf-home の接続は新しいタブで開いて書いた内容を残し、接続して戻ると読み込み直さずに同じ内容で始められる（#3866）", async () => {
+      const HOME = "prj_01935b4e-7c2a-7d10-8f3e-00000000a102";
+      const SUB = "mch_01935b4e-7c2a-7d10-8f3e-00000000e202";
+      let self: Record<string, unknown> = { user_id: "usr_example-a" };
+      const { client, calls } = clientOf({
+        "users.get": () => ({ ok: true, item: self }),
+        "ndf_auths.get": () => ({ ok: true, item: { statuses: READY, reported_at: null, logins: [] } }),
+        "consultations.create": () => ({ ok: true, item: { session_id: SELF } }),
+      });
+      const onClose = vi.fn();
+      const reloadProjects = vi.fn();
+      const machines = [machine("acme-pc", { machine_id: MACHINE }), machine("acme-sub", { machine_id: SUB, free_memory_bytes: 1024 ** 3 })];
+      const { host } = render(
+        <FrameSourceContext value={{ teams: null, projects: null, reload: reloadProjects }}>
+          <NewSessionWriterContext value={{ client, io: screenIo } as never}>
+            <NewSessionDialog open onClose={onClose} feed={feedOf({ machines: machines as never })} teamId={TEAM} owned={[]} />
+          </NewSessionWriterContext>
+        </FrameSourceContext>,
+      );
+      await settleAll();
+      toMission(host);
+      const field = (label: string) => host.querySelector<HTMLInputElement>(`#${CSS.escape([...host.querySelectorAll("label")].find((l) => l.textContent === label)?.htmlFor ?? "")}`)!;
+      typeInto(field("セッションの名前"), "来月の構想");
+      await pick(field("PC"), SUB);
+
+      const connect = host.querySelector<HTMLAnchorElement>('[data-part="mission-no-home"] a.nd-link-block')!;
+      expect([connect.getAttribute("href"), connect.target]).toEqual(["/me?item=work", "_blank"]);
+      click(connect);
+      expect(onClose).not.toHaveBeenCalled();
+      const written = () => [field("セッションの名前").value, field("PC").value];
+      expect(written()).toEqual(["来月の構想", SUB]);
+
+      self = { ...self, work_project_id: HOME };
+      act(() => void document.dispatchEvent(new Event("visibilitychange")));
+      await settleAll();
+      expect(host.querySelector('[data-part="mission-no-home"]')).toBeNull();
+      expect(reloadProjects).toHaveBeenCalled();
+      expect(written()).toEqual(["来月の構想", SUB]);
+      click(buttonNamed(host, "開始"));
+      await settleAll();
+      expect(calls.filter(({ name }) => name === "consultations.create").map(({ item }) => item)).toEqual([expect.objectContaining({ machine_id: SUB, project_id: HOME, name: "来月の構想" })]);
     });
 
     it("一覧が届く前に開いても、届いたらフォーカスがプロジェクトの欄へ移る。書き始めていたら動かさない（#2334）", async () => {

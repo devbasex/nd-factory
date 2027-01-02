@@ -64,6 +64,7 @@ export const LOCAL_USER_OPERATIONS: readonly string[] = [
   "local_envs.open",
   "local_envs.start",
   "local_envs.stop",
+  "local_envs.serve",
   "local_envs.remove",
   "machine_status.open",
   "machine_status.close",

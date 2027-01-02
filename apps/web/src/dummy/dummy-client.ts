@@ -201,6 +201,7 @@ import sessionTerminalsClose from "@nd-factory/contracts/generated/dummy/session
 import localEnvsList from "@nd-factory/contracts/generated/dummy/local_envs.list.json";
 import localEnvsOpen from "@nd-factory/contracts/generated/dummy/local_envs.open.json";
 import localEnvsStart from "@nd-factory/contracts/generated/dummy/local_envs.start.json";
+import localEnvsServe from "@nd-factory/contracts/generated/dummy/local_envs.serve.json";
 import localEnvsStop from "@nd-factory/contracts/generated/dummy/local_envs.stop.json";
 import localEnvsRemove from "@nd-factory/contracts/generated/dummy/local_envs.remove.json";
 import machineStatusOpen from "@nd-factory/contracts/generated/dummy/machine_status.open.json";
@@ -436,6 +437,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "local_envs.list": localEnvsList as DummyDoc,
   "local_envs.open": localEnvsOpen as DummyDoc,
   "local_envs.start": localEnvsStart as DummyDoc,
+  "local_envs.serve": localEnvsServe as DummyDoc,
   "local_envs.stop": localEnvsStop as DummyDoc,
   "local_envs.remove": localEnvsRemove as DummyDoc,
   "machine_status.open": machineStatusOpen as DummyDoc,

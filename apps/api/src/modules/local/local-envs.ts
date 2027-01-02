@@ -17,7 +17,7 @@ import { ownerMachine } from "./inputs.ts";
 import { EMPTY_LIST, readsOwnLocal } from "./visibility.ts";
 
 // ローカル検証環境の操作（docs/nd-factory/local-environment.md）。状態は、所有PC の nd ランタイムが知らせた写しの行を返す。
-// 動かす・止める・消すは、行に頼みを残すだけで、コンテナには触れない
+// 動かす・serve を始める・止める・消すは、行に頼みを残すだけで、コンテナには触れない
 
 const refuse = (status: number, reason: string): HandlerOutput => ({ result: { ok: false, status, reason }, writes: [] });
 const NOT_FOUND = refuse(404, "not_found");
@@ -84,8 +84,15 @@ const requestWrite = (row: LocalEnvRow, kind: LocalEnvRequestKind, now: string):
   onConflict: "rebuild",
 });
 
-/** 頼みがもう済んでいる状態。消す頼みは、行が無くなるまで済まない */
-const DONE: Readonly<Record<LocalEnvRequestKind, readonly LocalEnvRow["state"][]>> = { start: ["running", "preparing"], stop: ["stopped"], remove: [] };
+/** 頼みがもう済んでいるか。消す頼みは、行が無くなるまで済まない */
+const DONE: Readonly<Record<LocalEnvRequestKind, (row: LocalEnvRow) => boolean>> = {
+  start: ({ state }) => state === "running" || state === "preparing",
+  stop: ({ state }) => state === "stopped",
+  remove: () => false,
+  serve: ({ urls }) => urls.tailnet !== null,
+};
+/** 持ち主が使えなくなったプロジェクトでは、断り、渡さない頼みか。残った検証環境を止めることと消すことは、いつでも受ける */
+const NEEDS_PROJECT: Readonly<Record<LocalEnvRequestKind, boolean>> = { start: true, stop: false, remove: false, serve: true };
 
 /** 頼みを行に残す。同じ頼みが待っているか、もう済んでいれば書かない。消す頼みの後は、ほかの頼みを受けない。頼みを受け取れない版の PC には残さない（残しても渡らない。開くのは写しの行だけで足りるので、どの版でも受ける）。休ませている PC には、動かす頼みを残さない（残すと、戻した後に動き出す） */
 const requestHandler =
@@ -94,26 +101,32 @@ const requestHandler =
     const opened = await openedBy(ctx, raw as Target);
     if ("result" in opened) return opened;
     const { machine, row } = opened;
-    const refused = kind === "start" ? await refusedProject(ctx, opened) : null;
+    const refused = NEEDS_PROJECT[kind] ? await refusedProject(ctx, opened) : null;
     if (refused !== null) return refused;
-    if (!supportsFeature(machine, "local_environment")) return OUTDATED;
+    if (!supportsFeature(machine, kind === "serve" ? "local_environment_serve" : "local_environment")) return OUTDATED;
     if (kind === "start" && isResting(machine)) return RESTING;
     const waiting = row.request?.kind ?? null;
     if (waiting === "remove" && kind !== "remove") return REMOVING;
-    const isSettled = waiting === kind || (waiting === null && DONE[kind].includes(row.state));
+    // 止める頼みか動かす頼みが待っていれば、これから止まるか起こし直すので、serve を受けない
+    if (kind === "serve" && (row.state !== "running" || (waiting !== null && waiting !== "serve"))) return NOT_RUNNING;
+    // 動いている検証環境を動かす頼みでは、待っている serve の頼みを消さない
+    const isFree = waiting === null || (kind === "start" && waiting === "serve");
+    const isSettled = waiting === kind || (isFree && DONE[kind](row));
     return {
-      result: { ok: true, item: { machine_id: row.machine_id, project_id: row.project_id, requested: isSettled ? waiting : kind } },
+      result: { ok: true, item: { machine_id: row.machine_id, project_id: row.project_id, requested: isSettled && waiting !== kind ? null : kind } },
       writes: isSettled ? [] : [requestWrite(row, kind, ctx.clock.iso())],
     };
   };
 
 export const localEnvHandlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => {
-  const whenOn = (handler: Handler): Handler => whenFlagOn(deps.flags ?? { isOn: async () => false }, "local_environment", handler);
+  const flags = deps.flags ?? { isOn: async () => false };
+  const whenOn = (handler: Handler): Handler => whenFlagOn(flags, "local_environment", handler);
   return {
     "local_envs.list": whenOn(listHandler),
     "local_envs.open": whenOn(openHandler),
     "local_envs.start": whenOn(requestHandler("start")),
     "local_envs.stop": whenOn(requestHandler("stop")),
+    "local_envs.serve": whenOn(whenFlagOn(flags, "local_environment.serve", requestHandler("serve"))),
     "local_envs.remove": whenOn(requestHandler("remove")),
   };
 };
@@ -128,7 +141,7 @@ const isUsable = async (db: Db, machine: EnvMachine, projectId: string): Promise
 function reportWrite(machine: EnvMachine, row: LocalEnvRow | undefined, project_id: LocalEnvRow["project_id"], env: NonNullable<LocalEnvReport["env"]>, now: string): TransactItem {
   const shown = { ...env, gate_key: env.state === "running" ? env.gate_key : null, reported_at: now };
   // 省ける項目は、届かなければ前の値を残さない
-  const omitted = (["last_used_at", "storage_shortage_mb", "opened_number"] as const).filter((path) => row?.[path] !== undefined && env[path] === undefined);
+  const omitted = (["last_used_at", "storage_shortage_mb", "opened_number", "tailnet_unavailable"] as const).filter((path) => row?.[path] !== undefined && env[path] === undefined);
   if (row === undefined) return putIfAbsent({ table: "local", item: rowToCreate(localEnvCodec, { version: 1, machine_id: machine.machine_id, project_id, ...shown, request: null }), onConflict: "fail" });
   return {
     table: "local",
@@ -174,9 +187,9 @@ export async function localEnvStartsDropped(db: Db, machineId: string, nowMs: nu
   for (const row of await readLocalEnvs(db, machineId)) if (row.request?.kind === "start" && Date.parse(row.request.requested_at) < nowMs) await clearRequest(db, row, row.request);
 }
 
-/** まだ結果を受けていない頼み。頼んだ後にプロジェクトを使えなくなったら、動かす頼みは渡さない */
-export async function localEnvsWanted(db: Db, machine: EnvMachine): Promise<LocalEnvAsk[]> {
+/** まだ結果を受けていない頼み。頼んだ後にプロジェクトを使えなくなったら、動かす頼みと serve の頼みは渡さない。serve の頼みは、`canServe` が偽なら（頼んだ後に運用のトグルが Off になったか、扱えない版に戻った）渡さない */
+export async function localEnvsWanted(db: Db, machine: EnvMachine, canServe: () => Promise<boolean>): Promise<LocalEnvAsk[]> {
   const asks = (await readLocalEnvs(db, machine.machine_id)).flatMap(({ project_id, request }) => (request === null ? [] : [{ project_id, ...request }]));
-  const isGiven = await Promise.all(asks.map(async ({ kind, project_id }) => kind !== "start" || (await isUsable(db, machine, project_id))));
+  const isGiven = await Promise.all(asks.map(async ({ kind, project_id }) => (!NEEDS_PROJECT[kind] || (await isUsable(db, machine, project_id))) && (kind !== "serve" || (await canServe()))));
   return asks.filter((_, index) => isGiven[index]).slice(0, LOCAL_ENVS_MAX);
 }

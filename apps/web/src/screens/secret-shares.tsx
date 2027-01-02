@@ -21,13 +21,16 @@ const EFFECTS: Record<Unshare["side"], MessageKey> = {
   to: "screens.secrets.shares.stopReceivedBody",
 };
 
-/** 一覧の行に出す、どこで使えるかの文。渡していなければ null */
-export function useSharedText(secret: Secret, frame: FrameState): string | null {
+// 渡し先が返らないときの文。API は見えない渡し先があることを持ち主にだけ返すので、「だけ」と言えるのは持ち主にだけである
+const unsharedKey = (owner: boolean): MessageKey => (owner ? "screens.secrets.detail.thisProject" : "screens.secrets.detail.thisProjectMember");
+
+/** 一覧の行に出す、プロジェクトの置き場のシークレットがどこで使えるかの文 */
+export function useSharedText(secret: Secret, frame: FrameState, owner: boolean): string {
   const { t } = useI18n();
   if (secret.received === true) return t("screens.secrets.shares.received");
   const { project_ids: ids = [], has_unseen: hasUnseen = false } = secret.shared ?? {};
   const texts = [...(ids.length === 0 ? [] : [t("screens.secrets.shares.to", { names: ids.map((id) => projectNameOf(frame, id)).join("・") })]), ...(hasUnseen ? [t("screens.secrets.shares.outside")] : [])];
-  return texts.length === 0 ? null : texts.join("・");
+  return texts.length === 0 ? t(unsharedKey(owner)) : texts.join("・");
 }
 
 type SharesProps = { secret: Secret; frame: FrameState; owner: boolean; disabled: boolean; online: boolean; onUnshare: (unshare: Unshare) => void };
@@ -51,7 +54,7 @@ export function SecretShares({ secret, frame, owner, disabled, online, onUnshare
       </>
     );
   }
-  if (ids.length === 0 && !hasUnseen) return <p>{t("screens.secrets.detail.thisProject")}</p>;
+  if (ids.length === 0 && !hasUnseen) return <p>{t(unsharedKey(owner))}</p>;
   return (
     <>
       {ids.length === 0 ? null : (
