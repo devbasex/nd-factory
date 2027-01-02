@@ -10,6 +10,7 @@ import { FormDialog } from "../ui/form-dialog.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
+import { canPush, currentSubscription, destinationDeviceHere, fingerprintHere } from "./shared/push-subscription.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, ReadList } from "./shared/settings-parts.tsx";
@@ -42,11 +43,6 @@ function parseHours(text: string): number[] | null {
   return digestHoursOf(parts.map(Number));
 }
 
-// iOS はホーム画面に加えた Web アプリの中でだけ PushManager を持つ
-const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-
-const currentSubscription = async (): Promise<PushSubscription | null> => (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription()) ?? null;
-
 const base64url = (bytes: ArrayBuffer | null): string => btoa(String.fromCharCode(...new Uint8Array(bytes ?? new ArrayBuffer(0)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 
 // この端末の購読を、通知先を足す操作の値にする。許可はボタンを押したときだけ求め、断られたら null
@@ -56,15 +52,7 @@ async function subscribe(publicKey: string) {
   // 前の購読は、古い公開鍵のものか、サーバーが外したものかもしれない
   await (await pushManager.getSubscription())?.unsubscribe();
   const made = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
-  return { kind: "web_push", endpoint: made.endpoint, p256dh: base64url(made.getKey("p256dh")), auth: base64url(made.getKey("auth")) };
-}
-
-// 一覧の行と比べる、この端末の購読の要約値。購読が無ければ null
-async function fingerprintHere(): Promise<string | null> {
-  const subscription = canPush() ? await currentSubscription() : null;
-  if (subscription === null) return null;
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(subscription.endpoint));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return { kind: "web_push", endpoint: made.endpoint, p256dh: base64url(made.getKey("p256dh")), auth: base64url(made.getKey("auth")), device: destinationDeviceHere() };
 }
 
 // onCount は、読めた通知先の数を設定の項目の行へ返す。読めていなければ null

@@ -8,6 +8,7 @@
 "kind": "web_push",
 "last4": "ab01",
 "fingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+"device": "phone",
 "state": "active",
 "show_details": true,
 "digest": false,
