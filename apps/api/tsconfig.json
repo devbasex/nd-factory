@@ -1,8 +1,4 @@
 {
   "extends": "../../tsconfig.base.json",
-  // クラウドの自動設定の通しのテストが nd ランタイムを読む。ブラウザーの型を混ぜない理由は apps/nd-runtime/tsconfig.json と同じ
-  "compilerOptions": {
-    "paths": { "@xterm/xterm": ["../../node_modules/@xterm/headless/typings/xterm-headless.d.ts"] }
-  },
   "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts"]
 }
