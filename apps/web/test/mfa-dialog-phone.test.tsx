@@ -392,4 +392,20 @@ describe("この方法を出さないとき", () => {
     await settle(() => void one('[data-part="phone-prepare"]', dialog()));
     expect(view()).toBe("passkey");
   });
+
+  // NOTE: 現状固定（#4277 のリファクタリングの前に、依頼を断られた後に移る表示を固定する）。根拠は仕様でなく今の出力
+  it.each([
+    ["feature_disabled", "passkey"],
+    ["browser_connected", "connected"],
+    ["phone_request_unknown", "phoneEnded"],
+  ])("依頼が %s で断られたら、%s の表示へ移る（現状固定）", async (reason, kind) => {
+    const api = new FakeApi();
+    api.next[CREATE] = [failed(403, reason)];
+    await openSecret(api);
+    await reveal();
+    await press(USE);
+    await shows(kind);
+    expect(all('[data-part="phone-prepare"]', dialog())).toEqual([]);
+    expect([api.sent(CREATE).length, api.sent(DELETE).length, api.sent(CONFIRM).length]).toEqual([1, 0, 0]);
+  });
 });
