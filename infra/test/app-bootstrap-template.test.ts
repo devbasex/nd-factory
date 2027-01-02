@@ -320,6 +320,8 @@ describe("appExecutionPolicy と appLocalExecutionPolicy", () => {
   it.each([
     ["cognito-idp:DeleteUserPool", USER_POOL],
     ["cognito-idp:UpdateUserPoolClient", USER_POOL],
+    // 動いているプールに属性（Google の hd の写し先）を足す
+    ["cognito-idp:AddCustomAttributes", USER_POOL],
     ["cognito-idp:CreateIdentityProvider", USER_POOL],
     ["cognito-idp:UpdateIdentityProvider", USER_POOL],
     ["cognito-idp:DeleteIdentityProvider", USER_POOL],

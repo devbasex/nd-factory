@@ -231,7 +231,8 @@ const own = (on: ListShape, service: string): Grant => grant(on, service, "*");
 
 const ASSET_READ = grant("assets", "s3", "GetObject*");
 const API_GATEWAY = [own("apiGateway", "apigateway")];
-const userPool = [grant("any", "cognito-idp", "CreateUserPool DescribeUserPoolDomain"), grant("tagged", "cognito-idp", "*UserPool* *Provider *Resource *Branding*")];
+// 動いているプールに属性を足す AddCustomAttributes は、名前に UserPool が入らない
+const userPool = [grant("any", "cognito-idp", "CreateUserPool DescribeUserPoolDomain"), grant("tagged", "cognito-idp", "*UserPool* *Provider *Resource *Branding* AddCustomAttributes")];
 const CUSTOM_RESOURCE = [own("function", "lambda")];
 const SECRET = [grant("any", "secretsmanager", "GetRandomPassword"), own("secret", "secretsmanager")];
 
