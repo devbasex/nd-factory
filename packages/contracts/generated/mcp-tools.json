@@ -4140,22 +4140,6 @@
 "items": {
 "type": "object",
 "properties": {
-"account_group": {
-"anyOf": [
-{
-"type": "string",
-"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-},
-{
-"type": "string",
-"const": "default"
-},
-{
-"type": "string",
-"const": "any"
-}
-]
-},
 "limit": {
 "type": "integer",
 "minimum": 1,
@@ -4493,22 +4477,6 @@
 "type": "string",
 "maxLength": 2048,
 "format": "uri"
-},
-"account_group": {
-"anyOf": [
-{
-"type": "string",
-"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-},
-{
-"type": "string",
-"const": "default"
-},
-{
-"type": "string",
-"const": "any"
-}
-]
 },
 "connection_id": {
 "type": "string",
@@ -5047,22 +5015,6 @@
 "team_id": {
 "type": "string",
 "pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-},
-"account_group": {
-"anyOf": [
-{
-"type": "string",
-"pattern": "^acg_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-},
-{
-"type": "string",
-"const": "default"
-},
-{
-"type": "string",
-"const": "any"
-}
-]
 },
 "future_projects": {
 "type": "boolean"

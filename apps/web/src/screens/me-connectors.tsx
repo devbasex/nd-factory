@@ -10,7 +10,6 @@ import { Button } from "../ui/button.tsx";
 import { SelectField } from "../ui/select-field.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { ConnectorTools } from "./me-connector-tools.tsx";
-import type { GroupScope } from "./shared/account-groups.ts";
 import { ProjectChoice, projectChange, type UseSpot } from "./me-plugin-more.tsx";
 import { type Change, type InstantSave, SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { isReadFailed, type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
@@ -49,8 +48,9 @@ const LOGIN_REFUSED: Readonly<Record<CookiesRefusal | "empty", MessageKey>> = {
   empty: "screens.connectors.login.empty",
 };
 
+type ConnectorTeam = { readonly team_id: string; readonly name: string };
 /** 本人のチーム。読めていなければ null */
-export type ConnectorTeams = readonly { readonly team_id: string; readonly name: string }[] | null;
+export type ConnectorTeams = readonly ConnectorTeam[] | null;
 
 const typeOf = (connector: string) => CONNECTORS.find(({ id }) => id === connector);
 const isLoginType = (connector: string): boolean => typeOf(connector)?.type === "login";
@@ -74,11 +74,12 @@ export type UsableConnectors = {
 };
 
 export type Connectors = UsableConnectors & {
-  /** 選んでいるアカウントグループの行と「どのグループでも使う」行。読めていなければ null */
+  /** どのチームの接続も。読めていなければ null */
   rows: readonly Connection[] | null;
-  group: GroupScope | undefined;
-  /** チームのアプリでつなぐ種類の、アプリを登録したチームの候補 */
   teams: ConnectorTeams;
+  /** 新しい接続を入れるチーム。チームが無いか、読めていなければ undefined */
+  into: ConnectorTeam | undefined;
+  chooseInto: (teamId: string) => void;
   read: ScreenReadView<unknown>;
   save: InstantSave<Connection>;
   action: SettingsAction;
@@ -87,15 +88,17 @@ export type Connectors = UsableConnectors & {
   /** 接続したばかりで、ツールを本人に見せる接続の ID。無ければ null */
   reviewing: string | null;
   nameOf: (connector: string) => string;
-  /** その種類が、選んでいるアカウントグループにつながっているか */
+  /** その種類が、つなぐ先のチームでつながっているか */
   isConnected: (connector: string) => boolean;
   toggle: (row: Connection) => void;
   /** 書く範囲を選ぶ */
   chooseAccess: (row: Connection, access: Connection["access"]) => void;
+  /** チームが決まっていない接続を、チームに入れる */
+  settle: (row: Connection, team: ConnectorTeam) => void;
   /** 使うプロジェクトを 1 か所変える */
   use: (row: Connection, spot: UseSpot) => void;
-  /** つなぐ。teamId は、チームのアプリでつなぐ種類の、アプリを登録したチーム。相手の許可のページへ移るか、ログインの型なら、この Chrome からログインを受け取る */
-  connect: (connector: string, teamId?: string) => void;
+  /** つなぐ先のチームにつなぐ。相手の許可のページへ移るか、ログインの型なら、この Chrome からログインを受け取る */
+  connect: (connector: string) => void;
   /** 自分で URL を指して足す。where は、結果を出す所の印。相手の許可のページへ移る */
   connectUrl: (url: string, where: string) => void;
   /** row のものをつなぎ直す。connect と同じ道を通る */
@@ -137,8 +140,8 @@ function usePressing(client: RouteClient<"R14">, io: ScreenIo, save: InstantSave
 }
 type Pressing = ReturnType<typeof usePressing>;
 
-/** つなぐ相手。つなぎ直すなら接続の ID、新しくつなぐならアカウントグループとチーム */
-type Target = { connection_id: string } | { account_group?: string; team_id?: string };
+/** つなぐ相手。つなぎ直すなら接続の ID、新しくつなぐなら入れるチーム */
+type Target = { connection_id: string } | { team_id: string };
 
 /** 本人の Chrome からログインを受け取って送る */
 async function takeLogin({ sent, run, resend, setAsking }: Pressing, connector: string, name: string, target: Target): Promise<void> {
@@ -155,25 +158,27 @@ async function takeLogin({ sent, run, resend, setAsking }: Pressing, connector: 
 }
 
 /** つなぐ・つなぎ直す操作 */
-function connectingOf(pressing: Pressing, nameOf: NameOf, group: GroupScope | undefined): Pick<Connectors, "connect" | "connectUrl" | "reconnect"> {
+function connectingOf(pressing: Pressing, nameOf: NameOf, into: ConnectorTeam | undefined): Pick<Connectors, "connect" | "connectUrl" | "reconnect"> {
   const { sent, run, press } = pressing;
   // 相手の許可のページへ移る。started は、戻ったときに相手の名前を出すための値
-  const leave = (where: string, started: { connector: string; host?: string }, values: { account_group?: string } & ({ connector: string; connection_id?: string; team_id?: string } | { url: string })) =>
+  const leave = (where: string, started: { connector: string; host?: string }, values: { connector: string; connection_id?: string; team_id?: string } | { url: string; team_id: string }) =>
     press(where, () =>
       run("connections.create", values, { ids: {} }, { key: "screens.connectors.leaving", params: { name: started.host ?? nameOf(started.connector) } }, (item) => {
         const { state, authorize_url } = item as OneItem<"connections.create">;
-        saveConnectorFlow(window.sessionStorage, { ...started, state, ...(group === undefined ? {} : { group: group.selected }) });
+        saveConnectorFlow(window.sessionStorage, { ...started, state });
         window.location.assign(authorize_url);
       }),
     );
   const begin = (where: string, connector: string, target: Target) => (isLoginType(connector) ? press(where, () => void takeLogin(pressing, connector, nameOf(connector), target)) : leave(where, { connector }, { connector, ...target }));
-  const inGroup = group === undefined ? {} : { account_group: group.selected };
-  const connect = (connector: string, teamId?: string) => begin(connector, connector, { ...inGroup, ...(teamId === undefined ? {} : { team_id: teamId }) });
+  const connect = (connector: string) => {
+    if (into !== undefined) begin(connector, connector, { team_id: into.team_id });
+  };
   const connectUrl = (text: string, where: string) => {
+    if (into === undefined) return;
     // 必ず断られる形は、何を直せばよいかを出して送らない。つなぐ先のアドレスは、サーバーが確かめる
     const url = customConnectorUrl.safeParse(text.trim()).data;
     if (url === undefined) press(where, () => sent.setNote({ key: "screens.connectors.custom.urlInvalid", alert: true }));
-    else leave(where, { connector: "", host: new URL(url).hostname }, { url, ...inGroup });
+    else leave(where, { connector: "", host: new URL(url).hostname }, { url, team_id: into.team_id });
   };
   const reconnect = ({ connection_id, connector, host }: Connection) =>
     typeof host === "string" ? leave(connection_id, { connector, host }, { connector, connection_id }) : begin(connection_id, connector, { connection_id });
@@ -224,7 +229,7 @@ function useConnectorReturn({ sent, run, resend, setAt, press }: Pressing, nameO
 }
 
 /** 行の設定を変える操作 */
-function rowChangesOf(change: (one: Change<Connection>) => void, nameOf: NameOf): Pick<Connectors, "toggle" | "chooseAccess" | "use"> {
+function rowChangesOf(change: (one: Change<Connection>) => void, nameOf: NameOf): Pick<Connectors, "toggle" | "chooseAccess" | "settle" | "use"> {
   return {
     toggle: (row) => {
       const { connection_id, connector, enabled } = row;
@@ -251,6 +256,16 @@ function rowChangesOf(change: (one: Change<Connection>) => void, nameOf: NameOf)
         undo: { done: { key: "screens.plugins.undone", params } },
       });
     },
+    // どのチームにも入っていない状態へは戻せないので、「元に戻す」を出さない
+    settle: ({ connection_id, connector }, { team_id, name: team }) =>
+      change({
+        target: connection_id,
+        part: "team",
+        next: (now) => ({ ...now, team_id }),
+        call: (after, base) => ({ op: "connections.update", values: { team_id: after.team_id }, ids: { connection_id }, check: { version: base.version } }),
+        landed: (now, after) => now.team_id === after.team_id,
+        done: { key: "screens.connectors.ofTeam.settled", params: { name: nameOf(connector), team } },
+      }),
     use: (row, spot) => {
       const { connection_id, connector } = row;
       change(projectChange(row, spot, { target: connection_id, name: nameOf(connector), send: (values, version) => ({ op: "connections.update", values, ids: { connection_id }, check: { version } }) }));
@@ -258,9 +273,11 @@ function rowChangesOf(change: (one: Change<Connection>) => void, nameOf: NameOf)
   };
 }
 
-export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types, canAddCustom }: UsableConnectors, group: GroupScope | undefined, teams: ConnectorTeams, ready: boolean): Connectors {
+export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types, canAddCustom }: UsableConnectors, teams: ConnectorTeams, ready: boolean): Connectors {
   const { t, locale } = useI18n();
   const read = useConnectionsRead(client, io);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const into = teams?.find(({ team_id }) => team_id === chosen) ?? teams?.[0];
   const listed = valueOf(read);
 
   const save = useInstantSave<Connection, "R14">(client, io, {
@@ -269,7 +286,7 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types,
     stateOf: (id) => listed?.find(({ connection_id }) => connection_id === id),
     versionOf: ({ version }) => version,
     confirmed: ({ version }, after) => ({ ...after, version: version as number }),
-    rejectedKey,
+    rejectedKey: (status, reason) => (reason === "connection_company_mismatch" ? "screens.connectors.ofTeam.mismatch" : rejectedKey(status, reason)),
   });
   const pressing = usePressing(client, io, save);
   const { sent, action, at } = pressing;
@@ -283,23 +300,23 @@ export function useConnectors(client: RouteClient<"R14">, io: ScreenIo, { types,
     save.press(one);
   };
   const isOn = (row: Connection) => (isCustom(row) ? canAddCustom : types.some(({ id }) => id === row.connector));
-  const isHere = ({ account_group }: Connection) => group === undefined || account_group === group.selected;
-  const rows = listed?.filter((row) => isOn(row) && (isHere(row) || row.account_group === "any")).map((row) => save.shown(row.connection_id) ?? row) ?? null;
+  const rows = listed?.filter(isOn).map((row) => save.shown(row.connection_id) ?? row) ?? null;
   return {
     types,
     canAddCustom,
     rows,
-    group,
     teams,
+    into,
+    chooseInto: setChosen,
     read,
     save,
     action,
     at,
     reviewing,
     nameOf,
-    isConnected: (connector) => rows?.some((row) => row.connector === connector && isHere(row)) === true,
+    isConnected: (connector) => rows?.some((row) => row.connector === connector && row.team_id === into?.team_id) === true,
     ...rowChangesOf(change, nameOf),
-    ...connectingOf(pressing, nameOf, group),
+    ...connectingOf(pressing, nameOf, into),
     disconnect: disconnectingOf(pressing, nameOf, t),
     clear: () => {
       save.clear();
@@ -346,8 +363,9 @@ export function ConnectorsUnread({ connectors: { read }, online }: { connectors:
   );
 }
 
-const STATES: Readonly<Record<"off" | Connection["state"], StatusBadgeProps>> = {
+const STATES: Readonly<Record<"off" | "undecided" | Connection["state"], StatusBadgeProps>> = {
   off: { tone: "neutral", labelKey: "screens.connectors.states.off" },
+  undecided: { tone: "waiting", labelKey: "screens.connectors.states.undecided" },
   connected: { tone: "done", labelKey: "screens.connectors.states.connected" },
   reauth_required: { tone: "failed", labelKey: "screens.connectors.states.reauth" },
 };
@@ -356,6 +374,38 @@ const STATES: Readonly<Record<"off" | Connection["state"], StatusBadgeProps>> = 
 function hasTools(row: Connection): boolean {
   const type = typeOf(row.connector);
   return isCustom(row) || (type?.type === "oauth" && type.endpoints.some(({ use }) => use === "mcp"));
+}
+
+/** チームが決まっていない接続の、使うチームを選ぶ欄。1 つのチームに同じ種類は 1 つだけなので、もうつないであるチームは出さない */
+function TeamChoice({ row, connectors: { rows, teams, settle }, name, isBusy, online }: { row: Connection; connectors: Connectors; name: string; isBusy: boolean; online: boolean }) {
+  const { t } = useI18n();
+  const [chosen, setChosen] = useState("");
+  if (teams === null) return <p className="nd-note">{t("common.loading")}</p>;
+  const open = teams.filter(({ team_id }) => rows?.some((one) => one.connector === row.connector && one.team_id === team_id) !== true);
+  // 選び間違えないよう、候補が 2 つ以上なら初めの値を入れない
+  const team = open.length === 1 ? open[0] : open.find(({ team_id }) => team_id === chosen);
+  const options = [...(open.length === 1 ? [] : [{ value: "", label: t("screens.connectors.ofTeam.choose"), disabled: true }]), ...open.map(({ team_id, name: label }) => ({ value: team_id, label }))];
+  return (
+    <div data-part="team-choice">
+      <p>{t(open.length === 0 ? "screens.connectors.ofTeam.noneLeft" : "screens.connectors.ofTeam.undecided")}</p>
+      {open.length === 0 ? null : (
+        <>
+          <SelectField label={t("screens.connectors.ofTeam.use")} value={team?.team_id ?? ""} options={options} disabled={!online || isBusy} onChange={setChosen} />
+          <Button variant="primary" aria-label={t("screens.connectors.ofTeam.decideOf", { name })} needsConnection={!online} busy={isBusy} disabled={team === undefined} onClick={() => team !== undefined && settle(row, team)}>
+            {t("screens.connectors.ofTeam.decide")}
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** 新しい接続を入れるチーム。1 つだけの人には出さない */
+export function ConnectTeam({ connectors: { teams, into, chooseInto } }: { connectors: Connectors }) {
+  const { t } = useI18n();
+  if (teams === null || teams.length === 0) return <p className="nd-note">{t(teams === null ? "common.loading" : "screens.connectors.noTeam")}</p>;
+  if (teams.length === 1) return null;
+  return <SelectField label={t("screens.connectors.connectTeam")} value={into?.team_id ?? ""} options={teams.map(({ team_id, name }) => ({ value: team_id, label: name }))} onChange={chooseInto} />;
 }
 
 /** つないだコネクタの 1 行 */
@@ -371,7 +421,9 @@ export function ConnectorItem({ client, io, row, connectors, projects, online }:
   }, [isReviewing]);
   const more = useId();
   const needsLogin = state === "reauth_required";
-  const isBusy = action.busy || ["enabled", "access", "projects"].some((part) => save.saving(id, part));
+  const isUndecided = row.team_id === null;
+  const team = connectors.teams?.find(({ team_id }) => team_id === row.team_id);
+  const isBusy = action.busy || ["enabled", "access", "projects", "team"].some((part) => save.saving(id, part));
   const isLogin = isLoginType(connector);
   const reconnect = (primary: boolean) => (
     <Button {...(primary ? { variant: "primary" as const } : {})} aria-label={t(isLogin ? "screens.connectors.login.againOf" : "screens.connectors.reconnectOf", { name })} needsConnection={!online} busy={isBusy} onClick={() => connectors.reconnect(row)}>
@@ -382,14 +434,18 @@ export function ConnectorItem({ client, io, row, connectors, projects, online }:
     <li data-connector={connector} data-save-part="enabled">
       <div className="nd-plugin-row">
         <div>
-          <strong>{name}</strong> <span className="nd-badge">{t("screens.plugins.kind.connector")}</span> <StatusBadge {...STATES[state]} />
+          <strong>{name}</strong> <span className="nd-badge">{t("screens.plugins.kind.connector")}</span> <StatusBadge {...STATES[isUndecided && !needsLogin ? "undecided" : state]} />
           {stopped_teams.length === 0 ? null : (
             <>
               {" "}
               <StatusBadge tone="stopped" labelKey="screens.connectors.states.stopped" />
             </>
           )}
-          {row.account_group === "any" ? <span className="nd-badge">{t("screens.accountGroups.any")}</span> : null}
+          {team === undefined || connectors.teams?.length === 1 ? null : (
+            <p className="nd-note" data-part="team">
+              {t("screens.connectors.ofTeam.of", { team: team.name })}
+            </p>
+          )}
           {isCustom(row) ? (
             <>
               {" "}
@@ -404,14 +460,16 @@ export function ConnectorItem({ client, io, row, connectors, projects, online }:
             </p>
           )}
         </div>
-        {/* ログインが切れている間は、使うかの切り替えより、つなぎ直すのを前に出す */}
-        {needsLogin ? reconnect(true) : <input type="checkbox" role="switch" checked={enabled} disabled={!online || action.busy} aria-label={t("screens.plugins.use", { name })} onChange={() => connectors.toggle(row)} />}
+        {/* ログインが切れている間は、使うかの切り替えより、つなぎ直すのを前に出す。チームが決まるまでは使えないので、切り替えを出さない */}
+        {needsLogin ? reconnect(true) : isUndecided ? null : <input type="checkbox" role="switch" checked={enabled} disabled={!online || action.busy} aria-label={t("screens.plugins.use", { name })} onChange={() => connectors.toggle(row)} />}
         <Button aria-label={t("screens.plugins.more", { name })} aria-expanded={open} aria-controls={open ? more : undefined} onClick={() => setOpen(!open)}>
           ⋯
         </Button>
       </div>
       {needsLogin ? <p data-part="reauth">{isLogin ? t("screens.connectors.login.reauth", { name }) : t("screens.connectors.reauth")}</p> : null}
       {stopped_teams.length === 0 ? null : <p data-part="stopped">{t("screens.connectors.stopped", { teams: stopped_teams.map((team) => team.name).join(", ") })}</p>}
+      {isUndecided ? <TeamChoice {...{ row, connectors, name, online }} isBusy={isBusy} /> : null}
+      <SaveResult save={save} target={id} part="team" online={online} />
       <SaveResult save={save} target={id} part="enabled" online={online} />
       {at === id ? <ConnectorNotes {...{ connectors, online }} /> : null}
       {open ? (
@@ -454,9 +512,6 @@ export function ConnectorOffer({ type, connectors, online }: { type: Connector; 
   const { id, use } = type;
   const name = connectors.nameOf(id);
   const isConnected = connectors.isConnected(id);
-  const teams = needsTeamApp(type) ? connectors.teams : undefined;
-  const [chosen, setChosen] = useState<string | null>(null);
-  const teamId = teams?.find(({ team_id }) => team_id === chosen)?.team_id ?? teams?.[0]?.team_id;
   // つないだものを読めるまでは、つないであるかが分からないので、つなぐ操作を出さない
   const canOffer = connectors.rows !== null && !isConnected;
   return (
@@ -473,11 +528,9 @@ export function ConnectorOffer({ type, connectors, online }: { type: Connector; 
               {t("screens.connectors.login.before", { name, host: new URL(type.origin).hostname })}
             </p>
           ) : null}
-          {canOffer && teams?.length === 0 ? <p className="nd-note">{t("screens.connectors.noTeam")}</p> : null}
-          {canOffer && teams != null && teams.length > 1 ? <SelectField label={t("screens.connectors.connectTeam")} value={teamId ?? ""} options={teams.map(({ team_id, name: label }) => ({ value: team_id, label }))} onChange={setChosen} /> : null}
         </div>
-        {!canOffer || (needsTeamApp(type) && teamId === undefined) ? null : (
-          <Button variant="primary" aria-label={t("screens.connectors.connectOf", { name })} needsConnection={!online} busy={connectors.action.busy} onClick={() => connectors.connect(id, teamId)}>
+        {!canOffer || connectors.into === undefined ? null : (
+          <Button variant="primary" aria-label={t("screens.connectors.connectOf", { name })} needsConnection={!online} busy={connectors.action.busy} onClick={() => connectors.connect(id)}>
             {t("screens.connectors.connect")}
           </Button>
         )}

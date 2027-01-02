@@ -6,7 +6,8 @@
         "off": "Not connected",
         "connected": "Connected",
         "reauth": "Sign-in needed",
-        "stopped": "Stopped by a team"
+        "stopped": "Stopped by a team",
+        "undecided": "No team chosen"
       },
       "access": {
         "read": "Read only",
@@ -15,10 +16,9 @@
       "reauth": "The sign-in expired. Reconnect to use it again.",
       "stopped": "{{teams}} stopped this connector. Sessions in that team's projects can't use it.",
       "connect": "Connect",
-      "connectTeam": "Team that registered the app",
-      "noTeam": "You can connect after you join a team that registered an app",
+      "connectTeam": "Team that uses the connection",
+      "noTeam": "You can connect after you join a team",
       "connectOf": "Connect {{name}}",
-      "connectIn": "Connects to the account group \"{{group}}\".",
       "reconnect": "Reconnect",
       "reconnectOf": "Reconnect {{name}}",
       "login": {
@@ -143,6 +143,17 @@
         "none": "The service has no tools you can use",
         "unread": "The tools could not be read",
         "mismatch": "The service changed a tool's description, so nothing was accepted. Read the new description and accept it again"
+      },
+      "ofTeam": {
+        "of": "Team: {{team}}",
+        "undecided": "No team is set for this connection. No session can use it until you choose one.",
+        "use": "Team",
+        "choose": "Choose a team",
+        "decide": "Use in this team",
+        "decideOf": "Use {{name}} in this team",
+        "noneLeft": "No team is set for this connection, and there is no team to choose. Disconnect it if you do not need it.",
+        "settled": "{{name}} is now used in \"{{team}}\"",
+        "mismatch": "The team was not changed, because this connection's account could not be confirmed as belonging to that team's company. Choose another team, or disconnect it and connect again with your work account"
       }
     }
   }
