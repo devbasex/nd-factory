@@ -214,7 +214,7 @@ export const verifyMaterial = z.strictObject({
   revision: askMaterial.shape.revision,
   // 受け入れテストの行の ID（docs/nd-factory/human-checks.md の「人の番」）。付いた依頼は人だけが答える。受け入れテストでない依頼と、送らない nd ランタイムの依頼は持たない
   acceptance_test_id: z.string().min(1).max(200).optional(),
-  // NDF の検証リクエストに着手の条件（condition）があるか。偽なら、答えは「済んだ」「できない」の 2 つになる。欄が無ければ、送らない nd ランタイムの依頼で、分からない（偽と読まない）
+  // NDF の検証リクエストに着手の条件（condition）があるか。偽なら、「期待どおり」のボタンを「済んだ」と出す。欄が無ければ、送らない nd ランタイムの依頼で、分からない（偽と読まない）
   has_condition: z.boolean().optional(),
 });
 export type VerifyMaterial = z.infer<typeof verifyMaterial>;
@@ -428,7 +428,7 @@ export const relayEvidence = askEvidence.extend({
   content: relayContent.optional(),
 });
 export type RelayEvidence = z.infer<typeof relayEvidence>;
-// 承認の依頼に当てられる語と、検証依頼に当てられる語（「期待と違う」は手順の番号が要るので当てない）
+// 承認の依頼に当てられる語と、検証依頼に当てられる語（「期待と違う」は手順の番号が要るので当てない。フロントは検証依頼をいつも 3 つの答えの語で受ける）
 export const RELAY_APPROVAL_WORDS = ["approved", "request_changes"] as const;
 export const RELAY_VERIFY_WORDS = ["as_expected", "cannot"] as const;
 export const relayOption = z.strictObject({

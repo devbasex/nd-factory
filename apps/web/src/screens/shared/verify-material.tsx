@@ -14,7 +14,7 @@ import { AnswerProject } from "./shown-project.tsx";
 
 // `ndf ask` の検証依頼の材料と答えの欄（docs/nd-factory/detail/decisions.md の「検証依頼」）。
 // 書式の欄（対象・目的・理由・時間と影響・準備）・手順・戻し方を、NDF の書式の順に出す。手順は、開く所・すること・こうなれば正しい、を分けて出し、
-// 印を付けながら進められる。文の中の https: の URL は、会話の Markdown と同じ開き方のリンクにする（#2601）。答えは期待どおり・期待と違う・できない（後でを含む）の 3 つ（着手の条件の無い受け入れテストの依頼は、済んだ・できないの 2 つ）で、添える文の欄には秘密の値を書かないよう案内する
+// 印を付けながら進められる。文の中の https: の URL は、会話の Markdown と同じ開き方のリンクにする（#2601）。答えは期待どおり・期待と違う・できない（後でを含む）の 3 つ（着手の条件の無い受け入れテストの依頼は、期待どおりを「済んだ」と出す）で、添える文の欄には秘密の値を書かないよう案内する
 
 export type Verify = NonNullable<NonNullable<Approval["material"]>["verify"]>;
 type VerifyWord = "as_expected" | "different" | "cannot";
@@ -29,7 +29,7 @@ export const VERIFY_WORD_KEYS = {
 } as const satisfies Record<VerifyWord, MessageKey>;
 
 /**
- * 済んだ・できないの 2 つで答える依頼か（docs/nd-factory/human-checks.md の「人の番」）。受け入れテストで、着手の条件が無いものだけ。
+ * 期待どおりを「済んだ」と出す依頼か（docs/nd-factory/human-checks.md の「人の番」）。受け入れテストで、着手の条件が無いものだけ。
  * 有無が分からない依頼（has_condition の欄が無い）は含めない
  */
 export const isDoneAsk = (verify: Verify | undefined): boolean => verify?.acceptance_test_id !== undefined && verify.has_condition === false;
@@ -174,7 +174,7 @@ export function VerifyAnswers({ approval, verify, decision, extra, acceptance }:
       {open === null ? null : (
         <>
           <ReasonField id={id} label={t(open === "cannot" && acceptance !== undefined ? "local.verify.acceptance.reason" : VERIFY_NOTE_KEYS[open])} value={note} onChange={setNote} errorKey={errors["reason"]} hint={t("local.verify.noSecrets")} />
-          {open === "different" && acceptance?.substituted === true ? <p className="nd-note">{t("local.verify.acceptance.environment")}</p> : null}
+          {open === "different" && isLater && acceptance.substituted ? <p className="nd-note">{t("local.verify.acceptance.environment")}</p> : null}
           {open === "cannot" && acceptance === undefined ? (
             <p>
               <Button onClick={() => setNote(t("local.verify.laterText"))}>{t("local.verify.later")}</Button>
@@ -193,11 +193,9 @@ export function VerifyAnswers({ approval, verify, decision, extra, acceptance }:
         <Button variant="approve" disabled={decision.locked} onClick={() => send("as_expected")}>
           {t(wordKeys.as_expected)}
         </Button>
-        {isDoneAsk(verify) ? null : (
-          <Button disabled={decision.locked} aria-pressed={open === "different"} onClick={() => choose("different")}>
-            {t(wordKeys.different)}
-          </Button>
-        )}
+        <Button disabled={decision.locked} aria-pressed={open === "different"} onClick={() => choose("different")}>
+          {t(wordKeys.different)}
+        </Button>
         <Button disabled={decision.locked} aria-pressed={open === "cannot"} onClick={() => choose("cannot")}>
           {t(wordKeys.cannot)}
         </Button>

@@ -37,7 +37,7 @@ import { DocumentContent, type ShownEvidence } from "./document-content.tsx";
 import { MaterialLink, openableUrl, refHref } from "./material-link.tsx";
 import { asksIssueFix, IssueDesigns, lookPointOf } from "./release-designs.tsx";
 import { HeadTruncatedNote } from "./truncated-note.tsx";
-import { isDoneAsk, verifyWordKeys } from "./verify-material.tsx";
+import { isDoneAsk, type Verify, verifyWordKeys } from "./verify-material.tsx";
 
 // 承認と問い合わせを、人が上から読むだけで判断できる同じ並びで出す（docs/nd-factory/detail/decisions.md の「取り次ぎの資料の並び」、#1488）。
 // 並びは、決めること・推す回答と理由・要点・選ぶとどうなるか・読む資料の 5 つ。取り次ぎの資料があればそれから、無ければ元の資料から組む。
@@ -314,6 +314,15 @@ function runOptions(approval: Approval, t: Translator): Outline["options"] {
   ];
 }
 
+/** 検証依頼の選択肢。回答のボタンと同じ名前で、選ぶと起きることを添える */
+function verifyOptions(verify: Verify, t: Translator): Outline["options"] {
+  const wordKeys = verifyWordKeys(verify);
+  return VERIFY_WORDS.map((word) => ({
+    label: t(wordKeys[word]),
+    description: t(word === "as_expected" && isDoneAsk(verify) ? "local.verify.doneEffect" : `local.outline.effects.verify.${word}`),
+  }));
+}
+
 /** 元の資料から組む 5 つ。取り次ぎの資料が無いときに使う */
 function originalOutline(
   approval: Approval,
@@ -347,16 +356,11 @@ function originalOutline(
   if (verify !== undefined) {
     // 対象は Issue と決まっているので、裸の番号でも管理先のリンクにする
     const target = Number(verify.target.ref.slice(1));
-    const doneAsk = isDoneAsk(verify);
-    const wordKeys = verifyWordKeys(verify);
     return {
       decide: t(DECIDE_KEYS.verify),
       recommendation: null,
       points: [verify.purpose, verify.why_you, verify.cost],
-      options: VERIFY_WORDS.filter((word) => word !== "different" || !doneAsk).map((word) => ({
-        label: t(wordKeys[word]),
-        description: t(word === "as_expected" && doneAsk ? "local.verify.doneEffect" : `local.outline.effects.verify.${word}`),
-      })),
+      options: verifyOptions(verify, t),
       documents: [
         {
           title: `${issueRefText(target, redmine)} ${verify.target.title}`,
@@ -395,12 +399,20 @@ function relayOutline(
   };
 }
 
-/** 見出しを除く並び。取り次ぎの資料があればそれから、無ければ元の資料から組む */
+/**
+ * 見出しを除く並び。取り次ぎの資料があればそれから、無ければ元の資料から組む。
+ * 検証依頼の取り次ぎの資料は「期待と違う」を持てないので、選択肢は回答のボタンと同じ 3 つにし、推す選択肢もその名前で出す（#3970）
+ */
 function bodyOf(approval: Approval, t: Translator): Omit<Outline, "heading"> {
+  const { relay, material } = approval;
   const repo = refRepoOf(approval);
-  return approval.relay === null
-    ? originalOutline(approval, t, repo)
-    : relayOutline(approval.relay, t, repo);
+  if (relay === null) return originalOutline(approval, t, repo);
+  const body = relayOutline(relay, t, repo);
+  const verify = material?.verify;
+  if (verify === undefined) return body;
+  const word = relay.options.find(({ label }) => label === relay.recommendation.option)?.word;
+  const option = word === "as_expected" || word === "cannot" ? t(verifyWordKeys(verify)[word]) : null;
+  return { ...body, options: verifyOptions(verify, t), recommendation: { option, reason: relay.recommendation.reason } };
 }
 
 /** 出す見出し。shown は、決めることや枠がもう出した文で、同じ文なら出さない（同じ文を 1 つのページに 2 回出さない） */

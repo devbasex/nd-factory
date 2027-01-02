@@ -143,6 +143,11 @@ for (const [width, height] of [[390, 800], [1280, 800]]) {
   await open("middle");
   await press(/^済んだ$/);
   ok("人の操作の後に AI が続ける", (await status()).includes("AI が進めています"));
+  await open("middle");
+  await press(/^期待と違う$/);
+  await side.locator("#seen").fill("一覧が出ない");
+  await press(/^期待と違うと回答する$/);
+  ok("AI が続ける依頼でも、期待と違うと答えられる", (await status()).includes("AI が進めています"));
 
   // 8. 手順書がある・無い、届かない、停止中、別のセッション、要らない、上限、残りが無い
   await open("manual");
