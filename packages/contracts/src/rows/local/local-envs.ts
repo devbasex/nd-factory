@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capacity } from "../../capacity.ts";
 import { idOf } from "../../ids.ts";
 import { rowCodec } from "../../row-codec.ts";
 import { utcDateTime } from "../../values.ts";
@@ -26,6 +27,14 @@ const tailnetUrl = z.string().max(300).regex(/^https:\/\/(?:[a-z0-9-]{1,63}\.){2
 // Tailscale の serve を張れなかった理由。Tailscale が無い・ログインしていない
 const tailnetUnavailable = z.enum(["not_installed", "not_logged_in"]);
 
+// 待っても通らない上限で始められなかった理由と、今の値・上限・減らし方（docs/nd-factory/refusal-rules.md の「断る・待たせる・減らすときに出すもの」）
+export const LOCAL_ENV_CAPACITY_CODES = ["memory_limit", "images_too_large", "code_too_large", "storage_short"] as const;
+const localEnvRefused = z.strictObject({ code: z.enum(LOCAL_ENV_CAPACITY_CODES), capacity });
+// 待てば空く上限。storage_reserving は予備タンクの確保の途中、storage_recovering は空きは足りてストレージの段階が戻る前、too_many は同時に動かせる数。
+// resumes は、空いたら自動で続けるか。真は AI が nd-app で頼んだもの、偽は人が押したもので、もう一度押すと通る
+export const LOCAL_ENV_WAIT_CODES = ["storage_reserving", "storage_recovering", "too_many"] as const;
+export const localEnvWaiting = z.strictObject({ code: z.enum(LOCAL_ENV_WAIT_CODES), resumes: z.boolean() });
+
 // 利用者に見せる写し
 export const localEnvStatus = z.strictObject({
   name: localEnvName,
@@ -43,8 +52,12 @@ export const localEnvStatus = z.strictObject({
   code_at: utcDateTime.nullable(),
   // 最後に使った時刻。一度も起こしていなければ省く
   last_used_at: utcDateTime.optional(),
-  // ストレージの空きが見込みに足りずに始められなかったときの、足りない量。ほかのときは省く。空きは足りたが段階がまだ「停止」なら 0
+  // ストレージの空きが見込みに足りずに始められなかったときの、足りない量。ほかのときは省く
   storage_shortage_mb: megabytes.optional(),
+  // 待っても通らない上限で始められなかったときだけ入る
+  refused: localEnvRefused.optional(),
+  // 待てば空く上限に達して、始めるのを待っているときだけ入る
+  waiting: localEnvWaiting.optional(),
 });
 
 // 合言葉。受付が照らす乱数で、起こすたびに替わる

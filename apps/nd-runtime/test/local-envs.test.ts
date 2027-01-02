@@ -199,7 +199,7 @@ describe("数とメモリの上限", () => {
   ])("Docker のメモリが $memoryGb GB で、アプリ $web MB と DB 512 MB なら通すか: $passes", async ({ memoryGb, web, passes }) => {
     fake.state.memoryGb = memoryGb;
     const result = await (await boot()).start("shop", given(SHOP, { definition: definition(web) }));
-    expect(result.ok ? "ok" : result.code).toBe(passes ? "ok" : "memory_limit");
+    expect(result).toMatchObject(passes ? { ok: true } : { code: "memory_limit", capacity: { now: web + 512, limit: Math.max(2048, memoryGb * 256), unit: "MB", reduce: "shrink" } });
   });
 });
 

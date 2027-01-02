@@ -80705,6 +80705,86 @@
 "minimum": 0,
 "maximum": 9007199254740991
 },
+"refused": {
+"type": "object",
+"properties": {
+"code": {
+"type": "string",
+"enum": [
+"memory_limit",
+"images_too_large",
+"code_too_large",
+"storage_short"
+]
+},
+"capacity": {
+"type": "object",
+"properties": {
+"now": {
+"type": "number",
+"minimum": 0
+},
+"limit": {
+"type": "number",
+"minimum": 0
+},
+"unit": {
+"type": "string",
+"enum": [
+"items",
+"bytes",
+"MB",
+"GB",
+"percent"
+]
+},
+"reduce": {
+"type": "string",
+"enum": [
+"split",
+"remove",
+"stop",
+"shrink",
+"raise"
+]
+}
+},
+"required": [
+"now",
+"limit",
+"unit",
+"reduce"
+],
+"additionalProperties": false
+}
+},
+"required": [
+"code",
+"capacity"
+],
+"additionalProperties": false
+},
+"waiting": {
+"type": "object",
+"properties": {
+"code": {
+"type": "string",
+"enum": [
+"storage_reserving",
+"storage_recovering",
+"too_many"
+]
+},
+"resumes": {
+"type": "boolean"
+}
+},
+"required": [
+"code",
+"resumes"
+],
+"additionalProperties": false
+},
 "opened_number": {
 "type": "string",
 "pattern": "^[0-9]{8,20}$"

@@ -5,7 +5,7 @@ import type { CommandRunner } from "../command.ts";
 import { SHORT_MS } from "../session-containers.ts";
 import { floorsOf, RECOVER_MARGIN_BYTES } from "../storage.ts";
 import { type CodeSource, codeBytes } from "./code.ts";
-import { StorageShort } from "./containers.ts";
+import { LocalEnvFailure, StorageShort } from "./containers.ts";
 import { builtFor, imageId, imageRefs } from "./images.ts";
 
 // 始める前の空きの確認（docs/nd-factory/local-environment.md の「ストレージ」）。使う見込みの量を空きと比べ、足りなければ始めない
@@ -77,7 +77,7 @@ async function neededBytes(docker: CommandRunner, env: string, { services }: Loc
 }
 
 /**
- * 見込みを使った後に、段階の「停止」の下限を残せなければ投げる。段階が「停止」の間は、始めてもすぐ止まるので、段階が戻るまで断る。
+ * 見込みを使った後に、段階の「停止」の下限を残せなければ投げる。段階が「停止」の間は、始めてもすぐ止まるので、空きが足りていても storage_recovering を投げて待たせる。
  * 空きを測れなければ、足りないとは言えないので通す
  */
 export async function checkSpace({ docker, space }: { readonly docker: CommandRunner; readonly space: DiskSpace }, env: string, definition: LocalEnvDefinition, source: CodeSource | null): Promise<void> {
@@ -86,5 +86,11 @@ export async function checkSpace({ docker, space }: { readonly docker: CommandRu
   const isStopped = space.stage() === "stop";
   const floor = measured === null ? 0 : floorsOf(measured.totalBytes).stop + (isStopped ? RECOVER_MARGIN_BYTES : 0);
   const short = measured === null ? 0 : needed + floor - measured.freeBytes;
-  if (short > 0 || isStopped) throw new StorageShort(Math.max(0, Math.ceil(short / 1_000_000)));
+  if (measured !== null && short > 0) {
+    // 今の値は、始めた後に使っている見込みの量。切り上げと切り捨てで、上限を超えて見えるようにする
+    const now = Math.ceil(((measured.totalBytes - measured.freeBytes + needed) / GB) * 10) / 10;
+    const limit = Math.floor((Math.max(0, measured.totalBytes - floor) / GB) * 10) / 10;
+    throw new StorageShort(Math.ceil(short / 1_000_000), { now, limit, unit: "GB", reduce: "remove" });
+  }
+  if (isStopped) throw new LocalEnvFailure("storage_recovering", []);
 }

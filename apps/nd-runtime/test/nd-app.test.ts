@@ -117,6 +117,26 @@ describe("nd-app", () => {
     expect(asks.map((ask) => ask["op"])).toEqual(["status"]);
   });
 
+  it("待っても通らない上限で断られたら、今の値・上限・減らし方を出す", async () => {
+    const capacity = { now: 4608, limit: 2048, unit: "MB", reduce: "shrink" } as const;
+    expect(await run(["up"], (op) => (op === "up" ? { result: "refused", code: "memory_limit", details: [], capacity } : status()))).toBe(1);
+    expect(err.join("\n")).toMatch(/今の値: 4608 MB、上限: 2048 MB\n減らし方: .*memory_mb/);
+  });
+
+  it("上限が空くのを待つ間は、待てばよいことを 1 回だけ出して待ち続け、立ち上がったら 0 で終わる", async () => {
+    let checks = 0;
+    const waiting = { code: "too_many", resumes: true } as const;
+    const answer = (op: string): NdAppOutcome | null => {
+      if (op === "up") return checks < 4 ? null : status();
+      checks += 1;
+      return { ...status({ state: "preparing", ...(checks > 1 ? { waiting } : {}) }), ...(checks > 1 ? { running: ["blog", "wiki"] } : {}) } as NdAppOutcome;
+    };
+    expect(await run(["up"], answer)).toBe(0);
+    expect(err).toHaveLength(1);
+    expect(err[0]).toMatch(/blog・wiki.*頼み直さずに待って/);
+    expect(asks.filter(({ op }) => op === "up")).toHaveLength(1);
+  });
+
   it("結果が届かなければ 1 で終わり、頼みを残さない", async () => {
     expect(await run(["stop"], () => null)).toBe(1);
     expect(asks.map((ask) => ask["op"])).toEqual(["status"]);

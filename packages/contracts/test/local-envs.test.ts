@@ -32,6 +32,13 @@ describe("nd ランタイムが知らせる状態", () => {
     expect(passes({ tailnet_unavailable })).toBe(true);
   });
 
+  it("上限で始められなかった理由と、今の値・上限・減らし方を受け、数の欠けたものは断る", () => {
+    const capacity = { now: 4608, limit: 2048, unit: "MB", reduce: "shrink" };
+    expect(passes({ refused: { code: "memory_limit", capacity } })).toBe(true);
+    expect(passes({ refused: { code: "memory_limit" } })).toBe(false);
+    expect(passes({ waiting: { code: "too_many", resumes: true } })).toBe(true);
+  });
+
   it.each([
     ["認証の鍵", { auth_key: "EXAMPLE" }],
     ["アカウント", { tailscale: { login: "ops@example.com" } }],

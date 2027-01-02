@@ -25,26 +25,34 @@ type NdAppAsksDeps = {
 
 /** セッションの中の `nd-app` の頼み */
 export function createNdAppAsks({ base: { log, machineId }, docker, envs, names: { nameFor }, work, tracked, jobs, containerOf, isOn }: NdAppAsksDeps) {
+  /** 今の状態。同時に動かせる数が空くのを待っていれば、動いているものの名前を添える */
+  const statusOf = async (name: string): Promise<NdAppOutcome> => {
+    const env = await envs.status(name);
+    if (env.waiting?.code !== "too_many") return { result: "status", env };
+    return { result: "status", env, running: envs.list().flatMap((other) => (other.name !== name && (other.phase === "running" || other.phase === "starting") ? [other.name] : [])) };
+  };
   const answer = async (sessionId: string, ask: NdAppAsk): Promise<NdAppOutcome> => {
     if (!isOn()) return refused("feature_off");
     const projectId = tracked.projectOf(sessionId);
     if (projectId === null) return refused("no_project");
     const name = nameFor(projectId);
+    if (ask.op === "up") {
+      return await work.startOrWait(name, projectId, { requestId: ask.request_id, sessionId }, async () => {
+        await envs.used(name);
+        const image = await containerImage(docker, containerOf(sessionId), SHORT_MS);
+        if (image === null) return refused("docker_failed");
+        return { project_id: projectId, definition: ask.definition, source: { volume: sessionNames(sessionId, machineId).work, mount: WORK, path: ask.path, image } };
+      });
+    }
     return await work.operate(name, projectId, async () => {
       await envs.used(name);
       switch (ask.op) {
-        case "up": {
-          const container = containerOf(sessionId);
-          const image = await containerImage(docker, container, SHORT_MS);
-          if (image === null) return refused("docker_failed");
-          return await work.start(name, projectId, { project_id: projectId, definition: ask.definition, source: { volume: sessionNames(sessionId, machineId).work, mount: WORK, path: ask.path, image } });
-        }
         case "stop":
           return await work.stop(name);
         case "remove":
           return await work.remove(name, projectId);
         case "status":
-          return { result: "status", env: await envs.status(name) };
+          return await statusOf(name);
       }
     });
   };
@@ -66,7 +74,12 @@ export function createNdAppAsks({ base: { log, machineId }, docker, envs, names:
     read: async (reading: RelayReading): Promise<void> => {
       const asks = ndAppAsksOf(reading);
       const present = new Set(asks.map(({ request_id }) => request_id));
-      for (const [requestId, { sessionId }] of answers) if (sessionId === reading.container_id && !present.has(requestId)) answers.delete(requestId);
+      for (const [requestId, { sessionId }] of answers) {
+        if (sessionId !== reading.container_id || present.has(requestId)) continue;
+        answers.delete(requestId);
+        // 頼みは共有の場所に残る間だけ待つ。読めなかっただけなら、次に読めたときに待ち直す
+        work.endWaits((wait) => wait.requestId === requestId);
+      }
       for (const ask of asks) {
         if (answers.has(ask.request_id)) await deliver(ask.request_id);
         else void accept(reading.container_id, ask);
@@ -95,9 +108,9 @@ export function createApiAsks({ base: { waker }, envs, names: { nameOf }, work, 
     const name = nameOf(project_id);
     // この PC に無い。残っている行を消してもらう
     if (name === undefined) reports.put({ project_id, env: null });
+    else if (kind === "start") await work.start(name, project_id);
     else
       await work.operate(name, project_id, async () => {
-        if (kind === "start") return await work.start(name, project_id, null);
         // 使える機能 local_environment_serve を知らせるまで、API は渡さない。届いても、動いている検証環境を止めない
         if (kind === "serve") return { result: "status", env: await envs.status(name) };
         return kind === "remove" ? await work.remove(name, project_id) : await work.stop(name);

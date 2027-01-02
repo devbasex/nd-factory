@@ -1,10 +1,13 @@
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import type { LocalEnvReport } from "@nd-factory/contracts/machine-endpoint";
+import { LOCAL_ENV_WAIT_CODES } from "@nd-factory/contracts/rows/local/local-envs";
 import type { CommandRunner } from "../command.ts";
 import { LocalEnvFailure } from "../local-env/containers.ts";
-import type { LocalEnvs } from "../local-env/envs.ts";
+import type { LocalEnvGiven, LocalEnvs, LocalEnvWaiting } from "../local-env/envs.ts";
 import { readGateKey } from "../local-env/gate.ts";
 import type { NdAppOutcome } from "../local-env/nd-app.ts";
 import type { OpenedWatch } from "../local-env/opened.ts";
+import type { DiskSpace } from "../local-env/space.ts";
 import { isMachineStopped } from "../pc-stops.ts";
 import type { RunBase } from "./base.ts";
 import type { LocalEnvReports } from "./local-env-reports.ts";
@@ -23,7 +26,23 @@ export function localEnvNameFor(repository: string | undefined, taken: ReadonlyS
   return name;
 }
 
-export const refused = (code: Extract<NdAppOutcome, { result: "refused" }>["code"], details: readonly string[] = []): NdAppOutcome => ({ result: "refused", code, details: [...details] });
+export const refused = (code: Extract<NdAppOutcome, { result: "refused" }>["code"], details: readonly string[] = [], capacity?: Capacity): NdAppOutcome => ({ result: "refused", code, details: [...details], ...(capacity === undefined ? {} : { capacity }) });
+
+/** 待てば空く上限に達したので、断らずに待つ */
+type Waiting = { readonly result: "waiting"; readonly code: LocalEnvWaiting["code"] };
+/** 待つ理由なら待つ結果に、ほかは断る結果にする */
+const waitingOr = (outcome: NdAppOutcome): NdAppOutcome | Waiting => {
+  const code = outcome.result === "refused" ? LOCAL_ENV_WAIT_CODES.find((known) => known === outcome.code) : undefined;
+  return code === undefined ? outcome : { result: "waiting", code };
+};
+
+/** 起こすものを用意する。用意できなければ、断る結果 */
+type GivenOf = () => Promise<LocalEnvGiven | NdAppOutcome>;
+/** `nd-app up` の頼み 1 つ。終わるまで残す。code は、空くのを待っている上限で、起こしている途中は null */
+type Wait = { readonly name: string; readonly requestId: string; readonly sessionId: string; code: LocalEnvWaiting["code"] | null; isEnded: boolean; resume: () => void };
+
+/** 待っている頼みが空いたかを見る間隔 */
+const RECHECK_MS = 5_000;
 
 export type EnvNames = ReturnType<typeof createEnvNames>;
 /** 検証環境の名前。プロジェクトごとに 1 つ決める */
@@ -50,6 +69,7 @@ export function createEnvNames(envs: Pick<LocalEnvs, "list">) {
 type EnvWorkDeps = {
   readonly base: Pick<RunBase, "dir" | "log" | "signal" | "waker">;
   readonly docker: CommandRunner;
+  readonly space: Pick<DiskSpace, "stage">;
   readonly envs: LocalEnvs;
   readonly names: EnvNames;
   readonly reports: LocalEnvReports;
@@ -59,7 +79,7 @@ type EnvWorkDeps = {
 };
 export type EnvWork = ReturnType<typeof createEnvWork>;
 
-export function createEnvWork({ base: { dir, log, signal, waker }, docker, envs, names: { nameOf, forget }, reports, openedWatch, isOn, containersAllowed }: EnvWorkDeps) {
+export function createEnvWork({ base: { dir, log, signal, waker }, docker, space, envs, names: { nameOf, forget }, reports, openedWatch, isOn, containersAllowed }: EnvWorkDeps) {
   let working = 0;
 
   /** 今の状態を、次のハートビートで知らせる。合言葉は動いているときだけ添える */
@@ -89,30 +109,78 @@ export function createEnvWork({ base: { dir, log, signal, waker }, docker, envs,
     if (await isMachineStopped(dir)) return refused("machine_stopped");
     return containersAllowed() ? null : refused("storage_reserving");
   };
-  /** 起こす。`given` が null なら、前に写したコードで起こす。準備中になったことを先に知らせる */
-  const start = async (name: string, project_id: string, given: Parameters<typeof envs.start>[1]): Promise<NdAppOutcome> => {
+  /** 起こす。`givenOf` が null なら、前に写したコードで起こす。準備中になったことを先に知らせる */
+  const startOnce = async (name: string, project_id: string, givenOf: GivenOf | null): Promise<NdAppOutcome> => {
     const refusal = await startRefusal();
     if (refusal !== null) return refusal;
-    const started = envs.start(name, given);
-    void publish(name, project_id).catch((error: unknown) => failed("status", error));
-    const result = await started;
-    return result.ok ? { result: "status", env: await envs.status(name) } : refused(result.code, result.details);
+    const given = givenOf === null ? null : await givenOf();
+    if (given !== null && "result" in given) return given;
+    const result = await envs.start(name, given, () => void publish(name, project_id).catch((error: unknown) => failed("status", error)));
+    return result.ok ? { result: "status", env: await envs.status(name) } : refused(result.code, result.details, result.capacity);
   };
-  const stop = async (name: string): Promise<NdAppOutcome> => ({ result: "status", env: await envs.stop(name, "user") });
+  /** 起こしている途中か、空くのを待っている `nd-app up` の頼み。頼まれた順に並ぶ */
+  const waits = new Set<Wait>();
+  const isAwaited = (name: string): boolean => [...waits].some((wait) => wait.name === name && !wait.isEnded);
+  /** 起こす。待てば空く上限に達していたら、待っていることを残す。`wait` は `nd-app up` の頼みで、人が押したものなら null */
+  const tryStart = async (name: string, project_id: LocalEnvGiven["project_id"], givenOf: GivenOf | null, wait: Wait | null): Promise<NdAppOutcome | Waiting> => {
+    const outcome = waitingOr(
+      await startOnce(name, project_id, givenOf).catch((error: unknown) => {
+        // 起こしている途中で、予備タンクを確保し直し始めた
+        if (error instanceof LocalEnvFailure || containersAllowed()) throw error;
+        return refused("storage_reserving");
+      }),
+    );
+    if (outcome.result === "waiting") await envs.hold(name, project_id, () => (wait?.isEnded === true ? null : { code: outcome.code, resumes: isAwaited(name) }));
+    return outcome;
+  };
+  /** 空いたか */
+  const IS_FREE: Readonly<Record<LocalEnvWaiting["code"], (name: string) => boolean | Promise<boolean>>> = {
+    storage_reserving: containersAllowed,
+    storage_recovering: () => space.stage() !== "stop",
+    too_many: envs.hasRoom,
+  };
+  let recheckAtMs = 0;
+  let isRechecking = false;
+  const resumeFree = async (): Promise<void> => {
+    if (isRechecking) return;
+    isRechecking = true;
+    for (const wait of waits) {
+      try {
+        if (wait.code !== null && (await IS_FREE[wait.code](wait.name))) wait.resume();
+      } catch (error) {
+        // 空いたかを読めなければ、待ち続けて次の回に見直す
+        failed("wait", error);
+      }
+    }
+    isRechecking = false;
+  };
+  /** 当たる頼みを取り下げる */
+  const endWaits = (isTarget: (wait: Pick<Wait, "name" | "requestId" | "sessionId">) => boolean): void => {
+    for (const wait of waits) {
+      if (!isTarget(wait)) continue;
+      wait.isEnded = true;
+      wait.resume();
+    }
+  };
+  const stop = async (name: string): Promise<NdAppOutcome> => {
+    endWaits((wait) => wait.name === name);
+    return { result: "status", env: await envs.stop(name, "user") };
+  };
   const remove = async (name: string, project_id: string): Promise<NdAppOutcome> => {
+    endWaits((wait) => wait.name === name);
     await envs.remove(name);
     forget(project_id);
     reports.put({ project_id: project_id as LocalEnvReport["project_id"], env: null });
     return { result: "removed" };
   };
   /** 操作 1 つを行い、終わった後の状態を知らせる。投げずに、失敗も結果にする */
-  const operate = async (name: string, project_id: string, work: () => Promise<NdAppOutcome>): Promise<NdAppOutcome> => {
+  const operate = async <T extends NdAppOutcome | Waiting>(name: string, project_id: string, work: () => Promise<T>): Promise<T | NdAppOutcome> => {
     working += 1;
     try {
       return await work();
     } catch (error) {
       failed("operation", error);
-      return error instanceof LocalEnvFailure ? refused(error.code, error.details) : refused("error");
+      return error instanceof LocalEnvFailure ? refused(error.code, error.details, error.capacity) : refused("error");
     } finally {
       if (nameOf(project_id) === name) await publish(name, project_id).catch((error: unknown) => failed("status", error));
       // 初めての環境定義が検査に外れると、準備中と知らせた後で、覚え書きが無くなる
@@ -122,5 +190,50 @@ export function createEnvWork({ base: { dir, log, signal, waker }, docker, envs,
     }
   };
 
-  return { isBusy: (): boolean => working > 0, publish, failed, start, stop, remove, operate };
+  /** 人が押した「動かす」。待てば空く上限に達していたら、待てばよいことを残して終え、後から勝手には動かさない */
+  const start = async (name: string, project_id: LocalEnvGiven["project_id"]): Promise<void> => void (await operate(name, project_id, async () => await tryStart(name, project_id, null, null)));
+  /** AI の `nd-app up`。待てば空く上限に達していたら、空くまで待って自動で続ける。待っている間は操作の途中に数えず、nd ランタイムの更新を止めない */
+  const startOrWait = async (name: string, project_id: LocalEnvGiven["project_id"], by: Pick<Wait, "requestId" | "sessionId">, givenOf: GivenOf): Promise<NdAppOutcome> => {
+    const wait: Wait = { name, ...by, code: null, isEnded: false, resume: () => undefined };
+    waits.add(wait);
+    try {
+      while (!wait.isEnded) {
+        const outcome = await operate(name, project_id, async () => await tryStart(name, project_id, givenOf, wait));
+        if (outcome.result !== "waiting") return outcome;
+        if (wait.isEnded) break;
+        await new Promise<void>((resolve) => {
+          wait.resume = resolve;
+          wait.code = outcome.code;
+        });
+        wait.code = null;
+      }
+    } finally {
+      waits.delete(wait);
+    }
+    return await operate(name, project_id, async () => {
+      if (!isAwaited(name)) await envs.endWait(name);
+      return refused("wait_ended");
+    });
+  };
+
+  return {
+    isBusy: (): boolean => working > 0,
+    publish,
+    failed,
+    start,
+    startOrWait,
+    endWaits,
+    /** 間隔が来ていれば、待っている頼みのうち、空いたものを続ける */
+    poll: (at: number): void => {
+      if (at < recheckAtMs || waits.size === 0) return;
+      recheckAtMs = at + RECHECK_MS;
+      void resumeFree();
+    },
+    clockBack: (): void => {
+      recheckAtMs = 0;
+    },
+    stop,
+    remove,
+    operate,
+  };
 }

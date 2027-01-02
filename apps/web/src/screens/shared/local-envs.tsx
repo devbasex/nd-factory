@@ -9,6 +9,7 @@ import { NARROW_MEDIA, useMedia } from "../documents/media.ts";
 import { refusesStart } from "../local/machine-rest.ts";
 import { useRememberedFlag } from "../local/remembered-flag.ts";
 import { SessionFeedContext } from "../local/session-feed.ts";
+import { CapacityNote } from "./capacity-note.tsx";
 import { usePollWhile } from "./poll.ts";
 import { type ReadSpec, type ScreenReadView, useScreenRead } from "./read.ts";
 import { ReasonStep } from "./refusal-next-step.tsx";
@@ -66,6 +67,13 @@ const REASONS: Record<NonNullable<LocalEnv["reason"]>, MessageKey> = {
   idle: "local.env.reason.idle",
   machine: "local.env.reason.machine",
   storage: "local.env.reason.storage",
+};
+
+// too_many は、そのままキーにすると複数形の接尾辞と読まれる
+const WAITING: Record<NonNullable<LocalEnv["waiting"]>["code"], MessageKey> = {
+  storage_reserving: "local.env.waiting.storage_reserving",
+  storage_recovering: "local.env.waiting.storage_recovering",
+  too_many: "local.env.waiting.running_full",
 };
 
 type Unreachable = "machine_offline" | "machine_stopped";
@@ -214,8 +222,14 @@ function EnvFacts({ env, title, machineName, unreachable }: { env: LocalEnv; tit
       <p data-part="env-state">
         {t(`local.env.state.${shown}`)}
       </p>
-      {shown === "stopped" && env.reason !== null ? <p data-part="env-reason">{t(REASONS[env.reason])}</p> : null}
-      {shown === "failed" ? <p data-part="env-reason">{t("local.env.failedHelp")}</p> : null}
+      {shown === "stopped" && env.reason !== null && env.waiting === undefined ? <p data-part="env-reason">{t(REASONS[env.reason])}</p> : null}
+      {shown === "failed" ? <p data-part="env-reason">{t(env.refused === undefined ? "local.env.failedHelp" : `local.env.refused.${env.refused.code}`)}</p> : null}
+      {shown === "failed" && env.refused !== undefined ? <CapacityNote capacity={env.refused.capacity} /> : null}
+      {env.waiting !== undefined && env.requested === null ? (
+        <p role="status" data-part="env-waiting">
+          {t(WAITING[env.waiting.code])} {t(env.waiting.resumes ? "local.env.waiting.resumes" : "local.env.waiting.again")}
+        </p>
+      ) : null}
       {title === machineName ? null : <p className="nd-note">{t("local.env.machine", { machine: machineName })}</p>}
       {env.code_at === null ? null : <p className="nd-note">{t("local.env.code", { at: at(env.code_at) })}</p>}
       {unreachable !== null ? (
