@@ -96,12 +96,14 @@ const markReadHandler =
     return via === undefined ? marked : { ...marked, auditFeature: NOTICE_FLAGS[via] };
   };
 
-const targetView = ({ destination_id, kind, last4, fingerprint, device, state, created_at, ...row }: DestinationRow) => ({
+const targetView = ({ destination_id, kind, last4, fingerprint, device, environment, name, state, created_at, ...row }: DestinationRow) => ({
   destination_id,
   kind,
   last4,
   fingerprint,
   device: device ?? null,
+  environment: environment ?? null,
+  name: name ?? null,
   state,
   ...receivingOf(row),
   created_at,
@@ -117,11 +119,12 @@ type CreateItem = { readonly idempotency_key: string; readonly show_details?: bo
   | { readonly kind: "slack"; readonly webhook_url: string }
 );
 
-type Settings = Partial<Pick<DestinationRow, "show_details" | "digest" | "digest_hours" | "device">>;
+type Settings = Partial<Pick<DestinationRow, "show_details" | "digest" | "digest_hours" | "device" | "environment">> & { readonly name?: string | null };
 
-// 渡した設定だけを書き換える。省いた設定は今のまま
+// 渡した設定だけを書き換える。省いた設定は今のままで、null を渡した設定（名前）は列を消す。行の列は null を持たない
 const withSettings = (read: Loaded<DestinationRow>, settings: Settings): HandlerOutput => {
-  const next = { ...read.row, ...Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined)) };
+  const given = Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== undefined));
+  const next = Object.fromEntries(Object.entries({ ...read.row, ...given }).filter(([, value]) => value !== null)) as DestinationRow;
   return done(targetView(next), [replaceRead({ table: "notices", codec: destinationCodec, read, next, onConflict: "rebuild" })]);
 };
 
@@ -129,17 +132,17 @@ const withSettings = (read: Loaded<DestinationRow>, settings: Settings): Handler
 const createHandler =
   (deps: NoticeModuleDeps): Handler =>
   async (raw, ctx) => {
-    const { idempotency_key, kind, show_details, device, ...value } = raw as CreateItem & Pick<DestinationRow, "device">;
+    const { idempotency_key, kind, show_details, device, environment, ...value } = raw as CreateItem & Pick<DestinationRow, "device" | "environment">;
     const user_id = personOf(ctx);
     const address = "endpoint" in value ? value.endpoint : value.webhook_url;
     const fingerprint = createHash("sha256").update(address).digest("hex");
     const destination_id = newId("dst", ctx.clock);
-    // 同じ宛先を 2 度足しても 1 つにする。詳しい内容を出すかと端末の種類は、後から渡した方に従う
+    // 同じ宛先を 2 度足しても 1 つにする。詳しい内容を出すかと、端末の種類と環境は、後から渡した方に従う
     const known = (await destinationsOf(ctx.db, user_id)).find((d) => d.row.fingerprint === fingerprint);
-    if (known !== undefined) return show_details === undefined && device === undefined ? done(targetView(known.row)) : withSettings(known, { show_details, device });
+    if (known !== undefined) return [show_details, device, environment].every((value) => value === undefined) ? done(targetView(known.row)) : withSettings(known, { show_details, device, environment });
     const secret_name = `${deps.secretPrefix}/${user_id}/${idempotency_key}`;
     await deps.secrets.put(secret_name, JSON.stringify(value));
-    const row = { version: 1, destination_id, user_id, kind, secret_name, fingerprint, last4: address.slice(-4), ...(device === undefined ? {} : { device }), state: "active", show_details: show_details ?? false, created_at: ctx.clock.iso() } as const;
+    const row = { version: 1, destination_id, user_id, kind, secret_name, fingerprint, last4: address.slice(-4), ...(device === undefined ? {} : { device }), ...(environment === undefined ? {} : { environment }), state: "active", show_details: show_details ?? false, created_at: ctx.clock.iso() } as const;
     return done(targetView(row as unknown as DestinationRow), [putIfAbsent({ table: "notices", item: rowToCreate(destinationCodec, row), onConflict: "rebuild" })]);
   };
 

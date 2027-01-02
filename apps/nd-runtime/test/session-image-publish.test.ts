@@ -150,6 +150,13 @@ describe("CPU ごとのイメージを置く", () => {
   });
 });
 
+describe("nd-connect（#4298）", () => {
+  it.each(["Dockerfile", "project.Dockerfile"] as const)("%s が、PATH に入れる", (name) => {
+    expect(files[name]).toMatch(/COPY [^\n]*\bnd-connect\.sh [^\n]*\/opt\/nd-session\/\n/);
+    expect(files[name]).toContain("install -m 755 /opt/nd-session/nd-connect.sh /usr/local/bin/nd-connect");
+  });
+});
+
 describe("gwscli の入口と、その案内の Skill（#3118・#3956）", () => {
   it("層の組み立てで、公式の npm のパッケージを版を指定せずに入れ、PATH の gwscli を入口に替える。失敗したら組み立てが止まる", () => {
     expect(files.Dockerfile).toMatch(/&& npm install -g @googleworkspace\/gwscli \\\n {2}&& ln -s "\$\(readlink -e \/usr\/local\/bin\/gwscli\)" \/usr\/local\/lib\/gwscli && rm \/usr\/local\/bin\/gwscli && install -m 755 \/opt\/nd-session\/gwscli\.sh \/usr\/local\/bin\/gwscli &&/);
@@ -183,7 +190,7 @@ describe("gwscli の入口と、その案内の Skill（#3118・#3956）", () =>
     });
   });
 
-  it.each(["google-files.md", "gwscli.sh"] as const)("%s を変えると、層のタグが変わる", (name) => {
+  it.each(["google-files.md", "gwscli.sh", "nd-connect.sh"] as const)("%s を変えると、層のタグが変わる", (name) => {
     expect(publishedTag({ ...files, [name]: "" })).not.toBe(publishedTag(files));
   });
 });

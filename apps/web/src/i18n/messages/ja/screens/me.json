@@ -132,6 +132,23 @@
           "web_push": "端末の通知",
           "slack": "Slack"
         },
+        "devices": {
+          "phone": "スマートフォン",
+          "tablet": "タブレット",
+          "pc": "PC"
+        },
+        "os": {
+          "windows": "Windows",
+          "macos": "Mac",
+          "linux": "Linux",
+          "chromeos": "ChromeOS",
+          "ios": "iPhone",
+          "ipados": "iPad",
+          "android": "Android"
+        },
+        "osBrowser": "{{os}} の {{browser}}",
+        "inApp": "{{name}}（アプリ）",
+        "addedOn": "{{kind}}（{{date}} に登録）",
         "states": {
           "active": "送れます",
           "invalid": "止まっています",
@@ -154,6 +171,12 @@
         "tested": "テスト通知を送りました",
         "testFailed": "テスト通知を送れませんでした",
         "testUnknown": "テスト通知が届いたか分かりません。通知先で確認してください。もう一度テスト送信すると、2 通届くことがあります",
+        "name": "通知先の名前",
+        "rename": "名前を変更",
+        "renameOf": "{{name}} の名前を変更",
+        "renameHint": "一覧で見分けるための名前です。通知の文には入りません。空にして保存すると、自動の名前「{{name}}」に戻ります",
+        "renameSave": "名前を保存",
+        "renamed": "名前を変更しました",
         "withDetails": "詳しい内容を表示する",
         "withoutDetails": "詳しい内容を表示しない",
         "showDetails": "詳しい内容を表示する",

@@ -6,7 +6,8 @@ import { utcDateTime } from "../values.ts";
 import { approvalGate } from "./decisions.ts";
 import { frontNoticeKind } from "./local/front-watches.ts";
 import { storageItem, storageNoticeKind, storedStorageNoticeKind } from "./local.ts";
-import { mfaChange } from "./mfa.ts";
+import { deviceOs } from "./local/acceptance-environments.ts";
+import { deviceBrowser, mfaChange } from "./mfa.ts";
 import { expireAfterDays, expireAt, identifier, ISSUE_TITLE_MAX, overwriteRow, ROW_KEEP_DAYS, type RowKey, sha256Hex } from "./common.ts";
 
 // db-notices の行（知らせ・通知先）
@@ -35,6 +36,11 @@ export const STORAGE_NOTICE_TOP_MAX = 3;
 export const destinationKind = z.enum(["web_push", "slack"]);
 // 通知先を登録した端末の種類
 export const destinationDevice = z.enum(["phone", "tablet", "pc"]);
+// 通知先を登録した端末の環境。フロントがこれから自動の名前を組む。app は、タブでなくアプリの窓か。見分けられない OS とブラウザーは null
+export const destinationEnvironment = z.strictObject({ os: deviceOs.nullable(), browser: deviceBrowser.nullable(), app: z.boolean() });
+// 本人が付ける名前の長さの上限
+export const DESTINATION_NAME_MAX = 64;
+export const destinationName = z.string().trim().min(1).max(DESTINATION_NAME_MAX);
 // 送れる・購読が切れた（Web Push）・相手が宛先の誤りを返した（Slack）
 export const destinationState = z.enum(["active", "invalid", "failed"]);
 // 印 digest_pending の値
@@ -123,6 +129,10 @@ export const destinationRow = overwriteRow(1, {
   last4: z.string().min(1).max(4),
   // Web Push の通知先を登録した端末の種類。フロントが書く。無い行（前からある通知先・見分けられない端末・Slack）へは mfa_request を送らない
   device: destinationDevice.optional(),
+  // 自動の名前のもと。フロントが書く。無い行（前からある通知先・見分けられない端末・Slack）は、端末の種類と登録した日で見分ける
+  environment: destinationEnvironment.optional(),
+  // 本人が付けた名前。無ければ自動の名前を出す。通知の文には入れない
+  name: destinationName.optional(),
   state: destinationState,
   // 詳しい内容（プロジェクトの名前と Issue の題と、承認資料の変わる動作の 1 文）を文に出すか。無ければ出さない
   show_details: z.boolean().optional(),

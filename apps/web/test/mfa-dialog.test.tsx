@@ -3,6 +3,8 @@ import { act } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { listOf, type LocalWorld, newWorld } from "../e2e/support/local-server.ts";
 import { OPERATION_CLASSES } from "../src/offline/operation-classes.ts";
+import { type Locale, saveLocale } from "../src/i18n/locales.ts";
+import { createTranslator } from "../src/i18n/translate.ts";
 import { announceWritten } from "../src/screens/shared/stale-reads.ts";
 import { all, button, dialog, field, link, noDialog, on, one, textOf } from "./support/app-dom.ts";
 import { until } from "./support/render.tsx";
@@ -394,6 +396,26 @@ describe("方法をすべて失ったとき", () => {
     await saveCodes();
     await valueShown();
     expect(api.methods.map(({ kind }) => kind)).toEqual(["passkey"]);
+  });
+
+  // 文は docs/nd-factory/mfa.md の「フロント」が決めている
+  it.each<[Locale, string]>([
+    ["ja", "登録し直せる時間が過ぎたか、ほかのブラウザーで登録が変わったか、PC の Chrome を接続したため、登録し直しは終わりました。もう一度、本人を確認してください。"],
+    ["en", "Registering again has ended because the time has passed, your methods were changed in another browser, or Chrome on your PC was connected. Confirm it is you again."],
+  ])("登録し直しの途中が終わった後に登録しようとすると、今の方法での確認に戻り、終わった理由になりうるものを並べて出す（%s）", async (locale, text) => {
+    const t = createTranslator(locale);
+    saveLocale(localStorage, locale);
+    const api = new FakeApi([APP]);
+    await openSecret(api);
+    await reveal();
+    await press(t("mfa.lost.open"));
+    await enter(t("mfa.codes.title"), RECOVERY, t("mfa.lost.send"));
+    await shows("choose");
+    api.isRedoing = false;
+    await press(t("mfa.add.passkey"));
+    await shows("code");
+    expect(textOf(dialog())).toContain(text);
+    expect(api.methods).toEqual([APP]);
   });
 
   it("使える方法が前の URL のパスキーだけなら、控えのコードを求める", async () => {

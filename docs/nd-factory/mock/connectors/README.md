@@ -27,11 +27,11 @@
 
 ## 実装したページ
 
-設定の「チーム」の [「コネクタ」](../../connector-connections.md#チームのページ) を、作り物の値で動かして撮ったものである。登録の様子は、作り物の種類「Acme Drive」「Acme Chat」を足して撮った。今、登録が要るのは Figma・HubSpot・Google Workspace である。
+設定の「チーム」の [「コネクタ」](../../connector-connections.md#チームのページ) を、作り物の値で動かして撮ったものである。「Acme Drive」「Acme Chat」は、撮るために足した作り物の種類である。今、登録が要るのは Figma・HubSpot・Google Workspace である。
 
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
-| オーナーが開いた。登録が要らない種類・未登録・登録済みが並ぶ | [画像](../../manual/images/connectors-team.webp) | [画像](issue-2421-phone-owner.webp) |
+| オーナーが開いた。「会社」の下に、登録が要らない種類・未登録・登録済みが並ぶ | [画像](../../manual/images/connectors-team.webp) | [画像](issue-2421-phone-owner.webp) |
 | 「アプリを登録」を押して、欄に入れた | [画像](../../manual/images/connectors-team-form.webp) | [画像](issue-2421-phone-form.webp) |
 | 登録した直後 | [画像](issue-2421-pc-registered.webp) | [画像](issue-2421-phone-registered.webp) |
 | 「入れ替える」を押した | [画像](issue-2421-pc-replace.webp) | [画像](issue-2421-phone-replace.webp) |
@@ -42,7 +42,13 @@
 | Figma のアプリを登録した後 | [画像](issue-2430-team-registered-pc.webp) | [画像](issue-2430-team-registered-phone.webp) |
 | 種類のトグル `connectors.hubspot` を On にした。Figma と HubSpot がどちらも未登録で並ぶ | [画像](../../manual/images/connectors-team-hubspot.webp) | [画像](issue-3738-team-phone.webp) |
 | HubSpot のアプリを登録した直後 | [画像](issue-3738-registered-pc.webp) | [画像](issue-3738-registered-phone.webp) |
-| Google Workspace の「アプリを登録」を押した。アプリを作って登録する手順が順に出る | [画像](issue-3988-pc-steps.webp) | [画像](issue-3988-phone-steps.webp) |
+| オーナーが見た「会社」。会社のドメインと使ってよい先と「編集」が出る | [画像](issue-4199-pc-company.webp) | [画像](issue-4199-phone-company.webp) |
+| 「会社」の「編集」を押した。3 つの欄が出る | [画像](issue-4199-pc-edit.webp) | [画像](issue-4199-phone-edit.webp) |
+| 「会社」を保存した直後 | [画像](issue-4199-pc-saved.webp) | [画像](issue-4199-phone-saved.webp) |
+| Google Workspace のアプリが登録済みで、会社のドメインが空。オーナーには、ドメインの欄が初めから開いている | [画像](issue-4199-pc-needed.webp) | [画像](issue-4199-phone-needed.webp) |
+| メンバーが見た「会社」。値だけが出て、「編集」が無い | [画像](issue-4199-pc-member.webp) | [画像](issue-4199-phone-member.webp) |
+| Google Workspace の「アプリを登録」を押した。手順の下の会社のドメインに、オーナーの Google アカウントの会社が入っている | [画像](issue-4199-pc-register.webp) | [画像](issue-4199-phone-register.webp) |
+| オーナーの Google アカウントの会社が分からず、会社のドメインを空のまま「登録」を押した | [画像](issue-4199-pc-register-empty.webp) | [画像](issue-4199-phone-register-empty.webp) |
 | 登録済みの Google Workspace で「入れ替える」を押した。同じ手順の下に、入れ替えの説明が出る | [画像](issue-3988-pc-replace.webp) | 撮っていない |
 | Notion で「停止」を選んだ直後 | [画像](../../manual/images/connectors-team-stopped.webp) | [画像](issue-2421-phone-stopped.webp) |
 | Notion で「読み取りだけ」を選んだ直後 | [画像](issue-2421-pc-readonly.webp) | [画像](issue-2421-phone-readonly.webp) |

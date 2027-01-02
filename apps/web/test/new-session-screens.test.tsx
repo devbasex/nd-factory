@@ -735,6 +735,29 @@ describe("準備のページ", () => {
     expect(calls.filter(({ name }) => name === "session_containers.resume").map(({ item }) => item)).toEqual([{ machine_id: MACHINE, session_id: SELF }]);
   });
 
+  it.each([
+    [true, "自動で続けます"],
+    [false, "「やり直す」を押すと、始められます"],
+  ])("ストレージが空くのを待つ間は、失敗と出さず、待てばよいことを出し、「やり直す」を送れる（自動で続く: %s。#4265）", async (resumes, next) => {
+    const { host, stepOf, calls } = await show({ state: "failed", step: "container", problem: { code: "storage_low", text: "", waiting: { resumes } } });
+    expect(host.querySelector("h2")!.textContent).toBe("始められるのを待っています");
+    expect(stepOf("container")).toBe("pending");
+    const notice = host.querySelector('[data-part="prep-problem"]')!;
+    expect(notice.getAttribute("role")).toBe("status");
+    expect(notice.textContent).toContain("頼んだものは残っています");
+    expect(notice.textContent).toContain(next);
+    expect(host.textContent).not.toContain("失敗");
+    click(buttonNamed(host, "やり直す"));
+    await settleAll();
+    expect(calls.filter(({ name }) => name === "session_containers.resume")).toHaveLength(1);
+  });
+
+  it("待っても通らない上限では、失敗として、今の値・上限・減らし方を出す（#4265）", async () => {
+    const { host } = await show({ state: "failed", step: "container", problem: { code: "storage_low", text: "", capacity: { now: 95, limit: 90, unit: "GB", reduce: "remove" } } });
+    expect(host.querySelector("h2")!.textContent).toBe("準備に失敗しました");
+    expect(host.querySelector('[data-part="prep-problem"][role="alert"]')!.textContent).toMatch(/今の値: 95.*上限: 90.*使わないものを削除/u);
+  });
+
   it("「やり直す」で準備が終わったら、会話へ移る（#2802）", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {

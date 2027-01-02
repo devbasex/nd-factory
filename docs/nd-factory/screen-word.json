@@ -1090,6 +1090,18 @@
         "physical"
       ]
     },
+    "docs/nd-factory/test-procedure/mfa.md": {
+      "lines": 1,
+      "reasons": [
+        "physical"
+      ]
+    },
+    "docs/nd-factory/test-procedure/notifications.md": {
+      "lines": 3,
+      "reasons": [
+        "physical"
+      ]
+    },
     "docs/nd-factory/verification-browser.md": {
       "lines": 2,
       "reasons": [

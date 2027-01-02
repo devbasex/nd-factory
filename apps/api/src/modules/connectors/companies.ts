@@ -37,6 +37,9 @@ export async function companyDomainsOf({ db }: Pick<HandlerContext, "db">, log: 
   return null;
 }
 
+/** チームが、会社のドメインを決めているか。行は 1 つ以上のドメインを持つときだけある */
+export const hasCompanyDomains = async (ctx: HandlerContext, holder_id: ConnectorCompanyRow["holder_id"]): Promise<boolean> => (await readCompany(ctx, holder_id)) !== null;
+
 const valuesOf = (read: Loaded<ConnectorCompanyRow> | null) => ({
   company_domains: read?.row.company_domains ?? [],
   google_cloud_projects: read?.row.google_cloud_projects ?? [],

@@ -871,6 +871,36 @@ describe("通知先（F15）", () => {
     expect([...s.secrets.values()].some((value) => value.includes("device\":"))).toBe(false);
   });
 
+  it("自動の名前のもとになる環境を、足すときに書き、環境の無い前からの通知先には後から書き足せる。付けた名前は変わらず、値の器にも入れない（#4301）", async () => {
+    const s = setup();
+    const own = device().item;
+    const environment = { os: "windows", browser: "Chrome", app: true };
+    const { item } = await s.add(own);
+    expect(item).toMatchObject({ environment: null, name: null });
+    const change = (values: object) => s.w.call(human(OWNER), "notification_targets.update", { destination_id: item["destination_id"], ...values }, false);
+    await change({ name: "居間の PC" });
+    expect(await change({ environment })).toEqual({ ok: true, item: { ...item, environment, name: "居間の PC" } });
+    // 足し直しても、付けた名前は残る
+    expect((await s.add({ ...own, environment: { ...environment, app: false } })).item).toMatchObject({ environment: { ...environment, app: false }, name: "居間の PC" });
+    expect((await s.add({ ...own, endpoint: `${own.endpoint}-2`, environment })).item).toMatchObject({ environment, name: null });
+    expect([...s.secrets.values()].some((value) => value.includes("environment"))).toBe(false);
+  });
+
+  it("名前を変えると読み直しても残り、null で消え、ほかの設定は変えない。長すぎる名前・空白だけの名前・ほかの人の通知先は断る（#4301）", async () => {
+    const s = setup();
+    const { item } = await s.slack();
+    const rename = (name: string | null, who = OWNER) => s.w.call(human(who), "notification_targets.update", { destination_id: item["destination_id"], name }, false);
+    const list = async () => (await s.w.read(human(OWNER), "notification_targets.list", {})).items;
+    const longest = "あ".repeat(64);
+    expect(await rename(` ${longest} `)).toEqual({ ok: true, item: { ...item, name: longest } });
+    expect(await rename("盗み見", MEMBER)).toEqual(refusal(404, "not_found"));
+    for (const name of ["あ".repeat(65), "  "]) expect(await rename(name)).toMatchObject({ ok: false, status: 400 });
+    expect(await list()).toEqual([{ ...item, name: longest }]);
+    expect(await rename(null)).toEqual({ ok: true, item });
+    expect(await list()).toEqual([item]);
+    expect(s.rows("DEST#")[0]).not.toHaveProperty("name");
+  });
+
   it.each(["https://example.com/push/1", "http://fcm.googleapis.com/fcm/send/1", "https://push.apple.com.example.com/1"])("ブラウザーの提供元でない受け口 %s は受けない", async (endpoint) => {
     const s = setup();
     expect(await s.add({ ...device().item, endpoint })).toMatchObject({ ok: false, status: 400 });

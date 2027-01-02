@@ -39,7 +39,7 @@ const BLOCKED_TEXT: Readonly<Record<AuthBlock, (name: string, settingsUrl: strin
 export function authAskText(ask: AuthAsk, name: string, reason: string, settingsUrl: string): string {
   switch (ask.kind) {
     case "requested":
-      return `${reason}\nAn authentication request was made for the user in nd-factory: ${ask.requestId}. Nothing was returned from the service. Go on with work that does not need ${name}, or end the turn and wait. The result arrives in this conversation as a message from nd-factory; once the user has authenticated, call the same tool again.`;
+      return `${reason}\nAn authentication request was made for the user in nd-factory: ${ask.requestId}. Nothing was returned from the service. Go on with work that does not need ${name}, or end the turn and wait. In a conversation with the user, the result arrives as a message from nd-factory; once the user has authenticated, call the same tool again.\nIf you run without a conversation with the user (for example as an ndf run worker) and the nd-connect command exists, run this to wait for the answer: nd-connect --wait ${ask.requestId}\nIt can take up to 30 minutes, so run it in the background if your command tool has a shorter time limit. When you tell the user where to authenticate, give only the URL above.`;
     case "declined":
       return `The user answered not to authenticate ${name} this time, so no new request was made. Go on without ${name}, or tell the user what cannot be done. If the user wants to use it after all, they can authenticate at ${settingsUrl}`;
     case "blocked":

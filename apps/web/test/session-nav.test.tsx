@@ -195,6 +195,17 @@ describe("休ませた PC（#1924）", () => {
 });
 
 describe("枠のセッションの一覧", () => {
+  it.each([
+    [true, "空いたら自動で続けます"],
+    [false, "空いてからもう一度押すと始められます"],
+  ])("ストレージが空くのを待つセッションは、失敗と出さず、開始待ちと次に起きることを出す（自動で続く: %s。#4265）", async (resumes, note) => {
+    const problem = { code: "storage_reserving", text: "", waiting: { resumes } };
+    const { host } = show({ sessions: [inContainer(SES, "web", { session_id: "talk" })], containers: [heldContainer({ state: "failed", problem })] });
+    await until(() => expect(host.querySelector('[data-local-session="talk"] [data-part="container-state"]')?.textContent).toBe(note));
+    expect(host.querySelector(".nd-sessions")!.textContent).toContain("開始待ち");
+    expect(host.querySelector(".nd-sessions")!.textContent).not.toContain("起動に失敗");
+  });
+
   it("会話をフォルダの名前で見分け、長い名前は省略しても全文を読める", async () => {
     const long = `acme-${"a".repeat(120)}`;
     const { host } = show({ sessions: [sessionRow({ name: "acme-login" }), sessionRow({ session_id: "organizer-2", name: long })] });

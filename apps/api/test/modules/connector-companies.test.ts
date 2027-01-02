@@ -96,7 +96,25 @@ describe("アプリの登録に添える会社のドメイン", () => {
     expect(await w.get()).toEqual({ ok: true, item: { ...UNSET, company_domains: ["example.com"], version: 1 } });
   });
 
-  it("省くと、会社の値を変えずに登録する", async () => {
+  it("Google は、会社のドメインが空のチームでは、添えるまで登録を断る", async () => {
+    const w = setup({ on: ["connectors", "connectors.google_workspace"] });
+    const google = (item: object) => w.register({ connector: "google_workspace", ...item });
+    expect(await google({})).toEqual(refusal(409, "domain_missing"));
+    expect(await google({ company_domains: [] })).toMatchObject({ ok: false, status: 400 });
+    expect(await w.read(ME, "connector_apps.list", { team_id: TEAM })).toMatchObject({ items: [] });
+    expect(w.row()).toBeUndefined();
+    expect(await google({ company_domains: ["example.com"] })).toMatchObject({ ok: true });
+    expect(await w.get()).toMatchObject({ item: { company_domains: ["example.com"] } });
+  });
+
+  it("Google も、会社のドメインを決めてあるチームでは、省いて登録でき、値は変わらない", async () => {
+    const w = setup({ on: ["connectors", "connectors.google_workspace"] });
+    await w.update();
+    expect(await w.register({ connector: "google_workspace" })).toMatchObject({ ok: true });
+    expect(await w.get()).toMatchObject({ item: { ...VALUES, version: 1 } });
+  });
+
+  it("会社を見分けない種類では、省くと、会社の値を変えずに登録する", async () => {
     const w = setup();
     expect(await w.register()).toMatchObject({ ok: true });
     expect(w.row()).toBeUndefined();

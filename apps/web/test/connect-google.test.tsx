@@ -2,6 +2,7 @@ import { CONNECTORS } from "@nd-factory/contracts/connectors";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CONNECTOR_FLOW_KEY, keepConnectorReturn, saveConnectorFlow, takeConnectorReturn } from "../src/app/connector-flow.ts";
 import type { RouteScreenProps, ScreenIo } from "../src/app/operations.ts";
+import { teamConnectorsPath } from "../src/routes/route-table.ts";
 import { ConnectGoogleScreen, SCOPE_NAMES } from "../src/screens/connect-google.tsx";
 import { buttonNamed, click, NOW, render, unmountAll, until } from "./support/render.tsx";
 import { installLocks } from "./support/signout-env.ts";
@@ -211,6 +212,8 @@ describe("Google から戻ったとき", () => {
     await shows(page, "会社のドメインの登録がまだありません");
     expect(page.text()).toContain(text);
     expect([...page.host.querySelectorAll("a")].map((a) => a.textContent)).toEqual(links);
+    // 移った先で登録できることは、team-screen.test.tsx が見る
+    if (role === "owner") expect(page.host.querySelector("a")?.getAttribute("href")).toBe(teamConnectorsPath(TEAM));
   });
 
   it("つなぐページから始めた戻りは「プラグイン」のページに渡さず、「プラグイン」のページから始めた戻りはつなぐページに渡さない", () => {

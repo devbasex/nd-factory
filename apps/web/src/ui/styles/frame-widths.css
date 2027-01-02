@@ -82,6 +82,7 @@
     border-inline-end: 1px solid var(--color-border);
   }
   .nd-activity-bar > [role="toolbar"] {
+    position: relative;
     display: flex;
     flex-direction: column;
     block-size: 100%;
@@ -191,6 +192,7 @@
   }
   /* リポジトリのツリーと検索。長い名前は、サイドバーの幅で切る */
   .nd-side-files {
+    position: relative;
     display: block;
     flex: 1;
     min-block-size: 0;
@@ -200,6 +202,7 @@
   /* 承認待ちと文書の一覧。行は、サイドバーの幅で折り返す */
   .nd-side-approvals,
   .nd-side-documents {
+    position: relative;
     display: block;
     flex: 1;
     min-block-size: 0;
@@ -212,6 +215,7 @@
     font-size: var(--font-size-body);
   }
   .nd-sessions {
+    position: relative;
     flex: 1;
     min-block-size: 0;
     overflow-y: auto;

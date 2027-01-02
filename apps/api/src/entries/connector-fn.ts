@@ -5,7 +5,7 @@ import { KMSClient } from "@aws-sdk/client-kms";
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- GitHub App の秘密鍵の読み手へ渡す Secrets Manager のクライアントを作る（横断の部品に Secrets Manager の呼び出しは無い）
 import { SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { CONNECTORS, customConnectorOf, GWSCLI_TOKEN_PATH, isCustomConnector } from "@nd-factory/contracts/connectors";
+import { AUTH_WAIT_PATH, CONNECTORS, customConnectorOf, GWSCLI_TOKEN_PATH, isCustomConnector } from "@nd-factory/contracts/connectors";
 import { appendAudit } from "@nd-factory/core/audit";
 import { type Clock, createClock } from "@nd-factory/core/clock";
 import { createDb, type Db, dynamoDocumentClient } from "@nd-factory/core/db";
@@ -14,6 +14,7 @@ import { createLogger, errorNameOf, type Logger } from "@nd-factory/core/log";
 import { awsClient } from "@nd-factory/core/outbound";
 import type { LambdaFunctionURLEvent } from "aws-lambda";
 import { askForAuth } from "../modules/connectors/auth-asks.ts";
+import { createAuthWaits } from "../modules/connectors/auth-waits.ts";
 import { type Exchange, exchangeCode } from "../modules/connectors/authorization.ts";
 import { type ConnectorCipher, createConnectorCipher, type ToolArguments } from "../modules/connectors/cipher.ts";
 import { clientOf } from "../modules/connectors/clients.ts";
@@ -123,6 +124,14 @@ async function admitGwscli(deps: ConnectorFnDeps, log: Logger, proof: string): P
   return { userId, sessionId, projectId, teamId: team.kind === "team" ? team.teamId : null, isOpen, grant: grant !== null && connector?.type === "oauth" ? { ...grant, connector } : null };
 }
 
+/** 認証の依頼の状態を聞く要求を、道具の呼び出しと同じ確かめに通す */
+async function admitWaiter(deps: ConnectorFnDeps, log: Logger, proof: string) {
+  const caller = await callerOf(deps, log, proof);
+  if (caller === null) return null;
+  const isOpen = () => isOpenProject(deps.db, deps.privateRepositories(), caller.projectId);
+  return { ...caller, usable: (connector: string) => readUsableConnector(deps.db, log, deps.flags, caller, connector, isOpen) };
+}
+
 /** 呼び出し 1 回を操作の記録に足す。主体は、証明を示したセッションの AI */
 const record = ({ db, clock }: ConnectorFnDeps, requestId: string, { at, userId, sessionId, projectId, connector, tool, outcome, feature }: ConnectorCallRecord): Promise<void> =>
   appendAudit(
@@ -187,16 +196,19 @@ export function createConnectorHandler(deps: () => ConnectorFnDeps): (event: Lam
       ...(ready.fetch === undefined ? {} : { fetch: ready.fetch }),
       ...(ready.wait === undefined ? {} : { wait: ready.wait }),
     };
+    const settingsUrl = `${ready.webOrigin}/me?item=plugins`;
     const relay = createConnectorRelay({
       ...shared,
       admit: (proof) => admit(ready, log, proof),
       askForAuth: (admission, grant) => askForAuth({ db: ready.db, log, clock: ready.clock }, admission, grant),
-      settingsUrl: `${ready.webOrigin}/me?item=plugins`,
+      settingsUrl,
       ...(ready.customFetch === undefined ? {} : { customFetch: ready.customFetch }),
       browser: ready.browser,
     });
     const gwscli = createGwscliTokens({ ...shared, admit: (proof) => admitGwscli(ready, log, proof), webOrigin: ready.webOrigin });
-    const response = await (event.rawPath === GWSCLI_TOKEN_PATH ? gwscli : relay)(requestOf(event));
+    const authWaits = createAuthWaits({ db: ready.db, log, admit: (proof) => admitWaiter(ready, log, proof), settingsUrl });
+    const answer = event.rawPath === GWSCLI_TOKEN_PATH ? gwscli : event.rawPath.startsWith(AUTH_WAIT_PATH) ? authWaits : relay;
+    const response = await answer(requestOf(event));
     const headers = Object.fromEntries(response.headers);
     if (response.body === null) {
       respondEmpty(start, response.status, headers);

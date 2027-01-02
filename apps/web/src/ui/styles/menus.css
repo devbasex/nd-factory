@@ -23,6 +23,7 @@
   margin: 0;
 }
 .nd-search-list {
+  position: relative;
   flex: 1;
   min-block-size: 0;
   overflow-y: auto;

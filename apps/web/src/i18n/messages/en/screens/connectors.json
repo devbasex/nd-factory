@@ -102,6 +102,22 @@
           "toNone": "This team can now read and write with {{name}}",
           "toReadOnly": "{{name}} is now read only for this team",
           "toStopped": "{{name}} is now stopped for this team"
+        },
+        "company": {
+          "title": "Company",
+          "lead": "The company accounts this team can connect, and the destinations the AI may use. Use a separate team for another company's work.",
+          "domains": "Company domains",
+          "destinationsNote": "For now, allowed destinations (Google Cloud and AWS) are only recorded. Writes to other destinations are not blocked yet.",
+          "ownerOnly": "Only team owners can change this.",
+          "edit": "Edit",
+          "editOf": "Edit company settings",
+          "save": "Save",
+          "saved": "Saved the company settings",
+          "fromAccount": "Filled in from your Google Account. Change it if it's wrong. Separate multiple domains with commas.",
+          "domainsNote": "The part after @ in your company email address, such as example.com. Separate multiple domains with commas.",
+          "separator": "Separate multiple values with commas.",
+          "neededTitle": "Register your company domain",
+          "neededBody": "Until you do, nobody can make a new Google connection, and existing connections are read only."
         }
       },
       "scope": {

@@ -81,6 +81,7 @@ button.nd-status-line {
 }
 /* 送った文が長くても、下端の固定の領域で会話を隠さない */
 .nd-sent-messages {
+  position: relative;
   max-block-size: 25vh;
   overflow-y: auto;
 }

@@ -5,6 +5,7 @@ covers:
   - "apps/nd-runtime/session/clis.sh"
   - "apps/nd-runtime/session/kiro.sh"
   - "apps/nd-runtime/session/gwscli.sh"
+  - "apps/nd-runtime/session/nd-connect.sh"
   - "apps/nd-runtime/session/google-files.md"
   - "apps/nd-runtime/src/session-image.ts"
   - "apps/nd-runtime/src/build-cache.ts"
@@ -16,7 +17,7 @@ covers:
 
 ## イメージ
 
-土台のイメージに OS・git・gh・tmux・Node.js・uv・`docker` の CLI を入れる。その上に、Claude Code・Codex の CLI と NDF と `gwscli` と、Kiro の CLI の入口の層を 1 回だけ重ねる。Kiro の本体は、再配布を許さないので入れず、[初めて使うときに入れる](#kiro-は初めて使うときに入れる)。**NDF と nd-factory が使うツールとイメージは、版を固定せず、常に最新を使う**（[版を固定しない](#版を固定しない)）。層は、反映のパイプラインが前もって組み立てて置き場に置き、PC は [置き場から取る](#置き場から取る)。置き場に無ければ、nd ランタイムがマシンの上で組み立てる。AI の CLI と NDF は、セッションを始めるときと再開するときにも [最新にする](#ai-の-cli-を最新にする)（NDF は [自動要約より先に中継を切り替える](session-handoffs.md#自動要約より先に中継を切り替える) が持つ）。イメージの版は、最初のセッションを速く始めるためだけに使う。層はセッションの間で共有する。Dockerfile・`clis.sh`・`kiro.sh`・`tmux.conf`・`google-files.md` も配布物に入り、中身の要約値をタグにするので、変えると新しいイメージになる。タグは道具の版を含まない。nd ランタイムの配布物は層に入れず、タグの要約値にも含めない。コンテナを起動するたびに、nd ランタイムが今の版を `/opt/nd-session/nd-runtime.mjs` へ置く。中身の替わらない nd ランタイムの更新で、イメージを作り直さないためである。
+土台のイメージに OS・git・gh・tmux・Node.js・uv・`docker` の CLI を入れる。その上に、Claude Code・Codex の CLI と NDF と `gwscli` と [`nd-connect`](../connector-auth-requests.md#ワーカーの待ち) と、Kiro の CLI の入口の層を 1 回だけ重ねる。Kiro の本体は、再配布を許さないので入れず、[初めて使うときに入れる](#kiro-は初めて使うときに入れる)。**NDF と nd-factory が使うツールとイメージは、版を固定せず、常に最新を使う**（[版を固定しない](#版を固定しない)）。層は、反映のパイプラインが前もって組み立てて置き場に置き、PC は [置き場から取る](#置き場から取る)。置き場に無ければ、nd ランタイムがマシンの上で組み立てる。AI の CLI と NDF は、セッションを始めるときと再開するときにも [最新にする](#ai-の-cli-を最新にする)（NDF は [自動要約より先に中継を切り替える](session-handoffs.md#自動要約より先に中継を切り替える) が持つ）。イメージの版は、最初のセッションを速く始めるためだけに使う。層はセッションの間で共有する。Dockerfile・`clis.sh`・`kiro.sh`・`tmux.conf`・`google-files.md` も配布物に入り、中身の要約値をタグにするので、変えると新しいイメージになる。タグは道具の版を含まない。nd ランタイムの配布物は層に入れず、タグの要約値にも含めない。コンテナを起動するたびに、nd ランタイムが今の版を `/opt/nd-session/nd-runtime.mjs` へ置く。中身の替わらない nd ランタイムの更新で、イメージを作り直さないためである。
 
 **Claude Code は、公式のネイティブの配布物（`downloads.claude.ai`）を入れる**。npm の導入は非推奨の扱いで、ネイティブの配布物は Node の版に依らない。`session/clis.sh` が、配布元の最新の版の本体を照合してから `/usr/local/lib/claude/claude` に置き、`/usr/local/bin/claude` からリンクする（HOME はセッションのボリュームが覆う。`session.sh` の `claude-entry` は、このリンクの先を本物として残し、リンクを入口に置き換える）。自動の更新は `DISABLE_UPDATES=1` で止める。動いている会話の途中では替えず、始めるときと再開するときに nd ランタイムが最新にするためである。
 

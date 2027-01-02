@@ -199,6 +199,7 @@
   }
 }
 .nd-command {
+  position: relative;
   max-inline-size: 100%;
   overflow-x: auto;
 }
