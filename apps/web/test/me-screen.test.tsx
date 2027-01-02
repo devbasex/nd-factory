@@ -936,15 +936,15 @@ describe("R14 の通知先（F15）", () => {
   const sentOf = (calls: { name: string; item: Row }[], name: string) => calls.filter((c) => c.name === name).map((c) => c.item);
 
   // ブラウザーの購読の作り物。購読は 1 つだけ持つ
-  function pushBrowser(permission: NotificationPermission) {
-    let current: object | null = null;
+  function pushBrowser(permission: NotificationPermission, { isSubscribed = false, current: now = "default" as NotificationPermission } = {}) {
     const unsubscribe = vi.fn(async () => ((current = null), true));
+    let current: object | null = isSubscribed ? { endpoint: ENDPOINT, unsubscribe } : null;
     const subscribe = vi.fn(async () => (current = { endpoint: ENDPOINT, getKey: (name: string) => new Uint8Array(name === "auth" ? 16 : 65).buffer, unsubscribe }));
     const registration = { pushManager: { getSubscription: async () => current, subscribe } };
     Object.defineProperty(navigator, "serviceWorker", { value: { ready: Promise.resolve(registration), getRegistration: async () => registration }, configurable: true });
     vi.stubGlobal("PushManager", class {});
     const requestPermission = vi.fn(async () => permission);
-    vi.stubGlobal("Notification", { requestPermission });
+    vi.stubGlobal("Notification", { permission: now, requestPermission });
     return { subscribe, unsubscribe, requestPermission };
   }
   afterEach(() => {
@@ -1007,6 +1007,59 @@ describe("R14 の通知先（F15）", () => {
     await until(() => expect(buttonNamed(targets(none.host), "Slack を追加")?.disabled).toBe(false));
     expect(buttonNamed(targets(none.host), "この端末を追加")).toBeUndefined();
     expect(targets(none.host).textContent).not.toContain("ホーム画面に追加");
+  });
+
+  describe("このブラウザーで通知を受け取っていないことの案内（#4244）", () => {
+    const NOT_HERE = "このブラウザーでは通知を受け取っていません";
+    const ADD = "「この端末を追加」を押してください";
+    const ALLOW = "このサイトの通知を許可してください";
+    const noticeOf = (host: HTMLElement) => targets(host).querySelector('[data-part="not-receiving-here"]')?.textContent ?? null;
+    const other = target({ kind: "web_push", state: "active" });
+    const screenOf = (rows: Row[]) => meScreen({ handler: handlerOf(NORMAL, { "notification_targets.list": () => list(rows) }), webPushPublicKey: PUBLIC_KEY });
+
+    it.each([
+      { name: "通知の許可を選んでいない", browser: { current: "default" }, next: ADD, not: ALLOW },
+      { name: "許可はあるが購読の無い", browser: { current: "granted" }, next: ADD, not: ALLOW },
+      { name: "通知を断っている", browser: { current: "denied" }, next: ALLOW, not: ADD },
+      { name: "購読が、どの通知先にも無い", browser: { current: "granted", isSubscribed: true }, next: ADD, not: ALLOW },
+    ] as const)("$name とき、ほかの端末が「送れます」でも、次にすること 1 つと一緒に出す", async ({ browser, next, not }) => {
+      pushBrowser("granted", browser);
+      const { host } = screenOf([other]);
+      await until(() => expect(noticeOf(host)).toContain(NOT_HERE));
+      expect(targets(host).querySelector("[data-target]")?.textContent).toContain("送れます");
+      expect(noticeOf(host)).toContain(next);
+      expect(noticeOf(host)).not.toContain(not);
+    });
+
+    it.each([
+      { name: "端末の通知先が残っていれば、削除してから追加し直せることも伝える", rows: [other], current: "default", isTold: true },
+      { name: "通知先が無ければ、削除のことは出さない", rows: [], current: "default", isTold: false },
+      { name: "Slack の通知先だけなら、削除のことは出さない", rows: [target({ kind: "slack" })], current: "default", isTold: false },
+      { name: "通知を断っている間は、許可することだけを出す", rows: [other], current: "denied", isTold: false },
+    ] as const)("$name", async ({ rows, current, isTold }) => {
+      pushBrowser("granted", { current });
+      const { host } = screenOf([...rows]);
+      await until(() => expect(noticeOf(host)).toContain(NOT_HERE));
+      expect(noticeOf(host)?.includes("古い通知先が下に残っていれば、削除してから追加し直せます")).toBe(isTold);
+    });
+
+    it.each(["active", "invalid", "failed"])("このブラウザーの購読が通知先にあれば出さない。止まっていれば、行の直し方に任せる（%s）", async (state) => {
+      pushBrowser("granted", { current: "granted", isSubscribed: true });
+      const { host } = screenOf([other, target({ destination_id: "dst_01935b4e-7c2a-7d10-8f3e-00000000f2ff", kind: "web_push", state, fingerprint: await fingerprintOf(ENDPOINT) })]);
+      await until(() => expect(targets(host).textContent).toMatch(/この端末(詳しい内容|購読が切れています)/));
+      expect(noticeOf(host)).toBeNull();
+    });
+
+    it("通知先をまだ読めていなければ出さず、読めたら出す", async () => {
+      pushBrowser("granted");
+      let isReadable = false;
+      const { host } = meScreen({ handler: handlerOf(NORMAL, { "notification_targets.list": () => (isReadable ? list([other]) : { ok: false, status: 503, reason: "unavailable" }) }), webPushPublicKey: PUBLIC_KEY });
+      await until(() => expect(buttonNamed(targets(host), "もう一度")).toBeDefined());
+      expect(noticeOf(host)).toBeNull();
+      isReadable = true;
+      click(buttonNamed(targets(host), "もう一度"));
+      await until(() => expect(noticeOf(host)).toContain(NOT_HERE));
+    });
   });
 
   it("Slack の Webhook の URL を照らしてから送り、試しが届かなければそう出す", async () => {
