@@ -3,7 +3,6 @@ import { useContext, useEffect, useId, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
 import { useI18n } from "../../i18n/context.ts";
-import { reasonKey } from "../../i18n/translate.ts";
 import { Button } from "../../ui/button.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TopBar } from "../../ui/top-bar.tsx";
@@ -20,9 +19,10 @@ import { SessionFeedContext } from "./session-feed.ts";
 import { MachineFix } from "./machine-fix.tsx";
 import { controlBlock, controlMachineBlock } from "./session-control.tsx";
 import { useResume } from "./session-secrets.tsx";
-import { currentConversation } from "./session-list.ts";
+import { currentConversation, startWaitingOf } from "./session-list.ts";
 import { SessionCleanupContext } from "./session-cleanup.tsx";
 import { containerPath, sessionPath } from "./session-nav.tsx";
+import { StartProblem } from "./start-problem.tsx";
 
 // 新しいセッションの準備の段階（R17 の会話の場所）と、準備が終わった後の開始のページ
 // （docs/nd-factory/detail/web-screens.md の「セッションを始めてから指示するまで」）
@@ -107,16 +107,19 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
       </>
     );
   }
-  const failed = row.state === "failed";
+  // ストレージが空くのを待っている間は、失敗と出さない
+  const waiting = startWaitingOf(row) !== null;
+  const failed = row.state === "failed" && !waiting;
   const stopped = row.state === "stopped" || row.state === "moved";
+  const again = row.state === "failed" ? "local.start.prep.retry" : "local.start.prep.resume";
   const named = <TopBar title={row.name ?? t("local.start.title")} />;
   const at = row.step === null ? -1 : START_STEPS.indexOf(row.step as (typeof START_STEPS)[number]);
   return (
     <div className="nd-local-session" data-state="preparing" data-container-state={row.state}>
       {named}
       <section className="nd-wl" aria-live="polite">
-        <h2>{t(failed ? "local.start.prep.failed" : stopped ? "local.start.prep.stopped" : row.state === "running" ? "local.start.prep.opening" : "local.start.prep.heading")}</h2>
-        {failed || stopped ? null : <WorkingNote label={t("local.start.prep.lead")} />}
+        <h2>{t(waiting ? "local.start.prep.held" : failed ? "local.start.prep.failed" : stopped ? "local.start.prep.stopped" : row.state === "running" ? "local.start.prep.opening" : "local.start.prep.heading")}</h2>
+        {waiting || failed || stopped ? null : <WorkingNote label={t("local.start.prep.lead")} />}
         <ol className="nd-prep-steps">
           {START_STEPS.map((step, i) => {
             if (step === "handoff" && row.continue_from === undefined) return null;
@@ -124,8 +127,8 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
             if ((step === "carry" || step === "sidecar") && i !== at) return null;
             const done = row.state === "running" || i < at;
             const current = i === at && !done;
-            const tone = done ? "done" : current ? (failed ? "failed" : "running") : "pending";
-            const label = done ? "local.start.prep.done" : current && failed ? "local.start.prep.failed" : current ? "local.start.prep.current" : "local.start.prep.waiting";
+            const tone = done ? "done" : current ? (waiting ? "pending" : failed ? "failed" : "running") : "pending";
+            const label = done ? "local.start.prep.done" : current && waiting ? "local.list.state.startWaiting" : current && failed ? "local.start.prep.failed" : current ? "local.start.prep.current" : "local.start.prep.waiting";
             return (
               <li key={step} data-step={step} data-step-state={tone}>
                 <StatusBadge tone={tone} labelKey={label} /> {t(`local.start.prep.step.${step}`)}
@@ -133,9 +136,9 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
             );
           })}
         </ol>
-        {failed && row.problem !== null ? (
-          <div role="alert" data-part="prep-problem" data-problem={row.problem.code}>
-            <p>{t(reasonKey(row.problem.code))}</p>
+        {(waiting || failed) && row.problem !== null ? (
+          <div role={waiting ? "status" : "alert"} data-part="prep-problem" data-problem={row.problem.code}>
+            <StartProblem problem={row.problem} again={again} />
             {row.problem.text === "" ? null : (
               <details>
                 <summary>{t("local.start.prep.output")}</summary>
@@ -145,10 +148,10 @@ export function SessionPreparing({ client, io, machineId, sessionId }: PreparePr
             {row.step === "sidecar" && row.problem.code === "container_failed" ? <DockerHelp /> : null}
           </div>
         ) : null}
-        {failed || row.state === "stopped" ? (
+        {waiting || failed || row.state === "stopped" ? (
           <p>
             <Button variant="primary" needsConnection={!online} disabled={action.busy || resume.reading} onClick={() => resume.press(row)}>
-              {t(failed ? "local.start.prep.retry" : "local.start.prep.resume")}
+              {t(again)}
             </Button>
           </p>
         ) : null}

@@ -15,13 +15,13 @@ type ContainerRow = ListRow<"session_containers.list">;
 
 /**
  * 一覧の状態。unknown は、状態の届いていない会話（前の版の nd ランタイム）。stopFailed は止める指示が失敗したセッション（コンテナが動いたままのことがある）、
- * startFailed は始めるか再開する指示が失敗したセッションで、どちらも停止中と分けて出す（#1602）。paused は一時停止中（docs/nd-factory/session-pause.md）
+ * startFailed は始めるか再開する指示が失敗したセッションで、どちらも停止中と分けて出す（#1602）。startWaiting は、始めるか再開するのに PC のストレージが空くのを待っているセッション。paused は一時停止中（docs/nd-factory/session-pause.md）
  */
-export type ListState = "attention" | "stopFailed" | "startFailed" | "running" | "idle" | "paused" | "unknown" | "stopped";
+export type ListState = "attention" | "stopFailed" | "startFailed" | "startWaiting" | "running" | "idle" | "paused" | "unknown" | "stopped";
 
 const STATE_OF = { asking: "attention", working: "running", waiting: "idle", ended: "stopped", unknown: "unknown" } as const;
 /** 上から並べる順。失敗は次にすることがあるので、要対応の次に並べる */
-const ORDER: readonly ListState[] = ["attention", "stopFailed", "startFailed", "running", "idle", "paused", "unknown", "stopped"];
+const ORDER: readonly ListState[] = ["attention", "stopFailed", "startFailed", "startWaiting", "running", "idle", "paused", "unknown", "stopped"];
 
 // セッションのコンテナの状態の分け方。止まったものは、local_sessions.list の state の絞り込みと同じ値で分ける
 const STOPPED_STATES = STOPPED_CONTAINER_STATES;
@@ -41,6 +41,10 @@ export const isContainerStopped = (machine: Pick<MachineRow, "places">, row: Ses
 /** 失敗したセッションのコンテナの一覧の状態。止める指示の失敗は、理由の stop_failed で見分ける（削除の途中に止められなかったときも含む）。失敗でなければ null */
 export const failedStateOf = (container: Pick<ContainerRow, "state" | "problem"> | null): ListState | null =>
   container?.state !== "failed" ? null : container.problem?.code === "stop_failed" ? "stopFailed" : "startFailed";
+
+/** 始めるか再開するのに PC のストレージが空くのを待っていれば、その待ち。別の PC での再開を待つ元の行は、停止中のまま待ちを持つ。待っていなければ null */
+export const startWaitingOf = (container: Pick<ContainerRow, "state" | "problem"> | null): { readonly resumes: boolean } | null =>
+  container?.state === "failed" || container?.state === "stopped" ? (container.problem?.waiting ?? null) : null;
 
 /** 準備の途中か（始めるときと、再開するとき） */
 export const isStarting = (container: Pick<ContainerRow, "state"> | null): boolean => container !== null && STARTING_STATES.includes(container.state);
@@ -73,9 +77,9 @@ export type StateFacts = {
   refused: boolean;
 };
 
-/** 一覧と会話の見出しの状態。止まったコンテナの会話には答えられないので、最後の状態によらず停止中にする。一時停止中も、会話もキューも進まないので、最後の状態によらない。失敗したコンテナは停止中と分ける。フロントから答えられない問いは要対応にしない */
+/** 一覧と会話の見出しの状態。止まったコンテナの会話には答えられないので、最後の状態によらず停止中にする。一時停止中も、会話もキューも進まないので、最後の状態によらない。失敗したコンテナと、空くのを待つコンテナは停止中と分ける。フロントから答えられない問いは要対応にしない */
 export function listStateOf(row: SessionRow, { containerStopped, container, queueRunning, refused }: StateFacts): ListState {
-  if (containerStopped) return failedStateOf(container) ?? "stopped";
+  if (containerStopped) return startWaitingOf(container) === null ? (failedStateOf(container) ?? "stopped") : "startWaiting";
   if (container !== null && isFrozen(container)) return "paused";
   const known = STATE_OF[stateKindOf(row)];
   // 次の指示を待っていても、裏の作業が残っていれば動いている
@@ -241,7 +245,7 @@ export const inTeam = (rows: readonly ListedSession[], teamId: string | null): r
 export const byState = (rows: readonly ListedSession[]): readonly { state: ListState; sessions: readonly ListedSession[] }[] =>
   ORDER.map((state) => ({ state, sessions: rows.filter((row) => row.state === state) })).filter((group) => group.sessions.length > 0);
 
-/** 起動中（要対応・実行中・指示待ち）の会話の状態。状態の届いていない会話と、失敗したセッションと、一時停止中のセッションは数えない */
+/** 起動中（要対応・実行中・指示待ち）の会話の状態。状態の届いていない会話と、失敗したセッションと、空くのを待つセッションと、一時停止中のセッションは数えない */
 const ACTIVE_STATES: readonly ListState[] = ["attention", "running", "idle"];
 const activeCount = (rows: readonly ListedSession[]): number => rows.filter((row) => ACTIVE_STATES.includes(row.state)).length;
 

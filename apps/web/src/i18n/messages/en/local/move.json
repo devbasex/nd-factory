@@ -17,6 +17,7 @@
       },
       "cancel": "Cancel",
       "failed": "Could not resume on {{name}}",
+      "waiting": "Waiting to resume on {{name}}",
       "kept": "Your work on the original PC is untouched",
       "retry": "Try again",
       "resumeSource": "Resume on the original PC",

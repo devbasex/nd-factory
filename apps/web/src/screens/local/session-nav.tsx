@@ -23,7 +23,7 @@ import { NewSessionDialog, NewSessionWriterContext, preparingPath } from "./new-
 import type { SessionFeed } from "./session-feed.ts";
 import { ControlGroup, ControlItems, ControlNotices, ForceMode, useSessionControl } from "./session-control.tsx";
 import { canRename, RenameItem, ShortIdCopy } from "./session-rename.tsx";
-import { byMachine, byState, currentConversation, failedStateOf, inTeam, isMoving, type ListedSession, type ListState, type MachineSessions, sortSessions } from "./session-list.ts";
+import { byMachine, byState, currentConversation, failedStateOf, inTeam, isMoving, type ListedSession, type ListState, type MachineSessions, sortSessions, startWaitingOf } from "./session-list.ts";
 import { SessionMarksContext, unsavedOf } from "./session-marks.ts";
 import { withoutPanel } from "./side-panel.tsx";
 
@@ -40,6 +40,7 @@ export const STATE_BADGES: Record<ListState, StatusBadgeProps> = {
   attention: { tone: "waiting", labelKey: "local.list.state.attention" },
   stopFailed: { tone: "failed", labelKey: "local.list.state.stopFailed" },
   startFailed: { tone: "failed", labelKey: "local.list.state.startFailed" },
+  startWaiting: { tone: "pending", labelKey: "local.list.state.startWaiting" },
   running: { tone: "running", labelKey: "local.list.state.running" },
   idle: { tone: "pending", labelKey: "local.list.state.idle" },
   paused: { tone: "paused", labelKey: "local.list.state.paused" },
@@ -48,7 +49,7 @@ export const STATE_BADGES: Record<ListState, StatusBadgeProps> = {
 };
 
 // 行の状態のバッジが取る幅の候補。状態が変わっても後ろの項目を動かさない。unknown は前の版の nd ランタイムだけなので、長い文言に合わせない
-const STEADY_STATES: readonly ListState[] = ["attention", "stopFailed", "startFailed", "running", "idle", "paused", "stopped"];
+const STEADY_STATES: readonly ListState[] = ["attention", "stopFailed", "startFailed", "startWaiting", "running", "idle", "paused", "stopped"];
 
 export type SessionNavProps = {
   feed: SessionFeed;
@@ -235,8 +236,10 @@ const CONTAINER_NOTES: Partial<Record<ContainerRow["state"], MessageKey>> = {
   unpausing: "local.control.progress.unpausing",
 };
 
-/** 行に添える、休止中か、コンテナの途中の状態か待機モードか、失敗したこと（バッジを出さない過去のセッションの行でも分かるように。#1602） */
+/** 行に添える、休止中か、コンテナの途中の状態か待機モードか、空くのを待っていることか、失敗したこと（バッジを出さない過去のセッションの行でも分かるように。#1602） */
 function noteOf({ container, machine }: Pick<ListedSession, "container" | "machine">): MessageKey | undefined {
+  const waiting = startWaitingOf(container);
+  if (waiting !== null) return waiting.resumes ? "local.list.startWaiting.resumes" : "local.list.startWaiting.again";
   const failed = failedStateOf(container);
   if (failed !== null) return STATE_BADGES[failed].labelKey;
   if (container === null) return undefined;

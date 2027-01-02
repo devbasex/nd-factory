@@ -102,7 +102,7 @@ describe("移している様子", () => {
     const problem = { code: "repo_not_writable", text: "" };
     const retired = (machine_id: string, updated_at: string) => target({ machine_id, state: "moved", moved_to: "a", problem, updated_at });
     const rows = [retired("b", "2026-01-02T00:00:00.000Z"), retired("c", "2026-01-03T00:00:00.000Z")];
-    expect(movePhase(container({ problem }), rows)).toEqual({ kind: "failed", machineId: "c", code: "repo_not_writable" });
+    expect(movePhase(container({ problem }), rows)).toEqual({ kind: "failed", machineId: "c", problem });
     expect(movePhase(container({ problem: { code: "restart_cancelled", text: "" } }), rows)).toBeNull();
     expect(movePhase(container(), rows)).toBeNull();
   });

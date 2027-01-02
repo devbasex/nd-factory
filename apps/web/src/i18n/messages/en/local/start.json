@@ -63,7 +63,13 @@
         "team": "Set the teams {{name}} is used for",
         "check": "Check {{name}}"
       },
+      "limit": {
+        "resumes": "Your request is kept. It continues automatically when the PC is ready.",
+        "again": "Your request is kept. Wait a while, then select “{{action}}” to start it.",
+        "short": "The session could not start because the PC does not have enough free storage. Waiting will not fix this."
+      },
       "prep": {
+        "held": "Waiting until the session can start",
         "heading": "Preparing the session",
         "lead": "The first time, getting the image takes a few minutes. Preparation continues even if you close this screen",
         "failed": "Preparation failed",
