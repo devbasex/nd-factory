@@ -13,7 +13,8 @@ export function createArea({ base: { io, log }, link: { exchange, finish, handle
   /** PC の認証情報を探す依頼を受け取り、決めた場所を 1 回読む。候補は名前・種類・場所・大きさ・推す扱いだけで、値を読まない（secret-transfer.md の「見つける場所」） */
   const doSecretScans = async (): Promise<Step> => {
     secretScansDue = false;
-    const { data, failed } = await exchange("secret_scans", "secret_scans/list", {}, secretScansResponse);
+    // 断られても、ここでは何もしない: 受け取りの要求で失うものは無く、繰り返さないことは下で secretScansDue に残す
+    const { data, failed } = await exchange("secret_scans", "secret_scans/list", {}, secretScansResponse, [], () => undefined);
     if (failed !== null) {
       secretScansDue = isUnanswered(failed);
       return handleFailure(failed);
@@ -31,7 +32,8 @@ export function createArea({ base: { io, log }, link: { exchange, finish, handle
   /** 探した候補を返す。閉じたと返った依頼（期限切れ・もう受けたもの）も片付ける */
   const doSecretScanResults = async (): Promise<Step> => {
     const scans = secretScanResults.slice(0, SECRET_SCAN_BATCH_MAX);
-    const { failed } = await exchange("secret_scan_results", "secret_scans/update", { scans }, secretScanResultsResponse);
+    // 断られても、ここでは何もしない: 受けられたときと同じく、下で結果を片付けて送り直さない
+    const { failed } = await exchange("secret_scan_results", "secret_scans/update", { scans }, secretScanResultsResponse, [], () => undefined);
     if (isSettled(failed)) secretScanResults = secretScanResults.filter((result) => !scans.includes(result));
     return await finish(failed);
   };

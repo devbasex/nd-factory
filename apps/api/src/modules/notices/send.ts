@@ -51,7 +51,10 @@ function openedFrom({ url, kind: noticed }: Message, kind: DestinationRow["kind"
 const SERVICE_NAME = "nd-factory";
 
 // できてから 60 分を過ぎた通知は送らない。Web Push の配信の側にも同じ時間で捨てさせる
-export const NOTICE_TTL_MS = 3_600_000;
+const NOTICE_TTL_MS = 3_600_000;
+// 確かめの依頼は 5 分で切れるので、通知も 5 分で捨てる（docs/nd-factory/mfa-phone.md の「知らせる先」）
+const MFA_REQUEST_TTL_MS = 300_000;
+export const noticeTtlMs = (kind: Message["kind"]): number => (kind === "mfa_request" ? MFA_REQUEST_TTL_MS : NOTICE_TTL_MS);
 
 // 届いたか分からない失敗でも送り直す（同じ通知が 2 度届いても、届かないよりよい）。試しは人がフロントで待つので、API の関数の期限に収める
 const repeatable = (message: Message): boolean => message.kind !== "test";
@@ -65,7 +68,7 @@ export function createSender(deps: SenderDeps): Sender {
     const { endpoint, p256dh, auth } = JSON.parse(await deps.secret(to.secret_name)) as { endpoint: string; p256dh: string; auth: string };
     const text = noticeText(message, language, to);
     const { headers, body } = generateRequestDetails({ endpoint, keys: { p256dh, auth } }, JSON.stringify({ title: text.title ?? SERVICE_NAME, body: text.body, url: message.url, tag: message.tag, kind: message.kind }), {
-      TTL: NOTICE_TTL_MS / 1000,
+      TTL: noticeTtlMs(message.kind) / 1000,
       urgency: "high",
       vapidDetails: { subject: deps.webOrigin, publicKey: deps.vapid.publicKey, privateKey: await deps.secret(deps.vapid.privateKeyId) },
     });

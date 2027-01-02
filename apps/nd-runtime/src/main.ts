@@ -98,7 +98,7 @@ const USAGE = `使い方: node nd-runtime.mjs <コマンド>
   nd-feature-usage [<ファイル>]               セッションのコンテナの中で、機能の使われ方を出し、使われ方の少ない機能の名前をファイルに書く（SaaS オーナーの PC だけ）
   nd-report-issue [--check] --repo <owner/name> --title <タイトル>
                                              セッションのコンテナの中で、標準入力の本文に会話の中身・名前・シークレットが無いことを検査してから起票する（--check は検査だけを行う）
-  nd-diagnose logs|status                    セッションのコンテナの中で、そのセッションを動かしている PC の nd ランタイムのログと状態を読む
+  nd-diagnose logs|status|cpu                セッションのコンテナの中で、そのセッションを動かしている PC の nd ランタイムのログと状態・CPU の使い方を読む
   nd-app up|status|open|stop|remove          セッションのコンテナの中で、プロジェクトの検証環境を PC の Docker に立ち上げる・状態を読む・URL を出す・止める・データも消す
   nd-browser connect|status|close            セッションのコンテナの中で、利用者の PC の Chrome への接続を頼む・接続先の URL を出す・切る（接続の許可は本人がブラウザーで行う）
   nd-storage removed|kept <候補> --reason <理由>

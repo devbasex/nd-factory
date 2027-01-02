@@ -12,7 +12,7 @@ import { load, loadAll, type Loaded, loadProject, workProjectOf } from "../proje
 import type { FeatureFlags } from "../saas/flags.ts";
 import { timeZoneOfUser } from "../users/profile.ts";
 import { canSee } from "./create.ts";
-import { NOTICE_TTL_MS, noticeUrl, type Sender, type SendResult } from "./send.ts";
+import { noticeTtlMs, noticeUrl, type Sender, type SendResult } from "./send.ts";
 import type { Message } from "./text.ts";
 import { isUrgent } from "./urgency.ts";
 
@@ -26,7 +26,10 @@ export type DeliverDeps = { readonly db: Db; readonly github: GithubApp | null; 
 const ATTEMPTS = 3;
 
 // 通知先へ送る種類。「承認待ち・問い合わせ」に並ぶ依頼（承認・質問・検証依頼）と、本人だけに作る知らせ（所有PC・多要素認証）だけ
-const PUSHED_KINDS: ReadonlySet<NoticeRow["kind"]> = new Set(["approval", "question", "verification", "storage", "front", "mfa"]);
+const PUSHED_KINDS: ReadonlySet<NoticeRow["kind"]> = new Set(["approval", "question", "verification", "storage", "front", "mfa", "mfa_request"]);
+
+// 確かめの依頼は、本人の手元で答えられる端末にだけ送る。Slack はほかの人も読むことがあり、PC は依頼を出した側で、種類の無い通知先はどちらか分からない
+const reaches = (kind: NoticeRow["kind"], to: DestinationRow): boolean => kind !== "mfa_request" || (to.kind === "web_push" && (to.device === "phone" || to.device === "tablet"));
 
 export const userPk = (userId: string): string => `USER#${userId}`;
 
@@ -97,6 +100,8 @@ export async function noticeMessage(deps: Pick<DeliverDeps, "db" | "github" | "w
   const { db } = deps;
   // 多要素認証の変更は 1 件ずつ読めるように、印を通知の ID にする（端末で前の知らせを置き換えない）
   if (notice.mfa !== undefined) return { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.notice_id, mfa: { change: notice.mfa, at: notice.occurred_at, timeZone: await timeZoneOfUser(db, notice.user_id) } };
+  // 確かめの依頼は、どの依頼でも同じ印にし、前の依頼の通知を新しい通知で置き換える。材料を持たせず、何の操作かは開いたページが出す
+  if (notice.kind === "mfa_request") return { kind: notice.kind, url: `${deps.webOrigin}/`, tag: "mfa-request" };
   // 所有PC の知らせはプロジェクトを持たない。印をマシンの ID にし、同じ PC の知らせを端末で 1 つにまとめる
   if (isOwnNotice(notice.kind) || notice.project_id === undefined) return { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.target_id, storage: storageNoticeFacts.safeParse(notice.storage).data, front: frontNoticeFacts.safeParse(notice.front).data };
   // 仕事のリポジトリの通知には、どの通知先でも中身を載せない（I36）
@@ -133,9 +138,9 @@ export async function deliverNotice(deps: DeliverDeps, key: RowKey): Promise<voi
   if (notice.storage?.notice === "docker_settings_blocked") return;
   // 行ができた後に席を失った人には送らない（I2）。本人だけに作る知らせは、席を見ない
   if (!isOwnNotice(notice.kind) && !(await canSee(db, notice.user_id, notice.project_id))) return;
-  const destinations = (await destinationsOf(db, notice.user_id)).filter((d) => d.row.state === "active");
+  const destinations = (await destinationsOf(db, notice.user_id)).filter((d) => d.row.state === "active" && reaches(notice.kind, d.row));
   if (destinations.length === 0) return;
-  const expired = clock.epochMs() - Date.parse(notice.occurred_at) > NOTICE_TTL_MS;
+  const expired = clock.epochMs() - Date.parse(notice.occurred_at) > noticeTtlMs(notice.kind);
   // まとめて受け取る通知先へは急ぎだけをすぐ送り、ほかは決めた時刻まで待たせる（digest.ts が送る）。急ぎかを読むのは、まとめて受け取る通知先があるときだけ
   const deferred = !expired && !isOwnNotice(notice.kind) && destinations.some((d) => d.row.digest === true) && !(await isUrgent(db, notice));
   const language = await languageOf(db, notice.user_id);

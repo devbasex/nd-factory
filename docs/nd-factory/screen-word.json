@@ -497,12 +497,6 @@
         "physical"
       ]
     },
-    "apps/web/src/screens/me-notifications.tsx": {
-      "lines": 1,
-      "reasons": [
-        "physical"
-      ]
-    },
     "apps/web/src/screens/project-new-github.tsx": {
       "lines": 1,
       "reasons": [

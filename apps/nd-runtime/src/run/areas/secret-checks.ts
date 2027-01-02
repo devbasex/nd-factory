@@ -14,7 +14,8 @@ export function createArea({ base: { log, waker }, link: { exchange, finish, han
   /** 依頼を受け取り、それぞれのセッションの中で打ち始める。10 秒かかりうるので、ほかの要求を待たせない */
   const doSecretChecks = async (): Promise<Step> => {
     secretChecksDue = false;
-    const { data, failed } = await exchange("secret_checks", "secret_checks/list", {}, secretChecksResponse);
+    // 断られても、ここでは何もしない: 受け取りの要求で失うものは無く、繰り返さないことは下で secretChecksDue に残す
+    const { data, failed } = await exchange("secret_checks", "secret_checks/list", {}, secretChecksResponse, [], () => undefined);
     if (failed !== null) {
       secretChecksDue = isUnanswered(failed);
       return handleFailure(failed);
@@ -36,7 +37,8 @@ export function createArea({ base: { log, waker }, link: { exchange, finish, han
   const doSecretCheckResults = async (): Promise<Step> => {
     const [result] = results;
     if (result === undefined) return await finish(null);
-    const { failed } = await exchange("secret_check_results", "secret_checks/update", result, secretCheckResultResponse);
+    // 断られても、ここでは何もしない: 受けられたときと同じく、下で結果を片付けて送り直さない
+    const { failed } = await exchange("secret_check_results", "secret_checks/update", result, secretCheckResultResponse, [], () => undefined);
     if (isSettled(failed)) results = results.filter((one) => one !== result);
     return await finish(failed);
   };

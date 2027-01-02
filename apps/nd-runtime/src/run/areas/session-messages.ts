@@ -17,7 +17,8 @@ export function createArea({ base: { log }, link: { exchange, finish }, sessions
   };
 
   const send = async (item: SessionMessageRequest): Promise<Step> => {
-    const { data, failed } = await exchange("session_messages", "session_messages/create", item, sessionMessageResponse, [item.session_id]);
+    // 断られても、ここでは何もしない: 下で、送れなかった結果をコマンドへ書き戻し、依頼を片付ける
+    const { data, failed } = await exchange("session_messages", "session_messages/create", item, sessionMessageResponse, [item.session_id], () => undefined);
     // 応答が届かなければ、同じ依頼の ID で送り直す。API は二重に残さない
     const outcome: SessionMessageOutcome | null = data !== null ? outcomeOf(data.result) : failed.kind === "rejected" ? failedOf(failed) : null;
     if (outcome !== null) {
@@ -30,7 +31,8 @@ export function createArea({ base: { log }, link: { exchange, finish }, sessions
 
   /** 送った文が渡ったかを読む。応答が届かなければ、読み直す */
   const check = async (item: SessionMessageCheck): Promise<Step> => {
-    const { data, failed } = await exchange("session_messages", "session_messages/get", { request_id: item.sent_request_id, session_id: item.session_id }, sessionMessageStatusResponse, [item.session_id]);
+    // 断られても、ここでは何もしない: 下で、送れなかった結果をコマンドへ書き戻し、依頼を片付ける
+    const { data, failed } = await exchange("session_messages", "session_messages/get", { request_id: item.sent_request_id, session_id: item.session_id }, sessionMessageStatusResponse, [item.session_id], () => undefined);
     if (data !== null) await settle(item, { result: "read", status: data.status });
     else if (failed.kind === "rejected") await settle(item, failedOf(failed));
     return await finish(failed);

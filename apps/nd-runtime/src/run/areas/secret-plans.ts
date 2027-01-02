@@ -25,7 +25,8 @@ export function createArea({ base: { io, log }, link: { exchange, finish }, sess
       secretPlans.settle(item);
       return {};
     }
-    const { data, failed } = await exchange("secret_plans", "secret_transfer_plans/create", prepared.send, secretTransferPlanResponse, [item.container_id]);
+    // 断られても、ここでは何もしない: 下で、送れなかった結果をコマンドへ書き戻し、依頼を片付ける
+    const { data, failed } = await exchange("secret_plans", "secret_transfer_plans/create", prepared.send, secretTransferPlanResponse, [item.container_id], () => undefined);
     const outcome = data !== null ? secretPlans.outcomeOf(item, prepared.found, data.result) : failed.kind === "rejected" ? { result: "failed" as const, text: rejectedText(failedOf(failed)) } : null;
     if (outcome !== null) {
       if (place !== undefined) await writeSecretPlanOutcome(sessions.jobs, place.container_id, item.request_id, outcome);

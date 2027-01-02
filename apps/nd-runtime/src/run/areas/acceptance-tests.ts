@@ -74,8 +74,11 @@ export function createArea({ base: { dir, log, status }, link: { exchange, finis
     const [current] = sending;
     const request = current?.[0];
     if (current === undefined || request === undefined) return {};
-    const { data, failed } = await exchange("acceptance_tests", "acceptance_tests/create", request, acceptanceTestsCreateResponse, [request.session_id]);
-    if (failed?.kind === "rejected" || data?.result === "incomplete") current.length = 0;
+    const { data, failed } = await exchange("acceptance_tests", "acceptance_tests/create", request, acceptanceTestsCreateResponse, [request.session_id], () => {
+      // この一覧の残りも送らない
+      current.length = 0;
+    });
+    if (data?.result === "incomplete") current.length = 0;
     else if (data !== null) current.shift();
     sending = sending.filter((requests) => requests.length > 0);
     return await finish(failed);

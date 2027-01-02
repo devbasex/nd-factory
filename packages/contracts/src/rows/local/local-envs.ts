@@ -21,7 +21,10 @@ export const localEnvRequest = z.strictObject({ kind: localEnvRequestKind, reque
 const megabytes = z.int().min(0);
 // 開く先。フロントは合言葉をここへ送るので、本人の PC（localhost）と本人の tailnet のほかは受けない
 const localUrl = z.string().regex(/^http:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.localhost:[1-9]\d{0,4}$/);
-const tailnetUrl = z.string().max(300).regex(/^https:\/\/(?:[a-z0-9-]{1,63}\.){2,}ts\.net:[1-9]\d{0,4}$/);
+const TAILNET_HOST = /(?:[a-z0-9-]{1,63}\.){2,}ts\.net/.source;
+const tailnetUrl = z.string().max(300).regex(new RegExp(`^https://${TAILNET_HOST}:[1-9]\\d{0,4}$`));
+// 所有PC の、本人の tailnet の中での名前
+export const localEnvTailnetHost = z.string().max(253).regex(new RegExp(`^${TAILNET_HOST}$`));
 
 // Tailscale の serve を張れなかった理由。Tailscale が無い・ログインしていない
 const tailnetUnavailable = z.enum(["not_installed", "not_logged_in"]);
