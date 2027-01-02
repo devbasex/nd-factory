@@ -28,7 +28,8 @@
     "operations": {
       "mfa_methods_create": "Add a multi-factor authentication method",
       "mfa_methods_delete": "Delete a multi-factor authentication method",
-      "mfa_recovery_codes_create": "Recreate recovery codes"
+      "mfa_recovery_codes_create": "Recreate recovery codes",
+      "secret_values_get": "Show a secret value"
     },
     "pcName": "{{browser}} on {{os}}",
     "pcUnknown": "Unknown PC",

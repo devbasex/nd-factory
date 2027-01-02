@@ -19,6 +19,7 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 import { apiSettingsOf, cognitoTokenExchange, createApiHandler, createApiScope, defaultApiDeps, tableNamesOf, type ApiDeps } from "../src/entries/api-fn.ts";
+import { secretViewDeps } from "../src/entries/secret-view-fn.ts";
 import { MACHINE_API_ENV } from "../../../packages/contracts/test/fixtures/machine-env.ts";
 import { FakeStore } from "./fake-store.ts";
 
@@ -212,7 +213,9 @@ const PROJECT_OPERATIONS = OPERATIONS.filter((op) => op.features.some((f) => f =
 const DECISION_OPERATIONS = OPERATIONS.filter((op) => op.endpoint === "user" && (op.entity === "approvals" || op.entity === "waiting_counts")).map((op) => op.name);
 // API が処理を持つ操作。利用者が呼ぶ操作から、まだ処理の無いもの（UNSERVED_OPERATIONS）を除いて引く。操作を足しても、ここに名前も件数も足さない（#3087）
 const UNSERVED: ReadonlySet<string> = new Set(UNSERVED_OPERATIONS);
-const HANDLED_OPERATIONS = OPERATIONS.filter((op) => op.endpoint === "user" && !UNSERVED.has(op.name)).map((op) => op.name);
+// 値の表示の関数が受ける操作。api-fn は持たない（#4175）
+const VIEW_OPERATIONS: ReadonlySet<string> = new Set(Object.keys(secretViewDeps({}).handlers));
+const HANDLED_OPERATIONS = OPERATIONS.filter((op) => op.endpoint === "user" && !UNSERVED.has(op.name) && !VIEW_OPERATIONS.has(op.name)).map((op) => op.name);
 
 describe("defaultApiDeps", () => {
   const tables = Object.fromEntries(TABLE_PURPOSES.map((purpose) => [`${purpose.toUpperCase()}_TABLE`, `acme-test-${purpose}`]));
@@ -254,6 +257,11 @@ describe("defaultApiDeps", () => {
       for (const op of machine) expect(await post(op.route), op.name).toEqual(REFUSED);
     });
 
+    it("値の表示の関数だけが受ける操作は 404 で断り、DB に触れない（#4175）", async () => {
+      expect([...VIEW_OPERATIONS]).toEqual(["secret_values.get"]);
+      for (const op of OPERATIONS.filter((o) => VIEW_OPERATIONS.has(o.name))) expect(await post(op.route), op.name).toEqual(REFUSED);
+    });
+
     it("受けるコードの無い操作は 404 で断り、DB に触れない", async () => {
       for (const op of OPERATIONS.filter((o) => UNSERVED.has(o.name))) expect(await post(op.route), op.name).toEqual(REFUSED);
     });
@@ -283,7 +291,7 @@ describe("defaultApiDeps", () => {
 
   it("利用者が呼ぶ操作のうち API の処理が無いものは、UNSERVED_OPERATIONS とちょうど同じ（#829・#958）", () => {
     const deps = defaultApiDeps(env, new FakeStore().asClient());
-    const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !(op.name in deps.handlers)).map((op) => op.name);
+    const missing = OPERATIONS.filter((op) => op.endpoint === "user" && !(op.name in deps.handlers) && !VIEW_OPERATIONS.has(op.name)).map((op) => op.name);
     // フロントは、この一覧の操作を呼ぶ項目を隠す。処理を作ったら一覧から外す
     expect(missing).toEqual([...UNSERVED_OPERATIONS]);
   });

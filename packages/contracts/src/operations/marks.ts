@@ -33,7 +33,7 @@ export type OperationRow<N extends string, S extends OperationShape | undefined>
   S extends OperationShape<infer I, infer R> ? OperationDef<N, I, R> : PendingOperation<N>;
 
 // 表の列の外から足す印（席の役割ごとの操作・冪等の鍵・全部か無か・要素ごとの人だけ・ミッションの証明に閉じるか・つないだタブに閉じるか・追加認証が要るか・アイテムに秘密の値を含むか・要求の中で外へ働きかけるか・定期の通信か・操作の記録に残す ID の項目）
-export type ExtraMarks = Pick<Marks, "ownerOnly" | "idempotencyKey" | "allOrNothing" | "humanOnly" | "missionClosed" | "closedInTab" | "stepUp" | "secretInput" | "syncOutbound" | "periodic" | "auditKeys">;
+export type ExtraMarks = Pick<Marks, "ownerOnly" | "idempotencyKey" | "allOrNothing" | "maxItems" | "humanOnly" | "missionClosed" | "closedInTab" | "stepUp" | "secretInput" | "syncOutbound" | "periodic" | "auditKeys">;
 
 export const IDEMPOTENT = { idempotencyKey: true } as const satisfies ExtraMarks;
 export const OWNER_ONLY = { ownerOnly: true } as const satisfies ExtraMarks;
