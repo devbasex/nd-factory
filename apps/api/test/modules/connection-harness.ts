@@ -4,9 +4,10 @@ import type { InvokeWithResponseStreamCommand } from "@aws-sdk/client-lambda";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
-import { connectorConnectionKey, type ConnectorConnectionRow, connectorProofCodec } from "@nd-factory/contracts/rows/connectors";
+import { connectorConnectionKey, type ConnectorConnectionRow, connectorConnectionWriterOf, connectorProofCodec } from "@nd-factory/contracts/rows/connectors";
 import type { SessionContainerRow } from "@nd-factory/contracts/rows/local";
 import { repositoryCodec } from "@nd-factory/contracts/rows/projects";
+import { teamCodec } from "@nd-factory/contracts/rows/teams";
 import type { Principal } from "@nd-factory/core/auth";
 import type { TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -34,6 +35,10 @@ export const base = { schema_version: 1, version: 1, incarnation: INC } as const
 export const [ME, HIM, AI, AGENT] = [human(OWNER), human(MEMBER), mission(OWNER), delegation(OWNER)];
 export const SES_B = `ses_${uuid(0x52)}` as const;
 export const [PRJ_B, OPEN_PRJ] = [id("prj", 0x21), id("prj", 0x22)];
+/** joinTeamB で席を持つ 2 つ目のチームと、そのプロジェクト */
+export const [TEAM_B, TEAM_B_PRJ] = [id("team", 0x2b), id("prj", 0x2b)];
+/** ミッションのセッションの列。コネクタに使うチームは connector_team_id で足す */
+export const MISSION = { consultation: { theme_id: `thm_${uuid(1)}`, mission: true } as never } as const;
 const FLAGS = ["connectors", "connectors.notion", "account_groups"];
 export const [NOT_FOUND, OFF, SCOPE, TAKEN, FLOW_INVALID] = [refusal(404, "not_found"), refusal(404, "feature_disabled"), refusal(403, "scope_insufficient"), refusal(409, "connection_taken"), refusal(409, "connection_flow_invalid")];
 export const CONNECTED = expect.objectContaining({ ok: true });
@@ -67,8 +72,8 @@ export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { 
     connectors: { fetch, ...customFetch, seal: cipher.seal, sealCookies: cipher.sealCookies, exchangeTeamCode: createCodeExchanger("acme-test-connector-fn", lambda as never), revokeTeamTokens: createTokenRevoker("acme-test-connector-fn", lambda as never), disconnect: createDisconnector("acme-test-connector-fn", lambda as never), readTools: createToolsReader("acme-test-connector-fn", lambda as never), openArguments: createArgumentsOpener("acme-test-connector-fn", lambda as never), privateRepositories },
   });
   for (const flag of flagRows(on)) w.table.seed("saas", flag);
-  const project = (project_id: typeof PRJ, repo: string, n: number) => {
-    w.project(project_id, TEAM);
+  const project = (project_id: typeof PRJ, repo: string, n: number, team = TEAM) => {
+    w.project(project_id, team);
     w.table.seed("projects", writeRow(repositoryCodec, { ...base, repo_id: id("repo", n), project_id, github_repo: repo, installation_id: 1001, primary: true, added_at: AT }));
   };
   project(PRJ_B, "acme/other", 0x21);
@@ -118,6 +123,17 @@ export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { 
   const list = async (by: Principal = ME, item: object = {}) => (await w.read(by, "connections.list", item)).items;
   const update = (connection_id: string, over: object, by: Principal = ME) => w.read(by, "connections.update", { connection_id, version: row(connection_id)!.version, ...over });
   const remove = (connection_id: string, by: Principal = ME) => w.call(by, "connections.delete", { connection_id });
+  /** 本人が 2 つ目のチームにも席を持つ */
+  const joinTeamB = () => {
+    w.table.seed("teams", writeRow(teamCodec, { ...base, team_id: TEAM_B, name: "acme-b", plan: "unlimited", currency: "JPY", default_place: "machine", default_inference: "managed", created_at: AT }));
+    w.seat(TEAM_B, OWNER, "owner");
+    project(TEAM_B_PRJ, "acme/b", 0x2b, TEAM_B);
+  };
+  /** 接続を、チームで分ける前につないだ形に戻す。預けた token は残る */
+  const makeOld = (connection_id: string, over: Partial<ConnectorConnectionRow> = {}) => {
+    const { team_id: _none, ...before } = w.table.row("connectors", connectorConnectionKey({ holder_id: OWNER, connection_id: connection_id as ConnectorConnectionRow["connection_id"] })) as unknown as ConnectorConnectionRow;
+    w.table.seed("connectors", writeRow(connectorConnectionWriterOf(over), { ...before, ...over }));
+  };
   const addGroup = async (name: string) => (await w.call(ME, "account_groups.create", { name })).item["account_group"] as `acg_${string}`;
   const dropGroup = (account_group: string) => w.read(ME, "account_groups.delete", { account_group });
 
@@ -149,5 +165,5 @@ export function setup({ on = FLAGS, peer, custom, browser, wait = nextTurn }: { 
   const use = async (client: Client, tool = "notion-search") => textsOf(await client.callTool({ name: "connectors_call", arguments: { connector: "notion", tool, arguments: {} } }));
   // 相手の MCP サーバーへ届いた要求の token
   const sent = () => upstream.requests.filter(({ url }) => url === MCP_URL).map(({ authorization }) => authorization);
-  return { ...w, ...customFetch, upstream, lines, cipher, start, approve, finish, connect, connected, rows, held, row, list, update, remove, addGroup, dropGroup, relayFor, session, use, sent, beforeWriting, addProject: project, publish: (repo: string) => hidden.add(repo) };
+  return { ...w, ...customFetch, upstream, lines, cipher, start, approve, finish, connect, connected, rows, held, row, list, update, remove, joinTeamB, makeOld, addGroup, dropGroup, relayFor, session, use, sent, beforeWriting, addProject: project, publish: (repo: string) => hidden.add(repo) };
 }

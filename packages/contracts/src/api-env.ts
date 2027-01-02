@@ -46,6 +46,9 @@ export const API_ENV_NAMES = Object.freeze({
   webBucket: "WEB_BUCKET",
   // サービスのバージョンとコミットの番号。応答のヘッダで返す
   serviceVersion: "SERVICE_VERSION",
+  // この関数が外から受けるエンドポイント（user）。同じ起点を使う関数のうち api-fn だけが持ち、ほかのエンドポイントの操作と、操作の表に無いパスを断る。
+  // ほかの関数は、受ける操作だけを API Gateway の経路でつなぐので持たない
+  servedEndpoint: "SERVED_ENDPOINT",
   // セッションのエディターの接続チケットの表の名前。中継の関数・api-fn・マシンの API の関数・定期ジョブの関数が読む
   editorTable: "EDITOR_TABLE",
   // 中継の WebSocket の URL（wss://）と、接続の管理の端点（https://）。中継の関数は要求から組むので持たない

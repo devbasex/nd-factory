@@ -6,7 +6,8 @@
         "off": "Not connected",
         "connected": "Connected",
         "reauth": "Sign-in needed",
-        "stopped": "Stopped by a team"
+        "stopped": "Stopped by a team",
+        "undecided": "No team chosen"
       },
       "access": {
         "read": "Read only",
@@ -15,10 +16,9 @@
       "reauth": "The sign-in expired. Reconnect to use it again.",
       "stopped": "{{teams}} stopped this connector. Sessions in that team's projects can't use it.",
       "connect": "Connect",
-      "connectTeam": "Team that registered the app",
-      "noTeam": "You can connect after you join a team that registered an app",
+      "connectTeam": "Team that uses the connection",
+      "noTeam": "You can connect after you join a team",
       "connectOf": "Connect {{name}}",
-      "connectIn": "Connects to the account group \"{{group}}\".",
       "reconnect": "Reconnect",
       "reconnectOf": "Reconnect {{name}}",
       "login": {
@@ -69,6 +69,21 @@
         "delete": "Delete",
         "deleteOf": "Delete the {{name}} app",
         "guide": "Create an internal app on the {{name}} admin page, and register this URL as the redirect URL.",
+        "google": {
+          "lead": "Create your company's app in Google Cloud, then register it here. Follow these steps in order.",
+          "services": "Create a Google Cloud project in your company's organization, and enable all of these services.",
+          "openProject": "Open the page to create a project",
+          "audience": "In Google Auth Platform, set \"Audience\" to \"Internal\". If you see \"Get started\", enter the app name and contact details first.",
+          "openAudience": "Open \"Audience\"",
+          "scopes": "In \"Data Access\", add all of these scopes and save.",
+          "openScopes": "Open \"Data Access\"",
+          "copyScopes": "Copy all scopes",
+          "client": "In \"Clients\", create a \"Web application\" client, and add this redirect URL to \"Authorized redirect URIs\".",
+          "openClients": "Open \"Clients\"",
+          "agent": "On the same page, be sure to select \"Use this client for an AI-powered agent\". If you don't, registration finishes but Google's MCP servers refuse the connection.",
+          "register": "Enter the new client's ID and secret in the fields below, and register them.",
+          "admin": "Depending on your company's settings, a Google Workspace admin may also need to allow this app."
+        },
         "copyReturn": "Copy redirect URL",
         "replaceNote": "Leave the client ID empty to replace only the secret of the same app. Existing connections keep working. If you enter the client ID of another app, everyone connected with the current app must reconnect.",
         "otherClientId": "Client ID (only to switch to another app)",
@@ -128,6 +143,17 @@
         "none": "The service has no tools you can use",
         "unread": "The tools could not be read",
         "mismatch": "The service changed a tool's description, so nothing was accepted. Read the new description and accept it again"
+      },
+      "ofTeam": {
+        "of": "Team: {{team}}",
+        "undecided": "No team is set for this connection. No session can use it until you choose one.",
+        "use": "Team",
+        "choose": "Choose a team",
+        "decide": "Use in this team",
+        "decideOf": "Use {{name}} in this team",
+        "noneLeft": "No team is set for this connection, and there is no team to choose. Disconnect it if you do not need it.",
+        "settled": "{{name}} is now used in \"{{team}}\"",
+        "mismatch": "The team was not changed, because this connection's account could not be confirmed as belonging to that team's company. Choose another team, or disconnect it and connect again with your work account"
       }
     }
   }

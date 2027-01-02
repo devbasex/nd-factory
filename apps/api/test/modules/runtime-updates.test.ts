@@ -259,6 +259,76 @@ describe("Release Manifest を渡す（#3496）", () => {
   });
 });
 
+describe("反映が失敗して、指し先が古い版へ戻ったとき（#4225）", () => {
+  const FEATURES = "runtime_update,release_manifest";
+  const [OLD, NOW, NEXT] = ["13.0.7-dev.4", "13.0.7-dev.6", "13.0.7-dev.10"];
+  const PC = { version: NOW, features: FEATURES };
+  const UNAVAILABLE = { ok: false, status: 409, reason: "runtime_update_unavailable" };
+  const point = (version: string, over: object = {}) => Object.assign(at.e.deps, { pointedRelease: { ...pointedReleaseOf(`1042,${version}`, DOWNLOADS.url), ...over } });
+  const expectQuiet = async () => {
+    expect((await at.heartbeat(PC)).body).not.toHaveProperty("has_runtime_update");
+    expect((await at.ask(undefined, PC)).body).toMatchObject({ wanted: null });
+    expect(await at.view()).toMatchObject({ available_version: null, state: null });
+  };
+
+  it("新しい版の PC には、自動でも「更新する」でも古い版を入れず、知らせもエラーも出さない。より新しい版が配られると入れる", async () => {
+    point(OLD);
+    await expectQuiet();
+    expect(await at.press()).toEqual(UNAVAILABLE);
+    point(NEXT);
+    expect((await at.heartbeat(PC)).body).toMatchObject({ has_runtime_update: true });
+    expect((await at.ask(undefined, PC)).body).toMatchObject({ wanted: "auto", release_manifest: { version: NEXT } });
+    expect(await at.view()).toMatchObject({ available_version: NEXT });
+  });
+
+  it.each(["signature_invalid", "version_refused"])("古い版を断った失敗（%s）を、ハートビートでも更新の受け渡しでも成功に書き換えず、フロントにも出さない", async (problem) => {
+    point(OLD);
+    await at.heartbeat(PC);
+    await at.ask({ phase: "failed", version: OLD, problem }, PC);
+    await expectQuiet();
+    await expectQuiet();
+    expect(machineRowNow(at.e)?.["runtime_update"]).toMatchObject({ phase: "failed", version: OLD, problem });
+    point(NEXT);
+    expect((await at.ask(undefined, PC)).body).toMatchObject({ wanted: "auto" });
+  });
+
+  it.each(["heartbeat", "ask"] as const)("失敗した版を手順で入れ直すと、最初に届いたのが %s でも成功にする", async (first) => {
+    point(NEXT);
+    await at.heartbeat(PC);
+    await at.ask({ phase: "failed", version: NEXT, problem: "signature_invalid" }, PC);
+    await at.heartbeat(PC);
+    expect(await at.view()).toMatchObject({ available_version: NEXT, state: { phase: "failed", problem: "signature_invalid" } });
+    const reinstalled = { ...PC, version: NEXT };
+    await (first === "heartbeat" ? at.heartbeat(reinstalled) : at.ask(undefined, reinstalled));
+    await at.heartbeat(reinstalled);
+    expect(await at.view()).toMatchObject({ available_version: null, state: { phase: "succeeded", version: NEXT } });
+  });
+
+  it("求めた更新が始まる前に指し先が戻ったら、応答が無いとは出さない", async () => {
+    point(NEXT);
+    await at.heartbeat(PC);
+    await at.press();
+    point(OLD);
+    at.e.clock.ms += 10 * MINUTE + 1;
+    await expectQuiet();
+  });
+
+  it("PC が版の条件で断った版は、もう勧めず、理由だけを出す", async () => {
+    point(NEXT);
+    await at.heartbeat(PC);
+    await at.ask({ phase: "failed", version: NEXT, problem: "version_refused" }, PC);
+    expect(await at.view()).toMatchObject({ available_version: null, state: { phase: "failed", problem: "version_refused" } });
+    expect(await at.press()).toEqual(UNAVAILABLE);
+  });
+
+  it("本人がチャンネルを替えたときは、番号が小さい版でも入れ替える", async () => {
+    point("13.0.6", { switched: true });
+    expect((await at.heartbeat(PC)).body).toMatchObject({ has_runtime_update: true });
+    expect((await at.ask(undefined, PC)).body).toMatchObject({ wanted: "auto", release_manifest: { version: "13.0.6", switched: true } });
+    expect(await at.press()).toMatchObject({ ok: true, item: { version: "13.0.6" } });
+  });
+});
+
 describe("要求と環境変数の形", () => {
   it("理由の無い失敗と、知らない段階を 400 にする", async () => {
     expect((await at.ask({ phase: "failed", version: "0.5.0" })).status).toBe(400);

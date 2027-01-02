@@ -36,8 +36,9 @@ export type ConnectorStore = {
 };
 
 /** 呼び出した人が使ってよい種類 1 つ。connection が null ならまだつないでいない。stopped はチームが止めている、turnedOff は本人が無効にしている。
+ * noTeam は、セッションのチームが使えないので、どの種類も使えない（none はミッションで選んでいない、changed は始めた後に変わった）。
  * access は、本人が選んだ範囲とチームの上限の狭い方。write は読むことも含み、使えない種類では read にする */
-export type ConnectorGrant = { readonly connector: Connector; readonly connection: ConnectorConnectionRow | null; readonly access: ConnectorConnectionRow["access"]; readonly stopped: boolean; readonly turnedOff?: boolean };
+export type ConnectorGrant = { readonly connector: Connector; readonly connection: ConnectorConnectionRow | null; readonly access: ConnectorConnectionRow["access"]; readonly stopped: boolean; readonly turnedOff?: boolean; readonly noTeam?: "none" | "changed" };
 
 /** 通した呼び出し。grants は種類ごとに 1 つまで */
 export type Admission = { readonly userId: string; readonly sessionId: string; readonly projectId: string; readonly grants: readonly ConnectorGrant[] };

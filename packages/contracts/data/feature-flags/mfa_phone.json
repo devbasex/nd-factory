@@ -1,0 +1,10 @@
+{
+  "order": 265,
+  "description": "スマートフォンで確かめる（docs/nd-factory/mfa-phone.md）。PC の追加認証を、手元のスマートフォンの番号とパスキーで通すこと。トグル mfa が Off の間は、この手段も Off",
+  "descriptionKey": "feature_flag.mfa_phone",
+  "defaultValue": false,
+  "offReason": "PC の側のダイアログがそろうまで通して使えない（#3514）",
+  "kind": "release",
+  "removeBy": "2027-04-02",
+  "issue": "#3514"
+}

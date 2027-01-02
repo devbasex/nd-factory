@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MFA_REQUEST_NOTICE } from "@nd-factory/contracts/rows/notices";
 import { useI18n } from "../i18n/context.ts";
 import { createClock } from "@nd-factory/core/clock";
 import type { RouteId } from "../routes/route-table.ts";
@@ -6,6 +7,7 @@ import type { SessionFeed } from "../screens/local/session-feed.ts";
 import { sessionOfPlace } from "../screens/local/session-place.ts";
 import { panelOfGate } from "../screens/local/side-panel.tsx";
 import { approvalIdOf } from "../screens/frame/bell-items.ts";
+import type { PhoneAsk } from "../screens/shared/phone-check-state.ts";
 import { classifyRead } from "../screens/shared/reply-verdict.ts";
 import { PANELS_MEDIA, routedKindOf, TAB_ROUTES } from "../ui/panels.ts";
 import { Button } from "../ui/button.tsx";
@@ -23,7 +25,7 @@ const losesDraft = (route: RouteId): boolean => writingHere() && !KEPT_ROUTES.ha
 
 const NOTICE_SCOPE = "notice-open";
 
-type NoticePageInput = { deps: AppDeps; state: ReadyState; feed: SessionFeed; route: RouteId | undefined; go: (to: string) => void; messages: SystemMessages };
+type NoticePageInput = { deps: AppDeps; state: ReadyState; feed: SessionFeed; route: RouteId | undefined; go: (to: string) => void; messages: SystemMessages; askPhone: (ask: PhoneAsk) => void };
 
 type Asked = Pick<ListRow<"approvals.list">, "gate" | "place"> & { state?: string };
 
@@ -41,7 +43,7 @@ function besideTalk(to: string, approvalId: string, { gate, place }: Asked, rows
 }
 
 // 届いた通知の依頼を一覧に出し、押した通知の依頼を開く（web-data.md の「通知と一覧」）
-export function useNoticePage({ deps, state, feed, route, go, messages }: NoticePageInput): void {
+export function useNoticePage({ deps, state, feed, route, go, messages, askPhone }: NoticePageInput): void {
   const { t } = useI18n();
   const [client] = useState(() => routeClientOf("R16", deps.sender(state.api)));
   const { bell } = feed;
@@ -75,7 +77,10 @@ export function useNoticePage({ deps, state, feed, route, go, messages }: Notice
       const state = (await readAsked(approvalId))?.state;
       return state === "answered" || state === "canceled";
     },
+    phoneAsked: () => askPhone({ by: "arrived" }),
     async open(to) {
+      // 確かめのページは今のページの上に出すので、移らない
+      if (to === MFA_REQUEST_NOTICE.path) return askPhone({ by: "pressed" });
       const press = ++presses.current;
       const approvalId = askedIdOf(to);
       if (approvalId === null) return move(to, null);

@@ -12,6 +12,8 @@
       "repository_already_added": "This repository is already added",
       "organizers_not_ended": "The project cannot be archived while organizers are active. End them first",
       "github_app_unconfigured": "This service has no GitHub App configured. Ask the operator to set it up",
+      "cloud_setup_in_progress": "Automatic setup for the same cloud is already in progress in this project. Wait for it to finish or cancel it first",
+      "cloud_setup_choice_required": "Choose one of the listed roles or providers to use",
       "cloud_federation_unconfigured": "This service has no cloud federation configured. Ask the operator to set it up",
       "github_flow_invalid": "Connecting the GitHub App is no longer valid. Start again",
       "github_code_rejected": "The confirmation on GitHub has expired. Start again",
@@ -132,7 +134,7 @@
         "invalid": "Enter a name that starts with //iam.googleapis.com/projects/ and uses the project number"
       },
       "service_account": {
-        "label": "Service account (optional)",
+        "label": "Service account",
         "tooLong": "The service account is too long",
         "invalid": "Enter the email address of a service account"
       },

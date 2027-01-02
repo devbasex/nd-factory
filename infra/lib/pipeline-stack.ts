@@ -287,22 +287,24 @@ export function deployBuildSpec(appStack: string, cdkVersion: string, guard: str
       },
       build: {
         commands: [
-          `printf %s '${guard}' | base64 -d | node -e 'process.stdin.pipe(require("node:zlib").createBrotliDecompress()).pipe(process.stdout)' > /tmp/nd-deploy-guard.mjs`,
-          "node /tmp/nd-deploy-guard.mjs cdk.out",
+          // 文字数の上限に近いので、ファイルの名前を短くし、node -e が初めから持つ zlib を使う
+          `printf %s '${guard}' | base64 -d | node -e 'process.stdin.pipe(zlib.createBrotliDecompress()).pipe(process.stdout)' > /tmp/guard.mjs`,
+          "node /tmp/guard.mjs cdk.out",
           'GUARD_PASSED_AT="$(date +%s)"',
           `ACTUAL_DIGEST="$(cd cdk.out && ${ASSEMBLY_DIGEST_SHELL})"`,
           'echo "準備が作った要約値 $EXPECTED_DIGEST / 数え直した要約値 $ACTUAL_DIGEST"',
           'if [ -z "$EXPECTED_DIGEST" ] || [ "$ACTUAL_DIGEST" != "$EXPECTED_DIGEST" ]; then echo "合成の結果が準備したものと違うため反映しない"; exit 1; fi',
           // 代入だけの命令にして、失敗を終了コードに残す。今の証明を読めないときだけ失敗する
-          'RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"',
-          'RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"',
+          'RESPONSE_KEY_CHAIN="$(node /tmp/guard.mjs cdk.out response-key-chain)"',
+          'RUNTIME_RELEASE="$(node /tmp/guard.mjs cdk.out runtime-release)"',
           // <通し番号>,<nd ランタイムの版>。どちらも空のことがある
-          'RELEASE_CHANNEL_DEV="$(node /tmp/nd-deploy-guard.mjs cdk.out release-manifest)"',
+          'RELEASE_CHANNEL_DEV="$(node /tmp/guard.mjs cdk.out release-manifest)"',
           'RELEASE_CHANNEL_DEV_SEQUENCE="${RELEASE_CHANNEL_DEV%%,*}" RELEASE_CHANNEL_DEV_RUNTIME="${RELEASE_CHANNEL_DEV#*,}"',
-          `if [ "$(($(date +%s) - GUARD_PASSED_AT))" -gt ${GUARD_VALID_SECONDS} ]; then node /tmp/nd-deploy-guard.mjs cdk.out; fi`,
+          `if [ "$(($(date +%s) - GUARD_PASSED_AT))" -gt ${GUARD_VALID_SECONDS} ]; then node /tmp/guard.mjs cdk.out; fi`,
           // 前の値を引き継がせない。専用の bootstrap へ切り替える前からあるスタックは、旧い版のパラメーターの名前を持つ。
           // 空の値は、テンプレートに無いパラメーターとして渡さないよう、引数ごと省く
-          `cdk deploy --app cdk.out --require-approval never --no-previous-parameters ${appStack} \${RESPONSE_KEY_CHAIN:+--parameters "${appStack}:${CHAIN_PARAMETER}=$RESPONSE_KEY_CHAIN"} \${RUNTIME_RELEASE:+--parameters "${appStack}:${RELEASE_PARAMETER}=$RUNTIME_RELEASE"} \${RELEASE_CHANNEL_DEV_SEQUENCE:+--parameters "${appStack}:${CHANNEL_PARAMETER}=$RELEASE_CHANNEL_DEV_SEQUENCE"} \${RELEASE_CHANNEL_DEV_RUNTIME:+--parameters "${appStack}:${CHANNEL_RUNTIME_PARAMETER}=$RELEASE_CHANNEL_DEV_RUNTIME"}`,
+          // スタックの名前が長い設置でも文字数の上限に収まるよう、名前は 1 回だけ書く
+          `APP=${appStack}; cdk deploy --app cdk.out --require-approval never --no-previous-parameters $APP \${RESPONSE_KEY_CHAIN:+--parameters "$APP:${CHAIN_PARAMETER}=$RESPONSE_KEY_CHAIN"} \${RUNTIME_RELEASE:+--parameters "$APP:${RELEASE_PARAMETER}=$RUNTIME_RELEASE"} \${RELEASE_CHANNEL_DEV_SEQUENCE:+--parameters "$APP:${CHANNEL_PARAMETER}=$RELEASE_CHANNEL_DEV_SEQUENCE"} \${RELEASE_CHANNEL_DEV_RUNTIME:+--parameters "$APP:${CHANNEL_RUNTIME_PARAMETER}=$RELEASE_CHANNEL_DEV_RUNTIME"}`,
         ],
       },
     },

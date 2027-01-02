@@ -9,16 +9,15 @@ import { installLocks } from "./support/signout-env.ts";
 // Google につなぐページ（docs/nd-factory/google-connection.md の「つなぐ流れ」「様子」）。起動が戻りを受けて URL から認可コードを消すところは boot.test.ts、幅ごとの見え方は e2e/connect-google.spec.ts が見る
 
 type Item = Record<string, unknown>;
-type Answer = { ok: true; item: unknown } | { ok: true; items: unknown[]; next_cursor: null } | { ok: false; status: number; reason: string; missing_scopes?: string[] };
+type Answer = { ok: true; item: unknown } | { ok: true; items: unknown[]; next_cursor: null } | { ok: false; status: number; reason: string; missing_scopes?: string[]; account?: string | null; company_domains?: string[] };
 
 const SESSION = { userId: "usr_example-a", fingerprint: "fp-a" };
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 const OTHER = "team_01935b4e-7c2a-7d10-8f3e-00000000a009";
 const STATE = "01935b4e-7c2a-7d10-8f3e-00000000fbf0";
-const B = "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01";
 const CONNECTION = "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01";
-const GROUPS = [{ account_group: "default", name: "会社" }, { account_group: B, name: "取引先 B" }];
-const row = (over: Item = {}): Item => ({ connection_id: CONNECTION, connector: "google_workspace", account_group: "default", state: "connected", ...over });
+const ELSEWHERE = "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb02";
+const row = (over: Item = {}): Item => ({ connection_id: CONNECTION, connector: "google_workspace", team_id: TEAM, account_group: "default", state: "connected", ...over });
 const list = (items: unknown[]): Answer => ({ ok: true, items, next_cursor: null });
 const refusal = (status: number, reason: string): Answer => ({ ok: false, status, reason });
 
@@ -29,19 +28,18 @@ beforeEach(() => {
 });
 afterEach(unmountAll);
 
-type Options = { team?: string; role?: "owner" | "member"; off?: readonly string[]; groups?: readonly Item[]; rows?: readonly Item[]; create?: () => Answer; complete?: () => Answer; online?: boolean };
+type Options = { team?: string; role?: "owner" | "member"; off?: readonly string[]; rows?: readonly Item[]; create?: () => Answer; complete?: () => Answer; online?: boolean };
 
 /** 相手の許可のページの代わりに、同じページの #allowed へ移る */
 const started = (): Answer => ({ ok: true, item: { state: STATE, authorize_url: "#allowed", expires_at: "2099-01-01T00:00:00.000Z" } });
 const saved = (): Answer => ({ ok: true, item: { ...row(), enabled: true, version: 1 } });
 
-function open({ team = TEAM, role = "member", off = [], groups = [GROUPS[0]!], rows = [], create = started, complete = saved, online = true }: Options = {}) {
+function open({ team = TEAM, role = "member", off = [], rows = [], create = started, complete = saved, online = true }: Options = {}) {
   const sent: { name: string; item: Item }[] = [];
   const state = { online, rows };
   const answers: Record<string, () => Answer> = {
-    "feature_flags.get": () => ({ ok: true, item: { flags: ["connectors", "connectors.google_workspace", "account_groups"].map((name) => ({ name, on: !off.includes(name) })) } }),
+    "feature_flags.get": () => ({ ok: true, item: { flags: ["connectors", "connectors.google_workspace"].map((name) => ({ name, on: !off.includes(name) })) } }),
     "teams.list": () => list([{ team_id: TEAM, name: "サンプル", my_role: role }]),
-    "account_groups.list": () => list([...groups]),
     "connections.list": () => list([...state.rows]),
     "connections.create": create,
     "connections.complete": complete,
@@ -75,8 +73,8 @@ type Page = ReturnType<typeof open>;
 const shows = (page: Page, title: string) => until(() => expect(page.title()).toBe(title));
 const left = () => until(() => expect(window.location.hash).toBe("#allowed"));
 /** つなぐページから始めて、Google の許可のページから戻ったところ */
-const comeBack = (search = `?code=acme-code&state=${STATE}`, group?: typeof B) => {
-  saveConnectorFlow(sessionStorage, { connector: "google_workspace", state: STATE, team: TEAM, ...(group === undefined ? {} : { group }) });
+const comeBack = (search = `?code=acme-code&state=${STATE}`) => {
+  saveConnectorFlow(sessionStorage, { connector: "google_workspace", state: STATE, team: TEAM });
   return keepConnectorReturn(sessionStorage, search);
 };
 
@@ -102,13 +100,17 @@ describe("開いたとき", () => {
     expect(page.calls("connections.create")).toEqual([{ connector: "google_workspace", connection_id: CONNECTION, idempotency_key: expect.any(String) }]);
   });
 
-  it("アカウントグループが 2 つ以上の人には入れる先を選ばせ、選んだ所へつなぐ", async () => {
-    const page = open({ groups: GROUPS, rows: [row()] });
-    await shows(page, "どのアカウントグループに接続しますか");
-    expect([...page.host.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["会社", "取引先 B", "どのグループでも使う"]);
-    click(buttonNamed(page.host, "取引先 B"));
+  it("別のチームでつないでいても「接続済み」にせず、開いたチームの接続を始める。アカウントグループは読まず、送らない", async () => {
+    const page = open({ rows: [row({ connection_id: ELSEWHERE, team_id: OTHER }), row({ connection_id: ELSEWHERE, team_id: null }), row({ connection_id: ELSEWHERE, connector: "notion" })] });
     await left();
-    expect(page.calls("connections.create")).toMatchObject([{ team_id: TEAM, access: "write", account_group: B }]);
+    expect(page.calls("connections.create")).toEqual([{ connector: "google_workspace", team_id: TEAM, access: "write", idempotency_key: expect.any(String) }]);
+    expect(page.names()).toEqual(["connections.create", "connections.list", "feature_flags.get", "teams.list"]);
+  });
+
+  it("再認証が要る接続が別のチームにあっても、開いたチームの接続だけを見る", async () => {
+    const page = open({ rows: [row({ connection_id: ELSEWHERE, team_id: OTHER, state: "reauth_required" }), row()] });
+    await shows(page, "Google に接続しました");
+    expect(page.calls("connections.create")).toEqual([]);
   });
 
   it.each<[string, Options]>([
@@ -181,13 +183,34 @@ describe("Google から戻ったとき", () => {
     await left();
   });
 
-  it("選んだアカウントグループを覚えていて、やり直すときに選び直させない", async () => {
-    comeBack(`?error=access_denied&state=${STATE}`, B);
-    const page = open({ groups: GROUPS });
-    await shows(page, "接続していません");
+  const mismatch = (account: string | null) => (): Answer => ({ ok: false, status: 409, reason: "connection_company_mismatch", account, company_domains: ["example.com", "example.org"] });
+  const facts = (page: Page) => [...page.host.querySelectorAll("dd")].map((dd) => dd.textContent);
+
+  it("会社が合わなければ、選んだアカウントと使える会社を出し、押すとつなぎ始める", async () => {
+    comeBack();
+    const page = open({ complete: mismatch("me@example.net") });
+    await shows(page, "会社の違うアカウントです");
+    expect(facts(page)).toEqual(["me@example.net", "example.com", "example.org"]);
     page.again();
     await left();
-    expect(page.calls("connections.create")).toMatchObject([{ account_group: B }]);
+  });
+
+  it("選んだアカウントが分からなければ、そのことと使える会社を出す", async () => {
+    comeBack();
+    const page = open({ complete: mismatch(null) });
+    await shows(page, "会社の違うアカウントです");
+    expect(facts(page)).toEqual(["確認できませんでした", "example.com", "example.org"]);
+  });
+
+  it.each<["owner" | "member", string, (string | null)[]]>([
+    ["member", "チームのオーナーに、設定の「チーム」の「コネクタ」での登録を頼んでください", ["会話へ戻る"]],
+    ["owner", "会社のドメイン（example.com など）をチーム「サンプル」に登録してください", ["会社のドメインを登録する"]],
+  ])("会社のドメインが空なら、%s に、オーナーが登録する案内を出す", async (role, text, links) => {
+    comeBack();
+    const page = open({ role, complete: () => refusal(409, "domain_missing") });
+    await shows(page, "会社のドメインの登録がまだありません");
+    expect(page.text()).toContain(text);
+    expect([...page.host.querySelectorAll("a")].map((a) => a.textContent)).toEqual(links);
   });
 
   it("つなぐページから始めた戻りは「プラグイン」のページに渡さず、「プラグイン」のページから始めた戻りはつなぐページに渡さない", () => {

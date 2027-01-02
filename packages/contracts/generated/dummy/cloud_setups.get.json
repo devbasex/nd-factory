@@ -1,0 +1,132 @@
+{
+"operation": "cloud_setups.get",
+"normal": [
+{
+"ok": true,
+"item": {
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000ea01",
+"setups": [
+{
+"setup_id": "cst_01935b4e-7c2a-7d10-8f3e-00000000ea11",
+"cloud": "aws",
+"machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000ea02",
+"state": "confirming",
+"url": null,
+"user_code": null,
+"public_key": null,
+"signed_in_as": "ops@example.com",
+"code_sent": true,
+"targets": [],
+"target": null,
+"check": {
+"revision": 1,
+"account": {
+"number": "123456789012",
+"id": null
+},
+"candidates": [
+{
+"value": "arn:aws:iam::123456789012:role/example",
+"service_account": null,
+"created": false,
+"permissions": [
+"ReadOnlyAccess"
+],
+"more_permissions": 0
+}
+],
+"more_candidates": 0,
+"undecided": 0,
+"hidden": false
+},
+"problem": null,
+"created_at": "2026-01-03T00:00:00.000Z",
+"expires_at": "2026-01-03T00:30:00.000Z"
+},
+{
+"setup_id": "cst_01935b4e-7c2a-7d10-8f3e-00000000ea12",
+"cloud": "gcp",
+"machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000ea02",
+"state": "waiting",
+"url": "https://accounts.google.com/o/oauth2/auth?code=true",
+"user_code": null,
+"public_key": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+"signed_in_as": null,
+"code_sent": false,
+"targets": [],
+"target": null,
+"check": null,
+"problem": null,
+"created_at": "2026-01-03T00:00:00.000Z",
+"expires_at": "2026-01-03T00:30:00.000Z"
+}
+]
+}
+}
+],
+"empty": {
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+"edge": [
+{
+"ok": true,
+"item": {
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000ea01",
+"setups": []
+}
+},
+{
+"ok": true,
+"item": {
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000ea01",
+"setups": [
+{
+"setup_id": "cst_01935b4e-7c2a-7d10-8f3e-00000000ea13",
+"cloud": "aws",
+"machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000ea02",
+"state": "failed",
+"url": null,
+"user_code": null,
+"public_key": null,
+"signed_in_as": null,
+"code_sent": false,
+"targets": [],
+"target": null,
+"check": null,
+"problem": "expired",
+"created_at": "2026-01-03T00:00:00.000Z",
+"expires_at": "2026-01-03T00:30:00.000Z"
+}
+]
+}
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

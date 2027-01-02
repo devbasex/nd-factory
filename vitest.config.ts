@@ -4,6 +4,7 @@ import { defineConfig } from "vitest/config";
 import { browserExtensionPlugin } from "./apps/web/scripts/browser-extension-plugin.ts";
 import { elementPickerPlugin } from "./apps/web/scripts/element-picker-plugin.ts";
 import { helpPlugin } from "./apps/web/scripts/help-plugin.ts";
+import { localMaxWorkers } from "./tools/test/support/max-workers.ts";
 
 const webPlugins = () => [elementPickerPlugin(), browserExtensionPlugin(), helpPlugin()];
 
@@ -27,8 +28,8 @@ const SHARED = { isolate: false, ...RESTORED };
 // 結合のテスト（`*.integration.test.ts`）は実行ファイルを起こすので、vitest.integration.config.ts で別に打つ
 export default defineConfig({
   test: {
-    // 既定はコアの数より 1 つ少ない。CI は実行機を 1 本のジョブだけで使うので、コアの数だけ並べる
-    ...(process.env.CI ? { maxWorkers: "100%" } : {}),
+    // CI は実行機を 1 本のジョブだけで使うので、コアの数だけ並べる
+    maxWorkers: process.env.CI ? "100%" : localMaxWorkers(),
     // 一時ファイルをこの実行だけの置き場へ集め、途中で止められた前の実行の残りを始めに消す
     // 本物のホームの nd ランタイムの配布物と設定が、テストの間に変わったら落とす。後片付けは逆の順に動くので、投げても一時ファイルが残らないよう先に並べる
     globalSetup: ["tools/test/support/real-home.ts", "tools/test/support/temp-root.ts"],

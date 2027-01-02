@@ -33,8 +33,12 @@ export function itemFailure<const RS extends readonly [ReasonDef, ...ReasonDef[]
       ...(r.code === "human_only" ? { url: z.url().optional() } : {}),
       // コードをまた受ける時刻。パスキーか控えのコードで通るまで受けないときは null
       ...(r.code === "code_locked" ? { locked_until: z.iso.datetime().nullable().optional() } : {}),
+      // また受ける時刻。短い間の回数で断ったときだけ付く
+      ...(r.code === "too_many_requests" ? { retry_at: z.iso.datetime().optional() } : {}),
       // 本人が許可しなかった権限の、相手での名前
       ...(r.code === "connection_scope_missing" ? { missing_scopes: z.array(z.string()).optional() } : {}),
+      // 本人が許可したアカウント（相手が返さなければ null）と、チームで使える会社のドメイン
+      ...(r.code === "connection_company_mismatch" ? { account: z.string().nullable().optional(), company_domains: z.array(z.string()).optional() } : {}),
       // 今の値・上限・減らし方。待っても通らない上限の理由だけが持てる
       ...(r.ground === "capacity" ? { capacity: capacity.optional() } : {}),
     }),

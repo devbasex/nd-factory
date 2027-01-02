@@ -94,21 +94,27 @@ const DONE: Readonly<Record<LocalEnvRequestKind, (row: LocalEnvRow) => boolean>>
 /** 持ち主が使えなくなったプロジェクトでは、断り、渡さない頼みか。残った検証環境を止めることと消すことは、いつでも受ける */
 const NEEDS_PROJECT: Readonly<Record<LocalEnvRequestKind, boolean>> = { start: true, stop: false, remove: false, serve: true };
 
-/** 頼みを行に残す。同じ頼みが待っているか、もう済んでいれば書かない。消す頼みの後は、ほかの頼みを受けない。頼みを受け取れない版の PC には残さない（残しても渡らない。開くのは写しの行だけで足りるので、どの版でも受ける）。休ませている PC には、動かす頼みを残さない（残すと、戻した後に動き出す） */
+/** 今の PC と行では受けない頼みの、断り。受けるなら null。消す頼みの後は、ほかの頼みを受けない。頼みを受け取れない版の PC には残さない（残しても渡らない。開くのは写しの行だけで足りるので、どの版でも受ける）。休ませている PC には、動かす頼みを残さない（残すと、戻した後に動き出す） */
+function refusedRequest({ machine, row }: Opened, kind: LocalEnvRequestKind): HandlerOutput | null {
+  if (!supportsFeature(machine, kind === "serve" ? "local_environment_serve" : "local_environment")) return OUTDATED;
+  if (kind === "start" && isResting(machine)) return RESTING;
+  const waiting = row.request?.kind ?? null;
+  if (waiting === "remove" && kind !== "remove") return REMOVING;
+  // 止める頼みか動かす頼みが待っていれば、これから止まるか起こし直すので、serve を受けない
+  const canServe = row.state === "running" && (waiting === null || waiting === "serve");
+  return kind === "serve" && !canServe ? NOT_RUNNING : null;
+}
+
+/** 頼みを行に残す。同じ頼みが待っているか、もう済んでいれば書かない */
 const requestHandler =
   (kind: LocalEnvRequestKind): Handler =>
   async (raw, ctx) => {
     const opened = await openedBy(ctx, raw as Target);
     if ("result" in opened) return opened;
-    const { machine, row } = opened;
-    const refused = NEEDS_PROJECT[kind] ? await refusedProject(ctx, opened) : null;
+    const refused = (NEEDS_PROJECT[kind] ? await refusedProject(ctx, opened) : null) ?? refusedRequest(opened, kind);
     if (refused !== null) return refused;
-    if (!supportsFeature(machine, kind === "serve" ? "local_environment_serve" : "local_environment")) return OUTDATED;
-    if (kind === "start" && isResting(machine)) return RESTING;
+    const { row } = opened;
     const waiting = row.request?.kind ?? null;
-    if (waiting === "remove" && kind !== "remove") return REMOVING;
-    // 止める頼みか動かす頼みが待っていれば、これから止まるか起こし直すので、serve を受けない
-    if (kind === "serve" && (row.state !== "running" || (waiting !== null && waiting !== "serve"))) return NOT_RUNNING;
     // 動いている検証環境を動かす頼みでは、待っている serve の頼みを消さない
     const isFree = waiting === null || (kind === "start" && waiting === "serve");
     const isSettled = waiting === kind || (isFree && DONE[kind](row));
@@ -141,7 +147,7 @@ const isUsable = async (db: Db, machine: EnvMachine, projectId: string): Promise
 function reportWrite(machine: EnvMachine, row: LocalEnvRow | undefined, project_id: LocalEnvRow["project_id"], env: NonNullable<LocalEnvReport["env"]>, now: string): TransactItem {
   const shown = { ...env, gate_key: env.state === "running" ? env.gate_key : null, reported_at: now };
   // 省ける項目は、届かなければ前の値を残さない
-  const omitted = (["last_used_at", "storage_shortage_mb", "opened_number", "tailnet_unavailable"] as const).filter((path) => row?.[path] !== undefined && env[path] === undefined);
+  const omitted = (["last_used_at", "storage_shortage_mb", "refused", "waiting", "opened_number", "tailnet_unavailable"] as const).filter((path) => row?.[path] !== undefined && env[path] === undefined);
   if (row === undefined) return putIfAbsent({ table: "local", item: rowToCreate(localEnvCodec, { version: 1, machine_id: machine.machine_id, project_id, ...shown, request: null }), onConflict: "fail" });
   return {
     table: "local",

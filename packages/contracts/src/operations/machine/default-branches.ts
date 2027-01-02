@@ -9,7 +9,7 @@ import { githubRepo } from "../../values.ts";
 export const defaultBranchWanted = z.strictObject({ session_id: idOf("ses"), repository: githubRepo });
 export type DefaultBranchWanted = z.infer<typeof defaultBranchWanted>;
 // 読めた値。読めない値は項目ごと省く
-export const defaultBranchFacts = repositoryFacts.omit({ branches: true, github_login: true });
+export const defaultBranchFacts = repositoryFacts.omit({ branches: true, branches_remaining: true, github_login: true });
 export type DefaultBranchFacts = z.infer<typeof defaultBranchFacts>;
 // 読んだ結果。既定のブランチを読めなければ facts は null で、API は前に読めた 3 つの値を消す
 export const defaultBranchRead = z.strictObject({ session_id: idOf("ses"), facts: defaultBranchFacts.nullable() });

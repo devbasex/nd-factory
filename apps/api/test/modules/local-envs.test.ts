@@ -27,7 +27,7 @@ const setup = ({ on = true }: { readonly on?: boolean } = {}) => {
   const w = world();
   for (const machineId of [MCH, MCH2]) w.machine(machineId, OWNER, SERVABLE);
   const flag = (name: "local_environment" | "local_environment.serve", isOn: boolean) => w.table.seed("saas", writeRow(globalFlagCodec, { schema_version: 1, version: 1, incarnation: INC, name, on: isOn, updated_at: "2026-12-01T00:00:00.000Z" }));
-  if (on) flag("local_environment", true);
+  if (!on) flag("local_environment", false);
   const row = () => w.table.row("local", localEnvKey(TARGET));
   const list = async (who: Principal = ME, item: object = {}) => (await w.read(who, "local_envs.list", item)).items;
   return { ...w, flag, row, list };
@@ -35,7 +35,7 @@ const setup = ({ on = true }: { readonly on?: boolean } = {}) => {
 const localMachines = (projectIds: readonly Id<"prj">[]): Principal => ({ ...(delegation(OWNER) as Extract<Principal, { kind: "delegation" }>), scope: { projectIds, operations: "manage", localMachines: true } });
 
 describe("フィーチャートグル local_environment が Off の間", () => {
-  it("既定で Off で、一覧も操作も 404 feature_disabled で断り、行を変えない", async () => {
+  it("一覧も操作も 404 feature_disabled で断り、行を変えない", async () => {
     const at = setup({ on: false });
     at.localEnv();
     const before = at.row();
@@ -48,6 +48,14 @@ describe("フィーチャートグル local_environment が Off の間", () => {
     const at = setup({ on: false });
     at.session({ state: "stopped", stopped_local_env: "shop" });
     expect((await at.read(ME, "session_containers.list", {})).items[0]).not.toHaveProperty("stopped_local_env");
+  });
+});
+
+describe("フィーチャートグル local_environment の既定", () => {
+  it("値を決めていなければ On で、一覧を返す", async () => {
+    const at = setup();
+    at.localEnv();
+    expect(await at.list()).toHaveLength(1);
   });
 });
 
@@ -399,6 +407,20 @@ describe("nd ランタイムとの受け渡し", () => {
     const [item] = await at.list();
     expect(item).toMatchObject({ state: "running", last_used_at: "2026-12-10T05:00:00.000Z" });
     expect(item).not.toHaveProperty("storage_shortage_mb");
+  });
+
+  it("上限で始められなかった理由と、待っていることを一覧に出し、届かなくなったら消す", async () => {
+    const at = receiving();
+    const refused = { code: "memory_limit", capacity: { now: 4608, limit: 2048, unit: "MB", reduce: "shrink" } } as const;
+    await at.report({ ...STOPPED_ENV, state: "failed", reason: null, refused });
+    expect(await at.list()).toMatchObject([{ state: "failed", refused }]);
+    const waiting = { code: "storage_reserving", resumes: false } as const;
+    await at.report({ ...STOPPED_ENV, waiting });
+    const [item] = await at.list();
+    expect(item).toMatchObject({ waiting });
+    expect(item).not.toHaveProperty("refused");
+    await at.report(ENV);
+    expect((await at.list())[0]).not.toHaveProperty("waiting");
   });
 
   it("serve の頼みは、渡してよい間だけ渡し、プロジェクトを使えなくなったら渡さない", async () => {

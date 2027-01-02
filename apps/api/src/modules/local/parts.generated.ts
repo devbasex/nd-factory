@@ -4,6 +4,7 @@ import type { Handler } from "@nd-factory/core/dispatch";
 import type { LocalDeps } from "./deps.ts";
 import * as acceptanceTests from "./parts/acceptance-tests.ts";
 import * as browserConnections from "./parts/browser-connections.ts";
+import * as cloudSetups from "./parts/cloud-setups.ts";
 import * as cloudTokens from "./parts/cloud-tokens.ts";
 import * as connectorProofs from "./parts/connector-proofs.ts";
 import * as consultationDiffs from "./parts/consultation-diffs.ts";
@@ -42,6 +43,7 @@ import * as terminals from "./parts/terminals.ts";
 export const machineRoutes = (deps: LocalDeps) => ({
   ...acceptanceTests.machineRoutes(deps),
   ...browserConnections.machineRoutes(deps),
+  ...cloudSetups.machineRoutes(deps),
   ...cloudTokens.machineRoutes(deps),
   ...connectorProofs.machineRoutes(deps),
   ...consultationDiffs.machineRoutes(deps),
@@ -78,6 +80,7 @@ export const machineRoutes = (deps: LocalDeps) => ({
 export const handlers = (deps: LocalDeps): Readonly<Record<string, Handler>> => ({
   ...acceptanceTests.handlers(deps),
   ...browserConnections.handlers(deps),
+  ...cloudSetups.handlers(deps),
   ...consultationDiffs.handlers(deps),
   ...contextExtensions.handlers(deps),
   ...conversations.handlers(deps),

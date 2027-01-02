@@ -5,7 +5,7 @@ import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { Principal } from "@nd-factory/core/auth";
 import { describe, expect, it } from "vitest";
 import { FLAG_CACHE_MS } from "../../src/modules/saas/flags.ts";
-import { AGENT, AI, AT, base, HIM, ME, NOT_FOUND, OFF, OPEN_PRJ, PRJ_B, SCOPE, SES_B, setup as connections } from "./connection-harness.ts";
+import { AGENT, AI, AT, base, HIM, ME, MISSION, NOT_FOUND, OFF, OPEN_PRJ, PRJ_B, SCOPE, SES_B, setup as connections, TEAM_B } from "./connection-harness.ts";
 import { STORED, textsOf } from "./connector-harness.ts";
 import { delegation, OWNER, PRJ, refusal, SES, TEAM, uuid } from "./world.ts";
 
@@ -156,14 +156,15 @@ describe("接続の今の状態を見直す", () => {
   type World = Awaited<ReturnType<typeof setup>>;
   it.each<[string, (w: World) => unknown]>([
     [
-      "接続を別のアカウントグループへ移した",
-      async (w) => w.update(w.connection, { account_group: await w.addGroup("取引先 B") }),
+      "接続を別のチームへ移した",
+      async (w) => (w.joinTeamB(), w.update(w.connection, { team_id: TEAM_B })),
     ],
     [
-      "移した後に、同じアカウントグループへ別の接続をつないだ",
+      "移した後に、同じチームへ別の接続をつないだ",
       async (w) => {
-        await w.update(w.connection, { account_group: await w.addGroup("取引先 B") });
-        const row = { ...w.row(await w.connected({ account_group: "default" }))!, access: "write" as const };
+        w.joinTeamB();
+        await w.update(w.connection, { team_id: TEAM_B });
+        const row = { ...w.row(await w.connected({ team_id: TEAM }))!, access: "write" as const };
         w.table.seed("connectors", writeRow(connectorConnectionWriterOf(row), row));
       },
     ],
@@ -185,18 +186,18 @@ describe("接続の今の状態を見直す", () => {
 
   it("送る直前に道具の一覧を読み直す間に接続を移しても、送らない", async () => {
     const w = await setup();
-    const group = await w.addGroup("取引先 B");
+    w.joinTeamB();
     const id = await w.ask();
     await w.answer(id);
     const row = { ...w.row(w.connection)!, tools_read_at: "2026-01-01T00:00:00.000Z" };
     w.table.seed("connectors", writeRow(connectorConnectionWriterOf(row), row));
     w.upstream.answer = async () => {
       w.upstream.answer = () => null;
-      await w.update(w.connection, { account_group: group });
+      await w.update(w.connection, { team_id: TEAM_B });
       return null;
     };
     expect(await w.send(id)).toMatchObject({ isError: true, text: expect.stringContaining("changed just before sending") });
-    expect(w.row(w.connection)!.account_group).toBe(group);
+    expect(w.row(w.connection)!.team_id).toBe(TEAM_B);
     expect(w.upstream.calls).toEqual([]);
     expect(w.stateOf(id)).toBe("approved");
   });
@@ -247,6 +248,7 @@ describe("書く範囲を選ぶ", () => {
   it.each<[string, Principal]>([["委任", AGENT], ["使うプロジェクトのすべてを範囲に持つ委任", { ...delegation(OWNER), scope: { projectIds: [PRJ, PRJ_B, OPEN_PRJ], operations: "manage" } } as Principal], ["ミッションのセッションの AI", AI]])("%sからは、広げることも狭めることもできない", async (_name, by) => {
     for (const [now, wanted] of [["read", "write"], ["write", "read"]] as const) {
       const w = await setup({ access: now });
+      w.relayFor({ ...MISSION, connector_team_id: TEAM });
       expect(await w.update(w.connection, { access: wanted }, by)).toEqual(SCOPE);
       expect(w.row(w.connection)!.access).toBe(now);
     }
@@ -314,9 +316,22 @@ describe("本人が読んで答える", () => {
   it("待っている確認を一覧で、相手へ送る値を中身で読める", async () => {
     const w = await setup();
     const id = await w.ask();
-    const row = { confirmation_id: id, connector: "notion", connection_id: w.connection, account_group: "default", session_id: SES, tool: "notion-update-page", host: null };
+    const row = { confirmation_id: id, connector: "notion", connection_id: w.connection, team_id: TEAM, account_group: "default", session_id: SES, tool: "notion-update-page", host: null };
     expect(await w.waiting()).toEqual([{ ...row, created_at: expect.any(String), expires_at: new Date(w.now.ms + 10 * MINUTE).toISOString() }]);
     expect(await w.get(id)).toMatchObject({ ok: true, item: { ...row, state: "waiting", arguments_json: JSON.stringify(ARGS) } });
+  });
+
+  it("チームが決まっていない接続と、本人が席を外れたチームの接続では、チームを null にする", async () => {
+    const w = await setup();
+    const id = await w.ask();
+    const teams = async () => [(await w.waiting()).map((one) => one["team_id"]), (await w.get(id)).item["team_id"]];
+    w.makeOld(w.connection);
+    expect(await teams()).toEqual([[null], null]);
+    // 席の無いチーム
+    w.makeOld(w.connection, { team_id: TEAM_B });
+    expect(await teams()).toEqual([[null], null]);
+    w.joinTeamB();
+    expect(await teams()).toEqual([[TEAM_B], TEAM_B]);
   });
 
   it("答えたもの・期限を過ぎたもの・接続を切断したものは、一覧に出さない", async () => {

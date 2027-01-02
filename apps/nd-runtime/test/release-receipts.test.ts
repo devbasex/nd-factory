@@ -192,6 +192,8 @@ describe("どのチャンネルでも", () => {
   it("状態ディレクトリの形を読めない版を、入れない", async () => {
     const reads = { from: DATA_FORMS.writes + 1, to: DATA_FORMS.writes + 1 };
     await expectRefused("data_unreadable", () => hand("dev", 2, { reads }));
+    // 署名は合っているので、署名の問題とは知らせない（#4225）
+    expect(h.server.updateReports.at(-1)).toMatchObject({ phase: "failed", problem: "version_refused" });
     await hand("dev", 3);
     await expectRefused("data_unreadable", () => hand("stable", 4, { reads, switched: true }));
   });

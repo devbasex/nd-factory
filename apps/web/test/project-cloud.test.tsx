@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setupResultText } from "../../../packages/contracts/test/fixtures/cloud-setup-result.ts";
 import type { Role } from "../src/app/operations.ts";
 import { buttonNamed, click, typeInto, unmountAll } from "./support/render.tsx";
 import { choose, dialogButton, handlerOf, LOST, net, PROJECT, PROJECT_ID, resetBrowser, type Row, rowsReady, section, settingsScreen, TEAM_A, TEAM_B, until } from "./support/project-settings-world.tsx";
@@ -8,16 +9,23 @@ import { choose, dialogButton, handlerOf, LOST, net, PROJECT, PROJECT_ID, resetB
 beforeEach(resetBrowser);
 afterEach(unmountAll);
 
-describe("クラウドの連携（#1019）", () => {
-  const ROLE = "arn:aws:iam::123456789012:role/acme-deploy";
-  const PROVIDER = "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/acme-pool/providers/nd-factory";
-  const EMPTY = { issuer: "https://api.example.com/oidc/cloud", subject: `${TEAM_A}:${PROJECT_ID}`, aws: null, gcp: null };
-  const AWS = { ...EMPTY, aws: { role_arn: ROLE, delivery: "ask" } };
-  const withFederation = (cloud_federation: unknown) => handlerOf({ "projects.get": () => ({ ok: true, item: { ...PROJECT, cloud_federation } }) });
+const ACCOUNT = "123456789012";
+const TRUST = { issuer: "https://api.example.com/oidc/cloud", subject: `${TEAM_A}:${PROJECT_ID}` };
+const roleArn = (name: string) => `arn:aws:iam::${ACCOUNT}:role/${name}`;
+const PROVIDER = `//iam.googleapis.com/projects/${ACCOUNT}/locations/global/workloadIdentityPools/acme-pool/providers/nd-factory`;
+type Result = Parameters<typeof setupResultText>[0];
+const awsResult = (more: Partial<Result> = {}) => setupResultText({ cloud: "aws", ...TRUST, account: { number: ACCOUNT, id: null }, candidates: [{ value: roleArn("acme-deploy"), permissions: ["ReadOnlyAccess"] }], ...more });
+const gcpResult = (more: Partial<Result> = {}) => setupResultText({ cloud: "gcp", ...TRUST, account: { number: ACCOUNT, id: "acme-prod" }, candidates: [{ value: PROVIDER, permissions: ["roles/viewer"] }], ...more });
+
+describe("クラウドの連携（#1019・#4167）", () => {
+  const EMPTY = { ...TRUST, aws: null, gcp: null };
+  const AWS = { ...EMPTY, aws: { role_arn: roleArn("acme-deploy"), delivery: "ask" } };
+  const withFederation = (cloud_federation: unknown, name: string) => handlerOf({ "projects.get": () => ({ ok: true, item: { ...PROJECT, name, cloud_federation } }) });
   const part = (host: HTMLElement, cloud: "aws" | "gcp") => section(host, "cloud-federation").querySelector<HTMLElement>(`[data-cloud="${cloud}"]`)!;
-  const field = (host: HTMLElement, cloud: "aws" | "gcp", k = 0) => part(host, cloud).querySelectorAll<HTMLInputElement>("input")[k]!;
-  async function opened(federation: unknown, role: Role = "owner") {
-    const view = settingsScreen(withFederation(federation), { role });
+  const paste = (host: HTMLElement, cloud: "aws" | "gcp", text: string) => typeInto(part(host, cloud).querySelector("textarea"), text);
+  const saveOf = (host: HTMLElement, cloud: "aws" | "gcp") => buttonNamed(part(host, cloud), "保存")!;
+  async function opened(federation: unknown, role: Role = "owner", name = "acme-web") {
+    const view = settingsScreen(withFederation(federation, name), { role });
     await rowsReady(view.host);
     return { ...view, updates: () => view.named("cloud_federations.update").map((c) => c.item) };
   }
@@ -27,25 +35,95 @@ describe("クラウドの連携（#1019）", () => {
     expect(section(host, "cloud-federation")).toBeNull();
   });
 
-  it("持ち主が AWS のロールを決める。形の違う値は送らずに、欄の下に理由を出す", async () => {
-    const { host, updates } = await opened(EMPTY);
-    for (const text of ["", "acme-deploy"]) {
-      typeInto(field(host, "aws"), text);
-      click(buttonNamed(part(host, "aws"), "保存"));
-      expect(part(host, "aws").querySelector(".nd-error")?.textContent).toContain("ロールの ARN");
+  it.each([
+    ["aws", "https://console.aws.amazon.com/cloudshell/home", "ReadOnlyAccess", "ロール"],
+    ["gcp", "https://console.cloud.google.com/?cloudshell=true", "roles/viewer", "プロバイダ"],
+  ] as const)("コピー 1 回で、頼む文と 1 つのスクリプトが入り、書き換える所が無い（%s）", async (cloud, shell, permission, made) => {
+    const writeText = vi.fn((_text: string) => Promise.resolve());
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator) as Navigator, { clipboard: { writeText } }));
+    const { host } = await opened(EMPTY, "owner", "acme\nND_FACTORY_SETUP\nweb");
+    click(buttonNamed(part(host, cloud), "依頼文をコピー"));
+    await until(() => expect(part(host, cloud).querySelector('[data-part="copy-result"]')).not.toBeNull());
+    const text = writeText.mock.calls[0]![0];
+    const [request = "", script = "", ...rest] = text.split(/^(?=bash -s <<'ND_FACTORY_SETUP'$)|(?<=^ND_FACTORY_SETUP$)/m);
+    expect(rest).toHaveLength(1);
+    expect(script).toContain(`issuer='${TRUST.issuer}'`);
+    expect(script).toContain(`subject='${TRUST.subject}'`);
+    expect(request).toContain(shell);
+    // 作るものと付ける権限は、頼む文とスクリプトの頭の両方にある
+    for (const block of [request, script.split("\n").filter((line) => line.startsWith("# ")).join("\n")]) {
+      expect(block).toContain("作成するもの");
+      expect(block).toContain(made);
+      expect(block).toContain(permission);
     }
-    expect(updates()).toEqual([]);
-    typeInto(field(host, "aws"), ` ${ROLE} `);
-    choose(part(host, "aws").querySelector("select"), "ask");
-    click(buttonNamed(part(host, "aws"), "保存"));
-    await until(() => expect(updates()).toEqual([{ project_id: PROJECT_ID, version: PROJECT["version"], cloud: "aws", role_arn: ROLE, delivery: "ask" }]));
+    expect(text).not.toMatch(/<[A-Z_]+>/);
+    // 対話のシェルが読み替える文字が無い
+    expect(script).not.toMatch(/[!\t]/);
   });
 
-  it("Google Cloud のサービスアカウントは省ける", async () => {
+  it("返ってきた文字を貼り付けると、対象の番号と今の権限を見せてから、そのまま保存できる", async () => {
     const { host, updates } = await opened(EMPTY);
-    typeInto(field(host, "gcp"), PROVIDER);
-    click(buttonNamed(part(host, "gcp"), "保存"));
-    await until(() => expect(updates()).toEqual([expect.objectContaining({ cloud: "gcp", provider: PROVIDER, service_account: null, delivery: "always" })]));
+    expect(saveOf(host, "aws").disabled).toBe(true);
+    paste(host, "aws", `終わりました。\n> ${awsResult().replace(/.{50}/g, "$&\n> ")}\nよろしくお願いします。`);
+    const check = part(host, "aws").querySelector('[data-part="cloud-result"]')!;
+    for (const text of [ACCOUNT, roleArn("acme-deploy"), "ReadOnlyAccess"]) expect(check.textContent).toContain(text);
+    expect(check.querySelector('[data-part="cloud-strong"], [data-part="cloud-hidden"]')).toBeNull();
+    expect(updates()).toEqual([]);
+    click(saveOf(host, "aws"));
+    await until(() => expect(updates()).toEqual([{ project_id: PROJECT_ID, version: PROJECT["version"], cloud: "aws", role_arn: roleArn("acme-deploy"), delivery: "always" }]));
+  });
+
+  it("Google Cloud は、サービスアカウントも一緒に保存する。強い権限と、読めない範囲があることを伝える", async () => {
+    const { host, updates } = await opened(EMPTY);
+    const service_account = "deploy@acme-prod.iam.gserviceaccount.com";
+    paste(host, "gcp", gcpResult({ candidates: [{ value: PROVIDER, service_account, permissions: ["roles/editor"] }], hidden: true }));
+    const check = part(host, "gcp").querySelector('[data-part="cloud-result"]')!;
+    for (const text of [`${ACCOUNT}（acme-prod）`, service_account, "roles/editor"]) expect(check.textContent).toContain(text);
+    expect(check.querySelector('[data-part="cloud-strong"]')).not.toBeNull();
+    expect(check.querySelector('[data-part="cloud-hidden"]')!.textContent).toContain("ほかにも権限があるかもしれません");
+    click(saveOf(host, "gcp"));
+    await until(() => expect(updates()).toEqual([expect.objectContaining({ cloud: "gcp", provider: PROVIDER, service_account, delivery: "always" })]));
+  });
+
+  it("使えるものが 2 つ以上なら、すべてと今の権限を出し、1 つを選ぶまで保存できない", async () => {
+    const { host, updates } = await opened(EMPTY);
+    paste(host, "aws", awsResult({ candidates: [{ value: roleArn("acme-deploy"), permissions: ["ReadOnlyAccess"] }, { value: roleArn("acme-admin"), permissions: ["AdministratorAccess", "inline:extra"] }] }));
+    const radios = [...part(host, "aws").querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    expect(radios.map(({ checked }) => checked)).toEqual([false, false]);
+    expect(part(host, "aws").textContent).toContain("AdministratorAccess, 独自のポリシー（extra）");
+    expect(saveOf(host, "aws").disabled).toBe(true);
+    click(radios[1]);
+    click(saveOf(host, "aws"));
+    await until(() => expect(updates()).toEqual([expect.objectContaining({ role_arn: roleArn("acme-admin") })]));
+  });
+
+  it.each([
+    ["別のプロジェクト", awsResult({ subject: `${TEAM_B}:${PROJECT_ID}` })],
+    ["別のクラウド", gcpResult()],
+    ["欠けている", awsResult().slice(0, -6)],
+    ["見つかりません", "終わりました"],
+  ])("読めない文字は、保存せずに理由を出す（%s）", async (reason, text) => {
+    const { host, updates } = await opened(EMPTY);
+    paste(host, "aws", text);
+    expect(part(host, "aws").querySelector(".nd-error")?.textContent).toContain(reason);
+    click(saveOf(host, "aws"));
+    expect(saveOf(host, "aws").disabled).toBe(true);
+    expect(updates()).toEqual([]);
+  });
+
+  it("設定済みのクラウドは、値を見せて「管理者に頼む」を閉じておく。値を直に入れる欄は無い", async () => {
+    const { host } = await opened(AWS);
+    expect(part(host, "aws").textContent).toContain(roleArn("acme-deploy"));
+    expect(part(host, "aws").querySelectorAll("input, textarea")).toHaveLength(0);
+    expect(buttonNamed(part(host, "aws"), "管理者に頼んで設定し直す")?.getAttribute("aria-expanded")).toBe("false");
+    expect(buttonNamed(part(host, "gcp"), "管理者に頼む")?.getAttribute("aria-expanded")).toBe("true");
+    expect([...part(host, "gcp").querySelectorAll("input, textarea")].map(({ tagName }) => tagName)).toEqual(["TEXTAREA"]);
+  });
+
+  it("渡すときは、選ぶとすぐ保存する", async () => {
+    const { host, updates } = await opened(AWS);
+    choose(part(host, "aws").querySelector("select"), "always");
+    await until(() => expect(updates()).toEqual([expect.objectContaining({ role_arn: roleArn("acme-deploy"), delivery: "always" })]));
   });
 
   it("決めたクラウドだけを削除でき、移管の確認で引き継がれないと伝える", async () => {
@@ -59,47 +137,17 @@ describe("クラウドの連携（#1019）", () => {
     await until(() => expect(updates()).toEqual([expect.objectContaining({ cloud: "aws", role_arn: null })]));
   });
 
-  it("まだ設定していないクラウドは準備の手順を開いておき、設定したクラウドは閉じておく（#1545）", async () => {
-    const { host } = await opened(AWS);
-    expect(buttonNamed(part(host, "aws"), "クラウド側の準備の手順")?.getAttribute("aria-expanded")).toBe("false");
-    expect(part(host, "aws").querySelector('[data-part="cloud-guide"]')).toBeNull();
-    expect(buttonNamed(part(host, "gcp"), "クラウド側の準備の手順")?.getAttribute("aria-expanded")).toBe("true");
-    expect(part(host, "gcp").querySelector('[data-part="cloud-guide"]')).not.toBeNull();
-  });
-
-  it("手順のコマンドに、発行者の URL とこのプロジェクトの sub を埋める", async () => {
-    const { host } = await opened(EMPTY);
-    for (const cloud of ["aws", "gcp"] as const) {
-      const commands = part(host, cloud).querySelector('[data-part="cloud-guide"]')!.textContent;
-      expect(commands).toContain(EMPTY.issuer);
-      expect(commands).toContain(EMPTY.subject);
-    }
-    // 信頼ポリシーは、発行者の URL から https:// を除いた名前で、対象者と sub の両方を条件にする
-    const trust = [...part(host, "aws").querySelectorAll("pre")].map((pre) => /<<'EOF'\n([\s\S]*)\nEOF\n/.exec(pre.textContent)?.[1]).find((text) => text !== undefined);
-    expect((JSON.parse(trust!) as { Statement: { Condition: unknown }[] }).Statement[0]!.Condition).toEqual({
-      StringEquals: { "api.example.com/oidc/cloud:aud": "sts.amazonaws.com", "api.example.com/oidc/cloud:sub": EMPTY.subject },
-    });
-  });
-
-  it("Google Cloud の手順は、要る API を有効にするコマンドから始まる（#1434）", async () => {
-    const { host } = await opened(EMPTY);
-    const first = part(host, "gcp").querySelector('[data-part="cloud-guide"] pre')!.textContent;
-    expect(first).toMatch(/^gcloud services enable /);
-    for (const api of ["iam", "sts", "iamcredentials", "cloudresourcemanager"]) expect(first).toContain(` ${api}.googleapis.com`);
-  });
-
   it("メンバーには値だけを出す", async () => {
     const { host } = await opened(AWS, "member");
-    expect(part(host, "aws").textContent).toContain(ROLE);
+    expect(part(host, "aws").textContent).toContain(roleArn("acme-deploy"));
     expect(part(host, "gcp").textContent).toContain("設定されていません");
-    expect(section(host, "cloud-federation").querySelectorAll("button, input, select")).toHaveLength(0);
+    expect(section(host, "cloud-federation").querySelectorAll("button, input, select, textarea")).toHaveLength(0);
   });
 });
 
 describe("クラウドの連携の保存と「元に戻す」（#2449）", () => {
-  const role = (name: string) => `arn:aws:iam::123456789012:role/${name}`;
-  const GCP = { provider: "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/acme-pool/providers/nd-factory", service_account: "deploy@acme-project.iam.gserviceaccount.com", delivery: "ask" };
-  const AWS = { role_arn: role("acme-deploy"), delivery: "ask" };
+  const GCP = { provider: PROVIDER, service_account: "deploy@acme-project.iam.gserviceaccount.com", delivery: "ask" };
+  const AWS = { role_arn: roleArn("acme-deploy"), delivery: "ask" };
   type Clouds = { aws: Row | null; gcp: Row | null };
 
   /** 版を照らして、送ったクラウドだけを変える作り物のサーバー。answers は、変更の応答を順に決める（尽きたら成功） */
@@ -119,7 +167,7 @@ describe("クラウドの連携の保存と「元に戻す」（#2449）", () =>
     };
     const view = settingsScreen(
       handlerOf({
-        "projects.get": () => ({ ok: true, item: { ...PROJECT, version: state.version, shared_document_repository: state.place, cloud_federation: { issuer: "https://api.example.com/oidc/cloud", subject: "acme", aws: state.aws, gcp: state.gcp } } }),
+        "projects.get": () => ({ ok: true, item: { ...PROJECT, version: state.version, shared_document_repository: state.place, cloud_federation: { ...TRUST, aws: state.aws, gcp: state.gcp } } }),
         "cloud_federations.update": update,
         "shared_document_places.update": ({ project_id, version, github_repo }) => {
           if (version !== state.version) return { ok: false, status: 409, reason: "version_mismatch" };
@@ -138,7 +186,12 @@ describe("クラウドの連携の保存と「元に戻す」（#2449）", () =>
       answers,
       part,
       press,
-      field: (cloud: "aws" | "gcp", k = 0) => part(cloud).querySelectorAll<HTMLInputElement>("input")[k]!,
+      /** 「管理者に頼む」を開いて、AWS のロールの結果を貼り付ける */
+      paste: (name: string) => {
+        if (part("aws").querySelector("textarea") === null) press("aws", "管理者に頼");
+        typeInto(part("aws").querySelector("textarea"), awsResult({ candidates: [{ value: roleArn(name) }] }));
+      },
+      shown: (cloud: "aws" | "gcp") => part(cloud).querySelector("dl")?.textContent ?? "",
       below: (item: string) => view.host.querySelector(`[data-item="${item}"] [data-part="below"]`),
       result: (cloud: "aws" | "gcp") => part(cloud).querySelector("[data-save-result]"),
       sent: () => view.named("cloud_federations.update").map(({ item }) => item),
@@ -150,7 +203,7 @@ describe("クラウドの連携の保存と「元に戻す」（#2449）", () =>
 
   it("保存の結果をそのクラウドの欄の下にだけ出し、「元に戻す」は前の値を、保存した後の版で送る", async () => {
     const page = await opened({ aws: AWS });
-    typeInto(page.field("aws"), role("acme-admin"));
+    page.paste("acme-admin");
     page.press("aws", "保存");
     await page.settled("aws", "クラウドの連携を保存しました");
     expect(page.result("aws")!.querySelector('[role="status"]')).not.toBeNull();
@@ -158,83 +211,81 @@ describe("クラウドの連携の保存と「元に戻す」（#2449）", () =>
     expect(page.host.querySelector('[data-item="cloud-federation"] [data-part="below"]')).toBeNull();
     page.press("aws", "元に戻す");
     await page.settled("aws", "元に戻しました");
-    expect(page.sent().map(({ version, role_arn, delivery }) => [version, role_arn, delivery])).toEqual([[1, role("acme-admin"), "ask"], [2, role("acme-deploy"), "ask"]]);
-    expect(page.field("aws").value).toBe(role("acme-deploy"));
+    expect(page.sent().map(({ version, role_arn, delivery }) => [version, role_arn, delivery])).toEqual([[1, roleArn("acme-admin"), "ask"], [2, roleArn("acme-deploy"), "ask"]]);
+    expect(page.shown("aws")).toContain(roleArn("acme-deploy"));
     expect(buttonNamed(page.part("aws"), "元に戻す")).toBeUndefined();
   });
 
   it("初めての保存を元に戻すと、設定の無い状態に戻る", async () => {
     const page = await opened();
-    typeInto(page.field("aws"), role("acme-deploy"));
+    page.paste("acme-deploy");
     page.press("aws", "保存");
     await page.settled("aws", "保存しました");
     page.press("aws", "元に戻す");
     await page.settled("aws", "元に戻しました");
     expect(page.state.aws).toBeNull();
-    expect(page.field("aws").value).toBe("");
+    expect(page.part("aws").textContent).toContain("設定されていません");
   });
 
-  it("削除を元に戻すと、どの欄も前の値に戻る。フォーカスは、残る「保存」にある", async () => {
+  it("削除を元に戻すと、どの値も元に戻る。フォーカスは、残る「管理者に頼む」にある", async () => {
     const page = await opened({ gcp: GCP });
     page.press("gcp", "設定を削除");
     await page.settled("gcp", "設定を削除しました");
     expect(page.state.gcp).toBeNull();
-    expect(page.field("gcp").value).toBe("");
-    expect(document.activeElement).toBe(buttonNamed(page.part("gcp"), "保存"));
+    expect(page.part("gcp").textContent).toContain("設定されていません");
+    expect(document.activeElement).toBe(buttonNamed(page.part("gcp"), "管理者に頼"));
     page.press("gcp", "元に戻す");
     await page.settled("gcp", "元に戻しました");
     expect(page.state.gcp).toEqual(GCP);
-    expect([page.field("gcp").value, page.field("gcp", 1).value]).toEqual([GCP.provider, GCP.service_account]);
-    expect(document.activeElement).toBe(buttonNamed(page.part("gcp"), "保存"));
+    for (const text of [GCP.provider, GCP.service_account]) expect(page.shown("gcp")).toContain(text);
+    expect(document.activeElement).toBe(buttonNamed(page.part("gcp"), "管理者に頼"));
   });
 
   it.each([
-    ["保存", (page: Awaited<ReturnType<typeof opened>>) => (typeInto(page.field("aws"), role("acme-admin")), page.press("aws", "保存"))],
+    ["保存", (page: Awaited<ReturnType<typeof opened>>) => (page.paste("acme-admin"), page.press("aws", "保存"))],
     ["削除", (page: Awaited<ReturnType<typeof opened>>) => page.press("aws", "設定を削除")],
   ])("%sの後にほかで先に変わったら、「元に戻す」は送り直さずに今の状態を出す", async (_label, change) => {
     const page = await opened({ aws: AWS });
     change(page);
     await page.settled("aws", "しました");
-    page.other({ aws: { role_arn: role("acme-other"), delivery: "always" } });
+    page.other({ aws: { role_arn: roleArn("acme-other"), delivery: "always" } });
     page.press("aws", "元に戻す");
     await page.settled("aws", "ほかの端末か人が先に変更しました");
     expect(page.sent()).toHaveLength(2);
-    expect(page.state.aws!["role_arn"]).toBe(role("acme-other"));
-    expect(page.field("aws").value).toBe(role("acme-other"));
+    expect(page.state.aws!["role_arn"]).toBe(roleArn("acme-other"));
+    expect(page.shown("aws")).toContain(roleArn("acme-other"));
     expect([buttonNamed(page.part("aws"), "元に戻す"), buttonNamed(page.part("aws"), "もう一度")]).toEqual([undefined, undefined]);
   });
 
-  it("保存がほかの変更と重なったら、入力を残して今の設定を並べる。もう一度「保存」を押すと、今の版で送る", async () => {
+  it("保存がほかの変更と重なったら、貼り付けた文字を残して今の設定を出す。もう一度「保存」を押すと、今の版で送る", async () => {
     const page = await opened({ aws: AWS });
-    typeInto(page.field("aws"), role("acme-admin"));
-    page.other({ aws: { role_arn: role("acme-other"), delivery: "always" } });
+    page.paste("acme-admin");
+    page.other({ aws: { role_arn: roleArn("acme-other"), delivery: "always" } });
     page.press("aws", "保存");
     await page.settled("aws", "ほかの端末か人が先に変更しました");
-    expect(page.field("aws").value).toBe(role("acme-admin"));
-    expect(page.part("aws").querySelector('[data-part="cloud-current"]')?.textContent).toContain(role("acme-other"));
+    expect(page.shown("aws")).toContain(roleArn("acme-other"));
+    expect(page.part("aws").querySelector('[data-part="cloud-result"]')!.textContent).toContain(roleArn("acme-admin"));
     page.press("aws", "保存");
     await page.settled("aws", "保存しました");
     expect(page.sent().map(({ version }) => version)).toEqual([1, 2]);
-    expect(page.part("aws").querySelector('[data-part="cloud-current"]')).toBeNull();
+    expect(page.part("aws").querySelector('[data-part="cloud-admin"]')).toBeNull();
   });
 
-  it("一方のクラウドを保存・削除しても、もう一方の書きかけを残す", async () => {
+  it("一方のクラウドを保存・削除しても、もう一方に貼り付けた文字を残す", async () => {
     const page = await opened({ aws: AWS });
-    typeInto(page.field("gcp"), "//iam.googleapis.com/projects/1");
-    choose(page.part("gcp").querySelector("select"), "ask");
-    typeInto(page.field("aws"), role("acme-admin"));
+    typeInto(page.part("gcp").querySelector("textarea"), gcpResult());
+    page.paste("acme-admin");
     page.press("aws", "保存");
     await page.settled("aws", "保存しました");
     page.press("aws", "設定を削除");
     await page.settled("aws", "削除しました");
-    expect(page.field("gcp").value).toBe("//iam.googleapis.com/projects/1");
-    expect(page.part("gcp").querySelector("select")!.value).toBe("ask");
+    expect(page.part("gcp").querySelector("textarea")!.value).toBe(gcpResult());
   });
 
   it("結果が分からなければ読み直して確かめ、届いていれば保存した結果と「元に戻す」を出す", async () => {
     const page = await opened();
     page.answers.push((apply) => (apply(), LOST));
-    typeInto(page.field("aws"), role("acme-deploy"));
+    page.paste("acme-deploy");
     page.press("aws", "保存");
     await page.settled("aws", "保存しました");
     expect(page.sent()).toHaveLength(1);
@@ -245,22 +296,23 @@ describe("クラウドの連携の保存と「元に戻す」（#2449）", () =>
 
   it("「元に戻す」が失敗したら、「もう一度」で同じ値へ戻せる", async () => {
     const page = await opened({ aws: AWS });
-    typeInto(page.field("aws"), role("acme-admin"));
+    page.paste("acme-admin");
     page.press("aws", "保存");
     await page.settled("aws", "保存しました");
     page.answers.push(() => ({ ok: false, status: 403, reason: "role_insufficient" }));
     page.press("aws", "元に戻す");
     await page.settled("aws", "保存できませんでした");
-    expect(page.field("aws").value).toBe(role("acme-admin"));
+    expect(page.shown("aws")).toContain(roleArn("acme-admin"));
     page.press("aws", "もう一度");
     await page.settled("aws", "元に戻しました");
-    expect(page.state.aws!["role_arn"]).toBe(role("acme-deploy"));
+    expect(page.state.aws!["role_arn"]).toBe(roleArn("acme-deploy"));
   });
 
   it("共有文書の置き場を変えたら、クラウドの連携の結果と「元に戻す」を消す。送っている間は、クラウドの連携を変えられない", async () => {
     const page = await opened({ aws: AWS });
     page.press("aws", "設定を削除");
     await page.settled("aws", "削除しました");
+    page.paste("acme-deploy");
     click(buttonNamed(section(page.host, "shared-documents"), "設定を削除"));
     expect(buttonNamed(page.part("aws"), "保存")!.disabled).toBe(true);
     await until(() => expect(page.below("shared-documents")?.textContent).toContain("元に戻す"));
@@ -283,7 +335,7 @@ describe("クラウドの連携の保存と「元に戻す」（#2449）", () =>
     page.press("aws", "設定を削除");
     await page.settled("aws", "削除しました");
     net.online = false;
-    typeInto(page.field("aws"), role("acme"));
+    page.press("aws", "管理者に頼む");
     expect(buttonNamed(page.part("aws"), "元に戻す")!.disabled).toBe(true);
     net.online = true;
     click(page.host.querySelector('[data-item="cloud-federation"] .nd-settings-head'));

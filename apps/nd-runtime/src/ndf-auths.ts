@@ -2,7 +2,7 @@ import type { AuthReport, MachineAuthLogin } from "@nd-factory/contracts/machine
 import type { SessionJobName, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import type { AuthStep, DeviceKind } from "@nd-factory/contracts/runtime-channel/auth";
 import { AUTH_LOGIN_TTL_SECONDS, type AuthLoginProblem, type NdfAuthKind, type NdfAuthStatus } from "@nd-factory/contracts/rows/local";
-import { createOpeningKey, type OpeningKey } from "@nd-factory/core/sealed-code";
+import { createLoginKey, createPendingReports, type LoginKey, waitForImage } from "./login-parts.ts";
 import { authContainerName, type ImageProgress, isImageFailure, type SessionManager } from "./session-containers.ts";
 import { CLI_MISSING } from "./session-jobs/auth-logins.ts";
 import { isErrno } from "./state.ts";
@@ -72,14 +72,9 @@ class LoginFailure extends Error {
 /** サーバーへまだ送っていない知らせ */
 type Reports = ReturnType<typeof createReports>;
 function createReports(onReport: () => void) {
-  let pending: AuthReport[] = [];
-
-  // 同じログインの知らせは、1 回の要求に 1 つずつしか載せられない。準備の知らせは、ほかの知らせに置き換わる
-  const report = (r: AuthReport): void => {
-    if (r.kind === "preparing" && pending.some((p) => p.login_id === r.login_id && p.kind !== "preparing")) return;
-    pending = [...pending.filter((p) => !(p.login_id === r.login_id && (p.kind === r.kind || p.kind === "preparing"))), r];
-    onReport();
-  };
+  // 同じログインの知らせは、1 回の要求に 1 つずつしか載せられない
+  const pending = createPendingReports<AuthReport>((r) => r.login_id, onReport);
+  const report = pending.add;
   /**
    * URL を出すまでの段階を知らせ、間隔ごとに送り直す。返す関数で送り直しを止める。
    * イメージの組み立ての進み具合を受ける関数を添える
@@ -101,13 +96,11 @@ function createReports(onReport: () => void) {
   const fail = (loginId: string, problem: AuthLoginProblem): void => report({ login_id: loginId, kind: "failed", problem });
 
   return {
-    pending: (): readonly AuthReport[] => pending,
+    pending: pending.all,
     report,
     preparing,
     fail,
-    drop: (gone: (r: AuthReport) => boolean): void => {
-      pending = pending.filter((r) => !gone(r));
-    },
+    drop: pending.drop,
   };
 }
 
@@ -117,29 +110,15 @@ function settle({ problem, trouble }: AuthStep, onProblem: NdfAuthDeps["onProble
   if (problem !== null) throw new LoginFailure(problem);
 }
 
-/**
- * イメージを用意する。待つ間にログインを取り消したら、用意の終わりを待たずに `cancelled` で投げる。
- * 用意そのものは、ほかのログインとセッションが同じものを待つので止めない。`steps` には、組み立ての進み具合と、用意が済んで CLI を起こすことを知らせる
- */
+/** 初回の準備の失敗は、CLI の失敗とまとめずに知らせる */
+function imageFailure(error: unknown): unknown {
+  if (isImageFailure(error)) return new LoginFailure("image_failed");
+  return isErrno(error, "ENOENT") ? new LoginFailure("cli_missing") : error;
+}
+
+/** イメージを用意する。待つ間にログインを取り消したら `cancelled` で投げる。`steps` には、組み立ての進み具合と、用意が済んで CLI を起こすことを知らせる */
 async function prepare(prepareLogin: NdfAuthDeps["prepareLogin"], signal: AbortSignal, steps: Preparing): Promise<void> {
-  const preparing = prepareLogin(steps.image).catch((error: unknown) => {
-    // 初回の準備の失敗は、CLI の失敗とまとめずに知らせる
-    if (isImageFailure(error)) throw new LoginFailure("image_failed");
-    throw isErrno(error, "ENOENT") ? new LoginFailure("cli_missing") : error;
-  });
-  let onAbort = (): void => undefined;
-  const aborted = new Promise<never>((_, reject) => {
-    onAbort = () => reject(new LoginFailure("cancelled"));
-    if (signal.aborted) onAbort();
-    else signal.addEventListener("abort", onAbort, { once: true });
-  });
-  // 取り消した後に用意が失敗しても、拾わずに捨てる
-  preparing.catch(() => undefined);
-  try {
-    await Promise.race([preparing, aborted]);
-  } finally {
-    signal.removeEventListener("abort", onAbort);
-  }
+  await waitForImage({ prepareLogin, signal, onImage: steps.image, aborted: () => new LoginFailure("cancelled"), failed: imageFailure });
   steps.starting();
 }
 
@@ -211,14 +190,13 @@ type LoginParts = { deps: NdfAuthDeps; reports: Reports; statuses: StatusReader 
 type ClaudeLogins = ReturnType<typeof createClaudeLogins>;
 function createClaudeLogins({ deps, reports, statuses }: LoginParts) {
   /** 認証コードを待つ Claude アカウントのログインの鍵 */
-  const keys = new Map<string, { key: OpeningKey; name: string; until: number }>();
+  const keys = new Map<string, { key: LoginKey; name: string }>();
 
   /** 取り消したら、コンテナを消して、打っている途中の CLI を終わらせる */
   const stopOnAbort = (login_id: string, signal: AbortSignal): void => signal.addEventListener("abort", () => void stopLogin(deps.jobs, login_id), { once: true });
 
   // Claude アカウントの 1 段目。待ちを残すコンテナの中で認可の URL を出させ、公開鍵を添えて知らせる。待ちに進めなければ、コンテナを消す
   const claudeUrl = async (login: MachineAuthLogin, name: string, signal: AbortSignal): Promise<void> => {
-    const key = await createOpeningKey();
     const steps = reports.preparing(login.login_id);
     let waiting = false;
     try {
@@ -230,7 +208,9 @@ function createClaudeLogins({ deps, reports, statuses }: LoginParts) {
       if (signal.aborted) throw new LoginFailure("cancelled");
       settle(step, deps.onProblem);
       if (url === null) throw new LoginFailure("ndf_mismatch");
-      keys.set(login.login_id, { key, name, until: deps.now() + LOGIN_MS });
+      // 期限は、URL を出した時から数える
+      const key = await createLoginKey(deps.now, LOGIN_MS);
+      keys.set(login.login_id, { key, name });
       reports.report({ login_id: login.login_id, kind: "waiting", url, user_code: null, public_key: key.publicKey });
       waiting = true;
     } finally {
@@ -247,15 +227,10 @@ function createClaudeLogins({ deps, reports, statuses }: LoginParts) {
     try {
       // nd ランタイムを起こし直して鍵を失ったか、期限を過ぎた
       if (opening === undefined || login.sealed === null) throw new LoginFailure("cli_failed");
-      if (deps.now() >= opening.until) throw new LoginFailure("expired");
-      let code: string;
-      try {
-        code = (await opening.key.open(login.sealed)).trim();
-      } catch {
-        throw new LoginFailure("rejected");
-      }
+      const opened = await opening.key.open(login.sealed);
+      if ("problem" in opened) throw new LoginFailure(opened.problem);
       stopOnAbort(login.login_id, signal);
-      settle(await deps.jobs.auth_login_code({ login_id: login.login_id, account: opening.name, code }), deps.onProblem);
+      settle(await deps.jobs.auth_login_code({ login_id: login.login_id, account: opening.name, code: opened.code }), deps.onProblem);
     } finally {
       await stopLogin(deps.jobs, login.login_id);
     }
@@ -408,7 +383,8 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
   return {
     accept: (logins, cancelled = []) => {
       const nowMs = deps.now();
-      for (const held of [claude.keys, devices.finished]) for (const [id, { until }] of held) if (nowMs >= until) held.delete(id);
+      for (const [id, { key }] of claude.keys) if (key.isExpired()) claude.keys.delete(id);
+      for (const [id, { until }] of devices.finished) if (nowMs >= until) devices.finished.delete(id);
       for (const id of cancelled) {
         const key = `${id}#cancelled`;
         if (working.has(key) || reports.pending().some((r) => r.login_id === id && r.kind === "failed" && r.problem === "cancelled")) continue;
@@ -442,6 +418,6 @@ export function createNdfAuthManager(deps: NdfAuthDeps): NdfAuthManager {
       while (tasks.size > 0) await Promise.all([...tasks]);
     },
     working: () => working.size > 0,
-    busy: () => working.size > 0 || [...claude.keys.values()].some(({ until }) => deps.now() < until),
+    busy: () => working.size > 0 || [...claude.keys.values()].some(({ key }) => !key.isExpired()),
   };
 }

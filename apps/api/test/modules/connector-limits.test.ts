@@ -8,7 +8,7 @@ import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { readUsableConnector } from "../../src/modules/local/connector-proofs.ts";
 import { featureFlagsOf } from "../../src/modules/saas/flags.ts";
 import { AT, base, CNN } from "./connector-harness.ts";
-import { delegation, human, MEMBER, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, world } from "./world.ts";
+import { delegation, human, MEMBER, OTHER_TEAM, OUTSIDER, OWNER, PRJ, refusal, SES, TEAM, uuid, world } from "./world.ts";
 
 // チームの上限の操作（docs/nd-factory/connector-connections.md の「チームの上限の操作」）。偽にするのは表の中身だけである
 
@@ -20,9 +20,11 @@ function setup({ on = ["connectors", "connectors.notion"] }: { on?: readonly str
   const w = world();
   // 種類のトグルの既定は種類ごとに違うので、On にしないものは Off と書く
   for (const name of ["connectors", "connectors.notion", "connectors.figma"]) w.table.seed("saas", writeRow(globalFlagCodec, { ...base, name, on: on.includes(name), updated_at: AT }));
-  // 書ける接続を、本人が 1 つ持つ
-  const connection: ConnectorConnectionRow = { ...base, connection_id: CNN, holder_id: MEMBER, connector: "notion", app: { kind: "auto", client_id: "acme-client" }, access: "write", state: "connected", connected_at: AT, updated_at: AT };
-  w.table.seed("connectors", writeRow(connectorConnectionWriterOf(connection), connection));
+  // 書ける接続を、本人が 2 つのチームに 1 つずつ持つ
+  for (const [connection_id, team_id] of [[CNN, TEAM], [`cnn_${uuid(0x63)}`, OTHER_TEAM]] as const) {
+    const connection: ConnectorConnectionRow = { ...base, connection_id, holder_id: MEMBER, connector: "notion", app: { kind: "auto", client_id: "acme-client" }, access: "write", state: "connected", team_id, connected_at: AT, updated_at: AT };
+    w.table.seed("connectors", writeRow(connectorConnectionWriterOf(connection), connection));
+  }
   // 表 connectors は、スタックが api-fn に許す操作の外を拒む
   const others = Object.fromEntries(["users", "teams", "projects", "saas", "audit", "idempotency", "secrets", "local"].map((name) => [name, [...MACHINE_API_GRANTS.local!]]));
   Object.assign(w.deps, { db: grantedDb(w.db, { ...others, connectors: API_FN_CONNECTOR_GRANTS }) });
@@ -35,7 +37,7 @@ function setup({ on = ["connectors", "connectors.notion"] }: { on?: readonly str
     row: () => w.table.row("connectors", connectorLimitKey({ holder_id: TEAM, connector: "notion" })),
     /** 中継が呼び出しのたびに行う確かめを、そのチームのセッションから行う */
     usable: async (teamId = TEAM) => {
-      const found = await readUsableConnector(w.db, flags, { userId: MEMBER, sessionId: SES, teamId, projectId: PRJ, accountGroup: undefined, isMission: false }, "notion", async () => false);
+      const found = await readUsableConnector(w.db, w.log, flags, { userId: MEMBER, sessionId: SES, team: { kind: "team", teamId }, projectId: PRJ, isMission: false }, "notion", async () => false);
       return found.ok ? found.access : found.refusal;
     },
   };

@@ -2,7 +2,7 @@ import { keepReplayed, unappliedOnFailure } from "@nd-factory/contracts/all-or-n
 import { isPending, missionClosedPath, resultSchemaOf, type OperationDef } from "@nd-factory/contracts/operation";
 import type { IdempotencyRow } from "@nd-factory/contracts/rows/idempotency";
 import { cognitoSubjectKey, sessionRevocationKey, type CognitoSubjectRow, type SessionRevocationRow } from "@nd-factory/contracts/rows/users";
-import { actorOfCreatedUser, auditItem, isAuditKept, type AuditActor, type AuditEntry } from "../audit.ts";
+import { actorOfCreatedUser, auditItem, definedOnly, isAuditKept, type AuditActor, type AuditEntry } from "../audit.ts";
 import { auditWriteOf, flushAudits, recordAudit, type AuditWrite } from "../audit-folds.ts";
 import { authenticate, idempotencyPrincipalKey, isFromTab, isSelf, SESSIONS_CREATE, SESSIONS_DELETE, type Principal } from "../auth/authenticate.ts";
 import { authorize, type ItemAuthz } from "../authorize.ts";
@@ -15,7 +15,7 @@ import { newId, type Id } from "../ids.ts";
 import { errorNameOf, type Logger } from "../log.ts";
 import { meterReads, readingOf, readWarningOf, writtenOf } from "../read-meter.ts";
 import { withStateChangeLog } from "../state-changes.ts";
-import { definedOnly, elementTargets, isRefusedItem, isRefusedRequest, itemAuditResult, okFactsOf, record, summaryPlace, summaryResult, summaryTargets } from "./audit-fields.ts";
+import { elementTargets, isRefusedItem, isRefusedRequest, itemAuditResult, okFactsOf, record, summaryPlace, summaryResult, summaryTargets } from "./audit-fields.ts";
 import { bodyFaultOf, problem, replayFingerprintOf } from "./http.ts";
 import type { AllowedAuthz, CheckRequester, DispatchDeps, DispatchResult, Handler, HandlerOutput, OperationCall, Problem, RequesterVerdict, WriteConflict } from "./types.ts";
 
@@ -167,6 +167,7 @@ type Handled = {
   readonly auditPlugin: HandlerOutput["auditPlugin"];
   readonly auditMfa: HandlerOutput["auditMfa"];
   readonly auditFeature: HandlerOutput["auditFeature"];
+  readonly auditSecretView: HandlerOutput["auditSecretView"];
   readonly auditSaas: HandlerOutput["auditSaas"];
   readonly auditCounterparts: HandlerOutput["auditCounterparts"];
   // 実行の ID。組み直しの呼び直しでも同じ値を渡す
@@ -323,6 +324,9 @@ function resultOf(c: Ctx, value: unknown): ItemResult {
   return parsed.data as ItemResult;
 }
 
+// 何も確定しない読む要素か。シークレットの値を返す要素だけは、読む操作でも、記録と回数を確定してから返す
+const isReadOnly = (op: OperationDef, { auditSecretView }: Pick<HandlerOutput, "auditSecretView">): boolean => op.access === "read" && auditSecretView === undefined;
+
 function checkOutput(c: Ctx, output: HandlerOutput | undefined): HandlerOutput & { readonly conflicts: readonly (WriteConflict | undefined)[] } {
   const conflicts: unknown = output?.conflicts ?? [];
   const valid = output !== null && typeof output === "object" && Array.isArray(output.writes) && Array.isArray(conflicts) && conflicts.length <= output.writes.length;
@@ -330,7 +334,7 @@ function checkOutput(c: Ctx, output: HandlerOutput | undefined): HandlerOutput &
     c.req.log.error("ハンドラーの戻り値が操作の形に合わない", {});
     throw halt(503, "unavailable");
   }
-  if (c.op.access === "read" && output.writes.length > 0) {
+  if (isReadOnly(c.op, output) && output.writes.length > 0) {
     c.req.log.error("読む操作のハンドラーが書き込みを返した", {});
     throw halt(503, "unavailable");
   }
@@ -513,7 +517,7 @@ async function handle(c: Ctx, value: unknown, authz: AllowedAuthz, leased: Idemp
   if (output !== null && typeof output === "object" && output.unsettled === true) return failure(409, "in_progress");
   const checked = checkOutput(c, output);
   const createdUserId = principal.kind === "newcomer" ? (checked.createdUserId ?? null) : null;
-  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, auditSetting: checked.auditSetting, auditSettings: checked.auditSettings, auditGithub: checked.auditGithub, auditBrowser: checked.auditBrowser, auditContextExtension: checked.auditContextExtension, auditPlugin: checked.auditPlugin, auditMfa: checked.auditMfa, auditFeature: checked.auditFeature, auditSaas: checked.auditSaas, auditCounterparts: checked.auditCounterparts, attemptId, afterCommit: checked.afterCommit };
+  return { result: checked.result, writes: checked.writes, conflicts: checked.conflicts, leased, authz, item: value, createdUserId, auditSetting: checked.auditSetting, auditSettings: checked.auditSettings, auditGithub: checked.auditGithub, auditBrowser: checked.auditBrowser, auditContextExtension: checked.auditContextExtension, auditPlugin: checked.auditPlugin, auditMfa: checked.auditMfa, auditFeature: checked.auditFeature, auditSecretView: checked.auditSecretView, auditSaas: checked.auditSaas, auditCounterparts: checked.auditCounterparts, attemptId, afterCommit: checked.afterCommit };
 }
 
 const isHandled = (p: ItemResult | Handled): p is Handled => "writes" in p && "leased" in p;
@@ -542,7 +546,7 @@ async function settleElement(c: Ctx, index: number, handled: Handled): Promise<I
   let outcome: WriteOutcome;
   let slots: Owner[][];
   for (let rebuilds = 0; ; rebuilds += 1) {
-    if (op.access === "read" || (h.writes.length === 0 && h.leased === null)) return h.result;
+    if (isReadOnly(op, h) || (h.writes.length === 0 && h.leased === null)) return h.result;
     const part = partOf(req, principal, op, index, h, h.result, h.writes);
     const composed = compose([part], guards);
     slots = composed.slots;

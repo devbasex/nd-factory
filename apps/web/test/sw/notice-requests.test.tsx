@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetFrontFailures, frontFailures } from "../../src/offline/front-failures.ts";
 import { useNoticeRequests } from "../../src/sw/notice-requests.ts";
 import { render, unmountAll } from "../support/render.tsx";
 
@@ -15,7 +16,7 @@ function Page(props: Props) {
   useNoticeRequests(props);
   return null;
 }
-const pageOf = (over: Partial<Props> = {}): Props => ({ listed: new Set(), reload: vi.fn(), isClosed: async () => false, open: vi.fn(), ...over });
+const pageOf = (over: Partial<Props> = {}): Props => ({ listed: new Set(), reload: vi.fn(), isClosed: async () => false, open: vi.fn(), phoneAsked: vi.fn(), ...over });
 const send = async (data: unknown) => {
   const port = { postMessage: vi.fn() };
   await act(async () => void worker.dispatchEvent(Object.assign(new Event("message"), { data, ports: [port] })));
@@ -30,6 +31,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   unmountAll();
+  forgetFrontFailures();
   Reflect.deleteProperty(navigator, "serviceWorker");
 });
 
@@ -86,6 +88,26 @@ describe("タブの印（#3678）", () => {
 });
 
 describe("押した通知の頼み", () => {
+  it("見えるようになるたびに印を知らせ直し、開けなかった依頼を受け取れるようにする（#4121）", async () => {
+    render(<Page {...pageOf()} />);
+    await act(async () => {});
+    const show = async (state: DocumentVisibilityState) => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+      await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    };
+    await show("hidden");
+    expect(told).toHaveBeenCalledTimes(1);
+    await show("visible");
+    expect(told).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
+  });
+
+  it("知らされた段階を、決めた項目と名前の形だけで覚える（#4121）", async () => {
+    render(<Page {...pageOf()} />);
+    await send({ type: "notice-presses", presses: [{ at: 1, windows: 2, focus: ["NotAllowedError", "目印の 文"], opened: null, url: "/approvals" }] });
+    expect(frontFailures().presses).toEqual([{ at: 1, windows: 2, focus: ["NotAllowedError", "unknown"], opened: null }]);
+  });
+
   it("フロントの中の場所だけを開き、ほかのオリジンと知らない頼みは無視する", async () => {
     const page = pageOf();
     render(<Page {...page} />);

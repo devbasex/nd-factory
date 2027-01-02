@@ -278,7 +278,9 @@ describe("再開で渡すシークレット", () => {
       else await at.operate("resume");
       expect(at.row()).toMatchObject({ state: "resuming", secret_ids: [] });
       expect(at.row().account_secrets_seen).not.toBe("0".repeat(64));
-      const { account_secrets_seen: _digest, ...same } = at.row();
+      // ストレージが空くのを待つことになったとき、文での再開だけが自動で続く（#4254）
+      expect(at.row().start_automatic).toBe(way === "message" ? true : undefined);
+      const { account_secrets_seen: _digest, start_automatic: _automatic, ...same } = at.row();
       seen.push(same);
     }
     expect(seen[0]).toEqual(seen[1]);

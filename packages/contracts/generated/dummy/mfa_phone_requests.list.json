@@ -1,0 +1,71 @@
+{
+"operation": "mfa_phone_requests.list",
+"normal": [
+{
+"ok": true,
+"items": [
+{
+"role": "requester",
+"request_id": "mfp_01935b4e-7c2a-7d10-8f3e-00000000fa21",
+"state": "waiting",
+"expires_at": "2026-01-03T00:05:00.000Z"
+}
+],
+"next_cursor": null
+}
+],
+"empty": {
+"ok": true,
+"items": [],
+"next_cursor": null
+},
+"edge": [
+{
+"ok": true,
+"items": [],
+"next_cursor": null
+},
+{
+"ok": true,
+"items": [
+{
+"role": "answerer",
+"request_id": "mfp_01935b4e-7c2a-7d10-8f3e-00000000fa21",
+"operation": "mfa_methods.delete",
+"os": "macos",
+"browser": "Chrome",
+"created_at": "2026-01-03T00:00:00.000Z",
+"expires_at": "2026-01-03T00:05:00.000Z",
+"options_json": "{\"challenge\":\"EXAMPLE-challenge\"}"
+}
+],
+"next_cursor": null
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+}
+],
+"byRole": null,
+"after": {},
+"byProject": null,
+"refusals": null
+}

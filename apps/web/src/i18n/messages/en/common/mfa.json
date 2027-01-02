@@ -13,5 +13,165 @@
     "codes_locked": "After repeated failures, authenticator app codes are not accepted until you verify with a passkey or a recovery code",
     "unknown": "If this was not you, change the password of the Google or GitHub account you sign in with, and recreate your registered secrets at the services that issued them.",
     "open": "Open multi-factor authentication settings"
+  },
+  "phoneCheck": {
+    "title": {
+      "ask": "Confirm the action on your PC",
+      "answered": "Confirmed",
+      "wrong": "Wrong number",
+      "refused": "Declined",
+      "ended": "This request has ended"
+    },
+    "operation": "Action",
+    "pc": "PC",
+    "at": "Time",
+    "operations": {
+      "mfa_methods_create": "Add a multi-factor authentication method",
+      "mfa_methods_delete": "Delete a multi-factor authentication method",
+      "mfa_recovery_codes_create": "Recreate recovery codes",
+      "secret_values_get": "Show a secret value"
+    },
+    "pcName": "{{browser}} on {{os}}",
+    "pcUnknown": "Unknown PC",
+    "enter": "Enter the 2-digit number shown on your PC.",
+    "hint": "The fingerprint or face check starts when you enter the second digit. After you confirm, that PC can continue important actions for 2 hours.",
+    "digits": "Entered number: {{digits}}",
+    "noDigits": "Entered number: none",
+    "pad": "Number",
+    "erase": "Erase",
+    "start": "Confirm with fingerprint or face",
+    "again": "The check did not start or was closed. Press the button to start it.",
+    "retype": "Re-enter the number",
+    "checking": "Respond with your fingerprint or face. Your device is showing the prompt.",
+    "sending": "Sending your answer…",
+    "unsent": "Your answer could not be sent. Enter the number again.",
+    "refuse": "I don't recognize this (decline)",
+    "answered": "The action on your PC will continue. Return to your PC.",
+    "wrong": "This request can no longer be used. The action on your PC will not continue.",
+    "wrongNext": "Get a new number on your PC and try again.",
+    "refused": "The action on your PC was stopped.",
+    "refusedNext": "If you don't recognize it, change the password of the Google or GitHub account you sign in with.",
+    "ended": "It was already answered, timed out, or was replaced by a new request.",
+    "endedNext": "If you still need it, send it again from your PC.",
+    "loading": "Loading…",
+    "error": "The request could not be loaded.",
+    "reload": "Reload",
+    "offline": "You are offline. You can enter the number once you are connected."
+  },
+  "mfa": {
+    "title": {
+      "confirm": "Confirm it is you",
+      "connected": "You cannot confirm in this browser right now",
+      "first": "Register a way to confirm it is you",
+      "redo": "Register a new method",
+      "passkey": "Register a passkey",
+      "app": "Register an authenticator app",
+      "codes": "Save your recovery codes",
+      "lost": "Register your methods again"
+    },
+    "reason": {
+      "secret_values_get": "Confirm it is you before the secret value is shown.",
+      "mfa_methods_create": "Confirm it is you before a method is added.",
+      "mfa_methods_delete": "Confirm it is you before the method is deleted.",
+      "mfa_recovery_codes_create": "Confirm it is you before the recovery codes are recreated."
+    },
+    "keep": "After you confirm, this browser will not ask again until 2 hours after your last sensitive action.",
+    "back": "Back",
+    "offline": "You are offline. You can confirm and register once you are online.",
+    "unsent": "No result was received. Send it again.",
+    "unread": "Your registered methods could not be loaded.",
+    "redoOver": "The time to register again has passed, or your methods were changed in another browser. Confirm it is you again.",
+    "addApp": "If you also register an authenticator app, you can keep using it even if the nd-factory URL changes.",
+    "add": {
+      "passkey": "Register a passkey",
+      "app": "Use an authenticator app"
+    },
+    "passkey": {
+      "asking": "Answer with your passkey. Your device is asking for a fingerprint, face, or PIN.",
+      "again": "The check did not start or was closed. Press the button to start it.",
+      "wrong": "It could not be confirmed. Answer with your passkey again.",
+      "known": "A passkey on this device is already registered.",
+      "retry": "Ask for the passkey again",
+      "use": "Use a passkey"
+    },
+    "code": {
+      "label": "6-digit code in your authenticator app",
+      "send": "Confirm",
+      "wrong": "The code is wrong. Wait for the next code in the app and enter it.",
+      "use": "Use an authenticator app code"
+    },
+    "locked": {
+      "until": "After repeated wrong codes, codes are not accepted until {{until}}.",
+      "untilConfirmed": "After repeated wrong codes, authenticator app codes are not accepted until you confirm with a passkey or a recovery code."
+    },
+    "connected": {
+      "why": "An AI is using a tab in this browser. While it is connected, confirmation is not accepted, so that the AI cannot read secret values.",
+      "next": "Disconnect to continue. You can also use another device, such as your phone.",
+      "cut": "Disconnect and continue",
+      "cutting": "Disconnecting…",
+      "resume": "I disconnected it. Continue"
+    },
+    "first": {
+      "why": "This action needs a registered way to confirm it is you. Once registered, you can continue right away.",
+      "passkey": "Answer with a fingerprint, face, device PIN, or security key. There is no code to enter.",
+      "app": "Enter the 6-digit code shown in an app on your phone."
+    },
+    "redo": {
+      "why": "Register by {{until}}. Once registered, all previous methods stop working."
+    },
+    "app": {
+      "scan": "1. Scan the QR code with your authenticator app.",
+      "qr": "QR code to scan with your authenticator app",
+      "open": "Open in an app on this phone",
+      "manual": "If you cannot scan it",
+      "manualNext": "Enter this key in the app.",
+      "label": "2. 6-digit code shown in the app",
+      "send": "Register",
+      "over": "Time ran out, so a new QR code was made. Scan it again."
+    },
+    "codes": {
+      "title": "Recovery codes",
+      "added": "The method was registered.",
+      "renewed": "Recovery codes were recreated. Previous codes no longer work.",
+      "what": "Use these to register a method again if you lose your device. Each code works once. They cannot be shown again.",
+      "bothLost": "If you lose both your methods and your recovery codes, multi-factor authentication cannot be restored and secret values can no longer be shown. nd-factory administrators cannot restore it either.",
+      "download": "Download",
+      "saveFirst": "Copy or download the codes to continue. If you close without saving, you can recreate them in the multi-factor authentication settings.",
+      "next": "Continue",
+      "renew": "Recreate recovery codes",
+      "notReceived": "The recovery codes were not received. Recreate them to get new ones."
+    },
+    "lost": {
+      "open": "I cannot use any method",
+      "why": "Enter one of the recovery codes you saved when you registered.",
+      "send": "Next",
+      "wrong": "The recovery code is wrong or already used.",
+      "old": "Registering a new method stops all previous methods from working.",
+      "only": "Entering a code alone does not continue the original action.",
+      "notice": "You will be notified that you registered again.",
+      "noCode": "If you have no recovery code",
+      "noCodeNext": "Secret values cannot be shown. Conversations, approvals, and registering or replacing secrets keep working. If you need a value, recreate it at the service that issued it and register it."
+    },
+    "settings": {
+      "lead": "You confirm it is you only before sensitive actions, such as showing a secret value. You are not asked when you sign in.",
+      "offline": "You are offline. This is the last data received. You can register and delete once you are online.",
+      "moved": "The nd-factory URL has changed, so passkeys registered at the previous URL do not work. Register a new passkey.",
+      "unusable": "From the previous URL. Cannot be used",
+      "created": "Registered",
+      "lastUsed": "Last used",
+      "unused": "Not used yet",
+      "rename": "Rename",
+      "renameOf": "Rename \"{{name}}\"",
+      "name": "Name",
+      "save": "Save",
+      "remove": "Delete",
+      "removeOf": "Delete \"{{name}}\"",
+      "addPasskey": "Add a passkey",
+      "addApp": "Add an authenticator app",
+      "removed": "\"{{name}}\" was deleted.",
+      "renamed": "The name was changed.",
+      "left": "{{left}} left. Use them if you lose all your methods.",
+      "few": "Few codes are left. Recreate them."
+    }
   }
 }

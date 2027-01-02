@@ -7,6 +7,7 @@ import { LOCALE_KEY } from "../src/i18n/locales.ts";
 import { PANEL_LAYOUT_KEY } from "../src/screens/frame/kept-layout.ts";
 import { TERMINAL_RECORD_KEY } from "../src/screens/local/terminal-record.ts";
 import { SIGNOUT_FLAG_KEY, UNLINK_FLAG_KEY } from "../src/offline/signout-flag.ts";
+import { keepUnopened, takeUnopened } from "../src/sw/notice-presses.ts";
 import type { ApiSession } from "../src/offline/api-transport.ts";
 import { createConnectivity } from "../src/offline/connectivity.ts";
 import { type DeviceDb, openDeviceDb } from "../src/offline/db.ts";
@@ -293,6 +294,13 @@ describe("signoutPortOf", () => {
     const { port } = await portWith(cached);
     port.forgetMemory();
     expect(window.localStorage.getItem(PANEL_LAYOUT_KEY)).toBeNull();
+  });
+
+  it("メモリを捨てるときは、通知を押した後の段階と、開けなかった依頼の場所も消す（#4121）", async () => {
+    const { port } = await portWith(cached, { db: false });
+    await keepUnopened("https://app.example.invalid/approvals");
+    port.forgetMemory();
+    expect(await takeUnopened()).toBeUndefined();
   });
 
   it("このタブでもほかのタブでもサインアウトすると、このタブに残したターミナルの記録も消す", async () => {

@@ -53,11 +53,14 @@ const oauthConnector = z
     revokes_all: z.literal(true).optional(),
     // 最初の許可が書く権限も含む相手。本人がつないだ接続を、初めから「書く」として保存する
     starts_writable: z.literal(true).optional(),
+    // つないだアカウントの会社を、ID token のどの値で見分けるか。あれば、チームの会社のドメインと照らし、合わなければ接続を保存しない
+    company_claim: z.literal("hd").optional(),
     // 読むだけのときと、書くときに相手へ求める権限
     scopes: z.strictObject({ read: z.array(text), write: z.array(text) }),
     tools: uniqueTools(tool.extend({ server: text.optional(), rest: restCall.optional() })),
   })
   .refine(({ endpoints }) => endpoints.some(({ use }) => use === "authorize"), { message: "oauth の型は許可のページの URL を持つ" })
+  .refine(({ company_claim, app, scopes }) => company_claim === undefined || (app === "team" && scopes.read.includes("openid") && scopes.write.includes("openid")), { message: "会社を見分ける種類は、チームのアプリを使い、ID token を受ける権限（openid）を求める" })
   .refine(({ app, endpoints }) => app !== "auto" || endpoints.some(({ use }) => use === "register"), { message: "自動の登録は、登録の URL を持つ" })
   .refine(({ endpoints, tools }) => tools.every(({ rest }) => (rest === undefined) === endpoints.some(({ use }) => use === "mcp")), { message: "道具は、MCP サーバーか REST API のどちらか一方で呼ぶ" })
   .refine(({ endpoints, tools }) => tools.every(({ rest, server }) => rest !== undefined || endpoints.filter((one) => one.use === "mcp" && one.server === server).length === 1), { message: "道具を送る MCP サーバーは、ちょうど 1 つにする" })

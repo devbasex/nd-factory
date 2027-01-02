@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { idOf } from "@nd-factory/contracts/ids";
 import { type LocalEnvDefinition, parseLocalEnvDefinition } from "@nd-factory/contracts/local-env-definition";
-import { localEnvName, localEnvStatus, localEnvTailnetHost } from "@nd-factory/contracts/rows/local/local-envs";
+import { localEnvName, localEnvStatus, localEnvTailnetHost, localEnvWaiting } from "@nd-factory/contracts/rows/local/local-envs";
 import { z } from "zod";
 import { readTextOrNull, writeSmall } from "../state.ts";
 
@@ -35,6 +35,10 @@ export const localEnvRecord = z.object({
   caches_mb: time.default(0),
   /** 最後に始めようとしたとき、空きが足りなかった量 */
   shortage_mb: time.nullable().default(null),
+  /** 最後に始めようとしたとき、待っても通らない上限で断った理由と、今の値・上限・減らし方 */
+  refused: localEnvStatus.shape.refused.unwrap().nullable().default(null),
+  /** 待てば空く上限に達して、始めるのを待っている */
+  waiting: localEnvWaiting.nullable().default(null),
   /** 自分で張った Tailscale の `serve`。adding は張る途中、removing は外せずに残っている。本人がほかの用で張ったものは書かない */
   serve: z.object({ host: localEnvTailnetHost, port: z.int().min(1).max(65_535), phase: z.enum(["adding", "on", "removing"]) }).nullable().default(null),
   /** 頼まれた `serve` を張れなかった理由 */
@@ -45,6 +49,8 @@ export function servicesOf(definition: unknown): LocalEnvDefinition["services"] 
   const parsed = parseLocalEnvDefinition(definition);
   return parsed.ok ? parsed.definition.services : {};
 }
+/** 起こし始めたことがまだ無く、待っていることを出すためだけの覚え書きか */
+export const isUnstarted = ({ started_at }: Pick<LocalEnvRecord, "started_at">): boolean => started_at === 0;
 /** 止まっているか、起動できなかったか */
 export const isAtRest = ({ phase }: Pick<LocalEnvRecord, "phase">): boolean => phase === "stopped" || phase === "failed";
 export type LocalEnvStatus = z.infer<typeof localEnvStatus>;

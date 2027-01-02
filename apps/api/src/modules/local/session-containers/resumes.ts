@@ -18,7 +18,7 @@ import { whenFlagOn } from "../../saas/index.ts";
 import { failedAtLimit } from "../../teams/rules.ts";
 import { type Change, type ChangeItem, changeHandler } from "./changes.ts";
 import { type CheckContext, type Startable, consultationRefused, privateCheck, startable } from "./starts.ts";
-import { NOT_FOUND, STATE_MISMATCH, accepted, instruct, refuse } from "./rows.ts";
+import { NOT_FOUND, STATE_MISMATCH, type Patch, accepted, automaticBy, instruct, refuse } from "./rows.ts";
 import { accountSeen } from "./secrets.ts";
 import { closingLinks, discardingCarry, forced } from "./stops.ts";
 import { withoutMaterials } from "./consultations.ts";
@@ -47,17 +47,20 @@ async function resumable(deps: LocalDeps, ctx: CheckContext, machine: MachineRow
 }
 
 export const resume = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
-  if (item.to_machine_id !== undefined && item.to_machine_id !== row.machine_id) return await startMove(deps, row, ctx, item, item.to_machine_id);
+  if (item.to_machine_id !== undefined && item.to_machine_id !== row.machine_id) {
+    const target = await ownMachine(ctx, item.to_machine_id);
+    return target === null ? NOT_FOUND : await startMove(deps, row, ctx, item, target, automaticBy(ctx.principal));
+  }
   if (row.state === "stopping") return await cancelStop(deps, row, ctx, machine);
   if (row.state === "deleting" || row.state === "moved") return STATE_MISMATCH;
   // コンテナは動いているが Claude Code だけが終わったセッションは、始め直す
   const isEnded = row.state === "running" && row.instruction === null && isClaudeEnded(row, await readInputs(ctx.db, row.machine_id, ctx.clock.epochMs()));
   if (row.state !== "stopped" && row.state !== "failed" && !isEnded) return accepted(row);
-  return await startAgain(deps, row, ctx, machine, item);
+  return await startAgain(deps, row, ctx, machine, item, automaticBy(ctx.principal));
 };
 
 // 移してはならない理由。移してよければ null。held は移す先の PC にある行で、before はそのうちの同じセッションの行
-async function refusalToMove(ctx: HandlerContext, row: SessionContainerRow, target: MachineRow, held: readonly SessionContainerRow[], before: SessionContainerRow | undefined): Promise<HandlerOutput | null> {
+async function refusalToMove(ctx: CheckContext, row: SessionContainerRow, target: MachineRow, held: readonly SessionContainerRow[], before: SessionContainerRow | undefined): Promise<HandlerOutput | null> {
   if (row.state !== "stopped" || row.instruction !== null || row.moving_to !== undefined || (await openSourceOf(ctx.db, row)) !== null) return STATE_MISMATCH;
   // 移す先に行が残っていてよいのは、前に移してきて、もう動いていないものだけ
   if (before !== undefined && (before.state !== "moved" || before.instruction !== null)) return STATE_MISMATCH;
@@ -67,9 +70,7 @@ async function refusalToMove(ctx: HandlerContext, row: SessionContainerRow, targ
 
 // 停止中のセッションを、自分の別の PC で再開する（docs/nd-factory/session-move.md）。移す先の PC で再開と同じ照らしを通し、渡す組は選ばなければ今の組を写す。
 // 元の行は、移す先が起こしてよいかを確かめるまで停止中のままで、元の PC で再開すると取りやめになる
-async function startMove(deps: LocalDeps, row: SessionContainerRow, ctx: HandlerContext, item: ChangeItem, to: string): Promise<HandlerOutput> {
-  const target = await ownMachine(ctx, to);
-  if (target === null) return NOT_FOUND;
+export async function startMove(deps: LocalDeps, row: SessionContainerRow, ctx: CheckContext, item: ChangeItem, target: MachineRow, automatic: Automatic): Promise<HandlerOutput> {
   const rows = await readContainers(ctx.db, target.machine_id);
   const before = rows.find((r) => r.session_id === row.session_id);
   // 同じ指示の 2 回目
@@ -81,12 +82,17 @@ async function startMove(deps: LocalDeps, row: SessionContainerRow, ctx: Handler
   const checked = await resumable(deps, ctx, target, row, { secret_ids: item.secret_ids ?? row.secret_ids ?? [], clouds: item.clouds ?? row.clouds ?? [] });
   if ("result" in checked) return checked;
   const branches = await movedBranches(ctx.db, row, { machine_id: target.machine_id, session_id: row.session_id }, maySplitBranches({ db: ctx.db, stableReads: deps.stableReads ?? 0, ...(deps.log === undefined ? {} : { log: deps.log }) }, target.user_id));
-  const moved = moveWrites(row, target, before, { team_id: checked.can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds], carried: { created_at: carry.created_at, omitted: carry.omitted }, ...branches.patch }, ctx.clock.iso());
+  const moved = moveWrites(row, target, before, { team_id: checked.can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds], carried: { created_at: carry.created_at, omitted: carry.omitted }, ...branches.patch, ...keptAutomatic(row, automatic) }, ctx.clock.iso());
   return accepted(moved.row, [...moved.writes, ...branches.writes, ...checked.can.checks]);
 }
 
-// 止まっているセッションを、照らしを通して始める指示に替える。別の PC へ移す準備の途中なら、取りやめる。前に作ったコピーは消し、古い中身で続けさせない
-export async function startAgain(deps: LocalDeps, row: SessionContainerRow, ctx: CheckContext, machine: MachineRow, item: ChangeItem): Promise<HandlerOutput> {
+type Automatic = Pick<Patch, "start_automatic">;
+// AI か仕組みの頼みがストレージの空きを待っている間に人が「再開」を押しても、その頼みは残す
+const keptAutomatic = (row: SessionContainerRow, automatic: Automatic): Automatic => (row.problem?.waiting?.resumes === true ? { start_automatic: true } : automatic);
+
+// 止まっているセッションを、照らしを通して始める指示に替える。別の PC へ移す準備の途中なら、取りやめる。前に作ったコピーは消し、古い中身で続けさせない。
+// automatic は、人の操作から呼ぶときだけ渡す
+export async function startAgain(deps: LocalDeps, row: SessionContainerRow, ctx: CheckContext, machine: MachineRow, item: ChangeItem, automatic: Automatic = { start_automatic: true }): Promise<HandlerOutput> {
   const checked = await resumable(deps, ctx, machine, row, item);
   if ("result" in checked) return checked;
   const { can } = checked;
@@ -94,7 +100,7 @@ export async function startAgain(deps: LocalDeps, row: SessionContainerRow, ctx:
   const now = ctx.clock.iso();
   // 相談を再開するときに選び直した材料
   const consultation = row.consultation === undefined || item.materials === undefined ? {} : { consultation: { ...withoutMaterials(row.consultation), ...(item.materials.length === 0 ? {} : { materials: [...item.materials] }) } };
-  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds], resumed_at: now, ...consultation, ...(await accountSeen(ctx.db, machine.user_id, row)) }, now);
+  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: can.teamId, secret_ids: [...checked.secretIds], clouds: [...checked.clouds], resumed_at: now, ...keptAutomatic(row, automatic), ...consultation, ...(await accountSeen(ctx.db, machine.user_id, row)) }, now);
   return await discardingCarry(deps, ctx.db, { ...out, writes: [...out.writes, ...(await retireTargetOf(ctx.db, row, now)), ...can.checks] }, [row.machine_id], row.session_id);
 }
 
@@ -104,7 +110,7 @@ async function cancelStop(deps: LocalDeps, row: SessionContainerRow, ctx: Handle
   const checked = await resumable(deps, ctx, machine, row, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] });
   if ("result" in checked) return checked;
   const now = ctx.clock.iso();
-  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: checked.can.teamId, resumed_at: now }, now);
+  const out = instruct(row, { state: "resuming", step: "image", instruction: "start", team_id: checked.can.teamId, resumed_at: now, ...automaticBy(ctx.principal) }, now);
   return { ...out, writes: [...out.writes, ...checked.can.checks] };
 }
 
@@ -113,13 +119,13 @@ async function cancelStop(deps: LocalDeps, row: SessionContainerRow, ctx: Handle
 const restart = (deps: LocalDeps): Change => async (row, ctx, machine, item) => {
   const start = restartStart(row);
   // 支度の途中に強制再起動を押したら、再開の印を残したまま強制に切り替える
-  if (start === "restarting" && item.force === true && row.force !== true) return instruct(row, { state: "stopping", step: "stop", instruction: "stop", restart_at: row.restart_at ?? ctx.clock.iso(), force: true }, ctx.clock.iso());
+  if (start === "restarting" && item.force === true && row.force !== true) return instruct(row, { state: "stopping", step: "stop", instruction: "stop", restart_at: row.restart_at ?? ctx.clock.iso(), force: true, ...automaticBy(ctx.principal) }, ctx.clock.iso());
   if (start === "restarting") return accepted(row);
   if (start === "refused") return STATE_MISMATCH;
   const checked = await resumable(deps, ctx, machine, row, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] });
   if ("result" in checked) return checked;
   const now = ctx.clock.iso();
-  const out = instruct(row, { state: "stopping", step: "stop", instruction: "stop", restart_at: now, ...forced(item.force) }, now);
+  const out = instruct(row, { state: "stopping", step: "stop", instruction: "stop", restart_at: now, ...forced(item.force), ...automaticBy(ctx.principal) }, now);
   return { ...out, writes: [...out.writes, ...checked.can.checks] };
 };
 

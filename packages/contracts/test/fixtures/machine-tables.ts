@@ -31,7 +31,8 @@ export const MACHINE_API_GRANTS: TableGrants = {
 export const CONNECTOR_FN_GRANTS: TableGrants = {
   connectors: ["GetItem", "Query", "PutItem", "DeleteItem", "Scan"],
   users: ["GetItem"],
-  teams: ["GetItem"],
+  // 索引は、前からの接続をチームに入れるために、本人の席を引く（#4198）
+  teams: ["GetItem", "QueryIndex"],
   projects: ["GetItem", "Query"],
   local: ["GetItem"],
   saas: ["Query"],
@@ -56,6 +57,18 @@ export const SECRET_INTAKE_GRANTS: TableGrants = {
   secrets: ["GetItem", "Query", "PutItem", "UpdateItem", "ConditionCheckItem"],
   // 確定した本人が、アカウントグループを分けているか（#3253）と、登録の間にグループが消えていないことの条件（行の版を進める。#3326）
   users: ["GetItem", "PutItem"],
+};
+
+// 登録済みのシークレットの値を返す関数（secret-view-fn。#4175）が触ってよいテーブルと操作。サインイン・追加認証・席と割り当て・トグル・手元の Chrome の接続を読み、
+// 確認の期限の延長・見た回数の行・操作の記録だけを書く。表 secrets は 1 行の読み取りだけ
+export const SECRET_VIEW_GRANTS: TableGrants = {
+  users: ["GetItem", "Query", "PutItem", "UpdateItem", "ConditionCheckItem"],
+  teams: ["GetItem", "QueryIndex", "ConditionCheckItem"],
+  projects: ["GetItem", "QueryIndex", "ConditionCheckItem"],
+  local: ["GetItem", "Query"],
+  saas: ["GetItem", "Query"],
+  secrets: ["GetItem"],
+  audit: ["PutItem"],
 };
 
 // api-fn が表 connectors に触ってよい操作。接続の操作（#3319）と、アカウントグループを消す前の確かめに使う

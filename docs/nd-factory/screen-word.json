@@ -1066,6 +1066,12 @@
         "other_product"
       ]
     },
+    "docs/nd-factory/test-procedure/mfa-phone.md": {
+      "lines": 10,
+      "reasons": [
+        "physical"
+      ]
+    },
     "docs/nd-factory/verification-browser.md": {
       "lines": 2,
       "reasons": [

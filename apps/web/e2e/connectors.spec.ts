@@ -11,7 +11,6 @@ type Row = Record<string, unknown>;
 
 const PAGE = "/me?item=plugins";
 const FIRST = { account_group: "default", name: "default" };
-const B = { account_group: "acg_01935b4e-7c2a-7d10-8f3e-00000000fa01", name: "取引先 B" };
 const FLOW = "01935b4e-7c2a-7d10-8f3e-00000000fbf0";
 const TEAM = { team_id: "team_01935b4e-7c2a-7d10-8f3e-00000000a001", name: "acme" };
 
@@ -19,6 +18,7 @@ const connection = (n: number, over: Row = {}): Row => ({
   connection_id: `cnn_01935b4e-7c2a-7d10-8f3e-00000000fb0${n}`,
   connector: "notion",
   host: null,
+  team_id: TEAM.team_id,
   account_group: "default",
   state: "connected",
   access: "read",
@@ -32,18 +32,19 @@ const connection = (n: number, over: Row = {}): Row => ({
   ...over,
 });
 
-type Options = { rows?: Row[]; groups?: Row[]; flags?: Record<string, boolean>; locale?: string; path?: string; revoked?: boolean };
+type Options = { rows?: Row[]; flags?: Record<string, boolean>; locale?: string; path?: string; revoked?: boolean };
 
 /** 接続の行を持つ作り物のサーバーと、押すと許可して戻す相手のページ */
-async function open(page: Page, { rows = [], groups = [FIRST], flags = {}, locale = "ja", path = PAGE, revoked = true }: Options = {}) {
+async function open(page: Page, { rows = [], flags = {}, locale = "ja", path = PAGE, revoked = true }: Options = {}) {
   const world = newWorld({ session: sessionRow() });
   pushLines(world, [humanLine(1)]);
   const server = { world, rows, started: {} as Row };
-  const changed = ({ connection_id, connector, account_group, state, enabled, version }: Row) => ({ ok: true, item: { connection_id, connector, account_group, state, enabled, version } });
+  const changed = ({ connection_id, connector, team_id, account_group, state, enabled, version }: Row) => ({ ok: true, item: { connection_id, connector, team_id, account_group, state, enabled, version } });
   world.replies = {
     "users.get": { ok: true, item: { ...SELF, locale } },
     "feature_flags.get": { ok: true, item: { flags: Object.entries({ plugins: true, account_groups: true, connectors: true, "connectors.notion": true, ...flags }).map(([name, on]) => ({ name, on })) } },
-    "account_groups.list": listOf(groups),
+    "teams.list": listOf([{ ...TEAM, my_role: "member" }]),
+    "account_groups.list": listOf([FIRST]),
     "plugins.list": listOf([]),
     "plugin_catalog.list": listOf([]),
     "connections.list": () => listOf(server.rows),
@@ -52,9 +53,9 @@ async function open(page: Page, { rows = [], groups = [FIRST], flags = {}, local
       return { ok: true, item: { state: FLOW, authorize_url: `https://mcp.example.com/authorize?state=${FLOW}`, expires_at: "2099-01-01T00:00:00.000Z" } };
     },
     "connections.complete": () => {
-      const { connection_id, account_group = "default" } = server.started;
+      const { connection_id } = server.started;
       const before = server.rows.find((row) => row["connection_id"] === connection_id);
-      const row = before === undefined ? connection(5, { account_group }) : { ...before, state: "connected", version: (before["version"] as number) + 1 };
+      const row = before === undefined ? connection(5) : { ...before, state: "connected", version: (before["version"] as number) + 1 };
       server.rows = [...server.rows.filter((one) => one !== before), row];
       return changed(row);
     },
@@ -173,28 +174,7 @@ for (const flag of ["connectors", "connectors.notion"]) {
   });
 }
 
-test("アカウントグループが 2 つなら、選んだグループにつながり、戻った後も選んだままで、行は選んでいるグループの分だけになる", async ({ page }) => {
-  const server = await open(page, { groups: [FIRST, B], rows: [connection(1)] });
-  await expect(row(page)).toHaveCount(1);
-  await picker(page).selectOption(B.account_group);
-  await expect(row(page)).toHaveCount(0);
-  await area(page).locator('[data-part="add-more"]').click();
-  await expect(adding(page).locator('[data-part="connect-in"]')).toHaveText("アカウントグループ「取引先 B」の接続になります。");
-  await offer(page).getByRole("button", { name: "Notion に接続する" }).click();
-  await allow(page);
-  await expect(note(page)).toContainText("Notion に接続しました");
-  await expect(picker(page)).toHaveValue(B.account_group);
-  await expect(row(page)).toHaveCount(1);
-  expect(server.started).toMatchObject({ connector: "notion", account_group: B.account_group });
-  expect(server.rows.map((one) => one["account_group"])).toEqual(["default", B.account_group]);
-
-  server.rows = [connection(1)];
-  await page.reload();
-  await expect(picker(page)).toHaveValue("default");
-  await expect(row(page)).toHaveCount(1);
-});
-
-test("アカウントグループが 1 つなら、つなぐ前も後もグループの欄が出ず、グループを指さずにつなぐ", async ({ page }) => {
+test("アカウントグループが 1 つなら、つなぐ前も後もグループの欄が出ず、チームを指してつなぐ", async ({ page }) => {
   const server = await open(page, { path: `${PAGE}&add=1` });
   await expect(offer(page)).toBeVisible();
   await expect(page.locator("main")).not.toContainText("グループ");
@@ -203,5 +183,5 @@ test("アカウントグループが 1 つなら、つなぐ前も後もグル�
   await expect(row(page)).toBeVisible();
   await expect(picker(page)).toHaveCount(0);
   expect((await page.locator("main").innerText()).replaceAll("アカウントグループを追加", "")).not.toContain("グループ");
-  expect(server.started).toEqual({ connector: "notion", idempotency_key: expect.any(String) });
+  expect(server.started).toEqual({ connector: "notion", team_id: TEAM.team_id, idempotency_key: expect.any(String) });
 });

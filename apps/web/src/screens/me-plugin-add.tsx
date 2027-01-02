@@ -9,7 +9,7 @@ import { pluginsPath } from "../routes/route-table.ts";
 import { Button } from "../ui/button.tsx";
 import { Menu, MenuGroup, MenuItem } from "../ui/menu.tsx";
 import { TextField } from "../ui/text-field.tsx";
-import { ConnectorNotes, type Connectors, URL_FORM } from "./me-connectors.tsx";
+import { ConnectorNotes, ConnectTeam, type Connectors, URL_FORM } from "./me-connectors.tsx";
 import { placeText, PluginAddingAsk, PluginOffer, refusedKey, usePluginAdding } from "./me-plugin-offer.tsx";
 import { type Catalog, readCatalog, refusalOf, type Refused } from "./me-plugin-reads.ts";
 import { PluginSearch } from "./me-plugin-search.tsx";
@@ -108,9 +108,9 @@ function FromUrl({ connectors, online, onCancel }: { connectors: Connectors; onl
         <p className="nd-note" id={hint}>
           {t("screens.connectors.custom.hint")}
         </p>
-        {connectors.group === undefined ? null : <p data-part="connect-in">{t("screens.connectors.connectIn", { group: connectors.group.name })}</p>}
+        <ConnectTeam connectors={connectors} />
         <div className="nd-plugin-kinds">
-          <Button type="submit" variant="primary" needsConnection={!online} busy={connectors.action.busy}>
+          <Button type="submit" variant="primary" needsConnection={!online} busy={connectors.action.busy} disabled={connectors.into === undefined}>
             {t("screens.connectors.connect")}
           </Button>
           <Button onClick={onCancel}>{t("common.cancel")}</Button>

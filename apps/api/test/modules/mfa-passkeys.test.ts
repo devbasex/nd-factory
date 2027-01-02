@@ -58,11 +58,11 @@ describe("手段の登録・一覧・名前の変更・削除", () => {
     const w = setup();
     const { method_id } = await w.registered();
     const shown = { method_id, kind: "passkey", name: "Mac の Chrome", created_at: iso(T0), last_used_at: null, usable: true };
-    expect(await w.list()).toEqual({ methods: [shown], recovery_codes_left: 10, confirmed_until: iso(T0 + 120 * MINUTE), recent_changes: [] });
+    expect(await w.list()).toEqual({ methods: [shown], recovery_codes_left: 10, confirmed_until: iso(T0 + 120 * MINUTE), recent_changes: [], phone_ready: false });
     expect(await w.read(ME, "mfa_methods.update", { method_id, name: "仕事用の Mac" })).toMatchObject({ ok: true, item: { ...shown, name: "仕事用の Mac" } });
     expect((await w.list()).methods).toMatchObject([{ name: "仕事用の Mac" }]);
     expect(await w.remove(method_id)).toMatchObject({ ok: true });
-    expect(await w.list()).toEqual({ methods: [], recovery_codes_left: 0, confirmed_until: null, recent_changes: [] });
+    expect(await w.list()).toEqual({ methods: [], recovery_codes_left: 0, confirmed_until: null, recent_changes: [], phone_ready: false });
   });
 
   it("確かめに使うと、最後に使った日時が変わる", async () => {
@@ -372,5 +372,20 @@ describe("トグル mfa が Off の間", () => {
     for (const result of results) expect(result).toMatchObject({ status: 404, reason: "feature_disabled" });
     expect(JSON.stringify(w.mfaRows())).toBe(before);
     expect(w.table.row("users", mfaConfirmationKey({ cognito_sub: ME.cognitoSub, session_id: ME.sessionId }))).toMatchObject({ version: 1 });
+  });
+});
+
+// 現状固定（#4232）。期待値は createMethodHandlers を分ける前の出力である
+describe("問いの現状", () => {
+  it("手段が無い人のパスキーの確かめの問いは、mfa_not_registered で断る", async () => {
+    const w = setup();
+    expect(await w.call(ME, "mfa_challenges.create", { purpose: "confirm_passkey" })).toMatchObject({ ok: false, reason: "mfa_not_registered" });
+    expect(w.mfaRows()).toEqual([]);
+  });
+
+  it("無い問いへの認証アプリのコードは、code_invalid で断り、手段を足さない", async () => {
+    const w = setup();
+    expect(await w.call(ME, "mfa_methods.create", { kind: "totp", challenge_id: `mfc_${uuid(0xfe)}`, name: "認証アプリ", code: "123456" })).toMatchObject(CODE_INVALID);
+    expect(w.mfaRows()).toEqual([]);
   });
 });

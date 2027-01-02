@@ -4,9 +4,9 @@ import { globalFlagCodec } from "@nd-factory/contracts/rows/saas";
 import type { Principal } from "@nd-factory/core/auth";
 import { describe, expect, it } from "vitest";
 import { createDisconnector } from "../../src/entries/connector-disconnect.ts";
-import { AGENT, AI, AT, base, CONNECTED, FLOW_INVALID, HIM, ME, NOT_FOUND, OFF, OPEN_PRJ, PRJ_B, SCOPE, SES_B, setup, TAKEN } from "./connection-harness.ts";
+import { AGENT, AI, AT, base, CONNECTED, FLOW_INVALID, HIM, ME, MISSION, NOT_FOUND, OFF, OPEN_PRJ, PRJ_B, SCOPE, SES_B, setup, TAKEN, TEAM_B, TEAM_B_PRJ } from "./connection-harness.ts";
 import { MCP_URL } from "./connector-harness.ts";
-import { id, INC, OTHER_TEAM, OWNER, PRJ, refusal, type Result, T0, TEAM, uuid } from "./world.ts";
+import { id, INC, OWNER, PRJ, refusal, type Result, T0, TEAM, uuid } from "./world.ts";
 
 // コネクタの接続の操作（docs/nd-factory/connector-connections.md の「接続の操作」、plugins.md の「委任の範囲」、work-teams.md の「取り違えない守り」）。
 // 振り分け・ハンドラー・中継の起点は本物で、偽にするのは表の中身・KMS・相手（Notion）・Lambda の呼び出しだけである
@@ -54,15 +54,6 @@ describe("つなぐ", () => {
   const LATER = id("prj", 0x23);
   it.each<[string, { project_id: typeof PRJ; team_id: typeof TEAM }, (w: ReturnType<typeof setup>) => unknown]>([
     ["作った", { project_id: LATER, team_id: TEAM }, (w) => w.addProject(LATER, "acme-open/later", 0x23)],
-    [
-      "チームに入って見えるようになった",
-      { project_id: LATER, team_id: OTHER_TEAM },
-      (w) => {
-        w.addProject(LATER, "acme-open/later", 0x23);
-        w.project(LATER, OTHER_TEAM);
-        w.seat(OTHER_TEAM, OWNER, "member");
-      },
-    ],
     ["公開に変わった", { project_id: PRJ_B, team_id: TEAM }, (w) => w.publish("acme/other")],
   ])("つないだ後に%s、公開のリポジトリを含むプロジェクトでは、本人が選ぶまで使えない", async (_name, { project_id, team_id }, happen) => {
     const w = setup();
@@ -177,114 +168,25 @@ describe("許可のページからの戻り", () => {
   });
 });
 
-describe("アカウントグループ", () => {
-  it("2 つ以上の人が省いてつなぐと 400、同じ種類があるグループへ移すと 409 で、行は変わらない", async () => {
-    const w = setup();
-    const b = await w.addGroup("取引先 B");
-    expect(await w.start()).toEqual(refusal(400, "account_group_required"));
-    expect(w.rows("")).toEqual([]);
-    await w.connected({ account_group: "default" });
-    const inB = await w.connected({ account_group: b });
-    const before = w.held();
-    expect(await w.update(inB, { account_group: "default" })).toEqual(TAKEN);
-    expect(await w.start({ account_group: b })).toEqual(TAKEN);
-    expect(await w.start({ account_group: `acg_${uuid(0xdead)}` })).toEqual(NOT_FOUND);
-    expect(w.held()).toEqual(before);
-  });
-
-  it("2 つのグループに 1 つずつつなげ、セッションのグループの接続の token だけが相手へ付く", async () => {
-    const w = setup();
-    const b = await w.addGroup("取引先 B");
-    const [inA, inB] = [await w.connected({ account_group: "default" }), await w.connected({ account_group: b })];
-    expect((await w.list()).map((one) => [one["connection_id"], one["account_group"]])).toEqual([[inA, "default"], [inB, b]]);
-    expect((await w.list(ME, { account_group: b })).map((one) => one["connection_id"])).toEqual([inB]);
-    expect(await w.use(await w.session())).toContain("page body");
-    expect(new Set(w.sent())).toEqual(new Set(["Bearer issued-access-1"]));
-    w.upstream.requests.length = 0;
-    expect(await w.use(await w.session({ session_id: SES_B, account_group: b }))).toContain("page body");
-    expect(new Set(w.sent())).toEqual(new Set(["Bearer issued-access-2"]));
-  });
-
-  it("B だけにつないだ人が A のセッションから呼ぶと、相手へ届かず、つないでいないとだけ答え、つなぐ場所は「プラグイン」のページを指す", async () => {
-    const w = setup();
-    const b = await w.addGroup("取引先 B");
-    await w.connected({ account_group: b });
-    const text = await w.use(await w.session());
-    expect(text).toBe("Notion is not connected. Ask the user to connect it at https://app.example.com/me?item=plugins");
-    expect(w.sent()).toEqual([]);
-  });
-
-  it("移すと、次の呼び出しから移した先のセッションだけで使える", async () => {
-    const w = setup();
-    const b = await w.addGroup("取引先 B");
-    const connection = await w.connected({ account_group: "default" });
-    const [inA, inB] = [await w.session(), await w.session({ session_id: SES_B, account_group: b })];
-    expect(await w.update(connection, { account_group: b })).toMatchObject({ ok: true, item: { account_group: b, version: 2 } });
-    expect(await w.use(inA)).toContain("is not connected");
-    expect(await w.use(inB)).toContain("page body");
-  });
-
-  // 消す側と入れる側のどちらが先に確定しても、片方だけが通る
-  it.each(["つなぐ", "移す"])("%s のと並んで、先のグループを消すと、どちらか一方だけが通り、消えたグループに接続が残らない", async (how) => {
-    for (const first of ["enter", "drop"]) {
-      const w = setup();
-      const b = await w.addGroup("取引先 B");
-      const moving = how === "移す" ? await w.connected({ account_group: "default" }) : null;
-      const back = moving === null ? w.approve(await w.start({ account_group: b })) : null;
-      const enter = () => (moving === null ? w.finish(back!) : w.update(moving, { account_group: b }));
-      const drop = () => w.dropGroup(b);
-      let winner: Result | undefined;
-      let loser: Result;
-      if (first === "drop") {
-        w.beforeWriting("connectors", "CONNECTION#", async () => (winner = await drop()));
-        loser = await enter();
-        expect(w.rows("CONNECTION#").filter((row) => row["account_group"] === b)).toEqual([]);
-        expect(loser).toEqual(moving === null ? FLOW_INVALID : NOT_FOUND);
-      } else {
-        w.beforeWriting("users", "ACCOUNT_GROUPS", async () => (winner = await enter()));
-        loser = await drop();
-        expect(loser).toEqual(refusal(409, "account_group_in_use"));
-        expect(w.rows("CONNECTION#").filter((row) => row["account_group"] === b)).toHaveLength(1);
-      }
-      expect(winner).toEqual(CONNECTED);
-    }
-  });
-
-  it("ミッションのセッションの AI は、別のグループへも「どのグループでも使う」へも移せず、指したグループが在っても無くても同じ答えになる", async () => {
-    const w = setup();
-    const b = await w.addGroup("取引先 B");
-    const [inA, inB] = [await w.connected({ account_group: "default" }), await w.connected({ account_group: b })];
-    w.session();
-    const before = w.held();
-    for (const account_group of [b, `acg_${uuid(0xdead)}`, "any"]) expect(await w.update(inA, { account_group }, AI)).toEqual(NOT_FOUND);
-    // 別のグループの接続は、無いものと同じに扱う
-    expect((await w.list(AI)).map((one) => one["connection_id"])).toEqual([inA]);
-    expect(await w.update(inB, { enabled: false }, AI)).toEqual(NOT_FOUND);
-    expect(await w.remove(inB, AI)).toEqual(NOT_FOUND);
-    expect(w.held()).toEqual(before);
-    expect(w.upstream.revoked).toEqual([]);
-  });
-});
-
 describe("つなぎ直す", () => {
-  it.each(["connected", "reauth_required"] as const)("%s の接続は、行を増やさず、ID とグループのまま、次の呼び出しから新しい token を使う", async (state) => {
+  it.each(["connected", "reauth_required"] as const)("%s の接続は、行を増やさず、ID とチームのまま、次の呼び出しから新しい token を使う", async (state) => {
     const w = setup();
-    const b = await w.addGroup("取引先 B");
-    const connection = await w.connected({ account_group: b });
-    w.table.seed("connectors", writeRow(connectorConnectionWriterOf({ account_group: b }), { ...w.row(connection)!, state }));
-    const client = await w.session({ account_group: b });
+    w.joinTeamB();
+    const connection = await w.connected({ team_id: TEAM_B });
+    w.table.seed("connectors", writeRow(connectorConnectionWriterOf({}), { ...w.row(connection)!, state }));
+    const client = await w.session({ project_id: TEAM_B_PRJ, team_id: TEAM_B });
     if (state === "reauth_required") expect(await w.use(client)).toContain("needs to be reconnected. Ask the user to reconnect it at https://app.example.com/me?item=plugins");
-    expect(await w.connect({ connection_id: connection })).toMatchObject({ ok: true, item: { connection_id: connection, account_group: b, state: "connected" } });
+    expect(await w.connect({ connection_id: connection })).toMatchObject({ ok: true, item: { connection_id: connection, team_id: TEAM_B, state: "connected" } });
     expect(w.held()).toHaveLength(2);
     w.upstream.requests.length = 0;
     expect(await w.use(client)).toContain("page body");
     expect(new Set(w.sent())).toEqual(new Set(["Bearer issued-access-2"]));
   });
 
-  it("グループを一緒に指すと断り、始めた後に切断していれば、戻りを断って接続を作らない", async () => {
+  it("チームを一緒に指すと断り、始めた後に切断していれば、戻りを断って接続を作らない", async () => {
     const w = setup();
     const connection = await w.connected();
-    expect(await w.start({ connection_id: connection, account_group: "default" })).toMatchObject({ status: 400 });
+    expect(await w.start({ connection_id: connection, team_id: TEAM })).toMatchObject({ status: 400 });
     const back = w.approve(await w.start({ connection_id: connection }));
     expect(await w.remove(connection)).toEqual(CONNECTED);
     expect(await w.finish(back)).toEqual(FLOW_INVALID);
@@ -294,9 +196,10 @@ describe("つなぎ直す", () => {
 
 // 現状固定: つなぎ始めの断り方の順と、つなぎ直しが引き継ぐもの
 describe("つなぎ始めの確かめ", () => {
-  it("委任はアカウントグループを指せない", async () => {
+  it("委任は、委任の範囲で見えないチームを指せない", async () => {
     const w = setup();
-    expect(await w.start({ account_group: "default" }, AGENT)).toEqual(NOT_FOUND);
+    w.joinTeamB();
+    expect(await w.start({ team_id: TEAM_B }, AGENT)).toEqual(NOT_FOUND);
   });
 
   it("別の種類の接続を指すと 404 にする", async () => {
@@ -374,6 +277,7 @@ describe("委任", () => {
 
   it.each([["委任", AGENT], ["ミッションの証明", AI]] as const)("%sがつなぐときに書く範囲を選ぶと断り、途中の行を残さない。選ばなければ「読むだけ」で始まる", async (_name, by) => {
     const w = setup();
+    w.session({ ...MISSION, connector_team_id: TEAM });
     for (const access of ["write", "read"]) expect(await w.start({ access }, by)).toEqual(SCOPE);
     expect(w.rows("FLOW#")).toEqual([]);
     expect(await w.start({}, by)).toMatchObject({ ok: true });
@@ -406,11 +310,11 @@ describe("委任", () => {
     expect(await w.list()).toMatchObject([{ future_projects: false }]);
   });
 
-  it("範囲の中のプロジェクトだけを入れるか外せ、アカウントグループは指せない", async () => {
+  it("範囲の中のプロジェクトだけを入れるか外せ、チームは選べない", async () => {
     const w = setup();
     const connection = await w.connected();
     expect(await w.update(connection, { remove_project_ids: [PRJ_B] }, AGENT)).toEqual(NOT_FOUND);
-    expect(await w.update(connection, { account_group: "any" }, AGENT)).toEqual(NOT_FOUND);
+    expect(await w.update(connection, { team_id: TEAM }, AGENT)).toEqual(NOT_FOUND);
     expect(await w.update(connection, { remove_project_ids: [PRJ] }, AGENT)).toEqual(CONNECTED);
     expect(await w.list()).toMatchObject([{ project_ids: [PRJ_B], future_projects: true }]);
   });

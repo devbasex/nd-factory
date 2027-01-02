@@ -17,6 +17,7 @@ const GENERATED = [
   `${GENERATED_DIR}/mission-scenarios.json`,
   `${GENERATED_DIR}/mission-scenario-files.json`,
   `${GENERATED_DIR}/session-skill-files.json`,
+  `${GENERATED_DIR}/cloud-setup-files.json`,
   `${GENERATED_DIR}/connector-logins.json`,
   `${GENERATED_DIR}/operations.schema.json`,
   `${GENERATED_DIR}/openapi.json`,

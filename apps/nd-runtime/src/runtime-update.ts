@@ -181,8 +181,9 @@ async function updatePart({ dir, io, ctx, container }: RuntimeUpdaterDeps, offer
 /** 年月日の番号の配布のマニフェストが指す版 */
 async function verifyRelease(place: Place, release: RuntimeRelease): Promise<Verified> {
   const manifest = await manifestOf(place, release);
+  if (manifest === null) throw new UpdateFailure("signature_invalid");
   // 古い版の正しいマニフェストを送り返されても、版は下げない。Release Manifest を受けた後は、番号の形が違って比べられないので受けない
-  if (manifest === null || compareVersions(manifest.version, place.ctx.version) <= 0 || hasReceived(await readReceipts(place.dir))) throw new UpdateFailure("signature_invalid");
+  if (compareVersions(manifest.version, place.ctx.version) <= 0 || hasReceived(await readReceipts(place.dir))) throw new UpdateFailure("version_refused");
   return { version: manifest.version, url: release.url, sha256: manifest.sha256 };
 }
 
@@ -203,7 +204,7 @@ const runtimeUrlOf = (offer: ReleaseManifestOffer, manifest: ReleaseManifest): s
 /** 受けてよい Release Manifest なら、受けた後の記録。よくなければ投げる */
 function acceptOffer(receipts: ReleaseReceipts, version: string, manifest: ReleaseManifest, offer: ReleaseManifestOffer): ReleaseReceipts {
   const refused = refusalOf(receipts, version, manifest, offer.switched);
-  if (refused !== null) throw new UpdateFailure("signature_invalid", refused);
+  if (refused !== null) throw new UpdateFailure("version_refused", refused);
   return receivedAfter(receipts, version, manifest);
 }
 

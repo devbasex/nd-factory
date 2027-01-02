@@ -1,3 +1,4 @@
+import { cloudName } from "@nd-factory/contracts/cloud-federation";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { OperationDef } from "@nd-factory/contracts/operation";
 import { ID_KINDS, UUID_V7_PATTERN } from "@nd-factory/contracts/ids";
@@ -199,6 +200,16 @@ function targetIdsOf(entry: AuditEntry, op: OperationDef | null): string[] {
   });
 }
 
+// 許した鍵に cloud がある操作（クラウドの自動設定）の、どのクラウドか。決めた名前だけを写す
+function cloudsOf(entry: AuditEntry, op: OperationDef | null): Pick<AuditRow, "clouds"> {
+  if (op === null || !op.auditKeys.includes("cloud")) return {};
+  const clouds = new Set([entry.targetIds["cloud"]].flat().flatMap((value) => cloudName.safeParse(value).data ?? []));
+  return clouds.size === 0 ? {} : { clouds: [...clouds] };
+}
+
+// 値の無い列を落とす。記録の省ける列は、undefined を持たせずに列ごと省く
+export const definedOnly = <T extends object>(fields: T) => Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as { [K in keyof T]?: Exclude<T[K], undefined> };
+
 // 記録の行の中身を組む。行の形の版・鍵（PK・SK）の組み立て・形の照らしは行の版の書き手（auditCodec と writeRow）が持ち、ここでは持たない
 export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clock): TransactItem {
   if (!utcDateTime.safeParse(entry.at).success) throw new WriteSpecError("auditItem: at は UTC の日時");
@@ -211,21 +222,25 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
     channel: entry.channel,
     operation: entry.operation ?? "",
     target_ids: targetIdsOf(entry, op),
-    ...(entry.projectId === null ? {} : { project_id: entry.projectId }),
-    ...(entry.ownerId === undefined ? {} : { owner_id: entry.ownerId }),
-    ...(entry.itemIndex === null ? {} : { item_index: entry.itemIndex }),
-    ...(entry.setting === undefined ? {} : { setting: entry.setting }),
-    ...(entry.settings === undefined ? {} : { settings: entry.settings }),
-    ...(entry.github === undefined ? {} : { github: entry.github }),
-    ...(entry.browser === undefined ? {} : { browser: entry.browser }),
-    ...developerColumn(entry.actor),
-    ...(entry.contextExtension === undefined ? {} : { context_extension: entry.contextExtension }),
-    ...(entry.connector === undefined ? {} : { connector: entry.connector }),
-    ...(entry.placedPlugins === undefined ? {} : { placed_plugins: entry.placedPlugins }),
-    ...(entry.plugin === undefined ? {} : { plugin: entry.plugin }),
-    ...(entry.mfa === undefined ? {} : { mfa: entry.mfa }),
-    ...(entry.feature === undefined ? {} : { feature: entry.feature }),
-    ...(entry.saas === undefined || entry.saas.length === 0 ? {} : { saas: entry.saas }),
+    ...cloudsOf(entry, op),
+    ...definedOnly({
+      project_id: entry.projectId ?? undefined,
+      owner_id: entry.ownerId,
+      item_index: entry.itemIndex ?? undefined,
+      setting: entry.setting,
+      settings: entry.settings,
+      github: entry.github,
+      browser: entry.browser,
+      ...developerColumn(entry.actor),
+      context_extension: entry.contextExtension,
+      connector: entry.connector,
+      placed_plugins: entry.placedPlugins,
+      plugin: entry.plugin,
+      mfa: entry.mfa,
+      feature: entry.feature,
+      // 空の並びは、変更が無いのと同じに扱う
+      saas: entry.saas?.length === 0 ? undefined : entry.saas,
+    }),
     result: {
       outcome: entry.result.outcome,
       status: entry.result.status,
@@ -236,7 +251,7 @@ export function auditItem(entry: AuditEntry, op: OperationDef | null, clock: Clo
   };
   // 写した値にも秘密の形が紛れうる（ID の欄に token を入れた要素など）ため、行全体を redact へ通す
   // secret_view は列の名前が秘密の鍵の名前に当たり、通すと丸ごと伏せられるので、通さずに足す。中身はシークレットの名前とチームの ID だけで、形は writeRow が確かめる
-  const safe = { ...(redact(columns) as Omit<AuditRow, "schema_version">), ...(entry.secretView === undefined ? {} : { secret_view: entry.secretView }) };
+  const safe = { ...(redact(columns) as Omit<AuditRow, "schema_version">), ...definedOnly({ secret_view: entry.secretView }) };
   const item = writeRow(auditCodec, { ...safe, schema_version: auditCodec.latest.version }) as Row;
   return putIfAbsent({ table: "audit", item, onConflict: "fail" });
 }

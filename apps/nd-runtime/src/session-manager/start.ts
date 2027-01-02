@@ -21,13 +21,14 @@ import type { Preparation } from "./preparation.ts";
 export const OLD_MANAGED_SETTINGS_FILE = "/etc/claude-code/managed-settings.json";
 /** 共通のイメージで始めた理由を置くファイル（session.sh の project_image）。コンテナの中の利用者は書き換えられない */
 export const PROJECT_IMAGE_FILE = "/opt/nd-session/project-image.json";
-/** session.sh の clone の出力から、フロントへ知らせる値を拾う。読めなければ undefined。形の正本に合わないブランチの名前は落とす */
+/** session.sh の clone の出力から、フロントへ知らせる値を拾う。読めなければ undefined。形の正本に合わないブランチの名前は落とす。全部の数（branches）を出さない前の版のコンテナでは、残りの数を付けない */
 function repositoryFactsOf(stdout: string): RepositoryFacts | undefined {
   const ndf = /^ndf: (yes|no)$/m.exec(stdout)?.[1];
   if (ndf === undefined) return undefined;
-  const branches = [...stdout.matchAll(/^branch: (.+)$/gm)].map((m) => String(m[1])).filter((name) => branchName.safeParse(name).success);
+  const branches = [...stdout.matchAll(/^branch: (.+)$/gm)].map((m) => String(m[1])).filter((name) => branchName.safeParse(name).success).slice(0, REPOSITORY_BRANCHES_MAX);
+  const remaining = Number(/^branches: (\d+)$/m.exec(stdout)?.[1] ?? 0) - branches.length;
   const login = githubLogin.safeParse(/^login: (.+)$/m.exec(stdout)?.[1]).data;
-  return { ndf: ndf === "yes", branches: branches.slice(0, REPOSITORY_BRANCHES_MAX), ...(login === undefined ? {} : { github_login: login }) };
+  return { ndf: ndf === "yes", branches, ...(remaining > 0 ? { branches_remaining: remaining } : {}), ...(login === undefined ? {} : { github_login: login }) };
 }
 
 /** 始める手順が使う部品 */

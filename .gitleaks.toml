@@ -76,6 +76,10 @@ regexTarget = "match"
 regexes = [
   '''^arn:aws:iam::123456789012[:]role/acme-deploy$''',
   '''^arn:aws:iam::123456789012[:]role/example$''',
+  '''^arn:aws:iam::123456789012[:]role/unknown$''',
+  # クラウドの自動設定のテスト（#4209）。偽の aws が返すログイン中の利用者（末尾はコードの改行の字面）と、作ったロールの名前を確かめる正規表現の字面（{16} の手前まで）
+  '''^arn:aws:iam::123456789012[:]user/ops\\n$''',
+  '''^arn:aws:iam::123456789012[:]role\\/nd-factory-\[0-9a-f\]$''',
   '''^arn:aws:iam::123456789012[:]role/<AI のロール>$''',
   '''^arn:aws:iam::123456789012[:]policy/acme-test-deny-approval$''',
   '''^arn:aws:ecs:ap-northeast-1:123456789012[:]task-definition/example:1$''',

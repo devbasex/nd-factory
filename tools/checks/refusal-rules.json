@@ -88,7 +88,6 @@
       "apps/nd-runtime/src/session-approvals.ts": 1,
       "apps/nd-runtime/src/session-asks.ts": 1,
       "apps/nd-runtime/src/session-handoffs.ts": 1,
-      "apps/nd-runtime/src/session-manager/start.ts": 1,
       "apps/nd-runtime/src/session-terminals.ts": 1,
       "apps/nd-runtime/src/storage-asks.ts": 1,
       "apps/nd-runtime/src/storage.ts": 1,
@@ -103,6 +102,12 @@
       "path": "apps/api/src/modules/local/browser-connections.ts",
       "count": 1,
       "reason": "接続のチケットを nd ランタイムへ 1 回に渡す数の上限。減らしたのではなく、分けて送っているだけである。渡さなかった接続の行は未渡し（pending）のまま残り、次の回に渡る（#4026）"
+    },
+    {
+      "rule": "cut",
+      "path": "apps/nd-runtime/src/cloud-setups.ts",
+      "count": 1,
+      "reason": "クラウドの自動設定で選べる対象の、知らせの形の上限（CLOUD_SETUP_TARGETS_MAX）。残りの数を入れる欄が形にまだ無いので、切ったことを記録（cloud_setup_targets_cut）に残す。フロントへの出し方は、選ぶ欄を作るときに決める（#4209）"
     },
     {
       "rule": "cut",

@@ -80,6 +80,7 @@ const partsOf = (state: FrontState, place: ReportParts["place"], runtime: string
   place,
   errors: state.errors.length === 0 ? null : state.errors,
   api_failures: state.api_failures.length === 0 ? null : state.api_failures,
+  notice_presses: state.notice_presses.length === 0 ? null : state.notice_presses,
   versions: { web: state.versions.web, runtime: state.versions.runtime ?? runtime },
 });
 
@@ -216,7 +217,7 @@ function PartRow({ item, parts, picked, onPick }: { item: ReportItem; parts: Rep
 }
 
 /** 添えるものを、人が読む行にする。時刻は本人の時刻帯で出す */
-function usePartLines({ page, place, errors, api_failures: failures, versions }: ReportParts): Record<ReportItem, readonly string[]> {
+function usePartLines({ page, place, errors, api_failures: failures, notice_presses: presses, versions }: ReportParts): Record<ReportItem, readonly string[]> {
   const { t, now, locale, timeZone } = useI18n();
   const timeOf = (iso: string) => formatShortDateTime(iso, now(), { locale, timeZone });
   return {
@@ -226,6 +227,10 @@ function usePartLines({ page, place, errors, api_failures: failures, versions }:
     api_failures: (failures ?? []).map(({ operation, status, count, last }) => {
       const values = { operation, status, times: count, at: timeOf(last) };
       return status === 0 ? t("report.failureNetwork", values) : t("report.failure", values);
+    }),
+    notice_presses: (presses ?? []).map(({ at, windows, focus, opened }) => {
+      const focused = Object.entries(focus).map(([result, count]) => `${result} ${count}`).join(" ・ ");
+      return t("report.noticePress", { at: timeOf(at), windows: windows ?? t("report.unknown"), focus: focused === "" ? "-" : focused, opened: opened ?? "-" });
     }),
     versions: [t("report.versions", { web: versions.web ?? t("report.unknown"), runtime: versions.runtime ?? t("report.unknown") })],
   };

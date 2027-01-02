@@ -149,7 +149,7 @@ function machineSet({ auth, request, context, nowMs }: Beat, devRequests: Return
     terminals: request.terminals === undefined ? null : machineTerminals.strip().parse(request.terminals),
   };
   Object.assign(set, disconnectedSet(auth.row, nowMs));
-  const finished = finishedUpdate(auth.row.runtime_update, context.runtime.runtime_version, new Date(nowMs).toISOString());
+  const finished = finishedUpdate(auth.row, context.runtime.runtime_version, new Date(nowMs).toISOString());
   if (finished !== null) set["runtime_update"] = finished;
   if (devRequests.length < (auth.row.dev_container_requests?.length ?? 0)) set["dev_container_requests"] = devRequests;
   return set;
@@ -261,7 +261,15 @@ async function settleSessions({ auth, request, deps, local, context, nowMs, sett
   const { row } = auth;
   const hasContainerInstructions = await settle("セッションのコンテナの状態を書けない", false, async () => {
     // 人の文か回答が再開を求めたセッション（#3599・#3834）。送信の一時停止の間は始めない
-    const resumeWanted = request.paused ? undefined : () => local.wantedResumes({ db: deps.db, clock: deps.clock }, auth, request.containers?.sessions !== undefined, context.askAudit);
+    // ストレージが空くのを待つセッション（#4254）は、コンテナを起こせて、停止の段階でもない回に続ける
+    const ctx = { db: deps.db, clock: deps.clock };
+    const isFreed = request.containers?.state === "ready" && request.containers.sessions !== undefined && request.storage?.stage !== "stop";
+    const resumeWanted = request.paused
+      ? undefined
+      : async () => {
+          const isWanted = await local.wantedResumes(ctx, auth, request.containers?.sessions !== undefined, context.askAudit);
+          return (isFreed && (await local.freedResumes(ctx, auth))) || isWanted;
+        };
     const has = await local.containersHeartbeat(deps.db, auth, request.containers?.sessions, nowMs, resumeWanted);
     // 席を外れた人のターミナルを閉じた後に、終わったものを片付け、渡していないターミナルの指示があるかを見る
     const hasTerminals = request.terminals !== undefined && (await local.settleTerminals(deps.db, auth.machineId, request.terminals.ids));
@@ -340,6 +348,8 @@ async function askReads({ auth, request, deps, local, context, nowMs, settle }: 
   // API と MCP から頼まれた測定（#3839）。頼んだ後にフィーチャートグルが Off になったら渡さない
   const statusReads = request.paused || !supportsFeature(context.runtime, "machine_status_read") ? [] : await settle("所有PC を測る頼みを読めない", [], () => local.machineStatusWanted(deps.db, auth.machineId, nowMs));
   const statusWanted = statusReads.length > 0 && (await deps.featureFlags?.isOn("status_panel", auth.userId)) === true ? statusReads : [];
+  // クラウドの自動設定の指示（#4220）。始めた後にフィーチャートグルが Off になったら知らせない
+  const hasCloudSetups = supportsFeature(context.runtime, "cloud_setup") && (await local.hasCloudSetups(deps.db, row, nowMs)) && (await deps.featureFlags?.isOn("cloud_setup", auth.userId)) === true;
   // どれかを読めなければ、応答を返さない
   const [hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests] = await Promise.all([
     hasNoInputs ? false : local.hasInputs(deps.db, auth.machineId, nowMs),
@@ -353,7 +363,7 @@ async function askReads({ auth, request, deps, local, context, nowMs, settle }: 
     local.hasSecretTransfers(deps.db, auth.machineId, nowMs),
     local.hasGithubRequests(deps.db, row, nowMs),
   ]);
-  return { extensionAnswers, localEnvsWanted, hasSettingsBackup, hasSecretChecks, ordersWanted, ownAsks, defaultBranches, statusWanted, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests };
+  return { extensionAnswers, localEnvsWanted, hasSettingsBackup, hasSecretChecks, ordersWanted, ownAsks, defaultBranches, statusWanted, hasCloudSetups, hasInputs, hasAuthLogins, settingsViewed, queueViewed, talkViewed, hasNdfChanges, hasSecretScans, hasSecretTransfers, hasGithubRequests };
 }
 
 // 渡す頼みが無い回の askReads の値
@@ -366,6 +376,7 @@ const NO_ASKS: Awaited<ReturnType<typeof askReads>> = {
   ownAsks: { reads: [], adds: [] },
   defaultBranches: [],
   statusWanted: [],
+  hasCloudSetups: false,
   hasInputs: false,
   hasAuthLogins: false,
   settingsViewed: null,
@@ -488,6 +499,7 @@ async function replyOf(beat: Beat, { planned, first, token, approvalsReply, sess
     ...given("stop_wanted", stopOrderFor(row, request.stop_taken, supportsFeature(context.runtime, "machine_quit"))),
     ...given("detach_wanted", wanted.detachWanted),
     ...flagged("has_auth_logins", asked.hasAuthLogins),
+    ...flagged("has_cloud_setups", asked.hasCloudSetups),
     ...given("ndf_settings_viewed", asked.settingsViewed),
     ...given("queue_run_viewed", asked.queueViewed),
     ...given("run_talk_viewed", asked.talkViewed),

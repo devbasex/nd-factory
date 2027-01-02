@@ -3,12 +3,14 @@ import { connectorConfirmationCodec, connectorConfirmationKey, type ConnectorCon
 import { replaceRead } from "@nd-factory/core/conditional-write";
 import type { Clock } from "@nd-factory/core/clock";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
+import type { Id } from "@nd-factory/core/ids";
 import { load, loadAll, type Loaded, personOf } from "../projects/rows.ts";
 import type { FeatureFlags } from "../saas/index.ts";
 import { refOf } from "../secrets/account-group-choices.ts";
 import { pageOf } from "../teams/rules.ts";
+import { seatOf } from "../teams/seats-of.ts";
 import type { ToolArguments } from "./cipher.ts";
-import { connectionsOf } from "./connections.ts";
+import { connectionsOf } from "./connection-teams.ts";
 import { NOT_FOUND, OFF, refused } from "./gate.ts";
 
 // 書き込みの確認を本人が読み、答える操作（docs/nd-factory/connectors.md の「書き込みの確認」）。確認を作るのも、答えの後に相手へ送るのも中継（relay-confirmations.ts）で、
@@ -32,10 +34,15 @@ const ANSWERED = { approve: "approved", decline: "declined" } as const;
 
 const isExpired = ({ expires_at }: ConnectorConfirmationRow, clock: Clock): boolean => Date.parse(expires_at) <= clock.epochMs();
 
-const shownOf = ({ confirmation_id, connector, connection_id, session_id, tool, created_at, expires_at }: ConnectorConfirmationRow, { account_group, custom }: ConnectorConnectionRow) => ({
+/** 接続のチーム。connections.list と同じく、本人が席を外れたチームは、まだ決まっていないのと同じに null */
+const shownTeam = async (ctx: HandlerContext, { team_id }: ConnectorConnectionRow): Promise<string | null> =>
+  team_id !== undefined && (await seatOf(ctx.db, team_id as Id<"team">, personOf(ctx))) !== null ? team_id : null;
+
+const shownOf = async (ctx: HandlerContext, { confirmation_id, connector, connection_id, session_id, tool, created_at, expires_at }: ConnectorConfirmationRow, connection: ConnectorConnectionRow) => ({
   confirmation_id, connector, connection_id, session_id, tool, created_at, expires_at,
-  account_group: refOf(account_group),
-  host: custom === undefined ? null : new URL(custom.url).hostname,
+  team_id: await shownTeam(ctx, connection),
+  account_group: refOf(connection.account_group),
+  host: connection.custom === undefined ? null : new URL(connection.custom.url).hostname,
 });
 
 /** 書ける接続。切断した接続と、読むだけに戻した接続は持たない（答えても送れないので、確認も見せない） */
@@ -51,10 +58,11 @@ const list: Handle = async (raw, ctx, isOn) => {
   const [rows, writable] = await Promise.all([loadAll(ctx.db, connectorConfirmationCodec, connectorConfirmationKey({ holder_id: userId, confirmation_id: "cnf_" }).pk, "CONFIRMATION#", TABLE), writableOf(ctx.db, userId)]);
   const waiting = rows.flatMap(({ row }) => {
     const connection = writable.get(row.connection_id);
-    return connection !== undefined && row.state === "waiting" && !isExpired(row, ctx.clock) && isOn(row.connector) ? [shownOf(row, connection)] : [];
+    return connection !== undefined && row.state === "waiting" && !isExpired(row, ctx.clock) && isOn(row.connector) ? [{ row, connection }] : [];
   });
-  const page = pageOf(waiting, (one) => one.confirmation_id, raw as { readonly limit?: number; readonly cursor?: string });
-  return { result: { ok: true, items: page.items, next_cursor: page.next_cursor }, writes: [] };
+  const page = pageOf(waiting, ({ row }) => row.confirmation_id, raw as { readonly limit?: number; readonly cursor?: string });
+  const items = await Promise.all(page.items.map(({ row, connection }) => shownOf(ctx, row, connection)));
+  return { result: { ok: true, items, next_cursor: page.next_cursor }, writes: [] };
 };
 
 /** 本人の確認。トグルが Off のものは、一覧と同じく無いものとする */
@@ -70,7 +78,7 @@ const get = ({ openArguments }: ConfirmationModuleDeps): Handle => async (raw, c
   if (read === null || connection === undefined || isExpired(read.row, ctx.clock)) return NOT_FOUND;
   const { holder_id, confirmation_id, state } = read.row;
   const args = await openArguments({ holder_id, confirmation_id });
-  return args === null ? NOT_FOUND : { result: { ok: true, item: { ...shownOf(read.row, connection), state, arguments_json: JSON.stringify(args) } }, writes: [] };
+  return args === null ? NOT_FOUND : { result: { ok: true, item: { ...(await shownOf(ctx, read.row, connection)), state, arguments_json: JSON.stringify(args) } }, writes: [] };
 };
 
 const answer: Handle = async (raw, ctx, isOn) => {

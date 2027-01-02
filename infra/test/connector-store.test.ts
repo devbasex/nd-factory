@@ -128,8 +128,11 @@ describe("コネクタの中継の関数", () => {
     const granted = TABLE_PURPOSES.filter((purpose) => purpose !== "usage").flatMap((purpose) => {
       const { id } = tableNamed(built.template, `acme-test-db-${purpose}`);
       const actions = ["BatchGetItem", "ConditionCheckItem", "DeleteItem", "GetItem", "PutItem", "Query", "Scan", "UpdateItem"].filter((action) =>
-        statementsFor(built.template, relay(), `dynamodb:${action}`).some((s) => JSON.stringify(s["Resource"]).includes(`"${id}"`)),
+        statementsFor(built.template, relay(), `dynamodb:${action}`).some((s) => JSON.stringify(s["Resource"]).includes(`{"Fn::GetAtt":["${id}","Arn"]}`) && !JSON.stringify(s["Resource"]).includes("/index/")),
       );
+      // 索引は、席の索引だけを引ける
+      const index = JSON.stringify({ "Fn::Join": ["", [{ "Fn::GetAtt": [id, "Arn"] }, "/index/user-seats"]] });
+      if (statementsFor(built.template, relay(), "dynamodb:Query").some((s) => JSON.stringify(s["Resource"]).includes(index))) actions.push("QueryIndex");
       return actions.length === 0 ? [] : [[purpose, actions]];
     });
     expect(Object.fromEntries(granted)).toEqual(Object.fromEntries(Object.entries(CONNECTOR_FN_GRANTS).map(([purpose, actions]) => [purpose, [...actions].sort()])));

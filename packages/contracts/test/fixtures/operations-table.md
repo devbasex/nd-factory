@@ -24,6 +24,10 @@
 | `mfa_recovery_codes.create` | `/v1/mfa_recovery_codes/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `mfa_confirmations.create` | `/v1/mfa_confirmations/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `mfa_recoveries.create` | `/v1/mfa_recoveries/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `mfa_phone_requests.create` | `/v1/mfa_phone_requests/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `mfa_phone_requests.list` | `/v1/mfa_phone_requests/list` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 読む |
+| `mfa_phone_requests.delete` | `/v1/mfa_phone_requests/delete` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
+| `mfa_phone_answers.create` | `/v1/mfa_phone_answers/create` | F1 | 依頼と材料の読み出しだけ（`users.get`） | `human_only` | 書く |
 | `allowed_domains.list` | `/v1/allowed_domains/list` | F2 | ツール | — | 読む（read） |
 | `allowed_domains.create` | `/v1/allowed_domains/create` | F2 | 依頼と材料の読み出しだけ（`allowed_domains.list`） | `human_only` | 書く |
 | `allowed_domains.delete` | `/v1/allowed_domains/delete` | F2 | ツール | — | 書く（manage） |
@@ -71,6 +75,8 @@
 | `connector_apps.create` | `/v1/connector_apps/create` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
 | `connector_apps.update` | `/v1/connector_apps/update` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
 | `connector_apps.delete` | `/v1/connector_apps/delete` | F3 | 依頼と材料の読み出しだけ（`connector_apps.list`） | `human_only` | 書く |
+| `connector_companies.get` | `/v1/connector_companies/get` | F3 | ツール | — | 読む（read） |
+| `connector_companies.update` | `/v1/connector_companies/update` | F3 | 依頼と材料の読み出しだけ（`connector_companies.get`） | `human_only` | 書く |
 | `connector_limits.list` | `/v1/connector_limits/list` | F3 | ツール | — | 読む（read） |
 | `connector_limits.update` | `/v1/connector_limits/update` | F3 | 依頼と材料の読み出しだけ（`connector_limits.list`） | `human_only` | 書く |
 | `projects.list` | `/v1/projects/list` | F4・F7 | ツール | — | 読む（read） |
@@ -94,6 +100,12 @@
 | `project_transfers.delete` | `/v1/project_transfers/delete` | F6 | 依頼と材料の読み出しだけ（`project_transfers.list`） | `human_only` | 書く |
 | `projects.archive` | `/v1/projects/archive` | F6 | 依頼と材料の読み出しだけ（`projects.get`） | `human_only` | 書く |
 | `issue_candidates.list` | `/v1/issue_candidates/list` | F8 | ツール | — | 読む（read） |
+| `cloud_setups.get` | `/v1/cloud_setups/get` | F44 | ツール | — | 読む（read） |
+| `cloud_setups.create` | `/v1/cloud_setups/create` | F44 | 依頼と材料の読み出しだけ（`cloud_setups.get`） | `human_only` | 書く |
+| `cloud_setups.code` | `/v1/cloud_setups/code` | F44 | 依頼と材料の読み出しだけ（`cloud_setups.get`） | `human_only` | 書く |
+| `cloud_setups.target` | `/v1/cloud_setups/target` | F44 | 依頼と材料の読み出しだけ（`cloud_setups.get`） | `human_only` | 書く |
+| `cloud_setups.confirm` | `/v1/cloud_setups/confirm` | F44 | 依頼と材料の読み出しだけ（`cloud_setups.get`） | `human_only` | 書く |
+| `cloud_setups.cancel` | `/v1/cloud_setups/cancel` | F44 | 依頼と材料の読み出しだけ（`cloud_setups.get`） | `human_only` | 書く |
 | `documents.list` | `/v1/documents/list` | F38 | ツール | — | 読む（read） |
 | `documents.get` | `/v1/documents/get` | F38 | ツール | — | 読む（read） |
 | `documents.image` | `/v1/documents/image` | F38 | ツール | — | 読む（read） |
@@ -215,6 +227,7 @@
 | `secrets.create` | `/v1/secrets/create` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `secrets.update` | `/v1/secrets/update` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `secrets.delete` | `/v1/secrets/delete` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
+| `secret_values.get` | `/v1/secret_values/get` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 読む |
 | `secret_shares.create` | `/v1/secret_shares/create` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `secret_shares.delete` | `/v1/secret_shares/delete` | F44 | 依頼と材料の読み出しだけ（`secrets.list`） | `human_only` | 書く |
 | `session_secrets.list` | `/v1/session_secrets/list` | F44 | ツール | — | 読む（read） |
@@ -281,6 +294,10 @@
 | `mfa_recovery_codes.create` | 閉じる | `/me?item=mfa` |
 | `mfa_confirmations.create` | 閉じる | `/me?item=mfa` |
 | `mfa_recoveries.create` | 閉じる | `/me?item=mfa` |
+| `mfa_phone_requests.create` | 閉じる | `/me?item=mfa` |
+| `mfa_phone_requests.list` | 閉じる | `/me?item=mfa` |
+| `mfa_phone_requests.delete` | 閉じる | `/me?item=mfa` |
+| `mfa_phone_answers.create` | 閉じる | `/me?item=mfa` |
 | `projects.create` | 要素ごと | `/projects?team={team_id}&new=1` |
 | `project_transfers.create` | 閉じる | `/p/{project_id}/settings?item=assignment` |
 | `project_transfers.accept` | 閉じる | `/projects?team={team_id}` |
@@ -303,6 +320,7 @@
 | `session_terminals.open` | 閉じる | `/sessions` |
 | `session_terminals.close` | 閉じる | `/sessions` |
 | `local_inputs.create` | 要素ごと | `/m/{machine_id}/c/{container_id}/sessions/{session_id}` |
+| `secret_values.get` | 閉じる | `/` |
 | `secret_shares.create` | 閉じる | `/` |
 | `secret_shares.delete` | 閉じる | `/p/{project_id}/settings?item=secrets` |
 | `account_groups.create` | 閉じる | `/me?item=secrets` |
@@ -320,6 +338,8 @@
 | `connection_tools.list` | 閉じる | `/me?item=plugins` |
 | `connection_tools.accept` | 閉じる | `/me?item=plugins` |
 | `connector_confirmations.answer` | 閉じる | `/approvals` |
+| `connector_apps.create` | 要素ごと | `/t/{team_id}?item=connectors` |
+| `connector_companies.update` | 閉じる | `/t/{team_id}?item=connectors` |
 | `consultations.push` | 閉じる | `/` |
 | `consultations.hand` | 閉じる | `/` |
 | `github_requests.answer` | 閉じる | `/` |
@@ -329,6 +349,11 @@
 | `setting_plans.import` | 閉じる | `/me?item=work` |
 | `setting_changes.revert` | 閉じる | `/` |
 | `development_confirmations.create` | 閉じる | `/` |
+| `cloud_setups.create` | 閉じる | `/p/{project_id}/settings?item=cloud-federation` |
+| `cloud_setups.code` | 閉じる | `/p/{project_id}/settings?item=cloud-federation` |
+| `cloud_setups.target` | 閉じる | `/p/{project_id}/settings?item=cloud-federation` |
+| `cloud_setups.confirm` | 閉じる | `/p/{project_id}/settings?item=cloud-federation` |
+| `cloud_setups.cancel` | 閉じる | `/p/{project_id}/settings?item=cloud-federation` |
 
 ## 自分向けのルート
 
@@ -343,6 +368,8 @@
 | `/v1/machine/auth_reports/create` |
 | `/v1/machine/browser_connections/create` |
 | `/v1/machine/browser_connections/get` |
+| `/v1/machine/cloud_setups/list` |
+| `/v1/machine/cloud_setup_reports/create` |
 | `/v1/machine/cloud_tokens/list` |
 | `/v1/machine/connector_proofs/create` |
 | `/v1/machine/consultation_diffs/create` |
@@ -395,7 +422,7 @@
 | 操作とルート | 課題 |
 | --- | --- |
 | F1〜F3（`sessions.*`・`users.*`・`login_links.*`・`logins.*`・`teams.*`・`seats.*`・`invitations.*`） | #4 |
-| F1 の多要素認証（`mfa_methods.*`・`mfa_challenges.*`・`mfa_recovery_codes.*`・`mfa_confirmations.*`・`mfa_recoveries.*`） | #3499 |
+| F1 の多要素認証（`mfa_methods.*`・`mfa_challenges.*`・`mfa_recovery_codes.*`・`mfa_confirmations.*`・`mfa_recoveries.*`・`mfa_phone_requests.*`・`mfa_phone_answers.*`） | #3499 |
 | F2 の許可されたドメイン（`allowed_domains.*`） | #770 |
 | F2 の手元の Chrome の登録（`local_browsers.*`） | #2206 |
 | F2 の入れたプラグインの選択（`plugins.*`）と、追加の前に見せる中身（`plugin_catalog.*`） | #2968 |
@@ -405,6 +432,7 @@
 | F2 の理解の記録（`understandings.*`） | #1710 |
 | F37 の最初の 1 件の案内（`first_guides.*`） | #4002 |
 | F3 のチームが登録するコネクタのアプリ（`connector_apps.*`） | #3404 |
+| F3 のチームの会社のドメインと使ってよい先（`connector_companies.*`） | #4088 |
 | F3 のコネクタのチームの上限（`connector_limits.*`） | #2421 |
 | F4〜F6・F8（`projects.*`・`shared_document_places.*`・`github_installations.*`・`repositories.*`・`project_transfers.*`・`issue_candidates.list`） | #5 |
 | F38（`documents.*`） | #721 |
@@ -450,7 +478,7 @@
 | F40 の開発コンテナの一覧（`dev_containers.list`） | #792 |
 | F40 の開発コンテナの会話の表示（`dev_containers.update`） | #793 |
 | F39 の ndf設定（`ndf_settings.*`・`ndf_setting_changes.*`・`ndf_setting_pulls.create`・`sub_patrols.*`）と、読み取りを受け、変更を受け渡す 3 つのルート（`/v1/machine/ndf_setting_reports/create`・`/v1/machine/ndf_settings/list`・`/v1/machine/ndf_setting_results/create`） | #752 |
-| F44 のシークレット（`secrets.*`・`session_secrets.*`・`session_clouds.*`・`given_secrets.*`・`secret_shares.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
+| F44 のシークレット（`secrets.*`・`secret_values.*`・`session_secrets.*`・`session_clouds.*`・`given_secrets.*`・`secret_shares.*`）と、セッションへ渡すルート `/v1/machine/session_secrets/list` | #754 |
 | F44 のアカウントグループ（`account_groups.*`） | #3253 |
 | F44 の PC の認証情報の候補を探す（`secret_scans.*`）と転送の確定（`secret_transfers.*`）と、探す依頼を受け渡し候補を受ける 2 つのルート（`/v1/machine/secret_scans/list`・`/v1/machine/secret_scans/update`）と、確定を渡し値を受ける 2 つのルート（`/v1/machine/secret_transfers/list`・`/v1/machine/secret_transfers/deliver`）と、相談しながら送る転送の案を受けるルート（`/v1/machine/secret_transfer_plans/create`） | #1505 |
 | F44 のシークレットの接続の確認（`secret_checks.*`）と、依頼を渡し結果を受ける 2 つのルート（`/v1/machine/secret_checks/list`・`/v1/machine/secret_checks/update`） | #2186 |
@@ -458,6 +486,8 @@
 | F43 の確認なしで変えた設定の変更の記録と「元に戻す」（`setting_changes.*`） | #4119 |
 | F43 の渡してよい印（`development_confirmations.*`） | #3763 |
 | F44 のクラウドの連携（`cloud_federations.*`）と、1 時間の証明を渡すルート `/v1/machine/cloud_tokens/list` | #1019 |
+| F44 のクラウドの自動設定（`cloud_setups.*`） | #4208 |
+| クラウドの自動設定の指示を渡し知らせを受ける 2 つのルート（`/v1/machine/cloud_setups/list`・`/v1/machine/cloud_setup_reports/create`） | #4220 |
 | F30 の [ミッションの証明](../../../../docs/nd-factory/mission-freedom.md#証明の発行) を発行するルート `/v1/machine/mission_tokens/create` | #2498 |
 | F30 の [コネクタの証明](../../../../docs/nd-factory/connectors.md#コネクタの証明) を発行するルート `/v1/machine/connector_proofs/create` | #2537 |
 | 前のセッションから続ける（`session_handoffs.*`）と、引継ぎ文書の写しを受け渡す 2 つのルート（`/v1/machine/session_handoffs/create`・`/v1/machine/session_handoffs/get`） | #1162 |
@@ -510,6 +540,7 @@
 | `machine.runtime_updates.create` | 更新の報告 |
 | `machine.approval_answers.list` | 承認の答えの受け取り |
 | `machine.auth_reports.create` | 認証の状態の報告 |
+| `machine.cloud_setup_reports.create` | クラウドの自動設定の段の知らせ |
 | `machine.consultation_diffs.create` | 相談の差分 |
 | `machine.receiving_keys.create` | 受け取りキーの登録 |
 | `machine.browser_connections.get` | 接続の状態の読み取り |

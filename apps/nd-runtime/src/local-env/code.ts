@@ -72,10 +72,13 @@ const sourceRun = ({ volume, mount, path, image }: CodeSource, caps: readonly st
   ...["--volume", `${volume}:${mount}:ro`, ...extra, "--entrypoint", "bash", image, "-c", script, "nd-code", path, ...args],
 ];
 
+/** 手順は上限を 1 バイト超えた所で数えるのをやめるので、今の値は下限になる */
+const codeTooLarge = (maxBytes: number): LocalEnvFailure => new LocalEnvFailure("code_too_large", [], { now: Math.floor(maxBytes / 1024 ** 2) + 1, limit: Math.floor(maxBytes / 1024 ** 2), unit: "MB", reduce: "shrink" });
+
 /** 写すコードの大きさ（バイト）。上限を超えていれば code_too_large を投げる */
 export async function codeBytes(docker: CommandRunner, source: CodeSource, maxBytes = CODE_BYTES_MAX): Promise<number> {
   const bytes = Number(checked(await docker(sourceRun(source, ["DAC_READ_SEARCH"], SIZE, [], [String(maxBytes)]), { timeoutMs: START_MS }), "copy_failed").stdout);
-  if (bytes > maxBytes) throw new LocalEnvFailure("code_too_large", [String(maxBytes)]);
+  if (bytes > maxBytes) throw codeTooLarge(maxBytes);
   return bytes;
 }
 
@@ -84,7 +87,7 @@ export async function copyCode(docker: CommandRunner, source: CodeSource, to: st
   const [uid = "0", gid = "0"] = owner.split(":");
   const args = sourceRun(source, ["CHOWN", "DAC_OVERRIDE", "FOWNER"], COPY, ["--volume", `${to}:${DESTINATION}`], [uid, gid, String(maxBytes)]);
   const result = await docker(args, { timeoutMs: START_MS });
-  if (result.code === TOO_LARGE) throw new LocalEnvFailure("code_too_large", [String(maxBytes)]);
+  if (result.code === TOO_LARGE) throw codeTooLarge(maxBytes);
   checked(result, "copy_failed");
 }
 

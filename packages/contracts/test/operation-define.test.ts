@@ -290,6 +290,7 @@ describe("defineOperation の既定の値を検査が読む", () => {
       "mcpRead",
       "ownerOnly",
       "allOrNothing",
+      "maxItems",
       "idempotencyKey",
       "resultOnlyField",
       "secretFields",
@@ -380,6 +381,7 @@ describe("defineOperation が返す定義", () => {
       delegationKind: null,
       ownerOnly: true,
       allOrNothing: { maxItems: 3 },
+      maxItems: 5,
       idempotencyKey: true,
       sameTarget: ["report_id"],
       resultOnlyField: "lookup",
@@ -418,6 +420,7 @@ describe("defineOperation が返す定義", () => {
       delegationKind: null,
       ownerOnly: true,
       allOrNothing: { maxItems: 3 },
+      maxItems: 5,
       idempotencyKey: true,
       sameTarget: ["report_id"],
       resultOnlyField: "lookup",
@@ -449,7 +452,7 @@ describe("defineOperation が返す定義", () => {
   it("入力に無い項目を定義に足さない", () => {
     const op = defineOperation({ ...read(), extra: 1 } as Input);
     expect(Object.hasOwn(op, "extra")).toBe(false);
-    expect(Object.keys(op)).toHaveLength(35);
+    expect(Object.keys(op)).toHaveLength(36);
   });
 
   it("入力の値を書き換えない", () => {

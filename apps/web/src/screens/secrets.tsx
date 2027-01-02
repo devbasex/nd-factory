@@ -6,20 +6,22 @@ import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { Button } from "../ui/button.tsx";
 import { ConfirmDialog } from "../ui/confirm-dialog.tsx";
 import { type OpenField, SecretDetail, SecretRow } from "./secret-detail.tsx";
+import type { FilledValue } from "./secret-value.tsx";
 import { type CreateSecrets, type KeptNew, NewSecret } from "./secret-new.tsx";
-import { headingOf, type Secret, type SecretHolder } from "./secret-parts.tsx";
+import { headingOf, RiskNote, type Secret, type SecretHolder, viewersOf } from "./secret-parts.tsx";
 import { LostShares, type Unshare, UnshareDialog, useUnshare } from "./secret-shares.tsx";
 import { itemOn } from "./settings/served-items.ts";
 import { usePaneFocus } from "./settings/settings-pane.tsx";
 import type { GroupScope } from "./shared/account-groups.ts";
 import { DifferenceGuide } from "./shared/difference-guide.tsx";
 import { SaveResult, useInstantSave } from "./shared/instant-save.tsx";
+import { useSecretReader } from "./shared/secret-reader.ts";
 import { type ReadSpec, rowsOf as itemsOf, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, KeptNote, ListState, rowsOf, WriteDialogs, WriteNotes } from "./shared/settings-parts.tsx";
 
 // シークレットの一覧・登録・削除（docs/nd-factory/detail/secrets.md の「フロント」）。登録の欄は secret-new.tsx、行の詳細と 1 つずつの変更は secret-detail.tsx が持つ。設定の「アカウント」「チーム」とプロジェクトの設定が、
-// それぞれの置き場を渡して使う。値は書くだけで、読む操作が無い。書いた値は欄の状態にだけ持ち、端末に残さない
+// それぞれの置き場を渡して使う。登録済みの値は shared/secret-reader.ts だけが読む。読んだ値も書いた値も、ページの状態にだけ持ち、端末に残さない
 
 type SecretRoute = "R9" | "R14" | "R28";
 
@@ -87,7 +89,8 @@ function useSecrets<R extends SecretRoute>({ client, io, holder, returnTo, onLis
     confirmed: (item) => item as Secret,
     rejectedKey,
   });
-  return { read, rows, list, action, save, online };
+  const reader = useSecretReader(client, io, { holder, returnTo, reload });
+  return { read, rows, list, action, save, online, reader };
 }
 type Secrets = ReturnType<typeof useSecrets>;
 
@@ -165,12 +168,12 @@ function useOpenRow({ list, save, action }: Secrets, setFocusAt: (next: FocusAt)
   const [openId, setOpenId] = useState<string | null>(null);
   const [field, setField] = useState<OpenField | null>(null);
   const [keptField, setKeptField] = useState<KeptField | null>(null);
-  // 書きかけの詳細の欄を閉じ、入力を残す。何も変えていなければ残さない
+  // 書きかけの詳細の欄を閉じ、入力を残す。何も変えていなければ残さない。今の値を入れた欄は、本人の確認を通さずに値をもう一度見る道になるので残さない
   const leaveField = () => {
     if (field === null || openId === null) return;
     const secret = list?.find((one) => one.secret_id === openId);
     const first = { value: "", start_url: "", region: secret?.sso_region ?? "", use: secret?.description ?? "" }[field.part];
-    if (field.text !== first && field.text !== "") setKeptField({ secretId: openId, field });
+    if (field.filled === undefined && field.text !== first && field.text !== "") setKeptField({ secretId: openId, field });
     setField(null);
   };
   const openField = (id: string, next: OpenField) => {
@@ -190,6 +193,8 @@ function useOpenRow({ list, save, action }: Secrets, setFocusAt: (next: FocusAt)
     openId,
     field,
     setField,
+    // 後から開いた別の欄は消さない
+    dropFilled: (filled: FilledValue) => setField((now) => (now?.filled === filled ? null : now)),
     keptField,
     openField,
     openRow,
@@ -236,7 +241,7 @@ function useRemoval(holder: SecretHolder, { press, forget }: LastWrite, onRemove
 type RowsProps = Pick<Props<SecretRoute>, "holder" | "frame" | "editable" | "group"> & { secrets: Secrets; row: OpenRow; onDelete: (secret: Secret) => void; onUnshare: (secret: Secret, unshare: Unshare) => void };
 
 /** 一覧の 1 行と、開いていればその詳細 */
-function SecretItem({ read, holder, frame, editable, group, secrets: { save, action, online }, row, onDelete, onUnshare }: RowsProps & { read: Secret }) {
+function SecretItem({ read, holder, frame, editable, group, secrets: { save, action, online, reader }, row, onDelete, onUnshare }: RowsProps & { read: Secret }) {
   const id = read.secret_id;
   // 送っている変更を重ねて出す
   const secret = save.shown(id) ?? read;
@@ -244,10 +249,11 @@ function SecretItem({ read, holder, frame, editable, group, secrets: { save, act
   return (
     <SecretRow {...{ secret, holder, frame, editable, online }} open={openId === id} onToggle={() => openRow(openId === id ? null : id)} onReplace={() => row.replace(secret)}>
       <SecretDetail
-        {...{ secret, holder, frame, editable, online, save, field, group }}
+        {...{ secret, holder, frame, editable, online, save, reader, field, group }}
         onMoved={row.moved}
         onOpen={(next) => row.openField(id, next)}
         onField={row.setField}
+        onDropFilled={row.dropFilled}
         onCancel={row.cancelField}
         kept={keptField?.secretId === id ? { part: keptField.field.part, note: <KeptFieldNote row={row} /> } : null}
         onSaved={row.savedField}
@@ -311,15 +317,15 @@ function SecretRows(props: RowsProps) {
 // 登録の欄を開いていないときの中身。notes は操作の結果、keptNew はやめた登録の入力に戻る知らせ
 function SecretListBody({ notes, keptNew, onNew, ...rows }: RowsProps & { notes: ReactNode; keptNew: ReactNode; onNew: () => void }) {
   const { t } = useI18n();
-  const { editable, secrets, row } = rows;
-  const { list, action, online } = secrets;
+  const { editable, secrets, row, holder } = rows;
+  const { list, action, online, reader } = secrets;
   return (
     <>
       {notes}
       {keptNew}
       {row.keptField?.secretId === row.openId ? null : <KeptFieldNote row={row} />}
       <OutsideSave secrets={secrets} group={rows.group} openId={row.openId} />
-      {editable ? null : <p className="nd-note">{t("screens.secrets.detail.member")}</p>}
+      {editable ? null : <p className="nd-note">{t(reader === null || holder.holder === "user" ? "screens.secrets.detail.member" : "screens.secretValue.viewers.member")}</p>}
       {!online && list !== null ? (
         <p className="nd-note" role="status" data-part="lost">
           {t("screens.secrets.detail.lost")}
@@ -394,7 +400,7 @@ export function SecretList<R extends SecretRoute>(props: Props<R>) {
     <>
       {itemOn(other, flags) ? <DifferenceGuide at={holder.holder === "team" ? "teamSecrets" : "secrets"} /> : null}
       <p className="nd-note">{t("screens.secrets.nextStart")}</p>
-      <p className="nd-note">{t("screens.secrets.risk")}</p>
+      <RiskNote viewers={open || holder.holder === "user" ? viewersOf(holder) : editable ? "owner" : "member"} />
     </>
   );
   const keptNew = adding.kept === null ? null : <KeptNote onRestore={adding.restore} />;

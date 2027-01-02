@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "61be72fdcb88a32ff7142a466a8eba9559daafc0",
-    "tag": "ndf--v13.0.8"
+    "commit": "4e66f1d66f3caa482365cbcb7bddf94a509c26b1",
+    "tag": "ndf--v14.0.2"
   },
   "sections": [
     {
@@ -571,6 +571,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/local-environment.md",
+      "id": "local-environment",
+      "audience": "user",
+      "en": {
+        "title": "Run the app you are building on your PC and try it",
+        "summary": "Run the app you are building with AI in a local environment, open it in your browser, then stop or delete it"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/pc-storage.md",
       "id": "pc-storage",
       "audience": "user",
@@ -668,6 +677,16 @@
     },
     {
       "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/new-version-question.md",
+      "id": "ndf-new-version-question",
+      "audience": "user",
+      "en": {
+        "title": "Understand the approval question for a new version",
+        "summary": "See whether you will be asked, what approving changes, and what to do if the question disappears"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/stable-version.md",
       "id": "ndf-stable-version",
       "audience": "user",
@@ -684,6 +703,16 @@
       "en": {
         "title": "Check progress",
         "summary": "See whether your work is moving, waiting, or needs something from you"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/progress-words.md",
+      "id": "ndf-progress-words",
+      "audience": "user",
+      "en": {
+        "title": "Look up the words in the progress table",
+        "summary": "See what words such as running and queued mean, and what you need to do"
       }
     },
     {
@@ -874,6 +903,16 @@
       "en": {
         "title": "Record and check who decided a setting and why",
         "summary": "See who chose each setting and why, and record that the current value is right"
+      }
+    },
+    {
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-returned.md",
+      "id": "ndf-setting-returned",
+      "audience": "user",
+      "en": {
+        "title": "When a decided setting goes back to undecided",
+        "summary": "Check what changed, then record the current value again or fix it"
       }
     },
     {
@@ -1339,11 +1378,15 @@
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {
-      "path": "docs/nd-factory/manual/local-environment.md",
+      "path": "docs/nd-factory/manual/mfa.md",
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {
-      "path": "docs/nd-factory/manual/mfa.md",
+      "path": "docs/nd-factory/manual/mfa-phone.md",
+      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
+    },
+    {
+      "path": "docs/nd-factory/manual/mfa-register.md",
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {

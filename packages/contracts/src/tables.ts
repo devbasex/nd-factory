@@ -4,16 +4,17 @@ import { assignmentCodec, githubFlowCodec, githubInstallationCodec, primaryRepos
 import { accountGroupsCodec } from "./rows/account-groups.ts";
 import { auditCodec } from "./rows/audit.ts";
 import { costRecordCodec } from "./rows/usage.ts";
-import { mfaChallengeCodec, mfaConfirmationCodec, mfaMethodCodec, mfaRecoveryCodec, mfaSummaryCodec } from "./rows/mfa.ts";
+import { mfaChallengeCodec, mfaConfirmationCodec, mfaMethodCodec, mfaPhoneRequestCodec, mfaRecoveryCodec, mfaSummaryCodec } from "./rows/mfa.ts";
 import { firstGuideCodec } from "./rows/first-guides.ts";
 import { allowedDomainCodec, browserPresenceCodec, cognitoSubjectCodec, delegationCodec, delegationUsedCodec, githubCodeCodec, localBrowserCodec, loginCodec, loginDeleteCodec, loginLinkCodec, loginSubjectCodec, pluginCodec, sessionRevocationCodec, understandingCodec, userCodec } from "./rows/users.ts";
 import { CONNECTOR_ROWS } from "./rows/connectors.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
-import { secretCodec, secretDeletedCodec, secretNameCodec, secretShareCodec, secretShareTargetCodec, secretValueCodec } from "./rows/secrets.ts";
+import { secretCodec, secretDeletedCodec, secretNameCodec, secretShareCodec, secretShareTargetCodec, secretValueCodec, secretViewsCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
 import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionFormsCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionBranchesCodec, sessionCommandsCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionPositionCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, projectPurgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
+import { cloudSetupCodec, cloudSetupLatestCodec } from "./rows/local/cloud-setups.ts";
 import { acceptanceStartCodec, acceptanceTestCodec, acceptanceTestsCodec } from "./rows/local/acceptance-tests.ts";
 import { browserConnectionCodec } from "./rows/local/browser-connections.ts";
 import { firstGuideViewCodec } from "./rows/local/first-guide-views.ts";
@@ -165,6 +166,8 @@ export const TABLES = defineTables([
       { name: "mfa_challenge", skPattern: new RegExp(`^MFA_CHALLENGE#${ID}$`), codec: mfaChallengeCodec, writes: "append" },
       { name: "mfa_confirmation", skPattern: new RegExp(`^CONFIRMED#${ID}$`), codec: mfaConfirmationCodec, writes: "overwrite" },
       { name: "mfa_recovery", skPattern: new RegExp(`^MFA_RECOVERY#${ID}$`), codec: mfaRecoveryCodec, writes: "append" },
+      { name: "mfa_phone_request", skPattern: new RegExp(`^MFA_PHONE_REQUEST#${ID}$`), codec: mfaPhoneRequestCodec, writes: "overwrite" },
+      { name: "secret_views", skPattern: /^SECRET_VIEWS$/, codec: secretViewsCodec, writes: "overwrite" },
       { name: "first_guide", skPattern: /^FIRST_GUIDE$/, codec: firstGuideCodec, writes: "overwrite" },
       { name: "account_groups", skPattern: /^ACCOUNT_GROUPS$/, codec: accountGroupsCodec, writes: "overwrite" },
     ],
@@ -322,6 +325,8 @@ export const TABLES = defineTables([
       { name: "ndf_pull", skPattern: new RegExp(`^NDF_PULL#${ID}$`), codec: ndfPullCodec, writes: "overwrite" },
       { name: "sub_patrol_pointer", skPattern: /^SUB_PATROL#[a-z0-9-]+\/[a-z0-9._-]+$/, codec: subPatrolPointerCodec, writes: "overwrite" },
       { name: "auth_login", skPattern: new RegExp(`^AUTH#${ID}$`), codec: authLoginCodec, writes: "overwrite" },
+      { name: "cloud_setup", skPattern: new RegExp(`^CLOUD_SETUP#${ID}$`), codec: cloudSetupCodec, writes: "overwrite" },
+      { name: "cloud_setup_latest", skPattern: /^CLOUD_SETUP_LATEST#(?:aws|gcp)$/, codec: cloudSetupLatestCodec, writes: "overwrite" },
       { name: "auth_states", skPattern: /^AUTHS$/, codec: authStatesCodec, writes: "overwrite" },
       { name: "github_request", skPattern: new RegExp(`^GITHUB#${ID}#${ID}$`), codec: githubRequestCodec, writes: "overwrite" },
       { name: "secret_scan", skPattern: new RegExp(`^SECRET_SCAN#${ID}$`), codec: secretScanCodec, writes: "overwrite" },

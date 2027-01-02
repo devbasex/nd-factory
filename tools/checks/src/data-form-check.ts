@@ -20,19 +20,22 @@ import { type GitRun, runGit } from "./e2e-scope.ts";
 export const NUMBER_FILE = "packages/contracts/data/data-form.json";
 export const FORMS_FILE = "packages/contracts/generated/data-forms.json";
 
-const formsFile = z.object({ forms: z.record(z.string(), z.object({ written: z.string(), readable: z.array(z.string()) })) });
+export const formsFile = z.object({ forms: z.record(z.string(), z.object({ written: z.string(), readable: z.array(z.string()) })) });
 
 export type DataFormState = z.infer<typeof dataFormFile> & z.infer<typeof formsFile>;
 
-/** 上げ忘れを 1 つ 1 行で返す。無ければ空 */
-export function missedBumps(before: DataFormState, after: DataFormState): string[] {
+/** 番号 1 つの、前後の値と、上げる理由になる変更（`changed`。無ければ上げなくてよい） */
+type NumberRule = { readonly number: "writes" | "reads.to" | "reads.from"; readonly from: number; readonly to: number; readonly why: string; readonly changed: readonly string[] };
+
+/** 形の変更から、どの番号を上げるかを決める。番号を決め直す data-form-number.ts も同じ決まりを使う */
+export function numberRules(before: DataFormState, after: DataFormState): NumberRule[] {
   const names = [...new Set([...Object.keys(before.forms), ...Object.keys(after.forms)])].sort();
   const readable = ({ forms }: DataFormState, name: string): string[] => forms[name]?.readable ?? [];
   const gains = (name: string): boolean => readable(after, name).some((digest) => !readable(before, name).includes(digest));
   const loses = (name: string): boolean => readable(before, name).some((digest) => !readable(after, name).includes(digest));
   const ndf = (raised: boolean): string[] => (raised ? ["NDF の記録"] : []);
 
-  const rules = [
+  return [
     {
       number: "writes",
       from: before.writes,
@@ -50,7 +53,11 @@ export function missedBumps(before: DataFormState, after: DataFormState): string
       changed: [...names.filter((name) => loses(name) && !gains(name)), ...ndf(after.ndf.reads.from > before.ndf.reads.from)],
     },
   ];
-  return rules.flatMap(({ number, from, to, why, changed }) => {
+}
+
+/** 上げ忘れを 1 つ 1 行で返す。無ければ空 */
+export function missedBumps(before: DataFormState, after: DataFormState): string[] {
+  return numberRules(before, after).flatMap(({ number, from, to, why, changed }) => {
     if (to < from) return [`${number} が ${from} から ${to} へ下がっている。番号は下げない`];
     return changed.length > 0 && to === from ? [`${number} が ${from} のまま。${why}: ${changed.join("・")}`] : [];
   });
@@ -64,7 +71,7 @@ export function readJsonAt(git: GitRun, at: string, path: string): unknown {
 }
 
 /** コミット `at` の番号と形。番号のファイルがまだ無ければ null */
-function stateAt(git: GitRun, at: string): DataFormState | null {
+export function stateAt(git: GitRun, at: string): DataFormState | null {
   const listed = git(["ls-tree", "--name-only", at, "--", NUMBER_FILE]);
   if (listed.status !== 0) throw new Error(`git ls-tree が終了コード ${String(listed.status)} で失敗した（${at}）`);
   if (listed.stdout.trim() === "") return null;
@@ -85,7 +92,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
   const [base = "", head = ""] = process.argv.slice(2);
   const findings = dataFormFindings(runGit, base, head);
   if (findings.length > 0) {
-    console.error([`data-form: 保存する形を変えたら ${NUMBER_FILE} の番号を 1 つ上げる（docs/nd-factory/release-channels.md の「替えられるかの決め方」）`, ...findings.map((line) => `  ${line}`)].join("\n"));
+    console.error([`data-form: 保存する形を変えたら ${NUMBER_FILE} の番号を 1 つ上げる。origin/main を取得して取り込み、npm run generate を打つと、writes と reads.to が決まる（docs/nd-factory/detail/ci.md の「データの形の番号を上げる」）`, ...findings.map((line) => `  ${line}`)].join("\n"));
     process.exitCode = 1;
   }
 }

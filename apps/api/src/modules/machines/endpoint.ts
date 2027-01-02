@@ -1,5 +1,5 @@
 import { API_ENV_NAMES } from "@nd-factory/contracts/api-env";
-import { heartbeatRequest, acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, detachChangesUpdateRequest, registrationDeleteRequest, featureUsageRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, inputResultsRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionMessageStatusRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
+import { heartbeatRequest, acceptanceTestsCreateRequest, approvalAnswerResultsRequest, browserConnectionsCreateRequest, browserConnectionsGetRequest, detachChangesUpdateRequest, registrationDeleteRequest, featureUsageRequest, approvalAnswersRequest, approvalRequest, approvalTriagesRequest, inputResultsRequest, githubRequestsRequest, cloudTokensRequest, missionTokensRequest, connectorProofsRequest, authLoginsRequest, authReportsRequest, cloudSetupReportRequest, cloudSetupsRequest, ndfSettingReportRequest, ndfSettingResultsRequest, ndfSettingsRequest, runtimeUpdateRequest, type RuntimeUpdateResponse, secretScanResultsRequest, secretScansRequest, secretTransferDeliverRequest, secretTransferPlanRequest, secretCheckResultRequest, secretChecksRequest, secretTransfersRequest, settingPlanRequest, settingsBackupGetRequest, settingsBackupUpdateRequest, sessionInstructionsRequest, sessionMessageRequest, sessionMessageStatusRequest, sessionHandoffGetRequest, sessionHandoffsRequest, consultationDiffsRequest, sessionReportsRequest, sessionCarryClaimRequest, sessionCarryGetRequest, sessionCarryPartRequest, sessionCarrySettleRequest, receivingKeysCreateRequest, receivingKeysListRequest, sessionSecretsRequest, RUNTIME_MIN_VERSION_HEADER, RUNTIME_FEATURES_HEADER, RUNTIME_VERSION_HEADER } from "@nd-factory/contracts/machine-endpoint";
 import type { FeatureFlagName } from "@nd-factory/contracts/feature-flags";
 import type { AuditBrowser, AuditGithub, AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import type { SealedSecrets } from "@nd-factory/contracts/rows/local";
@@ -28,7 +28,7 @@ import type { RatePatch } from "./limits.ts";
 import { flushAudits } from "@nd-factory/core/audit-folds";
 import { type TransactItem, writeOne } from "@nd-factory/core/conditional-write";
 import { otherReceivingKeys, receivingKeyWrite } from "./receiving-keys.ts";
-import { releaseManifestFor, reportedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
+import { finishedUpdate, releaseManifestFor, reportedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 import { checkRuntimeVersion } from "./version.ts";
 import { type RuntimeFacts, runtimeFacts, supportsFeature } from "./features.ts";
 import { REGISTRATION_CLAIM_OPERATION, REGISTRATION_CONFIRM_OPERATION, registrationRequest } from "./registrations.ts";
@@ -70,6 +70,8 @@ const RECEIVING_KEYS_CREATE_OPERATION = "machine.receiving_keys.create";
 const RECEIVING_KEYS_LIST_OPERATION = "machine.receiving_keys.list";
 const AUTH_LOGINS_OPERATION = "machine.auth_logins.list";
 const AUTH_REPORTS_OPERATION = "machine.auth_reports.create";
+const CLOUD_SETUPS_OPERATION = "machine.cloud_setups.list";
+const CLOUD_SETUP_REPORTS_OPERATION = "machine.cloud_setup_reports.create";
 const RUNTIME_UPDATES_OPERATION = "machine.runtime_updates.create";
 const NDF_SETTING_REPORTS_OPERATION = "machine.ndf_setting_reports.create";
 const NDF_SETTINGS_OPERATION = "machine.ndf_settings.list";
@@ -646,6 +648,33 @@ async function authReportsCreate(exchange: BatchExchange<z.infer<typeof authRepo
   return commitAndReply(exchange, [...ownAudit({ reasons })], async () => reply((await local.authReportsCreate(deps.db, auth.machineId, request, nowMs)) ?? []));
 }
 
+// クラウドの自動設定の指示の受け渡しと、知らせの受け取り（secrets.md の「自動設定の PC の経路」）。知らせの書き込みは、要求の照合と記録と 1 回のトランザクションで確定させ、
+// 連携を変えたのに記録が無いことを起こさない。知らせの中身は、ログにも操作の記録にも出さない
+const setsUpClouds = async ({ auth, deps }: Exchange): Promise<boolean> => (await deps.featureFlags?.isOn("cloud_setup", auth.userId)) === true;
+
+async function cloudSetupsList(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, ownAudit, nowMs } = exchange;
+  if (!cloudSetupsRequest.safeParse(json).success) return problem(400, "body_invalid");
+  if (!(await setsUpClouds(exchange))) return problem(404, "feature_disabled");
+  const setups = await local.cloudSetupsList(deps.db, auth.row, nowMs);
+  return commitAndReply(exchange, [...ownAudit({ targetIds: { setup_ids: setups.map(({ setup_id }) => setup_id) } })], async () => ({ setups }));
+}
+
+async function cloudSetupReportsCreate(exchange: Exchange): Promise<HttpResponse> {
+  const { auth, json, deps, local, ownAudit, auditOf, log, nowMs } = exchange;
+  const request = cloudSetupReportRequest.safeParse(json);
+  if (!request.success) return problem(400, "body_invalid");
+  if (!(await setsUpClouds(exchange))) return problem(404, "feature_disabled");
+  const { setup_id, kind } = request.data;
+  const { result, writes, isSaved, audit } = await local.cloudSetupReport(deps.db, auth.row, request.data, nowMs);
+  const reason = result === "recorded" ? undefined : result.reason;
+  const more = { ...audit, reasons: reason === undefined ? [] : [reason] };
+  return commitAndReply(exchange, [...writes, ...(isSaved ? [auditOf(more)] : ownAudit(more))], async () => {
+    log.info("クラウドの自動設定の知らせを受けた", { machine_id: auth.machineId, setup_id, kind, ...(reason === undefined ? {} : { reason }) });
+    return { result };
+  });
+}
+
 // PC の認証情報を探す依頼の受け渡しと、候補の受け取り。要求の照合と記録を先に確定させ、行はその後に 1 つずつ書く。
 // 候補の名前と場所は、ログにも操作の記録にも出さない（記録に残すのは依頼の ID だけ）
 async function secretScansList(exchange: Exchange): Promise<HttpResponse> {
@@ -889,15 +918,16 @@ async function runtimeUpdatesCreate(exchange: Exchange): Promise<HttpResponse> {
   if (!request.success) return problem(400, "body_invalid");
   const nowIso = new Date(nowMs).toISOString();
   const { report } = request.data;
-  const update = report === undefined ? auth.row.runtime_update : reportedUpdate(auth.row.runtime_update, report, nowIso);
+  // ここで行の版も書き替えるので、済んだかもここで決める。次のハートビートでは、版が上がったことが分からない
+  const update = report === undefined ? (finishedUpdate(auth.row, runtime.runtime_version, nowIso) ?? auth.row.runtime_update) : reportedUpdate(auth.row.runtime_update, report, nowIso);
   const bodyOf = async (): Promise<Omit<RuntimeUpdateResponse, "request_interval_seconds">> => {
     if (report !== undefined) log.info("nd ランタイムの更新の知らせを受けた", { machine_id: auth.machineId, phase: report.phase, version: report.version, problem: report.problem ?? null });
     const wanted = runtimeUpdateWanted({ ...auth.row, runtime_update: update }, runtime, deps, nowMs);
     const { release } = deps;
     const pointed = releaseManifestFor(runtime, deps);
-    // Release Manifest を渡すなら、年月日の版は渡さない。本人がリリースチャンネルを替える操作はまだ無いので、switched は false
+    // Release Manifest を渡すなら、年月日の版は渡さない
     const offered = pointed !== null
-      ? { release: null, release_manifest: { ...pointed, switched: false } }
+      ? { release: null, release_manifest: pointed }
       : { release: release === null || release.manifest === null || release.url === null ? null : { version: release.version, url: release.url, manifest: release.manifest } };
     return { ...offered, wanted, ...(runtime.runtime_features.includes("runtime_container") ? { auto_update: auth.row.runtime_auto_update ?? true } : {}) };
   };
@@ -970,6 +1000,8 @@ const EXCHANGES: ReadonlyMap<string, (exchange: Exchange) => Promise<HttpRespons
   [RECEIVING_KEYS_LIST_OPERATION, receivingKeysList],
   [AUTH_LOGINS_OPERATION, authLoginsList],
   [AUTH_REPORTS_OPERATION, batched(authReportsRequest, ["reports"], authReportsCreate)],
+  [CLOUD_SETUPS_OPERATION, cloudSetupsList],
+  [CLOUD_SETUP_REPORTS_OPERATION, cloudSetupReportsCreate],
   [RUNTIME_UPDATES_OPERATION, runtimeUpdatesCreate],
   [NDF_SETTING_REPORTS_OPERATION, ndfSettingReportsCreate],
   [NDF_SETTINGS_OPERATION, ndfSettingsList],

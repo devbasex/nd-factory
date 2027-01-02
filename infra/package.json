@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "synth": "ND_SETTINGS=test/fixtures/settings.json CDK_DEFAULT_ACCOUNT=123456789012 CDK_DEFAULT_REGION=us-west-2 cdk synth -q -o cdk.out",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "node ../node_modules/typescript-for-typecheck/bin/tsc --noEmit -p ."
   },
   "dependencies": {
     "@aws-sdk/client-cloudformation": "3.1170.0",

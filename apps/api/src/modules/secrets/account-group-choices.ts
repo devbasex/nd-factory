@@ -35,7 +35,7 @@ export async function groupOfCaller({ principal, db }: HandlerContext): Promise<
   return session === undefined ? { group: await groupOfNewSession(db, principal.userId), isSessionKnown: false } : { group: session.account_group, isSessionKnown: true };
 }
 
-/** この主体に見せてよい、本人のシークレットか接続か。本人には全部、ミッションのセッションの AI には、そのセッションで使えるものだけ */
+/** この主体に見せてよい、本人のシークレットか。本人には全部、ミッションのセッションの AI には、そのセッションで使えるものだけ */
 export async function visibleToCaller(ctx: HandlerContext): Promise<(row: { readonly account_group?: Column }) => boolean> {
   const caller = await groupOfCaller(ctx);
   if (caller === null) return () => true;
@@ -82,11 +82,11 @@ export async function columnsToStart(ctx: HandlerContext, ref: AccountGroupRef |
   return { ...(start.group === undefined ? {} : { account_group: start.group }), ...(start.isInherited ? { account_group_inherited: true } : {}) };
 }
 
-/** シークレットか接続を入れる先。sameName は、同じ名前（接続は同じ種類）があれば断る列、guards は、確かめた後に組が変わっていないことの条件 */
+/** シークレットを入れる先。sameName は、同じ名前があれば断る列、guards は、確かめた後に組が変わっていないことの条件 */
 type GroupToEnter = { readonly ok: true; readonly column: Column; readonly sameName: readonly Column[]; readonly guards: readonly TransactItem[] } | { readonly ok: false; readonly status: 400 | 404; readonly reason: "account_group_required" | "not_found" };
 
 /**
- * シークレットか接続を入れるか移すアカウントグループを決める。2 つ以上の人の登録が指定を省くと断り、AI の登録は、そのセッションのものに入る。
+ * シークレットを入れるか移すアカウントグループを決める。2 つ以上の人の登録が指定を省くと断り、AI の登録は、そのセッションのものに入る。
  * AI は、そのセッションのものにだけ入れられる。ほかは、在ることも教えずに 404 で断る。
  * 1 つの人は「どのグループでも使う」を選べない。同じ名前を 1 つに保ち、次に始めるセッションへ渡るものを 1 つに決めるためである
  */

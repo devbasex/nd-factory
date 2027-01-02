@@ -1,0 +1,6 @@
+{
+  "term": "会社のドメイン",
+  "context": "project",
+  "meaning": "チームの会社の Google アカウントが持つドメイン（example.com など）の一覧。チームのオーナーが 1 つ以上を決め、会社の違うアカウントでの認証と書き込みを見分けるのに使う。認証のときと、接続を使う呼び出しのたびの照合は Google Workspace で行い、書き込みの照合はまだ作っていない",
+  "source": "docs/nd-factory/connector-connections.md"
+}

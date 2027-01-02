@@ -256,7 +256,13 @@ export async function ndApprovalsTriageCommand(action: string, args: readonly st
 export const NOT_DELIVERED = `${TRIAGE_WAIT_MS / 1000} 秒のうちに nd ランタイムから結果が届きませんでした。nd ランタイムが動いているかを確かめて、もう一度打ってください`;
 
 /** コマンドが結果を待つ長さと間隔 */
-export type RelayWait = { waitMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void> };
+export type RelayWait = {
+  waitMs?: number;
+  pollMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  /** 結果がまだ無いたびに、待った長さを渡して呼ぶ */
+  whileWaiting?: (waitedMs: number) => Promise<void>;
+};
 
 /**
  * コンテナの中のコマンドの側。共有の場所の置き場 dir へ依頼を 1 件書き、nd ランタイムが書き戻す結果を、形 schema で待って返す。
@@ -279,6 +285,7 @@ export async function relayAndWait<T>(dir: string, item: { readonly request_id: 
         await rm(path("result"), { force: true });
         return outcome;
       }
+      await deps.whileWaiting?.(waited);
       await sleep(pollMs);
     }
     await rm(path("request"), { force: true });

@@ -61,7 +61,7 @@
 {
 "ok": false,
 "status": 400,
-"reason": "account_group_required"
+"reason": "connection_team_required"
 },
 {
 "ok": false,

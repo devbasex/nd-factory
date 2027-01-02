@@ -15,8 +15,9 @@
         "docs/nd-factory/manual/beginner-setup.md",
         "docs/nd-factory/manual/connectors.md",
         "docs/nd-factory/manual/guide-mode.md",
-        "docs/nd-factory/manual/local-environment.md",
         "docs/nd-factory/manual/mfa.md",
+        "docs/nd-factory/manual/mfa-phone.md",
+        "docs/nd-factory/manual/mfa-register.md",
         "docs/nd-factory/manual/problem-report.md",
         "docs/nd-factory/manual/status-panel.md",
         "docs/nd-factory/manual/terminal.md",
@@ -597,6 +598,7 @@
       "covers": [
         "apps/web/src/screens/secret*.tsx",
         "apps/web/src/screens/me-ndf-auth*",
+        "apps/web/src/screens/cloud-admin-request.tsx",
         "apps/web/src/screens/cloud-federation.tsx"
       ]
     },
@@ -670,6 +672,16 @@
       "covers": [
         "apps/web/src/screens/shared/machine-stop.tsx",
         "apps/web/src/screens/local/machine-rest.ts"
+      ]
+    },
+    {
+      "title": "開発中のアプリを自分の PC で動かして試す",
+      "summary": "AI と作っているアプリを検証環境で動かし、ブラウザーで開いて試し、使い終わったら止めるか消す",
+      "section": "使い方",
+      "path": "docs/nd-factory/manual/local-environment.md",
+      "covers": [
+        "apps/web/src/screens/shared/local-envs.tsx",
+        "apps/nd-runtime/src/local-env/**"
       ]
     },
     {
@@ -786,6 +798,18 @@
       ]
     },
     {
+      "title": "新しいバージョンを出す承認の質問を知る",
+      "summary": "質問が出るプロジェクトか、承認すると何が変わるか、質問が消えたときにどうするかを調べる",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/new-version-question.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/release_*.py",
+        "plugins/ndf/src/ndf/domains/run/gate.py",
+        "plugins/ndf/src/ndf/domains/run/release*.py"
+      ]
+    },
+    {
       "title": "安定版を出す・急ぎの直しだけを先に出す",
       "summary": "安定版と最新版を分けているプロジェクトで、安定版を出し、重い不具合の直しだけを待たずに届ける",
       "section": "開発の手順",
@@ -806,6 +830,17 @@
       "covers": [
         "plugins/ndf/src/ndf/domains/queue/status.py",
         "plugins/ndf/src/ndf/domains/queue/patrol_times.py"
+      ]
+    },
+    {
+      "title": "進み具合の表に出る言葉の意味を調べる",
+      "summary": "表の running や queued などの言葉の意味と、自分がすることを調べる",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/progress-words.md",
+      "covers": [
+        "plugins/ndf/src/ndf/domains/queue/status.py",
+        "plugins/ndf/src/ndf/domains/queue/issue_rows.py"
       ]
     },
     {
@@ -1023,6 +1058,18 @@
       "section": "開発の手順",
       "repository": "devbasex/ai-plugins",
       "path": "docs/ndf/manual/setting-decisions.md",
+      "covers": [
+        "plugins/ndf/src/ndf/core/setting_decisions.py",
+        "plugins/ndf/src/ndf/domains/settings/decide.py",
+        "plugins/ndf/src/ndf/domains/settings/decisions.py"
+      ]
+    },
+    {
+      "title": "決めた設定が「まだ決めていない」に戻ったとき",
+      "summary": "何が変わったかを確かめ、今の値のまま記録し直すか、値を直す",
+      "section": "開発の手順",
+      "repository": "devbasex/ai-plugins",
+      "path": "docs/ndf/manual/setting-returned.md",
       "covers": [
         "plugins/ndf/src/ndf/core/setting_decisions.py",
         "plugins/ndf/src/ndf/domains/settings/decide.py",

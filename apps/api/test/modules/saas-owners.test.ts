@@ -499,6 +499,7 @@ describe("フラグの値を変える", () => {
       { name: "account_groups", kind: "release", remove_by: "2027-03-28", global: null, users: [] },
       { name: "stopped_session_reading", kind: "release", remove_by: "2027-03-28", global: null, users: [] },
       { name: "mfa", kind: "release", remove_by: "2027-03-30", global: null, users: [] },
+      { name: "mfa_phone", kind: "release", remove_by: "2027-04-02", global: null, users: [] },
       { name: "change_marks", kind: "release", remove_by: "2027-03-30", global: null, users: [] },
       { name: "connectors.figma", kind: "ops", remove_by: null, global: null, users: [] },
       { name: "connectors.custom", kind: "ops", remove_by: null, global: null, users: [] },
@@ -511,6 +512,7 @@ describe("フラグの値を変える", () => {
       { name: "session_settings", kind: "release", remove_by: "2027-04-01", global: null, users: [] },
       { name: "front_check", kind: "ops", remove_by: null, global: null, users: [] },
       { name: "local_environment.serve", kind: "ops", remove_by: null, global: null, users: [] },
+      { name: "cloud_setup", kind: "release", remove_by: "2027-04-02", global: null, users: [] },
     ]);
     expect(await w.call(human(A), "saas_flags.update", { name: "notice.slack", level: "user", user_id: B, value: "unset", version: 1 })).toEqual({ ok: true, item: { name: "notice.slack", level: "user", user_id: B, on: null, version: null } });
     expect(w.saasRecords().map((r) => r.saas)).toEqual([

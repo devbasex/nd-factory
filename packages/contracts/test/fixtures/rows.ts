@@ -1,8 +1,9 @@
 import { accountGroupsKey, accountGroupsRow } from "../../src/rows/account-groups.ts";
 import { firstGuideKey, firstGuideRow } from "../../src/rows/first-guides.ts";
 import { firstGuideViewKey, firstGuideViewRow } from "../../src/rows/local/first-guide-views.ts";
-import { mfaChallengeKey, mfaChallengeRow, mfaConfirmationKey, mfaConfirmationRow, mfaMethodKey, mfaMethodRow, mfaRecoveryKey, mfaRecoveryRow, mfaSummaryKey, mfaSummaryRow } from "../../src/rows/mfa.ts";
+import { mfaChallengeKey, mfaChallengeRow, mfaConfirmationKey, mfaConfirmationRow, mfaMethodKey, mfaMethodRow, mfaPhoneRequestKey, mfaPhoneRequestRow, mfaRecoveryKey, mfaRecoveryRow, mfaSummaryKey, mfaSummaryRow } from "../../src/rows/mfa.ts";
 import { subPatrolPointerKey, subPatrolPointerRow } from "../../src/rows/local/sub-patrols.ts";
+import { cloudSetupKey, cloudSetupLatestKey, cloudSetupLatestRow, cloudSetupRow } from "../../src/rows/local/cloud-setups.ts";
 import { acceptanceStartKey, acceptanceStartRow, acceptanceTestKey, acceptanceTestRow, acceptanceTestsKey, acceptanceTestsRow } from "../../src/rows/local/acceptance-tests.ts";
 import type { z } from "zod";
 import type { RowKey } from "../../src/rows/common.ts";
@@ -14,7 +15,7 @@ import { idempotencyKey, idempotencyRow } from "../../src/rows/idempotency.ts";
 import { destinationKey, destinationRow, noticeKey, noticeRow } from "../../src/rows/notices.ts";
 import { assignmentKey, assignmentRow, githubFlowKey, githubFlowRow, githubInstallationKey, githubInstallationRow, primaryRepositoryKey, primaryRepositoryRow, projectKey, projectRow, repositoryKey, repositoryRow } from "../../src/rows/projects.ts";
 import { archivedProjectsMarkKey, archivedProjectsMarkRow, developerModeKey, developerModeRow, globalFlagKey, globalFlagRow, noticeFlagMarkKey, noticeFlagMarkRow, saasOwnerKey, saasOwnerMarkKey, saasOwnerMarkRow, saasOwnerRow, usageDayKey, usageDayRow, userFlagKey, userFlagRow } from "../../src/rows/saas.ts";
-import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretShareKey, secretShareRow, secretShareTargetKey, secretShareTargetRow, secretValueKey, secretValueRow } from "../../src/rows/secrets.ts";
+import { secretDeletedKey, secretDeletedRow, secretKey, secretNameKey, secretNameRow, secretRow, secretShareKey, secretShareRow, secretShareTargetKey, secretShareTargetRow, secretValueKey, secretValueRow, secretViewsKey, secretViewsRow } from "../../src/rows/secrets.ts";
 import { issueRunKey, issueRunRow, laneKey, laneRow, laneSlotsKey, laneSlotsRow, sprintKey, sprintRefKey, sprintRefRow, sprintRow } from "../../src/rows/sprints.ts";
 import { invitationKey, invitationRow, seatKey, seatRow, teamKey, teamRow, usageMonthKey, usageMonthRow } from "../../src/rows/teams.ts";
 import {
@@ -102,7 +103,7 @@ import {
   teamPurgeMarkKey,
   teamPurgeMarkRow,
 } from "../../src/rows/local.ts";
-import { connectorAppKey, connectorAppRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorLoginKey, connectorLoginRow, connectorProofKey, connectorProofRow, connectorTurnKey, connectorTurnRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
+import { connectorAppKey, connectorAppRow, connectorCompanyKey, connectorCompanyRow, connectorConfirmationKey, connectorConfirmationRow, connectorConnectionKey, connectorConnectionRow, connectorFlowKey, connectorFlowRow, connectorLimitKey, connectorLimitRow, connectorLoginKey, connectorLoginRow, connectorProofKey, connectorProofRow, connectorTurnKey, connectorTurnRow, connectorValueKey, connectorValueRow } from "../../src/rows/connectors.ts";
 import { detachChangesKey, detachChangesRow } from "../../src/rows/local/machine-detaches.ts";
 import { machineMarkKey, machineMarkRow, sessionMarkKey, sessionMarkRow } from "../../src/rows/local/change-marks.ts";
 import { frontWatchKey, frontWatchRow } from "../../src/rows/local/front-watches.ts";
@@ -286,6 +287,8 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
   mfa_challenge: { schema: mfaChallengeRow, keyOf: mfaChallengeKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, user_id: USR, challenge_id: id("mfc", 1), cognito_sub: UUID, session_id: "session-1", use: { purpose: "register_totp", secret_ciphertext: "EXAMPLE" }, expires_at: AT, expire_at: 1797595445 } },
   mfa_confirmation: { schema: mfaConfirmationRow, keyOf: mfaConfirmationKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", user_id: USR, method_id: id("mfa", 1), last_critical_at: AT, expire_at: 1797595445 } },
   mfa_recovery: { schema: mfaRecoveryRow, keyOf: mfaRecoveryKey, overwrite: false, sample: { schema_version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", user_id: USR, started_at: AT, recovery_code_hashes: [SHA], expire_at: 1797595445 } },
+  mfa_phone_request: { schema: mfaPhoneRequestRow, keyOf: mfaPhoneRequestKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, cognito_sub: UUID, session_id: "session-1", request_id: id("mfp", 1), user_id: USR, operation: "mfa_methods.delete", os: "macos", browser: "Chrome", number: "07", challenge: "EXAMPLE", state: "waiting", method_id: null, created_at: AT, expires_at: AT, expire_at: 1797595445 } },
+  secret_views: { schema: secretViewsRow, keyOf: secretViewsKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, viewed_at: [AT], expire_at: 1797595445 } },
   account_groups: { schema: accountGroupsRow, keyOf: accountGroupsKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, user_id: USR, default_name: "default", groups: [{ group_id: id("acg", 1), name: "acme" }] } },
   plugin: {
     schema: pluginRow,
@@ -1218,6 +1221,50 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
     overwrite: true,
     sample: { schema_version: 1, version: 1, incarnation: INC, machine_id: id("mch", 9), session_id: id("ses", 9), github: "acme/web", digest: "a".repeat(64), read_at: AT, total: 1, url: "https://github.com/acme/web/issues", test_ids: ["EXAMPLE-test-1"], expire_at: 1_900_000_000 },
   },
+  cloud_setup: {
+    schema: cloudSetupRow,
+    keyOf: cloudSetupKey,
+    overwrite: true,
+    sample: {
+      schema_version: 1,
+      version: 1,
+      incarnation: INC,
+      setup_id: id("cst", 1),
+      machine_id: id("mch", 9),
+      user_id: USR,
+      project_id: PRJ,
+      cloud: "aws",
+      portal: null,
+      before: null,
+      state: "confirming",
+      waiting: null,
+      sealed: null,
+      code_sent_at: AT,
+      signed_in_as: "ops@example.com",
+      targets: [{ target_id: "123456789012", role: "Admin", name: "acme" }],
+      target: { target_id: "123456789012", role: "Admin" },
+      check: {
+        revision: 1,
+        seen: "a".repeat(64),
+        account: { number: "123456789012", id: null },
+        candidates: [{ value: "arn:aws:iam::123456789012:role/example", service_account: null, created: false, permissions: ["ReadOnlyAccess"], more_permissions: 0 }],
+        more_candidates: 0,
+        undecided: 0,
+        hidden: false,
+      },
+      confirmed: null,
+      problem: null,
+      created_at: AT,
+      updated_at: AT,
+      expire_at: 1_900_000_000,
+    },
+  },
+  cloud_setup_latest: {
+    schema: cloudSetupLatestRow,
+    keyOf: cloudSetupLatestKey,
+    overwrite: true,
+    sample: { schema_version: 1, version: 1, incarnation: INC, project_id: PRJ, cloud: "aws", machine_id: id("mch", 9), setup_id: id("cst", 1), expire_at: 1_900_000_000 },
+  },
   acceptance_start: {
     schema: acceptanceStartRow,
     keyOf: acceptanceStartKey,
@@ -1471,6 +1518,7 @@ export const ROW_CASES: Readonly<Record<string, RowCase>> = {
   connector_turn: { schema: connectorTurnRow, keyOf: connectorTurnKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, holder_id: USR, connector: "notion", expires_at: AT, expire_at: 1_900_000_000 } },
   connector_app: { schema: connectorAppRow, keyOf: connectorAppKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, app_id: id("cap", 1), holder_id: TEAM, connector: "slack", client_id: "client-1", updated_by: USR, updated_at: AT } },
   connector_limit: { schema: connectorLimitRow, keyOf: connectorLimitKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, holder_id: TEAM, connector: "slack", limit: "read_only", updated_by: USR, updated_at: AT } },
+  connector_company: { schema: connectorCompanyRow, keyOf: connectorCompanyKey, overwrite: true, sample: { schema_version: 1, version: 1, incarnation: INC, holder_id: TEAM, company_domains: ["example.com"], google_cloud_projects: ["acme-prod"], aws_accounts: ["123456789012"], updated_by: USR, updated_at: AT } },
   connector_confirmation: {
     schema: connectorConfirmationRow,
     keyOf: connectorConfirmationKey,

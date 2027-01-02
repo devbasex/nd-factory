@@ -600,9 +600,11 @@ export const SESSION_CONTAINER_OPERATIONS = [
   // materials は「材料を足す」で選んだプロジェクト（#820）。今の自分に見えるプロジェクトだけを選べ、見えないものと仕事のリポジトリは、無いときと同じに 404 で断る。
   // 止まった相談を再開するときは、選び直した値に置き換える（省くと前の値のまま）。
   // theme_id を省くと、「新しいセッション」のミッションのセッションを、いつも新しく始める（1 人がいくつでも持てる。テーマの ID は新しく付ける）。
-  // name はセッションの名前で、新しく作るときだけ使う（決めなければ、リポジトリの名前と始めた時刻）
+  // name はセッションの名前で、新しく作るときだけ使う（決めなければ、リポジトリの名前と始めた時刻）。
+  // connector_team_id は、ミッションのセッションがコネクタに使うチームで、始めた後は変えられない。省くと「なし」。席の無いチームは、無いチームと同じに 404 で断る。
+  // テーマの相談（theme_id を指したもの）では受けず、409 state_mismatch で断る。フィーチャートグル connectors が Off の間は、指定すると 404 feature_disabled で断る
   humanConsult("consultations.create", ["F43"], "session_containers.list", IDEMPOTENT, {
-    item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm").optional(), name: sessionName.optional(), machine_id: idOf("mch"), web: z.boolean().optional(), folder: repoDirectory.optional(), materials: z.array(idOf("prj")).max(CONSULTATION_MATERIALS_MAX).optional(), account_group: accountGroup, idempotency_key: uuidValue }),
+    item: z.strictObject({ project_id: idOf("prj"), theme_id: idOf("thm").optional(), name: sessionName.optional(), machine_id: idOf("mch"), web: z.boolean().optional(), folder: repoDirectory.optional(), materials: z.array(idOf("prj")).max(CONSULTATION_MATERIALS_MAX).optional(), account_group: accountGroup, connector_team_id: idOf("team").optional(), idempotency_key: uuidValue }),
     sameTarget: "item",
     result,
     reasons: [...START_REASONS, { code: "session_containers_full", status: 409, when: "always", ground: "capacity" }, RUNTIME_TOO_OLD, { code: "version_not_found", status: 409, when: "always", ground: "corruption" }, FEATURE_DISABLED],

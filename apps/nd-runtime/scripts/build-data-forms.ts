@@ -49,7 +49,7 @@ export function storedForms(tables: Rows = Object.values(TABLES), files: Readonl
   return forms;
 }
 
-/** 1 つの形を 1 行にする。初めの digest は、形を変えた 2 つの Pull Request を必ず衝突させ、同じ番号へ別々に上げたまま混ざるのを防ぐ */
+/** 1 つの形を 1 行にする。初めの digest は、形を変えた 2 つの Pull Request を必ず衝突させ、同じ番号へ別々に上げたまま混ざるのを防ぐ。衝突は npm run generate で解け、番号も決め直される（tools/checks/src/data-form-number.ts） */
 export function formsText(forms: Readonly<Record<string, StoredForm>>): string {
   const lines = Object.keys(forms).sort().map((name) => `    ${JSON.stringify(name)}: ${JSON.stringify(forms[name])}`);
   return `{\n  "digest": "${digestOf(lines)}",\n  "forms": {\n${lines.join(",\n")}\n  }\n}\n`;
@@ -59,7 +59,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const text = formsText(storedForms());
   if (process.argv[2] !== "check") await writeFile(OUTPUT, text);
   else if ((await readFile(OUTPUT, "utf8").catch(() => "")) !== text) {
-    process.stderr.write(`生成物が古い: ${OUTPUT}（npm run generate で直し、packages/contracts/data/data-form.json の番号を上げる）\n`);
+    process.stderr.write(`生成物が古い: ${OUTPUT}（npm run generate で直す。packages/contracts/data/data-form.json の番号も上がる）\n`);
     process.exitCode = 1;
   }
 }

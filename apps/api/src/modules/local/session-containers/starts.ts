@@ -16,7 +16,7 @@ import { readContainers } from "../consultations.ts";
 import { startedName } from "../session-names.ts";
 import { nextSessionNumber, readSessionNumber, sessionNumberWrite } from "../session-numbers.ts";
 import { readsOwnLocal } from "../visibility.ts";
-import { NOT_FOUND, accepted, refuse } from "./rows.ts";
+import { NOT_FOUND, accepted, automaticBy, refuse } from "./rows.ts";
 import { failedAtLimit } from "../../teams/rules.ts";
 
 // セッションを始めてよいかの確かめと、始める行を足す書き込み
@@ -76,7 +76,7 @@ export const privateCheck = (deps: LocalDeps, repository: RepositoryRow) => asyn
 
 // 行を作り、マシンへ始める指示を残す。短いセッション ID を 1 つ付ける（並んだ採番に外れたら、読み直して組み直す）。
 // 名前を決めずに始めたら、リポジトリの名前と始めた時刻（持ち主の時刻帯）を名前にする
-export async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "account_secrets_seen" | "account_group" | "account_group_inherited" | "clouds" | "continue_from" | "first_message" | "first_message_from" | "mission_session_id">): Promise<HandlerOutput> {
+export async function addContainer(ctx: HandlerContext, machine: MachineRow, can: Startable, over: Pick<SessionContainerRow, "project_id" | "branch" | "name" | "consultation" | "secret_ids" | "account_secrets_seen" | "account_group" | "account_group_inherited" | "clouds" | "continue_from" | "first_message" | "first_message_from" | "mission_session_id" | "connector_team_id">): Promise<HandlerOutput> {
   // マシンを引けた主体（ownMachine）と同じ確かめ。始めた人の ID を持つ主体だけに絞る
   if (!readsOwnLocal(ctx.principal)) return NOT_FOUND;
   const held = (await readContainers(ctx.db, machine.machine_id)).length;
@@ -95,6 +95,7 @@ export async function addContainer(ctx: HandlerContext, machine: MachineRow, can
     // GitHub の綴りにそろえる
     repository: can.repository.github_repo,
     ...over,
+    ...automaticBy(ctx.principal),
     // ミッションのセッションは、セッションごとのブランチで進める（ほかのセッションと同時に既定のブランチへ進めても、互いを上書きしない）
     ...(over.consultation?.mission === true ? { branch: missionBranch(sessionId) } : {}),
     name,

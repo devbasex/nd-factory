@@ -11,6 +11,8 @@ export const awsRoleArn = z.string().max(600).regex(/^arn:aws:iam::\d{12}:role\/
 export const gcpProvider = z.string().max(300).regex(/^\/\/iam\.googleapis\.com\/projects\/\d+\/locations\/global\/workloadIdentityPools\/[a-z0-9-]{4,32}\/providers\/[a-z0-9-]{4,32}$/);
 // なりすますサービスアカウント。URL に入れるので、メールアドレスの形を絞る
 export const gcpServiceAccount = z.string().max(254).regex(/^[a-z0-9-]+@[a-z0-9.-]+\.gserviceaccount\.com$/);
+// Google Cloud のプロジェクトの ID。古いものは、前に「<ドメイン>:」が付く
+export const gcpProjectId = z.string().regex(/^(?:[a-z0-9.-]{1,253}:)?[a-z][a-z0-9-]{4,28}[a-z0-9]$/);
 
 // AWS の STS が受ける証明の対象者
 export const AWS_AUDIENCE = "sts.amazonaws.com";

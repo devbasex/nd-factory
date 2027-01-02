@@ -19,6 +19,8 @@ import connectorAppsCreate from "@nd-factory/contracts/generated/dummy/connector
 import connectorAppsDelete from "@nd-factory/contracts/generated/dummy/connector_apps.delete.json";
 import connectorAppsList from "@nd-factory/contracts/generated/dummy/connector_apps.list.json";
 import connectorAppsUpdate from "@nd-factory/contracts/generated/dummy/connector_apps.update.json";
+import connectorCompaniesGet from "@nd-factory/contracts/generated/dummy/connector_companies.get.json";
+import connectorCompaniesUpdate from "@nd-factory/contracts/generated/dummy/connector_companies.update.json";
 import connectorLimitsList from "@nd-factory/contracts/generated/dummy/connector_limits.list.json";
 import connectorLimitsUpdate from "@nd-factory/contracts/generated/dummy/connector_limits.update.json";
 import connectorConfirmationsAnswer from "@nd-factory/contracts/generated/dummy/connector_confirmations.answer.json";
@@ -72,6 +74,10 @@ import mfaMethodsCreate from "@nd-factory/contracts/generated/dummy/mfa_methods.
 import mfaMethodsDelete from "@nd-factory/contracts/generated/dummy/mfa_methods.delete.json";
 import mfaMethodsList from "@nd-factory/contracts/generated/dummy/mfa_methods.list.json";
 import mfaMethodsUpdate from "@nd-factory/contracts/generated/dummy/mfa_methods.update.json";
+import mfaPhoneAnswersCreate from "@nd-factory/contracts/generated/dummy/mfa_phone_answers.create.json";
+import mfaPhoneRequestsCreate from "@nd-factory/contracts/generated/dummy/mfa_phone_requests.create.json";
+import mfaPhoneRequestsDelete from "@nd-factory/contracts/generated/dummy/mfa_phone_requests.delete.json";
+import mfaPhoneRequestsList from "@nd-factory/contracts/generated/dummy/mfa_phone_requests.list.json";
 import mfaRecoveriesCreate from "@nd-factory/contracts/generated/dummy/mfa_recoveries.create.json";
 import mfaRecoveryCodesCreate from "@nd-factory/contracts/generated/dummy/mfa_recovery_codes.create.json";
 import ndfAuthLoginsCancel from "@nd-factory/contracts/generated/dummy/ndf_auth_logins.cancel.json";
@@ -143,6 +149,12 @@ import projectsGet from "@nd-factory/contracts/generated/dummy/projects.get.json
 import projectsList from "@nd-factory/contracts/generated/dummy/projects.list.json";
 import projectsUpdate from "@nd-factory/contracts/generated/dummy/projects.update.json";
 import cloudFederationsUpdate from "@nd-factory/contracts/generated/dummy/cloud_federations.update.json";
+import cloudSetupsCancel from "@nd-factory/contracts/generated/dummy/cloud_setups.cancel.json";
+import cloudSetupsCode from "@nd-factory/contracts/generated/dummy/cloud_setups.code.json";
+import cloudSetupsConfirm from "@nd-factory/contracts/generated/dummy/cloud_setups.confirm.json";
+import cloudSetupsCreate from "@nd-factory/contracts/generated/dummy/cloud_setups.create.json";
+import cloudSetupsGet from "@nd-factory/contracts/generated/dummy/cloud_setups.get.json";
+import cloudSetupsTarget from "@nd-factory/contracts/generated/dummy/cloud_setups.target.json";
 import sharedDocumentPlacesUpdate from "@nd-factory/contracts/generated/dummy/shared_document_places.update.json";
 import repositoriesAdd from "@nd-factory/contracts/generated/dummy/repositories.add.json";
 import repositoriesGet from "@nd-factory/contracts/generated/dummy/repositories.get.json";
@@ -157,6 +169,7 @@ import pluginsList from "@nd-factory/contracts/generated/dummy/plugins.list.json
 import pluginsUpdate from "@nd-factory/contracts/generated/dummy/plugins.update.json";
 import secretsCreate from "@nd-factory/contracts/generated/dummy/secrets.create.json";
 import secretsDelete from "@nd-factory/contracts/generated/dummy/secrets.delete.json";
+import secretValuesGet from "@nd-factory/contracts/generated/dummy/secret_values.get.json";
 import secretSharesCreate from "@nd-factory/contracts/generated/dummy/secret_shares.create.json";
 import secretSharesDelete from "@nd-factory/contracts/generated/dummy/secret_shares.delete.json";
 import secretsList from "@nd-factory/contracts/generated/dummy/secrets.list.json";
@@ -299,6 +312,12 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "projects.create": projectsCreate as DummyDoc,
   "projects.update": projectsUpdate as DummyDoc,
   "cloud_federations.update": cloudFederationsUpdate as DummyDoc,
+  "cloud_setups.get": cloudSetupsGet as DummyDoc,
+  "cloud_setups.create": cloudSetupsCreate as DummyDoc,
+  "cloud_setups.code": cloudSetupsCode as DummyDoc,
+  "cloud_setups.target": cloudSetupsTarget as DummyDoc,
+  "cloud_setups.confirm": cloudSetupsConfirm as DummyDoc,
+  "cloud_setups.cancel": cloudSetupsCancel as DummyDoc,
   "shared_document_places.update": sharedDocumentPlacesUpdate as DummyDoc,
   "projects.archive": projectsClose as DummyDoc,
   "github_installations.list": githubInstallationsList as DummyDoc,
@@ -372,6 +391,8 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "connector_apps.delete": connectorAppsDelete as DummyDoc,
   "connector_apps.list": connectorAppsList as DummyDoc,
   "connector_apps.update": connectorAppsUpdate as DummyDoc,
+  "connector_companies.get": connectorCompaniesGet as DummyDoc,
+  "connector_companies.update": connectorCompaniesUpdate as DummyDoc,
   "connector_limits.list": connectorLimitsList as DummyDoc,
   "connector_limits.update": connectorLimitsUpdate as DummyDoc,
   "mfa_challenges.create": mfaChallengesCreate as DummyDoc,
@@ -380,6 +401,10 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "mfa_methods.delete": mfaMethodsDelete as DummyDoc,
   "mfa_methods.list": mfaMethodsList as DummyDoc,
   "mfa_methods.update": mfaMethodsUpdate as DummyDoc,
+  "mfa_phone_answers.create": mfaPhoneAnswersCreate as DummyDoc,
+  "mfa_phone_requests.create": mfaPhoneRequestsCreate as DummyDoc,
+  "mfa_phone_requests.delete": mfaPhoneRequestsDelete as DummyDoc,
+  "mfa_phone_requests.list": mfaPhoneRequestsList as DummyDoc,
   "mfa_recoveries.create": mfaRecoveriesCreate as DummyDoc,
   "mfa_recovery_codes.create": mfaRecoveryCodesCreate as DummyDoc,
   "connector_confirmations.answer": connectorConfirmationsAnswer as DummyDoc,
@@ -393,6 +418,7 @@ const DOCS: Readonly<Record<string, DummyDoc | null>> = {
   "secrets.create": secretsCreate as DummyDoc,
   "secrets.update": secretsUpdate as DummyDoc,
   "secrets.delete": secretsDelete as DummyDoc,
+  "secret_values.get": secretValuesGet as DummyDoc,
   "secret_shares.create": secretSharesCreate as DummyDoc,
   "secret_shares.delete": secretSharesDelete as DummyDoc,
   "session_clouds.list": sessionCloudsList as DummyDoc,

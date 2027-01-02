@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { setupResultText } from "../../../packages/contracts/test/fixtures/cloud-setup-result.ts";
 import { listOf } from "./support/local-server.ts";
 import { overflowingLabels, smallTargets } from "./support/measure.ts";
 import { signIn, USER_ID } from "./support/network.ts";
@@ -13,9 +14,10 @@ import { projectsPane } from "./support/projects-page.ts";
 const TEAM = "team_01935b4e-7c2a-7d10-8f3e-00000000a001";
 // 折り返せる所の無い、長い名前
 const LONG_ARN = `arn:aws:iam::123456789012:role/${"acmedeploy".repeat(6)}`;
+const TRUST = { issuer: "https://api.example.com/oidc/cloud", subject: `${TEAM}:${PROJECT}` };
 const ITEMS = ["repositories", "plugins", "secrets", "cloud-federation", "shared-documents", "session-image", "name", "assignment", "danger"];
 
-const project = (aws: Row | null, version = 1): Row => ({ ok: true, item: { project_id: PROJECT, team_id: TEAM, name: "acme-web", version, transfer: null, running_sessions: 1, shared_document_repository: null, cloud_federation: { issuer: "https://api.example.com/oidc/cloud", subject: `${TEAM}:${PROJECT}`, aws, gcp: null } } });
+const project = (aws: Row | null): Row => ({ ok: true, item: { project_id: PROJECT, team_id: TEAM, name: "acme-web", version: 1, transfer: null, running_sessions: 1, shared_document_repository: null, cloud_federation: { ...TRUST, aws, gcp: null } } });
 
 /** 足りないもののあるプロジェクトを、オーナーが英語で開く */
 async function open(page: Page) {
@@ -31,7 +33,7 @@ async function open(page: Page) {
     "secrets.list": listOf([secret]),
     "feature_flags.get": { ok: true, item: { flags: ["plugins", "connectors", "connectors.notion"].map((name) => ({ name, on: true })) } },
     "plugins.list": listOf([pluginRow(1, { name: "acmedeploy".repeat(6), project_ids: [PROJECT] })]),
-    "connections.list": listOf([{ connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", connector: "notion", account_group: "default", state: "connected", access: "read", enabled: true, stopped_teams: [{ team_id: TEAM, name: "acme" }], project_ids: [], future_projects: true, owner_only: false, connected_at: "2026-01-01T00:00:00.000Z", version: 1 }]),
+    "connections.list": listOf([{ connection_id: "cnn_01935b4e-7c2a-7d10-8f3e-00000000fb01", connector: "notion", host: null, team_id: TEAM, account_group: "default", state: "connected", access: "read", enabled: true, stopped_teams: [{ team_id: TEAM, name: "acme" }], project_ids: [], future_projects: true, owner_only: false, connected_at: "2026-01-01T00:00:00.000Z", version: 1 }]),
     "ndf_setting_changes.get": changesOf([], { pulls: [pull({ changes: [], dockerfile: "write", state: "open", number: 42 })] }),
     "github_installations.list": listOf([{ installation_id: 1001, team_id: TEAM, account: "acme", state: "active", repositories: ["acme/web", "acme/api", "acme/docs", "acme/reports"], private_repositories: ["acme/docs", "acme/reports"], readers: null }]),
     "shared_document_places.update": { ok: true, item: { project_id: PROJECT, version: 2 } },
@@ -50,7 +52,7 @@ const quick = (page: Page, id: string) => row(page, id).locator('[data-part="qui
 const below = (page: Page, id: string) => row(page, id).locator('[data-part="below"]');
 
 // 幅はテストの中で変える。どの場面も一番狭い幅で、候補を出した一覧と食い違いは 1280・800 px でも見る。文の長い英語と、暗い配色で見る（日本語と明るい配色は、全ページを開く a11y.spec.ts と routes.spec.ts が見る）
-test("どの項目を開いても、行・候補・足りないものの欄・クラウドの連携の食い違いがはみ出さない", async ({ page }) => {
+test("どの項目を開いても、行・候補・足りないものの欄・クラウドの連携の確かめがはみ出さない", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   const fits = async (scene: string, widths = [390]) => {
     for (const width of widths) {
@@ -68,7 +70,7 @@ test("どの項目を開いても、行・候補・足りないものの欄・�
     }
   };
   const readable = async (scene: string) => expect((await new AxeBuilder({ page }).include('[data-settings="projects"]').analyze()).violations, scene).toEqual([]);
-  const world = await open(page);
+  await open(page);
   await quick(page, "repositories").click();
   await expect(below(page, "repositories").locator('[role="listbox"]')).toBeVisible();
   await fits("add", [1280, 800, 390]);
@@ -84,13 +86,13 @@ test("どの項目を開いても、行・候補・足りないものの欄・�
     await expect(row(page, id).locator(".nd-settings-body")).toBeVisible();
     await fits(id);
   }
-  // ほかで先に変わったクラウドの連携は、折り返せる所の無い長い名前の今の設定を並べる
+  // 返ってきた文字の確かめは、折り返せる所の無い長い名前の候補を並べる
   await head(page, "cloud-federation").click();
   const aws = row(page, "cloud-federation").locator('.nd-settings-body [data-cloud="aws"]');
-  await aws.locator("input").fill(LONG_ARN.replace("acme", "ops"));
-  world.replies["projects.get"] = project({ role_arn: LONG_ARN, delivery: "always" }, 2);
-  await aws.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(aws.locator('[data-part="cloud-current"]')).toContainText(LONG_ARN);
-  await fits("cloud-conflict", [1280, 800, 390]);
-  await readable("cloud-conflict");
+  const candidates = [LONG_ARN, LONG_ARN.replace("acme", "ops")].map((value) => ({ value, permissions: ["AdministratorAccess"] }));
+  await aws.locator("textarea").fill(setupResultText({ cloud: "aws", ...TRUST, account: { number: "123456789012", id: null }, candidates, hidden: true }));
+  await expect(aws.getByRole("radio")).toHaveCount(2);
+  await aws.locator("details summary").click();
+  await fits("cloud-result", [1280, 800, 390]);
+  await readable("cloud-result");
 });

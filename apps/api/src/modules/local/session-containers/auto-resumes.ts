@@ -1,17 +1,32 @@
 import type { HeartbeatRequest } from "@nd-factory/contracts/machine-endpoint";
 import { type MachineRow, SESSION_PROBLEM_TEXT_MAX, type SessionContainerRow, type MachineStopMark } from "@nd-factory/contracts/rows/local";
-import { writeAtomically } from "@nd-factory/core/conditional-write";
+import { type TransactItem, writeAtomically } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
+import type { HandlerOutput } from "@nd-factory/core/dispatch";
 import type { Id } from "@nd-factory/core/ids";
 import { readMachine } from "../../machines/rows.ts";
+import { readContainers } from "../consultations.ts";
 import type { LocalDeps } from "../deps.ts";
 import { afterRestartStop } from "../session-restarts.ts";
+import { failedMoveWrites } from "../session-moves.ts";
 import { type CarryAccess, discardCarry } from "../session-carries.ts";
 import { type CheckContext, allowedRepository } from "./starts.ts";
-import { type Patch, patched, readContainer, write } from "./rows.ts";
-import { startAgain } from "./resumes.ts";
+import { isSpaceAwaited, type Patch, patched, readContainer, write } from "./rows.ts";
+import { startAgain, startMove } from "./resumes.ts";
 
 // 持ち主の操作を待たずにセッションを再開する
+
+type Settled = "started" | "refused" | "later";
+
+/** 再開の照らしの結果を書く。later は、コンテナを使えない・PC を休ませている・書き込みが外れたので、次の回に頼み直すもの。refusedWrites は、断られた理由を行に残す書き込み */
+async function settle(ctx: CheckContext, { result, writes, afterCommit }: HandlerOutput, refusedWrites: (problem: NonNullable<SessionContainerRow["problem"]>) => readonly TransactItem[]): Promise<Settled> {
+  // 休ませる指示と並んだら、断った理由を残さない。止めたセッションとして印に入り、戻すときに再開する
+  if (!result.ok && (result.reason === "containers_unavailable" || result.reason === "machine_stopped")) return "later";
+  if (!(await writeAtomically(ctx.db, result.ok ? writes : refusedWrites({ code: "resume_refused", text: String(result.reason) }))).ok) return "later";
+  if (!result.ok) return "refused";
+  await afterCommit?.();
+  return "started";
+}
 
 /**
  * nd ランタイムが頼んだ、満杯で Docker が止まる前に動いていたセッションの再開（#1762。storage-reserve.md の「止まる前のセッションの再開」）。containersHeartbeat で行を合わせた後に呼ぶ。
@@ -31,16 +46,39 @@ export async function sessionsResume(deps: LocalDeps, ctx: CheckContext, { machi
       settled.push(sessionId);
       continue;
     }
-    const { result, writes, afterCommit } = await startAgain(deps, row, ctx, machine, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] });
-    // 休ませる指示と並んだら、断った理由を残さない。止めたセッションとして印に入り、戻すときに再開する
-    if (!result.ok && (result.reason === "containers_unavailable" || result.reason === "machine_stopped")) continue;
-    const items = result.ok ? writes : [patched(row, { problem: { code: "resume_refused", text: String(result.reason) } }, ctx.clock.iso(), ["fell_at"])];
-    if (!(await writeAtomically(ctx.db, items)).ok) continue;
-    if (result.ok) await afterCommit?.();
+    const out = await startAgain(deps, row, ctx, machine, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] });
+    const settledAs = await settle(ctx, out, (problem) => [patched(row, { problem }, ctx.clock.iso(), ["fell_at"])]);
+    if (settledAs === "later") continue;
     settled.push(sessionId);
-    started ||= result.ok;
+    started ||= settledAs === "started";
   }
   return { settled, started };
+}
+
+/**
+ * ストレージの空くのを待つ、AI か仕組みの頼んだ開始と再開を続ける。空いたと分かったハートビートで呼ぶ。人が押したものは始めない。
+ * 照らしは再開を押したときと同じで、断ったら理由を残して待つのをやめる。指示を出したら真
+ */
+export async function freedResumes(deps: LocalDeps, ctx: CheckContext, { machineId, userId }: { readonly machineId: Id<"mch">; readonly userId: Id<"usr"> }): Promise<boolean> {
+  const rows = (await readContainers(ctx.db, machineId)).filter(isSpaceAwaited);
+  const machine = rows.length === 0 ? null : await readMachine(ctx.db, userId, machineId);
+  if (machine === null) return false;
+  let started = false;
+  for (const row of rows) {
+    const settledAs = row.state === "moved" ? await moveAgain(deps, ctx, row, machine) : await settle(ctx, await startAgain(deps, row, ctx, machine, { secret_ids: row.secret_ids ?? [], clouds: row.clouds ?? [] }), (problem) => [patched(row, { problem }, ctx.clock.iso())]);
+    started ||= settledAs === "started";
+  }
+  return started;
+}
+
+/** 別の PC で再開する頼みを、移す先のこの PC でもう一度始める。元の行がもう待っていなければ（人が再開した・取りやめた・消した）、移す先の行の待ちを消す */
+async function moveAgain(deps: LocalDeps, ctx: CheckContext, row: SessionContainerRow, machine: MachineRow): Promise<Settled> {
+  const source = row.moved_to === undefined ? null : await readContainer(ctx.db, row.moved_to, row.session_id);
+  if (source?.state !== "stopped" || source.problem?.waiting?.resumes !== true) {
+    await write(ctx.db, patched(row, { problem: null }, ctx.clock.iso()));
+    return "refused";
+  }
+  return await settle(ctx, await startMove(deps, source, ctx, {}, machine, { start_automatic: true }), (problem) => failedMoveWrites(source, row, { step: null, problem }, ctx.clock.iso()));
 }
 
 /** 壊れたリポジトリを理由に残す形。文の長さの上限に収まる所までの名前を 1 行ずつ載せ、載せなかった分は、nd ランタイムが切った数（unsent）と合わせて残りの数にする */
@@ -85,7 +123,7 @@ export async function restedResumes(db: Db, machine: Pick<MachineRow, "machine_i
     const patch = afterRestartStop(row, { state: "stopped" }, allowed, now) as Patch;
     const starts = patch.instruction === "start";
     const discarded = starts ? await discardCarry(carries, db, [row.machine_id], row.session_id) : null;
-    const { ok } = await writeAtomically(db, [patched(row, patch, now), ...(discarded?.writes ?? [])]);
+    const { ok } = await writeAtomically(db, [patched(row, starts ? { ...patch, start_automatic: true } : patch, now), ...(discarded?.writes ?? [])]);
     if (ok) await discarded?.remove();
     instructed ||= starts;
   }

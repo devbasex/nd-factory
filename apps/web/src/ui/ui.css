@@ -43,6 +43,8 @@
 @import "./styles/documents.css"; /* 文書ビューア */
 @import "./styles/help.css"; /* ヘルプ */
 @import "./styles/report.css"; /* 「問題を伝える」のダイアログ */
+@import "./styles/mfa.css"; /* 本人の確認のダイアログと、設定の「多要素認証」 */
+@import "./styles/phone-check.css"; /* スマートフォンの確かめのページ */
 @import "./styles/progress.css"; /* シナリオの一覧と、進捗のパネルの見出し */
 @import "./styles/panels.css"; /* パネルの配置とタブ */
 @import "./styles/command-menu.css"; /* 会話の入力欄の命令の候補 */

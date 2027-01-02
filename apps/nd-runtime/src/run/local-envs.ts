@@ -49,7 +49,7 @@ export async function createLocalEnvKeeper(base: RunBase, { docker: anyDocker, c
   const reports = createReports();
   const names = createEnvNames(envs);
   const openedWatch = createOpenedWatch(anyDocker, signal);
-  const work = createEnvWork({ base, docker, envs, names, reports, openedWatch, isOn, isServeOn: () => featureFlags.isOn("local_environment.serve"), containersAllowed });
+  const work = createEnvWork({ base, docker, space, envs, names, reports, openedWatch, isOn, isServeOn: () => featureFlags.isOn("local_environment.serve"), containersAllowed });
   const ndAppAsks = createNdAppAsks({ base, docker, envs, names, work, tracked, jobs, containerOf, isOn });
   const apiAsks = createApiAsks({ base, names, work, reports });
   const checks = createEnvChecks({ base, space, envs, names, work, tracked });
@@ -75,6 +75,8 @@ export async function createLocalEnvKeeper(base: RunBase, { docker: anyDocker, c
     /** 指示でセッションを止めたか消した。最後のセッションなら検証環境も止め、その名前を返す */
     sessionStopped: async (sessionId: string, isRestarting: boolean): Promise<string | null> => {
       entries.forget(sessionId);
+      // 再起動なら、頼みは共有の場所に残る
+      if (!isRestarting) work.endWaits((wait) => wait.sessionId === sessionId);
       return await checks.sessionStopped(sessionId, isRestarting);
     },
     /** 作り直せるものを、上限と期限で片付ける。トグルを Off にした後も続ける。消せないものがあれば偽 */
@@ -85,8 +87,14 @@ export async function createLocalEnvKeeper(base: RunBase, { docker: anyDocker, c
     },
     area: {
       busy: work.isBusy,
-      poll: checks.poll,
-      clockBack: checks.clockBack,
+      poll: (at) => {
+        checks.poll(at);
+        work.poll(at);
+      },
+      clockBack: () => {
+        checks.clockBack();
+        work.clockBack();
+      },
       unreported: () => isOn() && (apiAsks.results().length > 0 || reports.isUrgent()),
       heartbeat: (): Partial<HeartbeatRequest> => {
         if (!isOn()) return {};

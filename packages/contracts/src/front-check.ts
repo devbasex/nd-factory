@@ -106,47 +106,54 @@ export type FrontSides = { readonly runtime: string; readonly server: string };
 /** 照らした回に見えた、合わないもの 1 つ。head は PR の先頭（分からなければ省く）。sides は、理由の種類だけでは両側の値が分からない対象だけが持つ */
 export type FrontSeen = Pick<FrontCandidate, "ref" | "session_id" | "reason" | "head"> & { readonly sides?: FrontSides };
 
+/** 前の回から続く時間。isContinued は、同じ理由の続きか、止まる前の理由の続きか。resumes は、止まっている間だけ持つ、止めていた時間の続き */
+type Elapsed = Pick<FrontCandidate, "reason_ms" | "total_ms" | "resumes"> & { readonly isContinued: boolean };
+
+/** 前の回からの長さを、理由の続き方に合わせて足す。head は、この回に分かっている PR の先頭 */
+function elapsedOf(target: FrontTarget, before: FrontCandidate, { reason }: FrontSeen, head: string | undefined, nowMs: number): Elapsed {
+  const rule = ruleOf(target, reason);
+  const beforeRule = ruleOf(target, before.reason);
+  const passedMs = Math.min(Math.max(0, nowMs - Date.parse(before.counted_at)), 2 * target.every_ms);
+  const kept = beforeRule.holds === true ? before.resumes : { reason: before.reason, reason_ms: before.reason_ms };
+  const shared = {
+    total_ms: before.total_ms + (isSwapping(beforeRule) && rule.holds !== true ? passedMs : 0),
+    ...(rule.holds === true && kept !== undefined ? { resumes: kept } : {}),
+  };
+  const isRestarted = rule.per_head === true && before.head !== undefined && before.head !== head;
+  if (!isRestarted && before.reason === reason) return { ...shared, reason_ms: before.reason_ms + passedMs, isContinued: true };
+  // 別の理由へ移ったときの kept は前の理由なので、reason と同じになるのは、止まる前の理由へ戻ったときだけ
+  if (!isRestarted && kept?.reason === reason) return { ...shared, reason_ms: kept.reason_ms, isContinued: true };
+  return { ...shared, reason_ms: 0, isContinued: false };
+}
+
+/** 直した回数と、始め直し・頼み・知らせの印。食い違いは理由の種類でも見分けるので、別の理由になったら消して、やり直せるようにする */
+function stepsOf({ fixes, restarted_at, asked, noticed_at }: FrontCandidate, isContinued: boolean): Pick<FrontCandidate, "fixes" | "restarted_at" | "asked" | "noticed_at"> {
+  if (!isContinued) return { fixes: 0 };
+  return { fixes, ...(restarted_at === undefined ? {} : { restarted_at }), ...(asked === undefined ? {} : { asked }), ...(noticed_at === undefined ? {} : { noticed_at }) };
+}
+
 /**
  * 合わないもの 1 つを、この回の分だけ数える。before は前の回の値で、初めて見たら null。
  * 前の回からの長さは間隔の 2 倍までを数える。それより長く空いたのは、PC の接続が切れて照らせなかった間だからである
  */
 export function countFront(target: FrontTarget, before: FrontCandidate | null, seen: FrontSeen, nowMs: number): FrontCandidate {
   const now = new Date(nowMs).toISOString();
-  const ident = { target: target.name, ref: seen.ref, session_id: seen.session_id, reason: seen.reason };
   const rule = ruleOf(target, seen.reason);
   const head = seen.head ?? before?.head;
-  const headOf = head === undefined ? {} : { head };
-  if (before === null) return { ...ident, ...headOf, first_seen_at: now, counted_at: now, reason_ms: 0, total_ms: 0, over_rounds: rule.limit_ms === 0 ? 1 : 0, fixes: 0 };
+  const ident = { target: target.name, ref: seen.ref, session_id: seen.session_id, reason: seen.reason, ...(head === undefined ? {} : { head }) };
+  if (before === null) return { ...ident, first_seen_at: now, counted_at: now, reason_ms: 0, total_ms: 0, over_rounds: rule.limit_ms === 0 ? 1 : 0, fixes: 0 };
 
-  const beforeRule = ruleOf(target, before.reason);
-  const passedMs = Math.min(Math.max(0, nowMs - Date.parse(before.counted_at)), 2 * target.every_ms);
-  const isRestarted = rule.per_head === true && before.head !== undefined && before.head !== head;
-  const isSame = before.reason === seen.reason && !isRestarted;
-  // 止めていた時間の続き。止まっている間だけ持つ
-  const kept = beforeRule.holds === true ? before.resumes : { reason: before.reason, reason_ms: before.reason_ms };
-  const isResumed = beforeRule.holds === true && kept?.reason === seen.reason && !isRestarted;
-  const reason_ms = isSame ? before.reason_ms + passedMs : isResumed ? kept.reason_ms : 0;
-  const total_ms = before.total_ms + (isSwapping(beforeRule) && rule.holds !== true ? passedMs : 0);
-
-  const isReasonOver = rule.limit_ms !== null && reason_ms >= rule.limit_ms;
-  const isTotalOver = isSwapping(rule) && total_ms >= SWAPPING_LIMIT_MS;
-  const over_rounds = isReasonOver || isTotalOver ? Math.min(before.over_rounds + 1, OVER_ROUNDS) : 0;
-  // 食い違いは理由の種類でも見分けるので、別の理由になったら直し・頼み・知らせをやり直せる。入れ替わりの合計で超えている間と、止まっている間は同じものとして扱う
-  const isContinued = isSame || isResumed || isTotalOver || rule.holds === true;
-  const { fixes, restarted_at, asked, noticed_at } = before;
+  const { isContinued, ...elapsed } = elapsedOf(target, before, seen, head, nowMs);
+  const isReasonOver = rule.limit_ms !== null && elapsed.reason_ms >= rule.limit_ms;
+  const isTotalOver = isSwapping(rule) && elapsed.total_ms >= SWAPPING_LIMIT_MS;
   return {
     ...ident,
-    ...headOf,
     first_seen_at: before.first_seen_at,
     counted_at: now,
-    reason_ms,
-    total_ms,
-    ...(rule.holds === true && kept !== undefined ? { resumes: kept } : {}),
-    over_rounds,
-    fixes: isContinued ? fixes : 0,
-    ...(isContinued && restarted_at !== undefined ? { restarted_at } : {}),
-    ...(isContinued && asked !== undefined ? { asked } : {}),
-    ...(isContinued && noticed_at !== undefined ? { noticed_at } : {}),
+    ...elapsed,
+    over_rounds: isReasonOver || isTotalOver ? Math.min(before.over_rounds + 1, OVER_ROUNDS) : 0,
+    // 入れ替わりの合計で超えている間と、止まっている間は、同じものとして扱う
+    ...stepsOf(before, isContinued || isTotalOver || rule.holds === true),
   };
 }
 

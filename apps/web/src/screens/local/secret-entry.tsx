@@ -14,7 +14,7 @@ import { FailureSteps } from "../../ui/failure-steps.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { StatusBadge } from "../../ui/status-badge.tsx";
 import { TextField } from "../../ui/text-field.tsx";
-import { DELIVERY_KEYS, registeredTool, type Secret, type SecretHolder, SsoField, ssoErrors, type SsoValues, takesSso, tooLongValue, ValueField } from "../secret-parts.tsx";
+import { DELIVERY_KEYS, registeredTool, RiskNote, type Secret, type SecretHolder, SsoField, ssoErrors, type SsoValues, takesSso, tooLongValue, ValueField, viewersOf } from "../secret-parts.tsx";
 import { ToolGuide } from "../secret-tools.tsx";
 import type { AccountGroup } from "../shared/account-groups.ts";
 import { projectNameOf } from "../shared/decision.tsx";
@@ -471,7 +471,7 @@ function EntrySettings({ frame, places, common: { place, delivery, purpose }, to
           <ToolGuide tool={tool} />
         </details>
       )}
-      <p className="nd-note">{t("screens.secrets.risk")}</p>
+      <RiskNote viewers={viewersOf(holderOf(place))} />
     </>
   );
 }

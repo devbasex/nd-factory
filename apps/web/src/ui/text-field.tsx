@@ -4,11 +4,12 @@ import type { MessageKey } from "../i18n/translate.ts";
 import { Icon } from "./button.tsx";
 import { useDraft } from "./draft.ts";
 
-// secret は秘密の値（シークレットの値など）の欄で、値を伏せて出し、ブラウザーに覚えさせない。sending は、その値を送っている間に真。見せていても伏せ直す
+// secret は秘密の値（シークレットの値など）の欄で、値を伏せて出し、ブラウザーに覚えさせない。sending は、その値を送っている間に真。見せていても伏せ直す。
+// shown なら、初めから見せて開く（本人の確認の後に入れた今の値など）
 // multiline は、改行を含む文（ファイルの中身など）の欄
 // saved は保存済みの値で、欄の文が同じなら書きかけに数えない
 // suggestions は選べる候補で、候補に無い値も書ける
-export type TextFieldProps = { label: string; value: string; onChange: (value: string) => void; errorKey?: MessageKey; saved?: string; secret?: { sending: boolean }; maxLength?: number; multiline?: boolean; suggestions?: readonly string[] };
+export type TextFieldProps = { label: string; value: string; onChange: (value: string) => void; errorKey?: MessageKey; saved?: string; secret?: { sending: boolean; shown?: boolean }; maxLength?: number; multiline?: boolean; suggestions?: readonly string[] };
 
 export function TextField({ label, value, onChange, errorKey, saved, secret, maxLength, multiline = false, suggestions = [] }: TextFieldProps) {
   useDraft(value, saved);
@@ -26,7 +27,7 @@ export function TextField({ label, value, onChange, errorKey, saved, secret, max
       ) : multiline ? (
         <textarea {...common} value={value} rows={6} onChange={(event) => onChange(event.target.value)} />
       ) : secret !== undefined ? (
-        <SecretInput {...common} {...unkept} secretValue={value} sending={secret.sending} onChange={(event) => onChange(event.target.value)} />
+        <SecretInput {...common} {...unkept} secretValue={value} sending={secret.sending} initiallyShown={secret.shown === true} onChange={(event) => onChange(event.target.value)} />
       ) : (
         <input {...common} value={value} list={list} onChange={(event) => onChange(event.target.value)} />
       )}
@@ -56,11 +57,11 @@ function SecretArea({ secretValue, ...area }: ComponentProps<"textarea"> & { sec
 }
 
 // 伏せた 1 行の欄と、今入力している値を見せる目のボタン。見せているかは、この欄が出ている間だけ持つ
-function SecretInput({ sending, secretValue, ...input }: ComponentProps<"input"> & { sending: boolean; secretValue: string }) {
+function SecretInput({ sending, initiallyShown, secretValue, ...input }: ComponentProps<"input"> & { sending: boolean; initiallyShown: boolean; secretValue: string }) {
   const { t } = useI18n();
   const field = useRef<HTMLInputElement>(null);
   useSecretValue(field, secretValue);
-  const [shown, setShown] = useState(false);
+  const [shown, setShown] = useState(initiallyShown);
   if (sending && shown) setShown(false);
   return (
     <span className="nd-secret-input">

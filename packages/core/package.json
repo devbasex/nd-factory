@@ -52,7 +52,7 @@
     "./development/*": "./src/development/*.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "node ../../node_modules/typescript-for-typecheck/bin/tsc --noEmit -p ."
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "3.1170.0",

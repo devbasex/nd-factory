@@ -286,6 +286,9 @@ describe("PipelineStack", () => {
 
   it("反映の手順は、BuildSpec の上限の 25,600 文字に収まる", () => {
     expect(projectBuildSpec(built.template, "acme-test-deploy").length).toBeLessThan(25_600);
+    // 接頭辞と環境の名前が、設定で書ける最も長いもの
+    const longest = `${"a".repeat(20)}-${"b".repeat(10)}-app`;
+    expect(specText(deployBuildSpec(longest, cdkCliVersion(), bundleDeployGuard())).length).toBeLessThan(25_600);
   });
 
   it("反映のプロジェクトの手順に合成が無い", () => {
@@ -391,8 +394,8 @@ describe("deployBuildSpec", () => {
   const indexOf = (part: string) => commands.findIndex((c) => c.includes(part));
 
   it("直前の検査 → 要約値の照合 → 反映 の順", () => {
-    expect(commands[0]).toMatch(/^printf %s 'Z3VhcmQ=' \| base64 -d \| node -e .+ > \/tmp\/nd-deploy-guard\.mjs$/);
-    expect(commands[1]).toBe("node /tmp/nd-deploy-guard.mjs cdk.out");
+    expect(commands[0]).toMatch(/^printf %s 'Z3VhcmQ=' \| base64 -d \| node -e .+ > \/tmp\/guard\.mjs$/);
+    expect(commands[1]).toBe("node /tmp/guard.mjs cdk.out");
     expect(indexOf("ACTUAL_DIGEST=")).toBeGreaterThan(1);
     expect(indexOf("cdk deploy")).toBe(commands.length - 1);
     expect(spec).not.toContain("on-failure");
@@ -410,7 +413,7 @@ describe("deployBuildSpec", () => {
     expect(spec).toContain(JSON.stringify(ASSEMBLY_DIGEST_SHELL).slice(1, -1));
     expect(spec).toContain("EXPECTED_DIGEST");
     expect(spec).toContain("exit 1");
-    expect(spec).toContain("cdk deploy --app cdk.out --require-approval never --no-previous-parameters acme-test-app");
+    expect(spec).toContain("cdk deploy --app cdk.out --require-approval never --no-previous-parameters $APP");
     expect(spec).toContain("aws-cdk@2.1148.1");
   });
 
@@ -421,9 +424,9 @@ describe("deployBuildSpec", () => {
   });
 
   it("検査と要約値の照合の後に応答キーの証明と配布物の署名を作り、空でないときだけアプリのスタックのパラメーターへ渡す", () => {
-    expect(commands.at(-4)).toBe('RELEASE_CHANNEL_DEV="$(node /tmp/nd-deploy-guard.mjs cdk.out release-manifest)"');
-    expect(commands.at(-5)).toBe('RUNTIME_RELEASE="$(node /tmp/nd-deploy-guard.mjs cdk.out runtime-release)"');
-    expect(commands.at(-6)).toBe('RESPONSE_KEY_CHAIN="$(node /tmp/nd-deploy-guard.mjs cdk.out response-key-chain)"');
+    expect(commands.at(-4)).toBe('RELEASE_CHANNEL_DEV="$(node /tmp/guard.mjs cdk.out release-manifest)"');
+    expect(commands.at(-5)).toBe('RUNTIME_RELEASE="$(node /tmp/guard.mjs cdk.out runtime-release)"');
+    expect(commands.at(-6)).toBe('RESPONSE_KEY_CHAIN="$(node /tmp/guard.mjs cdk.out response-key-chain)"');
     expect(indexOf("RESPONSE_KEY_CHAIN=")).toBeGreaterThan(indexOf("exit 1"));
     expect(indexOf("GUARD_PASSED_AT=")).toBe(2);
     const args = (chain: string, release = "", channel = "") =>

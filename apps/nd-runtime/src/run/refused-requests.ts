@@ -60,6 +60,8 @@ export const REFUSAL_REACHES: Readonly<Record<MachineRoute, Reach>> = {
   "consultation_diffs/create": { to: "conversation", what: "push していない差分の送信", content: asIs, isFixable: true },
   "auth_logins/list": FROM_SCREEN,
   "auth_reports/create": FROM_SCREEN,
+  "cloud_setups/list": FROM_SCREEN,
+  "cloud_setup_reports/create": FROM_SCREEN,
   "runtime_updates/create": OWN_PC,
   "ndf_setting_reports/create": carried("ndf設定の読み取りの送信"),
   "ndf_settings/list": FROM_SCREEN,

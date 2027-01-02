@@ -247,6 +247,7 @@ const SIGN_OUT = "sessions.delete";
 const PLAN = `spl_${uuid(0x70)}`;
 const REQUEST = uuid(0x71);
 const HAND = { project_id: PRJ, repository: "acme/web", private: true, texts: { issues: [{ title: "題", body: "本文" }], mvv: null } };
+const CLOUD_SETUP = { project_id: PRJ, cloud: "gcp", setup_id: `cst_${uuid(0x4208)}` };
 const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["approvals.answer", { approval_id: `apr_${uuid(0x72)}`, version: 1, material_digest: "a".repeat(64), answer: "approved" }],
   ["sessions.create", {}],
@@ -264,6 +265,12 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["users.delete", { version: 1 }],
   ["teams.delete", { team_id: TEAM, version: 1 }],
   ["machines.delete", { machine_id: MCH2, removal_kind: "no_longer_used" }],
+  ["cloud_setups.create", { project_id: PRJ, cloud: "gcp", machine_id: MCH }],
+  ["cloud_setups.code", { ...CLOUD_SETUP, sealed: { epk: "A".repeat(87), iv: "A".repeat(16), data: "A".repeat(40) } }],
+  ["cloud_setups.target", { ...CLOUD_SETUP, target_id: "acme-project", role: null }],
+  ["cloud_setups.confirm", { ...CLOUD_SETUP, revision: 1, candidate: null }],
+  ["cloud_setups.cancel", CLOUD_SETUP],
+  ["secret_values.get", { holder: "user", secret_id: `sec_${uuid(0x3854)}` }],
   ["secret_shares.create", { project_id: PRJ, name: "ACME_API_KEY", to_project_id: OTHER_PRJ }],
   ["secret_shares.delete", { side: "to", project_id: PRJ, secret_id: `sec_${uuid(0x3854)}` }],
   ["account_groups.create", { name: "取引先 B" }],
@@ -297,9 +304,15 @@ const CLOSED_ROWS: readonly Row<Sessions>[] = [
   ["mfa_recovery_codes.create", {}],
   ["mfa_confirmations.create", { kind: "totp", code: "123456" }],
   ["mfa_recoveries.create", { code: "EXAMPLECODE00000" }],
+  ["mfa_phone_requests.create", { operation: "mfa_methods.delete", os: "macos", browser: "Chrome" }],
+  ["mfa_phone_requests.list", {}],
+  ["mfa_phone_requests.delete", { request_id: `mfp_${uuid(0x7c)}` }],
+  ["mfa_phone_answers.create", { kind: "refuse", request_id: `mfp_${uuid(0x7c)}` }],
   ["connections.login", { connector: "notion", cookies: [] }],
   ["connection_tools.list", { connection_id: `cnn_${uuid(0x7a)}` }],
   ["connection_tools.accept", { connection_id: `cnn_${uuid(0x7a)}`, tools: [{ name: "search", digest: "a".repeat(64) }] }],
+  ["connector_apps.create", { team_id: TEAM, connector: "figma", client_id: "acme-client", client_secret: "acme-secret", company_domains: ["example.com"] }],
+  ["connector_companies.update", { team_id: TEAM, company_domains: ["example.com"], google_cloud_projects: [], aws_accounts: [], version: null }],
   ["connector_confirmations.answer", { confirmation_id: `cnf_${uuid(0x77)}`, answer: "approve" }],
   ["session_terminals.open", on(DEV)],
   ["session_terminals.close", on(DEV, { terminal_id: `trm_${uuid(0x75)}` })],
@@ -316,6 +329,10 @@ const REPRESENTATIVE_ROWS = CLOSED_ROWS.filter(([operation]) => operationByName(
 const namesOf = (rows: readonly Row<never>[]) => rows.map(([name]) => name);
 const uploads = { uploadTarget: async (key: string) => ({ url: "https://example.com/images", fields: { key } }) } as never;
 const sessions = () => setupSessions({ github: fakeBackupGithub(() => ({ ndf_user: [] })), images: uploads });
+/** コネクタの相手と鍵を持たない世界には、つなぐ処理とアプリを登録する処理が無い。シークレットの値の表示は、別の関数が受ける。断りは処理の前に決まるので、呼ばれたら落ちるものを置く */
+const withRefusedHandler = (w: Sessions, operation: string) => {
+  if (["connections.login", "connector_apps.create", "secret_values.get"].includes(operation)) Object.assign(w.deps, { handlers: { ...w.deps.handlers, [operation]: () => Promise.reject(new Error("呼ばれた")) } });
+};
 /** 操作の記録と冪等の鍵のほかの、全部の行 */
 const state = (w: Sessions) => JSON.stringify((["users", "teams", "projects", "local", "saas", "decisions"] as const).map((table) => w.table.rows(table as "local")));
 
@@ -353,8 +370,7 @@ describe("発行した証明で、操作の表のとおりに通るか断られ�
 
   it.each(CLOSED_ROWS)("閉じる %s は 403 で、本人が押すページの URL が付き、何も変わらない", async (operation, item) => {
     const w = await sessions();
-    // コネクタの相手を持たない世界には、つなぐ処理が無い。断りは処理の前に決まるので、呼ばれたら落ちるものを置く
-    if (operation === "connections.login") Object.assign(w.deps, { handlers: { ...w.deps.handlers, [operation]: () => Promise.reject(new Error("呼ばれた")) } });
+    withRefusedHandler(w, operation);
     const body = (await itemOf(item, w)) as Record<string, unknown>;
     const ai = await issued(w);
     const before = state(w);
@@ -413,6 +429,7 @@ describe("手元の Chrome のつないだタブの印を付けて、本人の�
 
   it.each(REPRESENTATIVE_ROWS)("閉じる %s は、ミッションの証明と同じ 403 で、何も変わらない", async (operation, item) => {
     const w = await sessions();
+    withRefusedHandler(w, operation);
     const mark = await connectionId(w);
     const body = await itemOf(item, w);
     const before = state(w);

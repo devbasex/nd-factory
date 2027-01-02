@@ -31,6 +31,7 @@ export const RUNTIME_LOG_PC_REQUESTS = [
   "answers",
   "session_instructions",
   "auth_logins",
+  "cloud_setups",
   "secret_scans",
   "secret_checks",
   "secret_transfers",
@@ -108,6 +109,8 @@ export const RUNTIME_LOG_LINES = {
   runtime_container_job_failed: { kind: "service", scope: "none", hidden: ["job", "reason", "fields"] },
   // プロジェクトのリポジトリや、会話を動かす PC の持ち主のログインに結び付く
   ndf_auth_problem: { kind: "service", scope: "none", hidden: ["reason"] },
+  // 会話を動かす PC の持ち主の、クラウドのログインに結び付く
+  cloud_setup_problem: { kind: "service", scope: "none", hidden: ["reason"] },
   ndf_settings_not_read: { kind: "service", scope: "none", hidden: ["reason"] },
   ndf_settings_not_written: { kind: "service", scope: "none", hidden: ["reason"] },
   settings_backup_written: { kind: "service", scope: "none", hidden: ["state"] },

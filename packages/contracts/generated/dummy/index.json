@@ -31,6 +31,14 @@
 
 "mfa_recoveries.create": "mfa_recoveries.create.json",
 
+"mfa_phone_requests.create": "mfa_phone_requests.create.json",
+
+"mfa_phone_requests.list": "mfa_phone_requests.list.json",
+
+"mfa_phone_requests.delete": "mfa_phone_requests.delete.json",
+
+"mfa_phone_answers.create": "mfa_phone_answers.create.json",
+
 "allowed_domains.list": "allowed_domains.list.json",
 
 "allowed_domains.create": "allowed_domains.create.json",
@@ -125,6 +133,10 @@
 
 "connector_apps.delete": "connector_apps.delete.json",
 
+"connector_companies.get": "connector_companies.get.json",
+
+"connector_companies.update": "connector_companies.update.json",
+
 "connector_limits.list": "connector_limits.list.json",
 
 "connector_limits.update": "connector_limits.update.json",
@@ -170,6 +182,18 @@
 "projects.archive": "projects.archive.json",
 
 "issue_candidates.list": "issue_candidates.list.json",
+
+"cloud_setups.get": "cloud_setups.get.json",
+
+"cloud_setups.create": "cloud_setups.create.json",
+
+"cloud_setups.code": "cloud_setups.code.json",
+
+"cloud_setups.target": "cloud_setups.target.json",
+
+"cloud_setups.confirm": "cloud_setups.confirm.json",
+
+"cloud_setups.cancel": "cloud_setups.cancel.json",
 
 "documents.list": "documents.list.json",
 
@@ -413,6 +437,8 @@
 
 "secrets.delete": "secrets.delete.json",
 
+"secret_values.get": "secret_values.get.json",
+
 "secret_shares.create": "secret_shares.create.json",
 
 "secret_shares.delete": "secret_shares.delete.json",
@@ -524,6 +550,10 @@
 "machine.browser_connections.create": null,
 
 "machine.browser_connections.get": null,
+
+"machine.cloud_setups.list": null,
+
+"machine.cloud_setup_reports.create": null,
 
 "machine.cloud_tokens.list": null,
 

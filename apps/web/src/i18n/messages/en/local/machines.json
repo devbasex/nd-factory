@@ -58,6 +58,7 @@
       "problem": {
         "fetch_failed": "{{version}} could not be downloaded. Check the network of the machine, then update again",
         "signature_invalid": "{{version}} was not installed because its signature could not be verified. The current version keeps running. If this continues, tell the operator of the service",
+        "version_refused": "{{version}} was not installed because it is the same as, or older than, a version this machine has already received. The current version keeps running. There is nothing you need to do. You can update when a newer version is released",
         "digest_mismatch": "{{version}} was not installed because its contents differ from the signed value (SHA-256). The current version keeps running. If this continues, tell the operator of the service",
         "node_missing": "Could not update to {{version}}. The Node.js that the nd runtime uses was not found. Reinstall on the machine with the steps below (they fetch a fixed version of Node.js)",
         "start_failed": "{{version}} was not installed because it did not run on this machine. Reinstall on the machine with the steps below (they fetch a fixed version of Node.js)",

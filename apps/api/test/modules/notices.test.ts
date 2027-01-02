@@ -198,7 +198,7 @@ describe("確かめの依頼の通知（#3514）", () => {
     ask(s, 0);
     await s.deliver();
     // 文は docs/nd-factory/mfa-phone.md の「知らせる先」。ほかの項目が増えても落ちるよう、全体を比べる
-    expect(phone.open(s.sent[0]?.body as Buffer)).toEqual({ title: "PC の操作を確かめてください", body: "開いて、PC に出ている番号を入れてください", url: `${ORIGIN}/`, tag: "mfa-request", kind: "mfa_request" });
+    expect(phone.open(s.sent[0]?.body as Buffer)).toEqual({ title: "PC の操作を確かめてください", body: "開いて、PC に出ている番号を入れてください", url: `${ORIGIN}/?mfa=phone`, tag: "mfa-request", kind: "mfa_request" });
   });
 
   it("配信の側に 5 分で捨てさせ、できてから 5 分を過ぎた依頼は送らない", async () => {

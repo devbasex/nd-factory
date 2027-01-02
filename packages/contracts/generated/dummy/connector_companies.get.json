@@ -1,0 +1,84 @@
+{
+"operation": "connector_companies.get",
+"normal": [
+{
+"ok": true,
+"item": {
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+"company_domains": [
+"example.com",
+"example.org"
+],
+"google_cloud_projects": [
+"acme-prod"
+],
+"aws_accounts": [
+"123456789012"
+],
+"version": 1
+}
+}
+],
+"empty": {
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+"edge": [
+{
+"ok": true,
+"item": {
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+"company_domains": [],
+"google_cloud_projects": [],
+"aws_accounts": [],
+"version": null
+}
+}
+],
+"failures": [
+{
+"ok": false,
+"status": 400,
+"reason": "item_invalid"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "not_found"
+},
+{
+"ok": false,
+"status": 403,
+"reason": "role_insufficient"
+},
+{
+"ok": false,
+"status": 404,
+"reason": "feature_disabled"
+}
+],
+"byRole": null,
+"after": {
+"connector_companies.update": [
+{
+"ok": true,
+"item": {
+"team_id": "team_01935b4e-7c2a-7d10-8f3e-00000000a001",
+"company_domains": [
+"example.com"
+],
+"google_cloud_projects": [
+"acme-prod"
+],
+"aws_accounts": [
+"123456789012"
+],
+"version": 2
+}
+}
+]
+},
+"byProject": null,
+"refusals": null
+}

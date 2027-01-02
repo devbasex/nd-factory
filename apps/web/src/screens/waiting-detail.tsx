@@ -289,9 +289,57 @@ function PermissionWaiting({ item, place, choice }: { item: BellItem; place: Pla
   );
 }
 
+type AboutOf<T extends BellItem["about"]["type"]> = Extract<BellItem["about"], { type: T }>;
+
+// 失敗したか中断した実行。理由と、会話があれば対処の操作を出す
+function RunWaiting({ client, io, item, about, onDismissed }: DetailProps & { item: BellItem; about: AboutOf<"failure" | "interrupted">; onDismissed: () => void }) {
+  const { t } = useI18n();
+  const { place } = item;
+  return (
+    <>
+      {about.escalated == null ? null : <EscalatedNoteText note={about.escalated} />}
+      <p className="nd-plain">{about.type === "interrupted" ? t(`screens.approvals.detail.interrupted.${about.cause}`) : (about.reason ?? t("screens.approvals.detail.noReason"))}</p>
+      {about.type === "interrupted" && about.continueProblem !== null ? (
+        <div data-part="resume-problem">
+          <p>{t("screens.approvals.detail.interrupted.notContinued")}</p>
+          {about.continueProblem === "" ? null : <pre className="nd-plain">{about.continueProblem}</pre>}
+        </div>
+      ) : null}
+      {place === null ? (
+        <p>{t("screens.approvals.detail.noConversation")}</p>
+      ) : (
+        <>
+          <StoppedWaiting client={client} io={io} item={{ ...item, about, place }} onDismissed={onDismissed} />
+          <p>
+            <Link className="nd-link-block" to={item.to}>
+              {t("screens.approvals.detail.openRun")}
+            </Link>
+          </p>
+        </>
+      )}
+    </>
+  );
+}
+
+// 切れたログイン。reason は計画が認証切れで止まったわけで、セッションを始められない準備の失敗では無い
+function LoginWaiting({ reason, to }: { reason: AboutOf<"login">["reason"]; to: string }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p>{t(reason === undefined ? "screens.approvals.detail.login" : "screens.approvals.detail.loginExpired")}</p>
+      {reason == null ? null : <p className="nd-plain">{reason}</p>}
+      <AnswerProject />
+      <p>
+        <Link className="nd-link-block" to={to}>
+          {t(reason === undefined ? "screens.approvals.detail.openLogin" : "screens.approvals.detail.openAuth")}
+        </Link>
+      </p>
+    </>
+  );
+}
+
 /** 承認の依頼のほかの、待っているもの */
 export function ItemWaiting({ client, io, item, asked, onSent, onDismissed, onAnswered }: DetailProps & { item: BellItem; asked: readonly AskedQuestion[]; onSent: () => void; onDismissed: () => void; onAnswered: (message: MessageKey) => void }) {
-  const { t } = useI18n();
   const { about, place } = item;
   const marks = useContext(DetailMarksContext);
   useEffect(() => marks.opened(item.key, false), [marks, item.key]);
@@ -300,44 +348,10 @@ export function ItemWaiting({ client, io, item, asked, onSent, onDismissed, onAn
       {about.type === "question" && place !== null ? <QuestionWaiting client={client} io={io} detailKey={item.key} place={place} openQuestions={about.openQuestions} asked={asked} onSent={onSent} /> : null}
       {about.type === "permission" && place !== null ? <PermissionWaiting item={item} place={place} choice={about.choice} /> : null}
       {about.type === "browser" ? <BrowserWaiting approval={about.approval} now={io.clock.epochMs()} /> : null}
-      {about.type === "failure" || about.type === "interrupted" ? (
-        <>
-          {about.escalated == null ? null : <EscalatedNoteText note={about.escalated} />}
-          <p className="nd-plain">{about.type === "interrupted" ? t(`screens.approvals.detail.interrupted.${about.cause}`) : (about.reason ?? t("screens.approvals.detail.noReason"))}</p>
-          {about.type === "interrupted" && about.continueProblem !== null ? (
-            <div data-part="resume-problem">
-              <p>{t("screens.approvals.detail.interrupted.notContinued")}</p>
-              {about.continueProblem === "" ? null : <pre className="nd-plain">{about.continueProblem}</pre>}
-            </div>
-          ) : null}
-          {place === null ? (
-            <p>{t("screens.approvals.detail.noConversation")}</p>
-          ) : (
-            <>
-              <StoppedWaiting client={client} io={io} item={{ ...item, about, place }} onDismissed={onDismissed} />
-              <p>
-                <Link className="nd-link-block" to={item.to}>
-                  {t("screens.approvals.detail.openRun")}
-                </Link>
-              </p>
-            </>
-          )}
-        </>
-      ) : null}
+      {about.type === "failure" || about.type === "interrupted" ? <RunWaiting client={client} io={io} item={item} about={about} onDismissed={onDismissed} /> : null}
       {about.type === "connector" ? <ConnectorWaiting client={client} io={io} confirmation={about.confirmation} session={item.session} onAnswered={onAnswered} /> : null}
       {about.type === "resume" ? <ResumeWaiting client={client} io={io} item={{ ...item, about }} /> : null}
-      {about.type === "login" ? (
-        <>
-          <p>{t(about.reason === undefined ? "screens.approvals.detail.login" : "screens.approvals.detail.loginExpired")}</p>
-          {about.reason == null ? null : <p className="nd-plain">{about.reason}</p>}
-          <AnswerProject />
-          <p>
-            <Link className="nd-link-block" to={item.to}>
-              {t(about.reason === undefined ? "screens.approvals.detail.openLogin" : "screens.approvals.detail.openAuth")}
-            </Link>
-          </p>
-        </>
-      ) : null}
+      {about.type === "login" ? <LoginWaiting reason={about.reason} to={item.to} /> : null}
     </>
   );
 }

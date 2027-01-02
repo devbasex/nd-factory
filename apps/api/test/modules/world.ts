@@ -22,6 +22,7 @@ import { createAllowedDomainHandlers } from "../../src/modules/allowed-domains/i
 import { createLocalBrowserHandlers } from "../../src/modules/local-browsers/index.ts";
 import type { CatalogCopies } from "../../src/modules/plugins/catalog.ts";
 import { type ConnectorAppModuleDeps, createConnectorAppHandlers } from "../../src/modules/connectors/apps.ts";
+import { createConnectorCompanyHandlers } from "../../src/modules/connectors/companies.ts";
 import { createConnectorLimitHandlers } from "../../src/modules/connectors/limits.ts";
 import { type ConfirmationModuleDeps, createConfirmationHandlers } from "../../src/modules/connectors/confirmations.ts";
 import { type ConnectionToolModuleDeps, createConnectionToolHandlers } from "../../src/modules/connectors/connection-tools.ts";
@@ -44,6 +45,7 @@ import { withMembersVersioned } from "../../src/modules/local/session-members.ts
 import { closeChromeLinks, closeLoginLinks, withDeveloperLinksClosed } from "../../src/modules/local/relay-links.ts";
 import type { CarryAccess } from "../../src/modules/local/session-carries.ts";
 import type { ConnectionApi } from "../../src/modules/local/wake.ts";
+import type { CloudSigner } from "../../src/modules/cloud-oidc/tokens.ts";
 import type { GithubApp, GithubIssue } from "../../src/modules/projects/github-app.ts";
 import { createProjectHandlers } from "../../src/modules/projects/index.ts";
 import { createProjectsOfTeams } from "../../src/modules/projects/rows.ts";
@@ -153,7 +155,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
   // Cognito の利用者は、もう消えているものとする
   const closeEditors: UserModuleDeps["closeEditors"] = (db, userId, opener) => closeLoginLinks({ access: options.editors, db, nowMs: now.ms }, userId, opener);
   const users = createUserHandlers({ cognito: { getUser: async () => null, ...options.cognito }, clock, log, closeEditors, releaseSeats: releaseSeatsOf } as never);
-  const localDeps = { ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), ...(options.stableReads === undefined ? {} : { stableReads: options.stableReads }), isPrivateRepository };
+  const localDeps = { ...(options.images === undefined ? {} : { images: options.images }), flags, webOrigin: "https://app.example.com", operate, github, ...(options.connections === undefined ? {} : { connections: options.connections }), ...(options.editors === undefined ? {} : { editors: options.editors }), ...(options.carries === undefined ? {} : { carries: options.carries }), ...(options.stableReads === undefined ? {} : { stableReads: options.stableReads }), isPrivateRepository, ...(options.cloudIssuer === undefined ? {} : { cloudSigner: { config: { issuer: options.cloudIssuer, signingKeys: [], activeSlot: "k1" }, signer: {} } as unknown as CloudSigner }) };
   const handlers: DispatchDeps["handlers"] = withMembersVersioned(withDeveloperLinksClosed({
     ...createProjectHandlers({ ...modules, ...(options.cloudIssuer === undefined ? {} : { cloudIssuer: options.cloudIssuer }), isPrivateRepository, clock, webOrigin: "https://app.example.com", log }),
     ...createDecisionHandlers({ ...modules, flags, answerResume: createAnswerResume(localDeps), ...(options.connections === undefined ? {} : { connections: options.connections }) }),
@@ -173,6 +175,7 @@ export function world(options: { images?: ImageStore; copies?: CatalogCopies; st
     ...(options.connectors === undefined ? {} : createConnectionHandlers({ ...options.connectors, flags, webOrigin: "https://app.example.com", log, clock })),
     ...createConnectionToolHandlers({ readTools: options.connectors?.readTools ?? (async () => ({ kind: "unreachable" })), flags, log, clock }),
     ...createConfirmationHandlers({ flags, openArguments: options.connectors?.openArguments ?? (async () => null) }),
+    ...createConnectorCompanyHandlers({ flags }),
     ...createConnectorLimitHandlers({ flags }),
     ...(options.sealAppSecret === undefined ? {} : createConnectorAppHandlers({ flags, sealAppSecret: options.sealAppSecret })),
     ...createUnderstandingHandlers(flags),

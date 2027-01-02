@@ -173,7 +173,43 @@
 "last_used_at": "2026-01-02T23:50:00.000Z",
 "requested": "start",
 "reported_at": "2026-01-02T23:59:00.000Z",
-"storage_shortage_mb": 3200
+"storage_shortage_mb": 3200,
+"refused": {
+"code": "storage_short",
+"capacity": {
+"now": 953.2,
+"limit": 950,
+"unit": "GB",
+"reduce": "remove"
+}
+}
+}
+],
+"next_cursor": null
+},
+{
+"ok": true,
+"items": [
+{
+"machine_id": "mch_01935b4e-7c2a-7d10-8f3e-00000000e201",
+"project_id": "prj_01935b4e-7c2a-7d10-8f3e-00000000a011",
+"name": "shop",
+"state": "preparing",
+"reason": null,
+"memory_mb": null,
+"storage_mb": null,
+"urls": {
+"local": null,
+"tailnet": null
+},
+"code_at": null,
+"last_used_at": "2026-01-02T23:50:00.000Z",
+"requested": null,
+"reported_at": "2026-01-02T23:59:00.000Z",
+"waiting": {
+"code": "too_many",
+"resumes": true
+}
 }
 ],
 "next_cursor": null

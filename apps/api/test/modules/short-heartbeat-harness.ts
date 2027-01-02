@@ -7,7 +7,7 @@ import type { Id } from "@nd-factory/core/ids";
 import { expect } from "vitest";
 import { grantedDb } from "../../../../packages/core/test/fakes/granted-db.ts";
 import { createApprovalMachineRoutes } from "../../src/modules/decisions/index.ts";
-import { createLocalMachineRoutes } from "../../src/modules/local/index.ts";
+import { createLocalMachineRoutes, type LocalDeps } from "../../src/modules/local/index.ts";
 import { ndfSettingReportsCreate } from "../../src/modules/local/ndf-settings.ts";
 import { createMachineHandler } from "../../src/modules/machines/index.ts";
 import type { MachineEndpointDeps } from "../../src/modules/machines/machine-auth.ts";
@@ -29,7 +29,7 @@ export const defineSettings = (w: ReturnType<typeof world>) =>
   ndfSettingReportsCreate(w.db, { machine_id: MCH, places: [] }, { reading: { place: "pc", ndf_version: "12.7.0", definitions_digest: "a".repeat(64), problem: null, values: [], unknown: [], read_at: iso(w.now.ms) }, definitions: [DEFINITION] }, w.now.ms);
 
 /** on は、トグル change_marks の全体の値。省けば、だれも切り替えていないときの既定値になる。features は、いつもの機能に足して知らせるもの */
-export async function pcOf(w: ReturnType<typeof world>, { on, report = {}, signResponse, github = null, features = [], logSink }: { readonly on?: boolean; readonly report?: Record<string, unknown>; readonly signResponse?: NonNullable<MachineEndpointDeps["signResponse"]>; readonly github?: GithubApp | null; readonly features?: readonly string[]; readonly logSink?: (line: string) => void }) {
+export async function pcOf(w: ReturnType<typeof world>, { on, report = {}, signResponse, github = null, features = [], logSink, local = {} }: { readonly on?: boolean; readonly report?: Record<string, unknown>; readonly signResponse?: NonNullable<MachineEndpointDeps["signResponse"]>; readonly github?: GithubApp | null; readonly features?: readonly string[]; readonly logSink?: (line: string) => void; readonly local?: Partial<LocalDeps> }) {
   const e = await newEnv(logSink === undefined ? {} : { logSink });
   w.now.ms = NOW;
   w.table.seed("local", e.table.row("local", machineKeyOf()) as never);
@@ -39,7 +39,7 @@ export async function pcOf(w: ReturnType<typeof world>, { on, report = {}, signR
   if (on !== undefined) flag("change_marks", on);
   const db = grantedDb(w.db);
   const featureFlags = featureFlagsOf(db, w.clock, w.log);
-  const localDeps = { ...e.localDeps, flags: featureFlags };
+  const localDeps = { ...e.localDeps, flags: featureFlags, ...local };
   const handler = createMachineHandler({ ...e.deps, db, clock: w.clock, featureFlags, ...(signResponse === undefined ? {} : { signResponse }) }, createLocalMachineRoutes(localDeps), createApprovalMachineRoutes({ github, flags: featureFlags }));
   let requestNonce = "";
   const pc = { ...e, handler: async (event: HttpEvent) => ((requestNonce = event.headers?.["nd-request-nonce"] ?? ""), await handler(event)) };

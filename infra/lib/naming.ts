@@ -92,6 +92,7 @@ export function appResourceNames(s: Naming) {
     machineApiFunction: resourceName(s, "machine-api"),
     // PC から転送の値を受ける関数（#1505）。暗号化だけができ、経路は値の受け取りだけ
     secretIntakeFunction: resourceName(s, "secret-intake"),
+    secretViewFunction: resourceName(s, "secret-view"),
     machineSocketApi: resourceName(s, "machine-socket"),
     machineSocketFunction: resourceName(s, "machine-socket"),
     // WebSocket API のステージ。URL の末尾になる。API の ID は CloudFormation が付けて名前で限れないので、アプリ専用の bootstrap の

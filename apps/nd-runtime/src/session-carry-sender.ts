@@ -46,27 +46,71 @@ export type CarryMakerDeps = {
   readonly signal?: AbortSignal | undefined;
 };
 
-export function createCarryMaker(deps: CarryMakerDeps) {
-  const { dir, asks: { ask }, signal: stopping } = deps;
-  type Making = { readonly generation: number; readonly abort: AbortController; readonly first: Promise<void>; readonly ended: Promise<void> };
-  const making = new Map<string, Making>();
-
-  // ---- 休ませる側が待つファイル ----
-
+/** 休ませる側が待つファイル。読み書きを順に行う。書けなくても、休ませる側が上限まで待つだけなので続ける */
+function createWaitFile(dir: string) {
   let files: Promise<unknown> = Promise.resolve();
-  /** ファイルの読み書きを順に行う。書けなくても、休ませる側が上限まで待つだけなので続ける */
   const inOrder = async <T>(work: () => Promise<T>): Promise<T | null> => {
     const done = files.then(work).catch(() => null);
     files = done;
     return await done;
   };
-  const changeWaits = async (change: (sessions: readonly string[]) => readonly string[]): Promise<void> =>
+  const change = async (next: (sessions: readonly string[]) => readonly string[]): Promise<void> =>
     void (await inOrder(async () => {
       const before = await readCarryWaits(dir);
-      if (before !== null) await writeCarryWaits(dir, change(before));
+      if (before !== null) await writeCarryWaits(dir, next(before));
     }));
-  const dropWait = async (sessionId: string): Promise<void> => await changeWaits((all) => all.filter((one) => one !== sessionId));
   let offered = false;
+  return {
+    add: async (sessionId: string): Promise<void> => await change((all) => [...new Set([...all, sessionId])]),
+    drop: async (sessionId: string): Promise<void> => await change((all) => all.filter((one) => one !== sessionId)),
+    /** ファイルを置くか消す。`sessionsOf` は、置くときに初めから書くセッションで、書く番が来てから引く */
+    offer: async (on: boolean, sessionsOf: () => readonly string[]): Promise<void> => {
+      if (offered === on) return;
+      offered = on;
+      await inOrder(async () => await (on ? writeCarryWaits(dir, sessionsOf()) : removeCarryWaits(dir)));
+    },
+    read: async (): Promise<readonly string[]> => (await inOrder(async () => await readCarryWaits(dir))) ?? [],
+  };
+}
+
+/** 暗号文の 1 つの分を、送り先を受け取って送り、送り終えたことを知らせる */
+function createPartSender({ asks: { ask }, fetch: send, sleep, onSent }: Pick<CarryMakerDeps, "asks" | "fetch" | "sleep" | "onSent">) {
+  const upload = async ({ url, fields }: Extract<z.infer<typeof sessionCarryCreateResponse>, { result: "ready" }>, file: string, signal: AbortSignal): Promise<boolean> => {
+    const form = new FormData();
+    for (const { name, value } of fields) form.append(name, value);
+    form.append("file", await openAsBlob(file));
+    try {
+      const response = await send(url, { method: "POST", body: form, redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(UPLOAD_MS)]) });
+      await response.body?.cancel();
+      return response.ok;
+    } catch {
+      signal.throwIfAborted();
+      return false;
+    }
+  };
+
+  /** 1 つの分を送る。API が受けなければ偽。送れなければ、新しい送り先を受け取って試し直す */
+  return async (request: SessionCarryPartRequest, file: string, signal: AbortSignal): Promise<boolean> => {
+    for (let tries = 1; ; tries += 1) {
+      const target = await ask(request.session_id, "session_carries/create", request, sessionCarryCreateResponse, signal);
+      if (target?.result !== "ready") return false;
+      if (await upload(target, file, signal)) break;
+      if (tries >= UPLOAD_TRIES) throw new CarryRefused("failed", "暗号文を送れない");
+      await orAbort(sleep(UPLOAD_RETRY_MS), signal);
+    }
+    const done = await ask(request.session_id, "session_carries/complete", request, sessionCarryCompleteResponse, signal);
+    if (done?.result !== "recorded") return false;
+    onSent({ session_id: request.session_id, part: request.part, bytes: request.bytes, omitted: request.omitted });
+    return true;
+  };
+}
+
+export function createCarryMaker(deps: CarryMakerDeps) {
+  const { dir, asks: { ask }, signal: stopping } = deps;
+  type Making = { readonly generation: number; readonly abort: AbortController; readonly first: Promise<void>; readonly ended: Promise<void> };
+  const making = new Map<string, Making>();
+  const waits = createWaitFile(dir);
+  const sendPart = createPartSender(deps);
 
   // ---- 作りかけの片付け ----
 
@@ -78,35 +122,6 @@ export function createCarryMaker(deps: CarryMakerDeps) {
   })().catch(() => undefined);
 
   // ---- 1 つのコピー ----
-
-  const upload = async ({ url, fields }: Extract<z.infer<typeof sessionCarryCreateResponse>, { result: "ready" }>, file: string, signal: AbortSignal): Promise<boolean> => {
-    const form = new FormData();
-    for (const { name, value } of fields) form.append(name, value);
-    form.append("file", await openAsBlob(file));
-    try {
-      const response = await deps.fetch(url, { method: "POST", body: form, redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(UPLOAD_MS)]) });
-      await response.body?.cancel();
-      return response.ok;
-    } catch {
-      signal.throwIfAborted();
-      return false;
-    }
-  };
-
-  /** 1 つの分を送る。API が受けなければ偽。送れなければ、新しい送り先を受け取って試し直す */
-  const sendPart = async (request: SessionCarryPartRequest, file: string, signal: AbortSignal): Promise<boolean> => {
-    for (let tries = 1; ; tries += 1) {
-      const target = await ask(request.session_id, "session_carries/create", request, sessionCarryCreateResponse, signal);
-      if (target?.result !== "ready") return false;
-      if (await upload(target, file, signal)) break;
-      if (tries >= UPLOAD_TRIES) throw new CarryRefused("failed", "暗号文を送れない");
-      await orAbort(deps.sleep(UPLOAD_RETRY_MS), signal);
-    }
-    const done = await ask(request.session_id, "session_carries/complete", request, sessionCarryCompleteResponse, signal);
-    if (done?.result !== "recorded") return false;
-    deps.onSent({ session_id: request.session_id, part: request.part, bytes: request.bytes, omitted: request.omitted });
-    return true;
-  };
 
   const copy = async (session_id: string, generation: number, out: string, onFirst: () => void, signal: AbortSignal): Promise<void> => {
     await recovered;
@@ -143,7 +158,7 @@ export function createCarryMaker(deps: CarryMakerDeps) {
     /** 止まったとサーバーが受けたセッションの、コピーを裏で作り始める。終わりは待たない */
     make: (sessionId: string, generation: number): void => {
       if (making.get(sessionId)?.generation === generation) return;
-      if (!deps.enabled() || stopping?.aborted === true) return void dropWait(sessionId);
+      if (!deps.enabled() || stopping?.aborted === true) return void waits.drop(sessionId);
       const before = release(sessionId);
       const abort = new AbortController();
       const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(MAKE_MS), ...(stopping === undefined ? [] : [stopping])]);
@@ -151,10 +166,10 @@ export function createCarryMaker(deps: CarryMakerDeps) {
       const out = join(dir, CARRIES_DIR, sessionId);
       const work = async (): Promise<void> => {
         await before;
-        await changeWaits((all) => [...new Set([...all, sessionId])]);
+        await waits.add(sessionId);
         const settle = async (): Promise<void> => {
           first.resolve();
-          await dropWait(sessionId);
+          await waits.drop(sessionId);
         };
         try {
           await copy(sessionId, generation, out, () => void settle(), signal);
@@ -174,13 +189,9 @@ export function createCarryMaker(deps: CarryMakerDeps) {
     has: (sessionId: string): boolean => making.has(sessionId),
     busy: (): boolean => making.size > 0,
     /** 休ませる側が待つファイルを、コピーを作れる間だけ置く */
-    offerWait: async (on: boolean): Promise<void> => {
-      if (offered === on) return;
-      offered = on;
-      await inOrder(async () => await (on ? writeCarryWaits(dir, [...making.keys()]) : removeCarryWaits(dir)));
-    },
+    offerWait: async (on: boolean): Promise<void> => await waits.offer(on, () => [...making.keys()]),
     /** 休ませる側が頼んだセッション */
-    waits: async (): Promise<readonly string[]> => (await inOrder(async () => await readCarryWaits(dir))) ?? [],
-    dropWait,
+    waits: waits.read,
+    dropWait: waits.drop,
   };
 }

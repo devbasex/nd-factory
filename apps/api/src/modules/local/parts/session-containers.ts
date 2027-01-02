@@ -2,7 +2,7 @@ import type { SessionReport } from "@nd-factory/contracts/machine-endpoint";
 import type { Db } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
-import { containersHeartbeat, firstMessagesHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, readableSessions, restedResumes, type SecretsGivenNotice, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionPlugins, sessionProjects, sessionReportsCreate, sessionSecretsWanted, sessionsResume } from "../containers.ts";
+import { containersHeartbeat, firstMessagesHeartbeat, queueOrderResults, queueOrdersWanted, queuesHeartbeat, readableSessions, freedResumes, restedResumes, type SecretsGivenNotice, sessionContainersHandlers, sessionDocumentPlaces, sessionInstructions, sessionNumberLists, sessionPlugins, sessionProjects, sessionReportsCreate, sessionSecretsWanted, sessionsResume } from "../containers.ts";
 import type { LocalDeps } from "../deps.ts";
 import { restartEndedTalk, wantedResumes } from "../session-containers/message-resumes.ts";
 import { frontStates } from "../front-states.ts";
@@ -14,6 +14,7 @@ type MachineRoutes = {
   // セッションのコンテナとキュー（session-containers/）。この 5 つは、要求の照合と記録が確定した後に呼び、行ごとに自分で書く
   readonly containersHeartbeat: (db: Db, owned: Parameters<typeof containersHeartbeat>[1], sessions: Parameters<typeof containersHeartbeat>[2], nowMs: number, resumeWanted?: () => Promise<boolean>) => Promise<boolean>;
   // 満杯で Docker が止まる前に動いていたセッションの再開（#1762）。containersHeartbeat の後に呼び、行ごとに自分で書く
+  readonly freedResumes: (ctx: Parameters<typeof freedResumes>[1], ident: Parameters<typeof freedResumes>[2]) => ReturnType<typeof freedResumes>;
   readonly sessionsResume: (ctx: Parameters<typeof sessionsResume>[1], ident: Parameters<typeof sessionsResume>[2], sessionIds: readonly string[]) => ReturnType<typeof sessionsResume>;
   // 休ませた PC を戻したときの、止めたセッションの再開（pc-stop.md の「戻す」）
   readonly restedResumes: typeof restedResumes;
@@ -46,6 +47,7 @@ type MachineRoutes = {
 
 export const machineRoutes = (deps: LocalDeps): MachineRoutes => ({
   containersHeartbeat: (db, ident, sessions, nowMs, resumeWanted) => containersHeartbeat(db, ident, sessions, nowMs, deps.editors, deps.carries, resumeWanted),
+  freedResumes: (ctx, ident) => freedResumes(deps, ctx, ident),
   sessionsResume: (ctx, ident, sessionIds) => sessionsResume(deps, ctx, ident, sessionIds),
   restedResumes: (db, machine, mark, nowMs) => restedResumes(db, machine, mark, nowMs, deps.carries),
   wantedResumes: (ctx, ident, isActual, audit) => wantedResumes(deps, ctx, ident, isActual, audit),

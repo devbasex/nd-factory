@@ -1,5 +1,5 @@
 import { NOTICE_FLAGS } from "@nd-factory/contracts/feature-flags";
-import { DIGEST_HOURS_DEFAULT, DIGEST_PENDING, destinationCodec, type DestinationRow, frontNoticeFacts, isOwnNotice, noticeCodec, type NoticeRow, storageNoticeFacts } from "@nd-factory/contracts/rows/notices";
+import { DIGEST_HOURS_DEFAULT, DIGEST_PENDING, destinationCodec, type DestinationRow, frontNoticeFacts, isOwnNotice, MFA_REQUEST_NOTICE, noticeCodec, type NoticeRow, storageNoticeFacts } from "@nd-factory/contracts/rows/notices";
 import { userCodec } from "@nd-factory/contracts/rows/users";
 import type { Clock } from "@nd-factory/core/clock";
 import { replaceRead, writeAtomically } from "@nd-factory/core/conditional-write";
@@ -29,7 +29,8 @@ const ATTEMPTS = 3;
 const PUSHED_KINDS: ReadonlySet<NoticeRow["kind"]> = new Set(["approval", "question", "verification", "storage", "front", "mfa", "mfa_request"]);
 
 // 確かめの依頼は、本人の手元で答えられる端末にだけ送る。Slack はほかの人も読むことがあり、PC は依頼を出した側で、種類の無い通知先はどちらか分からない
-const reaches = (kind: NoticeRow["kind"], to: DestinationRow): boolean => kind !== "mfa_request" || (to.kind === "web_push" && (to.device === "phone" || to.device === "tablet"));
+export const asksPhone = (to: DestinationRow): boolean => to.kind === "web_push" && (to.device === "phone" || to.device === "tablet");
+const reaches = (kind: NoticeRow["kind"], to: DestinationRow): boolean => kind !== "mfa_request" || asksPhone(to);
 
 export const userPk = (userId: string): string => `USER#${userId}`;
 
@@ -101,7 +102,7 @@ export async function noticeMessage(deps: Pick<DeliverDeps, "db" | "github" | "w
   // 多要素認証の変更は 1 件ずつ読めるように、印を通知の ID にする（端末で前の知らせを置き換えない）
   if (notice.mfa !== undefined) return { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.notice_id, mfa: { change: notice.mfa, at: notice.occurred_at, timeZone: await timeZoneOfUser(db, notice.user_id) } };
   // 確かめの依頼は、どの依頼でも同じ印にし、前の依頼の通知を新しい通知で置き換える。材料を持たせず、何の操作かは開いたページが出す
-  if (notice.kind === "mfa_request") return { kind: notice.kind, url: `${deps.webOrigin}/`, tag: "mfa-request" };
+  if (notice.kind === "mfa_request") return { kind: notice.kind, url: `${deps.webOrigin}${MFA_REQUEST_NOTICE.path}`, tag: MFA_REQUEST_NOTICE.tag };
   // 所有PC の知らせはプロジェクトを持たない。印をマシンの ID にし、同じ PC の知らせを端末で 1 つにまとめる
   if (isOwnNotice(notice.kind) || notice.project_id === undefined) return { kind: notice.kind, url: noticeUrl(deps.webOrigin, notice), tag: notice.target_id, storage: storageNoticeFacts.safeParse(notice.storage).data, front: frontNoticeFacts.safeParse(notice.front).data };
   // 仕事のリポジトリの通知には、どの通知先でも中身を載せない（I36）
