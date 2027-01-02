@@ -8,6 +8,7 @@ import { createLocalEnvs, type LocalEnvGiven } from "../src/local-env/envs.ts";
 import type { ProjectSession } from "../src/local-env/lifetime.ts";
 import { fakeEnvDocker } from "./fixtures/env-docker.ts";
 import { ok } from "./fixtures/fake-docker.ts";
+import { fakeTailscale } from "./fixtures/fake-tailscale.ts";
 
 // ローカル検証環境の寿命・数・メモリの決まり（#2904。docs/nd-factory/local-environment.md の「持ち主と寿命」「メモリ」）。
 // Docker と時計は偽物を使う。受付の本物の記録は local-env.integration.test.ts が確かめる
@@ -32,7 +33,7 @@ let disk: { stage: StorageStage; freeBytes: number; totalBytes: number };
 let fake: ReturnType<typeof fakeEnvDocker>;
 const now = () => clock;
 /** 起こし直した nd ランタイムも、同じ状態ディレクトリで作る */
-const boot = async () => await createLocalEnvs({ dir, docker: fake.docker, pipe: async () => ({ from: ok(), to: ok() }), now, sleep: async () => undefined, space: { stage: () => disk.stage, measure: async () => disk }, freeHosts: async () => ["127.0.0.1"] });
+const boot = async () => await createLocalEnvs({ dir, docker: fake.docker, tailscale: fakeTailscale().run, pipe: async () => ({ from: ok(), to: ok() }), now, sleep: async () => undefined, space: { stage: () => disk.stage, measure: async () => disk }, freeHosts: async () => ["127.0.0.1"] });
 const ACTIVE: readonly ProjectSession[] = [{ active: true }];
 const none = (): readonly ProjectSession[] => [];
 const ended = (endedAtMs: number): ProjectSession => ({ active: false, endedAtMs });

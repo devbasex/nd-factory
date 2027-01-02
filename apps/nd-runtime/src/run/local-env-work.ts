@@ -55,11 +55,13 @@ type EnvWorkDeps = {
   readonly reports: LocalEnvReports;
   readonly openedWatch: OpenedWatch;
   readonly isOn: () => boolean;
+  /** `serve` を始めてよいか。張ってあるものを外すことは、偽でも続ける */
+  readonly isServeOn: () => boolean;
   readonly containersAllowed: () => boolean;
 };
 export type EnvWork = ReturnType<typeof createEnvWork>;
 
-export function createEnvWork({ base: { dir, log, signal, waker }, docker, envs, names: { nameOf, forget }, reports, openedWatch, isOn, containersAllowed }: EnvWorkDeps) {
+export function createEnvWork({ base: { dir, log, signal, waker }, docker, envs, names: { nameOf, forget }, reports, openedWatch, isOn, isServeOn, containersAllowed }: EnvWorkDeps) {
   let working = 0;
 
   /** 今の状態を、次のハートビートで知らせる。合言葉は動いているときだけ添える */
@@ -99,6 +101,13 @@ export function createEnvWork({ base: { dir, log, signal, waker }, docker, envs,
     return result.ok ? { result: "status", env: await envs.status(name) } : refused(result.code, result.details);
   };
   const stop = async (name: string): Promise<NdAppOutcome> => ({ result: "status", env: await envs.stop(name, "user") });
+  /** 本人の頼みで `serve` を張る。張れなくても、検証環境はそのまま動き続ける */
+  const serve = async (name: string): Promise<NdAppOutcome> => {
+    if (!isOn() || !isServeOn()) return refused("feature_off");
+    const reason = await envs.serve(name);
+    if (reason !== null) log("local_env_serve_refused", { reason });
+    return { result: "status", env: await envs.status(name) };
+  };
   const remove = async (name: string, project_id: string): Promise<NdAppOutcome> => {
     await envs.remove(name);
     forget(project_id);
@@ -122,5 +131,5 @@ export function createEnvWork({ base: { dir, log, signal, waker }, docker, envs,
     }
   };
 
-  return { isBusy: (): boolean => working > 0, publish, failed, start, stop, remove, operate };
+  return { isBusy: (): boolean => working > 0, publish, failed, start, stop, serve, remove, operate };
 }

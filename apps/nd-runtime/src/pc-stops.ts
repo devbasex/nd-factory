@@ -8,6 +8,7 @@ import { DETACH_LOCK, readDetachRecord, removeDetachRecord } from "./detach-reco
 import type { Io } from "./io.ts";
 import { removeContainers } from "./local-env/containers.ts";
 import { readLocalEnvRecords } from "./local-env/records.ts";
+import { createTailscaleRunner, dropServe } from "./local-env/tailscale.ts";
 import { sessionActivity } from "./storage-cleanup.ts";
 import { guardDocker } from "./storage-recovery.ts";
 import { interruptScript, LABEL, REPOSITORY_LABEL, sessionNames, stepsOut, stopScript, unsavedScript } from "./session-containers.ts";
@@ -91,6 +92,8 @@ export type PcStopDeps = {
   /** 収集コンテナの名前 */
   collectorName: string;
   docker: CommandRunner;
+  /** `tailscale` の実行器。省けば本物 */
+  tailscale?: CommandRunner;
   /** 予備タンクを確かめてあるか。無い間は、一時停止中のセッションを戻さない。戻すときも収集コンテナを起こさず、常駐が予備タンクを作ってから起こす（disk-space.md の「予備タンクが無い間」） */
   reserveReady: () => Promise<boolean>;
   /** 常駐サービスを止め、PC の起動で起きないようにする（`quit`）。失敗したら理由を出して偽 */
@@ -393,7 +396,12 @@ export async function stopMachine(deps: RestDeps, opts: StopOptions): Promise<nu
   await waitForCarries(deps, stopping.map((s) => s.sessionId));
   if (isAborted(deps)) return 1;
   // 検証環境は、セッションの後に止める。データは残る。止まった理由は、常駐が受付の無いことから PC の停止とみて残す
-  for (const { name } of await readLocalEnvRecords(deps.dir)) await removeContainers(deps.docker, name).catch(() => deps.out(`検証環境 ${name} を止められませんでした`));
+  const tailscale = deps.tailscale ?? createTailscaleRunner(process.env);
+  for (const { name, serve } of await readLocalEnvRecords(deps.dir)) {
+    await removeContainers(deps.docker, name).catch(() => deps.out(`検証環境 ${name} を止められませんでした`));
+    // 終了した後は常駐が起きないので、ここで外す。覚え書きは、常駐が次に様子を見るときに直す
+    if (serve !== null && !(await dropServe(tailscale, serve))) deps.out(`検証環境 ${name} の Tailscale の serve を外せませんでした。次に nd ランタイムが起きたときに、もう一度外します`);
+  }
   await dockerStop(deps, deps.collectorName);
 
   const left = await confirmStopped(deps, frozen);

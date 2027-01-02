@@ -13,6 +13,7 @@ import { localEnvNameFor } from "../src/run/local-env-work.ts";
 import { createLocalEnvKeeper } from "../src/run/local-envs.ts";
 import { fakeEnvDocker } from "./fixtures/env-docker.ts";
 import { ok, SES, SES2 } from "./fixtures/fake-docker.ts";
+import { fakeTailscale, LOGIN_SECRETS, TAILNET_HOST } from "./fixtures/fake-tailscale.ts";
 import { inFlight } from "./fixtures/run-harness.ts";
 import { MACHINE_ID } from "./support.ts";
 
@@ -43,6 +44,10 @@ let underway: Set<string>;
 let places: Map<string, typeof SHOP | typeof BLOG>;
 let outcomes: Map<string, NdAppOutcome>;
 let isOn: boolean;
+let isServeOn: boolean;
+let tailscale: ReturnType<typeof fakeTailscale>;
+/** ログに出したもの */
+let logged: unknown[];
 let isAllowed: boolean;
 let nextId: number;
 
@@ -55,6 +60,9 @@ beforeEach(async () => {
   places = new Map([[SES, SHOP]]);
   outcomes = new Map();
   isOn = true;
+  isServeOn = true;
+  tailscale = fakeTailscale();
+  logged = [];
   isAllowed = true;
   stage = "normal";
   nextId = 0;
@@ -79,11 +87,12 @@ async function boot() {
     sleep: async () => await new Promise<void>(() => undefined),
     signal: undefined,
     waker: { wake: () => undefined },
-    log: () => undefined,
+    log: (...entry: unknown[]) => void logged.push(entry),
     logger: { info: () => undefined, warn: () => undefined, error: () => undefined },
   } as unknown as RunBase;
   const keeper = await createLocalEnvKeeper(base, {
     docker: fake.docker,
+    tailscale: tailscale.run,
     containersAllowed: () => isAllowed,
     featureFlags,
     space: { stage: () => stage, measure: async () => ({ freeBytes: 500e9, totalBytes: 1000e9 }) },
@@ -100,7 +109,10 @@ async function boot() {
     const sent = sentFields.parse(area.heartbeat?.());
     const response = {
       request_interval_seconds: 60,
-      feature_flags: [{ name: "local_environment", on: isOn }],
+      feature_flags: [
+        { name: "local_environment", on: isOn },
+        { name: "local_environment.serve", on: isServeOn },
+      ],
       shared_document_places: [...places].map(([session_id, project_id]) => ({ session_id, place: { project_id } })),
       session_projects: [...places].map(([session_id, project_id]) => ({ session_id, project: { repositories: [{ github_repo: project_id === SHOP ? "acme/Shop" : "acme/blog", primary: true }] } })),
       local_envs_wanted: wanted,
@@ -544,5 +556,97 @@ describe("止まるか動き続けるか", () => {
     await writeFile(join(dir, "local-env-sessions.json"), "{");
     await (await boot()).pass(MINUTE);
     expect(fake.alive()).toHaveLength(3);
+  });
+});
+
+describe("API の頼みで張る Tailscale の serve", () => {
+  const URL = `https://${TAILNET_HOST}:18081`;
+  const servedPorts = (): string[] => Object.keys(tailscale.state.config.TCP ?? {});
+  const booted = async () => {
+    const at = await boot();
+    await at.app("up");
+    await at.beat();
+    return at;
+  };
+
+  it("頼むまで張らず、頼むと受付のポートに張って、URL と済んだ頼みを知らせる", async () => {
+    const at = await booted();
+    await at.pass(5 * MINUTE);
+    expect(tailscale.state.calls).toEqual([]);
+    const serve = ask("serve");
+    await at.beat([serve]);
+    expect(servedPorts()).toEqual(["18081"]);
+    expect(await at.beat([serve])).toMatchObject({ local_envs: [{ project_id: SHOP, env: { state: "running", urls: { tailnet: URL }, gate_key: expect.any(String) as string } }], local_env_results: [serve] });
+  });
+
+  it("止める頼みで外れ、URL が null に戻ったと知らせる", async () => {
+    const at = await booted();
+    await at.beat([ask("serve")]);
+    await at.beat();
+    await at.beat([ask("stop")]);
+    expect(servedPorts()).toEqual([]);
+    expect((await at.beat()).local_envs).toMatchObject([{ env: { state: "stopped", urls: { tailnet: null } } }]);
+  });
+
+  it.each<[string, () => void]>([
+    ["not_installed", () => void (tailscale.state.isInstalled = false)],
+    ["not_logged_in", () => void (tailscale.state.backend = "NeedsLogin")],
+  ])("張れない理由（%s）を、動作中のまま知らせる", async (reason, given) => {
+    const at = await booted();
+    given();
+    const serve = ask("serve");
+    await at.beat([serve]);
+    expect(await at.beat()).toMatchObject({ local_envs: [{ env: { state: "running", urls: { tailnet: null }, tailnet_unavailable: reason } }], local_env_results: [serve] });
+    expect(servedPorts()).toEqual([]);
+  });
+
+  it("local_environment が Off の間は張らない", async () => {
+    const at = await booted();
+    isOn = false;
+    await at.beat([ask("serve")]);
+    expect(tailscale.state.calls).toEqual([]);
+  });
+
+  it("運用のトグルが Off の間は張らず、もう張ってあるものは止めるときに外れる", async () => {
+    const at = await booted();
+    isServeOn = false;
+    await at.beat([ask("serve")]);
+    expect(tailscale.state.calls).toEqual([]);
+    isServeOn = true;
+    clock += 1_000;
+    await at.beat([ask("serve")]);
+    expect(servedPorts()).toEqual(["18081"]);
+    isServeOn = false;
+    await at.beat([ask("stop")]);
+    expect(servedPorts()).toEqual([]);
+  });
+
+  it("知らせる状態・覚え書き・ログに、Tailscale のログイン情報を入れない", async () => {
+    const at = await booted();
+    tailscale.state.isServable = false;
+    await at.beat([ask("serve")]);
+    clock += 1_000;
+    tailscale.state.isServable = true;
+    await at.beat([ask("serve")]);
+    const told = JSON.stringify([await at.beat(), await readFile(join(dir, "local-envs.json"), "utf8"), logged]);
+    expect(told).toContain(TAILNET_HOST);
+    expect(told).toContain("local_env_serve_refused");
+    for (const secret of LOGIN_SECRETS) expect(told).not.toContain(secret);
+  });
+
+  it("PC で終了すると、常駐が起きなくても外れ、外せなければ知らせる", async () => {
+    const at = await booted();
+    await at.beat([ask("serve")]);
+    const lines: string[] = [];
+    const docker: typeof fake.docker = async (args, opts) => (args[0] === "ps" && !args.includes("--all") ? ok() : args[0] === "container" && args[3] === "{{.State.Running}}" ? ok("false") : await fake.docker(args, opts));
+    const deps = { dir, machineId: MACHINE_ID, collectorName: "nd-relay-collector", docker, tailscale: tailscale.run, reserveReady: async () => true, out: (line: string) => void lines.push(line), now: () => clock, wait: async () => undefined };
+    tailscale.state.isAnswering = false;
+    await stopMachine(deps, { force: true });
+    expect(lines.some((line) => line.includes("serve"))).toBe(true);
+    tailscale.state.isAnswering = true;
+    await stopMachine(deps, { force: true });
+    expect(servedPorts()).toEqual([]);
+    await at.pass(2 * MINUTE);
+    expect((await at.beat()).local_envs).toMatchObject([{ env: { state: "stopped", reason: "machine", urls: { tailnet: null } } }]);
   });
 });

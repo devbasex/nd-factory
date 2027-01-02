@@ -36,6 +36,8 @@ export const LOCAL_ENV_FAILURE_CODES = [
   "code_missing",
   /** Docker から状態を読めないか、止める・消す操作に失敗した */
   "docker_failed",
+  /** 張った Tailscale の `serve` を外せない */
+  "serve_left",
 ] as const;
 export type LocalEnvFailureCode = (typeof LOCAL_ENV_FAILURE_CODES)[number];
 export class LocalEnvFailure extends Error {

@@ -29,9 +29,9 @@ describe("buildMachineEndpoint（#2852）", () => {
     await expect(buildMachineEndpoint("check")).resolves.toBeUndefined();
   });
 
-  it("今の nd ランタイムが知らせる機能は、置いたファイルのうち、前の版だけが知らせる github_check と、まだ扱えない local_environment_serve を除く全部", async () => {
+  it("今の nd ランタイムが知らせる機能は、置いたファイルのうち、前の版だけが知らせる github_check を除く全部", async () => {
     const files = await readdir(new URL("../data/runtime-features", import.meta.url));
-    const names = files.map((file) => file.replace(".json", "")).filter((name) => !["github_check", "local_environment_serve"].includes(name));
+    const names = files.map((file) => file.replace(".json", "")).filter((name) => name !== "github_check");
     expect(names).toEqual(expect.arrayContaining(["editor", "front_check", "approval_refusals", "refusal_result", "machine_status"]));
     expect([...RUNTIME_FEATURES].sort()).toEqual(names.sort());
   });

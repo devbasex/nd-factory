@@ -1,4 +1,4 @@
-import { LOCAL_ENV_OPENED_NUMBER, localEnvGateKey, localEnvName } from "@nd-factory/contracts/rows/local/local-envs";
+import { LOCAL_ENV_OPENED_NUMBER, localEnvGateKey, localEnvName, localEnvTailnetHost } from "@nd-factory/contracts/rows/local/local-envs";
 import type { CommandRunner } from "../command.ts";
 import { SHORT_MS } from "../session-containers.ts";
 import { envLabel, gateContainer, localEnvNetwork, longRunArgs } from "./containers.ts";
@@ -20,6 +20,8 @@ export type Gate = {
   readonly key: string;
   /** 開くサービスの名前とポート。受付が渡す先はここだけ */
   readonly target: { readonly service: string; readonly port: number };
+  /** `serve` を張っている間だけ受ける、この PC の `ts.net` の名前。張っていなければ null */
+  readonly tailnetHost: string | null;
 };
 
 /** 同じ PC から開く URL */
@@ -29,11 +31,16 @@ export const localEnvUrl = (env: string, port: number): string => `http://${env}
  * 受付の設定。指示は `route` の中に、調べる順に並べる。外に置くと Caddy が並べ替え、Cookie を消してから合言葉を調べる。
  * 名前と合言葉はそのまま埋めるので、形に合わなければ投げる。失敗の記録は URL を含むので出さない。
  * 要求の記録は、使っているかを見るための時刻（lifetime.ts が読む）と、開く URL に付いた番号（opened.ts が読む）だけにする。URL・Cookie・応答のヘッダーは落とし、断った要求と、WebSocket とそのつなぎ直しは残さない。
- * オリジンは、届いた `Host` と同じかを見る。SSH の転送で手元の番号を替えると、ブラウザーは替えた番号を両方に付ける。名前は、その前の `host` の検査が決まったものに限っている
+ * オリジンは、届いた `Host` と同じかを見る。`ts.net` の名前では `https` のものだけを受ける。SSH の転送で手元の番号を替えると、ブラウザーは替えた番号を両方に付ける。名前は、その前の `host` の検査が決まったものに限っている
  */
-export function gateConfig({ env, key, target }: Omit<Gate, "port">): string {
+export function gateConfig({ env, key, target, tailnetHost }: Omit<Gate, "port">): string {
   const name = localEnvName.parse(env);
   const secret = localEnvGateKey.parse(key);
+  const origins = [{ host: `${name}.localhost`, scheme: "http" }, ...(tailnetHost === null ? [] : [{ host: localEnvTailnetHost.parse(tailnetHost), scheme: "https" }])];
+  const sameOrigins = origins.map(({ host, scheme }) => `			not {
+				host ${host}
+				vars {http.request.header.Origin} ${scheme}://{http.request.hostport}
+			}`);
   return `{
 	admin off
 	auto_https off
@@ -57,12 +64,12 @@ http://:${GATE_PORT} {
 	route {
 		@upgrade header Upgrade *
 		log_skip @upgrade
-		@other_host not host ${name}.localhost
+		@other_host not host ${origins.map(({ host }) => host).join(" ")}
 		log_skip @other_host
 		respond @other_host 421
 		@other_origin {
 			header Origin *
-			not vars {http.request.header.Origin} http://{http.request.hostport}
+${sameOrigins.join("\n")}
 		}
 		log_skip @other_origin
 		respond @other_origin 403
