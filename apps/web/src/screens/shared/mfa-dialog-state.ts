@@ -148,7 +148,7 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
         set({ methods: [], redoUntil: null });
         return show({ kind: "choose" });
       case "step_up_required": {
-        // 登録し直しの時間が過ぎたか、ほかのブラウザーが先に登録した
+        // 登録し直しの時間が過ぎたか、ほかのブラウザーで登録が変わったか、手元の Chrome をつないだ
         const isOver = now.current.redoUntil !== null;
         return void confirm(isOver ? "mfa.redoOver" : null);
       }

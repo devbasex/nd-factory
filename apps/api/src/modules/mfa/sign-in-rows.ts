@@ -34,11 +34,8 @@ export async function confirmationWrite(ctx: HandlerContext, methodId: Id<"mfa">
 // 行があってもなくても消えたことにする
 const drop = (key: RowKey): TransactItem => ({ table: "users", op: "delete", key, condition: cond.or(cond.exists("pk"), cond.notExists("pk")), onConflict: "fail" });
 
-/** 確認済みと、そのサインインが出したスマートフォンで確かめる依頼を消す。手元の Chrome をつないだとき */
-export const dropStepUp = (signIn: SignIn): TransactItem[] => [drop(mfaConfirmationKey(signInRef(signIn))), drop(mfaPhoneRequestKey(signInRef(signIn)))];
-
 /** 登録し直しの途中を消す。新しい手段を登録したとき */
 export const dropRecovery = (signIn: SignIn): TransactItem => drop(mfaRecoveryKey(signInRef(signIn)));
 
-/** 確認済み・出した依頼・登録し直しの途中を消す。サインアウトのとき */
-export const dropSignInRows = (signIn: SignIn): TransactItem[] => [...dropStepUp(signIn), dropRecovery(signIn)];
+/** 確認済み・そのサインインが出したスマートフォンで確かめる依頼・登録し直しの途中を消す。サインアウトのときと、手元の Chrome をつないだとき */
+export const dropSignInRows = (signIn: SignIn): TransactItem[] => [drop(mfaConfirmationKey(signInRef(signIn))), drop(mfaPhoneRequestKey(signInRef(signIn))), dropRecovery(signIn)];

@@ -14,7 +14,7 @@ import { createTotpVerifier } from "./totp.ts";
 
 // 多要素認証のモジュール（docs/nd-factory/mfa.md の「API」）。パスキーと認証アプリ、手段の種類によらない処理、控えのコード、スマートフォンで確かめる依頼がある
 
-export { dropStepUp } from "./sign-in-rows.ts";
+export { dropSignInRows } from "./sign-in-rows.ts";
 export { createStepUpPorts } from "./step-up.ts";
 
 type MfaOperationName = Extract<OperationName, `mfa_${string}`>;
