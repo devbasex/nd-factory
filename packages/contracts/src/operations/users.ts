@@ -26,6 +26,8 @@ const loginRow = z.strictObject({
   bound_auth_time: at,
   // このログインの連携の解除が途中で止まっている（解除の予約がある）か。真ならフロントは改めて解除する操作へ導く（#106 の決定 3）
   delete_pending: z.boolean(),
+  // サインインに使った Google アカウントの会社のドメイン（hd）。無ければ持たない。本人の読み出しだけが返す
+  hosted_domain: z.string().min(1).max(253).optional(),
 });
 
 // 自分の利用者の行。呼び名は 0〜32 字（R14 のページの行）で、空は未設定
@@ -90,7 +92,7 @@ const loginsCreateResult = z.strictObject({
   move: z.strictObject({ remaining: z.array(z.enum(MOVE_BLOCKERS)).max(MOVE_BLOCKERS.length) }).optional(),
 });
 
-const GOOGLE = { idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false } as const;
+const GOOGLE = { idp: "google", subject: "acme-google", account_label: "ops@example.com", is_current: true, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false, hosted_domain: "example.com" } as const;
 const GITHUB = { idp: "github", subject: "acme-github", account_label: "ops@example.com", is_current: false, bound_auth_time: "2026-01-02T03:04:05.000Z", delete_pending: false } as const;
 
 const self = (over: Partial<SelfRow>): { ok: true; item: SelfRow } => ({

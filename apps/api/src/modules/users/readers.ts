@@ -50,7 +50,14 @@ export function createAuthReaders(db: Db, cognito: CognitoAdmin, idps: IdpNames)
       if (identity === undefined) return null;
       const idp = (["google", "github"] as const).find((name) => idps[name] === identity.providerName);
       if (idp === undefined) return null;
-      return { cognitoSub: user.sub, idp, subject: identity.userId, email: user.email, emailVerified: user.emailVerified };
+      return {
+        cognitoSub: user.sub,
+        idp,
+        subject: identity.userId,
+        email: user.email,
+        emailVerified: user.emailVerified,
+        ...(user.hostedDomain === undefined ? {} : { hostedDomain: user.hostedDomain }),
+      };
     },
   };
 }

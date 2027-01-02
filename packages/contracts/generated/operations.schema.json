@@ -588,6 +588,11 @@
 },
 "delete_pending": {
 "type": "boolean"
+},
+"hosted_domain": {
+"type": "string",
+"minLength": 1,
+"maxLength": 253
 }
 },
 "required": [

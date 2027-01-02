@@ -99,6 +99,27 @@ function clientProps(provider: string): Record<string, unknown> {
     AccessTokenValidity: 15,
     RefreshTokenValidity: 43_200,
     TokenValidityUnits: { AccessToken: "minutes", RefreshToken: "minutes" },
+    // 既定の標準の属性と、IdP から写す custom:hd
+    WriteAttributes: [
+      "address",
+      "birthdate",
+      "custom:hd",
+      "email",
+      "family_name",
+      "gender",
+      "given_name",
+      "locale",
+      "middle_name",
+      "name",
+      "nickname",
+      "phone_number",
+      "picture",
+      "preferred_username",
+      "profile",
+      "updated_at",
+      "website",
+      "zoneinfo",
+    ],
   };
 }
 
@@ -113,6 +134,8 @@ function expectUserPool(b: Built): void {
     UserPoolName: "acme-test-users",
     UserPoolTags: { "app-env": "test", "app-prefix": "acme" },
     UsernameAttributes: ["email"],
+    // IdP の値で書き換わるので、変えられる属性にする（変えられないと、次のサインインが失敗する）
+    Schema: [{ Name: "hd", AttributeDataType: "String", Mutable: true }],
   });
 }
 
@@ -218,11 +241,11 @@ describe("AppStack のログインの資源（client_id あり）", () => {
     expect(b.resources.UserPoolLoginDomain7848D1BF).toEqual(DOMAIN);
   });
 
-  it("Google の IdP は client_id と秘密の器への動的な参照を持ち、email を写す", () => {
+  it("Google の IdP は client_id と秘密の器への動的な参照を持ち、email と hd を写す", () => {
     expect(b.resources.GoogleIdp206FECA7).toEqual({
       Type: "AWS::Cognito::UserPoolIdentityProvider",
       Properties: {
-        AttributeMapping: { email: "email" },
+        AttributeMapping: { email: "email", "custom:hd": "hd" },
         ProviderDetails: {
           client_id: GOOGLE_CLIENT_ID,
           client_secret: {
