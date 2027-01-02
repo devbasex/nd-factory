@@ -2,7 +2,7 @@
 
 クラウドを使う許可が下りる前でも、開発中のアプリを所有PC の中で動かし、本人と AI が開いて試せるようにする設計である。アプリは、セッションの中ではなく、nd ランタイムが PC の Docker に立てる。動くのは必要なときだけで、同じプロジェクトの最後のセッションが止まるか、1 時間使わなければ止まり、データは残る。同じ PC からはそのまま開く。別の PC とスマートフォンからは、手元にあるもので済む道から順に試す。PC では SSH のポートフォワードが最初で、すでに入っている Tailscale が次になる。コマンドを打ちたくない人は、SSH を張る[補助プログラム](local-environment-routes.md#ssh-を張る補助プログラム)を足せる。開く道と補助プログラム（[#2857](https://github.com/devbasex/nd-factory/issues/2857)）は [PR #2873](https://github.com/devbasex/nd-factory/pull/2873) で、ほか（#2791 の分）は [PR #2850](https://github.com/devbasex/nd-factory/pull/2850) で承認済みである。
 
-nd-factory が回す開発（B）のための機能である。Issue は [#2791](https://github.com/devbasex/nd-factory/issues/2791)、要望の原文は [#2790](https://github.com/devbasex/nd-factory/issues/2790)、見た目は [モック](mock/local-environment/README.md) にある。フィーチャートグル `local_environment` で隠して、[API とフロント](detail/local-environments.md)と、`nd-app` と API の頼みで検証環境を動かし、決まりのとおりに止める [nd ランタイムの側](detail/local-environments.md#つなぐ所)と、始める前の空きの確認と[片付け](detail/local-environments.md#ストレージの部品)を作ってある。[PC のストレージの内訳](detail/storage-measurement.md)には、検証環境の行が出る。検証環境のカードにストレージの量を出すことと、止まっている検証環境のデータを片付けの候補に出すことは、まだ作っていない。ほかの端末から開く道は、[`nd-app open` が出す案内](detail/local-environments.md#ほかの端末への案内)と、手元の番号を替えた URL を通す受付と、[受付に届いた番号](detail/local-environments.md#開けたかの見分け)を返す API と、API の頼みで [Tailscale の `serve`](detail/local-environments.md#tailscale-の-serve) を張る・外す処理までを作ってある。
+nd-factory が回す開発（B）のための機能である。Issue は [#2791](https://github.com/devbasex/nd-factory/issues/2791)、要望の原文は [#2790](https://github.com/devbasex/nd-factory/issues/2790)、見た目は [モック](mock/local-environment/README.md) にある。フィーチャートグル `local_environment`（既定は On）の下に、[API とフロント](detail/local-environments.md)と、`nd-app` と API の頼みで検証環境を動かし、決まりのとおりに止める [nd ランタイムの側](detail/local-environments.md#つなぐ所)と、始める前の空きの確認と[片付け](detail/local-environments.md#ストレージの部品)を作ってある。[PC のストレージの内訳](detail/storage-measurement.md)には、検証環境の行が出て、止まっている検証環境のデータは、所有PC のページの[片付けの候補](detail/local-environments.md#フロント)に出る。ほかの端末から開く道は、[`nd-app open` が出す案内](detail/local-environments.md#ほかの端末への案内)と、手元の番号を替えた URL を通す受付と、[受付に届いた番号](detail/local-environments.md#開けたかの見分け)を返す API と、API の頼みで [Tailscale の `serve`](detail/local-environments.md#tailscale-の-serve) を張る・外す処理までを作ってある。
 
 ## 今の姿
 
@@ -321,7 +321,7 @@ NDF の Skill が、同じ環境定義から compose のファイルを作り、
 - `urls` の `tailnet` は、Tailscale の `serve` を張っているときだけ入る。SSH の道の URL は `local` と同じ形で、手元の番号に替えて使う
 - `nd-app` の操作は `up`・`status`・`open`・`stop`・`remove`。フロント・API・MCP も同じ操作を持つ（`local_envs.list`・`open`・`start`・`stop`・`remove`。Value 4）。Tailscale の `serve` を始める `local_envs.serve` だけは、`nd-app` に置かず、ミッションの証明にも閉じる。[PC の名前の公開を本人が決める](local-environment-routes.md#tailscale-の決まり)ためである
 - セッションの停止の結果に、連れて止めた検証環境の名前を持つ。止めていなければ空にする
-- リリースのフィーチャートグル `local_environment` の下に置く。通して使えるまでは Off、使えるようになる Pull Request で On にする
+- リリースのフィーチャートグル `local_environment` の下に置く。既定は On で、Off にすると、フロント・API・`nd-app` のどれからも使えなくなる
 
 ## フロント
 
@@ -504,11 +504,11 @@ SSH の転送と補助プログラムの試作の結果は、[ほかの端末か
 | **macOS と Windows での補助プログラム**。入れる手順・警告・権限・取り除き方・Chrome を終わらせたときの動き・Chrome から起きた `ssh` が `ssh-agent` に届くか | 押すだけの道が使えない PC がある。コマンドの道は残る | 新しい Issue B の最初 |
 | **Windows で WSL の中の `ssh` を使う道**。[点ごとの一覧](local-environment-routes.md#wsl-の道で分かったこと) | Windows に `ssh` が無い人は、OpenSSH を足すか、Tailscale の道へ進む | コマンドは新しい Issue A の最初、補助プログラムは新しい Issue B の最初 |
 | 権限を足した版への、ストアからの更新 | 入れている人の拡張機能が、許すまで止まる | 新しい Issue B。ストアに出す前 |
-| macOS の Docker Desktop と WSL2。Docker Desktop では、コンテナから PC の `127.0.0.1` のポートに届きうる | 届いても合言葉で止まる見込み。ポートの出し方を直す | **PC では確かめていない**（測った所はサイドカーの中で、PC の Docker に届かない）。サイドカーでは、[`127.0.0.1` と `::1` の両方で届き、別のコンテナからは届かなかった](#nd-ランタイムの部品で測ったこと)。PC の分は、#2792 でトグルを On にする前 |
+| macOS の Docker Desktop と WSL2。Docker Desktop では、コンテナから PC の `127.0.0.1` のポートに届きうる | 届いても合言葉で止まる見込み。ポートの出し方を直す | **PC では確かめていない**（測った所はサイドカーの中で、PC の Docker に届かない）。サイドカーでは、[`127.0.0.1` と `::1` の両方で届き、別のコンテナからは届かなかった](#nd-ランタイムの部品で測ったこと)。PC の分は、トグルを On にした後の実際の利用で見る |
 | WSL2 の Docker と、Windows に入れた Tailscale・SSH のサーバーのつながり方 | Windows の所有PC を、別の端末から開けない | 新しい Issue A |
 | メモリの上限が効くこと。試作の Docker は cgroup を使えなかった | アプリが PC のメモリを使い切る | #2792 |
-| PC の Docker に直に立てたときの、立ち上げ・起こし直しの時間とメモリ。試作はサイドカーの中で測った | 起こし直しが 1 分を超えるなら、1 時間を延ばす | **PC では確かめていない**（同じ理由）。サイドカーでは、[起こし直しは 7.8〜10.2 秒](#nd-ランタイムの部品で測ったこと)で、1 分を超えなかった。PC の分は、#2792 でトグルを On にする前 |
-| 止めた後に、Docker Desktop が PC へメモリを返すまでの時間 | 止めても、しばらく PC が軽くならない | **確かめていない**。VM の外の、PC のメモリを読めなかった。#2792 でトグルを On にする前 |
+| PC の Docker に直に立てたときの、立ち上げ・起こし直しの時間とメモリ。試作はサイドカーの中で測った | 起こし直しが 1 分を超えるなら、1 時間を延ばす | **PC では確かめていない**（同じ理由）。サイドカーでは、[起こし直しは 7.8〜10.2 秒](#nd-ランタイムの部品で測ったこと)で、1 分を超えなかった。PC の分は、トグルを On にした後の実際の利用で見る |
+| 止めた後に、Docker Desktop が PC へメモリを返すまでの時間 | 止めても、しばらく PC が軽くならない | **確かめていない**。VM の外の、PC のメモリを読めなかった。トグルを On にした後の実際の利用で見る |
 | `--cap-drop ALL` で動くイメージの範囲（PostgreSQL など） | 権限を戻す一覧を直す | #2792 |
 | Google などのログインの戻り先に、`<名前>.localhost` と `ts.net` を登録できるか | そのログインを使うアプリは、`localhost` の名前で開く | #2794 |
 | Safari と Firefox で `<名前>.localhost` を開けるか | Chrome を案内する | #2792 |

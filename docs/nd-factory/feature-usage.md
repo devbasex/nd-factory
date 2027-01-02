@@ -54,7 +54,7 @@
 | `acceptance_tests` | `acceptance_tests.start`（「テスト開始」と「このテストは要らない」）。一覧の受け取りと読み取りは、ひとりでに呼ばれるので数えない |
 | `message_history` | `unmeasured`: 履歴は端末から読むだけで、開いても API に何も送らない |
 | `terminal_panel` | `session_terminals.open` |
-| `local_environment` | `local_envs.open`。トグルは既定で Off なので、On にするまで `recent` になる |
+| `local_environment` | `local_envs.open` |
 | `local_environment.serve` | `local_envs.serve`（`serve` を始める頼み） |
 | `machine_detach` | `machine_detaches.create` |
 | `session_pause` | `session_containers.pause`（一時停止）。再開は、一時停止したものへの操作なので数えない |
