@@ -44,7 +44,7 @@ export const MFA_RECENT_CHANGES_MAX = 10;
 const signIn = { cognito_sub: z.string().min(1), session_id: z.string().min(1) };
 
 // スマートフォンで確かめる依頼を出せる操作。印 stepUp の付いた操作と、手段の追加
-export const MFA_PHONE_OPERATIONS = ["mfa_methods.create", "mfa_methods.delete", "mfa_recovery_codes.create"] as const;
+export const MFA_PHONE_OPERATIONS = ["mfa_methods.create", "mfa_methods.delete", "mfa_recovery_codes.create", "secret_values.get"] as const;
 // 依頼の、何の操作か・どの PC か。PC の申告で、スマートフォンのページに出すため、決めた値だけを受ける。見分けられない OS とブラウザーは null
 export const mfaPhoneSubject = {
   operation: z.enum(MFA_PHONE_OPERATIONS),

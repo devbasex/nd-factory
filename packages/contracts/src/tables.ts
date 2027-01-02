@@ -10,7 +10,7 @@ import { allowedDomainCodec, browserPresenceCodec, cognitoSubjectCodec, delegati
 import { CONNECTOR_ROWS } from "./rows/connectors.ts";
 import { destinationCodec, noticeCodec } from "./rows/notices.ts";
 import { idempotencyCodec } from "./rows/idempotency.ts";
-import { secretCodec, secretDeletedCodec, secretNameCodec, secretShareCodec, secretShareTargetCodec, secretValueCodec } from "./rows/secrets.ts";
+import { secretCodec, secretDeletedCodec, secretNameCodec, secretShareCodec, secretShareTargetCodec, secretValueCodec, secretViewsCodec } from "./rows/secrets.ts";
 import { invitationCodec, seatCodec, teamCodec, usageMonthCodec } from "./rows/teams.ts";
 import { authLoginCodec, authStatesCodec, chunkCodec, connectionCodec, consultationDiffCodec, devContainersCodec, githubRequestCodec, localInputCodec, localSessionFormsCodec, machineCountCodec, ndfChangeCodec, ndfPullCodec, ndfSchemaCodec, ndfUserReceiptCodec, ndfUserSettingsCodec, ndfValuesCodec, ndfViewCodec, purgeMarkCodec, ownIssuesCodec, queueViewCodec, readMarkCodec, registrationCodec, retiredKeyCodec, runsCodec, secretCheckCodec, secretScanCodec, secretTransferCodec, sessionBranchesCodec, sessionCommandsCodec, sessionContainerCodec, sessionEditorCodec, sessionHandoffCodec, sessionNumberCodec, sessionPositionCodec, sessionQueueCodec, statusCodec, storageRecordCodec, storageWatchCodec, tailCodec, talkChunkCodec, talkViewCodec, projectPurgeMarkCodec, teamPurgeMarkCodec, userPurgeMarkCodec } from "./rows/local.ts";
 import { subPatrolPointerCodec } from "./rows/local/sub-patrols.ts";
@@ -167,6 +167,7 @@ export const TABLES = defineTables([
       { name: "mfa_confirmation", skPattern: new RegExp(`^CONFIRMED#${ID}$`), codec: mfaConfirmationCodec, writes: "overwrite" },
       { name: "mfa_recovery", skPattern: new RegExp(`^MFA_RECOVERY#${ID}$`), codec: mfaRecoveryCodec, writes: "append" },
       { name: "mfa_phone_request", skPattern: new RegExp(`^MFA_PHONE_REQUEST#${ID}$`), codec: mfaPhoneRequestCodec, writes: "overwrite" },
+      { name: "secret_views", skPattern: /^SECRET_VIEWS$/, codec: secretViewsCodec, writes: "overwrite" },
       { name: "first_guide", skPattern: /^FIRST_GUIDE$/, codec: firstGuideCodec, writes: "overwrite" },
       { name: "account_groups", skPattern: /^ACCOUNT_GROUPS$/, codec: accountGroupsCodec, writes: "overwrite" },
     ],

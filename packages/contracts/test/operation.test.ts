@@ -87,6 +87,7 @@ describe("defineOperation", () => {
       "delegationKind",
       "ownerOnly",
       "allOrNothing",
+      "maxItems",
       "idempotencyKey",
       "sameTarget",
       "resultOnlyField",

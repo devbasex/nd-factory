@@ -142,6 +142,16 @@ export const secretShareTargetRow = versionlessRow(1, { secret_id: idOf("sec"), 
 export type SecretShareTargetRow = z.infer<typeof secretShareTargetRow>;
 export const secretShareTargetKey = (row: Pick<SecretShareTargetRow, "holder_id" | "secret_id" | "to_project_id">): RowKey => ({ pk: holderPk(row), sk: `SHARED_TO#${row.secret_id}#${row.to_project_id}` });
 
+// 1 人が続けて値を見られる回数（docs/nd-factory/secret-view.md の「回数の上限」）。実測の無い初めの値
+export const SECRET_VIEWS_MAX = 30;
+export const SECRET_VIEWS_WINDOW_MS = 10 * 60_000;
+
+// 値を返した時刻（表 users の USER#<利用者> / SECRET_VIEWS）。1 人に 1 行で、置き場とブラウザーを替えても同じ数に足す。最後の時刻から 10 分で消える
+export const secretViewsRow = overwriteRow(1, { user_id: idOf("usr"), viewed_at: z.array(utcDateTime).min(1).max(SECRET_VIEWS_MAX), expire_at: expireAt });
+export type SecretViewsRow = z.infer<typeof secretViewsRow>;
+export const secretViewsKey = (row: Pick<SecretViewsRow, "user_id">): RowKey => ({ pk: `USER#${row.user_id}`, sk: "SECRET_VIEWS" });
+export const secretViewsCodec = rowCodec({ latest: { version: 1, schema: secretViewsRow }, writeVersion: 1, keyOf: secretViewsKey });
+
 // #754 で足した行で、前の版の行が無いため旧形式の補いを持たない
 export const { codec: secretCodec, writerOf: secretWriterOf } = groupedRowCodecs({ v1: secretRowV1, v2: secretRow, keyOf: secretKey });
 export const secretValueCodec = rowCodec({

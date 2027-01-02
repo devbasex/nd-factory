@@ -1534,6 +1534,13 @@
 
 {
 "method": "POST",
+"path": "/v1/secret_values/get",
+"operation": "secret_values.get",
+"endpoint": "user"
+},
+
+{
+"method": "POST",
 "path": "/v1/secret_shares/create",
 "operation": "secret_shares.create",
 "endpoint": "user"

@@ -437,6 +437,8 @@
 
 "secrets.delete": "secrets.delete.json",
 
+"secret_values.get": "secret_values.get.json",
+
 "secret_shares.create": "secret_shares.create.json",
 
 "secret_shares.delete": "secret_shares.delete.json",

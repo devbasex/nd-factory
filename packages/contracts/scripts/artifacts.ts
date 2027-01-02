@@ -26,7 +26,7 @@ import {
   itemReasonsOf,
   listRowIdFieldOf,
   listRowShapeOf,
-  MAX_ITEMS,
+  maxItemsOf,
   type OperationDef,
   type OperationExamples,
   PROJECT_FIELD,
@@ -90,10 +90,6 @@ function resultShapeSchema(op: OperationDef): z.ZodType {
 function toSchema(schema: z.ZodType, io: "input" | "output"): JsonSchema {
   const { $schema: _drop, ...rest } = z.toJSONSchema(schema, { io }) as JsonSchema;
   return rest;
-}
-
-function maxItemsOf(op: OperationDef): number {
-  return op.allOrNothing?.maxItems ?? MAX_ITEMS;
 }
 
 // JSON Pointer の 1 つの段の書き方（RFC 6901。`~` を `~0`、`/` を `~1` にする）

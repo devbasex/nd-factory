@@ -1,7 +1,7 @@
 import { TABLE_PURPOSES } from "@nd-factory/contracts/tables";
 import { beforeAll, describe, expect, it } from "vitest";
 import { MACHINE_API_ENV } from "../../../packages/contracts/test/fixtures/machine-env.ts";
-import { MACHINE_API_GRANTS, MACHINE_SOCKET_GRANTS, SECRET_INTAKE_GRANTS } from "../../../packages/contracts/test/fixtures/machine-tables.ts";
+import { MACHINE_API_GRANTS, MACHINE_SOCKET_GRANTS, SECRET_INTAKE_GRANTS, SECRET_VIEW_GRANTS } from "../../../packages/contracts/test/fixtures/machine-tables.ts";
 import { INFRA_SETTINGS, GOOGLE_CLIENT_ID, resources } from "../support.ts";
 import { type Built, type PolicyStatementJson, build, functionNamed, statementsFor, tableNamed, variablesOf, webDistribution } from "./support.ts";
 
@@ -105,6 +105,23 @@ describe("AppStack のロールの方針の大きさ（#590）", () => {
     const given = Object.keys(variablesOf(functionNamed(built.template, fn)));
     expect(given.filter((name) => ![...MACHINE_API_ENV.required, ...MACHINE_API_ENV.optional].includes(name))).toEqual([]);
     expect(given).toEqual(expect.arrayContaining(["LOCAL_TABLE", "SECRETS_TABLE", "API_URL", "SECRETS_KEY_ID", "WEB_ORIGIN", "ND_RUNTIME_MIN_VERSION"]));
+  });
+
+  it("シークレットの値を返す関数の許可は、apps/api のテストが触ってよいとするテーブルと操作と同じで、チケットの表は 1 行を読むだけ、接続は切れない（#4175）", () => {
+    const fn = functionNamed(built.template, "acme-test-secret-view");
+    const indexes = JSON.stringify(statementsFor(built.template, fn, "dynamodb:Query"));
+    const purposes = TABLE_PURPOSES.filter((purpose) => purpose !== "usage");
+    const granted = purposes.map((purpose) => {
+      const index = { "Fn::Join": ["", [{ "Fn::GetAtt": [tableNamed(built.template, `acme-test-db-${purpose}`).id, "Arn"] }, "/index/*"]] };
+      return [purpose, [...tableActions("acme-test-secret-view", purpose), ...(indexes.includes(JSON.stringify(index)) ? ["QueryIndex"] : [])].sort()];
+    });
+    expect(Object.fromEntries(granted)).toEqual(Object.fromEntries(purposes.map((purpose) => [purpose, [...(SECRET_VIEW_GRANTS[purpose] ?? [])].sort()])));
+    const tickets = { "Fn::GetAtt": [expect.stringMatching(/^EditorTickets/), "Arn"] };
+    expect(statementsFor(built.template, fn, "dynamodb:GetItem").map((s) => s["Resource"])).toContainEqual(tickets);
+    expect(statementsFor(built.template, fn, "dynamodb:DeleteItem")).toEqual([]);
+    expect(statementsFor(built.template, fn, "execute-api:ManageConnections")).toEqual([]);
+    // 手元の Chrome の接続を、切れた後もつながっていると読まないよう、チケットの表の 3 つの値をそろえて渡す
+    expect(Object.keys(variablesOf(fn))).toEqual(expect.arrayContaining(["EDITOR_TABLE", "EDITOR_RELAY_URL", "EDITOR_RELAY_ENDPOINT", "COGNITO_USER_POOL_ID", "WEB_ORIGIN", "SECRETS_KEY_ID", "LOCAL_TABLE"]));
   });
 
   it("マシンの API の関数に、起点が読む必須の環境変数をすべて渡し、使わないものを渡さない（#943）", () => {

@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { checkTemplateStage } from "../../lib/assembly-check.ts";
 import { confirmationStage } from "../../lib/confirmation-stage.ts";
 import { BASE_SETTINGS, resources } from "../support.ts";
-import { type Built, EXPECTED_TABLES, LOGIN_DOMAIN, apiFunction, apiStatements, build, expectedFiles, onlyResource, secretNamed, secretReads, soleResource, tableNamed, webDistribution } from "./support.ts";
+import { type Built, EXPECTED_TABLES, LOGIN_DOMAIN, apiFunction, apiStatements, build, expectedFiles, functionNamed, onlyResource, secretNamed, secretReads, soleResource, tableNamed, webDistribution } from "./support.ts";
 
 // API の関数（api-fn）と、人が呼ぶ経路
 
@@ -66,6 +66,9 @@ describe("AppStack の API の関数", () => {
 });
 
 const PROXY_ROUTE = "POST /v1/{proxy+}";
+// 登録済みのシークレットの値を返す操作。人の操作のうち、これだけを値の表示の関数へつなぐ（#4175）
+const VIEW_OPERATION = "secret_values.get";
+const VIEW_ROUTE = "POST /v1/secret_values/get";
 
 // GitHub のサインインとクラウドの連携も使う、経路がいちばん多い設置
 const FULL_SETTINGS: Settings = {
@@ -95,12 +98,13 @@ const routeCountIssue = (count: number): string | null =>
   count < ROUTE_ALARM ? null : `HTTP API の経路が ${count} 件で、AWS の上限 ${ROUTE_LIMIT} 件に近い（${ROUTE_ALARM} 件で落とす）。関数ごとに 1 件の経路へまとめる`;
 
 describe("AppStack の人が呼ぶ経路", () => {
-  it("routes.json のどの操作も、API Gateway が選ぶ経路で受け持つ関数へ届く。人の操作は api-fn、手元のマシンの操作は api-fn でない関数", () => {
+  it("routes.json のどの操作も、API Gateway が選ぶ経路で受け持つ関数へ届く。人の操作は、シークレットの値を返す 1 つだけが値の表示の関数で、ほかは api-fn。手元のマシンの操作は api-fn でない関数", () => {
     const routes = httpRoutes(built.template);
     const fnId = apiFunction(built.template).id;
+    const viewId = functionNamed(built.template, "acme-test-secret-view").id;
     // 完全に同じ経路を先に選び、無ければ {proxy+} の経路を選ぶ
     const reached = (path: string) => routes.get(`POST ${path}`) ?? routes.get(PROXY_ROUTE);
-    expect(routesData.filter((r) => r.endpoint === "user" && reached(r.path) !== fnId)).toEqual([]);
+    expect(routesData.filter((r) => r.endpoint === "user" && reached(r.path) !== (r.operation === VIEW_OPERATION ? viewId : fnId))).toEqual([]);
     expect(routesData.filter((r) => r.endpoint === "machine" && (!routes.has(`POST ${r.path}`) || reached(r.path) === fnId))).toEqual([]);
   });
 
@@ -113,18 +117,19 @@ describe("AppStack の人が呼ぶ経路", () => {
     expect(routeCountIssue(240)).toMatch(/240 件.*300 件/);
   });
 
-  it("api-fn への経路は、操作の数によらず POST の 1 件と、バージョンを読む GET だけで、JWT の認可も骨組みの PUT の経路も無い", () => {
+  it("人が呼ぶ経路は、操作の数によらず api-fn への POST の 1 件と、バージョンを読む GET と、値の表示の関数への POST の 1 件だけで、JWT の認可も骨組みの PUT の経路も無い", () => {
     const routes = Object.values(resources(built.template)).filter(
       // エンドポイント machine の経路と WebSocket の経路は machines.test.ts が照らす
       (r) => r.Type === "AWS::ApiGatewayV2::Route" && !/^(\$|POST \/v1\/machine\/)/.test(String(r.Properties?.RouteKey)),
     );
-    expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual(["GET /version", PROXY_ROUTE]);
+    expect(routes.map((r) => r.Properties?.RouteKey).sort()).toEqual(["GET /version", VIEW_ROUTE, PROXY_ROUTE].sort());
     const fnId = apiFunction(built.template).id;
+    const viewId = functionNamed(built.template, "acme-test-secret-view").id;
     for (const route of routes) {
       expect(route.Properties?.AuthorizationType).toBe("NONE");
       expect(route.Properties?.AuthorizerId).toBeUndefined();
       const integrationId = JSON.stringify(route.Properties?.Target).match(/"Ref":"([^"]+)"/)?.[1] ?? "";
-      expect(JSON.stringify(resources(built.template)[integrationId]?.Properties?.IntegrationUri)).toContain(fnId);
+      expect(JSON.stringify(resources(built.template)[integrationId]?.Properties?.IntegrationUri)).toContain(route.Properties?.RouteKey === VIEW_ROUTE ? viewId : fnId);
     }
     built.template.resourceCountIs("AWS::ApiGatewayV2::Authorizer", 0);
     // 呼び出しの許可は経路ごとに作らず、この API からの 1 件を共有する（関数のリソースベースポリシーの上限）

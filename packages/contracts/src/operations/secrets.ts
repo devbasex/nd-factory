@@ -11,13 +11,13 @@ import { SECRET_PROJECTS_MAX, SECRET_SHARES_MAX, secretDelivery, secretDescripti
 import { registeredToolId } from "../secret-tools.ts";
 import { githubRepo } from "../values.ts";
 import { at, version } from "./fields.ts";
-import { IDEMPOTENT, missionClosed, ownedBy } from "./marks.ts";
+import { CLOSED_IN_TAB, IDEMPOTENT, missionClosed, ownedBy, STEP_UP } from "./marks.ts";
 import { pageItem } from "./paging.ts";
 import { list, one, PROJECT_A, PROJECT_B, uuid } from "./samples.ts";
 import { TEAM_A } from "./team-scope.ts";
 
-// F44: シークレットの登録（docs/nd-factory/detail/secrets.md の「登録する操作」）。値は入力欄にだけあり、結果の形・見本・生成物には現れない
-const { read, human } = ownedBy("#754");
+// F44: シークレットの登録（docs/nd-factory/detail/secrets.md の「登録する操作」）。値を返すのは secret_values.get だけで、ほかの操作の結果の形・見本・生成物には現れない
+const { read, human, humanRead } = ownedBy("#754");
 
 // 置き場。認可は project_id か team_id のある要素を、そのプロジェクトかチームの席で照らす。利用者の置き場は本人だけで、ID を受けない
 const USER = { holder: z.literal("user") };
@@ -206,6 +206,15 @@ export const SECRET_OPERATIONS = [
     sameTarget: ["secret_id"],
     result: okItem(z.strictObject({ secret_id: idOf("sec") })),
     examples: { normal: [one({ secret_id: SECRETS[0]!.secret_id })], edge: [] },
+  }),
+  // 登録済みの値を返す、ただ 1 つの操作（docs/nd-factory/secret-view.md の「API」）。専用の関数だけが受ける。1 回の要求で多くの値を持ち出せないよう、1 件だけを受ける。
+  // version は値を読んだ時の版で、直した値で入れ替えるときに secrets.update へ送る
+  humanRead("secret_values.get", ["F44"], "secrets.list", { auditKeys: ["secret_id", "project_id", "team_id"], ...missionClosed("/"), ...CLOSED_IN_TAB, ...STEP_UP, maxItems: 1 }, {
+    item: itemWith(TARGET_FIELDS, { secret_id: idOf("sec") }),
+    targetId: "secret_id",
+    result: okItem(z.strictObject({ secret_id: idOf("sec"), value: z.string(), version })),
+    reasons: [FEATURE_DISABLED, { code: "too_many_requests", status: 429, when: "always", ground: "wait" }],
+    examples: { normal: [one({ secret_id: SECRETS[0]!.secret_id, value: "example-value", version: 1 })], edge: [] },
   }),
   // もう渡してあれば、何も書かずに成功を返す
   human("secret_shares.create", ["F44"], "secrets.list", { ...IDEMPOTENT, ...SHARE_AUDITED, ...missionClosed("/") }, {

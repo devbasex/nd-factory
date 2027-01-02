@@ -50,7 +50,7 @@ export function createSecretEncryptor(keyId: string | undefined, client: Kms = a
   };
 }
 
-// 暗号文を復号する。権限を持つのはマシンの API の関数だけで、シークレットの暗号化の権限を持たない
+// 暗号文を復号する。権限を持つのは、マシンの API の関数と値の表示の関数（secret-view-fn）だけで、どちらもシークレットの暗号化の権限を持たない
 export type SecretDecryptor = (sealed: SealedSecret, ref: SecretRef) => Promise<string>;
 
 export function createSecretDecryptor(keyId: string | undefined, client: Kms = awsClient(KMSClient, "aws-control")): SecretDecryptor {

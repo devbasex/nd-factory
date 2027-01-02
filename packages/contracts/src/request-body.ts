@@ -1,5 +1,5 @@
 import { type Capacity, capacityFor } from "./capacity.ts";
-import { MAX_ITEMS, type OperationDef } from "./operation.ts";
+import { MAX_ITEMS, maxItemsOf, type OperationDef } from "./operation.ts";
 
 // 要求の本文（アイテムの配列）の検査と、キーの順によらない JSON（docs/nd-factory/detail/contracts.md の「呼び出しの規約」）。
 // サーバーの振り分け（packages/core の dispatch）とダミーの送り手（client.ts）が同じ規則で照らすため、ここだけに置く。
@@ -91,11 +91,11 @@ function targetOf(item: unknown, op: OperationDef | null): unknown {
 }
 
 // 本文の検査の順: 配列でない → 空 → 数の上限 → 同じ対象の重なり（JSON でないは読む所で先に見る）。
-// 数の上限は全部か無かの操作では操作の定義の上限。MCP の入口の arguments.items も dispatch がこの関数で照らし、ダミーの送り手も要求ごとに照らす
+// 数の上限は操作の定義が持つ（maxItemsOf）。MCP の入口の arguments.items も dispatch がこの関数で照らし、ダミーの送り手も要求ごとに照らす
 export function bodyFaultOf(items: unknown, op: OperationDef | null): BodyFault | null {
   if (!Array.isArray(items)) return { reason: "body_not_array" };
   if (items.length === 0) return { reason: "body_empty" };
-  const max = op?.allOrNothing?.maxItems ?? MAX_ITEMS;
+  const max = op === null ? MAX_ITEMS : maxItemsOf(op);
   if (items.length > max) return { reason: "too_many_items", capacity: capacityFor("too_many_items", items.length, max) };
   const seen = new Set<string>();
   for (const item of items) {
