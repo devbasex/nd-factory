@@ -67,10 +67,14 @@
         "scope_command": "npx eslint {paths}",
         "needs": [],
         "paths": [
-          "*.ts",
-          "*.js",
-          "*.cjs",
-          "*.mjs"
+          "**/*.ts",
+          "**/*.tsx",
+          "**/*.js",
+          "**/*.cjs",
+          "**/*.mjs",
+          "packages/contracts/package.json",
+          "package.json",
+          "package-lock.json"
         ],
         "ci_jobs": [
           ".github/workflows/ci.yml#check"
@@ -83,9 +87,16 @@
         "command": "npm run typecheck",
         "needs": [],
         "paths": [
-          "*.ts",
-          "tsconfig.base.json",
-          "package.json"
+          "**/*.ts",
+          "**/*.tsx",
+          "**/tsconfig*.json",
+          "**/package.json",
+          "apps/browser-extension/public/**/*.json",
+          "apps/nd-runtime/test/fixtures/**/*.json",
+          "apps/web/src/**/*.json",
+          "packages/contracts/data/**/*.json",
+          "packages/contracts/generated/**/*.json",
+          "package-lock.json"
         ],
         "ci_jobs": [
           ".github/workflows/ci.yml#check"
