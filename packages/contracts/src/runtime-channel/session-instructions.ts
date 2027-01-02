@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { idOf } from "../ids.ts";
 import { cliFailure, sessionCli, sessionInstruction, sessionReport } from "../operations/machine-endpoint.ts";
-import { handoffName, SESSION_CONTAINERS_MAX, sessionProblemCode, sessionStep } from "../rows/local.ts";
+import { handoffName, SESSION_CONTAINERS_MAX, sessionProblemCode, sessionStep, startLimit, startLimitCode } from "../rows/local.ts";
 import { localEnvName } from "../rows/local/local-envs.ts";
 import { commitSha, githubRepo } from "../values.ts";
 
@@ -46,6 +46,8 @@ const keptPlacement = z.enum(["plugins", "project", "hook", "forget"]);
 export const INSTRUCTION_OPERATIONS = [
   // 始めてよいかと、始める手順を分けるフィーチャートグル。結果は sessionStartCheck
   z.strictObject({ name: z.literal("session_start_check") }),
+  // ストレージの上限で始められなかったときに、待てば空くかを測り直す。結果は sessionStartLimit
+  z.strictObject({ name: z.literal("session_start_limit"), code: startLimitCode }),
 
   // 段階と結果の知らせ。本体がサービスへ送る
   z.strictObject({ name: z.literal("session_report"), report: sessionReport }),
@@ -87,6 +89,9 @@ export const sessionStartCheck = z.strictObject({
   features: z.strictObject({ mission_scenarios: z.boolean(), plugins: z.boolean(), mission_token: z.boolean(), connectors: z.boolean(), session_settings: z.boolean() }),
 });
 export type SessionStartCheck = z.infer<typeof sessionStartCheck>;
+// 判定を読めなければ null
+export const sessionStartLimit = startLimit.nullable();
+export type SessionStartLimit = z.infer<typeof sessionStartLimit>;
 export const sessionStopped = z.strictObject({ local_env: localEnvName.nullable() });
 export type SessionStopped = z.infer<typeof sessionStopped>;
 // problem は、受け取れないか戻せない（failed）か、中身が壊れている（invalid）。戻せたら null

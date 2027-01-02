@@ -2,7 +2,7 @@ import type { ApprovalEvidence } from "@nd-factory/contracts/approval-evidence";
 import { type CliFailure, cliFailure } from "@nd-factory/contracts/machine-endpoint";
 import type { AuditPlacedPlugins } from "@nd-factory/contracts/rows/audit";
 import type { CloudTokens, ConnectorProof, HeartbeatContainers, SessionDocumentPlace, SessionInstruction, SessionMembersAsk, SessionMembersOf, SessionNumbersOf, SessionPluginsOf, SessionProjectOf, SessionReport, SessionSecrets } from "@nd-factory/contracts/machine-endpoint";
-import { issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep, type UnplacedPlugins, type UnplacedPluginsRemaining } from "@nd-factory/contracts/rows/local";
+import { issueUrl, SESSION_PROBLEM_TEXT_MAX, type SessionProblemCode, type SessionStep, sessionStep, type StartLimit, type StartLimitCode, type UnplacedPlugins, type UnplacedPluginsRemaining } from "@nd-factory/contracts/rows/local";
 import type { DockerOperation, SessionJobs } from "@nd-factory/contracts/runtime-channel";
 import type { SessionPartFound } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { redact } from "@nd-factory/core/redact";
@@ -172,6 +172,8 @@ export type SessionManagerDeps = {
   onStopProgress?: (sessionId: string, phase: "received" | "stopped") => void;
   /** ストレージが停止の段階にあり、新しいセッションと再開を断るか（disk-space.md の「段階と動き」） */
   startsStopped?: () => boolean;
+  /** ストレージの上限で始められなかったときに、待てば空くか、待っても通らないかを測って決める。判定を読めなければ null。省くと読めないのと同じ */
+  startLimit?: (code: StartLimitCode) => Promise<StartLimit | null>;
   /** 本物のサイドカーを起こす前に呼ぶ。片付けの一時のサイドカーが同じボリュームを使っていれば止める */
   beforeSidecar?: (sessionId: string) => Promise<void>;
   /** 指示を処理する前に呼ぶ。再開用のコピーを作っている途中なら捨て、作業場所を使う一時のコンテナが無くなるまで待つ */
@@ -185,7 +187,7 @@ export type SessionManagerDeps = {
 /** 指示の手順が本体に頼むもの（docker-operations/session-instructions.ts）。サービス・状態ディレクトリ・証明・フィーチャートグルに触れるので、指示をどこで処理しても本体が行う */
 export type SessionInstructionParts = Pick<
   SessionManagerDeps,
-  | "machineStopped" | "containersAllowed" | "startsStopped" | "usesMissionScenarios" | "isScenarioFeatureOn" | "usesSettingsSkill" | "usesPlugins" | "missionApi" | "usesConnectors"
+  | "machineStopped" | "containersAllowed" | "startsStopped" | "startLimit" | "usesMissionScenarios" | "isScenarioFeatureOn" | "usesSettingsSkill" | "usesPlugins" | "missionApi" | "usesConnectors"
   | "onSessionStopped" | "onProblem" | "onStartTrouble" | "onInstructionFailed" | "onStopProgress" | "onProjectDockerfile" | "onOutOfMemory" | "onTmpNotCleared"
   | "forgetCloudTokens" | "holdMissionToken" | "holdConnectorProof" | "takeConnectorProof"
   | "releaseCarry" | "forgetLeft" | "carryIn" | "receiveHandoff" | "deliverSettings" | "beforeSidecar"
@@ -379,11 +381,14 @@ export class SessionFailure extends Error {
   readonly text: string;
   /** 失敗したコマンドの終了コード。コマンドの失敗でなければ undefined */
   readonly exitCode: number | undefined;
-  constructor(code: SessionProblemCode, text: string, exitCode?: number) {
+  /** ストレージの上限で始められなかったときに、知らせに添えるもの。ほかの失敗と、判定を読めなかったときは undefined */
+  readonly limit: StartLimit | undefined;
+  constructor(code: SessionProblemCode, text: string, exitCode?: number, limit?: StartLimit) {
     super(code);
     this.code = code;
     this.text = text;
     this.exitCode = exitCode;
+    this.limit = limit;
   }
 }
 /** 失敗したコマンドの結果か、投げられた失敗から、記録に添える終了コードを取り出す。打てなかったときと、コマンドの失敗でないときは空。時間切れは 124 */

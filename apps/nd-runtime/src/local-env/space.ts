@@ -3,7 +3,7 @@ import type { StorageStage } from "@nd-factory/contracts/rows/local";
 import { z } from "zod";
 import type { CommandRunner } from "../command.ts";
 import { SHORT_MS } from "../session-containers.ts";
-import { floorsOf, RECOVER_MARGIN_BYTES } from "../storage.ts";
+import { floorsOf, RECOVER_MARGIN_BYTES, storageCapacity } from "../storage.ts";
 import { type CodeSource, codeBytes } from "./code.ts";
 import { LocalEnvFailure, StorageShort } from "./containers.ts";
 import { builtFor, imageId, imageRefs } from "./images.ts";
@@ -87,10 +87,7 @@ export async function checkSpace({ docker, space }: { readonly docker: CommandRu
   const floor = measured === null ? 0 : floorsOf(measured.totalBytes).stop + (isStopped ? RECOVER_MARGIN_BYTES : 0);
   const short = measured === null ? 0 : needed + floor - measured.freeBytes;
   if (measured !== null && short > 0) {
-    // 今の値は、始めた後に使っている見込みの量。切り上げと切り捨てで、上限を超えて見えるようにする
-    const now = Math.ceil(((measured.totalBytes - measured.freeBytes + needed) / GB) * 10) / 10;
-    const limit = Math.floor((Math.max(0, measured.totalBytes - floor) / GB) * 10) / 10;
-    throw new StorageShort(Math.ceil(short / 1_000_000), { now, limit, unit: "GB", reduce: "remove" });
+    throw new StorageShort(Math.ceil(short / 1_000_000), storageCapacity(measured, floor, needed));
   }
   if (isStopped) throw new LocalEnvFailure("storage_recovering", []);
 }
