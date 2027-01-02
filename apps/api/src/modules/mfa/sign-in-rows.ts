@@ -1,5 +1,5 @@
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
-import { mfaConfirmationCodec, mfaConfirmationKey, mfaRecoveryKey } from "@nd-factory/contracts/rows/mfa";
+import { mfaConfirmationCodec, mfaConfirmationKey, mfaPhoneRequestKey, mfaRecoveryKey } from "@nd-factory/contracts/rows/mfa";
 import { STEP_UP_LIFETIME_MS } from "@nd-factory/contracts/tokens";
 import type { HumanPrincipal } from "@nd-factory/core/auth";
 import { cond, putIfAbsent, replaceRead, rowToCreate, type TransactItem } from "@nd-factory/core/conditional-write";
@@ -34,11 +34,11 @@ export async function confirmationWrite(ctx: HandlerContext, methodId: Id<"mfa">
 // 行があってもなくても消えたことにする
 const drop = (key: RowKey): TransactItem => ({ table: "users", op: "delete", key, condition: cond.or(cond.exists("pk"), cond.notExists("pk")), onConflict: "fail" });
 
-/** 確認済みを消す。手元の Chrome をつないだとき */
-export const dropConfirmation = (signIn: SignIn): TransactItem => drop(mfaConfirmationKey(signInRef(signIn)));
+/** 確認済みと、そのサインインが出したスマートフォンで確かめる依頼を消す。手元の Chrome をつないだとき */
+export const dropStepUp = (signIn: SignIn): TransactItem[] => [drop(mfaConfirmationKey(signInRef(signIn))), drop(mfaPhoneRequestKey(signInRef(signIn)))];
 
 /** 登録し直しの途中を消す。新しい手段を登録したとき */
 export const dropRecovery = (signIn: SignIn): TransactItem => drop(mfaRecoveryKey(signInRef(signIn)));
 
-/** 確認済みと、登録し直しの途中を消す。サインアウトのとき */
-export const dropSignInRows = (signIn: SignIn): TransactItem[] => [dropConfirmation(signIn), dropRecovery(signIn)];
+/** 確認済み・出した依頼・登録し直しの途中を消す。サインアウトのとき */
+export const dropSignInRows = (signIn: SignIn): TransactItem[] => [...dropStepUp(signIn), dropRecovery(signIn)];

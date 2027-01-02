@@ -31,6 +31,14 @@
 
 "mfa_recoveries.create": "mfa_recoveries.create.json",
 
+"mfa_phone_requests.create": "mfa_phone_requests.create.json",
+
+"mfa_phone_requests.list": "mfa_phone_requests.list.json",
+
+"mfa_phone_requests.delete": "mfa_phone_requests.delete.json",
+
+"mfa_phone_answers.create": "mfa_phone_answers.create.json",
+
 "allowed_domains.list": "allowed_domains.list.json",
 
 "allowed_domains.create": "allowed_domains.create.json",

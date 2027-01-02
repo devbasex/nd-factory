@@ -15,7 +15,7 @@ import { type Id, newId, newTokenSecret, parseId } from "@nd-factory/core/ids";
 import type { Logger } from "@nd-factory/core/log";
 import { newEditorTicket } from "../editors/tickets.ts";
 import { findOwnBrowser, pendingChoice, presencesOf, presenceState } from "../local-browsers/rows.ts";
-import { dropConfirmation } from "../mfa/index.ts";
+import { dropStepUp } from "../mfa/index.ts";
 import { machineAuditItem } from "../machines/machine-auth.ts";
 import { readEveryMachine } from "../machines/rows.ts";
 import { type Loaded, load, loadAll } from "../projects/rows.ts";
@@ -297,7 +297,7 @@ function openHandler(deps: LocalDeps): Handler {
         ...rule,
         ...(developer ?? []),
         // AI がこのサインインのページを使い始めるので、本人の確かめをやり直させる
-        ...(principal.kind === "human" ? [dropConfirmation(principal)] : []),
+        ...(principal.kind === "human" ? dropStepUp(principal) : []),
         // 登録の削除と並んでつながない
         replaceRead({ table: "users", codec: localBrowserCodec, read: browser, next: { ...browser.row, last_used_at: now }, onConflict: "rebuild" }),
         { table: "local", op: "check", key: sessionContainerKey(container), condition: cond.and(cond.eq("version", container.version), cond.eq("state", "running")), onConflict: "state_mismatch" },
