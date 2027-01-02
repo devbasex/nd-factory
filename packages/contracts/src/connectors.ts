@@ -130,6 +130,9 @@ export const CONNECTOR_RETURN_PATH = "/connectors/return";
 /** セッションの gwscli の入口（apps/nd-runtime/session/gwscli.sh）が、中継に access token を求める path */
 export const GWSCLI_TOKEN_PATH = "/commands/gwscli";
 
+/** セッションの nd-connect --wait（apps/nd-runtime/session/nd-connect.sh）が、中継に認証の依頼の状態を聞く path の頭。後に依頼の ID が続く */
+export const AUTH_WAIT_PATH = "/auth-requests/";
+
 /** サーバーから送ってよい、宣言にある URL か。問い合わせの文字列・認証の欄・断片が付いたものも、宣言と違う URL として断る */
 export function isConnectorEndpoint({ endpoints }: Pick<OauthConnector, "endpoints">, url: string): boolean {
   const href = URL.parse(url)?.href;

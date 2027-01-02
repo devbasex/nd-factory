@@ -91,7 +91,7 @@ Claude Code への登録は、会話の Claude Code を起動するときの `--
 | `connection-teams.ts` | [接続とチームの組](connector-connections.md#接続とチーム)。会社の照合と、前からの接続をチームに入れる処理。`api-fn` と `connector-fn` が使う |
 | `connection-tools.ts` | 本人が [道具を見て認める](connector-connections.md#道具を認める操作) 操作と、相手からの読み出し |
 | `confirmations.ts` | 本人が [書き込みの確認](connector-connections.md#書き込みの確認の操作) を読み、答える操作。`api-fn` が使う |
-| `auth-asks.ts`・`auth-requests.ts` | [認証の依頼](connector-auth-requests.md)。`auth-asks.ts` は行を作る・加わる・消す処理で、中継と接続の操作が使う。`auth-requests.ts` は本人が読み、答える操作で、`api-fn` が使う |
+| `auth-asks.ts`・`auth-requests.ts`・`auth-waits.ts` | [認証の依頼](connector-auth-requests.md)。`auth-asks.ts` は行を作る・加わる・消す処理で、中継と接続の操作が使う。`auth-requests.ts` は本人が読み、答える操作で、`api-fn` が使う。`auth-waits.ts` は [ワーカーの待ち](connector-auth-requests.md#ワーカーの待ち) に状態を答える口 |
 | `removal.ts` | 接続 1 つの取り消しと削除。本人の切断と定期の削除が使う |
 | `purge.ts` | 残せない接続を探す定期の削除（[消し方](#消し方)） |
 | `ports.ts` | 起点が渡す口。証明と今の状態の確かめ（`admit`）・認証の依頼（`askForAuth`）・表の読み書き（`store`）・記録（`record`） |
