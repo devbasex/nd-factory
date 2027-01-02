@@ -4,6 +4,8 @@
       "profile": "一般",
       "noName": "表示名なし",
       "logins": "サインイン方法",
+      "mfa": "多要素認証",
+      "mfaNone": "パスキーか認証アプリで本人を確認します",
       "notifications": "通知",
       "notificationsNone": "フロントを開いていないときも、承認の依頼などを受け取れます",
       "notificationsCount_one": "通知先 {{count}} 件",

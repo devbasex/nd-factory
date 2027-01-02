@@ -3,9 +3,8 @@ import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { startAuthentication, WebAuthnAbortService } from "@simplewebauthn/browser";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ListRow, RouteClient, ScreenIo } from "../../app/operations.ts";
-import type { ApiReply } from "../../offline/api-transport.ts";
 import { closeNotices } from "../../sw/close-notices.ts";
-import { classifyRead, handleAuthReply, type ItemResult } from "./reply-verdict.ts";
+import { callSigned, classifyRead, type ItemResult } from "./reply-verdict.ts";
 
 // スマートフォンの確かめのページの状態（docs/nd-factory/mfa-phone.md の「スマートフォンの側」）。
 // 答えは、つながっているときに人が押した分だけを送り、送れなくても後で送る列に入れない
@@ -28,19 +27,9 @@ export const isResult = (shown: Shown): shown is Result => ["answered", "wrong",
 // 端末の確かめか送信の途中。読み直しの結果で置き換えない
 const isBusy = (shown: Shown | null): boolean => shown?.kind === "checking" || shown?.kind === "sending";
 
-/** サインインが切れていれば取り直して、1 回だけ送り直す。送れなければ null */
-async function callSigned(call: () => Promise<ApiReply>, io: ScreenIo): Promise<ApiReply | null> {
-  try {
-    const reply = await call();
-    return (await handleAuthReply(reply, io.auth, MFA_REQUEST_NOTICE.path)) === "retry" && io.online() ? await call() : reply;
-  } catch {
-    return null;
-  }
-}
-
 /** 今答えられる依頼。無ければ null */
 async function readRequest(client: Client, io: ScreenIo): Promise<PhoneRequest | null | "unreadable"> {
-  const reply = await callSigned(() => client.call("mfa_phone_requests.list", [{}]), io);
+  const reply = await callSigned(() => client.call("mfa_phone_requests.list", [{}]), io, MFA_REQUEST_NOTICE.path);
   const read = reply === null ? null : classifyRead(reply, "list");
   if (read?.kind === "empty") return null;
   if (read?.kind !== "rows") return "unreadable";
@@ -52,7 +41,7 @@ type Answer = { readonly kind: "approve"; readonly number: string; readonly resp
 /** invalid は、番号か署名が違うか、依頼がもう使えない。unknown は、届いたか分からないか、ほかの理由で断られた */
 async function sendAnswer(client: Client, io: ScreenIo, requestId: PhoneRequest["request_id"], answer: Answer): Promise<"done" | "invalid" | "unknown"> {
   const item = { ...answer, request_id: requestId, idempotency_key: newIdempotencyKey(io.clock) };
-  const reply = await callSigned(() => client.call("mfa_phone_answers.create", [item]), io);
+  const reply = await callSigned(() => client.call("mfa_phone_answers.create", [item]), io, MFA_REQUEST_NOTICE.path);
   const first = reply?.kind === "response" && reply.result.ok ? (reply.result.results[0] as ItemResult | undefined) : undefined;
   if (first?.ok === true) return "done";
   return first?.reason === "code_invalid" ? "invalid" : "unknown";

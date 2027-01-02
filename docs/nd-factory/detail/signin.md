@@ -11,7 +11,12 @@ covers:
   - "apps/api/src/modules/users/readers.ts"
   - "apps/api/src/modules/users/writes.ts"
   - "apps/api/src/modules/mfa/**"
+  - "apps/web/src/app/mfa-provider.tsx"
   - "apps/web/src/app/step-up.ts"
+  - "apps/web/src/screens/me-mfa.tsx"
+  - "apps/web/src/screens/mfa-dialog.tsx"
+  - "apps/web/src/screens/shared/mfa-dialog-state.ts"
+  - "apps/web/src/screens/shared/mfa-send.ts"
   - "apps/web/src/screens/mfa-banner.tsx"
   - "apps/web/src/screens/phone-check.tsx"
   - "apps/web/src/screens/shared/phone-check-state.ts"
@@ -320,4 +325,4 @@ GitHub のサインインをやめるときは、設定から `login.github` を
 
 - 中身の残る利用者どうしを 1 人へまとめる方法
 - 仲介の書き込みの権限を、使った認可コードの行（`GHCODE#`）だけに限る条件（`dynamodb:LeadingKeys`）。今はテーブルの単位で許しており、同じテーブルに利用者の行がある
-- 多要素認証と追加認証の、登録と確かめのフロント。今は土台（行・操作・追加認証の判定）と、API のパスキーと認証アプリの登録・確かめ・一覧・名前の変更・削除、控えのコードと登録し直し、変更の知らせ（通知先と、ほかのブラウザーの帯）、スマートフォンで確かめる依頼・答え・引き換えの API と、確かめのページがある。決まったことと残りは [多要素認証と追加認証](../mfa.md) と [スマートフォンで確かめる](../mfa-phone.md) にあり、すべてを作ったらこの文書へ移す
+- 多要素認証と追加認証を使えるようにすること。API とフロント（設定の「多要素認証」・本人の確認のダイアログ・変更の知らせ）、スマートフォンで確かめる API と確かめのページはあるが、フィーチャートグル `mfa` は Off である。決まったことと残りは [多要素認証と追加認証](../mfa.md) と [スマートフォンで確かめる](../mfa-phone.md) にあり、すべてを作ったらこの文書へ移す

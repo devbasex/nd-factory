@@ -92,6 +92,14 @@ export const STALE_READS = {
   "machines.create": ["machines.list"],
   "machine_detaches.create": ["machines.list", "ndf_auths.get", "dev_containers.list"],
   "machines.delete": ["machines.list", "ndf_auths.get", "dev_containers.list"],
+  "mfa_challenges.create": [],
+  // 確かめに使った手段の、最後に使った日時が変わる
+  "mfa_confirmations.create": ["mfa_methods.list"],
+  "mfa_methods.create": ["mfa_methods.list"],
+  "mfa_methods.delete": ["mfa_methods.list"],
+  "mfa_methods.update": ["mfa_methods.list"],
+  "mfa_recoveries.create": ["mfa_methods.list"],
+  "mfa_recovery_codes.create": ["mfa_methods.list"],
   // 確かめのページが答えの結果をその場に出し、依頼は自分で読み直す
   "mfa_phone_answers.create": [],
   "ndf_auth_logins.cancel": ["ndf_auths.get"],
