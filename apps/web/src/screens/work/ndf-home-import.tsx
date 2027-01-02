@@ -10,8 +10,9 @@ import { Button } from "../../ui/button.tsx";
 import { SelectField } from "../../ui/select-field.tsx";
 import { accountValueText, applyInOrder, ChangedValues, PlanChangeRow, titleOf, useAccountChanges } from "../local/setting-plans.tsx";
 import type { DisplaySettings } from "../me.tsx";
-import { digestText, KIND_KEYS } from "../me-notifications.tsx";
+import { digestText } from "../me-notifications.tsx";
 import { CapacityNote } from "../shared/capacity-note.tsx";
+import { destinationName, KIND_KEYS } from "../shared/destination-name.ts";
 import { type ReadSpec, rowsOf, useScreenRead, valueOf } from "../shared/read.ts";
 import { useSettingsAction } from "../shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "../shared/settings-parts.tsx";
@@ -179,7 +180,8 @@ function Differences({ backup, online, busy, onSubmit }: ChoiceProps) {
 }
 
 /** 案の変更 1 件の見出し。取り込みの案だけの種類のほかは、会話の案と同じ文にする */
-function planTitle({ t }: I18n, { change, before, names }: PlanChange, targets: readonly Target[]): string {
+function planTitle(i18n: I18n, { change, before, names }: PlanChange, targets: readonly Target[]): string {
+  const { t } = i18n;
   const project = names.project ?? t("local.settingPlans.unknown");
   const none = t("screens.work.import.none");
   switch (change.kind) {
@@ -187,7 +189,7 @@ function planTitle({ t }: I18n, { change, before, names }: PlanChange, targets: 
       return t("local.settingPlans.value", { label: change.key, before: String(before.value ?? none), after: change.value });
     case "notification_target": {
       const target = targets.find(({ destination_id }) => destination_id === change.destination_id);
-      return t("screens.work.import.plan.notification", { target: target === undefined ? t("screens.work.import.plan.targetUnknown") : `${t(KIND_KEYS[target.kind])} …${target.last4}`, receiving: receivingText(t, change) });
+      return t("screens.work.import.plan.notification", { target: target === undefined ? t("screens.work.import.plan.targetUnknown") : `${destinationName(i18n, target)} …${target.last4}`, receiving: receivingText(t, change) });
     }
     case "solo_team_create":
       return t("screens.work.import.plan.solo", { name: change.name });

@@ -17116,6 +17116,56 @@
 "pc"
 ]
 },
+"environment": {
+"type": "object",
+"properties": {
+"os": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"macos",
+"windows",
+"linux",
+"chromeos",
+"ios",
+"android"
+]
+},
+{
+"type": "null"
+}
+]
+},
+"browser": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"Chrome",
+"Edge",
+"Firefox",
+"Opera",
+"Safari",
+"Samsung Internet"
+]
+},
+{
+"type": "null"
+}
+]
+},
+"app": {
+"type": "boolean"
+}
+},
+"required": [
+"os",
+"browser",
+"app"
+],
+"additionalProperties": false
+},
 "show_details": {
 "type": "boolean"
 },
@@ -17191,6 +17241,68 @@
 "phone",
 "tablet",
 "pc"
+]
+},
+"environment": {
+"type": "object",
+"properties": {
+"os": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"macos",
+"windows",
+"linux",
+"chromeos",
+"ios",
+"android"
+]
+},
+{
+"type": "null"
+}
+]
+},
+"browser": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"Chrome",
+"Edge",
+"Firefox",
+"Opera",
+"Safari",
+"Samsung Internet"
+]
+},
+{
+"type": "null"
+}
+]
+},
+"app": {
+"type": "boolean"
+}
+},
+"required": [
+"os",
+"browser",
+"app"
+],
+"additionalProperties": false
+},
+"name": {
+"anyOf": [
+{
+"type": "string",
+"minLength": 1,
+"maxLength": 64
+},
+{
+"type": "null"
+}
 ]
 }
 },
@@ -63470,6 +63582,75 @@
 }
 ]
 },
+"environment": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"os": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"macos",
+"windows",
+"linux",
+"chromeos",
+"ios",
+"android"
+]
+},
+{
+"type": "null"
+}
+]
+},
+"browser": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"Chrome",
+"Edge",
+"Firefox",
+"Opera",
+"Safari",
+"Samsung Internet"
+]
+},
+{
+"type": "null"
+}
+]
+},
+"app": {
+"type": "boolean"
+}
+},
+"required": [
+"os",
+"browser",
+"app"
+],
+"additionalProperties": false
+},
+{
+"type": "null"
+}
+]
+},
+"name": {
+"anyOf": [
+{
+"type": "string",
+"minLength": 1,
+"maxLength": 64
+},
+{
+"type": "null"
+}
+]
+},
 "state": {
 "type": "string",
 "enum": [
@@ -63506,6 +63687,8 @@
 "last4",
 "fingerprint",
 "device",
+"environment",
+"name",
 "state",
 "show_details",
 "digest",
@@ -63670,6 +63853,75 @@
 }
 ]
 },
+"environment": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"os": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"macos",
+"windows",
+"linux",
+"chromeos",
+"ios",
+"android"
+]
+},
+{
+"type": "null"
+}
+]
+},
+"browser": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"Chrome",
+"Edge",
+"Firefox",
+"Opera",
+"Safari",
+"Samsung Internet"
+]
+},
+{
+"type": "null"
+}
+]
+},
+"app": {
+"type": "boolean"
+}
+},
+"required": [
+"os",
+"browser",
+"app"
+],
+"additionalProperties": false
+},
+{
+"type": "null"
+}
+]
+},
+"name": {
+"anyOf": [
+{
+"type": "string",
+"minLength": 1,
+"maxLength": 64
+},
+{
+"type": "null"
+}
+]
+},
 "state": {
 "type": "string",
 "enum": [
@@ -63706,6 +63958,8 @@
 "last4",
 "fingerprint",
 "device",
+"environment",
+"name",
 "state",
 "show_details",
 "digest",
@@ -63978,6 +64232,75 @@
 }
 ]
 },
+"environment": {
+"anyOf": [
+{
+"type": "object",
+"properties": {
+"os": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"macos",
+"windows",
+"linux",
+"chromeos",
+"ios",
+"android"
+]
+},
+{
+"type": "null"
+}
+]
+},
+"browser": {
+"anyOf": [
+{
+"type": "string",
+"enum": [
+"Chrome",
+"Edge",
+"Firefox",
+"Opera",
+"Safari",
+"Samsung Internet"
+]
+},
+{
+"type": "null"
+}
+]
+},
+"app": {
+"type": "boolean"
+}
+},
+"required": [
+"os",
+"browser",
+"app"
+],
+"additionalProperties": false
+},
+{
+"type": "null"
+}
+]
+},
+"name": {
+"anyOf": [
+{
+"type": "string",
+"minLength": 1,
+"maxLength": 64
+},
+{
+"type": "null"
+}
+]
+},
 "state": {
 "type": "string",
 "enum": [
@@ -64014,6 +64337,8 @@
 "last4",
 "fingerprint",
 "device",
+"environment",
+"name",
 "state",
 "show_details",
 "digest",

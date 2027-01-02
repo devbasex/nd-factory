@@ -3,7 +3,7 @@ import { FEATURE_DISABLED } from "../feature-flags.ts";
 import { idOf } from "../ids.ts";
 import { AFTER_ROWS, type AfterChange, itemWith, okItem, okList } from "../operation.ts";
 import { sha256Hex, uuid as uuidValue } from "../rows/common.ts";
-import { destinationDevice, destinationKind, destinationState, digestHours, OWN_NOTICE_KINDS, noticeKind } from "../rows/notices.ts";
+import { destinationDevice, destinationEnvironment, destinationKind, destinationName, destinationState, digestHours, OWN_NOTICE_KINDS, noticeKind } from "../rows/notices.ts";
 import { at } from "./fields.ts";
 import { IDEMPOTENT, ownedBy, SYNC_OUTBOUND } from "./marks.ts";
 import { pageItem } from "./paging.ts";
@@ -51,6 +51,10 @@ const targetRow = z.strictObject({
   fingerprint: sha256Hex,
   // 登録した端末の種類。null は、まだ書いていない・見分けられない・Slack
   device: destinationDevice.nullable(),
+  // 登録した端末の環境（自動の名前のもと）。null は、まだ書いていない・見分けられない・Slack
+  environment: destinationEnvironment.nullable(),
+  // 本人が付けた名前。null は付けていない（フロントは自動の名前を出す）
+  name: destinationName.nullable(),
   state: destinationState,
   // 詳しい内容（プロジェクトの名前と Issue の題）を文に出すか
   show_details: z.boolean(),
@@ -68,6 +72,8 @@ const target = (n: number, over: Partial<TargetRow>): TargetRow => ({
   last4: `ab0${n}`,
   fingerprint: String(n).repeat(64),
   device: "phone",
+  environment: { os: "ios", browser: "Safari", app: true },
+  name: null,
   state: "active",
   show_details: false,
   digest: false,
@@ -76,7 +82,7 @@ const target = (n: number, over: Partial<TargetRow>): TargetRow => ({
   ...over,
 });
 
-const TARGETS: TargetRow[] = [target(1, {}), target(2, { kind: "slack", device: null, state: "failed", show_details: true })];
+const TARGETS: TargetRow[] = [target(1, {}), target(2, { kind: "slack", device: null, environment: null, state: "failed", show_details: true })];
 // 足すことで作る通知先（k 件目の成功の結果と、一覧の k 件目の見本が同じ ID を持つ）
 const CREATED = Array.from({ length: AFTER_ROWS }, (_, k) => target(k + 3, {}));
 
@@ -92,7 +98,7 @@ const showDetails = { show_details: z.boolean().optional() };
 
 const CREATE_FIELDS = z.discriminatedUnion("kind", [
   // PushSubscription の endpoint と、P-256 の公開鍵（65 バイト）・認証の秘密（16 バイト）の base64url
-  z.strictObject({ kind: z.literal("web_push"), endpoint: z.string().regex(PUSH_ENDPOINT), p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/), auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/), device: destinationDevice.optional(), ...showDetails }),
+  z.strictObject({ kind: z.literal("web_push"), endpoint: z.string().regex(PUSH_ENDPOINT), p256dh: z.string().regex(/^[A-Za-z0-9_-]{87}$/), auth: z.string().regex(/^[A-Za-z0-9_-]{22}$/), device: destinationDevice.optional(), environment: destinationEnvironment.optional(), ...showDetails }),
   z.strictObject({ kind: z.literal("slack"), webhook_url: z.string().regex(SLACK_WEBHOOK), ...showDetails }),
 ]);
 
@@ -119,7 +125,7 @@ export const NOTICE_OPERATIONS = [
     item: z.strictObject(pageItem),
     result: okList(targetRow),
     rowId: "destination_id",
-    examples: { normal: [list(TARGETS)], edge: [list([target(1, { state: "invalid" })])], after: { "notification_targets.create": CREATED, "notification_targets.update": DETAILS_CHANGED } },
+    examples: { normal: [list(TARGETS)], edge: [list([target(1, { state: "invalid", environment: null }), target(2, { name: "仕事用のスマートフォン" })])], after: { "notification_targets.create": CREATED, "notification_targets.update": DETAILS_CHANGED } },
   }),
   // 送信先の値は秘密の値（docs/nd-factory/detail/api.md の「人に限る操作」）
   human("notification_targets.create", ["F15"], "notification_targets.list", { ...IDEMPOTENT, secretInput: true }, {
@@ -130,9 +136,9 @@ export const NOTICE_OPERATIONS = [
     after: [{ read: "notification_targets.list", target: "result.item.destination_id" }],
     examples: { normal: CREATED.map(one), edge: [] },
   }),
-  // 詳しい内容を出すか・まとめて受け取るか・まとめて送る時刻を変え、端末の種類を書き足す。省いた設定は今のまま。外へ出る中身が増えるので、危険を読んだ本人だけが変える
+  // 詳しい内容を出すか・まとめて受け取るか・まとめて送る時刻・名前を変え、端末の種類と環境を書き足す。省いた設定は今のまま。name の null は、付けた名前を消して自動の名前に戻す。外へ出る中身が増えるので、危険を読んだ本人だけが変える
   human("notification_targets.update", ["F15"], "notification_targets.list", {}, {
-    item: z.strictObject({ destination_id: idOf("dst"), show_details: z.boolean().optional(), digest: z.boolean().optional(), digest_hours: digestHours.optional(), device: destinationDevice.optional() }),
+    item: z.strictObject({ destination_id: idOf("dst"), show_details: z.boolean().optional(), digest: z.boolean().optional(), digest_hours: digestHours.optional(), device: destinationDevice.optional(), environment: destinationEnvironment.optional(), name: destinationName.nullable().optional() }),
     sameTarget: ["destination_id"],
     result: okItem(targetRow),
     after: [{ read: "notification_targets.list", target: "item.destination_id" }],

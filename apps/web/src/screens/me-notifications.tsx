@@ -1,5 +1,5 @@
 import { NOTICE_FLAGS } from "@nd-factory/contracts/feature-flags";
-import { digestHoursOf } from "@nd-factory/contracts/rows/notices";
+import { DESTINATION_NAME_MAX, digestHoursOf } from "@nd-factory/contracts/rows/notices";
 import { use, useEffect, useId, useMemo, useState } from "react";
 import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { ListRow, RouteClient, ScreenIo } from "../app/operations.ts";
@@ -10,19 +10,18 @@ import { FormDialog } from "../ui/form-dialog.tsx";
 import { StatusBadge, type StatusBadgeProps } from "../ui/status-badge.tsx";
 import { TextField } from "../ui/text-field.tsx";
 import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
-import { canPush, currentSubscription, destinationDeviceHere, fingerprintHere } from "./shared/push-subscription.ts";
+import { automaticName, destinationName } from "./shared/destination-name.ts";
+import { canPush, currentSubscription, destinationDeviceHere, destinationEnvironmentHere, fingerprintHere } from "./shared/push-subscription.ts";
 import { type ReadSpec, rowsOf, useScreenRead } from "./shared/read.ts";
 import { type SettingsAction, useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog, ReadList } from "./shared/settings-parts.tsx";
 import { untilCleanup } from "./shared/until-cleanup.ts";
 
-// R14 の通知先（docs/nd-factory/detail/decisions.md の「通知先」）。この端末の Web Push と Slack の Incoming Webhook を足す・試す・外し、詳しい内容を出すかと、まとめて受け取るかを選ぶ。
+// R14 の通知先（docs/nd-factory/detail/decisions.md の「通知先」）。この端末の Web Push と Slack の Incoming Webhook を足す・試す・外し、名前を変え、詳しい内容を出すかと、まとめて受け取るかを選ぶ。
 // 詳しい内容の切り替えと削除は戻せるので、確認を出さずにすぐ行い、だれに読まれうるかと削除の影響を、押す前に読める所へいつも書く（fewer-actions.md の「確認の一覧」16・17）
 
 type Target = ListRow<"notification_targets.list">;
 
-/** 通知先の種類の名前の文言。設定の控えの取り込みも使う */
-export const KIND_KEYS: Record<Target["kind"], MessageKey> = { web_push: "screens.me.targets.kinds.web_push", slack: "screens.me.targets.kinds.slack" };
 const STATES: Record<Target["state"], { tone: StatusBadgeProps["tone"]; key: MessageKey }> = {
   active: { tone: "running", key: "screens.me.targets.states.active" },
   invalid: { tone: "stopped", key: "screens.me.targets.states.invalid" },
@@ -52,7 +51,7 @@ async function subscribe(publicKey: string) {
   // 前の購読は、古い公開鍵のものか、サーバーが外したものかもしれない
   await (await pushManager.getSubscription())?.unsubscribe();
   const made = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
-  return { kind: "web_push", endpoint: made.endpoint, p256dh: base64url(made.getKey("p256dh")), auth: base64url(made.getKey("auth")), device: destinationDeviceHere() };
+  return { kind: "web_push", endpoint: made.endpoint, p256dh: base64url(made.getKey("p256dh")), auth: base64url(made.getKey("auth")), device: destinationDeviceHere(), environment: destinationEnvironmentHere() };
 }
 
 // onCount は、読めた通知先の数を設定の項目の行へ返す。読めていなければ null
@@ -174,6 +173,39 @@ function BatchingDialog({ of }: { of: ReturnType<typeof useBatching> }) {
   );
 }
 
+/** 名前を変えるダイアログ。空にすると、付けた名前を消して自動の名前に戻す */
+function RenameDialog({ target, onSave, onClose }: { target: Target; onSave: (name: string | null) => void; onClose: () => void }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const saved = target.name ?? "";
+  const [name, setName] = useState(saved);
+  const trimmed = name.trim();
+  const isSame = trimmed === saved;
+  const save = () => {
+    if (!isSame) onSave(trimmed === "" ? null : trimmed);
+  };
+  return (
+    <FormDialog
+      open
+      title={t("screens.me.targets.rename")}
+      body={t("screens.me.targets.renameHint", { name: automaticName(i18n, target) })}
+      confirmLabel={t("screens.me.targets.renameSave")}
+      confirmDisabled={isSame}
+      onConfirm={save}
+      onClose={onClose}
+    >
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          save();
+        }}
+      >
+        <TextField label={t("screens.me.targets.name")} value={name} onChange={setName} saved={saved} maxLength={DESTINATION_NAME_MAX} />
+      </form>
+    </FormDialog>
+  );
+}
+
 type TargetRowProps = {
   target: Target;
   // この端末の購読か
@@ -188,15 +220,18 @@ type TargetRowProps = {
   onShown: (show: boolean) => void;
   onDigest: () => void;
   onTest: () => void;
+  onRename: () => void;
   onRemove: () => void;
 };
 
-function TargetRow({ target, isHere, isStopped, online, busy, detailsNoteId, removeNoteId, onShown, onDigest, onTest, onRemove }: TargetRowProps) {
-  const { t } = useI18n();
+function TargetRow({ target, isHere, isStopped, online, busy, detailsNoteId, removeNoteId, onShown, onDigest, onTest, onRename, onRemove }: TargetRowProps) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const name = destinationName(i18n, target);
   return (
     <li data-target={target.destination_id}>
       <span>
-        {t(KIND_KEYS[target.kind])} <code>…{target.last4}</code>
+        {name} <code className="nd-note">…{target.last4}</code>
       </span>
       {isStopped ? <StatusBadge tone="stopped" labelKey="screens.me.targets.stoppedHere" /> : null}
       {isStopped && target.state === "active" ? null : <StatusBadge tone={STATES[target.state].tone} labelKey={STATES[target.state].key} />}
@@ -212,6 +247,9 @@ function TargetRow({ target, isHere, isStopped, online, busy, detailsNoteId, rem
       </Button>
       <Button needsConnection={!online} disabled={busy || isStopped} onClick={onTest}>
         {t("screens.me.targets.test")}
+      </Button>
+      <Button needsConnection={!online} disabled={busy} aria-label={t("screens.me.targets.renameOf", { name: `${name} …${target.last4}` })} onClick={onRename}>
+        {t("screens.me.targets.rename")}
       </Button>
       <Button needsConnection={!online} disabled={busy} onClick={onRemove} aria-describedby={removeNoteId}>
         {t("screens.me.targets.remove")}
@@ -248,6 +286,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
   const [here, setHere] = useState<string | null | undefined>(undefined);
   const adding = useAdding(action, publicKey);
   const batching = useBatching(action);
+  const [renaming, setRenaming] = useState<Target | null>(null);
   const targets = read.kind === "rows" || read.kind === "empty" ? read.value : null;
   const count = targets === null ? null : targets.length;
   useEffect(() => onCount?.(count), [count, onCount]);
@@ -264,6 +303,10 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
       if (item["sent"] === false) action.setNote({ key: "screens.me.targets.testFailed", alert: true });
       else if (item["sent"] === null) action.setNote({ key: "screens.me.targets.testUnknown", alert: false });
     });
+  const rename = ({ destination_id }: Target, name: string | null) => {
+    setRenaming(null);
+    action.run(UPDATE, { name }, { ids: { destination_id } }, "screens.me.targets.renamed");
+  };
   const remove = ({ destination_id, fingerprint }: Target) => {
     action.run("notification_targets.delete", undefined, { ids: { destination_id } }, "screens.me.targets.removed", () => {
       if (fingerprint === here) void currentSubscription().then((s) => s?.unsubscribe());
@@ -314,6 +357,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
                   onShown={(show) => setShown(target, show)}
                   onDigest={() => (target.digest ? batching.setBatched(target, false) : batching.openBatching(target))}
                   onTest={() => test(target)}
+                  onRename={() => setRenaming(target)}
                   onRemove={() => remove(target)}
                 />
               ))}
@@ -323,6 +367,7 @@ export function NotificationTargets({ client, io, publicKey, onCount }: Props) {
       </ReadList>
       <AddDialogs of={adding} />
       <BatchingDialog of={batching} />
+      {renaming === null ? null : <RenameDialog target={renaming} onSave={(name) => rename(renaming, name)} onClose={() => setRenaming(null)} />}
       <AskDialog action={action} />
     </section>
   );

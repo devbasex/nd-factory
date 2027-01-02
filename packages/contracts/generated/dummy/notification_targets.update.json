@@ -9,6 +9,12 @@
 "last4": "ab01",
 "fingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
 "device": "phone",
+"environment": {
+"os": "ios",
+"browser": "Safari",
+"app": true
+},
+"name": null,
 "state": "active",
 "show_details": true,
 "digest": false,

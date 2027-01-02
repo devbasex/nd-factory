@@ -132,6 +132,23 @@
           "web_push": "Device notification",
           "slack": "Slack"
         },
+        "devices": {
+          "phone": "Phone",
+          "tablet": "Tablet",
+          "pc": "Computer"
+        },
+        "os": {
+          "windows": "Windows",
+          "macos": "Mac",
+          "linux": "Linux",
+          "chromeos": "ChromeOS",
+          "ios": "iPhone",
+          "ipados": "iPad",
+          "android": "Android"
+        },
+        "osBrowser": "{{browser}} on {{os}}",
+        "inApp": "{{name}} (app)",
+        "addedOn": "{{kind}} (added {{date}})",
         "states": {
           "active": "Ready",
           "invalid": "Stopped",
@@ -154,6 +171,12 @@
         "tested": "Test notification sent",
         "testFailed": "The test notification could not be sent",
         "testUnknown": "We can't tell whether the test notification arrived. Check the destination. If you test again, you may receive it twice",
+        "name": "Destination name",
+        "rename": "Rename",
+        "renameOf": "Rename {{name}}",
+        "renameHint": "This name helps you tell destinations apart in the list. It is not included in notifications. Save it empty to return to the automatic name, \"{{name}}\"",
+        "renameSave": "Save name",
+        "renamed": "Name changed",
         "withDetails": "Details shown",
         "withoutDetails": "Details hidden",
         "showDetails": "Show details",

@@ -9,6 +9,12 @@
 "last4": "ab03",
 "fingerprint": "3333333333333333333333333333333333333333333333333333333333333333",
 "device": "phone",
+"environment": {
+"os": "ios",
+"browser": "Safari",
+"app": true
+},
+"name": null,
 "state": "active",
 "show_details": false,
 "digest": false,
@@ -28,6 +34,12 @@
 "last4": "ab04",
 "fingerprint": "4444444444444444444444444444444444444444444444444444444444444444",
 "device": "phone",
+"environment": {
+"os": "ios",
+"browser": "Safari",
+"app": true
+},
+"name": null,
 "state": "active",
 "show_details": false,
 "digest": false,
@@ -47,6 +59,12 @@
 "last4": "ab05",
 "fingerprint": "5555555555555555555555555555555555555555555555555555555555555555",
 "device": "phone",
+"environment": {
+"os": "ios",
+"browser": "Safari",
+"app": true
+},
+"name": null,
 "state": "active",
 "show_details": false,
 "digest": false,
@@ -66,6 +84,12 @@
 "last4": "ab06",
 "fingerprint": "6666666666666666666666666666666666666666666666666666666666666666",
 "device": "phone",
+"environment": {
+"os": "ios",
+"browser": "Safari",
+"app": true
+},
+"name": null,
 "state": "active",
 "show_details": false,
 "digest": false,
@@ -85,6 +109,12 @@
 "last4": "ab07",
 "fingerprint": "7777777777777777777777777777777777777777777777777777777777777777",
 "device": "phone",
+"environment": {
+"os": "ios",
+"browser": "Safari",
+"app": true
+},
+"name": null,
 "state": "active",
 "show_details": false,
 "digest": false,
