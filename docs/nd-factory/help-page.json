@@ -571,6 +571,15 @@
       }
     },
     {
+      "path": "docs/nd-factory/manual/local-environment.md",
+      "id": "local-environment",
+      "audience": "user",
+      "en": {
+        "title": "Run the app you are building on your PC and try it",
+        "summary": "Run the app you are building with AI in a local environment, open it in your browser, then stop or delete it"
+      }
+    },
+    {
       "path": "docs/nd-factory/manual/pc-storage.md",
       "id": "pc-storage",
       "audience": "user",
@@ -1336,10 +1345,6 @@
     },
     {
       "path": "docs/nd-factory/manual/guide-mode.md",
-      "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
-    },
-    {
-      "path": "docs/nd-factory/manual/local-environment.md",
       "reason": "フィーチャートグルで隠している機能の使い方。On にするときに目次へ移す"
     },
     {

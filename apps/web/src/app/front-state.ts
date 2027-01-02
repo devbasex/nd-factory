@@ -22,6 +22,8 @@ export type FrontState = {
   page: { route: string; name: string } | null;
   errors: readonly { code: string; text?: string }[];
   api_failures: readonly { operation: string; status: number; reason: string; count: number; first: string; last: string; body?: ApiFailure["body"] }[];
+  /** 通知を押した後の段階。focus は、前に出そうとした窓の結果ごとの数 */
+  notice_presses: readonly { at: string; windows: number | null; focus: Readonly<Record<string, number>>; opened: string | null }[];
   versions: { web: string | null; runtime: string | null };
 };
 
@@ -45,9 +47,11 @@ const messageErrors = (messages: readonly SystemMessage[]): ShownError[] =>
     .filter(({ style, first }) => style === "action" && first !== true)
     .map(({ kind, record }) => ({ code: kind.split(":")[0]!, key: (record.lines[0] ?? record.title)?.key ?? null }));
 
+const countsOf = (results: readonly string[]) => Object.fromEntries([...new Set(results)].map((result) => [result, results.filter((one) => one === result).length]));
+
 /** 呼んだ時点のフロントの状態 */
 export function frontStateOf({ pathname, machines, messages, t, now }: Source): FrontState {
-  const { failures, shown } = frontFailures();
+  const { failures, shown, presses } = frontFailures();
   const { route, params } = pageOf(pathname);
   const web = serviceVersion();
   // 値を渡さずに引くので、文の {{name}} は埋まらない
@@ -58,6 +62,7 @@ export function frontStateOf({ pathname, machines, messages, t, now }: Source): 
     page: route === undefined ? null : { route: route.path, name: t(route.titleKey) },
     errors: errors.filter(isFirst).slice(0, MAX_ERRORS),
     api_failures: failures.map((failure) => ({ ...failure, first: utc(failure.first), last: utc(failure.last) })),
+    notice_presses: presses.map(({ at, windows, focus, opened }) => ({ at: utc(at), windows, focus: countsOf(focus), opened })),
     versions: {
       web: web === null ? null : `${web.version}+${web.commit}`,
       runtime: machines.find(({ machine_id }) => machine_id === params["machineId"])?.runtime_version ?? null,

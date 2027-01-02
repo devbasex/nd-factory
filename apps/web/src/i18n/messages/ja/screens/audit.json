@@ -35,6 +35,7 @@
         "delegation": "{{name}} の Personal Access Token（{{client}}）",
         "mission": "{{name}} のセッション {{session}} の AI",
         "missionUnnumbered": "{{name}} のセッションの AI",
+        "secret": "シークレット {{name}}",
         "count_one": "同じ操作 {{n}} 件",
         "count_other": "同じ操作 {{n}} 件"
       },

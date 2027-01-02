@@ -328,8 +328,8 @@ describe("authorize: ミッションの証明", () => {
   const CLOSED = new Map([...table.matchAll(/^\| `([a-z_.]+)` \| (閉じる|要素ごと) \|/gm)].map((m) => [m[1]!, m[2]!]));
   const HUMAN_ONLY = OPERATIONS.filter((op) => op.humanOnly !== "never");
 
-  it("期待の表は、設計のいつも閉じる 21 個と後から足した 34 個と、要素ごとに決める 7 個を持つ", () => {
-    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(55);
+  it("期待の表は、設計のいつも閉じる 21 個と後から足した 38 個と、要素ごとに決める 7 個を持つ", () => {
+    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(59);
     // 後から足した閉じる操作。開発のセッションで変わった設定を本人が戻すもので、ミッションのセッションでできることを増やさないため（docs/nd-factory/mission-setting-plans.md の「会話の行と本人の「元に戻す」」）
     expect(CLOSED.get("setting_changes.revert")).toBe("閉じる");
     // 後から足した閉じる操作。本人のログインを預けるもので、本人だけがつなぐため（docs/nd-factory/mission-freedom.md と docs/nd-factory/connectors.md の「ログインの型」）
@@ -360,7 +360,7 @@ describe("authorize: ミッションの証明", () => {
     // 後から足した閉じる操作。中継は持ち主本人のログインだけが開き、AI は 1 回分を読む操作を使うから（issues/3553/design.md の決定 5）
     expect([CLOSED.get("machine_status.open"), CLOSED.get("machine_status.close")]).toEqual(["閉じる", "閉じる"]);
     // 後から足した閉じる操作。本人の確かめを AI が済ませたり、手段を替えたりできると、確かめの意味が無くなるため（docs/nd-factory/mfa.md の「AI からは通せない」）
-    expect([...CLOSED].filter(([name, how]) => name.startsWith("mfa_") && how === "閉じる")).toHaveLength(8);
+    expect([...CLOSED].filter(([name, how]) => name.startsWith("mfa_") && how === "閉じる")).toHaveLength(12);
     // 後から足した閉じる操作。道具の説明は相手が書いた文で、AI に読ませず、AI に認めさせないため（docs/nd-factory/connector-connections.md の「道具を認める操作」）
     expect([CLOSED.get("connection_tools.list"), CLOSED.get("connection_tools.accept")]).toEqual(["閉じる", "閉じる"]);
     // 後から足した閉じる操作。会社のドメインと使ってよい先は AI の書き込みを止める値なので、AI が自分で緩められないようにするため（docs/nd-factory/connector-connections.md の「チームの会社の操作」）

@@ -147,6 +147,25 @@
 "status": 200,
 "reasons": []
 }
+},
+{
+"record_id": "aud_01935b4e-7c2a-7d10-8f3e-00000000f105",
+"occurred_at": "2026-01-02T05:00:00.000Z",
+"actor": {
+"kind": "human",
+"user_id": "usr_01935b4e-7c2a-7d10-8f3e-00000000b001",
+"display_name": "acme"
+},
+"entry": "screen",
+"operation": "secret_values.get",
+"target": "sec_01935b4e-7c2a-7d10-8f3e-00000000c001",
+"developer_mode": null,
+"result": {
+"outcome": "ok",
+"status": 200,
+"reasons": []
+},
+"secret_name": "NNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNN"
 }
 ],
 "next_cursor": null

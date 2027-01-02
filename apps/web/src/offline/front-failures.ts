@@ -1,6 +1,7 @@
 import { createClock } from "@nd-factory/core/clock";
 import { z } from "zod";
 import type { MessageKey } from "../i18n/translate.ts";
+import type { NoticePress } from "../sw/notice-messages.ts";
 
 // 直前の API の失敗と、出ているエラーを、このタブのメモリにだけ覚える（docs/nd-factory/problem-report.md の「添えるもの」）。
 // 応答の本文・送った値・例外の文は受け取らない。下の形に写してから覚えるので、余分な項目や文が渡っても残らない
@@ -23,6 +24,8 @@ export type ShownError = z.infer<typeof errorShape>;
 // 古い順。同じ失敗が続いたら、数えて後ろへ移す
 let failures: readonly ApiFailure[] = [];
 let shown: ReadonlySet<ShownError> = new Set();
+// 通知を押した後の段階。古い順。端末に残すのは Service Worker で、ここは知らされた写しを持つ
+let presses: readonly NoticePress[] = [];
 // サインアウトのたびに進む。前のサインインで送った呼び出しの失敗を、消した後に覚えない
 let generation = 0;
 
@@ -54,10 +57,16 @@ export function rememberShownError(error: ShownError): () => void {
 /** 描画の失敗を覚える。例外の文とスタックは読まない */
 export const rememberRenderFailure = (error: unknown): (() => void) => rememberShownError({ code: error instanceof Error ? error.name : "unknown", key: null });
 
-/** 30 分以内の API の失敗と、今出ているエラー。どちらも新しい順 */
-export const frontFailures = (): { failures: readonly ApiFailure[]; shown: readonly ShownError[] } => ({
+/** Service Worker が知らせた、通知を押した後の段階を覚える */
+export function rememberNoticePresses(told: readonly NoticePress[]): void {
+  presses = told;
+}
+
+/** 30 分以内の API の失敗と、今出ているエラーと、通知を押した後の段階。どれも新しい順 */
+export const frontFailures = (): { failures: readonly ApiFailure[]; shown: readonly ShownError[]; presses: readonly NoticePress[] } => ({
   failures: fresh(createClock().epochMs()).reverse(),
   shown: [...shown].reverse(),
+  presses: [...presses].reverse(),
 });
 
 /** サインアウトで消す */
@@ -65,4 +74,5 @@ export function forgetFrontFailures(): void {
   generation += 1;
   failures = [];
   shown = new Set();
+  presses = [];
 }

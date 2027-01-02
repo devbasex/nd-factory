@@ -1,6 +1,6 @@
 # Google への接続を、URL を開いて許可するだけにする
 
-セッションの AI に Google のファイルを使わせるとき、利用者は会話に出た URL を開いて許可するだけで接続を終える。今は、許可の後に開けないページの URL を写し、会話に貼っている。デバイス認証では要る権限を取れないので、nd-factory のサーバーが Google からの戻りを受け、`gwscli` には 1 時間の access token だけを渡す。**できているのは、種類 `google_workspace` の宣言、サーバーの接続・読み取りの処理、[つなぐページ](#つなぐ流れ)、`gwscli` の入口、それに token を渡す中継の口である。** トグル `connectors.google_workspace` は Off である。比べた案は [接続の形](#接続の形) にある。
+セッションの AI に Google のファイルを使わせるとき、利用者は会話に出た URL を開いて許可するだけで接続を終える。今は、許可の後に開けないページの URL を写し、会話に貼っている。デバイス認証では要る権限を取れないので、nd-factory のサーバーが Google からの戻りを受け、`gwscli` には 1 時間の access token だけを渡す。**できているのは、種類 `google_workspace` の宣言、サーバーの接続・読み取りの処理、[つなぐページ](#つなぐ流れ)、`gwscli` の入口、それに token を渡す中継の口である。** トグル `connectors.google_workspace` は Off で、本物の token をコンテナに渡さない手元の中継ができるまで、利用者に On にしない。今の口は 1 時間の本物の token をセッションに渡すので、先に On にすると、AI が token を読め、書き込む先も確かめられないためである。比べた案は [接続の形](#接続の形) にある。
 
 nd-factory が回す開発（B）のための製品の機能で、Issue は [#3119](https://github.com/devbasex/nd-factory/issues/3119)、見え方は [モック](mock/google-connection/README.md) にある。サーバーでの保管・更新・取り消し・証明は [コネクタ](connectors.md) が持ち、ここでは変えない。
 

@@ -4,6 +4,7 @@ import { freeText, hoursOf, storageNoticeOf } from "./local/storage-notice.ts";
 import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { STATE_TARGET } from "../app/device-copies.ts";
+import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { ListRow, RouteClient, RouteScreenProps, ScreenIo } from "../app/operations.ts";
 import { type I18n, useI18n } from "../i18n/context.ts";
 import { formatDateTime } from "../i18n/format.ts";
@@ -38,7 +39,7 @@ import { checkFields, type FieldErrors, fieldErrorsOf } from "./shared/form.ts";
 import { type ReadSpec, rowsOf, type ScreenReadView, useScreenRead, valueOf } from "./shared/read.ts";
 import { ConnectedDetach, DetachedNotice, hidesRest, useDetachedMachine, useDetachStateKey } from "./shared/connected-detach.tsx";
 import { DetachButton, DetachedSteps } from "./shared/machine-detach.tsx";
-import { LocalEnvs, LocalEnvsSummary } from "./shared/local-envs.tsx";
+import { LocalEnvCandidates, LocalEnvs, LocalEnvsSummary } from "./shared/local-envs.tsx";
 import { MachineStateText, MachineStop } from "./shared/machine-stop.tsx";
 import { PcDiagnosis } from "./shared/pc-diagnosis.tsx";
 import { MachineAlerts } from "./shared/runtime-update.tsx";
@@ -385,6 +386,7 @@ type EnvironmentProps = { machine: Machine; client: RouteClient<"R19">; io: Scre
 // 動作環境。休ませる・戻す（#1924）・キーの置き場・収集のコンテナ・送信の一時停止の理由と戻し方・状態の知らせと nd ランタイムの更新（#700）
 function Environment({ machine, client, io, reload, onUpdate, detach }: EnvironmentProps & { onUpdate: () => void; detach: ReactNode }) {
   const { t } = useI18n();
+  const hasLocalEnvs = useContext(FeatureFlagsContext).get("local_environment") === true;
   return (
     <div className="nd-machine-item">
       <p>
@@ -404,6 +406,7 @@ function Environment({ machine, client, io, reload, onUpdate, detach }: Environm
       {machine.state === "suspended" ? <p className="nd-note">{t("screens.me.machines.suspendedHelp")}</p> : null}
       <MachineStorage machine={machine} />
       <LeftSessions machine={machine} client={client} io={io} />
+      {hasLocalEnvs ? <LocalEnvCandidates key={`env-candidates ${machine.machine_id}`} machine={machine} client={client} io={io} returnTo={routePath("R19")} /> : null}
       <MachineAlerts
         machine={machine}
         client={client}

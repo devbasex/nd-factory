@@ -39,7 +39,7 @@ const delegationActor = (userId: string) => ({ kind: "delegation", user_id: user
 
 const missionActor = (userId: string, n: number) => ({ kind: "mission", user_id: userId, session_id: id("ses", n) });
 
-type View = { record_id: string; occurred_at: string; actor: Record<string, unknown>; entry: string; operation: string; target: string | null; result: Record<string, unknown> };
+type View = { record_id: string; occurred_at: string; actor: Record<string, unknown>; entry: string; operation: string; target: string | null; secret_name?: string; result: Record<string, unknown> };
 type Reply = { ok: true; items: View[]; next_cursor: string | null };
 
 const LIST = OPERATIONS.find((op) => op.name === "audit_records.list")!;
@@ -341,6 +341,44 @@ describe("見える範囲（I2）", () => {
     const w = world();
     const record = w.seed(1);
     expect(await w.ids(delegation(OWNER, [WEB]), { project_id: WEB })).toEqual([record]);
+  });
+});
+
+describe("シークレットの値を見た記録（#3500）", () => {
+  const SECRET_ID = `sec_${uuid(1)}`;
+  const viewed = (team: Id<"team">, over: Partial<AuditRow> = {}): Partial<AuditRow> => ({ operation: "secret_values.get", item_index: 0, target_ids: [SECRET_ID], secret_view: { name: "NPM_TOKEN", team_id: team }, ...over });
+  const inTeam = (team: Id<"team">, over: Partial<AuditRow> = {}) => viewed(team, { project_id: undefined, ...over });
+
+  it("オーナーは、プロジェクトとチームのシークレットの値をだれがいつ見たかを、名前とともに新しい順に読める", async () => {
+    const w = world();
+    const project = w.seed(1, viewed(TEAM));
+    const other = w.seed(2);
+    const team = w.seed(3, inTeam(TEAM));
+    const { items } = await w.list(human(OWNER));
+    expect(items.map((r) => [r.record_id, r.secret_name])).toEqual([[team, "NPM_TOKEN"], [other, undefined], [project, "NPM_TOKEN"]]);
+    expect(items[0]).toMatchObject({ actor: { kind: "human", user_id: OWNER }, occurred_at: "2026-12-01T00:03:00.000Z", operation: "secret_values.get", target: SECRET_ID });
+  });
+
+  it("チームのシークレットの記録は、メンバー・委任・ミッションの AI・ほかのチームのオーナーに返さず、プロジェクトで絞った一覧にも混ぜない", async () => {
+    const w = world();
+    const mission: Principal = { kind: "mission", userId: OWNER, sessionId: id("ses", 1) };
+    // メンバーが、オーナーだったときに見た記録
+    w.seed(1, inTeam(TEAM, { actor: humanActor(MEMBER) }));
+    w.seed(2, inTeam(TEAM));
+    const shared = w.seed(3);
+    expect(await w.ids(human(MEMBER))).toEqual([]);
+    expect(await w.ids(delegation(OWNER, [WEB, API]))).toEqual([shared]);
+    expect(await w.ids(mission)).toEqual([shared]);
+    expect(await w.ids(human(OUTSIDER), { team_id: OTHER_TEAM })).toEqual([]);
+    expect(await w.ids(human(OWNER), { project_id: WEB })).toEqual([shared]);
+  });
+
+  it("プロジェクトを移した先のチームには、前のチームが登録したシークレットの名前を返さない", async () => {
+    const w = world();
+    const before = w.seed(1, viewed(OTHER_TEAM));
+    const after = w.seed(2, viewed(TEAM));
+    const { items } = await w.list(human(OWNER));
+    expect(items.map((r) => [r.record_id, "secret_name" in r])).toEqual([[after, true], [before, false]]);
   });
 });
 

@@ -693,6 +693,19 @@ describe("現状固定: 決めた操作を、消す直前に事実を読み直�
     expect(await flow("?")).toEqual([1, 1]);
   });
 
+  it("PC の Docker に止まっている検証環境のデータがあっても、片付けの判断に渡す候補に入れない", async () => {
+    const fake = fakeActions({ sidecar: true, cacheSize: "1.2kB", listed: row("0", "0") });
+    const pc = fakePc([{ session_id: SES, state: "running" }], {});
+    const asks = createStorageAsks({ ...pc.deps(), facts: fake.actions.facts });
+    await asks.tick("attention");
+    pc.nowMs += 31 * MIN;
+    await asks.tick("attention");
+    const given = JSON.parse(pc.prompts[0]!.split("\n").find((line) => line.startsWith('{"stage"'))!) as { candidates: { kind: string }[] };
+    expect(given.candidates.map(({ kind }) => kind).sort()).toEqual(["build_cache", "worktree"]);
+    // 検証環境のデータは PC の Docker にある。候補は、セッションとサイドカーの中だけを読んで集める
+    expect(fake.calls.filter((call) => !call.startsWith(`exec ${names.sidecar} docker `) && !call.startsWith(`${SES}:`))).toEqual([]);
+  });
+
   it("テスト用のコンテナは、止まっていて目印があるときだけ消す", async () => {
     expect(await fakeActions({ sidecar: false }).actions.execute(test, "remove_test_container")).toBe("changed");
     const done = fakeActions({ sidecar: true, inspect: ok("false\t21\n") });

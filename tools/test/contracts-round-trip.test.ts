@@ -282,7 +282,7 @@ const ACCOUNT_GROUP_OPERATIONS = ["account_groups.list", "account_groups.create"
 /** 許可されたドメインの 3 つの操作（#770） */
 const ALLOWED_DOMAIN_OPERATIONS = ["allowed_domains.list", "allowed_domains.create", "allowed_domains.delete"];
 /** 多要素認証の 8 つの操作（#3499） */
-const MFA_OPERATIONS = ["mfa_methods.list", "mfa_challenges.create", "mfa_methods.create", "mfa_methods.update", "mfa_methods.delete", "mfa_recovery_codes.create", "mfa_confirmations.create", "mfa_recoveries.create"];
+const MFA_OPERATIONS = ["mfa_methods.list", "mfa_challenges.create", "mfa_methods.create", "mfa_methods.update", "mfa_methods.delete", "mfa_recovery_codes.create", "mfa_confirmations.create", "mfa_recoveries.create", "mfa_phone_requests.create", "mfa_phone_requests.list", "mfa_phone_requests.delete", "mfa_phone_answers.create"];
 /** 手元の Chrome の登録の 4 つの操作（#2206） */
 const LOCAL_BROWSER_OPERATIONS = ["local_browsers.list", "local_browsers.create", "local_browsers.update", "local_browsers.report", "local_browsers.delete"];
 /** 入れたプラグインの選択の 4 つの操作（#2968） */

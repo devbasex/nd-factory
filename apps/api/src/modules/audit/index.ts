@@ -1,5 +1,5 @@
 import { readRow } from "@nd-factory/contracts/row-codec";
-import type { AuditRow } from "@nd-factory/contracts/rows/audit";
+import { type AuditRow, teamAuditPk } from "@nd-factory/contracts/rows/audit";
 import { delegationCodec, delegationKey, type DelegationRow } from "@nd-factory/contracts/rows/users";
 import { utcDateTime } from "@nd-factory/contracts/values";
 import type { AuditChannel } from "@nd-factory/core/audit";
@@ -12,7 +12,7 @@ import { displayNameOf } from "../teams/seats.ts";
 import { missionNumbersOf, parsed, userOf } from "./rows.ts";
 
 // 操作の記録の読み出し（F20。docs/nd-factory/detail/audit-records.md の「記録の読み出し」）。
-// 読むのは、チームに今割り当てたプロジェクトの区切りと、本人が読むときの、本人にだけ見せる対象の行（owner_id を持ち、本人の区切りにある）。
+// 読むのは、チームに今割り当てたプロジェクトの区切りと、チームのオーナー本人が読むときのチームの区切りと、本人が読むときの、本人にだけ見せる対象の行（owner_id を持ち、本人の区切りにある）。
 // 利用者の区切りのほかの行は、どのチームでの操作かを持たないので返さない
 
 type ListItem = {
@@ -103,11 +103,13 @@ function actorOf(row: AuditRow, { names, clients, numbers }: ActorFacts) {
 }
 
 // 1 つの要求の行を 1 件の記録にする。複数のプロジェクトへの要求は、プロジェクトの区切りに要約の行が無いので、要素の行から組む
-function viewOf(rows: readonly AuditRow[], facts: ActorFacts, reader: Id<"usr">) {
+function viewOf(rows: readonly AuditRow[], facts: ActorFacts, reader: Id<"usr">, teamId: Id<"team">) {
   // 本人にだけ見せる対象の行が、それを除いて組んだ要約の行と並ぶときも、要素の行から組む
   const found = rows.find((row) => row.item_index === undefined);
   const summary = rows.every((row) => row.owner_id === found?.owner_id) ? found : undefined;
   const row = summary ?? rows[0]!;
+  // プロジェクトの記録は移した先のチームも読む。前のチームが登録したシークレットの名前は伝えない
+  const secretView = rows.find((r) => r.secret_view?.team_id === teamId)?.secret_view;
   const projects = [...new Set(rows.map((r) => r.project_id))];
   return {
     record_id: row.audit_id,
@@ -119,6 +121,7 @@ function viewOf(rows: readonly AuditRow[], facts: ActorFacts, reader: Id<"usr">)
     // 開発者モードがあることを、ほかの人の読む記録から伝えない
     developer_mode: userOf(row) === reader ? (row.developer_mode?.kind ?? null) : null,
     ...(row.count === undefined ? {} : { count: row.count }),
+    ...(secretView === undefined ? {} : { secret_name: secretView.name }),
     result: summary?.result ?? { outcome: rows.every((r) => r.result.outcome === "ok") ? "ok" : "partial", status: 200, reasons: [...new Set(rows.flatMap((r) => r.result.reasons))] },
   };
 }
@@ -152,6 +155,8 @@ const auditRecordsListHandler: Handler = async (raw, ctx) => {
   const reader = ctx.principal.kind === "human" ? ctx.principal.userId : null;
   const partitions: readonly Partition[] = [
     ...projectIds.map((id) => ({ pk: projectPk(id), has: () => true })),
+    // チームの区切りは、チームのオーナー本人にだけ返す。委任とミッションの AI には返さない。プロジェクトで絞ったときは当たらない
+    ...(reader === null || self !== null || item.project_id !== undefined ? [] : [{ pk: teamAuditPk(item.team_id), has: () => true }]),
     ...(reader === null ? [] : [{ pk: `USER#${reader}`, has: (row: AuditRow) => row.owner_id === reader && projectIds.some((id) => id === row.project_id) }]),
   ];
 
@@ -181,7 +186,7 @@ const auditRecordsListHandler: Handler = async (raw, ctx) => {
   }));
   const clients = new Map(await Promise.all([...delegations].map(async ([delegationId, user]) => [delegationId, await clientNameOf(ctx.db, user, delegationId)] as const)));
   const numbers = await missionNumbersOf(ctx.db, shown.map((rows) => rows[0]!));
-  return { result: { ok: true, items: shown.map((rows) => viewOf(rows, { names, clients, numbers }, personOf(ctx))), next_cursor: next }, writes: [] };
+  return { result: { ok: true, items: shown.map((rows) => viewOf(rows, { names, clients, numbers }, personOf(ctx), item.team_id)), next_cursor: next }, writes: [] };
 };
 
 export const createAuditHandlers = (): Readonly<Record<string, Handler>> => ({ "audit_records.list": auditRecordsListHandler });

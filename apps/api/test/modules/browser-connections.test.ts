@@ -6,7 +6,7 @@ import { localSessionCodec, type LocalSessionRow, type MachineRow, sessionContai
 import { BROWSER_CONNECTION_PREFIX, browserConnectionCodec, type BrowserConnectionRow } from "@nd-factory/contracts/rows/local/browser-connections";
 import { developerModeCodec, developerModeKey, globalFlagCodec, saasOwnerCodec, saasOwnerKey, saasOwnerMarkCodec } from "@nd-factory/contracts/rows/saas";
 import { seatCodec } from "@nd-factory/contracts/rows/teams";
-import { mfaConfirmationCodec, mfaConfirmationKey, mfaMethodCodec } from "@nd-factory/contracts/rows/mfa";
+import { mfaConfirmationCodec, mfaConfirmationKey, mfaMethodCodec, mfaPhoneRequestCodec, mfaPhoneRequestKey, mfaSummaryCodec } from "@nd-factory/contracts/rows/mfa";
 import { loginCodec, loginSubjectCodec } from "@nd-factory/contracts/rows/users";
 import { createClock } from "@nd-factory/core/clock";
 import type { Id } from "@nd-factory/core/ids";
@@ -1210,6 +1210,47 @@ describe("追加認証（docs/nd-factory/mfa.md の「AI からは通せない�
     expect(await reasonsOf(OTHER_SIGN_IN)).toEqual([undefined, "not_found", "code_invalid", "code_invalid", "code_invalid"]);
     await at.close(connection_id);
     expect(await reasonsOf(human(OWNER))).not.toContain("browser_connected");
+  });
+
+  /** トグル mfa_phone も On で、本人のサインインが、スマートフォンで確かめる依頼を出して、答えも済んだ人 */
+  async function phoneAnswered() {
+    const at = await confirmed();
+    at.table.seed("saas", writeRow(globalFlagCodec, { ...FLAG_ON, name: "mfa_phone" }));
+    at.now.ms += FLAG_CACHE_MS;
+    const base = { schema_version: 1, version: 1, incarnation: INC, user_id: OWNER } as const;
+    const [request_id, me, until] = [`mfp_${uuid(0xa3)}`, signInOf(human(OWNER)), at.now.ms + 300_000];
+    at.table.seed("users", writeRow(mfaSummaryCodec, { ...base, method_count: 1, failed_codes: 0, codes_locked_until: null, recovery_code_hashes: [], phone: { current: { ...me, request_id }, failed_requests: 1, locked_until: null } }));
+    at.table.seed("users", writeRow(mfaPhoneRequestCodec, { ...base, ...me, request_id, operation: "mfa_methods.delete", os: "macos", browser: "Chrome", number: "07", challenge: "EXAMPLE", state: "answered", method_id: METHOD, created_at: new Date(at.now.ms).toISOString(), expires_at: new Date(until).toISOString(), expire_at: Math.floor(until / 1000) }));
+    return { ...at, request_id, redeem: () => at.call(human(OWNER), "mfa_confirmations.create", { kind: "phone", request_id }) };
+  }
+
+  it("つなぐと、スマートフォンで答えた依頼も使えなくなり、切った後でも引き換えられない", async () => {
+    const at = await phoneAnswered();
+    const connection_id = await at.linked();
+    expect(at.table.row("users", mfaPhoneRequestKey(signInOf(human(OWNER))))).toBeUndefined();
+    await at.close(connection_id);
+    expect(await at.redeem()).toMatchObject({ status: 403, reason: "code_invalid" });
+    expect(at.row(human(OWNER))).toBeUndefined();
+  });
+
+  it("つながっていなければ、答えた依頼を引き換えられる", async () => {
+    expect(await (await phoneAnswered()).redeem()).toMatchObject({ ok: true });
+  });
+
+  it("つながっている間は、同じサインインの印の無い要求から、スマートフォンで確かめる依頼・答え・引き換えを断る", async () => {
+    const at = await phoneAnswered();
+    await at.linked();
+    const { request_id } = at;
+    const requests = [
+      ["mfa_phone_requests.create", { operation: "mfa_methods.delete", os: "macos", browser: "Chrome" }],
+      ["mfa_phone_answers.create", { kind: "approve", request_id, number: "07", response_json: "{}" }],
+      ["mfa_phone_answers.create", { kind: "refuse", request_id }],
+      ["mfa_confirmations.create", { kind: "phone", request_id }],
+    ] as const;
+    for (const [operation, item] of requests) {
+      expect(await at.call(human(OWNER), operation, item)).toMatchObject({ status: 403, reason: "browser_connected" });
+      expect((await at.call(OTHER_SIGN_IN, operation, item)).reason).not.toBe("browser_connected");
+    }
   });
 
   it("つなぐ前の頼みと、途切れて終わった接続では断らない", async () => {

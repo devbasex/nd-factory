@@ -54,8 +54,39 @@ export function createPasskeys({ webOrigin, log }: PasskeyDeps) {
     }
   }
 
+  /** 本人の登録済みのパスキーで、その問いに署名した応答か。違えば null。write は、署名の回数を書く件 */
+  async function checkResponse(ctx: HandlerContext, responseJson: string, challenge: string): Promise<{ readonly methodId: Id<"mfa">; readonly write: TransactItem } | null> {
+    const { userId } = signInOf(ctx);
+    const response = parsedAnswer(responseJson) as AuthenticationResponseJSON | null;
+    const methods = usablePasskeys((await methodsOf(ctx.db, userId)).map(({ row }) => row));
+    const method = methods.find(({ credential }) => credential.credential_id === response?.id);
+    if (response === null || method === undefined) return null;
+    const { credential_id, public_key, sign_count } = method.credential;
+    const { origin, hostname } = site();
+    const passed = await verified(async () =>
+      verifyAuthenticationResponse({
+        response,
+        expectedChallenge: challenge,
+        expectedOrigin: origin,
+        expectedRPID: hostname,
+        credential: { id: credential_id, publicKey: new Uint8Array(Buffer.from(public_key, "base64url")), counter: sign_count },
+        requireUserVerification: true,
+      }),
+    );
+    if (passed === null) return null;
+    const methodId = method.method_id as Id<"mfa">;
+    const signCount = passed.authenticationInfo.newCounter;
+    return {
+      methodId,
+      write: { table: "users", op: "update", key: mfaMethodKey({ user_id: userId, method_id: methodId }), update: [{ kind: "set", path: "credential.sign_count", value: signCount }, { kind: "increment", path: "version", by: 1 }], condition: cond.exists("pk"), onConflict: "state_mismatch" },
+    };
+  }
+
   return {
     isUsable,
+    checkResponse,
+
+    hasUsable: (methods: readonly MfaMethodRow[]): boolean => usablePasskeys(methods).length > 0,
 
     async registrationOptions(ctx: HandlerContext, methods: readonly MfaMethodRow[]) {
       const { userId } = signInOf(ctx);
@@ -71,10 +102,11 @@ export function createPasskeys({ webOrigin, log }: PasskeyDeps) {
       });
     },
 
-    /** 今のホスト名で使えるパスキーだけを選択肢にする。1 つも無ければ null */
-    async confirmationOptions(methods: readonly MfaMethodRow[]) {
+    /** 今のホスト名で使えるパスキーだけを選択肢にする。1 つも無ければ null。challenge（32 バイトの base64url）を省けば、新しい問いを作る */
+    async confirmationOptions(methods: readonly MfaMethodRow[], challenge?: string) {
       const allowCredentials = idsOf(methods);
-      return allowCredentials.length === 0 ? null : generateAuthenticationOptions({ rpID: site().hostname, allowCredentials, userVerification: "required" });
+      const fixed = challenge === undefined ? {} : { challenge: new Uint8Array(Buffer.from(challenge, "base64url")) };
+      return allowCredentials.length === 0 ? null : generateAuthenticationOptions({ rpID: site().hostname, allowCredentials, userVerification: "required", ...fixed });
     },
 
     /** 新しいパスキーの応答を確かめる */
@@ -96,35 +128,8 @@ export function createPasskeys({ webOrigin, log }: PasskeyDeps) {
     async checkRegistered(ctx: HandlerContext, item: Answer): Promise<{ readonly ok: true; readonly methodId: Id<"mfa">; readonly writes: readonly TransactItem[] } | Refused> {
       const challenge = await openChallenge(ctx, item.challenge_id, "confirm_passkey");
       if (challenge === null) return { ok: false, output: answerRefused() };
-      const { userId } = signInOf(ctx);
-      const response = parsedAnswer(item.response_json) as AuthenticationResponseJSON | null;
-      const methods = usablePasskeys((await methodsOf(ctx.db, userId)).map(({ row }) => row));
-      const method = methods.find(({ credential }) => credential.credential_id === response?.id);
-      const refused: Refused = { ok: false, output: answerRefused([challenge.spend]) };
-      if (response === null || method === undefined) return refused;
-      const { credential_id, public_key, sign_count } = method.credential;
-      const { origin, hostname } = site();
-      const passed = await verified(async () =>
-        verifyAuthenticationResponse({
-          response,
-          expectedChallenge: challenge.use.challenge,
-          expectedOrigin: origin,
-          expectedRPID: hostname,
-          credential: { id: credential_id, publicKey: new Uint8Array(Buffer.from(public_key, "base64url")), counter: sign_count },
-          requireUserVerification: true,
-        }),
-      );
-      if (passed === null) return refused;
-      const methodId = method.method_id as Id<"mfa">;
-      const signCount = passed.authenticationInfo.newCounter;
-      return {
-        ok: true,
-        methodId,
-        writes: [
-          challenge.spend,
-          { table: "users", op: "update", key: mfaMethodKey({ user_id: userId, method_id: methodId }), update: [{ kind: "set", path: "credential.sign_count", value: signCount }, { kind: "increment", path: "version", by: 1 }], condition: cond.exists("pk"), onConflict: "state_mismatch" },
-        ],
-      };
+      const signed = await checkResponse(ctx, item.response_json, challenge.use.challenge);
+      return signed === null ? { ok: false, output: answerRefused([challenge.spend]) } : { ok: true, methodId: signed.methodId, writes: [challenge.spend, signed.write] };
     },
   };
 }

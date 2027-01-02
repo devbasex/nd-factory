@@ -16,7 +16,7 @@ import { DeveloperMark } from "./shared/developer-mark.tsx";
 import { type ReadSpec, useScreenRead } from "./shared/read.ts";
 import { RecordCount } from "./shared/record-count.tsx";
 
-// 設定の「チーム」（R9）の監査ログの項目。時刻・主体（人か、だれの委任のどのクライアントか、だれのどのミッションのセッションの AI か）・入口・操作・対象・結果・まとめた件数を新しい順に出し、
+// 設定の「チーム」（R9）の監査ログの項目。時刻・主体（人か、だれの委任のどのクライアントか、だれのどのミッションのセッションの AI か）・入口・操作・対象・値を見たシークレットの名前・結果・まとめた件数を新しい順に出し、
 // 絞り込み（プロジェクト・主体・入口・期間）と古い分の読み足しを置く（users-and-teams.md の「フロントの決まり」）。
 // 秘密と個人情報の値は記録に無いので、フロントも出さない（I9）。行の形が持つ項目だけを描き、ほかの値を読まない。
 // メンバーには自分と、自分の委任と、自分のミッションのセッションの AI の記録だけが返り（サーバーの認可）、主体の絞り込みを出さない。オフラインでは「読めない」ページ
@@ -79,6 +79,11 @@ function RecordRow({ record }: { record: AuditRecord }) {
       <span className="nd-note">{t(ENTRY_KEYS[record.entry])}</span>
       <span>{record.operation}</span>
       {record.target === null ? null : <span className="nd-note">{record.target}</span>}
+      {record.secret_name === undefined ? null : (
+        <span className="nd-note" data-part="secret-name">
+          {t("screens.audit.items.secret", { name: record.secret_name })}
+        </span>
+      )}
       <StatusBadge tone={outcome.tone} labelKey={outcome.key} />
       <RecordCount count={record.count} />
       {record.result.reasons.length === 0 ? null : (

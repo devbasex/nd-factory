@@ -35,6 +35,7 @@
         "delegation": "{{name}}'s personal access token ({{client}})",
         "mission": "AI in {{name}}'s session {{session}}",
         "missionUnnumbered": "AI in a session of {{name}}",
+        "secret": "Secret {{name}}",
         "count_one": "{{n}} identical request",
         "count_other": "{{n}} identical requests"
       },
