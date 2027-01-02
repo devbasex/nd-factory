@@ -25,7 +25,7 @@ const TOKENS = { expires_at: "2026-12-27T01:00:00.000Z", aws: { token: TOKEN, ro
 const PLACE = { web_origin: "https://nd.example.com", team_id: "team_01890a5d-ac96-774b-bcce-0000000000d1", project_id: "prj_01890a5d-ac96-774b-bcce-0000000000c1", github_repo: "acme/shared" };
 const DIFF = { commit: "a".repeat(40), base: null, behind: false, files: [{ path: "support/theme.md", change: "added", patch: "@@ -0,0 +1 @@\n+# 問い合わせ\n" }] } as const;
 const NOTE = { handoffs: [{ repository: "acme/web", name: "a", purpose: null, written_at: null, body: "本文\n" }], too_large: 1 };
-const FILES = { "base.Dockerfile": "FROM a", Dockerfile: "FROM b", "project.Dockerfile": "FROM c", "clis.sh": "clis", "kiro.sh": "kiro", "gwscli.sh": "gwscli", "session.sh": "手順", "tmux.conf": "tmux", "google-files.md": "google", "nd-relay-container-setup.sh": "relay" } satisfies SessionFiles;
+const FILES = { "base.Dockerfile": "FROM a", Dockerfile: "FROM b", "project.Dockerfile": "FROM c", "clis.sh": "clis", "kiro.sh": "kiro", "gwscli.sh": "gwscli", "nd-connect.sh": "nd-connect", "session.sh": "手順", "tmux.conf": "tmux", "google-files.md": "google", "nd-relay-container-setup.sh": "relay" } satisfies SessionFiles;
 const COMMON = sessionImageTags(FILES).session;
 const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
 const labelsOf = (session: string, role: string) => ({ "dev.nd-factory.machine": MACHINE_ID, "dev.nd-factory.session": session, "dev.nd-factory.role": role });

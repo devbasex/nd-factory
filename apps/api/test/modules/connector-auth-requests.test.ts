@@ -1,4 +1,5 @@
 import type { Client } from "@modelcontextprotocol/client";
+import { AUTH_WAIT_PATH } from "@nd-factory/contracts/connectors";
 import { writeRow } from "@nd-factory/contracts/row-codec";
 import { connectorLimitCodec } from "@nd-factory/contracts/rows/connectors";
 import type { Principal } from "@nd-factory/core/auth";
@@ -220,6 +221,82 @@ describe("今回は認証しない", () => {
     w.expire();
     await w.ask(client);
     expect(await w.waiting()).toEqual([[SES]]);
+  });
+});
+
+describe("ワーカーが依頼の状態を聞く", () => {
+  /** セッションの Claude Code と、そのセッションの証明で状態を聞く口（nd-connect --wait が呼ぶもの） */
+  async function waiter(w: ReturnType<typeof setup>, over: Parameters<typeof w.session>[0] = {}) {
+    const client = await w.session(over);
+    const { proof, invoke } = w.relayFor(over);
+    const status = async (id: string, connector?: string, init: RequestInit = { headers: { authorization: `Bearer ${proof}` } }) => {
+      const response = await invoke(`https://relay.example.com${AUTH_WAIT_PATH}${id}${connector === undefined ? "" : `?connector=${connector}`}`, init);
+      const text = await response.text();
+      return { status: response.status, body: text === "" ? null : (JSON.parse(text) as unknown) };
+    };
+    return { client, status };
+  }
+  const given = (state: string) => ({ status: 200, body: { state, connector: "notion", url: "https://app.example.com/me?item=plugins" } });
+  const NONE = { status: 404, body: null };
+
+  it("ツールの結果の文が、依頼の ID と待つコマンドを伝える", async () => {
+    const w = setup();
+    const text = await w.use(await w.session());
+    expect(text).toContain(`nd-connect --wait ${w.rows("AUTH_REQUEST#")[0]!["request_id"] as string}`);
+  });
+
+  it("待つ間は waiting、本人が認証すると done になる。答えに、フロントの URL のほかは載せない", async () => {
+    const w = setup();
+    const { client, status } = await waiter(w);
+    const id = await w.ask(client);
+    expect(await status(id)).toEqual(given("waiting"));
+    expect(await status(id, "notion")).toEqual(given("waiting"));
+    await w.connected();
+    expect(await status(id, "notion")).toEqual(given("done"));
+  });
+
+  it("「今回は認証しない」は、ほかのセッションが新しい依頼を作った後も declined と答える", async () => {
+    const w = setup();
+    const { client, status } = await waiter(w);
+    const id = await w.ask(client);
+    await w.decline(id);
+    expect(await status(id, "notion")).toEqual(given("declined"));
+    expect(await w.ask(await w.session({ session_id: SES_B }))).not.toBe(id);
+    expect(await status(id, "notion")).toEqual(given("declined"));
+  });
+
+  it("待っていないセッションには、在る依頼も無い依頼も同じに答える", async () => {
+    const w = setup();
+    const id = await w.ask(await w.session());
+    const { status } = await waiter(w, { session_id: SES_B });
+    for (const asked of [id, `car_${uuid(9)}`]) {
+      expect(await status(asked)).toEqual(NONE);
+      expect(await status(asked, "notion")).toEqual(NONE);
+    }
+  });
+
+  it("別のチームのセッションの依頼は、無いものとする", async () => {
+    const w = setup();
+    w.joinTeamB();
+    const id = await w.ask(await w.session());
+    expect(await (await waiter(w, { session_id: SES_B, project_id: TEAM_B_PRJ, team_id: TEAM_B })).status(id, "notion")).toEqual(NONE);
+  });
+
+  it("待つ間にチームがその種類を止めると、待たせずに、無いものとする", async () => {
+    const w = setup();
+    const { client, status } = await waiter(w);
+    const id = await w.ask(client);
+    w.table.seed("connectors", STOPPED);
+    expect(await status(id, "notion")).toEqual(NONE);
+  });
+
+  it("証明が無いか、セッションが終わっていれば 401 で断る", async () => {
+    const w = setup();
+    const { client, status } = await waiter(w);
+    const id = await w.ask(client);
+    expect((await status(id, undefined, {})).status).toBe(401);
+    w.end(SES);
+    expect((await status(id)).status).toBe(401);
   });
 });
 
