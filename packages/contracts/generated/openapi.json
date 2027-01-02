@@ -10499,6 +10499,54 @@
 }
 },
 
+"/v1/secret_values/get": {
+"post": {
+"operationId": "secret_values.get",
+"description": "get secret_values",
+"x-same-target": "item",
+"requestBody": {
+"required": true,
+"content": {
+"application/json": {
+"schema": {
+"minItems": 1,
+"maxItems": 1,
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/secret_values.get.item"
+}
+}
+}
+}
+},
+"responses": {
+"200": {
+"description": "results per item",
+"content": {
+"application/json": {
+"schema": {
+"type": "array",
+"items": {
+"$ref": "#/components/schemas/secret_values.get.result"
+}
+}
+}
+}
+},
+"default": {
+"description": "request error",
+"content": {
+"application/problem+json": {
+"schema": {
+"$ref": "#/components/schemas/problem"
+}
+}
+}
+}
+}
+}
+},
+
 "/v1/secret_shares/create": {
 "post": {
 "operationId": "secret_shares.create",
@@ -13283,7 +13331,8 @@
 "enum": [
 "mfa_methods.create",
 "mfa_methods.delete",
-"mfa_recovery_codes.create"
+"mfa_recovery_codes.create",
+"secret_values.get"
 ]
 },
 "os": {
@@ -20788,6 +20837,75 @@
 "team_id",
 "secret_id",
 "version"
+],
+"additionalProperties": false
+}
+]
+},
+
+"secret_values.get.item": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"holder": {
+"type": "string",
+"const": "user"
+},
+"secret_id": {
+"type": "string",
+"pattern": "^sec_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"holder",
+"secret_id"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"holder": {
+"type": "string",
+"const": "project"
+},
+"project_id": {
+"type": "string",
+"pattern": "^prj_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"secret_id": {
+"type": "string",
+"pattern": "^sec_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"holder",
+"project_id",
+"secret_id"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"holder": {
+"type": "string",
+"const": "team"
+},
+"team_id": {
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"secret_id": {
+"type": "string",
+"pattern": "^sec_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+}
+},
+"required": [
+"holder",
+"team_id",
+"secret_id"
 ],
 "additionalProperties": false
 }
@@ -29043,7 +29161,8 @@
 "enum": [
 "mfa_methods.create",
 "mfa_methods.delete",
-"mfa_recovery_codes.create"
+"mfa_recovery_codes.create",
+"secret_values.get"
 ]
 },
 "os": {
@@ -97290,6 +97409,202 @@
 "items": {
 "type": "string"
 }
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+}
+]
+}
+]
+},
+
+"secret_values.get.result": {
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": true
+},
+"item": {
+"type": "object",
+"properties": {
+"secret_id": {
+"type": "string",
+"pattern": "^sec_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+"value": {
+"type": "string"
+},
+"version": {
+"type": "integer",
+"minimum": 1,
+"maximum": 9007199254740991
+}
+},
+"required": [
+"secret_id",
+"value",
+"version"
+],
+"additionalProperties": false
+}
+},
+"required": [
+"ok",
+"item"
+],
+"additionalProperties": false
+},
+{
+"oneOf": [
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 400
+},
+"reason": {
+"type": "string",
+"const": "item_invalid"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "not_found"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 403
+},
+"reason": {
+"type": "string",
+"const": "role_insufficient"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 404
+},
+"reason": {
+"type": "string",
+"const": "feature_disabled"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+}
+},
+"required": [
+"ok",
+"status",
+"reason"
+],
+"additionalProperties": false
+},
+{
+"type": "object",
+"properties": {
+"ok": {
+"type": "boolean",
+"const": false
+},
+"status": {
+"type": "number",
+"const": 429
+},
+"reason": {
+"type": "string",
+"const": "too_many_requests"
+},
+"fields": {
+"type": "array",
+"items": {
+"type": "string"
+}
+},
+"retry_at": {
+"type": "string",
+"format": "date-time",
+"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
 }
 },
 "required": [

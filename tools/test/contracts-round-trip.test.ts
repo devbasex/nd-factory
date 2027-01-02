@@ -63,7 +63,7 @@ type OperationView = {
   humanOnly: HumanOnly;
   mcpRead: string | null;
   features: readonly string[];
-  /** 要求の要素の数の上限。全部か無かの操作は `allOrNothing.maxItems`、ほかは #2 の既定の `MAX_ITEMS`（#2 の生成物の `maxItemsOf` と同じ） */
+  /** 要求の要素の数の上限。全部か無かの操作は `allOrNothing.maxItems`、ほかは操作の `maxItems`（既定は `MAX_ITEMS`）（#2 の生成物の `maxItemsOf` と同じ） */
   maxItems: number;
   shapes: OperationShapes | null;
 };
@@ -113,7 +113,7 @@ const NON_OPERATION_ROUTES: readonly NonOperationRoute[] = [
 
 /**
  * 照らすこと 8 の期限付きの除外（承認で足したこと 2）。表が空になったとき、照らすこと 8 は合成の経路と、登録の経路と操作でない受け口の経路を合わせた集まりの完全一致になる。
- * 受け口 user は操作ごとの経路を持たず、api-fn への 1 件の経路にまとめて比べる（groupUserRoutes。#4217）。表に無い受け口の経路は「登録にだけある経路」で落ちる
+ * 受け口 user は、値の表示の関数へつなぐ操作のほかは操作ごとの経路を持たず、api-fn への 1 件の経路にまとめて比べる（groupUserRoutes。#4217）。表に無い受け口の経路は「登録にだけある経路」で落ちる
  */
 const ROUTE_EXCLUSIONS: readonly RouteExclusion[] = [
   { kind: "receiver", receiver: "mcp", until: "#4", why: "#2 は api-fn と ApiRoutes をスタックへ入れない（#2 の決定 11）。#4 が api-fn を反映し、F1〜F3 の MCP の道具を出す" },
@@ -404,7 +404,7 @@ function countLimitIssues(label: string, schema: JsonSchema | undefined, max: nu
 
 /**
  * 照らすこと 5（I12）: 利用者向けの操作の要求と応答の形が配列で、要求の配列と MCP の道具の入力の `items` の件数の範囲が
- * 操作の定義の上限（`allOrNothing.maxItems` か `MAX_ITEMS`）と等しい。形が未定の操作も照らす（件数の境目の往復は形が確定した操作だけ）
+ * 操作の定義の上限（`allOrNothing.maxItems` か `maxItems`）と等しい。形が未定の操作も照らす（件数の境目の往復は形が確定した操作だけ）
  */
 function arrayShapeIssues(ops: readonly OperationView[], generated: GeneratedView): string[] {
   const issues: string[] = [];
@@ -586,9 +586,12 @@ function parseRegistry(raw: unknown): RouteEntry[] {
   return raw.map(({ method, path, operation, endpoint }) => ({ method, path, operation, endpoint }));
 }
 
-/** 受け口 user の操作の経路を、スタックが api-fn へつなぐ 1 件の経路に置き換える。どの操作を受けるかは apps/api/test/api-fn.test.ts が照らす */
+/** 受け口 user のうち、api-fn でない関数（値の表示の関数）へ自分の経路でつなぐ操作（#4175） */
+const OWN_ROUTE_OPERATIONS: ReadonlySet<string> = new Set(["secret_values.get"]);
+
+/** 受け口 user の残りの操作の経路を、スタックが api-fn へつなぐ 1 件の経路に置き換える。どの操作を受けるかは apps/api/test/api-fn.test.ts が照らす */
 function groupUserRoutes(registry: readonly RouteEntry[]): RouteEntry[] {
-  return [...registry.filter((r) => r.endpoint !== "user"), { method: "POST", path: "/v1/{proxy+}", operation: "*", endpoint: "user" }];
+  return [...registry.filter((r) => r.endpoint !== "user" || OWN_ROUTE_OPERATIONS.has(r.operation)), { method: "POST", path: "/v1/{proxy+}", operation: "*", endpoint: "user" }];
 }
 
 // ---- #2 の書き出しと生成物を照らしの入力へ写す ----
@@ -604,6 +607,8 @@ type ContractOperation = {
   mcpRead: string | null;
   features: readonly string[];
   allOrNothing: { maxItems: number } | null;
+  /** 操作ごとの要素の数の上限。無ければ既定の上限 */
+  maxItems?: number;
   item: unknown;
   result: unknown;
 };
@@ -639,7 +644,7 @@ function operationViews(input: ContractsInput): { views: OperationView[]; issues
       humanOnly: op.humanOnly,
       mcpRead: op.mcpRead,
       features: op.features,
-      maxItems: op.allOrNothing?.maxItems ?? input.maxItems,
+      maxItems: op.allOrNothing?.maxItems ?? op.maxItems ?? input.maxItems,
     };
     if (input.isPending(op.item) || input.isPending(op.result)) return { ...base, shapes: null };
     const item = op.item as z.ZodType;
@@ -672,6 +677,7 @@ function parseOperations(raw: unknown): ContractOperation[] {
     Array.isArray(v.features) &&
     v.features.every((f) => typeof f === "string") &&
     (v.allOrNothing === null || (isRecord(v.allOrNothing) && Number.isInteger(v.allOrNothing.maxItems))) &&
+    (v.maxItems === undefined || Number.isInteger(v.maxItems)) &&
     "item" in v &&
     "result" in v;
   if (!Array.isArray(raw) || raw.length === 0 || !raw.every(isOperation)) throw new Error(`操作の表の形が違う（${OPERATIONS} の OPERATIONS）`);
@@ -1423,12 +1429,13 @@ describe("#2 の書き出しと生成物を照らしの入力へ写す", () => {
     expect(issues).toEqual(FEATURES.slice(1).map((f) => `どの操作の機能にも無い: ${f}`));
   });
 
-  it("要素の数の上限は、全部か無かの操作は allOrNothing.maxItems、ほかは既定の MAX_ITEMS", () => {
+  it("要素の数の上限は、全部か無かの操作は allOrNothing.maxItems、ほかは操作の maxItems、無ければ既定の MAX_ITEMS", () => {
     const allOrNothing = { ...contract("teams.update", "user", false), access: "write" as const, allOrNothing: { maxItems: 7 } };
-    const { views } = operationViews(input([contract("teams.get", "user", false), allOrNothing], {}));
+    const { views } = operationViews(input([contract("teams.get", "user", false), allOrNothing, { ...contract("teams.peek", "user", false), maxItems: 1 }], {}));
     expect(views.map((v) => [v.name, v.maxItems])).toEqual([
       ["teams.get", MAX_ITEMS],
       ["teams.update", 7],
+      ["teams.peek", 1],
     ]);
   });
 
@@ -1610,7 +1617,7 @@ describe("リポジトリの合成した API Gateway の経路（照らすこと
   const hasRegistry = existsSync(join(ROOT, REGISTRY));
   it.skipIf(!hasRegistry)(
     hasRegistry
-      ? "合成した経路から除外の旧経路を引いた集まりが、受け口 user を 1 件にまとめた経路の登録から除外の受け口の経路を引き、除外していない操作でない受け口の経路を足した集まりと等しい"
+      ? "合成した経路から除外の旧経路を引いた集まりが、受け口 user を、値の表示の操作のほかは 1 件にまとめた経路の登録から除外の受け口の経路を引き、除外していない操作でない受け口の経路を足した集まりと等しい"
       : `相手が無い: 経路の登録（${REGISTRY}）が無いので、合成した経路と登録の比べを飛ばす`,
     () => {
       const registry = parseRegistry(readJson(REGISTRY));

@@ -28,7 +28,8 @@
     "operations": {
       "mfa_methods_create": "多要素認証の方法を追加",
       "mfa_methods_delete": "多要素認証の方法を削除",
-      "mfa_recovery_codes_create": "控えのコードを再作成"
+      "mfa_recovery_codes_create": "控えのコードを再作成",
+      "secret_values_get": "シークレットの値を表示"
     },
     "pcName": "{{os}} の {{browser}}",
     "pcUnknown": "種類が分からない PC",
