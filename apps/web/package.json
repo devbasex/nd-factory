@@ -29,6 +29,7 @@
     "@medv/finder": "4.0.2",
     "@nd-factory/contracts": "*",
     "@nd-factory/core": "*",
+    "@simplewebauthn/browser": "14.2.0",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-unicode11": "0.9.0",
     "@xterm/addon-web-links": "0.12.0",

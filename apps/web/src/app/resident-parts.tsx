@@ -4,7 +4,10 @@ import { type SessionFeed, SessionFeedContext, useSessionFeed } from "../screens
 import { useTerminalKeeper } from "../screens/local/terminal-keeper.ts";
 import { SessionCleanupContext, useSessionCleanup } from "../screens/local/session-cleanup.tsx";
 import { StatusSourceContext, useForgetRemovedStatuses } from "../screens/status/status-source.ts";
+import { PhoneCheck } from "../screens/phone-check.tsx";
+import type { PhoneAsk } from "../screens/shared/phone-check-state.ts";
 import { ThemeProvider } from "../screens/frame/theme-choice.tsx";
+import { browserEnvironment } from "./browser-environment.ts";
 import { routeClientOf } from "./operations.ts";
 import type { AppDeps, ReadyState } from "./app-deps.ts";
 import type { FrameSource } from "./frame-data.ts";
@@ -37,6 +40,13 @@ export function ContextExtension({ deps, state }: { deps: AppDeps; state: ReadyS
   const [client] = useState(() => routeClientOf("R2", deps.sender(state.api)));
   const io = useScreenIo(deps, state);
   return <ContextExtensionMessages feed={useContext(SessionFeedContext)} client={client} io={io} />;
+}
+
+// スマートフォンの確かめのページ。どのページの上にも出し、下のページの書きかけを残すよう、ログインの間に 1 つだけ置く。PC では答えさせないので出さない
+export function PhoneCheckPage({ deps, state, online, ask }: { deps: AppDeps; state: ReadyState; online: boolean; ask: PhoneAsk | null }) {
+  const [client] = useState(() => routeClientOf("R14", deps.sender(state.api)));
+  const io = useScreenIo(deps, state);
+  return browserEnvironment().device === "pc" ? null : <PhoneCheck client={client} io={io} online={online} ask={ask} />;
 }
 
 // 接続専用のページ（R29）と同じ操作を使うので、R29 のクライアントで送る。つないだ接続は、ページを移っても続く
