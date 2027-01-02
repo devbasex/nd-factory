@@ -2,8 +2,8 @@
   "version": 1,
   "source": {
     "repository": "devbasex/ai-plugins",
-    "commit": "61be72fdcb88a32ff7142a466a8eba9559daafc0",
-    "tag": "ndf--v13.0.8"
+    "commit": "62dff39cf8e8bf61dd557eb62f64b31cfb200254",
+    "tag": "ndf--v13.0.9"
   },
   "sections": [
     {
