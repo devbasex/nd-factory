@@ -9,7 +9,7 @@
 | 場面 | 1280 px | 390 px |
 | --- | --- | --- |
 | オーナーが開いた。「プラグイン」「シークレット」「クラウドの連携」が続いて並ぶ | [画像](issue-2423-pc-rows.webp) | [画像](issue-2423-phone-rows.webp) |
-| 「プラグイン」を開き、1 つを外した直後 | [画像](../../manual/images/plugins-project-settings.webp) | [画像](issue-2423-phone-plugins.webp) |
+| 「プラグイン」を開き、1 つを外した直後。同じ種類のコネクタは、接続のチームの名前で見分ける | [画像](../../manual/images/plugins-project-settings.webp) | [画像](issue-4278-plugins-phone.webp) |
 
 ## サブの巡回
 

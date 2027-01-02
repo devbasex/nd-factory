@@ -9,7 +9,6 @@ import { DetailList } from "../ui/detail-list.tsx";
 import { ErrorNotice } from "../ui/error-notice.tsx";
 import { TimeText } from "../ui/time-text.tsx";
 import { SessionFeedContext } from "./local/session-feed.ts";
-import { groupNameOf } from "./shared/account-groups.ts";
 import { type ReadSpec, useScreenRead, valueOf } from "./shared/read.ts";
 import { useSettingsAction } from "./shared/settings-action.ts";
 import { ActionNotes, AskDialog } from "./shared/settings-parts.tsx";
@@ -67,8 +66,8 @@ type Props = { client: RouteClient<"R16">; io: ScreenIo; confirmation: Confirmat
 
 export function ConnectorWaiting({ client, io, confirmation, session, onAnswered }: Props) {
   const { t, locale, timeZone } = useI18n();
-  const { accountGroups } = useContext(SessionFeedContext);
-  const { confirmation_id, account_group, expires_at, host } = confirmation;
+  const { teams } = useContext(SessionFeedContext);
+  const { confirmation_id, team_id, expires_at, host } = confirmation;
   // 前の版の API の応答には host が無い
   const isCustom = typeof host === "string";
   const spec = useMemo(
@@ -85,7 +84,8 @@ export function ConnectorWaiting({ client, io, confirmation, session, onAnswered
   const online = io.online();
   const detail = valueOf(read);
   const { service, operation, target } = confirmationNames(confirmation, locale);
-  const group = account_group === "any" ? t("screens.accountGroups.any") : groupNameOf(accountGroups, account_group, t);
+  // チームが決まっていないか、前の版の API の応答で team_id が無ければ、行ごと出さない
+  const team = teams?.find((one) => one.team_id === team_id)?.name;
   const answer = (value: "approve" | "decline", message: MessageKey) => action.run("connector_confirmations.answer", { answer: value }, { ids: { confirmation_id } }, message, () => onAnswered(message));
 
   const args = detail === null ? null : (JSON.parse(detail.arguments_json) as Record<string, unknown>);
@@ -97,7 +97,7 @@ export function ConnectorWaiting({ client, io, confirmation, session, onAnswered
         items={[
           { name: t(isCustom ? "screens.approvals.connector.host" : "screens.approvals.connector.service"), value: service },
           { name: t("screens.approvals.connector.operation"), value: operation === confirmation.tool ? operation : `${operation} (${confirmation.tool})` },
-          ...(group === null ? [] : [{ name: t("screens.accountGroups.select"), value: group }]),
+          ...(team === undefined ? [] : [{ name: t("screens.approvals.connector.team"), value: team }]),
           ...(session === null ? [] : [{ name: t("screens.approvals.detail.session"), value: session }]),
           {
             name: t("screens.approvals.detail.expires"),

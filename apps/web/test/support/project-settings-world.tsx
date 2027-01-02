@@ -9,6 +9,7 @@ import { FeatureFlagsContext } from "../../src/app/feature-flags.ts";
 import type { FrameState, Role, RouteClient, ScreenIo } from "../../src/app/operations.ts";
 import type { ApiReply } from "../../src/offline/api-transport.ts";
 import { projectsPath } from "../../src/routes/route-table.ts";
+import { NO_FEED, type SessionFeed, SessionFeedContext } from "../../src/screens/local/session-feed.ts";
 import { ProjectSettingsScreen } from "../../src/screens/project-settings.tsx";
 import { click, NOW, render, until } from "./render.tsx";
 
@@ -133,20 +134,22 @@ export function clientOf(handler: Handler) {
   return { client, calls };
 }
 
-export function settingsScreen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: InitialEntry; flags?: ReadonlyMap<string, boolean> } = {}) {
+export function settingsScreen(handler: Handler, options: { role?: Role; device?: ScreenDevice | null; at?: InitialEntry; flags?: ReadonlyMap<string, boolean>; feed?: Partial<SessionFeed> } = {}) {
   const { client, calls } = clientOf(handler);
   const io = ioOf(options.device ?? null);
   const view = render(
     <FeatureFlagsContext value={options.flags ?? new Map()}>
-      <ProjectSettingsScreen
-        client={client as RouteClient<"R28">}
-        io={io}
-        role="unknown"
-        frame={frameOf(options.role ?? "owner")}
-        self={null}
-        params={{ projectId: PROJECT_ID }}
-        list={projectsPath(TEAM_A)}
-      />
+      <SessionFeedContext value={{ ...NO_FEED, ...options.feed }}>
+        <ProjectSettingsScreen
+          client={client as RouteClient<"R28">}
+          io={io}
+          role="unknown"
+          frame={frameOf(options.role ?? "owner")}
+          self={null}
+          params={{ projectId: PROJECT_ID }}
+          list={projectsPath(TEAM_A)}
+        />
+      </SessionFeedContext>
       <Where />
     </FeatureFlagsContext>,
     {},

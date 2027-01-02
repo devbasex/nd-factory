@@ -38105,6 +38105,17 @@
 "type": "string",
 "pattern": "^cnn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
+"team_id": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "null"
+}
+]
+},
 "account_group": {
 "anyOf": [
 {
@@ -38156,6 +38167,7 @@
 "confirmation_id",
 "connector",
 "connection_id",
+"team_id",
 "account_group",
 "session_id",
 "tool",
@@ -38327,6 +38339,17 @@
 "type": "string",
 "pattern": "^cnn_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 },
+"team_id": {
+"anyOf": [
+{
+"type": "string",
+"pattern": "^team_[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+},
+{
+"type": "null"
+}
+]
+},
 "account_group": {
 "anyOf": [
 {
@@ -38391,6 +38414,7 @@
 "confirmation_id",
 "connector",
 "connection_id",
+"team_id",
 "account_group",
 "session_id",
 "tool",

@@ -155,6 +155,7 @@
         "service": "サービス",
         "host": "送信先のホスト",
         "operation": "操作",
+        "team": "チーム",
         "target": "宛先",
         "contents": "中身",
         "noTarget": "宛先の指定がありません。中身を読んで判断してください",

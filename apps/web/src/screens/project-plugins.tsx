@@ -10,7 +10,6 @@ import { SessionFeedContext } from "./local/session-feed.ts";
 import { projectChange } from "./me-plugin-more.tsx";
 import type { Used } from "./plugin-removal.ts";
 import type { Project } from "./project-item.ts";
-import { groupNameOf } from "./shared/account-groups.ts";
 import { DifferenceGuide } from "./shared/difference-guide.tsx";
 import { SaveResult, useInstantSave } from "./shared/instant-save.tsx";
 import { isReadFailed, type ReadSpec, rowsOf, useScreenRead, valueOf } from "./shared/read.ts";
@@ -111,18 +110,18 @@ function UseList<S extends Row>({ client, io, returnTo, project, onCount, kind, 
 
 function UsedConnectors({ types, ...props }: Props & { types: readonly Connector[] }) {
   const { t, locale } = useI18n();
-  const { accountGroups } = useContext(SessionFeedContext);
+  const { teams } = useContext(SessionFeedContext);
   return (
     <UseList<Connection>
       {...props}
       kind="connectors"
       idOf={({ connection_id }) => connection_id}
       nameOf={({ connector }) => CONNECTORS.find(({ id }) => id === connector)?.name[locale] ?? connector}
-      badgesOf={({ account_group, stopped_teams }) => {
-        // 同じ種類を、アカウントグループごとに 1 つずつつなげる
-        const group = account_group === "any" ? t("screens.accountGroups.any") : groupNameOf(accountGroups, account_group ?? undefined, t);
-        const isStopped = stopped_teams.some(({ team_id }) => team_id === props.project.team_id);
-        return [t("screens.plugins.kind.connector"), ...(group === null ? [] : [group]), ...(isStopped ? [t("screens.connectors.states.stopped")] : [])];
+      badgesOf={({ team_id, stopped_teams }) => {
+        // 同じ種類を、チームごとに 1 つずつつなげる
+        const team = teams?.find((one) => one.team_id === team_id)?.name;
+        const isStopped = stopped_teams.some((one) => one.team_id === props.project.team_id);
+        return [t("screens.plugins.kind.connector"), ...(team === undefined ? [] : [team]), ...(isStopped ? [t("screens.connectors.states.stopped")] : [])];
       }}
       isListed={({ connector }) => types.some(({ id }) => id === connector)}
     />
