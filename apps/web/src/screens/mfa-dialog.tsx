@@ -8,7 +8,8 @@ import { Button } from "../ui/button.tsx";
 import { CopyResult, useCopy } from "../ui/copy-button.tsx";
 import { FormDialog } from "../ui/form-dialog.tsx";
 import { disconnectBrowser, useBrowserLink } from "./local/browser-link.ts";
-import { hasUsable, type MfaGoal, type MfaView, useMfaDialog } from "./shared/mfa-dialog-state.ts";
+import { hasUsable, type MfaGoal, type MfaView, operationOf, type PhoneEnd, useMfaDialog } from "./shared/mfa-dialog-state.ts";
+import { useTicker } from "./shared/poll.ts";
 import { onStaleReads } from "./shared/stale-reads.ts";
 
 // 本人の確認・方法の登録・登録し直しのダイアログ（docs/nd-factory/mfa.md の「フロント」）。押した操作の上に出し、終わると元の操作へ戻る
@@ -16,12 +17,15 @@ import { onStaleReads } from "./shared/stale-reads.ts";
 type Dialog = ReturnType<typeof useMfaDialog>;
 type ViewOf<K extends MfaView["kind"]> = Extract<MfaView, { kind: K }>;
 
-const TITLES: Readonly<Record<MfaView["kind"], MessageKey>> = {
+const TITLES: Readonly<Record<Exclude<MfaView["kind"], "phoneEnded">, MessageKey>> = {
   loading: "mfa.title.confirm",
   passkey: "mfa.title.confirm",
   code: "mfa.title.confirm",
   locked: "mfa.title.confirm",
   failed: "mfa.title.confirm",
+  phoneSending: "mfa.phone.title.wait",
+  phoneWait: "mfa.phone.title.wait",
+  phoneLimited: "mfa.phone.title.limited",
   connected: "mfa.title.connected",
   choose: "mfa.title.first",
   app: "mfa.title.app",
@@ -31,13 +35,9 @@ const TITLES: Readonly<Record<MfaView["kind"], MessageKey>> = {
 };
 
 function titleOf({ view, redoUntil }: Dialog): MessageKey {
+  if (view.kind === "phoneEnded") return `mfa.phone.title.${view.why}`;
   if (view.kind === "choose" && redoUntil !== null) return "mfa.title.redo";
   return view.kind === "passkey" && view.purpose === "register_passkey" ? "mfa.title.passkey" : TITLES[view.kind];
-}
-
-function operationOf(goal: MfaGoal) {
-  if (goal.kind === "confirm") return goal.operation;
-  return goal.kind === "register" ? "mfa_methods.create" : "mfa_recovery_codes.create";
 }
 
 type Props = { readonly goal: MfaGoal; readonly client: RouteClient<"R14">; readonly io: ScreenIo; readonly online: boolean; readonly onEnd: (isDone: boolean) => void };
@@ -93,13 +93,34 @@ function Shown({ dialog, goal, onSaved }: { readonly dialog: Dialog; readonly go
           {reason}
           {told}
           <CodeForm label={t("mfa.code.label")} action={t("mfa.code.send")} isWrong={view.isWrong} isBusy={dialog.isBusy} onSend={dialog.sendCode} />
+          <UsePhone dialog={dialog} />
           <UsePasskey dialog={dialog} />
           <p className="nd-note">{t("mfa.keep")}</p>
           <ToLost dialog={dialog} />
+          <Prepare dialog={dialog} />
         </>
       );
     case "locked":
       return <Locked until={view.until} dialog={dialog} />;
+    case "phoneSending":
+      return (
+        <>
+          {told}
+          <p role="status">{t("mfa.phone.sending")}</p>
+          <OtherThanPhone dialog={dialog} />
+        </>
+      );
+    case "phoneWait":
+      return (
+        <>
+          {told}
+          <PhoneWait view={view} dialog={dialog} />
+        </>
+      );
+    case "phoneEnded":
+      return <PhoneEnded why={view.why} dialog={dialog} />;
+    case "phoneLimited":
+      return <PhoneLimited until={view.until} dialog={dialog} />;
     case "connected":
       return <Connected dialog={dialog} />;
     case "choose":
@@ -158,6 +179,11 @@ function UsePasskey({ dialog, isPrimary = false }: { readonly dialog: Dialog; re
   ) : null;
 }
 
+function UseCode({ dialog }: { readonly dialog: Dialog }) {
+  const { t } = useI18n();
+  return hasUsable(dialog.methods, "totp") ? <Button onClick={dialog.toCode}>{t("mfa.code.use")}</Button> : null;
+}
+
 function ToLost({ dialog }: { readonly dialog: Dialog }) {
   const { t } = useI18n();
   return <Button onClick={dialog.toLost}>{t("mfa.lost.open")}</Button>;
@@ -185,9 +211,11 @@ function Passkey({ view: { purpose, isAsking, error }, dialog }: { readonly view
         <ToChoose dialog={dialog} />
       ) : (
         <>
-          {hasUsable(dialog.methods, "totp") ? <Button onClick={dialog.toCode}>{t("mfa.code.use")}</Button> : null}
+          <UsePhone dialog={dialog} />
+          <UseCode dialog={dialog} />
           <p className="nd-note">{t("mfa.keep")}</p>
           <ToLost dialog={dialog} />
+          <Prepare dialog={dialog} />
         </>
       )}
     </>
@@ -202,7 +230,109 @@ function Locked({ until, dialog }: { readonly until: string | null; readonly dia
         {until === null ? t("mfa.locked.untilConfirmed") : t("mfa.locked.until", { until: formatDateTime(until, { locale, timeZone }) })}
       </p>
       <UsePasskey dialog={dialog} isPrimary />
+      <UsePhone dialog={dialog} />
       {dialog.isFresh ? <ToChoose dialog={dialog} /> : <ToLost dialog={dialog} />}
+      <Prepare dialog={dialog} />
+    </>
+  );
+}
+
+// ---- スマートフォンで確かめる（docs/nd-factory/mfa-phone.md の「PC の側」） ----
+
+function UsePhone({ dialog }: { readonly dialog: Dialog }) {
+  const { t } = useI18n();
+  return dialog.phone === "ready" ? (
+    <>
+      <Button onClick={dialog.sendPhone}>{t("mfa.phone.use")}</Button>
+      <p className="nd-note">{t("mfa.phone.what")}</p>
+    </>
+  ) : null;
+}
+
+/** 準備が足りない PC に出す手順。スマートフォンで行うので、このダイアログを開いたまま読めるようにする */
+function Prepare({ dialog }: { readonly dialog: Dialog }) {
+  const { t } = useI18n();
+  return dialog.phone === "prepare" ? (
+    <div data-part="phone-prepare">
+      <p>{t("mfa.phone.prepare.needed")}</p>
+      <details>
+        <summary>{t("mfa.phone.prepare.open")}</summary>
+        {(["apple", "android"] as const).map((device) => (
+          <section key={device}>
+            <strong>{t(`mfa.phone.prepare.${device}.name`)}</strong>
+            <ol>
+              {device === "apple" ? <li>{t("mfa.phone.prepare.apple.home")}</li> : null}
+              {device === "apple" ? <li>{t("mfa.phone.prepare.apple.signIn")}</li> : null}
+              <li>{t("mfa.phone.prepare.notice")}</li>
+              <li>{t("mfa.phone.prepare.passkey")}</li>
+            </ol>
+          </section>
+        ))}
+        <p className="nd-note">{t("mfa.phone.prepare.synced")}</p>
+      </details>
+    </div>
+  ) : null;
+}
+
+function OtherThanPhone({ dialog }: { readonly dialog: Dialog }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p className="nd-note">{t("mfa.phone.others")}</p>
+      <UsePasskey dialog={dialog} />
+      <UseCode dialog={dialog} />
+    </>
+  );
+}
+
+function PhoneWait({ view: { number, expiresAt }, dialog }: { readonly view: ViewOf<"phoneWait">; readonly dialog: Dialog }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p>{t("mfa.phone.enter")}</p>
+      {/* 読み上げでは 1 桁ずつ読ませる */}
+      <p className="nd-mfa-number" role="img" aria-label={t("mfa.phone.number", { digits: [...number].join(" ") })}>
+        {number}
+      </p>
+      <p role="status">{t(dialog.isBusy ? "mfa.phone.redeeming" : "mfa.phone.waiting")}</p>
+      {dialog.isBusy ? null : <PhoneLeft expiresAt={expiresAt} leftMs={dialog.leftMs} />}
+      <p className="nd-note">{t("mfa.phone.notArrived")}</p>
+      <OtherThanPhone dialog={dialog} />
+    </>
+  );
+}
+
+/** 残りの時間。毎秒替わるので、読み上げの知らせにはしない */
+function PhoneLeft({ expiresAt, leftMs }: { readonly expiresAt: string; readonly leftMs: (expiresAt: string) => number }) {
+  const { t } = useI18n();
+  useTicker(1_000);
+  const seconds = Math.ceil(leftMs(expiresAt) / 1_000);
+  return <p data-part="phone-left">{t("mfa.phone.left", { left: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` })}</p>;
+}
+
+function PhoneEnded({ why, dialog }: { readonly why: PhoneEnd; readonly dialog: Dialog }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <p className="nd-mfa-note" role="alert">
+        {t(`mfa.phone.ended.${why}`)}
+      </p>
+      <Button variant="primary" onClick={dialog.sendPhone}>
+        {t(why === "wrong" ? "mfa.phone.newNumber" : "mfa.phone.again")}
+      </Button>
+      <OtherThanPhone dialog={dialog} />
+    </>
+  );
+}
+
+function PhoneLimited({ until, dialog }: { readonly until: string; readonly dialog: Dialog }) {
+  const { t, locale, timeZone } = useI18n();
+  return (
+    <>
+      <p className="nd-mfa-note" role="alert">
+        {t("mfa.phone.limited", { until: formatDateTime(until, { locale, timeZone }) })}
+      </p>
+      <OtherThanPhone dialog={dialog} />
     </>
   );
 }

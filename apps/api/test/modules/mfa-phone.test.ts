@@ -447,7 +447,6 @@ describe("AI からは通せない", () => {
 
 describe("トグル", () => {
   it.each([
-    ["mfa_phone が既定のまま", { phone: null }],
     ["mfa_phone が Off", { phone: false }],
     ["mfa_phone が On でも mfa が Off", { mfa: false }],
   ])("%sなら、依頼・読み・取り消し・答え・引き換えを断り、依頼と通知の行を書かない", async (_name, options) => {
@@ -455,6 +454,12 @@ describe("トグル", () => {
     const asked = { request_id: `mfp_${uuid(0xff)}`, number: "07" };
     for (const result of [await w.request(), await w.read(PC, "mfa_phone_requests.list", {}), await w.cancel(asked), await w.send(asked.request_id, asked.number, "{}"), await w.refuse(asked), await w.redeem(asked)]) expect(result).toMatchObject(FLAG_OFF);
     expect([w.requestRow(), w.phoneState(), w.notices()]).toEqual([undefined, undefined, []]);
+  });
+
+  it("mfa_phone の設定を変えていなくても、mfa が On なら使える", async () => {
+    const w = await setup({ phone: null });
+    expect((await w.read(PC, "mfa_methods.list", {})).items).toMatchObject([{ phone_ready: true }]);
+    expect(await w.request()).toMatchObject({ ok: true });
   });
 
   it("mfa_phone が Off でも、パスキーでは通り、準備ができているとは返さない", async () => {

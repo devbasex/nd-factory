@@ -2,13 +2,17 @@ import type { ItemOf } from "@nd-factory/contracts/operation";
 import type { MfaMethodKind } from "@nd-factory/contracts/rows/mfa";
 import { newIdempotencyKey } from "@nd-factory/core/ids";
 import { startAuthentication, startRegistration, WebAuthnAbortService, WebAuthnError } from "@simplewebauthn/browser";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import { browserEnvironment, browserName } from "../../app/browser-environment.ts";
+import { FeatureFlagsContext } from "../../app/feature-flags.ts";
 import type { OneItem, OpNamed, RouteClient, ScreenIo } from "../../app/operations.ts";
-import type { MfaMethod, StepUpOperation, StepUpReason } from "../../app/step-up.ts";
+import type { MfaMethod, MfaSummary, StepUpOperation, StepUpReason } from "../../app/step-up.ts";
 import { type I18n, useI18n } from "../../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../../i18n/translate.ts";
+import { useRememberedFlag } from "../local/remembered-flag.ts";
 import { MFA_PATH, sendMfa } from "./mfa-send.ts";
+import { type PhoneRow, readPhoneRows } from "./phone-requests.ts";
+import { usePollWhile } from "./poll.ts";
 import { callSigned, type ItemResult } from "./reply-verdict.ts";
 
 // 本人を確かめる・方法を登録する・登録し直すダイアログの状態（docs/nd-factory/mfa.md の「フロント」）。
@@ -20,6 +24,9 @@ export type MfaGoal =
   | { readonly kind: "register"; readonly method: MfaMethodKind; readonly methods: readonly MfaMethod[] }
   | { readonly kind: "renew"; readonly methods: readonly MfaMethod[] };
 
+/** 確かめの依頼が通らずに終わったわけ。gone は依頼がもう無い、unsent は依頼を送れたか分からない */
+export type PhoneEnd = Exclude<Extract<PhoneRow, { role: "requester" }>["state"], "waiting" | "answered"> | "gone" | "unsent";
+
 type PasskeyPurpose = "confirm_passkey" | "register_passkey";
 export type MfaView =
   | { readonly kind: "loading" }
@@ -27,6 +34,11 @@ export type MfaView =
   | { readonly kind: "passkey"; readonly purpose: PasskeyPurpose; readonly isAsking: boolean; readonly error?: MessageKey }
   | { readonly kind: "code"; readonly isWrong: boolean }
   | { readonly kind: "locked"; readonly until: string | null }
+  // スマートフォンで確かめる（docs/nd-factory/mfa-phone.md の「PC の側」）。番号は受け取った応答にしか無いので、この表示の間だけ持つ
+  | { readonly kind: "phoneSending" }
+  | { readonly kind: "phoneWait"; readonly requestId: string; readonly number: string; readonly expiresAt: string }
+  | { readonly kind: "phoneEnded"; readonly why: PhoneEnd }
+  | { readonly kind: "phoneLimited"; readonly until: string }
   | { readonly kind: "connected" }
   | { readonly kind: "choose" }
   | { readonly kind: "app"; readonly challengeId: string; readonly expiresAt: string; readonly uri: string; readonly isWrong: boolean }
@@ -39,6 +51,8 @@ export type MfaView =
 type State = {
   readonly view: MfaView;
   readonly methods: readonly MfaMethod[];
+  /** 「スマートフォンで確かめる」を出せるか。prepare は準備が足りない、none はトグルが Off か、PC でない */
+  readonly phone: "ready" | "prepare" | "none";
   /** 控えのコードを使った後の、登録し直しの期限 */
   readonly redoUntil: string | null;
   readonly note: MessageKey | null;
@@ -50,9 +64,20 @@ type Sent<N extends Write> = ItemOf<OpNamed<N>>;
 /** まだ答えを送っていないパスキーの問い */
 type Question = { readonly purpose: PasskeyPurpose; readonly id: string; readonly expiresAt: string; readonly options: string };
 
+// 依頼の結果を読み直す間隔
+const PHONE_POLL_MS = 2_000;
+// この手段で通ったブラウザーに残す印。次からは、ダイアログを開いた時点で依頼を送る
+const BY_PHONE_KEY = "nd-mfa-by-phone";
+
 const RECOVERY_CODE = /^[A-Z0-9]{16}$/;
 
 export const hasUsable = (methods: readonly MfaMethod[], kind: MfaMethodKind): boolean => methods.some((method) => method.kind === kind && method.usable);
+
+/** 本人を確かめてから行う操作 */
+export function operationOf(goal: MfaGoal): StepUpOperation {
+  if (goal.kind === "confirm") return goal.operation;
+  return goal.kind === "register" ? "mfa_methods.create" : "mfa_recovery_codes.create";
+}
 
 /** 一覧で見分けるための名前。「Mac の Chrome」のように端末から作る */
 function defaultName(kind: MfaMethodKind, t: I18n["t"]): string {
@@ -74,12 +99,16 @@ type Input = { readonly goal: MfaGoal; readonly client: RouteClient<"R14">; read
 
 export function useMfaDialog({ goal, client, io, onEnd }: Input) {
   const { t } = useI18n();
-  const [state, setState] = useState<State>({ view: { kind: "loading" }, methods: goal.kind === "confirm" ? [] : goal.methods, redoUntil: null, note: null, isBusy: false });
+  const isPhoneOn = useContext(FeatureFlagsContext).get("mfa_phone") === true;
+  const [isByPhone, rememberByPhone] = useRememberedFlag(BY_PHONE_KEY);
+  const [state, setState] = useState<State>({ view: { kind: "loading" }, methods: goal.kind === "confirm" ? [] : goal.methods, phone: "none", redoUntil: null, note: null, isBusy: false });
   // 待った後に、今の値で続きを決める
   const now = useRef(state);
   // 閉じるか別の方法へ移ると進む番号。前の番号で始めた結果は使わない
   const turn = useRef(0);
   const question = useRef<Question | null>(null);
+  // まだ使える、自分が出した確かめの依頼
+  const phoneRequest = useRef<string | null>(null);
   // 追加認証で断られても、同じ操作は同じキーで送り直す
   const renewKey = useRef<string | null>(null);
 
@@ -89,15 +118,22 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
   };
   const show = (view: MfaView, note: MessageKey | null = null) => set({ view, note, isBusy: false });
   const newKey = () => newIdempotencyKey(io.clock);
-  const begin = (): number => {
+  /** 依頼を取り消す。送れなくても、ほかの方法への切り替えを止めない */
+  const cancelPhone = (requestId: string) => void sendMfa(client, io, "mfa_phone_requests.delete", { request_id: requestId as `mfp_${string}` });
+  const begin = (isRedeeming = false): number => {
     WebAuthnAbortService.cancelCeremony();
+    if (!isRedeeming && phoneRequest.current !== null) {
+      cancelPhone(phoneRequest.current);
+      phoneRequest.current = null;
+    }
     return ++turn.current;
   };
   /** 方法がまだ無いか、登録し直しの途中。登録すると、控えのコードも新しくなる */
   const isFresh = () => now.current.redoUntil !== null || now.current.methods.length === 0;
 
   const submit = async <N extends Write>(name: N, item: Sent<N>, done: (item: OneItem<N>) => void, refused: Partial<Record<string, () => void>> = {}): Promise<void> => {
-    const mine = begin();
+    // 引き換える依頼は取り消さない
+    const mine = begin("request_id" in item);
     set({ isBusy: true });
     const sent = await sendMfa(client, io, name, item);
     if (mine !== turn.current) return;
@@ -131,15 +167,86 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
     const reply = await callSigned(() => client.call("mfa_methods.list", [{}]), io, MFA_PATH);
     if (mine !== turn.current) return;
     const first = reply?.kind === "response" && reply.result.ok ? (reply.result.results[0] as ItemResult | undefined) : undefined;
-    const methods = first?.ok === true ? (first.items as readonly { methods: readonly MfaMethod[] }[])[0]?.methods : undefined;
-    if (methods === undefined) return show({ kind: "failed", error: "mfa.unread", retry: () => void confirm(note) });
-    set({ methods });
+    const summary = first?.ok === true ? (first.items as readonly MfaSummary[])[0] : undefined;
+    if (summary === undefined) return show({ kind: "failed", error: "mfa.unread", retry: () => void confirm(note) });
+    const { methods, phone_ready } = summary;
+    // スマートフォンとタブレットは、その端末のパスキーで直に答えられる
+    const isOffered = isPhoneOn && !["phone", "tablet"].includes(browserEnvironment().device);
+    set({ methods, phone: !isOffered ? "none" : phone_ready ? "ready" : "prepare" });
     if (methods.length === 0) return show({ kind: "choose" }, note);
-    if (hasUsable(methods, "passkey")) return passkey("confirm_passkey", note);
-    otherThanPasskey(note);
+    if (isByPhone && now.current.phone === "ready") return sendPhone(note);
+    otherThanPhone(note);
   };
+  const otherThanPhone = (note: MessageKey | null = null) => (hasUsable(now.current.methods, "passkey") ? passkey("confirm_passkey", note) : otherThanPasskey(note));
   const otherThanPasskey = (note: MessageKey | null = null) => show(hasUsable(now.current.methods, "totp") ? { kind: "code", isWrong: false } : { kind: "lost", isWrong: false }, note);
 
+  /** 確かめの依頼を出し、番号を受け取る */
+  const sendPhone = async (note: MessageKey | null = null): Promise<void> => {
+    const mine = begin();
+    show({ kind: "phoneSending" }, note);
+    const sent = await sendMfa(client, io, "mfa_phone_requests.create", { operation: operationOf(goal), os: browserEnvironment().os, browser: browserName(), idempotency_key: newKey() });
+    if (mine !== turn.current) {
+      // 送っている間に、ほかの方法へ切り替えたか閉じた
+      if (sent?.ok === true) cancelPhone(sent.item.request_id);
+      return;
+    }
+    // 番号は 1 回しか返らないので、受け取れなければ新しい依頼を出し直す
+    if (sent === null) return show({ kind: "phoneEnded", why: "unsent" });
+    if (sent.ok) {
+      const { request_id, number, expires_at } = sent.item;
+      if (number === null) return show({ kind: "phoneEnded", why: "unsent" });
+      phoneRequest.current = request_id;
+      return show({ kind: "phoneWait", requestId: request_id, number, expiresAt: expires_at }, note);
+    }
+    if (sent.reason === "browser_connected") return show({ kind: "connected" });
+    if (sent.reason === "code_locked" && sent.lockedUntil !== null) return show({ kind: "phoneLimited", until: sent.lockedUntil });
+    if (sent.reason === "phone_not_ready" || sent.reason === "feature_disabled") {
+      set({ phone: sent.reason === "phone_not_ready" ? "prepare" : "none" });
+      return otherThanPhone(note);
+    }
+    show({ kind: "phoneEnded", why: "unsent" });
+  };
+  const endPhone = (why: PhoneEnd) => {
+    phoneRequest.current = null;
+    show({ kind: "phoneEnded", why });
+  };
+  const readPhone = async (): Promise<void> => {
+    const { view, isBusy } = now.current;
+    if (view.kind !== "phoneWait" || isBusy) return;
+    const { requestId, expiresAt } = view;
+    const mine = turn.current;
+    const rows = await readPhoneRows(client, io, MFA_PATH);
+    // 引き換えを始めると番号が進むので、重なった読み直しは 2 度引き換えない
+    if (mine !== turn.current) return;
+    const isOver = Date.parse(expiresAt) <= io.clock.epochMs();
+    if (rows === null) return isOver ? endPhone("expired") : undefined;
+    const own = rows.find((row) => row.role === "requester");
+    // 同じブラウザーの別のタブが出すと、行ごと新しい依頼に替わる
+    if (own === undefined) return endPhone(isOver ? "expired" : "gone");
+    if (own.request_id !== requestId) return endPhone("replaced");
+    if (own.state === "waiting") return;
+    if (own.state !== "answered") return endPhone(own.state);
+    await submit("mfa_confirmations.create", { kind: "phone", request_id: own.request_id, idempotency_key: newKey() }, () => passed(true), { code_invalid: () => endPhone("gone") });
+  };
+  const isWaiting = state.view.kind === "phoneWait" && !state.isBusy;
+  usePollWhile(() => void readPhone(), isWaiting, PHONE_POLL_MS, io);
+  // 隠れている間は読まないので、見えたらすぐ読む
+  const onVisible = useEffectEvent(() => {
+    if (document.visibilityState === "visible" && io.online()) void readPhone();
+  });
+  useEffect(() => {
+    if (!isWaiting) return;
+    const listen = () => onVisible();
+    document.addEventListener("visibilitychange", listen);
+    return () => document.removeEventListener("visibilitychange", listen);
+  }, [isWaiting]);
+
+  /** 確かめが通った。使った方法を、次に開いたときのために覚える */
+  const passed = (byPhone: boolean) => {
+    phoneRequest.current = null;
+    rememberByPhone(byPhone);
+    proceed();
+  };
   /** 確かめが済んだ後に、開いた目的の続きをする */
   const proceed = () => {
     if (goal.kind === "confirm") onEnd(true);
@@ -180,7 +287,7 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
     question.current = null;
     const refused = { code_invalid: () => show({ kind: "passkey", purpose, isAsking: false, error: "mfa.passkey.wrong" }) };
     const sent = { kind: "passkey", challenge_id: asked.id as `mfc_${string}`, response_json, idempotency_key: newKey() } as const;
-    if (purpose === "confirm_passkey") await submit("mfa_confirmations.create", sent, proceed, refused);
+    if (purpose === "confirm_passkey") await submit("mfa_confirmations.create", sent, () => passed(false), refused);
     else await submit("mfa_methods.create", { ...sent, name: defaultName("passkey", t) }, registered, refused);
   };
 
@@ -239,6 +346,9 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
     /** 方法がまだ無いか、登録し直しの途中 */
     isFresh: state.redoUntil !== null || state.methods.length === 0,
     passkey: (purpose: PasskeyPurpose) => passkey(purpose),
+    sendPhone: () => void sendPhone(),
+    /** 依頼に答えられる残りの時間 */
+    leftMs: (expiresAt: string) => Math.max(0, Date.parse(expiresAt) - io.clock.epochMs()),
     register,
     toCode: () => {
       begin();
@@ -252,7 +362,7 @@ export function useMfaDialog({ goal, client, io, onEnd }: Input) {
       begin();
       show({ kind: "choose" });
     },
-    sendCode: (code: string) => void submit("mfa_confirmations.create", { kind: "totp", code, idempotency_key: newKey() }, proceed, { code_invalid: () => show({ kind: "code", isWrong: true }) }),
+    sendCode: (code: string) => void submit("mfa_confirmations.create", { kind: "totp", code, idempotency_key: newKey() }, () => passed(false), { code_invalid: () => show({ kind: "code", isWrong: true }) }),
     sendAppCode: (view: Extract<MfaView, { kind: "app" }>, code: string) =>
       void submit("mfa_methods.create", { kind: "totp", challenge_id: view.challengeId as `mfc_${string}`, name: defaultName("totp", t), code, idempotency_key: newKey() }, registered, {
         // 期限を過ぎた問いは、正しいコードでも同じ理由で断られる
