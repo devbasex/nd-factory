@@ -13,5 +13,48 @@
     "codes_locked": "After repeated failures, authenticator app codes are not accepted until you verify with a passkey or a recovery code",
     "unknown": "If this was not you, change the password of the Google or GitHub account you sign in with, and recreate your registered secrets at the services that issued them.",
     "open": "Open multi-factor authentication settings"
+  },
+  "phoneCheck": {
+    "title": {
+      "ask": "Confirm the action on your PC",
+      "answered": "Confirmed",
+      "wrong": "Wrong number",
+      "refused": "Declined",
+      "ended": "This request has ended"
+    },
+    "operation": "Action",
+    "pc": "PC",
+    "at": "Time",
+    "operations": {
+      "mfa_methods_create": "Add a multi-factor authentication method",
+      "mfa_methods_delete": "Delete a multi-factor authentication method",
+      "mfa_recovery_codes_create": "Recreate recovery codes"
+    },
+    "pcName": "{{browser}} on {{os}}",
+    "pcUnknown": "Unknown PC",
+    "enter": "Enter the 2-digit number shown on your PC.",
+    "hint": "The fingerprint or face check starts when you enter the second digit. After you confirm, that PC can continue important actions for 2 hours.",
+    "digits": "Entered number: {{digits}}",
+    "noDigits": "Entered number: none",
+    "pad": "Number",
+    "erase": "Erase",
+    "start": "Confirm with fingerprint or face",
+    "again": "The check did not start or was closed. Press the button to start it.",
+    "retype": "Re-enter the number",
+    "checking": "Respond with your fingerprint or face. Your device is showing the prompt.",
+    "sending": "Sending your answer…",
+    "unsent": "Your answer could not be sent. Enter the number again.",
+    "refuse": "I don't recognize this (decline)",
+    "answered": "The action on your PC will continue. Return to your PC.",
+    "wrong": "This request can no longer be used. The action on your PC will not continue.",
+    "wrongNext": "Get a new number on your PC and try again.",
+    "refused": "The action on your PC was stopped.",
+    "refusedNext": "If you don't recognize it, change the password of the Google or GitHub account you sign in with.",
+    "ended": "It was already answered, timed out, or was replaced by a new request.",
+    "endedNext": "If you still need it, send it again from your PC.",
+    "loading": "Loading…",
+    "error": "The request could not be loaded.",
+    "reload": "Reload",
+    "offline": "You are offline. You can enter the number once you are connected."
   }
 }

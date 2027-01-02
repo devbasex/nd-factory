@@ -16,6 +16,7 @@
         "docs/nd-factory/manual/connectors.md",
         "docs/nd-factory/manual/guide-mode.md",
         "docs/nd-factory/manual/mfa.md",
+        "docs/nd-factory/manual/mfa-phone.md",
         "docs/nd-factory/manual/problem-report.md",
         "docs/nd-factory/manual/status-panel.md",
         "docs/nd-factory/manual/terminal.md",
@@ -596,6 +597,7 @@
       "covers": [
         "apps/web/src/screens/secret*.tsx",
         "apps/web/src/screens/me-ndf-auth*",
+        "apps/web/src/screens/cloud-admin-request.tsx",
         "apps/web/src/screens/cloud-federation.tsx"
       ]
     },

@@ -40,6 +40,9 @@ export async function isMissionClosedItem(db: Db, name: OperationName, raw: unkn
     // 見られる人の範囲を変える確定は本人だけが行う（P2）。本人が移す範囲を承認していて、見られる人が変わらないものだけを通す
     case "projects.create":
       return (await splitApprovalOf(db, userId, raw as SplitProject)) === null;
+    // 会社のドメインは AI の書き込みを止める値なので、AI に決めさせない
+    case "connector_apps.create":
+      return (raw as { readonly company_domains?: unknown }).company_domains !== undefined;
     // 問いへの答えは、人の答えとして届く
     case "local_inputs.create":
       return item.question_id !== null;

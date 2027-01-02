@@ -1,6 +1,6 @@
 {
   "term": "使ってよい先",
   "context": "project",
-  "meaning": "チームが持つ、書き込みを許す会社の置き場の一覧。Google Cloud のプロジェクトや AWS のアカウントなどを、チームのオーナーが登録する（#4052 の設計。まだ作っていない）",
-  "source": "issues/4052/design.md"
+  "meaning": "チームが持つ、書き込みを許す会社の置き場の一覧。Google Cloud のプロジェクトや AWS のアカウントなどを、チームのオーナーが登録する。保存まではできていて、書き込みとの照合はまだ作っていない",
+  "source": "docs/nd-factory/connector-connections.md"
 }

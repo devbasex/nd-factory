@@ -328,8 +328,8 @@ describe("authorize: ミッションの証明", () => {
   const CLOSED = new Map([...table.matchAll(/^\| `([a-z_.]+)` \| (閉じる|要素ごと) \|/gm)].map((m) => [m[1]!, m[2]!]));
   const HUMAN_ONLY = OPERATIONS.filter((op) => op.humanOnly !== "never");
 
-  it("期待の表は、設計のいつも閉じる 21 個と後から足した 37 個と、要素ごとに決める 6 個を持つ", () => {
-    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(58);
+  it("期待の表は、設計のいつも閉じる 21 個と後から足した 38 個と、要素ごとに決める 7 個を持つ", () => {
+    expect([...CLOSED.values()].filter((how) => how === "閉じる")).toHaveLength(59);
     // 後から足した閉じる操作。開発のセッションで変わった設定を本人が戻すもので、ミッションのセッションでできることを増やさないため（docs/nd-factory/mission-setting-plans.md の「会話の行と本人の「元に戻す」」）
     expect(CLOSED.get("setting_changes.revert")).toBe("閉じる");
     // 後から足した閉じる操作。本人のログインを預けるもので、本人だけがつなぐため（docs/nd-factory/mission-freedom.md と docs/nd-factory/connectors.md の「ログインの型」）
@@ -363,8 +363,10 @@ describe("authorize: ミッションの証明", () => {
     expect([...CLOSED].filter(([name, how]) => name.startsWith("mfa_") && how === "閉じる")).toHaveLength(12);
     // 後から足した閉じる操作。道具の説明は相手が書いた文で、AI に読ませず、AI に認めさせないため（docs/nd-factory/connector-connections.md の「道具を認める操作」）
     expect([CLOSED.get("connection_tools.list"), CLOSED.get("connection_tools.accept")]).toEqual(["閉じる", "閉じる"]);
+    // 後から足した閉じる操作。会社のドメインと使ってよい先は AI の書き込みを止める値なので、AI が自分で緩められないようにするため（docs/nd-factory/connector-connections.md の「チームの会社の操作」）
+    expect(CLOSED.get("connector_companies.update")).toBe("閉じる");
     // projects.create は、設計ではいつも閉じる操作だったが、分離の範囲の承認があり、見られる人が変わらない要素だけを通すようにした（docs/nd-factory/mission-setting-plans.md の「確定のカードを出さずに作るプロジェクト」）
-    expect([...CLOSED].flatMap(([name, how]) => (how === "要素ごと" ? [name] : [])).toSorted()).toEqual(["local_inputs.create", "projects.create", "session_containers.delete", "session_editors.close", "session_editors.extend", "session_editors.open"]);
+    expect([...CLOSED].flatMap(([name, how]) => (how === "要素ごと" ? [name] : [])).toSorted()).toEqual(["connector_apps.create", "local_inputs.create", "projects.create", "session_containers.delete", "session_editors.close", "session_editors.extend", "session_editors.open"]);
     expect(HUMAN_ONLY.map((op) => op.name)).toEqual(expect.arrayContaining([...CLOSED.keys()]));
   });
 

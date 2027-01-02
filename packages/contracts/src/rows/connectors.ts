@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { hostName } from "../allowed-domain.ts";
+import { gcpProjectId } from "../cloud-federation.ts";
 import { idOf } from "../ids.ts";
 import { rowCodec } from "../row-codec.ts";
 import type { RowSpec } from "../tables.ts";
-import { utcDateTime } from "../values.ts";
+import { awsAccountId, utcDateTime } from "../values.ts";
 import { groupedRowCodecs, heldAccountGroup } from "./account-groups.ts";
 import { expireAt, identifier, overwriteRow, type RowKey, sha256Hex, uuid, versionlessRow } from "./common.ts";
 import { envelopeCiphertext } from "./secrets.ts";
@@ -183,6 +185,17 @@ export const connectorLimitRow = overwriteRow(1, {
 export type ConnectorLimitRow = z.infer<typeof connectorLimitRow>;
 export const connectorLimitKey = (row: Pick<ConnectorLimitRow, "holder_id" | "connector">): RowKey => ({ pk: holderPk(row), sk: `LIMIT#${row.connector}` });
 
+// 会社の値の一覧。1 行の上限（400 KB）を超えないよう、件数を限る
+const COMPANY_VALUES_MAX = 100;
+// 会社のドメイン。まだ決めていないチームは、空の一覧でなく行が無いことで表す
+export const companyDomains = z.array(hostName).min(1).max(COMPANY_VALUES_MAX);
+// 会社のドメインと、書き込みを許す先（使ってよい先）
+export const connectorCompanyColumns = { company_domains: companyDomains, google_cloud_projects: z.array(gcpProjectId).max(COMPANY_VALUES_MAX), aws_accounts: z.array(awsAccountId).max(COMPANY_VALUES_MAX) };
+// チームの会社（HOLDER#<チーム> / COMPANY）。チームに 1 つ
+export const connectorCompanyRow = overwriteRow(1, { holder_id: idOf("team"), ...connectorCompanyColumns, updated_by: idOf("usr"), updated_at: utcDateTime });
+export type ConnectorCompanyRow = z.infer<typeof connectorCompanyRow>;
+export const connectorCompanyKey = (row: Pick<ConnectorCompanyRow, "holder_id">): RowKey => ({ pk: holderPk(row), sk: "COMPANY" });
+
 // 書き込みの確認（HOLDER#<利用者> / CONFIRMATION#<確認>）。渡す値は暗号文で持ち、見せた値のまま 1 回だけ送る
 export const connectorConfirmationRow = overwriteRow(1, {
   confirmation_id: idOf("cnf"),
@@ -224,6 +237,7 @@ export const connectorLoginCodec = rowCodec({ latest: { version: 1, schema: conn
 export const connectorTurnCodec = rowCodec({ latest: { version: 1, schema: connectorTurnRow }, writeVersion: 1, keyOf: connectorTurnKey });
 export const connectorAppCodec = rowCodec({ latest: { version: 1, schema: connectorAppRow }, writeVersion: 1, keyOf: connectorAppKey });
 export const connectorLimitCodec = rowCodec({ latest: { version: 1, schema: connectorLimitRow }, writeVersion: 1, keyOf: connectorLimitKey });
+export const connectorCompanyCodec = rowCodec({ latest: { version: 1, schema: connectorCompanyRow }, writeVersion: 1, keyOf: connectorCompanyKey });
 export const connectorConfirmationCodec = rowCodec({ latest: { version: 1, schema: connectorConfirmationRow }, writeVersion: 1, keyOf: connectorConfirmationKey });
 export const connectorProofCodec = rowCodec({ latest: { version: 1, schema: connectorProofRow }, writeVersion: 1, keyOf: connectorProofKey });
 
@@ -235,6 +249,7 @@ export const CONNECTOR_ROWS: readonly RowSpec[] = [
   { name: "connector_turn", skPattern: /^TURN#[^#]+$/, codec: connectorTurnCodec, writes: "overwrite" },
   { name: "connector_app", skPattern: /^APP#[^#]+$/, codec: connectorAppCodec, writes: "overwrite" },
   { name: "connector_limit", skPattern: /^LIMIT#[^#]+$/, codec: connectorLimitCodec, writes: "overwrite" },
+  { name: "connector_company", skPattern: /^COMPANY$/, codec: connectorCompanyCodec, writes: "overwrite" },
   { name: "connector_confirmation", skPattern: /^CONFIRMATION#[^#]+$/, codec: connectorConfirmationCodec, writes: "overwrite" },
   { name: "connector_proof", skPattern: /^PROOF$/, codec: connectorProofCodec, writes: "append" },
 ];

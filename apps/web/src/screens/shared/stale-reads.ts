@@ -92,6 +92,8 @@ export const STALE_READS = {
   "machines.create": ["machines.list"],
   "machine_detaches.create": ["machines.list", "ndf_auths.get", "dev_containers.list"],
   "machines.delete": ["machines.list", "ndf_auths.get", "dev_containers.list"],
+  // 確かめのページが答えの結果をその場に出し、依頼は自分で読み直す
+  "mfa_phone_answers.create": [],
   "ndf_auth_logins.cancel": ["ndf_auths.get"],
   "ndf_auth_logins.code": ["ndf_auths.get"],
   "ndf_auth_logins.create": ["ndf_auths.get"],

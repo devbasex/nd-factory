@@ -190,6 +190,8 @@ async function showNotice({ title, body, url, tag, kind }: Pushed): Promise<void
   // 返事の有無によらず、出す時点で人が見ているページを、出したページとして覚える
   const windows = await openWindows();
   const client = (windows.find((w) => w.focused) ?? windows.find((w) => w.visibilityState === "visible") ?? windows[0])?.id;
+  // 確かめの依頼は、開いているページがその場に出す。答えを急ぐので、返事を待たずに通知も出す
+  if (kind === "mfa_request" && tag !== undefined) for (const page of windows) page.postMessage({ type: "notice-listed", tag });
   const data: NoticeData = { url, client, tab: client === undefined ? undefined : await tabOf(client) };
   await sw.registration.showNotification(title ?? "nd-factory", { body, tag, data, icon: "/icon.svg", ...(asking ? { requireInteraction: true } : {}), ...(kind === "mfa_request" ? { renotify: true } : {}) });
   if (listed === "closed" && tag !== undefined) for (const shown of await sw.registration.getNotifications({ tag })) shown.close();
