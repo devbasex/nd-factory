@@ -40,16 +40,28 @@ nd ランタイムと、nd ランタイムが使う API が、依頼・質問・
 | 断られた理由 | 理由のコード | 次の一手 |
 | --- | --- | --- |
 | PC の版が古い | `runtime_outdated`・`images_unsupported` | nd ランタイムの更新（「所有PC」） |
-| PC がつながっていない・休んでいる・Docker を使えない | `machine_offline`・`machine_stopped`・`containers_unavailable` | PC の接続の確認（「所有PC」） |
+| PC がつながっていない・休んでいる・Docker を使えない・ndf設定をまだ読めていない | `machine_offline`・`machine_stopped`・`containers_unavailable`・`ndf_setting_not_read` | PC の接続の確認（「所有PC」） |
+| 動いているセッションが無い・セッションか PC の NDF が古く、サブリポジトリの巡回を選べない | `session_not_running`・`sub_patrols_unsupported` | 動いているセッションの用意（セッションの一覧） |
+| PC の Chrome を登録していない | `local_browser_not_registered` | PC の Chrome の登録（「アカウント」） |
 | GitHub のアカウントを連携していない | `github_not_linked` | GitHub の連携（「アカウント」） |
 | リポジトリをプロジェクトに登録していない | `repo_not_in_project`・`repository_unregistered` | リポジトリの登録（プロジェクトの設定）。登録できない人には、チームのオーナーに頼む文を出す |
 | リポジトリが非公開と確かめられない | `repository_not_private`・`repo_not_private` | 公開範囲の確認（GitHub のリポジトリの設定） |
+| GitHub App がリポジトリの中身を読めない | `documents_unreadable` | GitHub App の許可の確認（GitHub の App の設定） |
 | 待てば空く上限に達している | `too_many_requests`・`github_rate_limited`・`queue_adds_full`・`organizer_limit` | 待てばよいことを出す。開く所は無い |
 
 - 開く所のある一手は、新しいタブで開く。同じタブで開くと、入力した内容が消えるためである
 - 断られたときの内容は、ページを開いている間だけ残し、「同じ内容でもう一度」で送る。押すまでは送らない。できるようになったかは、押したときに API がもう一度確かめる
 - 要求全体の 429 で、本文が決めたエラーの形でなければ（API Gateway が流量の上限で直に返したときなど）、フロントは理由を `too_many_requests` と読み替え、待てばよいことを出す。429 でない応答の理由は読み替えない（`apps/web/src/screens/shared/write-send.ts`）
-- 出すのは、操作の共通の送り方（`settings-action.ts` と `settings-parts.tsx`）を使い、結果の文を共通の部品で出すページである。独自に送るページと独自に文を出すページは、まだ次の一手を出さない
+- 次の一手は、操作の共通の送り方（`settings-action.ts` と `settings-parts.tsx`）のほか、すぐ保存する欄（`instant-save.tsx`）と、独自に送る所・独自に文を出す所（セッションのキュー・自分の Issue・画像の添付・検証環境・手元の Chrome・エディター・ターミナルなど）でも出す。押す前から分かっている理由と、受けた後に PC を待つ間にも出す。部品は `refusal-next-step.tsx` にある。エディターとターミナルは、開けない理由ごとの一手を `editor-state.ts` と `terminal-notice.tsx` で決める
+- 次の所は、次の一手のある理由で断られても、まだ理由の文だけを出す（読み直すか送り直すボタンだけが付く所を含む）
+  - 承認・問い合わせへの答え（`shared/decision.tsx`）
+  - 「アカウント」の、サインイン方法の連携の解除と、Personal Access Token の作成・取り消し（`me.tsx`）
+  - 配色テーマの保存（`frame/theme-choice.tsx`）
+  - Google につなぐページ（`connect-google.tsx`）
+  - 会話の、要件の案のカード（`local/requirements-card.tsx`）
+  - 読み出しを断られたときの、文書のページと横のパネル（`documents/`）、テーマの一覧とページ・ミッションを始める所（`work/work-notes.tsx`）、ndf-home のリポジトリの選択（`work/ndf-home-choice.tsx`）、プラグインの検索・追加・版の選択（`me-plugin-*.tsx`）
+  - 始めた後か再開した後に失敗した理由を出す、セッションの準備・操作・別の PC への移動と、止まった実行の続き（`local/session-start.tsx`・`local/session-control.tsx`・`local/session-move-view.tsx`・`local/session-left.tsx`・`waiting-run.tsx`）
+- 共通の送り方でも、結果の分からない件を確かめ直して断られていたと分かったときは、理由の文だけを出す。押したときの内容を持たないためである
 - 待っても通らない上限で断られ、API が今の値・上限・減らし方を返したときは、理由の文の下にその 3 つを出す（`apps/web/src/screens/shared/capacity-note.tsx`）。文書のページ・ターミナルのパネル・設定のその場の保存・会話の入力欄の上の 1 行のように、独自に文を出す所でも同じ部品で出す。理由ごとの減らし方と単位は、[契約の表](detail/contracts.md#エラーの形) で決める。API に断る所がある理由は、どれも値を返す
 
 ## 断る・待たせる・減らすときに出すもの
@@ -107,6 +119,7 @@ nd ランタイムと、nd ランタイムが使う API が、依頼・質問・
 | 検査 | 落ちるとき | 見る所 |
 | --- | --- | --- |
 | 理由の表 | `ground` の無い理由か、表に無い理由のコードがある。待てば通る理由（`ground` が `wait`）で断る（`refused`） | 契約の型（`packages/contracts/src/refusal.ts` の `RefusalCause`）と、契約のテスト（`packages/contracts/test/refusal.test.ts`） |
+| 次の一手の表 | [押した所に出す次の一手](#押した所に出す次の一手) の表と、フロントの対応（`refusal-next.ts`）で、理由のコードか一手が食い違う。理由を足すときは両方に足す | フロントのテスト（`apps/web/test/refusal-next-doc.test.ts`） |
 | 「読めない」の扱い | 読み取りの失敗を、空の一覧（`[]`）か `false` にして返す | `tools/checks/src/refusal-rules.ts` の `unread` |
 | 伏せ字 | 項目の名前から伏せる関数（`redact`・`isSecretKey`）を、記録を書くファイルのほかで使う | 同じファイルの `redact` |
 | 切った一覧 | 一覧を上限の定数で切って、そばで残りの数も「全部ではない」の印も作らない | 同じファイルの `cut` |

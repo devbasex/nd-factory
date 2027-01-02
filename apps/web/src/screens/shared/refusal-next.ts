@@ -8,7 +8,8 @@ import { machineSettingsPath, projectsPath, routePath } from "../../routes/route
 type OpenKind = "update" | "connect" | "link" | "register" | "visibility" | "app" | "session" | "browser";
 type NextKind = OpenKind | "wait";
 
-const KINDS: Readonly<Record<string, NextKind>> = {
+/** 表は refusal-rules.md の「押した所に出す次の一手」にもあり、ずれるとテストが落ちる @internal */
+export const KINDS: Readonly<Record<string, NextKind>> = {
   runtime_outdated: "update",
   images_unsupported: "update",
   machine_offline: "connect",
