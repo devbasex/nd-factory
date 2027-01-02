@@ -69,7 +69,8 @@
       "imageAlt": "Image in the conversation",
       "question": "Question",
       "questionWaiting": "Waiting for an answer",
-      "questionAnswered": "Answered"
+      "questionAnswered": "Answered",
+      "questionFailed": "This question was not delivered. You do not need to answer it"
     }
   }
 }
