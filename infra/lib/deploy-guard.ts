@@ -335,13 +335,50 @@ const TABLE_TYPES = ["AWS::DynamoDB::GlobalTable", "AWS::DynamoDB::Table"];
 
 type Resource = { type: string; props: Json };
 
+// 置き換えになる定義を比べる。キーの順の違いは同じとする
+const sameValue = (a: unknown, b: unknown) => policyDigest(a ?? null) === policyDigest(b ?? null);
+
+// 利用者プールに初めからある標準の属性。Schema に書いていなくても、後から書けば今ある属性の変更になる
+const STANDARD_ATTRIBUTES =
+  "address birthdate email family_name gender given_name locale middle_name name nickname phone_number picture preferred_username profile sub updated_at website zoneinfo".split(" ");
+
+// Schema の属性の名前。独自の属性の接頭辞は、有っても無くても同じ名前とする。読めなければ undefined
+const attributeName = (attribute: unknown) =>
+  isJson(attribute) && typeof attribute.Name === "string" ? attribute.Name.replace(/^(custom|dev):/, "") : undefined;
+
+// 利用者プールの Schema の変更が、新しい名前の任意の属性を足すだけか。足した属性を除いた残りが、反映済みの並びと同じことを求める。
+// 形を読めない属性は足した属性に数えないので、残りが違って「足すだけ」にならない（#4214）
+function onlyAddsOptionalAttributes(before: unknown = [], after: unknown = []): boolean {
+  if (!Array.isArray(before) || !Array.isArray(after)) return false;
+  const known = new Set([...STANDARD_ATTRIBUTES, ...before.map(attributeName)]);
+  // 今ある属性の名前を読めなければ、重なりを確かめられない
+  if (known.has(undefined)) return false;
+  const rest = after.filter((attribute) => {
+    const name = attributeName(attribute);
+    if (name === undefined || known.has(name) || attribute.Required) return true;
+    known.add(name);
+    return false;
+  });
+  return sameValue(rest, before);
+}
+
+type DataResourceKind = {
+  replacedBy: readonly string[];
+  // replacedBy の定義のうち、変え方によっては置き換えにならないものの見分け方
+  keptWhen?: Readonly<Record<string, (before: unknown, after: unknown) => boolean>>;
+  holdsData?: (props: Json) => boolean;
+};
+
 // データを持つ資源の種類と、変えると置き換え（作り直し）になる定義。消すか、論理 ID か種類を変えても作り直しになる。
 // 置き換えになるか分からない定義は、安全側で置き換えとして並べる。表に無い種類は、置き換えても利用者のデータを失わない
-const DATA_RESOURCES: Readonly<Record<string, { replacedBy: readonly string[]; holdsData?: (props: Json) => boolean }>> = {
+const DATA_RESOURCES: Readonly<Record<string, DataResourceKind>> = {
   "AWS::DynamoDB::GlobalTable": { replacedBy: ["TableName", "KeySchema", "LocalSecondaryIndexes"] },
   "AWS::DynamoDB::Table": { replacedBy: ["TableName", "KeySchema", "LocalSecondaryIndexes"] },
   "AWS::S3::Bucket": { replacedBy: ["BucketName"] },
-  "AWS::Cognito::UserPool": { replacedBy: ["AliasAttributes", "UsernameAttributes", "UsernameConfiguration", "Schema"] },
+  "AWS::Cognito::UserPool": {
+    replacedBy: ["AliasAttributes", "UsernameAttributes", "UsernameConfiguration", "Schema"],
+    keptWhen: { Schema: onlyAddsOptionalAttributes },
+  },
   "AWS::RDS::DBCluster": {
     replacedBy: ["DBClusterIdentifier", "Engine", "DatabaseName", "MasterUsername", "StorageEncrypted", "KmsKeyId", "SnapshotIdentifier"],
   },
@@ -365,16 +402,14 @@ function dataResourcesOf(template: unknown, what: string): Map<string, Resource>
   return found;
 }
 
-// 置き換えになる定義を比べる。キーの順の違いは同じとする
-const sameValue = (a: unknown, b: unknown) => policyDigest(a ?? null) === policyDigest(b ?? null);
-
 // 置き換えになる定義が次のテンプレートで変わるか、資源が消えるか
 function replaced(before: Resource, after: Resource | undefined): boolean {
-  return (
-    after === undefined ||
-    after.type !== before.type ||
-    DATA_RESOURCES[before.type]!.replacedBy.some((key) => !sameValue(after.props[key], before.props[key]))
-  );
+  if (after === undefined || after.type !== before.type) return true;
+  const { replacedBy, keptWhen } = DATA_RESOURCES[before.type]!;
+  return replacedBy.some((key) => {
+    const [old, now] = [before.props[key], after.props[key]];
+    return !sameValue(old, now) && !keptWhen?.[key]?.(old, now);
+  });
 }
 
 // 表の型と鍵（鍵の列・列の型・索引の名前と鍵）。論理 ID と名前を両方変える反映で、反映済みの db-users を見分けるのに使う
