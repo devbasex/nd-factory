@@ -28,7 +28,7 @@ import type { RatePatch } from "./limits.ts";
 import { flushAudits } from "@nd-factory/core/audit-folds";
 import { type TransactItem, writeOne } from "@nd-factory/core/conditional-write";
 import { otherReceivingKeys, receivingKeyWrite } from "./receiving-keys.ts";
-import { releaseManifestFor, reportedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
+import { finishedUpdate, releaseManifestFor, reportedUpdate, runtimeUpdateWanted } from "./runtime-updates.ts";
 import { checkRuntimeVersion } from "./version.ts";
 import { type RuntimeFacts, runtimeFacts, supportsFeature } from "./features.ts";
 import { REGISTRATION_CLAIM_OPERATION, REGISTRATION_CONFIRM_OPERATION, registrationRequest } from "./registrations.ts";
@@ -889,15 +889,16 @@ async function runtimeUpdatesCreate(exchange: Exchange): Promise<HttpResponse> {
   if (!request.success) return problem(400, "body_invalid");
   const nowIso = new Date(nowMs).toISOString();
   const { report } = request.data;
-  const update = report === undefined ? auth.row.runtime_update : reportedUpdate(auth.row.runtime_update, report, nowIso);
+  // ここで行の版も書き替えるので、済んだかもここで決める。次のハートビートでは、版が上がったことが分からない
+  const update = report === undefined ? (finishedUpdate(auth.row, runtime.runtime_version, nowIso) ?? auth.row.runtime_update) : reportedUpdate(auth.row.runtime_update, report, nowIso);
   const bodyOf = async (): Promise<Omit<RuntimeUpdateResponse, "request_interval_seconds">> => {
     if (report !== undefined) log.info("nd ランタイムの更新の知らせを受けた", { machine_id: auth.machineId, phase: report.phase, version: report.version, problem: report.problem ?? null });
     const wanted = runtimeUpdateWanted({ ...auth.row, runtime_update: update }, runtime, deps, nowMs);
     const { release } = deps;
     const pointed = releaseManifestFor(runtime, deps);
-    // Release Manifest を渡すなら、年月日の版は渡さない。本人がリリースチャンネルを替える操作はまだ無いので、switched は false
+    // Release Manifest を渡すなら、年月日の版は渡さない
     const offered = pointed !== null
-      ? { release: null, release_manifest: { ...pointed, switched: false } }
+      ? { release: null, release_manifest: pointed }
       : { release: release === null || release.manifest === null || release.url === null ? null : { version: release.version, url: release.url, manifest: release.manifest } };
     return { ...offered, wanted, ...(runtime.runtime_features.includes("runtime_container") ? { auto_update: auth.row.runtime_auto_update ?? true } : {}) };
   };

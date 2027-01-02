@@ -1,5 +1,5 @@
-import type { Connector } from "@nd-factory/contracts/connectors";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CONNECTORS, type Connector, type OauthConnector } from "@nd-factory/contracts/connectors";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouteClient, ScreenIo } from "../src/app/operations.ts";
 import { createI18n } from "../src/i18n/context.ts";
 import { TeamConnectors } from "../src/screens/team-connectors.tsx";
@@ -172,6 +172,71 @@ describe("オーナー", () => {
     click(buttonNamed(page.form()!, "登録"));
     await until(() => expect(page.row("acme_drive").querySelector('[data-part="connector-note"]')?.textContent).toContain(text));
     expect(page.field("クライアント ID")?.value).toBe("client-a");
+  });
+});
+
+describe("アプリを作る手順", () => {
+  const GOOGLE = CONNECTORS.find((type): type is OauthConnector => type.id === "google_workspace" && type.type === "oauth")!;
+  const openForm = async (type: Connector) => {
+    const page = open({ types: [type] });
+    await until(() => expect(buttonNamed(page.row(type.id), "アプリを登録")).toBeDefined());
+    click(buttonNamed(page.row(type.id), "アプリを登録"));
+    return { form: page.form()!, steps: [...page.form()!.querySelectorAll('[data-part="google-app-steps"] > li')] };
+  };
+  const linksIn = (element: Element | undefined) => [...(element?.querySelectorAll("a") ?? [])].map(({ href }) => href);
+
+  it("Google の欄に、設計の手順を、設定のページのリンクと一緒に順に出す", async () => {
+    const { steps } = await openForm(GOOGLE);
+    const expected = [
+      ["有効に", "/projectcreate"],
+      ["「内部」", "/auth/audience"],
+      ["「データアクセス」", "/auth/scopes"],
+      ["「ウェブ アプリケーション」", "/auth/clients"],
+    ] as const;
+    expect(steps).toHaveLength(expected.length + 1);
+    for (const [index, [text, path]] of expected.entries()) {
+      expect(steps[index]?.textContent).toContain(text);
+      expect(linksIn(steps[index])).toContain(`https://console.cloud.google.com${path}`);
+    }
+    expect(steps[4]?.textContent).toContain("ID と秘密");
+    expect(document.activeElement).toBe(steps[0]?.querySelector("a"));
+  });
+
+  it("宣言にある MCP サーバーのサービスを、すべて有効にする一覧に出す", async () => {
+    const { steps } = await openForm(GOOGLE);
+    const servers = GOOGLE.endpoints.filter(({ use }) => use === "mcp").map(({ url }) => `https://console.cloud.google.com/apis/library/${new URL(url).host}`);
+    expect(servers).not.toEqual([]);
+    expect(linksIn(steps[0])).toEqual(expect.arrayContaining(servers));
+  });
+
+  it("クライアントを作る手順に、AI のエージェント用を選ぶことと、選ばないと断られることを出す", async () => {
+    const { steps } = await openForm(GOOGLE);
+    expect(steps[3]?.textContent).toContain("Use this client for an AI-powered agent");
+    expect(steps[3]?.textContent).toContain("MCP サーバーが接続を断ります");
+  });
+
+  it("宣言に足した権限も重ねずに出し、権限と戻り先の URL を押してコピーできる", async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+    try {
+      const added = "https://www.googleapis.com/auth/example.readonly";
+      const { steps } = await openForm({ ...GOOGLE, scopes: { ...GOOGLE.scopes, read: [...GOOGLE.scopes.read, added] } });
+      const scopes = [...GOOGLE.scopes.read, added].join("\n");
+      expect(steps[2]?.querySelector("pre")?.textContent).toBe(scopes);
+      click(steps[2]?.querySelector("button"));
+      click(steps[3]?.querySelector("button"));
+      await until(() => expect(writeText.mock.calls).toEqual([[scopes], [`${window.location.origin}/connectors/return`]]));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(CONNECTORS.filter((type) => type.type === "oauth" && type.app === "team" && type.id !== "google_workspace"))("$id の案内は、管理ページでアプリを作る 1 文と戻り先の URL のまま", async (type) => {
+    const { form, steps } = await openForm(type);
+    expect(steps).toEqual([]);
+    expect(linksIn(form)).toEqual([]);
+    expect([...form.querySelectorAll("p")].slice(0, 2).map((line) => line.textContent)).toEqual([`${type.name.ja} の管理ページで社内用のアプリを作り、許可の後の戻り先に、次の URL を登録してください。`, `${window.location.origin}/connectors/return コピー`]);
+    expect(document.activeElement).toBe(form.querySelector("input"));
   });
 });
 

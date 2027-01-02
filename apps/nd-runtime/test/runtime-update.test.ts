@@ -131,8 +131,8 @@ describe("新しい版への入れ替え", () => {
   it.each<[string, () => Promise<void>, string]>([
     ["別のキーが署名した", async () => void (h.server.runtimeUpdate = { release: await release({ by: await makeInstallation(createClock(() => h.clock.now())) }), wanted: "requested" }), "signature_invalid"],
     ["署名した版と応答の版が違う", async () => void (h.server.runtimeUpdate = { release: await release({ signedVersion: "0.2.2" }), wanted: "requested" }), "signature_invalid"],
-    ["今の版より新しくない", async () => void (h.server.runtimeUpdate = { release: await release({ version: "0.4.0" }), wanted: "requested" }), "signature_invalid"],
-    ["日付のバージョンの PC に、正しく署名した 0.x", async () => void ((h.server.runtimeUpdate = { release: await release({ version: "0.13.3" }), wanted: "requested" }), (from = "2026.1216.2230")), "signature_invalid"],
+    ["今の版より新しくない", async () => void (h.server.runtimeUpdate = { release: await release({ version: "0.4.0" }), wanted: "requested" }), "version_refused"],
+    ["日付のバージョンの PC に、正しく署名した 0.x", async () => void ((h.server.runtimeUpdate = { release: await release({ version: "0.13.3" }), wanted: "requested" }), (from = "2026.1216.2230")), "version_refused"],
     ["要約値が合わない", async () => void (served = "// すり替えた中身\n"), "digest_mismatch"],
     ["新しい版が違う版を名乗る", async () => void (startResult = async () => ({ code: 0, output: "0.4.0\n" })), "start_failed"],
     ["新しい版が動かない", async () => void (startResult = async () => ({ code: 1, output: "SyntaxError\n" })), "start_failed"],
