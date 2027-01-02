@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
@@ -301,4 +304,10 @@ export function buildConfig({ planNames }) {
   );
 }
 
-export default buildConfig({ planNames: await loadPlanNames() });
+/**
+ * 入っている依存の一覧（npm が書く）の要約値。`npm run lint` は結果を使い回し（`--cache`）、設定の中身が変わると捨てる。
+ * ESLint が設定に数える依存の版はプラグインとパーサーの名前の分だけなので、ほかの依存が変わったときも捨てるよう、設定に入れる
+ */
+const installed = createHash("sha256").update(readFileSync(join(import.meta.dirname, "node_modules/.package-lock.json"))).digest("hex");
+
+export default [...buildConfig({ planNames: await loadPlanNames() }), { settings: { installed } }];
