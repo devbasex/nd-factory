@@ -214,3 +214,11 @@ describe("設定のページの説明が挙げる「通知に入る内容」", (
     expect(MESSAGES.en.detailsRisk).toContain("Storage notifications always include the PC name and free space");
   });
 });
+
+// 現状固定（#4232）。期待値は requestText を分ける前の出力である
+describe("材料の無い依頼の現状", () => {
+  it("題・名前・決めることのどれも無ければ、決まった題と、止まることだけを書く", () => {
+    const { details: _details, ...message } = request("merge", { issue: null });
+    for (const to of [PUSH_ON, PUSH_OFF, SLACK_ON]) expect(noticeText(message, "ja", to)).toEqual({ title: "承認: 変更を本番に出すか", body: "承認するまで、本番に出ません。" });
+  });
+});

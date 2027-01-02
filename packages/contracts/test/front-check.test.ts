@@ -140,3 +140,30 @@ describe("見つけた後の段", () => {
     expect([other.fixes, other.asked]).toEqual([0, undefined]);
   });
 });
+
+// 現状固定（#4232）。期待値は countFront を分ける前の出力である
+describe("数え直しと持ち越しの現状", () => {
+  const AT = new Date(T0).toISOString();
+  const NEXT = T0 + 5 * MINUTE;
+  const { reason: _reason, ...ident } = { target: "request", ...seenOf("settled") };
+  const marks = { restarted_at: AT, asked: { at: AT, to: "butler" as const }, noticed_at: AT };
+  const held = (reason: string, over: Partial<FrontCandidate> = {}): FrontCandidate => ({ ...ident, reason, first_seen_at: AT, counted_at: AT, reason_ms: 10 * MINUTE, total_ms: 20 * MINUTE, over_rounds: 1, fixes: 2, ...marks, ...over });
+  const kept = { ...ident, first_seen_at: AT, counted_at: new Date(NEXT).toISOString() };
+
+  it.each<[string, FrontCandidate | null, FrontSeen, object]>([
+    ["初めて見た、すぐ食い違いになる理由", null, seenOf("settled", HEADS[0]), { first_seen_at: kept.counted_at, reason: "settled", head: HEADS[0], reason_ms: 0, total_ms: 0, over_rounds: 1, fixes: 0 }],
+    ["初めて見た、待ってよい理由", null, seenOf("ci_failure"), { first_seen_at: kept.counted_at, reason: "ci_failure", reason_ms: 0, total_ms: 0, over_rounds: 0, fixes: 0 }],
+    ["同じ理由の続き", held("ci_failure"), seenOf("ci_failure"), { reason: "ci_failure", reason_ms: 15 * MINUTE, total_ms: 25 * MINUTE, over_rounds: 0, fixes: 2, ...marks }],
+    ["別の理由", held("ci_failure"), seenOf("ci_none"), { reason: "ci_none", reason_ms: 0, total_ms: 25 * MINUTE, over_rounds: 0, fixes: 0 }],
+    ["PR の先頭が変わった", held("ci_failure", { head: HEADS[0] }), seenOf("ci_failure", HEADS[1]), { reason: "ci_failure", head: HEADS[1], reason_ms: 0, total_ms: 25 * MINUTE, over_rounds: 0, fixes: 0 }],
+    ["PR の先頭が分からない回", held("ci_failure", { head: HEADS[0] }), seenOf("ci_failure"), { reason: "ci_failure", head: HEADS[0], reason_ms: 15 * MINUTE, total_ms: 25 * MINUTE, over_rounds: 0, fixes: 2, ...marks }],
+    ["入れ替わりの合計が上限を超えた別の理由", held("ci_failure", { total_ms: 6 * HOUR }), seenOf("ci_none"), { reason: "ci_none", reason_ms: 0, total_ms: 6 * HOUR + 5 * MINUTE, over_rounds: 2, fixes: 2, ...marks }],
+    ["止まった", held("ci_failure"), seenOf("offline"), { reason: "offline", reason_ms: 0, total_ms: 20 * MINUTE, resumes: { reason: "ci_failure", reason_ms: 10 * MINUTE }, over_rounds: 0, fixes: 2, ...marks }],
+    ["止まり続けている", held("offline", { resumes: { reason: "ci_failure", reason_ms: MINUTE } }), seenOf("offline"), { reason: "offline", reason_ms: 15 * MINUTE, total_ms: 20 * MINUTE, resumes: { reason: "ci_failure", reason_ms: MINUTE }, over_rounds: 0, fixes: 2, ...marks }],
+    ["初めから止まっていて、続きが無い", held("offline"), seenOf("rested"), { reason: "rested", reason_ms: 0, total_ms: 20 * MINUTE, over_rounds: 0, fixes: 2, ...marks }],
+    ["動き出して、前の理由に戻った", held("offline", { resumes: { reason: "ci_failure", reason_ms: MINUTE } }), seenOf("ci_failure"), { reason: "ci_failure", reason_ms: MINUTE, total_ms: 20 * MINUTE, over_rounds: 0, fixes: 2, ...marks }],
+    ["動き出して、別の理由になった", held("offline", { resumes: { reason: "ci_failure", reason_ms: MINUTE } }), seenOf("ci_none"), { reason: "ci_none", reason_ms: 0, total_ms: 20 * MINUTE, over_rounds: 0, fixes: 0 }],
+  ])("%s", (_name, before, seen, expected) => {
+    expect(countFront(request, before, seen, NEXT)).toStrictEqual({ ...kept, ...expected });
+  });
+});

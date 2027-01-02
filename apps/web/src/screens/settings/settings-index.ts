@@ -10,6 +10,7 @@ const servedOnly = (items: readonly { id: string; title: MessageKey }[]) => item
 export const ME_ITEMS = servedOnly([
   { id: "profile", title: "settings.me.profile" },
   { id: "logins", title: "settings.me.logins" },
+  { id: "mfa", title: "settings.me.mfa" },
   { id: "auth", title: "settings.machines.auth.title" },
   { id: "notifications", title: "settings.me.notifications" },
   { id: "domains", title: "settings.me.domains" },

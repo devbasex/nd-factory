@@ -298,3 +298,28 @@ describe("nd ランタイムが依頼を受け渡す", () => {
     expect([queue.next(), queue.add(found)]).toEqual([null, false]);
   });
 });
+
+// 現状固定（#4232）。期待値は ndSettingsCommand を分ける前の出力である
+describe("コマンドの終わり方の現状", () => {
+  it("下位のコマンドが無ければ使い方だけを、知らない引数なら誤りの文と使い方を出して 2 で終わる", async () => {
+    const bare = await command([]);
+    expect([bare.code, bare.out, bare.err.startsWith("使い方:"), bare.seen]).toEqual([2, "", true, []]);
+    const unknown = await command(["show", "--unknown"]);
+    expect([unknown.code, unknown.out, unknown.seen]).toEqual([2, "", []]);
+    expect(unknown.err).toMatch(/^Unknown option '--unknown'[^\n]*\n使い方:/);
+  });
+
+  it("コンテナの外では、show も plan も、案のファイルを読む前に 1 で断る", async () => {
+    await rm(join(home, ".config", "nd-relay", "container-id"));
+    for (const args of [["show"], ["plan", "--file", join(home, "none.json")]]) {
+      const outside = await command(args);
+      expect([outside.code, outside.out, outside.err]).toEqual([1, "", "nd-settings は、セッションのコンテナの中で実行します"]);
+    }
+  });
+
+  it("頼んでいない変更の結果が届いたら、例外にする", async () => {
+    const setting = { kind: "project_rename", target_id: "prj_01890a5d-ac96-774b-bcce-000000000007", before: { name: "acme-web" }, after: { name: "acme-site" } };
+    const changed = [{ change_id: "scg_01890a5d-ac96-774b-bcce-000000000008", setting }];
+    await expect(command(["show"], { result: "changed", changed })).rejects.toThrow("頼んでいない変更の結果が届いた");
+  });
+});

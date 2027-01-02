@@ -676,42 +676,62 @@ export async function settingSessionOf(deps: LocalDeps, db: Db, machine: Pick<Ma
   return { container, isMission, isOwnOpen: !isMission && (await deps.flags?.isOn("session_settings", machine.user_id as Id<"usr">)) === true };
 }
 
+type PlanRefused = Extract<SettingPlanOutcome, { result: "refused" }>;
+const refusedPlan = (reason: string, index: number | null = null): PlanRefused => ({ result: "refused", reason, index });
+
+/** 変更の無い依頼への答え。セッションの種類に合う今の設定 */
+async function settingsOutcome(db: Db, { container, isMission, isOwnOpen }: SettingSession, userId: Id<"usr">, nowMs: number, readable: ReadableSettings): Promise<SettingPlanOutcome> {
+  if (isMission) return { result: "settings", settings: await currentSettingsOf(db, container, userId, nowMs, readable.detailed) };
+  if (!readable.project || !isOwnOpen) return refusedPlan("not_mission");
+  const settings = await projectSettingsOf(db, container, userId, nowMs);
+  return settings === null ? refusedPlan("not_found") : { result: "project_settings", settings };
+}
+
+/** 案を出した役と、対象を限る自分のプロジェクト。トグル session_settings が On の開発のセッションだけが持ち、案を出せない役か、本人がもう見られないプロジェクトなら断る */
+async function plannerOf(db: Db, { container, isOwnOpen }: SettingSession, userId: Id<"usr">, asked: SettingPlanRequest["role"]): Promise<{ readonly own: OwnProject | null; readonly role?: SettingPlanRow["role"] } | PlanRefused> {
+  if (!isOwnOpen) return { own: null };
+  if (asked === undefined || asked === "other") return refusedPlan("role_read_only");
+  const own = await ownProjectOf(db, userId, container);
+  return own === null ? refusedPlan("not_found") : { own, role: asked };
+}
+
+/** 変更を確かめるのに要るもの。earlier は、このセッションの期限の内の案（開発のセッションだけ） */
+type PlanMaterials = { readonly scope: PlanScope; readonly own: OwnProject | null; readonly earlier: readonly SettingPlanRow[] };
+
+/** 変更を 1 件ずつ、セッションの種類で書けるかと本人の権限で確かめる。1 つでも断られたら、その番号を付けて断る */
+async function checkedChanges(deps: LocalDeps, ctx: HandlerContext, userId: Id<"usr">, { container, isMission }: SettingSession, { scope, own, earlier }: PlanMaterials): Promise<{ readonly checked: SettingPlanChange[] } | PlanRefused> {
+  const { db, clock } = ctx;
+  const checked: SettingPlanChange[] = [];
+  for (const [index, proposed] of scope.changes.entries()) {
+    const placed = isMission ? missionChange(proposed) : own === null ? await developmentChange(db, container, earlier, proposed) : await ownProjectChange(db, clock, container, own, earlier, proposed);
+    if ("reason" in placed) return refusedPlan(placed.reason, index);
+    const planned = await plannedChange(deps, ctx, userId, scope, placed.change, { ...placed, own });
+    if ("reason" in planned) return refusedPlan(planned.reason, index);
+    checked.push({ ...planned, state: "open" });
+  }
+  return { checked };
+}
+
 /**
  * ミッションのセッションか開発のセッションが出した設定の案を受ける。書ける種類は、セッションの種類で違う（setting-plans-development.ts）。変更ごとに本人の権限で確かめ、1 つでも断られたら案の全体を受けない（I46）。
  * トグル session_settings が On の開発のセッションでは、案を出せるのをオーガナイザーとバトラーに限り、対象を自分のプロジェクトに限る。ミッションのセッションでは、役を見ない。
  * 開発のセッションの今の設定は、トグル session_settings が On で、応答を読める nd ランタイムにだけ返す。読むだけなので、どの役にも返す
  */
 export async function settingPlansCreate(deps: LocalDeps, db: Db, clock: Clock, machine: Pick<MachineRow, "machine_id" | "user_id">, request: SettingPlanRequest, audit: PlanAudit, readable: ReadableSettings): Promise<SettingPlanOutcome> {
-  const refused = (reason: string, index: number | null = null): SettingPlanOutcome => ({ result: "refused", reason, index });
   const nowMs = clock.epochMs();
   const userId = machine.user_id as Id<"usr">;
   const { session_id } = request;
   const session = await settingSessionOf(deps, db, machine, session_id);
-  if ("reason" in session) return refused(session.reason);
-  const { container, isMission, isOwnOpen } = session;
-  if (!isMission && request.changes.length === 0) {
-    if (!readable.project || !isOwnOpen) return refused("not_mission");
-    const settings = await projectSettingsOf(db, container, userId, nowMs);
-    return settings === null ? refused("not_found") : { result: "project_settings", settings };
-  }
-  if (request.changes.length === 0) return { result: "settings", settings: await currentSettingsOf(db, container, userId, nowMs, readable.detailed) };
-
-  const role = !isOwnOpen || request.role === "other" ? undefined : request.role;
-  if (isOwnOpen && role === undefined) return refused("role_read_only");
-  const own = isOwnOpen ? await ownProjectOf(db, userId, container) : null;
-  if (isOwnOpen && own === null) return refused("not_found");
-  const ctx = sessionPlanningContextOf(db, clock, userId);
-  const earlier = isMission ? [] : (await openPlansOf(db, userId, nowMs)).filter((row) => row.session_id === session_id);
-  const changes: SettingPlanChange[] = [];
-  for (const [index, proposed] of request.changes.entries()) {
-    const placed = isMission ? missionChange(proposed) : own === null ? await developmentChange(db, container, earlier, proposed) : await ownProjectChange(db, clock, container, own, earlier, proposed);
-    if ("reason" in placed) return refused(placed.reason, index);
-    const planned = await plannedChange(deps, ctx, userId, { changes: request.changes, accountGroup: container.account_group, sendsHeld: readable.held === true }, placed.change, { ...placed, own });
-    if ("reason" in planned) return refused(planned.reason, index);
-    changes.push({ ...planned, state: "open" });
-  }
-  const { planId, writes } = await planWrites(db, clock, { user_id: userId, machine_id: machine.machine_id, session_id, changes, ...(role === undefined ? {} : { role }) });
+  if ("reason" in session) return refusedPlan(session.reason);
+  if (request.changes.length === 0) return await settingsOutcome(db, session, userId, nowMs, readable);
+  const planner = await plannerOf(db, session, userId, request.role);
+  if ("result" in planner) return planner;
+  const earlier = session.isMission ? [] : (await openPlansOf(db, userId, nowMs)).filter((row) => row.session_id === session_id);
+  const scope: PlanScope = { changes: request.changes, accountGroup: session.container.account_group, sendsHeld: readable.held === true };
+  const planned = await checkedChanges(deps, sessionPlanningContextOf(db, clock, userId), userId, session, { scope, own: planner.own, earlier });
+  if ("result" in planned) return planned;
+  const { planId, writes } = await planWrites(db, clock, { user_id: userId, machine_id: machine.machine_id, session_id, changes: planned.checked, ...(planner.role === undefined ? {} : { role: planner.role }) });
   // 外れるのは、確かめた後にほかで設定か前の案が変わったときだけ。何も書かれていないので、案を出し直してもらう
-  if (!(await writeAtomically(db, [...writes, audit({ itemIndex: 1, targetIds: { session_id, plan_id: planId } })])).ok) return refused("state_mismatch");
+  if (!(await writeAtomically(db, [...writes, audit({ itemIndex: 1, targetIds: { session_id, plan_id: planId } })])).ok) return refusedPlan("state_mismatch");
   return { result: "planned", plan_id: planId };
 }

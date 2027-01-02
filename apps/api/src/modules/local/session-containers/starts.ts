@@ -16,7 +16,7 @@ import { readContainers } from "../consultations.ts";
 import { startedName } from "../session-names.ts";
 import { nextSessionNumber, readSessionNumber, sessionNumberWrite } from "../session-numbers.ts";
 import { readsOwnLocal } from "../visibility.ts";
-import { NOT_FOUND, accepted, refuse } from "./rows.ts";
+import { NOT_FOUND, accepted, automaticBy, refuse } from "./rows.ts";
 import { failedAtLimit } from "../../teams/rules.ts";
 
 // セッションを始めてよいかの確かめと、始める行を足す書き込み
@@ -95,6 +95,7 @@ export async function addContainer(ctx: HandlerContext, machine: MachineRow, can
     // GitHub の綴りにそろえる
     repository: can.repository.github_repo,
     ...over,
+    ...automaticBy(ctx.principal),
     // ミッションのセッションは、セッションごとのブランチで進める（ほかのセッションと同時に既定のブランチへ進めても、互いを上書きしない）
     ...(over.consultation?.mission === true ? { branch: missionBranch(sessionId) } : {}),
     name,

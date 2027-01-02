@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { docPaths } from "../../document-outline.ts";
 import { idOf } from "../../ids.ts";
-import { branchName, consultation, CONSULTATION_MATERIALS_MAX, dockerProblem, HANDOVER_ISSUES_MAX, handoverTexts, issueUrl, projectImageProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueItem, queueRun, repositoryFacts, SESSION_CONTAINERS_MAX, sessionInstructionKind, sessionProblem, sessionStep, stopLeft, unsavedWork } from "../../rows/local.ts";
+import { branchName, consultation, CONSULTATION_MATERIALS_MAX, dockerProblem, failedProblem, HANDOVER_ISSUES_MAX, handoverTexts, issueUrl, projectImageProblem, QUEUE_ITEMS_MAX, QUEUE_RUNS_MAX, queueItem, queueRun, repositoryFacts, SESSION_CONTAINERS_MAX, sessionInstructionKind, sessionProblem, sessionStep, stopLeft, unsavedWork } from "../../rows/local.ts";
 import { localEnvName } from "../../rows/local/local-envs.ts";
 import { TERMINALS_PER_SESSION } from "../../rows/local/session-terminals.ts";
 import { restCount } from "../../rows/common.ts";
@@ -120,7 +120,7 @@ export const sessionReport = z.discriminatedUnion("kind", [
   z.strictObject({ ...containerIdent, kind: z.literal("unsaved"), state: z.enum(["running", "stopped"]), unsaved: unsavedWork }),
   // hand の結果。urls は作った Issue（作った順）、problem は途中で止まった理由で、全部を作れたら null
   z.strictObject({ ...containerIdent, kind: z.literal("handed"), urls: z.array(issueUrl).max(HANDOVER_ISSUES_MAX + 1), problem: sessionProblem.nullable() }),
-  z.strictObject({ ...containerIdent, kind: z.literal("failed"), step: sessionStep, problem: sessionProblem }),
+  z.strictObject({ ...containerIdent, kind: z.literal("failed"), step: sessionStep, problem: failedProblem }),
 ]);
 export type SessionReport = z.infer<typeof sessionReport>;
 export const sessionReportsRequest = z.strictObject({ reports: z.array(sessionReport).min(1).max(SESSION_CONTAINERS_MAX) });

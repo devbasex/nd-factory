@@ -1,0 +1,61 @@
+/* 本人の確認のダイアログと、設定の「多要素認証」 */
+.nd-mfa {
+  display: grid;
+  gap: var(--space-3);
+  max-inline-size: 440px;
+  overflow-wrap: anywhere;
+}
+.nd-mfa:focus {
+  outline: none;
+}
+.nd-mfa > *,
+.nd-mfa form > * {
+  min-inline-size: 0;
+  margin: 0;
+}
+.nd-mfa form {
+  display: grid;
+  gap: var(--space-3);
+}
+.nd-mfa-code {
+  inline-size: 100%;
+  font-family: var(--font-family-mono);
+}
+.nd-mfa-code[inputmode="numeric"] {
+  font-size: 22px;
+  letter-spacing: 0.3em;
+  text-align: center;
+}
+.nd-mfa-codes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-base);
+  list-style: none;
+  font-family: var(--font-family-mono);
+  font-size: 12px;
+}
+/* 暗い配色でも読み取れるよう、地を白にする */
+.nd-mfa-qr {
+  justify-self: center;
+  inline-size: 180px;
+  block-size: 180px;
+  background: #fff;
+}
+.nd-mfa-note {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-base);
+  background: var(--color-tone-stopped-bg);
+  color: var(--color-tone-stopped-text);
+}
+@media (min-width: 640px) {
+  .nd-mfa-phone-only {
+    display: none;
+  }
+}
+[data-part="mfa"] .nd-queue > li {
+  padding-block: var(--space-2);
+}

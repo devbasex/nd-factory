@@ -4,6 +4,7 @@ import { generatePath, Link, useLocation } from "react-router";
 import { FeatureFlagsContext } from "../app/feature-flags.ts";
 import type { ListRow, RouteScreenProps } from "../app/operations.ts";
 import type { SelfResult } from "../app/session-client.ts";
+import type { MfaMethod } from "../app/step-up.ts";
 import { type I18n, useI18n } from "../i18n/context.ts";
 import { type MessageKey, reasonKey } from "../i18n/translate.ts";
 import { routePath } from "../routes/route-table.ts";
@@ -25,6 +26,7 @@ import { AllowedDomainList } from "./me-allowed-domains.tsx";
 import { GuideModeChoice } from "./me-guide-mode.tsx";
 import { LocalBrowserList } from "./me-local-browsers.tsx";
 import { type AuthSetup, AuthSetupPanel, missingCount, useAuthSetup } from "./me-ndf-auth-setup.tsx";
+import { MfaSettings } from "./me-mfa.tsx";
 import { NotificationTargets } from "./me-notifications.tsx";
 import { UnderstandingList } from "./me-understandings.tsx";
 import { PLUGIN_SECRET_VIEWS, type PluginCounts, PluginList, PluginsAndSecrets } from "./me-plugins.tsx";
@@ -45,7 +47,7 @@ import type { PressAsk, SubmitContext, WriteOutcome } from "./shared/write.ts";
 import { CreateTeam } from "./team-create.tsx";
 import { MyWork } from "./work/my-work.tsx";
 
-// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ・進め方）・サインインの手段・NDF の認証（#895）・通知先・許可されたドメイン・手元の Chrome（フロントの名前は「PC の Chrome」）・プラグインとシークレット（フィーチャートグル plugins が Off の間は「シークレット」だけ）・委任（フロントの名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
+// R14 設定の「アカウント」。一般（利用者の表示・呼び名と言語と時刻帯・配色テーマ・進め方）・サインインの手段・多要素認証・NDF の認証（#895）・通知先・許可されたドメイン・手元の Chrome（フロントの名前は「PC の Chrome」）・プラグインとシークレット（フィーチャートグル plugins が Off の間は「シークレット」だけ）・委任（フロントの名前は Personal Access Token。サーバーの側ができるまで settings/served-items.ts が隠す）・所属チーム・ndf-home を項目に並べる
 // （users-and-teams.md の「フロントの決まり」、web-settings.md の「設定」）。手元のマシンは R19 の「自分のマシン」にある。
 // サインインの手段をつなぐ流れ（linkLogin）と今のログインの連携の解除（unlinkCurrent）は起動の組み立ての入口へ渡し、
 // 書き込みの部品（write.ts）を通さない（#28 の設計文書の「R14 の利用者の表示の移行」）
@@ -218,6 +220,7 @@ export function MeScreen(props: MeProps) {
   );
   const user = useScreenRead(userSpec, client, io);
   const row = valueOf(user);
+  const mfa = useState<readonly MfaMethod[] | null>(null);
   const notices = useState<number | null>(null);
   const domains = useState<number | null>(null);
   const browsers = useState<number | null>(null);
@@ -251,6 +254,7 @@ export function MeScreen(props: MeProps) {
         items={[
           profileItem(place),
           loginsItem(place),
+          mfaItem(place, mfa),
           authItem(place, authSetup),
           notificationsItem(place, notices),
           domainsItem(place, domains),
@@ -323,6 +327,16 @@ function loginsItem({ client, io, idps, unlinkCurrent, linkLogin, ownStorage = f
     state: "done",
     value: row.logins.map((l) => `${t(IDP_KEYS[l.idp])}（${l.account_label}）`).join(" ・ "),
     body: <Logins logins={row.logins} {...{ client, io, returnTo, idps, unlinkCurrent, linkLogin, ownStorage }} reload={user.reload} />,
+  };
+}
+
+function mfaItem({ client, io, t }: ItemPlace, [methods, setMethods]: ItemRead<readonly MfaMethod[]>): SettingsItem {
+  const kinds = [...new Set(methods?.map(({ kind }) => kind))];
+  return {
+    id: "mfa",
+    title: "settings.me.mfa",
+    ...countItem(methods?.length ?? null, t("settings.me.mfaNone"), () => kinds.map((kind) => t(`mfaBanner.kinds.${kind}`)).join(" ・ ")),
+    body: <MfaSettings {...{ client, io }} onMethods={setMethods} />,
   };
 }
 
