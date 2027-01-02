@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CommandRunner, StreamRunner } from "../src/command.ts";
 import type { StorageTarget } from "../src/storage-target.ts";
-import { createDockerHost, createReserveKeeper, createSessionResumes, guardDocker, guardStream, type ReserveKeeper, startsContainer } from "../src/storage-recovery.ts";
+import { createDockerHost, createReserveKeeper, createSessionResumes, guardDocker, guardStream, type ReserveKeeper, startLimitOf, startsContainer } from "../src/storage-recovery.ts";
 import type { Reserve } from "../src/storage-reserve.ts";
 
 // 予備タンクが無い間の判定と、満杯で Docker が止まったときの復旧（#1715。docs/nd-factory/disk-space.md の「予備タンクが無い間」「Docker が止まったときの復旧」）
@@ -262,5 +262,40 @@ describe("Docker Desktop を見て起こす", () => {
     expect(ran).toEqual(["pgrep -x com.docker.backend", "docker desktop restart", "open -a Docker"]);
     expect(await host.desktopRunning("docker_engine_linux")).toBeNull();
     expect(await host.restartDocker("docker_engine_linux")).toBe(false);
+  });
+});
+
+describe("始める指示をストレージの上限で始められなかったときの判定（#4264。detail/storage-reserve.md の「ストレージの上限で始められないとき」）", () => {
+  const reading = (freeGb: number) => ({ target: TARGET, freeBytes: freeGb * GB, totalBytes: 460 * GB, atMs: 0 });
+  const limitOf = (w: ReturnType<typeof world>, freeGb: number) => startLimitOf("storage_reserving", reading(freeGb), w.keeper);
+
+  // 停止の下限は 20 GB で、抜けるにはさらに 5 GB 要る
+  it.each([
+    [24, { capacity: { now: 436, limit: 435, unit: "GB", reduce: "remove" } }],
+    [25, { waiting: true }],
+  ])("停止の段階で空きが %d GB なら、抜けるのに要る空きがあるかで分ける", (freeGb, expected) => {
+    expect(startLimitOf("storage_low", reading(freeGb), world({ free: freeGb }).keeper)).toEqual(expected);
+  });
+
+  it("予備タンクを確かめる前は待たせ、片付けても足りずに諦めたら、今の値・上限・減らし方を返す。空きが戻れば、作り直すのを待たせる", async () => {
+    const w = world({ free: 25 });
+    expect(limitOf(w, 25)).toEqual({ waiting: true });
+    await w.tick();
+    // 停止の下限 20 GB・余裕 5 GB・予備タンク 5 GB を残す
+    expect(limitOf(w, 25)).toEqual({ capacity: { now: 435, limit: 430, unit: "GB", reduce: "remove" } });
+    expect(limitOf(w, 30)).toEqual({ waiting: true });
+  });
+
+  it("空きは足りるのに予備タンクを置けない間は、どちらとも言わない。足りなくなれば、足りないことを返す", async () => {
+    const w = world({ free: 100, sparse: true });
+    await w.tick();
+    expect(limitOf(w, 100)).toBeNull();
+    w.setFree(10);
+    await w.tick();
+    expect(limitOf(w, 10)).toMatchObject({ capacity: { reduce: "remove" } });
+  });
+
+  it.each(["storage_low", "storage_reserving"] as const)("空きを測れなければ、どちらとも言わない（%s）", (code) => {
+    expect(startLimitOf(code, null, world({ free: 1 }).keeper)).toBeNull();
   });
 });

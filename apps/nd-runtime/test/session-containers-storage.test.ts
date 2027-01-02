@@ -119,4 +119,36 @@ describe("PC のストレージ（#1761。docs/nd-factory/disk-space.md の「�
     stopped = false;
     expect(await process(m, instruction({ session_id: SES2, generation: 2 }))).toEqual([{ session_id: SES2, generation: 2, kind: "running" }]);
   });
+
+  const CAPACITY = { now: 435.1, limit: 435, unit: "GB", reduce: "remove" } as const;
+  describe.each([
+    ["storage_low", "停止の段階", { startsStopped: () => true }],
+    ["storage_reserving", "予備タンクを確かめる前", { containersAllowed: () => false }],
+  ] as const)("%s（%s）で始められないとき（#4264）", (code, _name, stopped) => {
+    const problemOf = async (over: object): Promise<unknown> => {
+      const [report] = await process(manager(fakeDocker(), { ...stopped, ...over }), instruction());
+      return report?.kind === "failed" ? report.problem : report;
+    };
+
+    it("待っても通らなければ、今の値・上限・減らし方を知らせに載せる", async () => {
+      expect(await problemOf({ startLimit: async () => ({ capacity: CAPACITY }) })).toEqual({ code, text: "", capacity: CAPACITY });
+    });
+
+    it("待てば空くなら、待てばよいことを知らせに載せる", async () => {
+      expect(await problemOf({ startLimit: async (given: string) => (given === code ? { waiting: true } : null) })).toEqual({ code, text: "", waiting: true });
+    });
+
+    it("判定を読めなければ、前の版と同じ形で知らせ、落ちたときは記録に残す", async () => {
+      const problems: string[] = [];
+      expect(await problemOf({ startLimit: async () => null })).toEqual({ code, text: "" });
+      expect(await problemOf({ startLimit: async () => await Promise.reject(new Error("測れない")), onProblem: (reason: string) => void problems.push(reason) })).toEqual({ code, text: "" });
+      expect(problems).toEqual(["start_limit_unread"]);
+    });
+  });
+
+  it("ストレージの上限でない失敗には、待ちも上限の値も載せない", async () => {
+    const [report] = await process(manager(fakeDocker(), { startLimit: async () => ({ waiting: true }) }), instruction({ carry: true }));
+    expect(report).toMatchObject({ kind: "failed", problem: { code: "carry_failed" } });
+    expect(report).not.toHaveProperty("problem.waiting");
+  });
 });

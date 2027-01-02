@@ -79,7 +79,7 @@ export function createInstructions(deps: InstructionDeps, { findPart, runStep }:
   const reportFailure = async (i: SessionInstruction, at: SessionStep, error: unknown): Promise<void> => {
     if (!(error instanceof SessionFailure)) deps.onProblem("session_error", { session_id: i.session_id });
     const showable = !isLogged(i.kind) || !(error instanceof SessionFailure) || error.text === "" || (await isMaskable(i));
-    const problem = error instanceof SessionFailure ? { code: error.code, text: masked(i.session_id, error.text) } : { code: UNEXPECTED[i.kind], text: "" };
+    const problem = error instanceof SessionFailure ? { code: error.code, text: masked(i.session_id, error.text), ...error.limit } : { code: UNEXPECTED[i.kind], text: "" };
     const trouble = { step: at, problem: problem.code, text: showable ? problem.text : "", relaunched: false };
     if (i.kind === "start") deps.onStartTrouble?.(i.session_id, trouble);
     else if (isLogged(i.kind)) deps.onInstructionFailed?.(i.session_id, { instruction: i.kind, ...trouble });

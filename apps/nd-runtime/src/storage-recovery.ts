@@ -1,8 +1,9 @@
 import type { HeartbeatContainers } from "@nd-factory/contracts/machine-endpoint";
+import type { StartLimit, StartLimitCode } from "@nd-factory/contracts/rows/local";
 import { type CommandRunner, createCommandRunner, type StreamRunner } from "./command.ts";
 import type { LogWriter } from "./logs.ts";
-import type { StorageReading } from "./storage.ts";
-import { type Reserve, reserveShortBytes } from "./storage-reserve.ts";
+import { floorsOf, RECOVER_MARGIN_BYTES, storageCapacity, type StorageReading } from "./storage.ts";
+import { type Reserve, reserveShortBytes, startFreeBytes } from "./storage-reserve.ts";
 import type { StorageTarget } from "./storage-target.ts";
 
 // 予備タンクの見張りと、満杯で Docker が止まったときの復旧（#1715。設計は docs/nd-factory/disk-space.md の「予備タンク」「Docker が止まったときの復旧」）。
@@ -159,9 +160,25 @@ export type ReserveKeeper = {
   hostState(docker: HeartbeatContainers["state"]): HeartbeatContainers["state"];
   /** 予備タンクを作れずに諦めたか、Docker を起こし直せなかった。起動の直後の、まだ確かめている間は偽（disk-space.md の「予備タンクが無い間」） */
   reserveMissing(): boolean;
+  /** 空きは足りたのに、予備タンクを置けなかった。待っても、空きを増やしても作れるとは限らない */
+  reserveUnplaceable(): boolean;
   /** Docker が止まっていて、nd-factory は起こさない（利用者が終えた・空きのある停止・休ませている） */
   dockerStopped(): boolean;
 };
+
+/**
+ * 始める指示をストレージの上限で始められなかったときに、待てば空くか、待っても通らないかを決める（detail/storage-reserve.md の「ストレージの上限で始められないとき」）。
+ * 停止の段階は、抜けるのに要る空きがもうあれば待てば戻る。予備タンクは、片付けても空きが足りずに諦めるまでは、確保が進むのを待てばよい。
+ * 測れないか、空きのほかの理由で予備タンクを置けなければ、どちらとも言えないので null
+ */
+export function startLimitOf(code: StartLimitCode, reading: StorageReading | null, keeper: Pick<ReserveKeeper, "reserveMissing" | "reserveUnplaceable">): StartLimit | null {
+  if (reading === null) return null;
+  const isLow = code === "storage_low";
+  if (!isLow && keeper.reserveUnplaceable()) return null;
+  const keepBytes = isLow ? floorsOf(reading.totalBytes).stop + RECOVER_MARGIN_BYTES : startFreeBytes(reading.totalBytes, false);
+  if (reading.freeBytes >= keepBytes || (!isLow && !keeper.reserveMissing())) return { waiting: true };
+  return { capacity: storageCapacity(reading, keepBytes) };
+}
 
 export function createReserveKeeper(deps: ReserveKeeperDeps): ReserveKeeper {
   let open = false;
@@ -174,6 +191,8 @@ export function createReserveKeeper(deps: ReserveKeeperDeps): ReserveKeeper {
   let shortLogged = false;
   /** 予備タンクを作ろうとして、足りないか作れずに諦めた。作れたら偽に戻す */
   let gaveUp = false;
+  /** 諦めた理由が、空きの不足でなく、置けなかったこと */
+  let unplaceable = false;
   /** Docker が動いていて予備タンクがある間に、最後に見た動いているセッション */
   let lastRunning: readonly string[] = [];
   /** 予備タンクを消して起こし直した後に、再開するセッション */
@@ -199,10 +218,12 @@ export function createReserveKeeper(deps: ReserveKeeperDeps): ReserveKeeper {
         if (made !== "created") {
           deps.logger.warn("storage_reserve_not_created", { result: made });
           gaveUp = true;
+          unplaceable = true;
           return;
         }
         continue;
       }
+      unplaceable = false;
       if (rounds >= CLEANUP_ROUNDS) {
         if (!shortLogged) deps.logger.warn("storage_reserve_short", { short_bytes: short, free_bytes: reading.freeBytes });
         shortLogged = true;
@@ -214,6 +235,7 @@ export function createReserveKeeper(deps: ReserveKeeperDeps): ReserveKeeper {
     }
     open = true;
     gaveUp = false;
+    unplaceable = false;
     rounds = 0;
     shortLogged = false;
     enter("ready");
@@ -293,6 +315,7 @@ export function createReserveKeeper(deps: ReserveKeeperDeps): ReserveKeeper {
     },
     allowed: () => open,
     reserveMissing: () => phase === "docker_not_restarted" || (!open && gaveUp),
+    reserveUnplaceable: () => !open && unplaceable,
     dockerStopped: () => phase === "docker_stopped",
     hostState: (docker) => {
       if (phase === "docker_not_restarted") return "docker_not_restarted";

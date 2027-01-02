@@ -69,6 +69,11 @@ export const sessionProblem = z.strictObject({ code: sessionProblemCode, text: z
  * （docs/nd-factory/refusal-rules.md の「断る・待たせる・減らすときに出すもの」）。ほかの失敗と、前の版の nd ランタイムでは、どちらも無い
  */
 export const failedProblem = sessionProblem.extend({ waiting: z.literal(true).optional(), capacity: capacity.optional() });
+// 始める指示をストレージの上限で始められなかったときの理由と、失敗の知らせに添えるもの（docs/nd-factory/detail/storage-reserve.md の「ストレージの上限で始められないとき」）
+export const startLimitCode = sessionProblemCode.extract(["storage_reserving", "storage_low"]);
+export type StartLimitCode = z.infer<typeof startLimitCode>;
+export const startLimit = z.union([z.strictObject({ waiting: z.literal(true) }), z.strictObject({ capacity })]);
+export type StartLimit = z.infer<typeof startLimit>;
 /** セッションのコンテナの行に残す理由。repositories_remaining は、repository_broken の text に載せなかった、壊れたリポジトリの残りの数（#4047）。載せきったか、前の版の行なら無い。
  * waiting は、断ったのでなく、ストレージが空くのを待っていること。resumes が真なら AI か仕組みが頼んだもので、空いたら自動で続け、偽なら人が押したもので、もう一度押すと通る。
  * capacity は、待っても通らない上限の今の値・上限・減らし方 */

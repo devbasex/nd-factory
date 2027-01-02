@@ -1,5 +1,5 @@
 import type { SessionInstruction, SessionReport } from "@nd-factory/contracts/machine-endpoint";
-import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts } from "@nd-factory/contracts/rows/local";
+import { branchName, REPOSITORY_BRANCHES_MAX, type RepositoryFacts, startLimitCode } from "@nd-factory/contracts/rows/local";
 import { dockerReadiness } from "@nd-factory/contracts/runtime-channel/session-containers";
 import { githubLogin } from "@nd-factory/contracts/values";
 import { exitCodeOf, isThemeTalk, missionBranchOf, SessionFailure } from "../session-containers.ts";
@@ -166,13 +166,27 @@ export function createStart(deps: InstructionDeps, parts: StartParts) {
     return await stages.startedReport(i, chosen, cloned, dockerProblem);
   };
 
+  /** ストレージの上限で始められなかった失敗に、待てば空くかと、今の値・上限・減らし方を添える。ほかの失敗と、判定を読めないときは、そのまま返す */
+  const withLimit = async (i: SessionInstruction, error: unknown): Promise<unknown> => {
+    if (!(error instanceof SessionFailure)) return error;
+    const code = startLimitCode.safeParse(error.code);
+    if (!code.success) return error;
+    try {
+      const limit = (await deps.startLimit?.(code.data)) ?? null;
+      return limit === null ? error : new SessionFailure(error.code, error.text, error.exitCode, limit);
+    } catch {
+      if (deps.signal?.aborted !== true) deps.onProblem("start_limit_unread", { session_id: i.session_id });
+      return error;
+    }
+  };
+
   const start = async (i: SessionInstruction, step: Step): Promise<SessionReport> => {
     try {
       return await startSession(i, step);
     } catch (error) {
       // 始められなかったセッションに、証明を残さず、頼み続けない
       await deps.holdConnectorProof?.(i.session_id);
-      throw error;
+      throw await withLimit(i, error);
     } finally {
       // 途中でコンテナを作り直していれば、置いたファイルも消えている。次のハートビートで置き直す
       parts.kept.forgetPlaced(i.session_id);

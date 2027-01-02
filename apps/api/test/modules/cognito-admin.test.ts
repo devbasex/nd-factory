@@ -174,6 +174,15 @@ describe("createCognitoAdmin.getUser", () => {
     expect((await admin.getUser(USERNAME))?.emailVerified).toBe(false);
   });
 
+  it.each([
+    ["会社のドメイン", "Example.com", "example.com"],
+    ["空の文字列", "", undefined],
+    ["長すぎる値", "a".repeat(254), undefined],
+  ])("custom:hd が%sなら、小文字へそろえるか、無いものとして返す", async (_name, value, expected) => {
+    const { admin } = adminOver([{ statusCode: 200, body: { Username: USERNAME, UserAttributes: [{ Name: "sub", Value: "s" }, { Name: "custom:hd", Value: value }] } }]);
+    expect((await admin.getUser(USERNAME))?.hostedDomain).toBe(expected);
+  });
+
   it("利用者が無ければ null（UserNotFoundException は投げない）", async () => {
     const { admin } = adminOver([NOT_FOUND]);
     await expect(admin.getUser(USERNAME)).resolves.toBeNull();

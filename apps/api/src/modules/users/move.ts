@@ -4,7 +4,7 @@ import type { Db, StoredRow, TableName } from "@nd-factory/core/db";
 import type { Id } from "@nd-factory/core/ids";
 import { candidateTeamsOf } from "../teams/seats-of.ts";
 import { load } from "./load.ts";
-import { buildLink, type Loaded } from "./writes.ts";
+import { buildLink, type ConfirmedLink, type Loaded } from "./writes.ts";
 
 // ログインの移し（#720。docs/nd-factory/detail/signin.md の「ログインを移す」）。つなぐアカウントが別の利用者に結ばれていて、その利用者が空なら、
 // ログインを今の利用者へ移し、空の利用者を消す。空でなければ移さず、残っているものを返す
@@ -106,7 +106,7 @@ export async function readMove(db: Db, link: LoginLinkRow): Promise<MoveRead | n
  *     元の利用者で始めたセッションの token を通さない。
  * [5] 元の利用者のログインの組と [6] 利用者の行を、読んだ version を条件に消す。[7] 元の利用者に解除の予約が無いことを照らす
  */
-export function buildMove(link: Loaded<LoginLinkRow>, user: Loaded<UserRow>, read: MoveRead, nowIso: string, confirmed: { readonly idempotencyKey: string; readonly emailVerified: boolean }): TransactItem[] {
+export function buildMove(link: Loaded<LoginLinkRow>, user: Loaded<UserRow>, read: MoveRead, nowIso: string, confirmed: ConfirmedLink): TransactItem[] {
   const [used, pair, , , count] = buildLink(link, user, nowIso, confirmed);
   const { candidate_auth_time: boundAuthTime, candidate_username: username } = link.row;
   if (used === undefined || pair === undefined || count === undefined || boundAuthTime === undefined || username === undefined) throw new Error("移す流れの行に、つなぐ主体が無い");

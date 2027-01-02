@@ -15,6 +15,9 @@ export const idp = z.enum(["google", "github"]);
 // ログインの組の account_label・招待の email・invitations.create の入力が同じこの定義を使い、照合（招待を受ける人のメールとの一致）が大文字小文字に左右されない
 export const emailLabel = z.string().trim().toLowerCase().min(1).max(254);
 
+// サインインに使った Google アカウントの会社のドメイン（Google の hd）。小文字へそろえ、1〜253 字
+export const hostedDomain = z.string().trim().toLowerCase().min(1).max(253);
+
 // 利用者（USER#<利用者> / USER）。上書き。
 // login_count は結んだログインの数（1 以上）。初めてのサインインの sessions.create が 1 で書き、logins.create が 1 足し、
 // logins.delete が「2 以上」を条件に 1 引く（docs/nd-factory/detail/signin.md の「ログインを外す」）
@@ -56,6 +59,8 @@ export const loginRow = overwriteRow(1, {
   account_label: emailLabel.optional(),
   // IdP がそのメールアドレスを確かめ済みとして返したか。招待を受けるときのメールの照合は、真のログインだけを数える
   email_verified: z.boolean(),
+  // Google の hd。個人の Google アカウントと GitHub のログイン、この列を足す前の行は持たない。認可には使わない
+  hosted_domain: hostedDomain.optional(),
 });
 export type LoginRow = z.infer<typeof loginRow>;
 export const loginKey = (row: LoginRow): RowKey => ({ pk: `USER#${row.user_id}`, sk: `LOGIN#${row.idp}#${row.subject}` });

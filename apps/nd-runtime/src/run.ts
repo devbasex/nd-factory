@@ -225,6 +225,7 @@ async function assemble(base: RunBase, enter: EnterStep) {
     containersAllowed,
     featureFlags,
     startsStopped: () => startsStopped(storage.stage()),
+    startLimit: async (code) => await storage.startLimit(code),
     beforeSidecar: async (sessionId) => await storage.release(sessionId),
     onSecretsPlaced: (sessionId) => queues.secretsPlaced(sessionId),
     onSessionStopped: async (sessionId, isRestarting) => await localEnvs.sessionStopped(sessionId, isRestarting),

@@ -11,7 +11,7 @@ import { newCodeVerifier, newIdempotencyKey, type Id } from "@nd-factory/core/id
 import type { UserModuleDeps } from "./index.ts";
 import { load } from "./load.ts";
 import { buildMove, readMove, remainingOf, type MoveBlocker } from "./move.ts";
-import { buildLink, type Loaded } from "./writes.ts";
+import { buildLink, type ConfirmedLink, type Loaded } from "./writes.ts";
 
 // login_links.create・logins.create（詳細設計「利用者のモジュール」、全体の詳細設計の verifyLoginToLink の (1)〜(5)）。
 // 流れの行（USER#<利用者> / LINK#<流れの ID>）を open で書き、交換のアイテムが verified へ、確定のアイテムが結ぶのと同じトランザクションで used へ進める。
@@ -200,7 +200,7 @@ async function confirmed(deps: UserModuleDeps, ctx: HandlerContext, link: Loaded
   }
   const user = await load(ctx.db, userCodec, { pk: `USER#${row.user_id}`, sk: "USER" });
   if (user === null) throw new Error("利用者の行が無い");
-  const settled = { idempotencyKey: input.idempotency_key, emailVerified: candidate.emailVerified };
+  const settled: ConfirmedLink = { idempotencyKey: input.idempotency_key, emailVerified: candidate.emailVerified, ...(candidate.hostedDomain === undefined ? {} : { hostedDomain: candidate.hostedDomain }) };
   if (row.candidate_owner_id !== undefined) return moved(deps, ctx, link, user, settled);
   const writes = buildLink(link, user, deps.clock.iso(), settled);
   // 並べた件の番号: 流れの行・ログインの組・一意の行・対応の行・利用者の行。利用者の行は外れたら組み直す
@@ -216,7 +216,7 @@ async function moved(
   ctx: HandlerContext,
   link: Loaded<LoginLinkRow>,
   user: Loaded<UserRow>,
-  settled: { readonly idempotencyKey: string; readonly emailVerified: boolean },
+  settled: ConfirmedLink,
 ): Promise<HandlerOutput> {
   const row = link.row;
   const remaining = (await remainingFor(ctx, row)) ?? [];

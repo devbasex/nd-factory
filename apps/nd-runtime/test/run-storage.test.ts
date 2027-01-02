@@ -23,7 +23,7 @@ afterEach(async () => {
 
 function setup({ missing = false, sessions = [{ session_id: "ses_1", state: "running" }, { session_id: "ses_2", state: "stopped" }] as readonly { session_id: string; state: string }[] | null } = {}) {
   const seen = { wakes: 0, nowMs: START, interrupted: [] as (readonly string[])[], power: null as Pick<PowerWatchDeps, "onEvent" | "onSlept"> | null, powerStopped: false, keeperDeps: null as ReserveKeeperDeps | null };
-  const keeper: ReserveKeeper = { tick: async () => undefined, allowed: () => true, hostState: (state) => state, reserveMissing: () => missing, dockerStopped: () => false };
+  const keeper: ReserveKeeper = { tick: async () => undefined, allowed: () => true, hostState: (state) => state, reserveMissing: () => missing, reserveUnplaceable: () => false, dockerStopped: () => false };
   const logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
   const base = {
     dir,

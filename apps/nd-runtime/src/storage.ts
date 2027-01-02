@@ -1,6 +1,7 @@
 import { appendFile, mkdir, readdir, readFile, rm, stat, statfs } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { SMALL_DISK_GB, STOP_FLOOR_GB } from "@nd-factory/contracts/pc-requirements";
+import type { Capacity } from "@nd-factory/contracts/capacity";
 import { machineStorage, type MachineStorage, STORAGE_STAGES, STORAGE_TOP_MAX, type StorageLogLine, type storageReason, type StorageStage } from "@nd-factory/contracts/rows/local";
 import type { z } from "zod";
 import { writeRelayFile } from "./approval-triages.ts";
@@ -71,6 +72,16 @@ export function floorsOf(totalBytes: number): Floors {
   if (totalBytes >= SMALL_DISK_BYTES) return FLOORS.large;
   const { attention, throttle, stop } = FLOORS.small;
   return { attention: totalBytes * attention, throttle: totalBytes * throttle, stop: totalBytes * stop };
+}
+
+/**
+ * 空きが足りないときの、今の値・上限・減らし方。`keepBytes` は残しておく空き、`neededBytes` はこれから使う見込みの量。
+ * 今の値は使っている量で、切り上げと切り捨てで、上限を超えて見えるようにする
+ */
+export function storageCapacity({ freeBytes, totalBytes }: { readonly freeBytes: number; readonly totalBytes: number }, keepBytes: number, neededBytes = 0): Capacity {
+  const now = Math.ceil(((totalBytes - freeBytes + neededBytes) / GB) * 10) / 10;
+  const limit = Math.floor((Math.max(0, totalBytes - keepBytes) / GB) * 10) / 10;
+  return { now, limit, unit: "GB", reduce: "remove" };
 }
 
 type Sample = { readonly atMs: number; readonly freeBytes: number };

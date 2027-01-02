@@ -1,12 +1,13 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { readRow } from "../src/row-codec.ts";
 import { expireAtSeconds, type RowKey, SEQ_DIGITS, seqKey } from "../src/rows/common.ts";
 import { decisionState, deliveryState } from "../src/rows/decisions.ts";
 import { destinationKind, noticeKind } from "../src/rows/notices.ts";
 import { invitationRow, seatRole } from "../src/rows/teams.ts";
 import { usageKind } from "../src/rows/usage.ts";
-import { emailLabel, GITHUB_CODE_KEEP_MS, idp, loginLinkState, loginRow } from "../src/rows/users.ts";
+import { emailLabel, GITHUB_CODE_KEEP_MS, idp, loginCodec, loginLinkState, loginRow } from "../src/rows/users.ts";
 import { defineTables, type RowSpec, SETTLED_INDEXES, TABLE_PURPOSES, TABLES, type TableSpec, TableSpecError } from "../src/tables.ts";
 import { AT, id, PRJ, ROW_CASES, USR } from "./fixtures/rows.ts";
 
@@ -566,6 +567,13 @@ describe("メールの正規形 emailLabel（#4）", () => {
     expect(emailLabel.safeParse("   ").success).toBe(false);
     expect(emailLabel.safeParse(`${"a".repeat(242)}@example.com`).success).toBe(true);
     expect(emailLabel.safeParse(`${"a".repeat(243)}@example.com`).success).toBe(false);
+  });
+
+  it("ログインの組は、hosted_domain を足す前の行も読め、値が無いものとして返る", () => {
+    const { hosted_domain: _domain, ...before } = ROW_CASES["login"]!.sample as Record<string, unknown>;
+    const read = readRow(loginCodec, { ...before, pk: `USER#${String(before["user_id"])}`, sk: `LOGIN#${String(before["idp"])}#${String(before["subject"])}` });
+    if (!read.ok) throw new Error(read.reason);
+    expect(read.row.hosted_domain).toBeUndefined();
   });
 
   it("ログインの組は account_label（任意）と email_verified（必須）を持ち、招待の行は email を持つ", () => {

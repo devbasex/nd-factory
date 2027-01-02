@@ -6,6 +6,8 @@ import {
   CognitoIdentityProviderClient,
   type CognitoIdentityProviderClientConfig,
 } from "@aws-sdk/client-cognito-identity-provider";
+import { HOSTED_DOMAIN_ATTRIBUTE } from "@nd-factory/contracts/api-env";
+import { hostedDomain } from "@nd-factory/contracts/rows/users";
 import type { CognitoAdmin, CognitoAdminUser } from "@nd-factory/core/auth";
 import type { Logger } from "@nd-factory/core/log";
 
@@ -74,11 +76,14 @@ export function createCognitoAdmin(client: CognitoIdentityProviderClient, userPo
       const attrs = new Map((out.UserAttributes ?? []).map((a) => [a.Name, a.Value] as const));
       const sub = attrs.get("sub");
       if (sub === undefined || sub === "") throw new Error("利用者の属性 sub が無い");
+      // 表示の初めの値にだけ使うので、形の合わない値でサインインを止めず、無いものとして扱う
+      const domain = hostedDomain.safeParse(attrs.get(`custom:${HOSTED_DOMAIN_ATTRIBUTE}`));
       return {
         sub,
         identities: parseIdentities(attrs.get("identities")),
         email: attrs.get("email") ?? null,
         emailVerified: attrs.get("email_verified") === "true",
+        ...(domain.success ? { hostedDomain: domain.data } : {}),
       };
     },
 
