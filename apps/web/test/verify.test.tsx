@@ -236,7 +236,7 @@ describe("受け入れテストの依頼の答え（#2717）", () => {
   it.each<[string, Partial<Verify>, string[]]>([
     ["受け入れテストで、着手の条件がある", { acceptance_test_id: "acme-row-1", has_condition: true }, ["期待どおり", "期待と違う", "できない・後で"]],
     ["受け入れテストで、着手の条件の有無が分からない", { acceptance_test_id: "acme-row-1" }, ["期待どおり", "期待と違う", "できない・後で"]],
-    ["受け入れテストで、着手の条件が無い", DONE_ASK, ["済んだ", "できない"]],
+    ["受け入れテストで、着手の条件が無い", DONE_ASK, ["済んだ", "期待と違う", "できない"]],
     ["行の ID の無い検証依頼で、着手の条件が無い", { has_condition: false }, ["期待どおり", "期待と違う", "できない・後で"]],
   ])("%s依頼のボタン", (_name, fields, expected) => {
     expect(buttons({ ...VERIFY, ...fields })).toEqual(expected);
@@ -260,9 +260,9 @@ describe("受け入れテストの依頼の答え（#2717）", () => {
     expect(decision.sent).toEqual([{ answer: "cannot", reason: "ログインできない" }]);
   });
 
-  it("着手の条件がある依頼の期待と違うは、手順を選んでも、見えたことを書くまで送らない", () => {
+  it.each([true, false])("期待と違うは（着手の条件の有無: %s）、手順を選んでも、見えたことを書くまで送らない", (has_condition) => {
     const decision = decisionOf();
-    const { host } = render(<VerifyAnswers approval={APPROVAL} verify={{ ...DONE_ASK, has_condition: true }} decision={decision} />);
+    const { host } = render(<VerifyAnswers approval={APPROVAL} verify={{ ...DONE_ASK, has_condition }} decision={decision} />);
     click(buttonNamed(host, "期待と違う"));
     click(host.querySelector("input[type='radio'][value='1']"));
     click(buttonNamed(host, "期待と違うと回答する"));
@@ -272,9 +272,9 @@ describe("受け入れテストの依頼の答え（#2717）", () => {
     expect(decision.sent).toEqual([{ answer: "different", step: 1, reason: "一覧が開いた" }]);
   });
 
-  it("先に出す選択肢も、ボタンと同じ 2 つにする", () => {
+  it("先に出す選択肢も、ボタンと同じ 3 つにする", () => {
     const { options } = outlineOf({ ...APPROVAL, material: { ...APPROVAL.material, verify: DONE_ASK } }, createTranslator("ja"));
-    expect(options.map(({ label }) => label)).toEqual(["済んだ", "できない"]);
+    expect(options.map(({ label }) => label)).toEqual(["済んだ", "期待と違う", "できない"]);
   });
 });
 

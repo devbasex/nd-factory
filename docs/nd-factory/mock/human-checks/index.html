@@ -215,8 +215,8 @@ function guideHtml(r) {
 }
 const mock = (step, text) => `<button type="button" class="mockop" data-step="${step}">（モック）${text}</button>`;
 function turnHtml(r, run) {
-  if (S.form === "different") return `<label for="seen">見えたこと（何が違ったか）</label><textarea id="seen" placeholder="例: 通知を押すと、承認待ちでなく一覧が開いた"></textarea><small>このまま Issue に書きます。秘密の値は書かないでください。</small>${run.instead ? "<small>環境が違うせいなら、「後で」を選ぶと実機でやり直せます。</small>" : ""}<div class="acts"><button type="button" data-cancel>戻る</button><button type="button" class="pri grow" data-word="different" disabled>だめと答える</button></div>`;
-  if (run.state === "middle") return `<div class="box" role="status"><b>あなたの番です（続きは AI が進めます）</b><p>GitHub にログインしてください。パスワードは AI に見せずに入力できます。</p><p>開く所: ${link("https://github.com/login")}</p></div><div class="acts"><button type="button" class="pri grow" data-step="resume">済んだ</button><button type="button" class="grow" data-word="later">できない</button></div>`;
+  if (S.form === "different") return `<label for="seen">見えたこと（何が違ったか）</label><textarea id="seen" placeholder="例: 通知を押すと、承認待ちでなく一覧が開いた"></textarea><small>このまま Issue に書きます。秘密の値は書かないでください。</small>${run.instead ? "<small>環境が違うせいなら、「後で」を選ぶと実機でやり直せます。</small>" : ""}<div class="acts"><button type="button" data-cancel>戻る</button><button type="button" class="pri grow" ${run.state === "middle" ? 'data-step="resume" data-report disabled>期待と違うと回答する' : 'data-word="different" data-report disabled>だめと答える'}</button></div>`;
+  if (run.state === "middle") return `<div class="box" role="status"><b>あなたの番です（続きは AI が進めます）</b><p>GitHub にログインしてください。パスワードは AI に見せずに入力できます。</p><p>開く所: ${link("https://github.com/login")}</p></div><div class="acts"><button type="button" class="pri grow" data-step="resume">済んだ</button><button type="button" class="grow" data-form="different">期待と違う</button><button type="button" class="grow" data-word="later">できない</button></div>`;
   const front = run.front ? "<p>続きのページを Chrome の前面に出しました。</p>" : "";
   const url = r.guide?.open.startsWith("https://") ? r.guide.open : "https://staging.example.com/approvals";
   return `<div class="box" role="status"><b>あなたの番です</b><p>AI が、始める前の準備を済ませました。</p>${front}<p>開く所: ${link(url)}</p><p>すること: ${r.guide?.do ?? "設定のページを開き、前の値が残っているかを見る"}</p></div>
@@ -239,9 +239,9 @@ function actionHtml(r) {
   const run = runOf(r), state = run?.state;
   const talk = '<button type="button" class="grow" data-go="talk">会話を開く</button>';
   if (state === "sending") return `<p class="box" role="status">${run.word === "unneeded" ? "要らないことを、" : ""}「${SESSION}」のオーガナイザーに送っています。応答の途中なので、次の切れ目で届きます。</p><div class="acts"><button type="button" data-withdraw>取り下げる</button>${mock(run.word === "unneeded" ? "gone" : "running", "届く")}</div>`;
-  if (state === "failed") return `<p class="box ng" role="alert">オーガナイザーに届きませんでした: 会話が終わっています。</p><div class="acts"><button type="button" class="pri grow" data-send>もう一度送る</button>${talk}</div>`;
+  if (state === "failed") return `<p class="box ng" role="alert">オーガナイザーに届きませんでした: 会話が終わっています。</p><div class="acts"><button type="button" class="pri grow" data-report>もう一度送る</button>${talk}</div>`;
   if (state === "other") return `<p class="box" role="status">S12「通知を直す」でテスト中です。</p><div class="acts"><button type="button" class="grow">S12 の会話を開く</button></div>`;
-  if (state === "running") return `<p class="box" role="status">AI が進めています。あなたの番になったら、ここに出します。</p><div class="acts">${talk}<button type="button" class="grow" data-send>もう一度送る</button>${mock("turn", "人の番になる")}</div>`;
+  if (state === "running") return `<p class="box" role="status">AI が進めています。あなたの番になったら、ここに出します。</p><div class="acts">${talk}<button type="button" class="grow" data-report>もう一度送る</button>${mock("turn", "人の番になる")}</div>`;
   if (state === "turn" || state === "middle") return turnHtml(r, run);
   if (state === "saving") return `<p class="box" role="status">答えを #${r.issue} に反映しています…</p><div class="acts">${mock(run.word === "different" ? "bug" : "done", "反映を終える")}</div>`;
   if (state) return resultHtml(r, run);
@@ -315,7 +315,7 @@ document.querySelector(".frame").addEventListener("click", (e) => {
     held.wait = WAITS[held.wait].next;
     if (held.wait === null) { S.held = S.held.filter((h) => h !== held); S.rows.push(held.row); }
   }
-  else if (d.step === "resume") run.state = "running";
+  else if (d.step === "resume") { run.state = "running"; S.form = null; }
   else if (d.step === "turn") Object.assign(run, { state: "turn", front: placeOf(r) === PLACES[1] && env() !== null && !env().phone });
   else if (d.step) run.state = d.step;
   else if (d.form) S.form = d.form;
@@ -327,7 +327,7 @@ document.querySelector(".frame").addEventListener("click", (e) => {
   if (d.form) $("seen").focus();
 });
 $("side").addEventListener("change", (e) => { if (e.target.id === "place") { S.place = e.target.value; draw(); $("place").focus(); } });
-$("side").addEventListener("input", (e) => { if (e.target.id === "seen") document.querySelector("[data-word=different]").disabled = e.target.value.trim() === ""; });
+$("side").addEventListener("input", (e) => { if (e.target.id === "seen") document.querySelector("[data-report]").disabled = e.target.value.trim() === ""; });
 for (const id of ["scene", "env", "view", "color"]) {
   if (query.has(id)) $(id).value = query.get(id);
   $(id).onchange = id === "scene" ? play : draw;

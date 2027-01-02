@@ -275,8 +275,8 @@ function Turn({ client, io, container, search, test, lists, approvalId, onEnded 
   const { read, approval } = open;
   const verify = approval?.material?.verify;
   const answer = approval?.state === "answered" ? approval.answer : null;
-  // 「済んだ」の後は AI が続け、「後で」の後は始めていない状態に戻るので、終わりにしない
-  const word = answer?.word === "different" || (answer?.word === "as_expected" && !isDoneAsk(verify)) ? answer.word : null;
+  // 着手の条件の無い依頼は、答えても行が一覧に残って AI が続け、「後で」の後は始めていない状態に戻るので、終わりにしない
+  const word = !isDoneAsk(verify) && (answer?.word === "different" || answer?.word === "as_expected") ? answer.word : null;
   useEffect(() => {
     if (word !== null) onEnded({ test, word, approvalId });
   }, [word]);
