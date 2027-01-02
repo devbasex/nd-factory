@@ -37,14 +37,20 @@ function setup({ isOn = true, targets = "[]" } = {}) {
   const calls: string[] = [];
   const written: string[] = [];
   const problems: string[] = [];
-  const at = { isOn, script: async (mode: string): Promise<CommandResult> => ok(mode === "check" ? JSON.stringify({ state, seen: SEEN }) : await token()) };
+  const hooks = { onReport: (): void => undefined };
+  /** スクリプトが途中で標準エラー出力に出す文 */
+  const told: Record<"check" | "apply", readonly string[]> = { check: [], apply: [] };
+  const at = { isOn, told, script: async (mode: string): Promise<CommandResult> => ok(mode === "check" ? JSON.stringify({ state, seen: SEEN }) : await token()) };
   const setups = createCloudSetupManager({
     docker: async (args, opts) => {
       const line = args.join(" ");
       calls.push(line);
       const input = opts?.input ?? "";
       const mode = /^mode='(check|apply)'$/m.exec(input)?.[1];
-      if (mode !== undefined) return await at.script(mode);
+      if (mode !== undefined) {
+        for (const text of at.told[mode as "check" | "apply"]) opts?.onOutput?.(text);
+        return await at.script(mode);
+      }
       if (input.includes("list-accounts") || line.includes("gcloud projects list")) return ok(targets);
       if (line.includes("get-caller-identity")) return ok("arn:aws:iam::123456789012:user/ops\n");
       return ok(line.includes("get-value account") ? "ops@example.com\n" : "");
@@ -72,7 +78,7 @@ function setup({ isOn = true, targets = "[]" } = {}) {
     containers: { prepareLogin: async () => undefined, cloudSetupArgs: async (name) => ["run", name], cloudSetups: async () => [] },
     isOn: () => at.isOn,
     now: () => Date.now(),
-    onReport: () => undefined,
+    onReport: () => hooks.onReport(),
     onProblem: (reason) => problems.push(reason),
   });
   const order = (fields: object): void => setups.accept([{ setup_id: ID, ...fields } as CloudSetupOrder]);
@@ -92,7 +98,7 @@ function setup({ isOn = true, targets = "[]" } = {}) {
   };
   const runs = () => calls.filter((line) => line.startsWith("run ")).length;
   const removed = () => calls.filter((line) => line === `rm --force nd-cloud-${ID}`).length;
-  return { at, setups, calls, written, problems, order, start, until, paste, runs, removed };
+  return Object.assign(hooks, { at, setups, calls, written, problems, order, start, until, paste, runs, removed });
 }
 afterEach(() => vi.useRealTimers());
 
@@ -125,10 +131,18 @@ describe("ログインの形ごとに、実行の前の確かめまで進む", (
   });
 });
 
+it("選べる対象が上限を超えたら、入らなかった数も知らせる", async () => {
+  const at = setup({ targets: JSON.stringify(Array.from({ length: 203 }, (_, n) => ({ projectId: `acme-${n}`, name: "Acme" }))) });
+  at.start({ cloud: "gcp" });
+  await at.paste();
+  const { targets, remaining_targets } = await at.until("choosing");
+  expect([targets.length, remaining_targets]).toEqual([200, 3]);
+});
+
 it("途中で失敗した後にもう一度始めると、新しいコンテナで最後まで進む", async () => {
   const at = setup();
   const working = at.at.script;
-  at.at.script = async (mode) => (mode === "check" ? await working(mode) : { code: 1, stdout: "", stderr: "[detail]\nsecret\n[stopped]\n[denied]\n" });
+  at.at.script = async (mode) => (mode === "check" ? await working(mode) : { code: 1, stdout: "", stderr: "[detail]\nsecret\n[stopped]\n[denied] iam:CreateRole iam:TagRole <secret>\n" });
   const go = async () => {
     at.start();
     await at.paste();
@@ -136,11 +150,28 @@ it("途中で失敗した後にもう一度始めると、新しいコンテナ�
     at.order({ kind: "apply", seen: SEEN, candidate: null });
   };
   await go();
-  expect(await at.until("failed")).toEqual({ setup_id: ID, kind: "failed", problem: "denied" });
+  expect(await at.until("failed")).toEqual({ setup_id: ID, kind: "failed", problem: "denied", missing_permissions: ["iam:CreateRole", "iam:TagRole"] });
   at.at.script = working;
   await go();
   expect(await at.until("result")).toMatchObject({ result: { candidates: [candidate] } });
   expect([at.runs(), at.removed()]).toEqual([2, 2]);
+});
+
+it("実行の段を、始めた順に 1 回ずつ知らせる。調べ直しで前の段に戻さず、確かめの前に調べる段は知らせない", async () => {
+  const at = setup();
+  at.at.told.check = ["[progress] [stepLook]\n"];
+  // 行の途中で分かれて届く。調べ直しと、クラウドの文が混ざる
+  at.at.told.apply = ["[progress] [step", "Look]\n[progress] [stepServices]\nsecret [progress] [stepPool]\n", "[progress] [stepLook]\n[progress] [stepProvider]\n"];
+  const steps: string[] = [];
+  at.start();
+  await at.paste();
+  await at.until("checked");
+  expect(at.setups.reports()).toEqual([]);
+  const add = at.setups.reports;
+  at.onReport = () => void steps.push(...add().flatMap((report) => (report.kind === "step" ? [report.step] : [])));
+  at.order({ kind: "apply", seen: SEEN, candidate: null });
+  await at.until("result");
+  expect([...new Set(steps)]).toEqual(["look", "services", "provider", "save"]);
 });
 
 it("違うコードを貼り付けたら、ログインの失敗として知らせ、片付ける", async () => {
@@ -181,9 +212,9 @@ it("起こし直して鍵を失った準備の指示には、失敗を知らせ�
 });
 
 describe("フィーチャートグル cloud_setup", () => {
-  it("nd ランタイムは機能 cloud_setup を知らせ、トグルの既定は Off である", () => {
+  it("nd ランタイムは機能 cloud_setup を知らせ、トグルの既定は On である", () => {
     expect(RUNTIME_FEATURES).toContain("cloud_setup");
-    expect(FEATURE_FLAGS.cloud_setup.defaultValue).toBe(false);
+    expect(FEATURE_FLAGS.cloud_setup.defaultValue).toBe(true);
   });
 
   it("Off の間は、指示が届いてもコンテナを 1 つも作らない。途中で Off になったら止めて片付ける", async () => {

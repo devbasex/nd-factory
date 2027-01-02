@@ -16,6 +16,134 @@
       "undone": "Undone. Applies the next time a session starts or resumes",
       "removeNote": "Removing this keeps the role and trust settings in your cloud. Delete them there if you no longer need them",
       "transferNote": "The cloud federation settings are not carried over. The role and trust settings in your cloud remain",
+      "auto": {
+        "start": "Set up automatically",
+        "again": "Set up automatically again",
+        "redo": "Set up again",
+        "lead": "It grants read-only access. “Set up automatically” is for people who can sign in to the cloud themselves. If someone else manages your cloud, use “Ask an administrator”",
+        "machine": "PC to use",
+        "unread": "Could not load the state of the automatic setup",
+        "machinesUnread": "Could not load your PCs. Check your connection and wait a moment",
+        "noMachine": "“Set up automatically” runs on your PC. No PC is connected now. Turn on your PC and connect it to nd-factory to use this",
+        "oldRuntime": "The nd runtime on your connected PC is too old for “Set up automatically”. Update the nd runtime to use this",
+        "openMachines": "Open PC settings",
+        "adminWorks": "“Ask an administrator” works without a connected PC",
+        "onMachine": "Preparing on {{name}}",
+        "started": "Automatic setup started",
+        "codeSent": "Code sent",
+        "targetSent": "Choice sent",
+        "confirmed": "Setup started",
+        "cancelled": "Automatic setup canceled",
+        "requested": "Connecting to your PC",
+        "preparing": "Getting sign-in ready on your PC. The first time takes a few minutes",
+        "login": "Sign in to {{cloud}}",
+        "loginLead": {
+          "aws": "1. Open the AWS page and sign in with the account to prepare. You choose the account on the AWS page. You need administrator permissions that can create a role",
+          "gcp": "1. Open the Google page and allow access with the account that manages the project to prepare"
+        },
+        "loginPortal": "Open the AWS page, check that it shows the same code, and allow access. The next step starts on its own",
+        "openSite": "Open the {{cloud}} page",
+        "copyUrl": "Copy URL",
+        "waitingApproval": "Waiting for you to allow access on the AWS page",
+        "pasteLead": "2. Paste the code shown on the {{cloud}} page",
+        "code": "Code",
+        "next": "Next",
+        "checking": "Checking the sign-in and looking at the existing setup",
+        "loginOnce": "This sign-in is used only for the setup and is deleted when it finishes or fails. Your own {{cloud}} sign-in on the PC is not touched",
+        "portal": "Sign in with your company’s access portal (IAM Identity Center)",
+        "portalLead": "For people who enter their company’s AWS from an access portal page. Ask your AWS administrator for the start URL and the Region",
+        "portalStart": "Sign in with the access portal",
+        "target": {
+          "aws": "Choose the account to use",
+          "gcp": "Choose the project to use"
+        },
+        "targetLabel": {
+          "aws": "Account and role",
+          "gcp": "Project"
+        },
+        "choose": "Choose one",
+        "moreTargets": "{{number}} more exist but cannot be shown here. If the one you want is not listed, press “Cancel” and use “Ask an administrator”",
+        "looking": "Looking at the existing setup",
+        "confirmTitle": "Check and run",
+        "signedInAs": "Signed in as",
+        "makes": "Creates",
+        "grants": "Grants",
+        "makesOf": {
+          "aws": "One role that only this project can use, and a registration that trusts nd-factory (an OIDC identity provider, only if missing)",
+          "gcp": "One Workload Identity pool and one provider. The APIs it needs are also turned on"
+        },
+        "grantsOf": {
+          "aws": "Read only (ReadOnlyAccess)",
+          "gcp": "Read only (roles/viewer)"
+        },
+        "existing": "Something this project can use already exists. Nothing new is created, and its permissions do not change",
+        "readsData": "Even read-only access includes the contents of some stored data. Only sessions of “{{project}}” can use this access",
+        "hidden": "There may be other permissions. Some places, such as folders or the organization, could not be read",
+        "confirm": "Set up with this",
+        "running": "Setting up",
+        "closable": "This continues even if you close the page",
+        "marks": {
+          "done": "Done",
+          "now": "Running",
+          "stopped": "Stopped",
+          "next": "Not started"
+        },
+        "steps": {
+          "look": "Look at the existing setup",
+          "services": "Turn on the APIs it needs",
+          "pool": "Prepare the pool",
+          "provider": "Prepare the identity provider",
+          "role": "Create the role",
+          "permission": "Grant read access",
+          "save": "Save the setting"
+        },
+        "missing": "Missing permissions: {{permissions}}",
+        "missingUnknown": "The names of the missing permissions are not known. The account you signed in with may have no account or project it can use",
+        "problems": {
+          "denied": {
+            "reason": "Stopped because a permission is missing",
+            "next": "Use “Ask an administrator” to ask someone who has this permission, or have it granted to you and press “Set up automatically” again. It continues from what is already done"
+          },
+          "organization": {
+            "reason": "Stopped by an organization policy",
+            "next": "Ask the administrator of your organization’s cloud to check the policy. To hand over the setup, use “Ask an administrator”"
+          },
+          "login": {
+            "reason": "The sign-in failed or expired",
+            "next": "Press “Set up automatically” again and sign in"
+          },
+          "billing": {
+            "reason": "Stopped because billing or an API could not be turned on",
+            "next": "Check that billing is on for the account or project, then press “Set up automatically” again"
+          },
+          "other": {
+            "reason": "The setup stopped partway",
+            "next": "Press “Set up automatically” again. If it keeps happening, use “Ask an administrator”"
+          },
+          "expired": {
+            "reason": "Stopped because it did not finish in time",
+            "next": "Press “Set up automatically” again. Sign in within 10 minutes and finish within 30 minutes"
+          },
+          "owner_changed": {
+            "reason": "Not saved, because the person who started it is no longer a team owner or the PC has a new owner",
+            "next": "Ask a current owner to press “Set up automatically” with their own PC"
+          },
+          "project_changed": {
+            "reason": "Not saved, because the project moved to another team",
+            "next": "Reload the page and press “Set up automatically” again"
+          },
+          "setting_changed": {
+            "reason": "Not saved, because this cloud federation was changed elsewhere after the setup started",
+            "next": "Check the current setting. To change it, press “Set up automatically” again"
+          },
+          "result_mismatch": {
+            "reason": "Not saved, because the result differs from what you checked",
+            "next": "Press “Set up automatically” again and check the details again"
+          }
+        },
+        "savedNew": "✓ Created it and saved the cloud federation",
+        "savedExisting": "✓ Saved the cloud federation with the existing one"
+      },
       "admin": {
         "open": "Ask an administrator",
         "reopen": "Ask an administrator to set it up again",

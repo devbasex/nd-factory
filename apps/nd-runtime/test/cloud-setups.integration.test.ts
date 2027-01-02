@@ -104,6 +104,7 @@ describe("終わり方によらず、準備のログインを残さない", () =
     const { result } = await at.until("result");
     expectClean();
     expect(result.candidates).toMatchObject([{ created: true }]);
+    expect(at.told.findLast((report) => report.kind === "step")).toMatchObject({ step: "save" });
     expect(loggedOut(out)).toBe(true);
     for (const secret of [LOGIN_CODE, LOGIN_SECRET]) expect(JSON.stringify([docker.calls, at.told, at.problems])).not.toContain(secret);
   });
@@ -131,6 +132,9 @@ describe("終わり方によらず、準備のログインを残さない", () =
     await expect(at.until("result")).rejects.toThrow("denied");
     expectClean();
     expect(loggedOut("aws logout")).toBe(true);
+    // 止まった段と、足りない権限の名前
+    expect(at.told.flatMap((report) => (report.kind === "step" ? [report.step] : [])).at(-1)).toBe("role");
+    expect(at.told.at(-1)).toMatchObject({ kind: "failed", problem: "denied", missing_permissions: ["iam:CreateRole"] });
   });
 
   it("取り消し: ログインの後に止めても、外してから止め終えたと知らせる", async () => {

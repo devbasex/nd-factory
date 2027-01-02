@@ -1,5 +1,5 @@
 {
-  "digest": "7849a529a9bef041",
+  "digest": "9a708743201e433a",
   "forms": {
     "db-audit/audit": {"written":"80c1ebf217464fc6","readable":["80c1ebf217464fc6"]},
     "db-connectors/connector_app": {"written":"00abdff5ace2fe52","readable":["00abdff5ace2fe52"]},
@@ -28,7 +28,7 @@
     "db-local/auth_states": {"written":"f336ce297ea52a08","readable":["f336ce297ea52a08"]},
     "db-local/browser_connection": {"written":"51bd96edcd5bf1c9","readable":["51bd96edcd5bf1c9"]},
     "db-local/chunk": {"written":"e81fa7bea5f65493","readable":["e81fa7bea5f65493"]},
-    "db-local/cloud_setup": {"written":"f5d5f769ed19b7f6","readable":["f5d5f769ed19b7f6"]},
+    "db-local/cloud_setup": {"written":"edef50f5455baa8c","readable":["edef50f5455baa8c"]},
     "db-local/cloud_setup_latest": {"written":"6e1510340287f630","readable":["6e1510340287f630"]},
     "db-local/connection": {"written":"f56932af3e489214","readable":["f56932af3e489214"]},
     "db-local/consultation_diff": {"written":"923dd4215e7aa8d5","readable":["923dd4215e7aa8d5"]},
@@ -135,7 +135,7 @@
     "db-users/first_guide": {"written":"53c3bfe2e6595ca5","readable":["53c3bfe2e6595ca5"]},
     "db-users/github_code": {"written":"d6f937b1ce57be5a","readable":["d6f937b1ce57be5a"]},
     "db-users/local_browser": {"written":"566ea689e7489fa5","readable":["566ea689e7489fa5"]},
-    "db-users/login": {"written":"0e37a20c2c8ec2cf","readable":["0e37a20c2c8ec2cf"]},
+    "db-users/login": {"written":"73e71c12769af684","readable":["73e71c12769af684"]},
     "db-users/login_delete": {"written":"957d101ad6d148e3","readable":["957d101ad6d148e3"]},
     "db-users/login_link": {"written":"e24d34bbaf895dc1","readable":["e24d34bbaf895dc1"]},
     "db-users/login_subject": {"written":"949bea8595ab4e64","readable":["949bea8595ab4e64"]},

@@ -69,6 +69,7 @@ export function machineRow(over: Row = {}): Row {
     paused: false,
     runtime_outdated: false,
     cloud_tokens: true,
+    cloud_setup: true,
     handoff: true,
     session_move: false,
     secret_check: false,

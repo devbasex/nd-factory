@@ -611,6 +611,16 @@ const humanCtx = (table: FakeTable, userId: Id<"usr">, over: Partial<HandlerCont
 const rowOf = (table: FakeTable, pk: string, sk: string) => usersRows(table).find((r) => r["pk"] === pk && r["sk"] === sk);
 
 describe("usersGetHandler", () => {
+  it("Google の会社のドメイン（hosted_domain）は、本人の読み出しにだけ載せ、委任には載せない", async () => {
+    const { table, userId } = await signedIn({ hostedDomain: "example.com" });
+    const delegation: Principal = { kind: "delegation", userId, delegationId: "dlg_01935b4e7c2a7d108f3e00000000f0b1" as Id<"dlg">, scope: { projectIds: [], operations: "read" }, clientName: "acme" };
+    const loginFor = async (who: Principal) => (outcomeResult(await usersGetHandler(deps)({}, ctxOf(table, who)))?.["logins"] as Record<string, unknown>[])[0];
+    expect(await loginFor(humanOf(userId))).toMatchObject({ hosted_domain: "example.com" });
+    const delegated = await loginFor(delegation);
+    expect(delegated).toMatchObject({ account_label: "ops@example.com" });
+    expect(delegated).not.toHaveProperty("hosted_domain");
+  });
+
   it("自分の行と、ログインの組・解除の予約を 1 件の結果にして返す。is_current は主体の sub と一致するログインだけ、delete_pending は予約の idp と subject に当たるログインだけ真（条件 31）", async () => {
     const { table, userId } = await signedIn();
     // GitHub を結んだ利用者にする

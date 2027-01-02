@@ -38,6 +38,9 @@ export const DEFAULT_DOC_PATHS: readonly string[] = ["docs"];
 /** 1 つの文書の上限（バイト）。Lambda の応答の上限（6 MB）に収める。`nd-doc` も同じ上限で断る */
 export const DOCUMENT_MAX_BYTES = 2 * 1024 * 1024;
 
+/** HTML の文書を描く前に、フロントが取り除く要素。`nd-doc` は公開のときに同じ一覧で注意を出す */
+export const REMOVED_HTML_ELEMENTS: readonly string[] = ["iframe", "frame", "object", "embed", "base"];
+
 /** 共有文書のパス（<プロジェクトの ID>/<文書の ID>/index.html か index.md）から、文書の ID を取り出す。共有文書でなければ null */
 export const sharedDocumentIdOf = (path: string): string | null => {
   const [, id, file, ...rest] = path.split("/");

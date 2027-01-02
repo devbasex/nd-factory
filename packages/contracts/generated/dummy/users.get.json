@@ -20,7 +20,8 @@
 "account_label": "ops@example.com",
 "is_current": true,
 "bound_auth_time": "2026-01-02T03:04:05.000Z",
-"delete_pending": false
+"delete_pending": false,
+"hosted_domain": "example.com"
 },
 {
 "idp": "github",
@@ -54,7 +55,8 @@
 "account_label": "ops@example.com",
 "is_current": true,
 "bound_auth_time": "2026-01-02T03:04:05.000Z",
-"delete_pending": false
+"delete_pending": false,
+"hosted_domain": "example.com"
 }
 ],
 "version": 1
@@ -80,7 +82,8 @@
 "account_label": "ops@example.com",
 "is_current": true,
 "bound_auth_time": "2026-01-02T03:04:05.000Z",
-"delete_pending": false
+"delete_pending": false,
+"hosted_domain": "example.com"
 }
 ],
 "version": 1

@@ -122,6 +122,8 @@ export const usersGetHandler =
             is_current: currentSub !== null && l.cognito_sub === currentSub,
             bound_auth_time: l.bound_auth_time,
             delete_pending: reservation !== null && reservation.idp === l.idp && reservation.subject === l.subject,
+            // 委任には、本人の会社を知らせない
+            ...(isSelf(ctx.principal) && l.hosted_domain !== undefined ? { hosted_domain: l.hosted_domain } : {}),
           })),
           ...(work === null ? {} : { work_project_id: work.row.project_id }),
           ...(saasAdmin === null ? {} : { saas_admin: saasAdmin }),

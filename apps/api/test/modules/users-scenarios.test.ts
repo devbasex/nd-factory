@@ -36,6 +36,7 @@ type LoginSpec = {
   readonly sub: string;
   readonly username: string;
   readonly email: string;
+  readonly hostedDomain?: string;
   readonly authTime: number;
 };
 const X: LoginSpec = {
@@ -121,6 +122,7 @@ function fakePool(logins: readonly LoginSpec[]) {
         identities: [{ providerName: IDPS[l.idp], userId: l.subject }],
         email: l.email,
         emailVerified: true,
+        ...(l.hostedDomain === undefined ? {} : { hostedDomain: l.hostedDomain }),
       };
     },
     globalSignOut: (username) => send("globalSignOut", username),
@@ -456,6 +458,67 @@ describe("初めて見るログインの案内（#720）", () => {
     expect(w.table.row("users", { pk: `USER#${created.item.user_id}`, sk: "USER" })).toBeDefined();
     // 作った後は start_new が無くても、同じ利用者に入る
     expect(await w.first(X, "sessions.create", { idempotency_key: K3 })).toEqual({ ok: true, item: { user_id: created.item.user_id } });
+  });
+});
+
+describe("サインインに使った Google アカウントの会社（hd。#4195）", () => {
+  const COMPANY: LoginSpec = { ...X, hostedDomain: "example.com" };
+  const signIn = async (w: World, l: LoginSpec, n: number): Promise<string> => {
+    const out = (await w.first(l, "sessions.create", { start_new: true, idempotency_key: key(n) })) as { ok: true; item: { user_id: string } };
+    expect(out).toMatchObject({ ok: true });
+    return out.item.user_id;
+  };
+  const domains = async (w: World, l: LoginSpec): Promise<unknown[]> => {
+    const self = (await w.first(l, "users.get", {})) as { ok: true; item: { logins: Record<string, unknown>[] } };
+    return self.item.logins.map((login) => login["hosted_domain"]);
+  };
+  const rowOf = (w: World, userId: string, l: LoginSpec) => w.table.row("users", { pk: `USER#${userId}`, sk: `LOGIN#${l.idp}#${l.subject}` });
+
+  it("初めてのサインインでログインの行に保存し、users.get が本人に返す", async () => {
+    const w = world([COMPANY]);
+    const userId = await signIn(w, COMPANY, 1);
+    expect(rowOf(w, userId, COMPANY)).toMatchObject({ hosted_domain: "example.com" });
+    expect(await domains(w, COMPANY)).toEqual(["example.com"]);
+  });
+
+  it.each([
+    ["hd の無い Google アカウント", X],
+    ["GitHub", Y],
+  ])("%s でもサインインでき、値は無い", async (_name, l) => {
+    const w = world([l]);
+    const userId = await signIn(w, l, 1);
+    expect(rowOf(w, userId, l)).not.toHaveProperty("hosted_domain");
+    expect(await domains(w, l)).toEqual([undefined]);
+  });
+
+  it("保存する前からある利用者は、サインインし直すと入り、会社が無くなれば外れる", async () => {
+    const w = world([X]);
+    const userId = await signIn(w, X, 1);
+    w.pool.users.set(X.username, COMPANY);
+    expect(await signIn(w, X, 2)).toBe(userId);
+    expect(await domains(w, X)).toEqual(["example.com"]);
+    w.pool.users.set(X.username, X);
+    await signIn(w, X, 3);
+    expect(rowOf(w, userId, X)).not.toHaveProperty("hosted_domain");
+  });
+
+  it("既にある利用者のサインインは、利用者プールを読めなくても通り、前の値を残す", async () => {
+    const w = world([COMPANY]);
+    const userId = await signIn(w, COMPANY, 1);
+    w.pool.admin.getUser = async () => Promise.reject(new Error("down"));
+    expect(await signIn(w, COMPANY, 2)).toBe(userId);
+    expect(await domains(w, COMPANY)).toEqual(["example.com"]);
+  });
+
+  it("2 つ目の手段としてつないだ Google のログインにも保存する", async () => {
+    // つなぐ流れは、始めた後のサインインだけを受ける
+    const w = world([{ ...COMPANY, authTime: T0_SEC }, Y]);
+    await signIn(w, Y, 1);
+    const started = (await w.first(Y, "login_links.create", { idp: "google", idempotency_key: key(2) })) as { ok: true; item: { link_id: string } };
+    const state = started.item.link_id;
+    expect(await w.first(Y, "logins.create", { state, code: `code-${X.username}`, idempotency_key: key(3) })).toMatchObject({ ok: true });
+    expect(await w.first(Y, "logins.create", { state, confirm: true, idempotency_key: key(4) })).toMatchObject({ ok: true });
+    expect([...(await domains(w, Y))].sort()).toEqual(["example.com", undefined]);
   });
 });
 

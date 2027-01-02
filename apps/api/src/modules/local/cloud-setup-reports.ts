@@ -3,7 +3,7 @@ import type { SetupResult } from "@nd-factory/contracts/cloud-setup";
 import type { CloudSetupOrder, CloudSetupReport } from "@nd-factory/contracts/machine-endpoint";
 import type { RefusalCause } from "@nd-factory/contracts/refusal";
 import type { MachineRow } from "@nd-factory/contracts/rows/local";
-import { CLOUD_SETUP_LOGIN_SECONDS, cloudSetupCodec, cloudSetupKey, type CloudSetupRow, type CloudSetupUnsaved } from "@nd-factory/contracts/rows/local/cloud-setups";
+import { CLOUD_SETUP_LOGIN_SECONDS, cloudSetupCodec, cloudSetupKey, cloudSetupStep, type CloudSetupRow, type CloudSetupUnsaved } from "@nd-factory/contracts/rows/local/cloud-setups";
 import { projectCodec, type ProjectRow } from "@nd-factory/contracts/rows/projects";
 import { replaceRead, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Db } from "@nd-factory/core/db";
@@ -72,7 +72,7 @@ const UNSAVED: Readonly<Record<CloudSetupUnsaved, RefusalCause>> = {
   result_mismatch: causeOf("result_mismatch", 409, "corruption", "fix"),
 };
 
-type Patch = Partial<Pick<CloudSetupRow, "state" | "waiting" | "sealed" | "signed_in_as" | "targets" | "check" | "problem" | "stopped">>;
+type Patch = Partial<Pick<CloudSetupRow, "state" | "waiting" | "sealed" | "signed_in_as" | "targets" | "remaining_targets" | "check" | "problem" | "stopped" | "step" | "missing_permissions" | "saved">>;
 // 行に当てる変更。null は、もう受けた知らせの送り直しで、書くものが無い
 type Applied = { readonly patch: Patch | null } | { readonly refused: RefusalCause };
 const SAME: Applied = { patch: null };
@@ -100,6 +100,13 @@ function afterChecked(row: CloudSetupRow, { signed_in_as, check }: ReportOf<"che
   return { patch: { ...CLEARED, state: "confirming", signed_in_as: signed_in_as ?? row.signed_in_as, check: { ...check, revision: revision + 1 } } };
 }
 
+function afterStep(row: CloudSetupRow, { step }: ReportOf<"step">): Applied {
+  if (row.state !== "running") return REFUSED;
+  const order = cloudSetupStep.options;
+  // 段は先へだけ進む。送り直しと、遅れて届いた前の段では戻さない
+  return row.step !== undefined && order.indexOf(step) <= order.indexOf(row.step) ? SAME : { patch: { step } };
+}
+
 /** 結果のほかの知らせを行に当てる */
 function afterReport(row: CloudSetupRow, report: StageReport, nowMs: number): Applied {
   if (report.kind === "stopped") return row.state !== "cancelled" ? REFUSED : row.stopped === true ? SAME : { patch: { stopped: true } };
@@ -116,11 +123,13 @@ function afterReport(row: CloudSetupRow, report: StageReport, nowMs: number): Ap
       return row.code_sent_at === null ? REFUSED : row.sealed === null ? SAME : { patch: { sealed: null } };
     case "choosing":
       if (row.state === "choosing") return SAME;
-      return row.state === "waiting" ? { patch: { ...CLEARED, state: "choosing", signed_in_as: report.signed_in_as, targets: report.targets } } : REFUSED;
+      return row.state === "waiting" ? { patch: { ...CLEARED, state: "choosing", signed_in_as: report.signed_in_as, targets: report.targets, ...(report.remaining_targets === undefined ? {} : { remaining_targets: report.remaining_targets }) } } : REFUSED;
     case "checked":
       return afterChecked(row, report);
+    case "step":
+      return afterStep(row, report);
     case "failed":
-      return { patch: { ...CLEARED, state: "failed", problem: report.problem } };
+      return { patch: { ...CLEARED, state: "failed", problem: report.problem, ...(report.missing_permissions === undefined ? {} : { missing_permissions: report.missing_permissions }) } };
   }
 }
 
@@ -147,7 +156,7 @@ function savedProject(project: ProjectRow, { cloud }: CloudSetupRow, { value, se
 }
 
 type Settling = { readonly machine: MachineRow; readonly row: CloudSetupRow; readonly project: Loaded<ProjectRow> | null; readonly result: SetupResult };
-type Settled = { readonly writes: readonly TransactItem[] } | { readonly unsaved: CloudSetupUnsaved };
+type Settled = { readonly writes: readonly TransactItem[]; readonly saved: NonNullable<CloudSetupRow["saved"]> } | { readonly unsaved: CloudSetupUnsaved };
 
 /** 実行の結果を、保存の条件に照らす。すべて満たせば、連携の設定を保存する書き込みを返す */
 async function settle(deps: LocalDeps, db: Db, { machine, row, project, result }: Settling): Promise<Settled> {
@@ -160,7 +169,7 @@ async function settle(deps: LocalDeps, db: Db, { machine, row, project, result }
   if (!isDeepStrictEqual(settingOf(project.row, row.cloud), row.before)) return { unsaved: "setting_changed" };
   const chosen = chosenOf(row, result);
   if (chosen === null) return { unsaved: "result_mismatch" };
-  return { writes: [replaceRead({ table: "projects", codec: projectCodec, read: project, next: savedProject(project.row, row, chosen), onConflict: "fail" }), ownerSeatUnchanged(owner.seat)] };
+  return { writes: [replaceRead({ table: "projects", codec: projectCodec, read: project, next: savedProject(project.row, row, chosen), onConflict: "fail" }), ownerSeatUnchanged(owner.seat)], saved: { ...chosen, hidden: result.hidden } };
 }
 
 /** 応答が届かずに送り直された、保存の済んだ結果か */
@@ -203,5 +212,5 @@ export async function cloudSetupReport(deps: LocalDeps, db: Db, machine: Machine
   const settled = await settle(deps, db, { machine, row, project, result: report.result });
   // 保存しないときも準備は終える。理由が始めた人に出て、始め直せる
   if ("unsaved" in settled) return refuse(UNSAVED[settled.unsaved], [written(setup, { ...CLEARED, state: "failed", problem: settled.unsaved }, nowMs)]);
-  return { result: "recorded", writes: [...settled.writes, written(setup, { ...CLEARED, state: "saved" }, nowMs)], isSaved: true, audit: { ...audit, projectId: row.project_id as Id<"prj"> } };
+  return { result: "recorded", writes: [...settled.writes, written(setup, { ...CLEARED, state: "saved", saved: settled.saved }, nowMs)], isSaved: true, audit: { ...audit, projectId: row.project_id as Id<"prj"> } };
 }

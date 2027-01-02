@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { API_ENV_NAMES, RESPONSE_CHAIN_OBJECT_KEY, SERVICE_VERSION_PATH } from "@nd-factory/contracts/api-env";
+import { API_ENV_NAMES, HOSTED_DOMAIN_ATTRIBUTE, RESPONSE_CHAIN_OBJECT_KEY, SERVICE_VERSION_PATH } from "@nd-factory/contracts/api-env";
 import { API_FUNCTION_TIMING } from "@nd-factory/contracts/api-timing";
 import { infraValues, localValues, type Settings } from "@nd-factory/contracts/settings";
 import { TTL_ATTRIBUTE } from "@nd-factory/contracts/rows/common";
@@ -29,10 +29,12 @@ import { S3BucketOrigin } from "aws-cdk-lib/aws-cloudfront-origins";
 import { DnsValidatedCertificate } from "aws-cdk-lib/aws-certificatemanager";
 import {
   CfnManagedLoginBranding,
+  ClientAttributes,
   ManagedLoginVersion,
   OAuthScope,
   OidcAttributeRequestMethod,
   ProviderAttribute,
+  StringAttribute,
   UserPool,
   type UserPoolClient,
   UserPoolClientIdentityProvider,
@@ -130,6 +132,29 @@ const SAAS_MIGRATE_INTERVAL = Duration.hours(1);
 
 // 利用者プールに登録する GitHub の IdP の名前。ログインの行の idp の値（github）に当たる
 const GITHUB_IDP_NAME = IDP_PROVIDER_NAMES.github;
+// アプリのクライアントが書ける属性。IdP から写す属性を書けないと、Cognito がサインインを失敗させる。
+// 既定は標準の属性だけなので、既定と同じ標準の属性に hd を足して並べる（email_verified と phone_number_verified は、既定にも入らず指定もできない）
+const WEB_CLIENT_WRITE_ATTRIBUTES = new ClientAttributes()
+  .withStandardAttributes({
+    address: true,
+    birthdate: true,
+    email: true,
+    familyName: true,
+    fullname: true,
+    gender: true,
+    givenName: true,
+    lastUpdateTime: true,
+    locale: true,
+    middleName: true,
+    nickname: true,
+    phoneNumber: true,
+    preferredUsername: true,
+    profilePage: true,
+    profilePicture: true,
+    timezone: true,
+    website: true,
+  })
+  .withCustomAttributes(HOSTED_DOMAIN_ATTRIBUTE);
 // 仲介の経路。パスは仲介の関数（apps/api/src/modules/github-idp）が照らすものと同じ
 const GITHUB_IDP_PATH = "/idp/github";
 const GITHUB_IDP_ROUTES: readonly (readonly [HttpMethod, string])[] = [
@@ -1181,6 +1206,8 @@ export class AppStack extends Stack {
       userPoolName: names.userPool,
       selfSignUpEnabled: false,
       signInAliases: { email: true },
+      // Google の hd の写し先。サインインのたびに IdP の値で書き換わるので、変えられる属性にする。足した属性は Cognito では消せない
+      customAttributes: { [HOSTED_DOMAIN_ATTRIBUTE]: new StringAttribute({ mutable: true }) },
     });
     // サインアウトの確認の prompt=none と連携の prompt は managed login（版 2）でだけ効く。版 1 は古い hosted UI
     userPool.addDomain("LoginDomain", {
@@ -1196,7 +1223,7 @@ export class AppStack extends Stack {
         // 合成の出力に値を持たない動的な参照で渡す
         clientSecretValue: SecretValue.secretsManager(googleSecret.secretArn),
         scopes: ["openid", "email", "profile"],
-        attributeMapping: { email: ProviderAttribute.GOOGLE_EMAIL },
+        attributeMapping: { email: ProviderAttribute.GOOGLE_EMAIL, custom: { [`custom:${HOSTED_DOMAIN_ATTRIBUTE}`]: ProviderAttribute.other("hd") } },
       });
     }
 
@@ -1211,6 +1238,7 @@ export class AppStack extends Stack {
       // セッションの取り消しの行を残す長さをこの 2 つの寿命から作るため、CDK の既定（access token は 60 分）に任せない
       accessTokenValidity: Duration.millis(ACCESS_TOKEN_LIFETIME_MS),
       refreshTokenValidity: Duration.millis(REFRESH_TOKEN_LIFETIME_MS),
+      writeAttributes: WEB_CLIENT_WRITE_ATTRIBUTES,
       supportedIdentityProviders: providers.length > 0 ? providers : [UserPoolClientIdentityProvider.COGNITO],
       oAuth: {
         flows: { authorizationCodeGrant: true },

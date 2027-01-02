@@ -599,6 +599,8 @@
         "apps/web/src/screens/secret*.tsx",
         "apps/web/src/screens/me-ndf-auth*",
         "apps/web/src/screens/cloud-admin-request.tsx",
+        "apps/web/src/screens/cloud-auto-setup.tsx",
+        "apps/web/src/screens/cloud-candidates.tsx",
         "apps/web/src/screens/cloud-federation.tsx"
       ]
     },

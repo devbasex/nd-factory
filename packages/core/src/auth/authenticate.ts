@@ -35,7 +35,8 @@ export { createCognitoCheck, type CognitoCheck, type CognitoCheckOptions, type C
 // sessionId は検証した token の origin_jti で、利用者を作った要素の記録を作った利用者の人の主体で書くときに使う（audit の actorOfCreatedUser）。
 // 結ぶハンドラーは対応の行を無いときだけ書く（認証の読みの後に別の要求が結んだ行へ重ねて結ばない）。
 // accountLabel は利用者プールの属性 email を前後の空白を除いて小文字へそろえた値で、属性が無いか空のときは null
-// （ログインの組の行の account_label。メールアドレスを返さない IdP では行に列を持たない）。emailVerified は属性 email_verified（招待の照合が読む）
+// （ログインの組の行の account_label。メールアドレスを返さない IdP では行に列を持たない）。emailVerified は属性 email_verified（招待の照合が読む）。
+// hostedDomain は Google の hd（ログインの組の行の hosted_domain）で、無ければ持たない
 export type CognitoLogin = {
   readonly cognitoSub: string;
   readonly username: string;
@@ -45,6 +46,7 @@ export type CognitoLogin = {
   readonly authTime: number;
   readonly accountLabel: string | null;
   readonly emailVerified: boolean;
+  readonly hostedDomain?: string;
 };
 
 // Cognito の利用者プールの管理の呼び出し（AdminGetUser・AdminUserGlobalSignOut・AdminDeleteUser）を 1 つにまとめたポート。
@@ -58,6 +60,8 @@ export type CognitoAdminUser = {
   readonly email: string | null;
   // 属性 email_verified。無ければ false
   readonly emailVerified: boolean;
+  // 属性 custom:hd（Google の hd）を小文字へそろえた値。無いか、ドメインの長さに合わなければ持たない
+  readonly hostedDomain?: string;
 };
 
 export type CognitoAdmin = {
@@ -214,6 +218,7 @@ export type CognitoIdentity = {
   readonly subject: string;
   readonly email: string | null;
   readonly emailVerified: boolean;
+  readonly hostedDomain?: string;
 };
 
 export type AuthReaders = {
@@ -326,6 +331,7 @@ export async function loginOf(claims: CognitoClaims, deps: AuthDeps): Promise<Ch
       authTime: claims.authTime,
       accountLabel: accountLabel.length > 0 ? accountLabel : null,
       emailVerified: identity.emailVerified,
+      ...(identity.hostedDomain === undefined ? {} : { hostedDomain: identity.hostedDomain }),
     },
   };
 }

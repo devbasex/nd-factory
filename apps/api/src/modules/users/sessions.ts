@@ -1,13 +1,13 @@
 import { expireAtSeconds } from "@nd-factory/contracts/rows/common";
 import { cognitoSubjectCodec, loginCodec, loginDeleteCodec, loginSubjectCodec, sessionRevocationCodec, userCodec } from "@nd-factory/contracts/rows/users";
-import { SESSION_REVOKED_KEEP_MS } from "@nd-factory/core/auth";
+import { type Principal, SESSION_REVOKED_KEEP_MS } from "@nd-factory/core/auth";
 import { putIfAbsent, rowToCreate, cond, type TransactItem } from "@nd-factory/core/conditional-write";
 import type { Handler, HandlerContext, HandlerOutput } from "@nd-factory/core/dispatch";
 import { newId, type Id } from "@nd-factory/core/ids";
 import { dropSignInRows } from "../mfa/sign-in-rows.ts";
 import type { UserModuleDeps } from "./index.ts";
 import { load } from "./load.ts";
-import { buildFirstSignin, buildRelink } from "./writes.ts";
+import { buildFirstSignin, buildHostedDomain, buildRelink } from "./writes.ts";
 
 // sessions.create・sessions.delete（詳細設計「利用者のモジュール」）。
 // どちらも取り消しの行を照合しない（照合は dispatch が足す）。理由のコードはどの 409 も state_mismatch にそろえる（フロントの分岐を 1 つにする）
@@ -27,7 +27,7 @@ export const sessionsCreateHandler =
   (deps: UserModuleDeps): Handler =>
   async (item, ctx) => {
     const { principal } = ctx;
-    if (principal.kind === "human") return signedIn(deps, ctx, principal.userId);
+    if (principal.kind === "human") return signedIn(deps, ctx, principal);
     if (principal.kind !== "newcomer") throw new Error("人の主体だけが呼べる操作");
     const login = principal.login;
     const subject = await load(ctx.db, loginSubjectCodec, { pk: `LOGIN#${login.idp}#${login.subject}`, sk: "LOGIN" });
@@ -88,14 +88,29 @@ export const sessionsCreateHandler =
     return { result: succeeded(owner), writes: buildRelink(login, { subject, login: loginRow, previousBinding, user, reservation }, deps.clock.iso()) };
   };
 
-async function signedIn(deps: UserModuleDeps, ctx: HandlerContext, userId: Id<"usr">): Promise<HandlerOutput> {
+// 既にある利用者のサインインし直し。Google のログインなら、hd を読み直して行へ写す（hd を保存する前に結んだログインにも入る）
+async function signedIn(deps: UserModuleDeps, ctx: HandlerContext, principal: Extract<Principal, { kind: "human" }>): Promise<HandlerOutput> {
+  const { userId } = principal;
   const user = await load(ctx.db, userCodec, { pk: `USER#${userId}`, sk: "USER" });
   if (user === null) {
     deps.log?.warn("サインインを断った", { result: "rejected", reason: "user_missing" });
     return reject();
   }
+  const writes = await refreshHostedDomain(deps, ctx, principal);
   deps.log?.info("サインインを処理した", { result: "existing" });
-  return { result: succeeded(userId), writes: [] };
+  return { result: succeeded(userId), writes };
+}
+
+async function refreshHostedDomain(deps: UserModuleDeps, ctx: HandlerContext, { userId, cognitoSub }: Extract<Principal, { kind: "human" }>): Promise<TransactItem[]> {
+  const binding = await load(ctx.db, cognitoSubjectCodec, { pk: `COGNITO#${cognitoSub}`, sk: "COGNITO" });
+  if (binding === null || binding.row.idp !== "google") return [];
+  const [login, pooled] = await Promise.all([
+    load(ctx.db, loginCodec, { pk: `USER#${userId}`, sk: `LOGIN#google#${binding.row.subject}` }),
+    // 読めなくてもサインインは通し、行は前の値のままにする（失敗は cognito-admin.ts が warn に出す）
+    deps.cognito.getUser(binding.row.cognito_username).catch(() => null),
+  ]);
+  if (login === null || pooled === null || pooled.sub !== cognitoSub) return [];
+  return buildHostedDomain(login, pooled.hostedDomain);
 }
 
 // 取り消しの行を、無いときだけ書く。revoked_at は今の時刻、expire_at は revoked_at に SESSION_REVOKED_KEEP_MS を足した時刻の秒。

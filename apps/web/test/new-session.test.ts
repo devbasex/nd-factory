@@ -39,7 +39,7 @@ const machine = (n: number, over: Partial<MachineRow> = {}): MachineRow => ({
   runtime_update: { available_version: null, supported: true, auto: true, state: null },
   paused: false,
   runtime_outdated: false,
-  cloud_tokens: true,
+  cloud_tokens: true, cloud_setup: true,
   handoff: true,
   session_move: true,
   secret_check: false,
